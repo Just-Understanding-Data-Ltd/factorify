@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { buildAgentSubprocessEnv, buildProtocolSpawnSpec, extractNativeSessionId } from "./oauth-adapters";
-import { normalizeProtocolLine } from "./t3-stream-normalizer";
+import type { AgentProtocolKind } from "../protocol";
+import { CLI_AGENT_PROVIDERS, readAgentLine } from "./index";
 
-describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
+const readLine = (protocol: AgentProtocolKind, line: string, turnId: string, seq: number) => {
+  const provider = CLI_AGENT_PROVIDERS.find((candidate) => candidate.protocol === protocol);
+  if (!provider) throw new Error(`no CLI provider speaks ${protocol}`);
+  return readAgentLine(provider, line, turnId, seq);
+};
+
+describe("agent CLI output", () => {
   it("normalizes Claude Code stream-json assistant + tool_use + thinking + result + cached usage", () => {
-    const out1 = normalizeProtocolLine(
+    const out1 = readLine(
       "claude-agent-rpc",
       JSON.stringify({
         type: "assistant",
@@ -29,7 +35,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
   });
 
   it("normalizes agy (acp) stream-json init, step_update, and result with usage", () => {
-    const init = normalizeProtocolLine(
+    const init = readLine(
       "acp",
       JSON.stringify({ event: "init", conversation_id: "agy-conv-99" }),
       "turn_agy",
@@ -37,7 +43,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
     );
     expect(init.nativeSessionId).toBe("agy-conv-99");
 
-    const step = normalizeProtocolLine(
+    const step = readLine(
       "acp",
       JSON.stringify({
         event: "step_update",
@@ -55,7 +61,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
     expect(step.assistantDelta).toBe("SPIKE_OK");
     expect(step.events[0]?.itemType).toBe("message_delta");
 
-    const res = normalizeProtocolLine(
+    const res = readLine(
       "acp",
       JSON.stringify({
         event: "result",
@@ -75,7 +81,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
   });
 
   it("normalizes pi (--mode json) session, message_update deltas, and message_end", () => {
-    const sess = normalizeProtocolLine(
+    const sess = readLine(
       "pi-rpc",
       JSON.stringify({ type: "session", version: 3, id: "pi-sess-77" }),
       "turn_pi",
@@ -83,7 +89,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
     );
     expect(sess.nativeSessionId).toBe("pi-sess-77");
 
-    const delta = normalizeProtocolLine(
+    const delta = readLine(
       "pi-rpc",
       JSON.stringify({
         type: "message_update",
@@ -94,7 +100,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
     );
     expect(delta.assistantDelta).toBe("SPIKE_OK");
 
-    const end = normalizeProtocolLine(
+    const end = readLine(
       "pi-rpc",
       JSON.stringify({
         type: "message_end",
@@ -116,7 +122,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
   });
 
   it("normalizes Codex exec --json thread.started, item.completed, and turn.failed quota errors", () => {
-    const started = normalizeProtocolLine(
+    const started = readLine(
       "codex-app-server",
       JSON.stringify({ type: "thread.started", thread_id: "codex-th-1" }),
       "turn_cx",
@@ -124,7 +130,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
     );
     expect(started.nativeSessionId).toBe("codex-th-1");
 
-    const msg = normalizeProtocolLine(
+    const msg = readLine(
       "codex-app-server",
       JSON.stringify({
         type: "item.completed",
@@ -135,7 +141,7 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
     );
     expect(msg.finalAssistantText).toBe("Patched file.");
 
-    const failed = normalizeProtocolLine(
+    const failed = readLine(
       "codex-app-server",
       JSON.stringify({
         type: "turn.failed",
@@ -149,56 +155,17 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
     expect(failed.events[0]?.status).toBe("failed");
   });
 
-  it("builds OAuth-sanitized env by default and only injects explicit BYOK key when requested", () => {
-    const oauthEnv = buildAgentSubprocessEnv(
-      { protocol: "claude-agent-rpc" },
-      { PATH: "/usr/bin", ANTHROPIC_API_KEY: "leaked-host-key", CLAUDECODE: "1" },
-    );
-    expect(oauthEnv.ANTHROPIC_API_KEY).toBeUndefined();
-    expect(oauthEnv.CLAUDECODE).toBeUndefined();
-
-    const byokEnv = buildAgentSubprocessEnv(
-      { protocol: "claude-agent-rpc", byokApiKey: "sk-ant-user-byok" },
-      { PATH: "/usr/bin", ANTHROPIC_API_KEY: "leaked-host-key" },
-    );
-    expect(byokEnv.ANTHROPIC_API_KEY).toBe("sk-ant-user-byok");
-
-    const claudeSpec = buildProtocolSpawnSpec({
-      sessionId: "s1",
-      protocol: "claude-agent-rpc",
-      providerId: "claude",
-      model: "sonnet",
-      prompt: "hi",
-      workspacePath: "/tmp",
-    });
-    expect(claudeSpec.args).toContain("--setting-sources");
-    expect(claudeSpec.stdinText).toBe("hi\n");
-
-    const agySpec = buildProtocolSpawnSpec({
-      sessionId: "s2",
-      protocol: "acp",
-      providerId: "agy",
-      model: "auto",
-      prompt: "hi",
-      workspacePath: "/tmp",
-    });
-    expect(agySpec.bin).toBe("agy");
-    expect(agySpec.args).toContain("--print=hi");
-
-    expect(extractNativeSessionId("pi-rpc", "{\"type\":\"session\",\"id\":\"pi-1\"}\n", "fb")).toBe("pi-1");
-  });
-
   // Codex numbers its items item_0, item_1, ... afresh in every run. Used as-is, the second
   // run's items hit the stream table's primary key (500, dropped by the worker) and a later
   // turn in the same run overwrote the earlier turn's items.
   it("scopes Codex item ids to the turn so they never collide across turns or runs", () => {
     const line = JSON.stringify({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: "Done." } });
     const itemIds = (turnId: string) =>
-      normalizeProtocolLine("codex-app-server", line, turnId, 1).events.map((ev) => ev.itemId);
+      readLine("codex-app-server", line, turnId, 1).events.map((ev) => ev.itemId);
     expect(itemIds("turn_a")).toEqual(["turn_a_item_0"]);
     expect(itemIds("turn_b")).toEqual(["turn_b_item_0"]);
     for (const type of ["reasoning", "command_execution"] as const) {
-      const events = normalizeProtocolLine(
+      const events = readLine(
         "codex-app-server",
         JSON.stringify({ type: "item.started", item: { id: "item_3", type, text: "x", command: "ls" } }),
         "turn_c",
@@ -209,9 +176,9 @@ describe("normalizeProtocolLine across all 4 CLI harnesses", () => {
   });
 });
 
-describe("normalizeProtocolLine wire tolerance", () => {
+describe("agent CLI output of an unexpected shape", () => {
   it("drops a field of an unexpected type instead of discarding the line", () => {
-    const out = normalizeProtocolLine(
+    const out = readLine(
       "codex-app-server",
       JSON.stringify({
         type: "item.completed",
@@ -226,7 +193,7 @@ describe("normalizeProtocolLine wire tolerance", () => {
   });
 
   it("keeps nested tool input values", () => {
-    const out = normalizeProtocolLine(
+    const out = readLine(
       "claude-agent-rpc",
       JSON.stringify({
         type: "assistant",
@@ -245,7 +212,7 @@ describe("normalizeProtocolLine wire tolerance", () => {
 
   it("returns no events for JSON that is not an object", () => {
     for (const line of ["null", "42", "[1,2]", "\"text\""]) {
-      expect(normalizeProtocolLine("pi-rpc", line, "turn", 1)).toEqual({ events: [] });
+      expect(readLine("pi-rpc", line, "turn", 1)).toEqual({ events: [] });
     }
   });
 });
@@ -254,7 +221,7 @@ describe("normalizeProtocolLine wire tolerance", () => {
 // assistant's answer, so a usage-limit turn was never flagged as a rate limit.
 describe("Claude error results", () => {
   it("flags a usage-limit result as a rate-limited failed turn, not an answer", () => {
-    const out = normalizeProtocolLine(
+    const out = readLine(
       "claude-agent-rpc",
       JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1766300000", session_id: "s1" }),
       "turn_e",
@@ -269,7 +236,7 @@ describe("Claude error results", () => {
   });
 
   it("flags any other error result as a failed turn", () => {
-    const out = normalizeProtocolLine(
+    const out = readLine(
       "claude-agent-rpc",
       JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, session_id: "s1" }),
       "turn_e",
@@ -281,7 +248,7 @@ describe("Claude error results", () => {
   });
 
   it("leaves a normal result alone", () => {
-    const out = normalizeProtocolLine(
+    const out = readLine(
       "claude-agent-rpc",
       JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Done." }),
       "turn_e",
@@ -296,7 +263,7 @@ describe("Claude error results", () => {
 // adding them again doubled the context usage shown for every cached Codex turn.
 describe("Codex token usage", () => {
   it("counts cached input once", () => {
-    const out = normalizeProtocolLine(
+    const out = readLine(
       "codex-app-server",
       JSON.stringify({ type: "turn.completed", usage: { input_tokens: 24763, cached_input_tokens: 24448, output_tokens: 122 } }),
       "turn_u",

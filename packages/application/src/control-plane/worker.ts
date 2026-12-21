@@ -4,11 +4,19 @@
  * uploads, and the agent subprocess protocol. No SQLite store, so the worker bundle stays free of it.
  */
 export {
+  type AgentProcess,
+  agentProcess,
   type AgentProtocolKind,
-  buildAgentSubprocessEnv,
-  buildProtocolSpawnSpec,
+  type ChatMessage,
+  type CliAgentProvider,
+  CLI_AGENT_PROVIDERS,
   buildSanitizedOAuthEnv,
-  normalizeProtocolLine,
+  findAgentProvider,
+  loginProcess,
+  type NormalizedLineOutput,
+  readAgentLine,
+  runChatTurn,
+  type SignInStatus,
 } from "@tx-agent-kit/agents";
 export {
   type FactoryEventPayloadValue,

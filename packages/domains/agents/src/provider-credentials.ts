@@ -7,6 +7,7 @@
 import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { AGENT_PROVIDERS } from "./providers";
 import { providerCredentials, providerOAuthFlows } from "./schema.control-plane";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
@@ -121,18 +122,12 @@ export interface WorkerOAuthReport {
   }>;
 }
 
-const DEFAULT_PROVIDERS = [
-  { provider_id: "claude", display_name: "Claude Code", protocol: "claude-agent-rpc", default_model: "sonnet" },
-  { provider_id: "codex", display_name: "Codex (OpenAI)", protocol: "codex-app-server", default_model: "auto" },
-  { provider_id: "agy", display_name: "Antigravity (agy)", protocol: "acp", default_model: "auto" },
-  { provider_id: "pi", display_name: "Pi Agent", protocol: "pi-rpc", default_model: "auto" },
-  {
-    provider_id: "openai-compat",
-    display_name: "OpenAI-Compatible",
-    protocol: "openai-compat",
-    default_model: "gpt-4o-mini",
-  },
-] as const;
+const DEFAULT_PROVIDERS = AGENT_PROVIDERS.map((provider) => ({
+  provider_id: provider.providerId,
+  display_name: provider.displayName,
+  protocol: provider.protocol,
+  default_model: provider.defaultModel,
+}));
 
 const OAUTH_FLOW_STALE_MS = 10 * 60_000;
 const ACTIVE_FLOW_STATUSES: ReadonlyArray<OAuthFlowStatus> = ["pending", "awaiting_url", "awaiting_code"];

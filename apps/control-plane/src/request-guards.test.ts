@@ -4,7 +4,7 @@ import { Enqueued, must, readJson, testServers } from "./test-http";
 
 const token = "r11-secret-token";
 
-describe("Round 11 Enterprise Hardening & Audit Regressions", () => {
+describe("guards on event ingest, enrichments and run filters", () => {
   const servers = testServers();
   const boot = () => servers.boot({ workerBearerToken: token });
 

@@ -92,10 +92,10 @@ architecture: |
 
   ## Already holds (do not rebuild)
   - Run ids are unique: PK factory_runs.id (packages/application/src/control-plane/db/migrations.ts:53);
-    a repeated child id is a 409 (queues-andon.ts:252-253, test apps/control-plane/src/sweep-security.test.ts:771).
+    a repeated child id is a 409 (queues-andon.ts:252-253, test apps/control-plane/src/security-regressions.test.ts:771).
   - Attempt counter is monotonic and never reset by a reclaim: claim increments
     (packages/application/src/control-plane/db/execution-repo.ts:207), release leaves attempts alone
-    (execution-repo.ts:70-83); tests sweep-security.test.ts:87 and :548.
+    (execution-repo.ts:70-83); tests security-regressions.test.ts:87 and :548.
   - One holder per run: claimNextRun in BEGIN IMMEDIATE (execution-repo.ts:177-219); test
     apps/control-plane/src/chaos-security.test.ts:139.
   - A signal is durable before it is acknowledged and is buffered until awaited (durable-workflow.ts:384-436);

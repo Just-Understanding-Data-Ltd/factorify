@@ -19,7 +19,7 @@ const Renewed = Schema.Struct({ renewed: Schema.Boolean });
 
 const LeaseRow = Schema.Struct({ lease_expires_at: Schema.String });
 
-describe("control plane security regressions (2026-12-21 sweep)", () => {
+describe("control plane security regressions", () => {
   const servers = testServers();
   const { tempDir } = servers;
   const boot = (dir?: string) => servers.boot({ workerBearerToken: TOKEN, dir });

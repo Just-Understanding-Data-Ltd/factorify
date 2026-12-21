@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { safeCopyIfNotDesktop } from "./harness-files";
+import { safeCopyIfNotDesktop } from "./files";
 
 const dirs: Array<string> = [];
 afterEach(() => {

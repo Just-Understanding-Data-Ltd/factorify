@@ -1,0 +1,41 @@
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { Effect } from "effect";
+import type { SignInStatus } from "./provider";
+
+/**
+ * Copy an optional settings file into an isolated home, skipping links into ~/Desktop.
+ * The copy happens only when the isolated file is missing or older than the source: Codex and
+ * pi refresh OAuth tokens inside auth.json, and overwriting a refreshed copy on every turn
+ * would bring back a refresh token that has already been used.
+ */
+export const safeCopyIfNotDesktop = (src: string, dest: string): void => {
+  try {
+    if (!existsSync(src)) return;
+    if (lstatSync(src).isSymbolicLink() && readlinkSync(src).includes("/Desktop/")) return;
+    if (existsSync(dest) && statSync(dest).mtimeMs >= statSync(src).mtimeMs) return;
+    copyFileSync(src, dest);
+  } catch {
+    // Ignore optional config files
+  }
+};
+
+/** Make an isolated home's folders, with ~/Library linked in so the macOS Keychain stays reachable. */
+export const makeIsolatedHome = (realHome: string, isolatedHome: string, folders: ReadonlyArray<string>): void => {
+  for (const folder of ["", ".config", ...folders]) mkdirSync(join(isolatedHome, folder), { recursive: true });
+  const library = join(isolatedHome, "Library");
+  if (existsSync(library) || !existsSync(join(realHome, "Library"))) return;
+  try {
+    symlinkSync(join(realHome, "Library"), library);
+  } catch {
+    // Another turn linked it first
+  }
+};
+
+/** Read a sign-in status from the CLI's own file; "unknown" when the file cannot be read. */
+export const statusFromFile = (file: string, read: (text: string) => SignInStatus): Effect.Effect<SignInStatus> =>
+  Effect.try({
+    try: (): SignInStatus =>
+      existsSync(file) ? read(readFileSync(file, "utf8")) : { oauthStatus: "unauthenticated", oauthAccount: null },
+    catch: () => "unreadable" as const,
+  }).pipe(Effect.orElseSucceed((): SignInStatus => ({ oauthStatus: "unknown", oauthAccount: null })));
