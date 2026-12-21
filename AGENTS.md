@@ -108,9 +108,9 @@ Observability decisions: {"local":{"mode":"local"}}. Ask the user before choosin
 - Worktree stop/remove must preserve shared infrastructure and other worktrees. Only explicit `pnpm infra:stop --yes` may stop repository-owned shared services after checking active runtimes and locks. Never manage the external Temporal service or shared external infrastructure.
 - Run `pnpm test:hermetic` for changes to local resource ownership, setup, database scoping, native routing or teardown, alongside focused regressions and the usual lint/type checks.
 
-## Factorify Content Factory Architecture
+## Factorify Architecture
 
-Factorify is a modality- and domain-agnostic content factory platform built on `tx-agent-kit-edge` (Effect 4.2.1). Overview: [README.md](README.md); invariants: [docs/tx/index.md](docs/tx/index.md).
+Factorify is a domain-agnostic platform for running staged, reviewed work built on `tx-agent-kit-edge` (Effect 4.2.1). Overview: [README.md](README.md); invariants: [docs/tx/index.md](docs/tx/index.md).
 
 - **Deployment topology:** One always-on machine runs the control plane, its SQLite WAL database and the workbench. Workers with GPUs, ffmpeg or agent CLIs run on any machine that can reach it, and connect outbound. Machine names, addresses and accounts belong in ignored local config, never in tracked files (`packages/domains/factories/src/purity.test.ts`).
 - **Core domains (modality-agnostic first-class entities):** `factories` (code-first Effect DAGs with composable `human-review` nodes), `queues` (intake & resource queues with Effect TCP AIMD + latency-gradient adaptive backpressure across GPUs, centralised Remotion `render-host`, and agents), `hosts` (multi-host work-stealing pool + failover), `agents` (registered OAuth providers + standardized portable `AgentThread`s across all 4 protocols: `acp`, `claude-agent-rpc`, `codex-app-server`, `pi-rpc`), `factory-runs` (immutable `RunManifest` input provenance & artifacts), `spend` (AI & media spend ledger + hard caps + OAuth quota reserve floors), `rubrics` + `eval-results` (versioned per-run & retroactive evals), `annotations` (human output annotation + AI-vs-human judge calibration), and `bandit-arms` (Multi-Arm Bandit Thompson Sampling / UCB1 allocation).

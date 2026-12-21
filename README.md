@@ -1,10 +1,12 @@
 # Factorify
 
-Run content pipelines like a production line: queue work, hand it to workers on your own machines, review the output, and learn which variant performs best.
+Run repeatable work like a production line: queue it, hand it to workers on your own machines, review what comes back, and learn which way of doing it works best.
 
-Factorify is a self-hosted control plane, a worker and a web workbench, written in TypeScript on [Effect](https://effect.website). It doesn't care what you make. A *factory* describes the stages for one kind of output, and a private plugin adds your own prompts, voices and rubrics without touching the core.
+Factorify is a self-hosted control plane, a worker and a web workbench, written in TypeScript on [Effect](https://effect.website). It suits any job that has stages, costs money or time, and needs checking: agent coding tasks, research and reports, data processing, document handling, evaluations, or media production.
 
-> **Status: early.** The orchestration layer is well tested. Stage execution is not finished: today's worker does not run a factory's stages. It renders placeholder media, with optional ElevenLabs narration, and passes the run. See [what works today](#what-works-today).
+A *factory* describes the stages for one kind of work. Your own factories live in a private plugin, so your prompts, rules and scoring stay out of the core.
+
+> **Status: early.** The orchestration layer is well tested, and agent turns inside a run are real. Running a factory's stages is not finished: without an agent turn, today's worker produces a placeholder file (text, JSON, images or video) and passes the run. See [what works today](#what-works-today).
 
 ## Quick start
 
@@ -33,7 +35,7 @@ The run waits in its queue until a worker claims it.
 
 ### Start a worker
 
-A worker connects out to the control plane, so it can sit on any machine that can reach it. It needs `ffmpeg` to make images and video, and a Cloudflare R2 bucket for finished files. It refuses to start without the bucket settings.
+A worker connects out to the control plane, so it can sit on any machine that can reach it. It needs a Cloudflare R2 bucket for finished files, and `ffmpeg` only for image and video work. It refuses to start without the bucket settings.
 
 ```sh
 export FACTORIFY_CONTROL_PLANE_URL=http://127.0.0.1:4310
@@ -51,7 +53,7 @@ Set `ELEVENLABS_API_KEY` to allow paid narration. Set the same `FACTORIFY_WORKER
                     queues, runs, approvals, spend, bandits
 ```
 
-- **Factory:** the stages, output type, rubric and approval mode for one kind of output.
+- **Factory:** the stages, output type, scoring rubric and approval mode for one kind of work.
 - **Run:** one item going through a factory. Its status changes go through a single state machine, and each one is logged.
 - **Queue:** where runs wait. It has its own concurrency limit and pauses itself after repeated identical failures.
 - **Worker:** claims a run under a lease, and reports its result, cost and files.
@@ -86,7 +88,7 @@ Read this before you expose it to a network.
 
 ## Make your own factory
 
-Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, then change its factories, rubrics and arms. Everything there except the example is git-ignored, so private prompts and voices stay out of the repository. See [verticals](verticals/README.md).
+Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, then change its factories, rubrics and arms. Everything there except the example is git-ignored, so private prompts and settings stay out of the repository. See [verticals](verticals/README.md).
 
 ## Settings
 

@@ -215,11 +215,12 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(opts.r2Config ? { r2Config: opts.r2Config } : {}),
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
     });
+    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     const tokens: ControlPlaneTokens = {
       worker: opts.workerBearerToken,
       operator: opts.operatorToken,
       // A lookup that fails admits nobody.
-      accountRole: (token) => Option.getOrUndefined(Effect.runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
+      accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
     };
     const { execRepo, runtimeMetrics, backup: runBackup } = useCaseDeps;
     yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
