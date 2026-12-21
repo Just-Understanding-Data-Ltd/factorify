@@ -1,10 +1,12 @@
 # Factorify
 
-Run content pipelines like a production line: queue work, hand it to workers on your own machines, review the output, and learn which variant performs best.
+Run repeatable work like a production line: queue it, hand it to workers on your own machines, review what comes back, and learn which way of doing it works best.
 
-Factorify is a self-hosted control plane, a worker and a web workbench, written in TypeScript on [Effect](https://effect.website). It doesn't care what you make. A *factory* describes the stages for one kind of output, and a private plugin adds your own prompts, voices and rubrics without touching the core.
+Factorify is a self-hosted control plane, a worker and a web workbench, written in TypeScript on [Effect](https://effect.website). It suits any job that has stages, costs money or time, and needs checking: agent coding tasks, research and reports, data processing, document handling, evaluations, or media production.
 
-> **Status: early.** The orchestration layer is well tested. Stage execution is not finished: today's worker does not run a factory's stages. It renders placeholder media, with optional ElevenLabs narration, and passes the run. See [what works today](#what-works-today).
+A *factory* describes the stages for one kind of work. Your own factories live in a private plugin, so your prompts, rules and scoring stay out of the core.
+
+> **Status: early.** The orchestration layer is well tested, and agent turns inside a run are real. Running a factory's stages is not finished: without an agent turn, today's worker produces a placeholder file (text, JSON, images or video) and passes the run. See [what works today](#what-works-today).
 
 ## Quick start
 
@@ -33,7 +35,7 @@ The run waits in its queue until a worker claims it.
 
 ### Start a worker
 
-A worker connects out to the control plane, so it can sit on any machine that can reach it. It needs `ffmpeg` to make images and video, and a Cloudflare R2 bucket for finished files. It refuses to start without the bucket settings.
+A worker connects out to the control plane, so it can sit on any machine that can reach it. It needs a Cloudflare R2 bucket for finished files, and `ffmpeg` only for image and video work. It refuses to start without the bucket settings.
 
 ```sh
 export FACTORIFY_CONTROL_PLANE_URL=http://127.0.0.1:4310
@@ -51,7 +53,7 @@ Set `ELEVENLABS_API_KEY` to allow paid narration. Set the same `FACTORIFY_WORKER
                     queues, runs, approvals, spend, bandits
 ```
 
-- **Factory:** the stages, output type, rubric and approval mode for one kind of output.
+- **Factory:** the stages, output type, scoring rubric and approval mode for one kind of work.
 - **Run:** one item going through a factory. Its status changes go through a single state machine, and each one is logged.
 - **Queue:** where runs wait. It has its own concurrency limit and pauses itself after repeated identical failures.
 - **Worker:** claims a run under a lease, and reports its result, cost and files.
@@ -78,13 +80,15 @@ Code depends in one direction: `packages/domains` → `packages/application` →
 
 Read this before you expose it to a network.
 
-- The control plane listens on `127.0.0.1` by default. **Operator actions need no login:** anyone who can reach the port can use them, and some of them choose programs that workers run. Only bind it to a private network you trust, such as a Tailscale tailnet. Never put it on the public internet.
-- `FACTORIFY_WORKER_TOKEN` protects worker calls only, not operator ones.
+- The control plane listens on `127.0.0.1` by default, where anyone using the machine is an operator.
+- To reach it from elsewhere, set `FACTORIFY_OPERATOR_TOKEN` and `FACTORIFY_WORKER_TOKEN`, two different long random values. It refuses to start on another address, or with `FACTORIFY_ALLOWED_HOSTS`, without them. Your browser then asks you to sign in: any user name, with the operator token as the password.
+- Give each person, script or worker its own token instead of sharing those two: `pnpm factorify cp serviceAccounts.create --name ci --role operator` (or `--role worker`). The token is shown once, and `serviceAccounts.revoke` stops it at once.
+- **Guard the operator token like a root password:** an operator chooses programs that workers run. Neither token is encrypted over plain HTTP, so use a private network such as a Tailscale tailnet, or HTTPS.
 - Provider keys saved in the workbench are encrypted at rest. Don't put secrets in `config.toml`.
 
 ## Make your own factory
 
-Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, then change its factories, rubrics and arms. Everything there except the example is git-ignored, so private prompts and voices stay out of the repository. See [verticals](verticals/README.md).
+Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, then change its factories, rubrics and arms. Everything there except the example is git-ignored, so private prompts and settings stay out of the repository. See [verticals](verticals/README.md).
 
 ## Settings
 
@@ -95,6 +99,7 @@ Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>
 | `FACTORIFY_BIND_HOST`, `FACTORIFY_PORT` | control plane | Where it listens. Default `127.0.0.1:4310` |
 | `FACTORIFY_ALLOWED_HOSTS` | control plane | Extra host names it answers to, separated by commas |
 | `FACTORIFY_SQLITE_PATH`, `FACTORIFY_CONFIG_PATH` | control plane | Where the database and settings live |
+| `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
 | `FACTORIFY_URL` | CLI | The control plane to talk to |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |

@@ -8,7 +8,13 @@ import {
   type UseCaseOutcome,
 } from "@tx-agent-kit/application/control-plane";
 import { type HttpCtx, sendJson } from "./http-ctx";
-import { safeDecodePathSegment, verifyBearerTokenConstantTime } from "./http-security";
+import {
+  type ControlPlaneTokens,
+  isOperatorRequest,
+  operatorRequired,
+  safeDecodePathSegment,
+  verifyWorker,
+} from "./http-security";
 
 interface CompiledRoute {
   readonly useCase: RegisteredUseCase;
@@ -49,8 +55,8 @@ const queryFields = (query: URLSearchParams): Record<string, string> => {
 };
 
 /** Who is calling, for use cases whose rules depend on it (see `CallerSchema`). */
-const identifyCaller = (authHeader: string | undefined, workerBearerToken: string | undefined): Effect.Effect<ControlPlaneCaller> =>
-  verifyBearerTokenConstantTime(authHeader, workerBearerToken).pipe(
+const identifyCaller = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<ControlPlaneCaller> =>
+  verifyWorker(authHeader, tokens).pipe(
     Effect.as<ControlPlaneCaller>(authHeader ? "worker" : "local"),
     Effect.catch(() => Effect.succeed<ControlPlaneCaller>("operator")),
   );
@@ -65,22 +71,36 @@ const headerRecord = (headers: IncomingHttpHeaders): Record<string, string> => {
   return out;
 };
 
+/** Refuse a caller the use case is not for, by the token its auth asks for. */
+const authorize = (
+  useCase: RegisteredUseCase,
+  tokens: ControlPlaneTokens,
+  authHeader: string | undefined,
+): Effect.Effect<void, ControlPlaneError> => {
+  if (useCase.auth === "worker-bearer") return verifyWorker(authHeader, tokens);
+  if (useCase.auth === "signed-webhook" || useCase.alsoFor === "anyone" || tokens.operator === undefined) return Effect.void;
+  if (isOperatorRequest(authHeader, tokens)) return Effect.void;
+  return useCase.alsoFor === "workers" && tokens.worker !== undefined
+    ? verifyWorker(authHeader, tokens).pipe(Effect.mapError(operatorRequired))
+    : Effect.fail(operatorRequired());
+};
+
 /**
- * Run a use case for one caller, as every transport must: check the bearer token its auth asks
+ * Run a use case for one caller, as every transport must: check the token its auth asks
  * for, then read its input, identify the caller and run it. `caller` is set last, so no request
  * field can claim to be a worker.
  */
 export const invokeUseCase = (
   useCase: RegisteredUseCase,
   deps: ControlPlaneDeps,
-  workerBearerToken: string | undefined,
+  tokens: ControlPlaneTokens,
   authHeader: string | undefined,
   readInput: Effect.Effect<object, ControlPlaneError>,
 ): Effect.Effect<UseCaseOutcome, ControlPlaneError> =>
   Effect.gen(function* () {
-    if (useCase.auth === "worker-bearer") yield* verifyBearerTokenConstantTime(authHeader, workerBearerToken);
+    yield* authorize(useCase, tokens, authHeader);
     const input = yield* readInput;
-    const caller = yield* identifyCaller(authHeader, workerBearerToken);
+    const caller = yield* identifyCaller(authHeader, tokens);
     return yield* useCase.execute(deps, { ...input, caller });
   });
 
@@ -94,7 +114,7 @@ export const invokeUseCase = (
 export const makeUseCaseRouter = (
   useCases: ReadonlyArray<RegisteredUseCase>,
   deps: ControlPlaneDeps,
-  workerBearerToken: string | undefined,
+  tokens: ControlPlaneTokens,
 ) => {
   const routes = useCases.map(compile);
   return (ctx: HttpCtx): Effect.Effect<boolean, ControlPlaneError> =>
@@ -121,7 +141,7 @@ export const makeUseCaseRouter = (
             ...pathParams,
           };
         });
-        const outcome = yield* invokeUseCase(route.useCase, deps, workerBearerToken, ctx.authHeader, readInput);
+        const outcome = yield* invokeUseCase(route.useCase, deps, tokens, ctx.authHeader, readInput);
         sendJson(ctx.res, outcome.httpStatus, outcome.output);
         return true;
       }

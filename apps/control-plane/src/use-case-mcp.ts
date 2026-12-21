@@ -19,7 +19,7 @@ import {
   type RegisteredUseCase,
 } from "@tx-agent-kit/application/control-plane";
 import { type HttpCtx, sendJson } from "./http-ctx";
-import { BASE_SECURITY_HEADERS, errorResponse } from "./http-security";
+import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse } from "./http-security";
 import { invokeUseCase } from "./use-case-http";
 
 export const MCP_PATH = "/v1/mcp";
@@ -59,7 +59,7 @@ const writeResponse = async (res: ServerResponse, response: Response): Promise<v
 export const makeUseCaseMcp = (
   useCases: ReadonlyArray<RegisteredUseCase>,
   deps: ControlPlaneDeps,
-  workerBearerToken: string | undefined,
+  tokens: ControlPlaneTokens,
 ) => {
   const tools = deriveControlPlaneMcpTools();
   const routes = new Map(
@@ -81,7 +81,7 @@ export const makeUseCaseMcp = (
       Effect.flatMap((json) => decodeMcpArguments(route.entry, json)),
     );
     return Effect.runPromiseExit(
-      invokeUseCase(route.useCase, deps, workerBearerToken, authHeader, readInput).pipe(
+      invokeUseCase(route.useCase, deps, tokens, authHeader, readInput).pipe(
         Effect.map((outcome) => toolResult(outcome.httpStatus, outcome.output)),
         Effect.catch((err) => Effect.succeed(failureResult(err))),
       ),

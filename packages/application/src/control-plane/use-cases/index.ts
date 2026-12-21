@@ -15,6 +15,7 @@ import { factoryUseCases } from "./factories";
 import { providerUseCases } from "./providers";
 import { queueUseCases } from "./queues";
 import { quotaUseCases } from "./quotas";
+import { serviceAccountUseCases } from "./service-accounts";
 import { runTelemetryUseCases } from "./run-telemetry";
 import { runTranscriptUseCases } from "./run-transcripts";
 import { runControlUseCases } from "./run-control";
@@ -51,6 +52,7 @@ export const controlPlaneUseCases: ReadonlyArray<RegisteredUseCase> = [
   ...annotationUseCases,
   ...banditUseCases,
   ...quotaUseCases,
+  ...serviceAccountUseCases,
   ...enrichmentUseCases,
   ...runTelemetryUseCases,
   ...sessionUseCases,

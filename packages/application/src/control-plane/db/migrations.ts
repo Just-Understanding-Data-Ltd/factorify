@@ -641,6 +641,21 @@ const ANNOTATION_VIEWS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> =
 /** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
 const WORKFLOW_SIGNALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["request_id", "TEXT"]];
 
+/** Named operator and worker tokens; only a token's hash is stored. */
+const SERVICE_ACCOUNTS_DDL = `
+CREATE TABLE IF NOT EXISTS service_accounts (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  token_sha256 TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_service_accounts_token ON service_accounts(token_sha256);
+`;
+
 const POST_MIGRATION_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_runs_parent ON factory_runs(parent_run_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_runs_root ON factory_runs(root_run_id, depth ASC, created_at ASC);
@@ -678,6 +693,7 @@ UPDATE spend_entries SET cost_kind = 'billed' WHERE cost_kind = 'cash';
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     yield* db.exec(DDL);
+    yield* db.exec(SERVICE_ACCOUNTS_DDL);
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);

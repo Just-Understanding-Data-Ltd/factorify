@@ -19,7 +19,7 @@ const TAGS: Readonly<Record<string, EndpointSpec["tag"]>> = {
 
 const DESCRIPTIONS: Readonly<Record<ControlPlaneCatalogEntry["auth"], string>> = {
   "worker-bearer": "Needs the worker Bearer token.",
-  "tailscale-operator": "For operators on the control plane's network.",
+  "tailscale-operator": "For operators: needs the operator token when the control plane has one.",
   "signed-webhook": "Verified against the trigger's HMAC signature over the exact body sent.",
 };
 

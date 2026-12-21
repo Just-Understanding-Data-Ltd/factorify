@@ -1,6 +1,7 @@
 // Test-only row builders backed by @tx-agent-kit/testing.
 import { makeTableFactory } from "@tx-agent-kit/testing";
 import { user } from "./schema";
+import { serviceAccounts } from "./schema.control-plane";
 import {
   account,
   apikey,
@@ -115,7 +116,12 @@ export const createOauthConsentFactory = oauthConsentFactory.buildInsert;
 export const createOauthClientAssertionFactory =
   oauthClientAssertionFactory.buildInsert;
 
+export const serviceAccountsFactory = makeTableFactory(serviceAccounts);
+
+export const createServiceAccountsFactory = serviceAccountsFactory.buildInsert;
+
 export const testFactories = {
+  service_accounts: createServiceAccountsFactory,
   user: createUserFactory,
   session: createSessionFactory,
   account: createAccountFactory,

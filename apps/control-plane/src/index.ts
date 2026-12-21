@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync } from "n
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
-import { Cause, Effect, Fiber } from "effect";
+import { Cause, Effect, Fiber, Option } from "effect";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import {
   ControlPlaneError,
@@ -20,7 +20,7 @@ import {
   sweepControlPlane,
 } from "@tx-agent-kit/application/control-plane";
 import { sendJson } from "./http-ctx";
-import { BASE_SECURITY_HEADERS, checkCrossSiteCsrf, errorResponse } from "./http-security";
+import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { handleTransportRoute } from "./routes-transport";
 import { makeUseCaseRouter } from "./use-case-http";
@@ -116,11 +116,15 @@ export interface ControlPlaneServerOptions {
   readonly webDistDir?: string;
   readonly allowedArtifactsRoot?: string;
   readonly workerBearerToken?: string;
+  /** Asked of every operator request when set (FACTORIFY_OPERATOR_TOKEN); required beyond loopback. */
+  readonly operatorToken?: string;
   readonly resendApiKey?: string;
   readonly r2Config?: R2S3Config;
   /** Extra Host names a loopback control plane answers to (FACTORIFY_ALLOWED_HOSTS). */
   readonly allowedHosts?: ReadonlyArray<string>;
 }
+
+const MIN_OPERATOR_TOKEN_LENGTH = 16;
 
 const isLoopbackHost = (host: string): boolean =>
   host === "localhost" || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
@@ -162,6 +166,27 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         message: `Set FACTORIFY_WORKER_TOKEN before binding the control plane to ${opts.host}; without it any caller can act as a worker.`,
       });
     }
+    // An operator may read every run and set the programs workers start, so once another machine can
+    // reach the control plane (its address, or a proxy's host name it answers to) that needs a token.
+    const exposed = !isLoopbackHost(opts.host) || (opts.allowedHosts ?? []).length > 0;
+    if (!opts.operatorToken && exposed) {
+      return yield* new ControlPlaneError({
+        code: "bad_request",
+        message:
+          "Set FACTORIFY_OPERATOR_TOKEN before binding the control plane beyond loopback or setting FACTORIFY_ALLOWED_HOSTS; without it any caller can act as an operator.",
+      });
+    }
+    if (opts.operatorToken !== undefined) {
+      const problem =
+        opts.operatorToken.length < MIN_OPERATOR_TOKEN_LENGTH
+          ? `FACTORIFY_OPERATOR_TOKEN must be at least ${MIN_OPERATOR_TOKEN_LENGTH} characters`
+          : !opts.workerBearerToken
+            ? "FACTORIFY_OPERATOR_TOKEN needs FACTORIFY_WORKER_TOKEN as well, so workers can sign in as workers"
+            : opts.workerBearerToken === opts.operatorToken
+              ? "FACTORIFY_OPERATOR_TOKEN must differ from FACTORIFY_WORKER_TOKEN, or every worker is an operator"
+              : undefined;
+      if (problem !== undefined) return yield* new ControlPlaneError({ code: "bad_request", message: problem });
+    }
     const resolvedDbPath = expandHome(opts.dbPath);
     const db: SqliteDb = yield* openSqliteDb(resolvedDbPath);
     yield* runMigrations(db);
@@ -190,13 +215,20 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(opts.r2Config ? { r2Config: opts.r2Config } : {}),
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
     });
+    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const tokens: ControlPlaneTokens = {
+      worker: opts.workerBearerToken,
+      operator: opts.operatorToken,
+      // A lookup that fails admits nobody.
+      accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
+    };
     const { execRepo, runtimeMetrics, backup: runBackup } = useCaseDeps;
     yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
       Effect.mapError(({ code, message }) => new ControlPlaneError({ code, message })),
     );
     const activeSseResponses = new Set<ServerResponse>();
-    const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, opts.workerBearerToken);
-    const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, opts.workerBearerToken);
+    const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, tokens);
+    const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens);
 
     yield* execRepo.ensureQueue("default", "intake", 4);
     if (opts.verticalsDir) {
@@ -269,13 +301,16 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         // Before any handler: a browser on another site must not change state here.
         if (method !== "GET" && method !== "HEAD") yield* checkCrossSiteCsrf(req);
 
+        // Both check each use case's own auth.
+        if (yield* serveUseCase(ctx)) return;
+        if (yield* serveMcp(ctx)) return;
+
+        // Everything else is for operators: docs, live events, media, uploads and the workbench itself.
+        if (tokens.operator !== undefined && !isOperatorRequest(ctx.authHeader, tokens)) return yield* operatorRequired();
+
         if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses })) return;
 
         if (yield* handleRunAttachmentUpload(ctx, useCaseDeps)) return;
-
-        if (yield* serveUseCase(ctx)) return;
-
-        if (yield* serveMcp(ctx)) return;
 
         if ((method === "GET" || method === "HEAD") && serveStatic(method, url.pathname, res)) return;
         sendJson(res, 404, { error: "Not found", path: url.pathname });
@@ -284,6 +319,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           Effect.sync(() => {
             if (!res.headersSent) {
               const { status, body } = errorResponse(err);
+              // Makes a browser ask for the operator token.
+              if (status === 401 && tokens.operator !== undefined) res.setHeader("WWW-Authenticate", 'Basic realm="Factorify", charset="UTF-8"');
               sendJson(res, status, body);
             }
           }),
@@ -377,6 +414,7 @@ if (isMain) {
       webDistDir,
       ...(process.env.FACTORIFY_ARTIFACTS_ROOT ? { allowedArtifactsRoot: process.env.FACTORIFY_ARTIFACTS_ROOT } : {}),
       ...(process.env.FACTORIFY_WORKER_TOKEN ? { workerBearerToken: process.env.FACTORIFY_WORKER_TOKEN } : {}),
+      ...(process.env.FACTORIFY_OPERATOR_TOKEN ? { operatorToken: process.env.FACTORIFY_OPERATOR_TOKEN } : {}),
       ...(process.env.FACTORIFY_ALLOWED_HOSTS
         ? { allowedHosts: process.env.FACTORIFY_ALLOWED_HOSTS.split(",").filter((h) => h.trim().length > 0) }
         : {}),

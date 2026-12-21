@@ -26,7 +26,7 @@ export interface ControlPlaneMcpTool {
 
 const AUTH_NOTES: Readonly<Record<ControlPlaneCatalogEntry["auth"], string>> = {
   "worker-bearer": "Needs the worker Bearer token.",
-  "tailscale-operator": "For operators on the control plane's network.",
+  "tailscale-operator": "For operators: needs the operator token when the control plane has one.",
   "signed-webhook": "Checks the HMAC signature in headers over rawBody.",
 };
 

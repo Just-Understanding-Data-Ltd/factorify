@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import type { ServiceAccounts } from "@tx-agent-kit/auth";
 import type { AgentSessions, AgentTranscripts, ProviderCredentials, ProviderQuotas } from "@tx-agent-kit/agents";
 import type { Benchmarks, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@tx-agent-kit/factories";
 import type { RunArtifacts, RunEnrichments, RunHierarchy, RunMetrics, RunSpans } from "@tx-agent-kit/factory-runs";
@@ -63,6 +64,7 @@ export interface ControlPlaneDeps {
   readonly runHierarchy: RunHierarchy;
   readonly agentTranscripts: AgentTranscripts;
   readonly providerQuotas: ProviderQuotas;
+  readonly serviceAccounts: ServiceAccounts;
   readonly agentSessions: AgentSessions;
   readonly runMetrics: RunMetrics;
   readonly annotationViews: AnnotationViews;
@@ -106,6 +108,7 @@ export interface RegisteredUseCase {
   readonly area: string;
   readonly summary: string;
   readonly auth: ControlPlaneAuth;
+  readonly alsoFor?: "workers" | "anyone";
   readonly http: UseCaseHttp;
   readonly effects: UseCaseEffects;
   readonly deps: ReadonlyArray<keyof ControlPlaneDeps>;

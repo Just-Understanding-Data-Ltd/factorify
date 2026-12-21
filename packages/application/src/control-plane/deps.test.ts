@@ -42,6 +42,7 @@ const everyDep = {
   alerts: true,
   runArtifacts: true,
   runSpans: true,
+  serviceAccounts: true,
 } satisfies Record<keyof ControlPlaneDeps, true>;
 
 const dirs: Array<string> = [];

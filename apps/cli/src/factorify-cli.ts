@@ -17,6 +17,7 @@ import {
 interface FactorifyCliOptions {
   readonly baseUrl?: string;
   readonly bearerToken?: string;
+  readonly operatorToken?: string;
   readonly fetchImpl?: ControlPlaneFetch;
 }
 
@@ -189,18 +190,20 @@ export const runFactorifyCli = async (
     "http://127.0.0.1:4310"
   ).replace(/\/$/, "");
   const token = opts.bearerToken ?? process.env.FACTORIFY_WORKER_TOKEN ?? "";
-  const client = makeControlPlaneClient({
-    baseUrl,
-    ...(opts.fetchImpl ? { fetch: opts.fetchImpl } : {}),
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const operatorToken = opts.operatorToken ?? process.env.FACTORIFY_OPERATOR_TOKEN ?? "";
+  const client = makeControlPlaneClient({ baseUrl, ...(opts.fetchImpl ? { fetch: opts.fetchImpl } : {}) });
+  /** The token a use case asks for; an operator's call without an operator token sends the worker's, if any. */
+  const authFor = (entry: UseCaseContract): Record<string, string> => {
+    const sent = entry.auth === "worker-bearer" ? token : operatorToken || token;
+    return sent ? { Authorization: `Bearer ${sent}` } : {};
+  };
   const send = <C extends UseCaseContract>(
     entry: C,
     input: C["input"]["Encoded"],
     options: ControlPlaneCallOptions = {},
   ): Promise<Answer> =>
     Effect.runPromise(
-      Effect.result(client.call(entry, input, { ...options, signal: options.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) })),
+      Effect.result(client.call(entry, input, { ...options, headers: { ...authFor(entry), ...options.headers }, signal: options.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) })),
     );
 
   const [group, rawSub, arg3] = argv;

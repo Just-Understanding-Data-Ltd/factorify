@@ -46,6 +46,11 @@ export interface UseCaseContract {
   readonly summary: string;
   readonly auth: ControlPlaneAuth;
   /**
+   * Who else may call an operator's use case once an operator token is set: "workers", which need it
+   * to do their job, with their own token, or "anyone", without one. Absent for operators only.
+   */
+  readonly alsoFor?: "workers" | "anyone";
+  /**
    * Where the HTTP surface serves it. Query parameters, body fields and path parameters
    * (`:scheduleId`) are merged into the input in that order, so a path parameter wins and a body
    * cannot point the call at another record. Query values arrive as strings.

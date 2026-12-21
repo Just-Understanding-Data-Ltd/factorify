@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { openSqliteDb, runMigrations } from "@tx-agent-kit/application/control-plane";
 import { Claimed, Enqueued, WebhookCreated, must, readJson, testServers } from "./test-http";
 
+const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
 
 const Spend = Schema.Struct({
@@ -246,10 +247,14 @@ describe("control plane security regressions (2026-12-21 sweep)", () => {
   // Bound to loopback the worker token is optional and only cross-site requests were refused, so
   // after a DNS rebind a web page was same-origin and could read the whole API, keys included.
   it("a loopback control plane refuses requests addressed to another host name", async () => {
-    const { srv } = await servers.boot({ allowedHosts: ["studio.example.ts.net"] });
+    const { srv } = await servers.boot({
+      allowedHosts: ["studio.example.ts.net"],
+      workerBearerToken: TOKEN,
+      operatorToken: OPERATOR_TOKEN,
+    });
     const statusFor = (host: string) =>
       new Promise<number>((resolve, reject) => {
-        const req = httpRequest({ host: "127.0.0.1", port: srv.port, path: "/v1/queues", headers: { Host: host } }, (res) => {
+        const req = httpRequest({ host: "127.0.0.1", port: srv.port, path: "/v1/queues", headers: { Host: host, Authorization: `Bearer ${OPERATOR_TOKEN}` } }, (res) => {
           res.resume();
           resolve(res.statusCode ?? 0);
         });
@@ -540,7 +545,7 @@ describe("control plane security regressions (2026-12-21 sweep)", () => {
         dir,
         host,
         dbPath: join(dir, `${host.replace(/[^a-z0-9]/gi, "_")}-${workerBearerToken ? "t" : "n"}.db`),
-        ...(workerBearerToken ? { workerBearerToken } : {}),
+        ...(workerBearerToken ? { workerBearerToken, operatorToken: OPERATOR_TOKEN } : {}),
       });
     await expect(start("0.0.0.0")).rejects.toThrow(/FACTORIFY_WORKER_TOKEN/);
     await expect(start("127.0.0.1")).resolves.toBeDefined();
