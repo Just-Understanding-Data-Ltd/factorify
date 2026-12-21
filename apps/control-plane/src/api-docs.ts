@@ -61,7 +61,11 @@ export const buildOpenApiSpec = () => {
       tags: [ep.tag],
       summary: ep.summary,
       description: ep.description,
-      ...(ep.auth === "worker-bearer" ? { security: [{ workerBearer: [] }] } : {}),
+      ...(ep.auth === "worker-bearer"
+        ? { security: [{ workerBearer: [] }] }
+        : ep.auth === "tailscale-operator"
+          ? { security: [{ operatorBearer: [] }, { operatorBasic: [] }, {}] }
+          : {}),
       ...(allParams.length > 0 ? { parameters: allParams } : {}),
       ...(requestBody ? { requestBody } : {}),
       responses,
@@ -83,6 +87,8 @@ export const buildOpenApiSpec = () => {
     components: {
       securitySchemes: {
         workerBearer: { type: "http", scheme: "bearer", description: "Constant-time verified FACTORIFY_WORKER_TOKEN" },
+        operatorBearer: { type: "http", scheme: "bearer", description: "FACTORIFY_OPERATOR_TOKEN; asked for only when the server has one" },
+        operatorBasic: { type: "http", scheme: "basic", description: "Any user name, with FACTORIFY_OPERATOR_TOKEN as the password: how a browser signs in" },
       },
       schemas,
     },
@@ -134,7 +140,7 @@ export const renderWorkerApiMarkdown = (): string => {
     "## Security & Error Contract",
     "",
     "- **Worker endpoints** require constant-time verified `Authorization: Bearer <FACTORIFY_WORKER_TOKEN>` (returns `401` on mismatch).",
-    "- **Operator endpoints** bind strictly to loopback/Tailscale (`FACTORIFY_BIND_HOST`, default `127.0.0.1`) with `Sec-Fetch-Site: cross-site` CSRF protection.",
+    "- **Operator endpoints**, the workbench, the live event stream and media ask for `FACTORIFY_OPERATOR_TOKEN` when it is set (otherwise `401`): send `Authorization: Bearer <token>`, or sign in from a browser with any user name and the token as the password. It is required when `FACTORIFY_BIND_HOST` is not loopback (the default is `127.0.0.1`) or `FACTORIFY_ALLOWED_HOSTS` is set. Workers may also call the run hierarchy, event ingest and drain routes with their own token. Cross-site browser requests that change state are refused.",
     "- **Host check**: bound to loopback, the control plane only answers requests addressed to a loopback name (`127.0.0.1`, `localhost`, `[::1]`) or one listed in `FACTORIFY_ALLOWED_HOSTS` (comma-separated); any other Host gets 421, which blocks DNS rebinding.",
     '- **Error payload shape:** `{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | db_error | external_error"}`.',
     "",

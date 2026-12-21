@@ -5,6 +5,7 @@ export const checkHealth = contract({
   id: "admin.health",
   summary: "Report liveness with online workers, queue count and live event subscribers.",
   auth: "tailscale-operator",
+  alsoFor: "anyone",
   http: { method: "GET", path: "/health" },
   input: Schema.Struct({}),
 });

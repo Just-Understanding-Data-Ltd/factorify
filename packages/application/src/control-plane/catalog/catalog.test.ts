@@ -24,6 +24,7 @@ describe("control-plane catalog", () => {
         area: useCase.area,
         summary: useCase.summary,
         auth: useCase.auth,
+        ...(useCase.alsoFor ? { alsoFor: useCase.alsoFor } : {}),
         http: useCase.http,
         effects: useCase.effects,
         input: undefined,

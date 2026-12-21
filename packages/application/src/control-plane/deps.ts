@@ -1,3 +1,4 @@
+import { makeServiceAccounts } from "@tx-agent-kit/auth";
 import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@tx-agent-kit/agents";
 import { makeAnnotationViews } from "@tx-agent-kit/annotations";
 import { makeAlerts } from "@tx-agent-kit/audit";
@@ -85,6 +86,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     runHierarchy: makeRunHierarchy(db.orm),
     agentTranscripts: makeAgentTranscripts(db.orm),
     providerQuotas: makeProviderQuotas(db.orm),
+    serviceAccounts: makeServiceAccounts(db.orm),
     agentSessions: makeAgentSessions(db.orm),
     runMetrics: makeRunMetrics(db.orm),
     annotationViews: makeAnnotationViews(db.orm),

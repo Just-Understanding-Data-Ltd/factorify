@@ -9,6 +9,7 @@
     "./api": "./src/api.ts",
     "./schema": "./src/schema.ts",
     "./schema.internal": "./src/schema.internal.ts",
+    "./schema.control-plane": "./src/schema.control-plane.ts",
     "./testing": "./src/testing.ts"
   },
   "dependencies": {

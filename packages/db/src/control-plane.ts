@@ -3,6 +3,7 @@ import { controlPlaneTables as agents } from "@tx-agent-kit/agents/schema.contro
 import { controlPlaneTables as factoryRuns } from "@tx-agent-kit/factory-runs/schema.control-plane";
 import { controlPlaneTables as annotations } from "@tx-agent-kit/annotations/schema.control-plane";
 import { controlPlaneTables as hosts } from "@tx-agent-kit/hosts/schema.control-plane";
+import { controlPlaneTables as auth } from "@tx-agent-kit/auth/schema.control-plane";
 import { controlPlaneTables as audit } from "@tx-agent-kit/audit/schema.control-plane";
 
 /**
@@ -16,6 +17,7 @@ export const controlPlaneSchema = {
   ...annotations,
   ...hosts,
   ...audit,
+  ...auth,
 };
 
 export const controlPlaneOwnership = {
@@ -25,6 +27,7 @@ export const controlPlaneOwnership = {
   annotations,
   hosts,
   audit,
+  auth,
 };
 
 /**

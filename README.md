@@ -78,8 +78,10 @@ Code depends in one direction: `packages/domains` → `packages/application` →
 
 Read this before you expose it to a network.
 
-- The control plane listens on `127.0.0.1` by default. **Operator actions need no login:** anyone who can reach the port can use them, and some of them choose programs that workers run. Only bind it to a private network you trust, such as a Tailscale tailnet. Never put it on the public internet.
-- `FACTORIFY_WORKER_TOKEN` protects worker calls only, not operator ones.
+- The control plane listens on `127.0.0.1` by default, where anyone using the machine is an operator.
+- To reach it from elsewhere, set `FACTORIFY_OPERATOR_TOKEN` and `FACTORIFY_WORKER_TOKEN`, two different long random values. It refuses to start on another address, or with `FACTORIFY_ALLOWED_HOSTS`, without them. Your browser then asks you to sign in: any user name, with the operator token as the password.
+- Give each person, script or worker its own token instead of sharing those two: `pnpm factorify cp serviceAccounts.create --name ci --role operator` (or `--role worker`). The token is shown once, and `serviceAccounts.revoke` stops it at once.
+- **Guard the operator token like a root password:** an operator chooses programs that workers run. Neither token is encrypted over plain HTTP, so use a private network such as a Tailscale tailnet, or HTTPS.
 - Provider keys saved in the workbench are encrypted at rest. Don't put secrets in `config.toml`.
 
 ## Make your own factory
@@ -95,6 +97,7 @@ Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>
 | `FACTORIFY_BIND_HOST`, `FACTORIFY_PORT` | control plane | Where it listens. Default `127.0.0.1:4310` |
 | `FACTORIFY_ALLOWED_HOSTS` | control plane | Extra host names it answers to, separated by commas |
 | `FACTORIFY_SQLITE_PATH`, `FACTORIFY_CONFIG_PATH` | control plane | Where the database and settings live |
+| `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
 | `FACTORIFY_URL` | CLI | The control plane to talk to |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |

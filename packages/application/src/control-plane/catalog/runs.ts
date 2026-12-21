@@ -21,6 +21,7 @@ export const getRunHierarchy = contract({
   id: "runs.hierarchy",
   summary: "Read a run's sub-workflow tree, breadcrumb, journal, activities, events, transcript, signals and pending approvals.",
   auth: "tailscale-operator",
+  alsoFor: "workers",
   http: { method: "GET", path: "/v1/runs/:runId/hierarchy" },
   input: Schema.Struct({
     runId: Schema.String,

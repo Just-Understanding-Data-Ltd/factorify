@@ -47,14 +47,46 @@ export const safeDecodePathSegment = (raw: string, label: string): Effect.Effect
       }),
   });
 
-export const verifyBearerTokenConstantTime = (
-  authHeader: string | undefined,
-  expectedToken?: string,
-): Effect.Effect<void, ControlPlaneError> => {
-  if (!expectedToken) return Effect.void;
-  const actual = createHash("sha256").update(authHeader ?? "").digest();
-  const expected = createHash("sha256").update(`Bearer ${expectedToken}`).digest();
-  if (timingSafeEqual(actual, expected)) return Effect.void;
+/** The control plane's tokens. Without an operator token, being able to reach it is what admits an operator. */
+export interface ControlPlaneTokens {
+  readonly worker?: string | undefined;
+  readonly operator?: string | undefined;
+  /** The role of the active service account a token belongs to. */
+  readonly accountRole: (token: string) => "operator" | "worker" | undefined;
+}
+
+const sameSecret = (actual: string, expected: string): boolean =>
+  timingSafeEqual(createHash("sha256").update(actual).digest(), createHash("sha256").update(expected).digest());
+
+/** The token of a request: its Bearer token, or its HTTP Basic password. */
+const presentedToken = (authHeader: string | undefined): string | undefined => {
+  if (authHeader === undefined) return undefined;
+  const [, scheme, value] = /^(Basic|Bearer) (\S+)$/i.exec(authHeader) ?? [];
+  if (scheme === undefined || value === undefined) return undefined;
+  if (scheme.toLowerCase() === "bearer") return value;
+  const credentials = Buffer.from(value, "base64").toString("utf8");
+  return credentials.slice(credentials.indexOf(":") + 1);
+};
+
+/**
+ * Whether a request is an operator's, by the shared token or a service account's: as a Bearer token (the CLI, MCP clients), or as the
+ * password of HTTP Basic sign-in under any name. A browser asks for that itself and then sends it
+ * with the page, its requests, the live event stream and media.
+ */
+export const isOperatorRequest = (authHeader: string | undefined, tokens: ControlPlaneTokens): boolean => {
+  const token = presentedToken(authHeader);
+  if (token === undefined) return false;
+  return (tokens.operator !== undefined && sameSecret(token, tokens.operator)) || tokens.accountRole(token) === "operator";
+};
+
+export const operatorRequired = (): ControlPlaneError =>
+  new ControlPlaneError({ code: "unauthorized", message: "Operator token required" });
+
+/** Admit a worker, by the shared token or a service account's. Without a shared token anyone may act as one. */
+export const verifyWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> => {
+  if (!tokens.worker) return Effect.void;
+  const token = presentedToken(authHeader);
+  if (token !== undefined && (sameSecret(token, tokens.worker) || tokens.accountRole(token) === "worker")) return Effect.void;
   return Effect.fail(
     new ControlPlaneError({
       code: "unauthorized",

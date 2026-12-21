@@ -143,6 +143,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   await seed(deps, "enrichments.upsert", { runId: IDS.runId, enricherId: "probe", tags: ["a"] });
   await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "good", reviewer: "operator" });
   await seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });
+  await seed(deps, "serviceAccounts.create", { name: "ci", role: "operator" });
   await seed(deps, "quotas.upsert", { providerId: "claude", weeklyRemainingPct: 50 });
   await seed(deps, "schedules.create", {
     id: IDS.scheduleId,

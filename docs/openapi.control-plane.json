@@ -17,6 +17,16 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Constant-time verified FACTORIFY_WORKER_TOKEN"
+      },
+      "operatorBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "FACTORIFY_OPERATOR_TOKEN; asked for only when the server has one"
+      },
+      "operatorBasic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Any user name, with FACTORIFY_OPERATOR_TOKEN as the password: how a browser signs in"
       }
     },
     "schemas": {
@@ -3284,6 +3294,25 @@
           "customPanels"
         ]
       },
+      "ServiceAccountsCreateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "worker"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "role"
+        ]
+      },
       "ProvidersResolveCredentialsInput": {
         "type": "object",
         "properties": {
@@ -3773,6 +3802,15 @@
         ],
         "summary": "Control plane liveness, online worker count, and SSE subscriber count",
         "description": "Returns live service readiness and active worker/queue/SSE counts.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -3793,6 +3831,15 @@
         ],
         "summary": "List all registered compute workers and latest AIMD telemetry",
         "description": "Includes status, capabilities, cwnd, RAM/swap/disk free, and last heartbeat timestamp.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -4046,6 +4093,15 @@
         ],
         "summary": "Gracefully stop accepting new claims while finishing in-flight work",
         "description": "Callable by Tailscale operators from the Dashboard or by the worker itself on shutdown.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "workerId",
@@ -4114,6 +4170,15 @@
         ],
         "summary": "List all queues with TCP AIMD cwnd, ssthresh, and Andon failure counters",
         "description": "Returns queue concurrency windows and pause/drain status.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -4132,6 +4197,15 @@
         ],
         "summary": "Create or update a queue (no spend cap by default) and sync to config.toml",
         "description": "Persists the queue in SQLite and appends/updates its [[queues]] entry in config.toml. A new queue has no spend cap unless spendCapMillicents is provided; for an existing id, fields left out keep their current values (send spendCapMillicents: null to remove a cap).",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -4162,6 +4236,15 @@
         ],
         "summary": "Bulk enqueue up to 500 JSON items into a queue",
         "description": "Validates runId allowlist, imprints runConfigSha256, deduplicates by input_sha256 (duplicateRunIds names the existing runs), and emits run_created per run. A runId that already exists with another factory or input refuses the whole batch with 409.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "queueId",
@@ -4202,6 +4285,15 @@
         ],
         "summary": "Bulk enqueue up to 500 CSV rows into a queue",
         "description": "Parses header-mapped CSV lines safely with null-prototype records and emits run_created per run.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "queueId",
@@ -4260,6 +4352,15 @@
         ],
         "summary": "Deduplicate proposed topics against historical runs and enqueue unique ones",
         "description": "Hashes factoryId + title + payloadJson to reject intra-batch and historical duplicates; parses payload identically to push.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "queueId",
@@ -4300,6 +4401,15 @@
         ],
         "summary": "Pause queue intake (also supports /resume and /drain)",
         "description": "Prevents workers from claiming queued items from this queue and records audit + queue_paused event.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "queueId",
@@ -4330,6 +4440,15 @@
         ],
         "summary": "Index-backed keyset cursor paginated runs (zero OFFSET scans)",
         "description": "Uses SQLite row-value keyset seek (created_at, id) < (?, ?). Returns 400 on malformed cursor.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -4433,6 +4552,15 @@
         ],
         "summary": "Fetch single run detail with artifacts, metrics, sessions, spans, events, and view config",
         "description": "Complete hydrated inspection payload for one run.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4463,6 +4591,15 @@
         ],
         "summary": "Fetch DAG stage definitions, workflow journal checkpoints, sessions, and spans",
         "description": "Powers the interactive Flow DAG canvas and Trace Tree waterfall.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4493,6 +4630,15 @@
         ],
         "summary": "Fetch W3C trace spans for a run (flat waterfall or OTLP/JSON export)",
         "description": "Pass ?format=otlp for OpenTelemetry OTLP/JSON export.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4532,6 +4678,15 @@
         ],
         "summary": "Rewind or resume a run from any DAG node with stage-kind-specific inputs",
         "description": "fromStage must be in the run's pinned stage list (400 otherwise; 409 while a worker holds the run). Invalidates fromStage + downstream journal checkpoints by default, supersedes pending approvals, and records a run_reset event in the same transaction.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4572,6 +4727,15 @@
         ],
         "summary": "Cancel a run, at once or by a durable request its running attempt honours",
         "description": "A queued, sleeping, paused or review-held run ends cancelled at once (200), with its open activities cancelled and every open run below it asked to cancel. A running run keeps its lease and gets one durable cancel request (202); the attempt's completion then ends it cancelled. A finished run is 409.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4615,6 +4779,15 @@
         ],
         "summary": "Terminate an open run at once and take it off its worker",
         "description": "Ends the run terminated, clears its lease, records actor and reason in the run event and the audit log, cancels its open activities and asks every open run below it to cancel. The former worker's completion is refused with 409 while its spend is still recorded once. A finished run is 409.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4701,6 +4874,15 @@
         ],
         "summary": "List all content-hash cached enrichments (media probes, tags, transcripts, embeddings) for a run",
         "description": "Returns array-first probed media item metadata and custom vertical enricher rows.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4731,6 +4913,15 @@
         ],
         "summary": "Find semantically or visually similar past runs via multimodal embedding cosine similarity",
         "description": "Used by topic generators and explore arms to prevent repetitive near-duplicate outputs.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -4771,6 +4962,15 @@
         ],
         "summary": "Record a generic metric observation against a run (also supports GET)",
         "description": "Accepts manual, export, webhook, api, website, or connector observations.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4809,6 +5009,15 @@
         ],
         "summary": "List recorded custom real-world metrics for a run",
         "description": "Returns generic metric observations (export, website, webhook, api) tied to runId.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4839,6 +5048,15 @@
         ],
         "summary": "Stream final artifact with HTTP Range (206), strict MIME allowlist, and sandbox CSP",
         "description": "Supports GET and HEAD streaming from private R2 or confined local artifact storage.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -4883,6 +5101,15 @@
         ],
         "summary": "List all pending DurableDeferred human approval gates",
         "description": "Returns suspended runs awaiting human review.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -4903,6 +5130,15 @@
         ],
         "summary": "Resolve a pending DurableDeferred human approval gate (409 on double-resolve)",
         "description": "Atomically resolves pending gate, records annotation with ai_passed, writes audit_log, and emits approval_resolved.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "approvalId",
@@ -4946,6 +5182,15 @@
         ],
         "summary": "Record human annotation verdict & compute judge calibration (also supports GET)",
         "description": "Persists human verdict, tags, and notes; emits annotation_recorded instrumentation event.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -4974,6 +5219,15 @@
         ],
         "summary": "List recorded human annotations (optionally filtered by factoryId)",
         "description": "Returns verdict history, rubric criterion toggles, and reviewer notes.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -5005,6 +5259,15 @@
         ],
         "summary": "Persist customized Annotation Dashboard layout per factory (also GET and POST /reset)",
         "description": "Stores toggled panels, quick defect tags, verdict hotkeys, autoPlay/autoAdvance, and mobileCompactMode.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -5043,6 +5306,15 @@
         ],
         "summary": "Fetch persisted per-factory Annotation Dashboard layout config",
         "description": "Returns SQLite-persisted AnnotationViewConfig (or factory default preset).",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -5073,6 +5345,15 @@
         ],
         "summary": "Keyset cursor-paginated standardized instrumentation event ledger",
         "description": "Queries immutable factory_events (schemaVersion 1.0.0) covering run_created, run_claimed, run_stage_completed, worker_lease_renewed, and UI events.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "eventType",
@@ -5187,6 +5468,15 @@
         ],
         "summary": "Draft 2020-12 JSON Schema for the standardized Factorify instrumentation envelope",
         "description": "Auto-derived directly from FactoryEventEnvelopeSchema.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5207,6 +5497,15 @@
         ],
         "summary": "Live Server-Sent Events (SSE) stream of factory & worker events",
         "description": "Broadcasts standardized lifecycle events and heartbeats with graceful SIGTERM shutdown.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5263,6 +5562,15 @@
         ],
         "summary": "List canonical-to-native agent session mappings",
         "description": "Maps canonical Factorify sessionId to native harness IDs (Claude UUID, agy conv, Codex thread, pi file).",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -5294,6 +5602,15 @@
         ],
         "summary": "Manually trigger GEPA reflective candidate arm creation (also GET /v1/bandits)",
         "description": "Auto-trigger is OFF by default; always creates candidate arms without mutating live prompts.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5324,6 +5641,15 @@
         ],
         "summary": "List shipped example funnel templates (short-form video, editorial article, lifecycle email)",
         "description": "Starting templates users can customize with their own custom metric keys.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5344,6 +5670,15 @@
         ],
         "summary": "Evaluate conditional stage attribution for any user-defined metric funnel + GEPA feedback",
         "description": "Computes P(step[i] | step[i-1]) from arbitrary user-defined custom metrics and identifies the bottleneck stage.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5374,6 +5709,15 @@
         ],
         "summary": "Sample next outer-loop arm via Thompson Sampling with 10% minimum allocation floor",
         "description": "Executes two-level outer-loop arm allocation and emits bandit_arm_selected.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5404,6 +5748,15 @@
         ],
         "summary": "Apply weekly drift decay (default 0.95) across active bandit arms",
         "description": "Fades older platform-algorithm observations so bandits stay responsive to distribution shift.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -5434,6 +5787,15 @@
         ],
         "summary": "Promote a candidate arm to active or retire a dominated arm (Kill-and-Spawn)",
         "description": "Updates arm status with immutable audit_log and bandit_arm_status_changed event.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "armId",
@@ -5474,6 +5836,15 @@
         ],
         "summary": "Control plane p50/p95/p99 HTTP latency, error counts, RSS memory, and SQLite WAL size",
         "description": "Real-time operational health snapshot for dashboards and alerting.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5494,6 +5865,15 @@
         ],
         "summary": "Aggregated dashboard chart series (hourly throughput, rubric histogram, worker history, event counts)",
         "description": "Single SQLite round-trip backing Dashboard SVG charts.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5514,6 +5894,15 @@
         ],
         "summary": "Keyset cursor-paginated immutable audit log",
         "description": "Protected by SQLite BEFORE UPDATE and BEFORE DELETE immutability triggers.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "cursor",
@@ -5554,6 +5943,15 @@
         ],
         "summary": "Run mutex-guarded SQLite WAL VACUUM INTO backup to R2 and prune expired snapshots",
         "description": "Uses private 0o700 temp directory, PRAGMA integrity_check, and 24 hourly / 30 daily R2 retention.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5577,6 +5975,15 @@
         ],
         "summary": "Auto-generated OpenAPI 3.1.0 specification derived directly from Effect Schemas",
         "description": "Verified byte-for-byte in CI by apps/control-plane/src/docs-sync.test.ts.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5597,6 +6004,15 @@
         ],
         "summary": "MCP endpoint: one tool per control-plane use case",
         "description": "Stateless streamable-HTTP MCP server with JSON responses. Tools are derived from the use-case catalog; each call runs its use case with the same auth, caller identification and error body as its HTTP route, so worker tools need the worker Bearer token on the MCP request.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5617,6 +6033,15 @@
         ],
         "summary": "Read redacted control plane configuration (spend caps, optimizer, storage policy)",
         "description": "Returns active Factorify config with all secrets/tokens redacted.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5637,6 +6062,15 @@
         ],
         "summary": "List all loaded factory definitions from core and vertical plugins",
         "description": "Returns registered factories, stage DAG definitions, output types, and approval modes.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5657,6 +6091,15 @@
         ],
         "summary": "Reset a factory Annotation Dashboard layout back to its default preset",
         "description": "Discards custom layout edits and restores the view the factory's vertical plugin supplies, or the generic default AnnotationViewConfig when it supplies none.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -5687,6 +6130,15 @@
         ],
         "summary": "Resume a paused or draining intake queue",
         "description": "Transitions queue status back to active so workers can resume claiming runs.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "queueId",
@@ -5717,6 +6169,15 @@
         ],
         "summary": "Drain an intake queue so in-flight runs finish without claiming new work",
         "description": "Transitions queue status to draining and records immutable audit log.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "queueId",
@@ -5747,6 +6208,15 @@
         ],
         "summary": "List bandit arms with 95% Beta credible intervals and per-factory Kill-and-Spawn recommendations",
         "description": "Evaluates Kill-and-Spawn independently per factory so unrelated factories never cross-compare.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -5778,6 +6248,15 @@
         ],
         "summary": "Fetch one canonical agent session mapping by sessionId",
         "description": "Returns full session metadata for resuming or forking after process restart.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "sessionId",
@@ -5808,6 +6287,15 @@
         ],
         "summary": "Read current UTC daily cash spend totals and recent spend entries",
         "description": "Tracks billed provider spend against Factorify preflight spend caps.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5828,6 +6316,15 @@
         ],
         "summary": "List Andon Cord and operational alerts",
         "description": "Returns active and acknowledged alerts triggered by consecutive failures or health checks.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5848,6 +6345,15 @@
         ],
         "summary": "Acknowledge an active operational alert",
         "description": "Marks the alert acknowledged with timestamp and records an immutable audit entry.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "alertId",
@@ -5878,6 +6384,15 @@
         ],
         "summary": "Interactive HTML API documentation portal rendered from live Effect Schemas",
         "description": "Always in sync with /v1/openapi.json and docs/WORKER-API.md.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5898,6 +6413,15 @@
         ],
         "summary": "Auto-generated Markdown API guide matching docs/WORKER-API.md",
         "description": "Plain Markdown reference suitable for coding agents and worker authors.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -5918,6 +6442,15 @@
         ],
         "summary": "Fetch Temporal-style workflow hierarchy (breadcrumb, sub-workflows tree, activities, spans, events, agent turns)",
         "description": "Single read endpoint backing the run-level Temporal Compact, Timeline, Event History, and DAG views plus the T3 multimodal agent drawer.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -5966,6 +6499,15 @@
         ],
         "summary": "Spawn a first-class child sub-workflow linked to a parent run and stage",
         "description": "Creates a nested child run (up to depth 8) and records a linked child_workflow activity row on the parent run.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "parentRunId",
@@ -6006,6 +6548,15 @@
         ],
         "summary": "List durable Temporal-style activities and attempt history for a run",
         "description": "Preserves every scheduled/running/failed/completed attempt even after downstream stage rewinds.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6091,6 +6642,15 @@
         ],
         "summary": "List uploaded multimodal image/video attachments for a run",
         "description": "Returns stored attachment artifact metadata and streamable /v1/artifacts URLs.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6119,6 +6679,15 @@
         ],
         "summary": "Upload a validated PNG/JPEG/WebP/MP4/WebM attachment for multimodal agent DAG resume",
         "description": "Verifies magic bytes against declared Content-Type, enforces 15 MiB image / 100 MiB video limits, and stores in R2 or confined local storage.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6149,6 +6718,15 @@
         ],
         "summary": "List T3-style agent conversation turns for a run or forked session lineage",
         "description": "When sessionId is supplied, reconstructs parent session history up to forked_from_turn automatically.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6243,6 +6821,15 @@
         ],
         "summary": "Read multi-provider weekly quota snapshots and computed bandit pacing weights",
         "description": "Supports opt-in pacing across multiple coding-model bandit arms to maximize weekly subscription utilization without breaching reserve floors.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -6261,6 +6848,15 @@
         ],
         "summary": "Upsert a provider weekly/window quota snapshot for opt-in bandit pacing",
         "description": "Updates weekly remaining %, 5h window remaining %, reset timestamp, and reserve floor %.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6291,6 +6887,15 @@
         ],
         "summary": "List normalized T3-style client-to-agent streaming work-log, reasoning, tool-call, and compaction items",
         "description": "Returns chronological protocol-agnostic agent stream items across acp, claude-agent-rpc, codex-app-server, pi-rpc, and openai-compat.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6385,6 +6990,15 @@
         ],
         "summary": "Compact an agent session context window and insert a T3-style TimelineSystemDivider compaction boundary",
         "description": "Reduces active context token footprint, records a context_compaction stream boundary, and emits live SSE updates.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6425,6 +7039,15 @@
         ],
         "summary": "List durable workflow signals for a run",
         "description": "Lists waiting, delivered, and consumed DurableDeferred workflow signals (including human_approval signals) for the run.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6453,6 +7076,15 @@
         ],
         "summary": "Send a durable runtime signal to a workflow run",
         "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId>.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "runId",
@@ -6541,6 +7173,15 @@
         ],
         "summary": "List durable Effect Cron workflow schedules",
         "description": "Lists all active and paused schedules with Effect Cron-computed upcomingRuns previews and cron presets.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -6559,6 +7200,15 @@
         ],
         "summary": "Create a durable workflow schedule",
         "description": "Creates a SQLite-backed cron schedule validated with Effect Cron.parse, supporting overlap policies (skip, allow, buffer_one, cancel_other) and batch sizes.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6589,6 +7239,15 @@
         ],
         "summary": "Update, pause, or resume a workflow schedule",
         "description": "Updates cron expression, timezone, overlap policy, payload, or active/paused status and recomputes next_run_at via Effect Cron.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "scheduleId",
@@ -6627,6 +7286,15 @@
         ],
         "summary": "Delete a workflow schedule",
         "description": "Removes a schedule from SQLite. Previously triggered workflow runs are preserved.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "scheduleId",
@@ -6654,7 +7322,16 @@
           "Runs & DAG"
         ],
         "summary": "Read one schedule.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "scheduleId",
@@ -6685,6 +7362,15 @@
         ],
         "summary": "Trigger a workflow schedule immediately",
         "description": "Enqueues the schedule batch immediately without waiting for next_run_at.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "scheduleId",
@@ -6715,6 +7401,15 @@
         ],
         "summary": "Create a new bandit arm from typed factory payload inputs",
         "description": "Validates a typed JSON payload for a factory, computes a deterministic configHash, creates a new active or candidate bandit arm, and makes it immediately selectable in Schedules and Thompson Sampling.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6745,6 +7440,15 @@
         ],
         "summary": "Get headless workflow detail page view configuration for a factory",
         "description": "Returns the persisted WorkflowDetailViewConfig (default tab, visible tabs, section order/expansion, action toggles, custom metadata fields, and custom panels) or the default view.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -6773,6 +7477,15 @@
         ],
         "summary": "Update headless workflow detail page view configuration for a factory",
         "description": "Allows any headless consumer, CLI, vertical plugin, or UI to customize individual workflow detail views without changing frontend code.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
@@ -6813,9 +7526,123 @@
         ],
         "summary": "Reset workflow detail view configuration to defaults",
         "description": "Deletes the custom workflow view override for a factory and restores the default view.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/service-accounts": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "List the service accounts with their role and when each was last used or revoked; tokens are never shown.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Create a named operator or worker token. The token is in this answer only.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceAccountsCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/service-accounts/{accountId}": {
+      "delete": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Revoke a service account, so its token stops working at once.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "accountId",
             "in": "path",
             "required": true,
             "schema": {
@@ -6956,7 +7783,16 @@
           "Providers"
         ],
         "summary": "List every provider with its sign-in state. Keys appear only as a masked hint.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -6974,7 +7810,16 @@
           "Providers"
         ],
         "summary": "Add a custom provider, optionally with an API key stored encrypted.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7004,7 +7849,16 @@
           "Providers"
         ],
         "summary": "Start a sign-in flow for a provider, for a worker to pick up and drive.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "providerId",
@@ -7044,7 +7898,16 @@
           "Providers"
         ],
         "summary": "Read a sign-in flow: its status, sign-in URL and the worker's last message.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "providerId",
@@ -7082,7 +7945,16 @@
           "Providers"
         ],
         "summary": "Pass the one-time code the operator copied from the sign-in page to the worker's login.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "providerId",
@@ -7130,7 +8002,16 @@
           "Providers"
         ],
         "summary": "Cancel a sign-in flow. A flow that has already ended keeps its final state.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "providerId",
@@ -7168,7 +8049,16 @@
           "Providers"
         ],
         "summary": "Remove a provider's stored API key, returning it to OAuth sign-in.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "providerId",
@@ -7198,7 +8088,16 @@
           "Providers"
         ],
         "summary": "Change a provider's name, auth mode, key, paths, base URL or default model, or turn it off.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "providerId",
@@ -7236,7 +8135,16 @@
           "Providers"
         ],
         "summary": "Delete a custom provider. Built-in providers cannot be deleted.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "providerId",
@@ -7266,7 +8174,16 @@
           "Webhooks"
         ],
         "summary": "List every webhook trigger. Signing secrets appear only as a hint.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -7284,7 +8201,16 @@
           "Webhooks"
         ],
         "summary": "Create a signed webhook trigger for a factory. Its signing secret is returned this once.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7354,7 +8280,16 @@
           "Webhooks"
         ],
         "summary": "Send a trigger a delivery signed with its own secret, to check its filters and mapping.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "triggerId",
@@ -7394,7 +8329,16 @@
           "Webhooks"
         ],
         "summary": "List a trigger's recent deliveries and what became of each.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "triggerId",
@@ -7424,7 +8368,16 @@
           "Webhooks"
         ],
         "summary": "Rename a trigger, pause or resume it, or change its queue, arm or filters.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "triggerId",
@@ -7462,7 +8415,16 @@
           "Webhooks"
         ],
         "summary": "Delete a webhook trigger and its delivery log. Runs it already created are kept.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "triggerId",
@@ -7492,7 +8454,16 @@
           "Benchmarks"
         ],
         "summary": "List every benchmark suite with its case count, run count and last winning arm.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Success"
@@ -7510,7 +8481,16 @@
           "Benchmarks"
         ],
         "summary": "Create an empty benchmark suite for a factory.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -7540,7 +8520,16 @@
           "Benchmarks"
         ],
         "summary": "Take one case out of a suite. Answers 404 with ok false when the suite has no such case.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "suiteId",
@@ -7578,7 +8567,16 @@
           "Benchmarks"
         ],
         "summary": "Freeze a run as a case of a suite. Suite id `auto` uses, or creates, the run's factory suite.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "suiteId",
@@ -7618,7 +8616,16 @@
           "Benchmarks"
         ],
         "summary": "Replay every case of a suite offline against the given arms (default: up to four of the factory's arms) and rank them.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "suiteId",
@@ -7658,7 +8665,16 @@
           "Benchmarks"
         ],
         "summary": "Make an arm of the suite's factory active in the live rotation, after it won a replay.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "suiteId",
@@ -7698,7 +8714,16 @@
           "Benchmarks"
         ],
         "summary": "Read a suite with its cases and every replay's comparison matrix.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "suiteId",
@@ -7726,7 +8751,16 @@
           "Benchmarks"
         ],
         "summary": "Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite.",
-        "description": "For operators on the control plane's network.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
         "parameters": [
           {
             "name": "suiteId",

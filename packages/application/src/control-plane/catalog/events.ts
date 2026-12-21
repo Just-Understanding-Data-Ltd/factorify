@@ -29,6 +29,7 @@ export const ingestEvent = contract({
   id: "events.ingest",
   summary: "Record an instrumentation event from a worker, the CLI or the workbench.",
   auth: "tailscale-operator",
+  alsoFor: "workers",
   http: { method: "POST", path: "/v1/events/ingest", successStatus: 201 },
   input: FactoryEventEnvelopeSchema,
 });

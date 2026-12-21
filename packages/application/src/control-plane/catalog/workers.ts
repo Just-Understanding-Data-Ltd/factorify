@@ -41,6 +41,7 @@ export const drainWorker = contract({
   id: "workers.drain",
   summary: "Stop a worker taking new runs; it finishes its in-flight work. Callable by the worker or an operator.",
   auth: "tailscale-operator",
+  alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/drain" },
   input: WorkerIdInput,
 });

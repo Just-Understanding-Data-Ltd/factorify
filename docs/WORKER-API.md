@@ -16,7 +16,7 @@ Boot -> POST /v1/workers/register (exponential backoff) + emit worker_booted
 ## Security & Error Contract
 
 - **Worker endpoints** require constant-time verified `Authorization: Bearer <FACTORIFY_WORKER_TOKEN>` (returns `401` on mismatch).
-- **Operator endpoints** bind strictly to loopback/Tailscale (`FACTORIFY_BIND_HOST`, default `127.0.0.1`) with `Sec-Fetch-Site: cross-site` CSRF protection.
+- **Operator endpoints**, the workbench, the live event stream and media ask for `FACTORIFY_OPERATOR_TOKEN` when it is set (otherwise `401`): send `Authorization: Bearer <token>`, or sign in from a browser with any user name and the token as the password. It is required when `FACTORIFY_BIND_HOST` is not loopback (the default is `127.0.0.1`) or `FACTORIFY_ALLOWED_HOSTS` is set. Workers may also call the run hierarchy, event ingest and drain routes with their own token. Cross-site browser requests that change state are refused.
 - **Host check**: bound to loopback, the control plane only answers requests addressed to a loopback name (`127.0.0.1`, `localhost`, `[::1]`) or one listed in `FACTORIFY_ALLOWED_HOSTS` (comma-separated); any other Host gets 421, which blocks DNS rebinding.
 - **Error payload shape:** `{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | db_error | external_error"}`.
 
@@ -1270,11 +1270,51 @@ Response (200): `{"ok":true,"factoryId":"example-editorial","config":{"defaultTa
 
 **Read one schedule.** (Runs & DAG, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
 curl $FACTORIFY_URL/v1/schedules/{scheduleId}
+```
+
+Response: 200
+
+### `GET /v1/service-accounts`
+
+**List the service accounts with their role and when each was last used or revoked; tokens are never shown.** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
+
+For operators: needs the operator token when the control plane has one.
+
+
+```bash
+curl $FACTORIFY_URL/v1/service-accounts
+```
+
+Response: 200
+
+### `POST /v1/service-accounts`
+
+**Create a named operator or worker token. The token is in this answer only.** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
+
+For operators: needs the operator token when the control plane has one.
+
+- **Request Schema:** `ServiceAccountsCreateInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/service-accounts -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 201
+
+### `DELETE /v1/service-accounts/{accountId}`
+
+**Revoke a service account, so its token stops working at once.** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
+
+For operators: needs the operator token when the control plane has one.
+
+
+```bash
+curl -X DELETE $FACTORIFY_URL/v1/service-accounts/{accountId}
 ```
 
 Response: 200
@@ -1325,7 +1365,7 @@ Response: 200
 
 **List every provider with its sign-in state. Keys appear only as a masked hint.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1338,7 +1378,7 @@ Response: 200
 
 **Add a custom provider, optionally with an API key stored encrypted.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `ProvidersCreateInput`
 
@@ -1352,7 +1392,7 @@ Response: 201
 
 **Start a sign-in flow for a provider, for a worker to pick up and drive.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `ProvidersStartOAuthInput`
 
@@ -1366,7 +1406,7 @@ Response: 201
 
 **Read a sign-in flow: its status, sign-in URL and the worker's last message.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1379,7 +1419,7 @@ Response: 200
 
 **Pass the one-time code the operator copied from the sign-in page to the worker's login.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `ProvidersSubmitOAuthCodeInput`
 
@@ -1393,7 +1433,7 @@ Response: 200
 
 **Cancel a sign-in flow. A flow that has already ended keeps its final state.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1406,7 +1446,7 @@ Response: 200
 
 **Remove a provider's stored API key, returning it to OAuth sign-in.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1419,7 +1459,7 @@ Response: 200
 
 **Change a provider's name, auth mode, key, paths, base URL or default model, or turn it off.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `ProvidersUpdateInput`
 
@@ -1433,7 +1473,7 @@ Response: 200
 
 **Delete a custom provider. Built-in providers cannot be deleted.** (Providers, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1446,7 +1486,7 @@ Response: 200
 
 **List every webhook trigger. Signing secrets appear only as a hint.** (Webhooks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1459,7 +1499,7 @@ Response: 200
 
 **Create a signed webhook trigger for a factory. Its signing secret is returned this once.** (Webhooks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `WebhooksCreateInput`
 
@@ -1486,7 +1526,7 @@ Response: 200
 
 **Send a trigger a delivery signed with its own secret, to check its filters and mapping.** (Webhooks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1499,7 +1539,7 @@ Response: 200
 
 **List a trigger's recent deliveries and what became of each.** (Webhooks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1512,7 +1552,7 @@ Response: 200
 
 **Rename a trigger, pause or resume it, or change its queue, arm or filters.** (Webhooks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `WebhooksUpdateInput`
 
@@ -1526,7 +1566,7 @@ Response: 200
 
 **Delete a webhook trigger and its delivery log. Runs it already created are kept.** (Webhooks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1539,7 +1579,7 @@ Response: 200
 
 **List every benchmark suite with its case count, run count and last winning arm.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1552,7 +1592,7 @@ Response: 200
 
 **Create an empty benchmark suite for a factory.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `BenchmarksCreateInput`
 
@@ -1566,7 +1606,7 @@ Response: 201
 
 **Take one case out of a suite. Answers 404 with ok false when the suite has no such case.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1579,7 +1619,7 @@ Response: 200
 
 **Freeze a run as a case of a suite. Suite id `auto` uses, or creates, the run's factory suite.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `BenchmarksAddCaseInput`
 
@@ -1593,7 +1633,7 @@ Response: 200
 
 **Replay every case of a suite offline against the given arms (default: up to four of the factory's arms) and rank them.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `BenchmarksReplayInput`
 
@@ -1607,7 +1647,7 @@ Response: 200
 
 **Make an arm of the suite's factory active in the live rotation, after it won a replay.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 - **Request Schema:** `BenchmarksPromoteInput`
 
@@ -1621,7 +1661,7 @@ Response: 200
 
 **Read a suite with its cases and every replay's comparison matrix.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -1634,7 +1674,7 @@ Response: 200
 
 **Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite.** (Benchmarks, auth: `tailscale-operator`)
 
-For operators on the control plane's network.
+For operators: needs the operator token when the control plane has one.
 
 
 ```bash
@@ -5080,6 +5120,30 @@ Response: 200
     "actions",
     "customMetadataFields",
     "customPanels"
+  ]
+}
+```
+
+### `ServiceAccountsCreateInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "operator",
+        "worker"
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "role"
   ]
 }
 ```
