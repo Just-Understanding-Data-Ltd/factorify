@@ -1,0 +1,30 @@
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.138.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    restart: unless-stopped
+    user: "0:0"
+    volumes:
+      - ./collector.gcp.yaml:/etc/otelcol/config.yaml:ro
+      - collector-state:/var/lib/otelcol
+      - ${GOOGLE_APPLICATION_CREDENTIALS:?Provide a host credential path}:/run/secrets/google.json:ro
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google.json
+      GCP_PROJECT_ID: ${GCP_PROJECT_ID:?Choose a GCP project}
+      GCP_LOCATION: ${GCP_LOCATION:-europe-west2}
+      OTEL_COLLECTOR_INSTANCE_ID: ${OTEL_COLLECTOR_INSTANCE_ID:?Choose a unique collector host identity}
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:?Choose staging or prod}
+    # No host ports. Only cloudflared can reach the OTLP receiver.
+    networks: [telemetry]
+    mem_limit: 256m
+  tunnel:
+    image: cloudflare/cloudflared:2025.9.1
+    command: ["tunnel", "--no-autoupdate", "run"]
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${OTEL_TUNNEL_TOKEN:?Inject the tunnel token from 1Password}
+    networks: [telemetry]
+volumes:
+  collector-state:
+networks:
+  telemetry:

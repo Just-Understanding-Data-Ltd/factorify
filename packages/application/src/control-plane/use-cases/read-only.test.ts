@@ -1,0 +1,242 @@
+import { createHash } from "node:crypto";
+import { Effect, Exit } from "effect";
+import { describe, expect, it } from "vitest";
+import { controlPlaneCatalog } from "../catalog";
+import type { SqliteDb } from "../db/sqlite";
+import type { ControlPlaneDeps } from "../use-case";
+import {
+  addBenchmarkCase,
+  controlPlaneUseCases,
+  createBenchmark,
+  createWebhook,
+  startProviderOAuth,
+  testWebhook,
+} from "./index";
+import { getAnnotationView, saveAnnotationView } from "./annotations";
+import { getWorkflowView, saveWorkflowView } from "./factories";
+import { openUseCaseTestDeps } from "./testing";
+
+// INV-DISPATCH-023: a GET reads. Every catalog entry served with GET runs against a database seeded
+// through the write use cases, and no table may change: same row count, same content hash.
+
+/** Row count and a hash of every row, in rowid order, for each table. */
+const snapshot = (db: SqliteDb): Readonly<Record<string, string>> => {
+  const tables = db.raw
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+    .all()
+    .map((row) => String(row.name));
+  return Object.fromEntries(
+    tables.map((table) => {
+      const rows = db.raw.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all();
+      const hash = createHash("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 16);
+      return [table, `${rows.length}:${hash}`];
+    }),
+  );
+};
+
+/** The tables whose snapshot differs. */
+const changedTables = (before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>) =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((table) => before[table] !== after[table]);
+
+const execute = (deps: ControlPlaneDeps, id: string, raw: object) => {
+  const useCase = controlPlaneUseCases.find((candidate) => candidate.id === id);
+  if (!useCase) throw new Error(`No use case ${id}`);
+  return useCase.execute(deps, raw);
+};
+
+/** Run a write use case for seeding; it must succeed. */
+const seed = (deps: ControlPlaneDeps, id: string, raw: object) => Effect.runPromise(Effect.asVoid(execute(deps, id, raw)));
+
+const getEntries = controlPlaneCatalog.filter((entry) => entry.http.method === "GET");
+
+/** The path parameters of a GET entry, filled from `ids`. */
+const pathInput = (path: string, ids: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    [...path.matchAll(/:([A-Za-z]+)/g)].map(([, name = ""]) => [name, ids[name] ?? `missing-${name}`]),
+  );
+
+/** Run every GET entry, each against its own before/after snapshot. */
+const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, string>>) => {
+  const results: Array<{ readonly id: string; readonly changed: ReadonlyArray<string>; readonly outcome: string }> = [];
+  for (const entry of getEntries) {
+    const before = snapshot(deps.db);
+    const exit = await Effect.runPromiseExit(execute(deps, entry.id, pathInput(entry.http.path, ids)));
+    const failure = Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail") : undefined;
+    const outcome = Exit.isSuccess(exit) ? "ok" : failure?._tag === "Fail" ? failure.error.code : "defect";
+    results.push({ id: entry.id, changed: changedTables(before, snapshot(deps.db)), outcome });
+  }
+  return results;
+};
+
+/** What the server does at boot before it serves anything. */
+const boot = (deps: ControlPlaneDeps) =>
+  Effect.runPromise(
+    Effect.all([deps.execRepo.ensureQueue("default", "intake", 4), deps.providerCredentials.ensureDefaults()]),
+  );
+
+const BASE_IDS = {
+  factoryId: "f-read",
+  runId: "run-read",
+  scheduleId: "sch-read",
+  sessionId: "sess-read",
+  providerId: "claude",
+};
+
+/**
+ * Seed every area through its write use cases (factories, rubrics, approval gates and alerts have
+ * none, so they are inserted); returns the ids of the records the GETs read.
+ */
+const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Readonly<Record<string, string>>> => {
+  const IDS = BASE_IDS;
+  db.raw
+    .prepare(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb', 'R', '1', 85, '[]', '2026-12-01T00:00:00Z')`)
+    .run();
+  db.raw
+    .prepare(
+      `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
+       VALUES (?, 'Read factory', '1', 'video', '[]', 'rb', '2026-12-01T00:00:00Z')`,
+    )
+    .run(IDS.factoryId);
+  await seed(deps, "workers.register", { workerId: "w-read", hostSlug: "studio", name: "Reader", capabilities: [], caller: "worker" });
+  await seed(deps, "queues.push", {
+    queueId: "default",
+    factoryId: IDS.factoryId,
+    items: [
+      { runId: IDS.runId, title: "Read run", payloadJson: "{}" },
+      { runId: "run-read-2", title: "Second run", payloadJson: "{}" },
+    ],
+  });
+  await seed(deps, "workers.heartbeat", { workerId: "w-read", inFlight: 0, caller: "worker" });
+  await seed(deps, "workers.claim", { workerId: "w-read", caller: "worker" });
+  await seed(deps, "sessions.upsert", {
+    sessionId: IDS.sessionId,
+    runId: IDS.runId,
+    stageId: "script",
+    protocol: "acp",
+    providerId: "claude",
+    nativeSessionId: "native-1",
+  });
+  await seed(deps, "runs.recordActivity", {
+    runId: IDS.runId,
+    stageId: "script",
+    activityName: "write",
+    status: "running",
+    workerId: "w-read",
+    attempt: 1,
+  });
+  await seed(deps, "runs.recordMetric", { runId: IDS.runId, metricKey: "views", value: 3, unit: "count", source: "manual" });
+  await seed(deps, "transcripts.recordMessage", {
+    runId: IDS.runId,
+    sessionId: IDS.sessionId,
+    stageId: "script",
+    role: "assistant",
+    contentText: "Hello",
+  });
+  await seed(deps, "transcripts.recordStreamItem", {
+    runId: IDS.runId,
+    sessionId: IDS.sessionId,
+    stageId: "script",
+    itemType: "reasoning",
+    detailText: "Thinking",
+  });
+  await seed(deps, "signals.await", { runId: IDS.runId, signalName: "go", stageId: "script", workerId: "w-read", attempt: 1 });
+  await seed(deps, "enrichments.upsert", { runId: IDS.runId, enricherId: "probe", tags: ["a"] });
+  await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "good", reviewer: "operator" });
+  await seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });
+  await seed(deps, "quotas.upsert", { providerId: "claude", weeklyRemainingPct: 50 });
+  await seed(deps, "schedules.create", {
+    id: IDS.scheduleId,
+    name: "Read schedule",
+    factoryId: IDS.factoryId,
+    cronExpr: "0 9 * * *",
+  });
+  await seed(deps, "schedules.trigger", { scheduleId: IDS.scheduleId });
+  await seed(deps, "workers.complete", {
+    workerId: "w-read",
+    caller: "worker",
+    runId: IDS.runId,
+    attempt: 1,
+    stageId: "script",
+    ok: true,
+    durationMs: 1200,
+    costMillicents: 40,
+    providerId: "claude",
+    artifactUri: "file:///tmp/read.mp4",
+    artifactSha256: "abc",
+    artifactMimeType: "video/mp4",
+    artifactBytes: 10,
+    rubricScore0to100: 90,
+    sessionId: IDS.sessionId,
+  });
+  db.raw
+    .prepare(
+      `INSERT INTO approval_gates (id, run_id, factory_id, gate_id, mode, status, deferred_token, created_at)
+       VALUES ('apr-read', 'run-read-2', ?, 'review', 'needs_human_approve', 'pending', 'deferred:run-read-2', '2026-12-01T00:00:00Z')`,
+    )
+    .run(IDS.factoryId);
+  db.raw
+    .prepare(
+      `INSERT INTO alerts (id, dedupe_key, kind, severity, title, detail, from_address, created_at)
+       VALUES ('alert-read', 'k', 'andon', 'warning', 'Andon', 'Three failures', 'a@b.c', '2026-12-01T00:00:00Z')`,
+    )
+    .run();
+  db.raw
+    .prepare(
+      `INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, wake_at, created_at, updated_at)
+       VALUES ('j-read', 'run-read-2', 'sleep', 'run-read-2:sleep', 'sleeping', '2099-01-01T00:00:00Z', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+    )
+    .run();
+  // Tables no use case writes today still get a row, so a GET that touched them would show.
+  db.raw.exec(`
+    INSERT INTO agents (id, protocol, account_email, host_slug, default_model, updated_at)
+      VALUES ('agent-read', 'acp', 'a@b.c', 'studio', 'auto', '2026-12-01T00:00:00Z');
+    INSERT INTO agent_threads (id, session_id, turn_index, event_tag, payload_json, created_at)
+      VALUES ('thread-read', 'sess-read', 0, 'turn', '{}', '2026-12-01T00:00:00Z');
+    INSERT INTO eval_results (id, run_id, rubric_id, rubric_version, overall_score, passed, judge_model, created_at)
+      VALUES ('eval-read', 'run-read', 'rb', '1', 90, 1, 'judge', '2026-12-01T00:00:00Z');
+  `);
+  const { config: annotationView } = await Effect.runPromise(getAnnotationView.run(deps, { factoryId: IDS.factoryId }));
+  await Effect.runPromise(saveAnnotationView.run(deps, { ...annotationView, presetName: "Read preset" }));
+  const { config: workflowView } = await Effect.runPromise(getWorkflowView.run(deps, { factoryId: IDS.factoryId }));
+  await Effect.runPromise(saveWorkflowView.run(deps, { ...workflowView, factoryId: IDS.factoryId }));
+  const { suite } = await Effect.runPromise(createBenchmark.run(deps, { name: "Read suite", factoryId: IDS.factoryId }));
+  await Effect.runPromise(addBenchmarkCase.run(deps, { suiteId: suite.id, runId: IDS.runId }));
+  await seed(deps, "benchmarks.replay", { suiteId: suite.id });
+  const { trigger } = await Effect.runPromise(createWebhook.run(deps, { name: "Read hook", factoryId: IDS.factoryId }));
+  await Effect.runPromise(testWebhook.run(deps, { triggerId: trigger.id, rawBody: "{\"a\":1}" }));
+  const { flow } = await Effect.runPromise(startProviderOAuth.run(deps, { providerId: IDS.providerId }));
+  // A sign-in nobody finished, long ago: reading it must not expire it.
+  db.raw
+    .prepare(`UPDATE provider_oauth_flows SET created_at = '2026-01-01T00:00:00Z', updated_at = '2026-01-01T00:00:00Z'`)
+    .run();
+  return { ...IDS, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
+};
+
+describe("GET use cases are read-only", () => {
+  // @spec INV-DISPATCH-023
+  it("changes no table when every GET runs against a freshly booted database", async () => {
+    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps());
+    await boot(deps);
+
+    const results = await runEveryGet(deps, BASE_IDS);
+
+    expect(results.filter((r) => r.changed.length > 0)).toEqual([]);
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-023
+  it("changes no table when every GET runs against a seeded database", async () => {
+    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps());
+    await boot(deps);
+    const ids = await seedDatabase(deps, db);
+    const emptyTables = Object.entries(snapshot(db)).filter(([, state]) => state.startsWith("0:"));
+    expect(emptyTables).toEqual([]);
+
+    const results = await runEveryGet(deps, ids);
+
+    expect(results.filter((r) => r.changed.length > 0)).toEqual([]);
+    expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
+    expect(results).toHaveLength(getEntries.length);
+    await Effect.runPromise(db.close());
+  });
+});

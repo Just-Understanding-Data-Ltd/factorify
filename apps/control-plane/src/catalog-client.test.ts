@@ -1,0 +1,119 @@
+import { Effect, Schema } from "effect";
+import { describe, expect, it } from "vitest";
+import {
+  controlPlaneContracts as cp,
+  findCatalogEntry,
+  makeControlPlaneClient,
+} from "@tx-agent-kit/application/control-plane/catalog";
+import { must, readJson, testServers } from "./test-http";
+
+const ScheduleCreated = Schema.Struct({ schedule: Schema.Struct({ id: Schema.String }) });
+const Enqueued = Schema.Struct({ enqueued: Schema.Array(Schema.String) });
+
+/** Every request the client sends, by method and URL, passed on to the real fetch. */
+const recordingFetch = () => {
+  const sent: Array<{ readonly method: string; readonly url: string; readonly contentType: string | null }> = [];
+  const fetchImpl = (url: string, init: RequestInit) => {
+    sent.push({ method: init.method ?? "GET", url, contentType: new Headers(init.headers).get("content-type") });
+    return fetch(url, init);
+  };
+  return { sent, fetchImpl };
+};
+
+describe("control-plane client against the HTTP adapter", () => {
+  const { boot } = testServers();
+
+  it("sends a JSON body, fills path parameters and puts GET fields in the query string", async () => {
+    const { base } = await boot();
+    const { sent, fetchImpl } = recordingFetch();
+    const client = makeControlPlaneClient({ baseUrl: `${base}/`, fetch: fetchImpl });
+
+    const created = await Effect.runPromise(
+      client.call(cp.schedules.createSchedule, { name: "Nightly", factoryId: "example-editorial", cronExpr: "0 7 * * *" }),
+    );
+    expect(created.status).toBe(201);
+    const scheduleId = Schema.decodeUnknownSync(ScheduleCreated)(created.body).schedule.id;
+    expect(sent[0]).toEqual({ method: "POST", url: `${base}/v1/schedules`, contentType: "application/json" });
+
+    const read = await Effect.runPromise(client.call(cp.schedules.getSchedule, { scheduleId }));
+    expect(sent[1]?.url).toBe(`${base}/v1/schedules/${scheduleId}`);
+    expect(read.text).toBe(await (await fetch(`${base}/v1/schedules/${scheduleId}`)).text());
+
+    await readJson(
+      fetch(`${base}/v1/queues/default/push`, {
+        method: "POST",
+        body: JSON.stringify({ factoryId: "example-editorial", items: [{ title: "Rivers", payloadJson: "{}" }] }),
+      }),
+      Enqueued,
+    );
+    const runs = await Effect.runPromise(client.call(cp.runTelemetry.listRuns, { factoryId: "example-editorial", limit: "1" }));
+    expect(sent[2]).toEqual({ method: "GET", url: `${base}/v1/runs?factoryId=example-editorial&limit=1`, contentType: null });
+    expect(runs.text).toBe(await (await fetch(`${base}/v1/runs?factoryId=example-editorial&limit=1`)).text());
+  });
+
+  it("sends a raw-body field as the body and the rest in the query string", async () => {
+    const { base } = await boot();
+    const { sent, fetchImpl } = recordingFetch();
+    const client = makeControlPlaneClient({ baseUrl: base, fetch: fetchImpl });
+    const pushed = await Effect.runPromise(
+      client.call(
+        cp.queues.pushCsvToQueue,
+        { queueId: "morning", csv: "title\nHello\nWorld\n", factoryId: "example-editorial" },
+        { headers: { "Content-Type": "text/csv" } },
+      ),
+    );
+    expect(Schema.decodeUnknownSync(Enqueued)(pushed.body).enqueued).toHaveLength(2);
+    expect(sent[0]).toEqual({
+      method: "POST",
+      url: `${base}/v1/queues/morning/push-csv?factoryId=example-editorial`,
+      contentType: "text/csv",
+    });
+  });
+
+  it("fails with the status and the server's error body", async () => {
+    const { base } = await boot();
+    const client = makeControlPlaneClient({ baseUrl: base });
+    const error = await Effect.runPromise(Effect.flip(client.call(cp.schedules.getSchedule, { scheduleId: "missing" })));
+    expect(error).toMatchObject({
+      reason: "status",
+      status: 404,
+      body: { error: 'Schedule "missing" not found', code: "not_found" },
+      message: 'Schedule "missing" not found',
+    });
+  });
+
+  it("sends the client's headers, so a worker route needs the token exactly as over plain HTTP", async () => {
+    const { base } = await boot({ workerBearerToken: "secret-tok" });
+    const worker = { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"] };
+    const anonymous = makeControlPlaneClient({ baseUrl: base });
+    const refused = await Effect.runPromise(Effect.flip(anonymous.call(cp.workers.registerWorker, worker)));
+    expect(refused).toMatchObject({ reason: "status", status: 401, body: { code: "unauthorized" } });
+
+    const authorised = makeControlPlaneClient({ baseUrl: base, headers: { Authorization: "Bearer secret-tok" } });
+    const registered = await Effect.runPromise(authorised.call(cp.workers.registerWorker, worker));
+    expect(registered.status).toBeLessThan(300);
+  });
+
+  it("refuses input the server would refuse, without sending it", async () => {
+    const { sent, fetchImpl } = recordingFetch();
+    const client = makeControlPlaneClient({ baseUrl: "http://127.0.0.1:9", fetch: fetchImpl });
+    const entry = must(findCatalogEntry("schedules.create"), "schedules.create");
+    const missingCron = await Effect.runPromise(Effect.flip(client.call(entry, { name: "Nightly", factoryId: "f" })));
+    expect(missingCron.reason).toBe("input");
+    expect(missingCron.message).toContain("schedules.create");
+    const missingPath = await Effect.runPromise(Effect.flip(client.call(cp.schedules.getSchedule, { scheduleId: "" })));
+    expect(missingPath.reason).toBe("input");
+    const nestedQuery = await Effect.runPromise(
+      Effect.flip(client.call(must(findCatalogEntry("runs.list"), "runs.list"), { factoryId: ["a", "b"] })),
+    );
+    expect(nestedQuery.reason).toBe("input");
+    expect(sent).toEqual([]);
+  });
+
+  it("reports a control plane that does not answer as a transport failure", async () => {
+    const { base, close } = await boot();
+    await close();
+    const error = await Effect.runPromise(Effect.flip(makeControlPlaneClient({ baseUrl: base }).call(cp.queues.listQueues, {})));
+    expect(error).toMatchObject({ reason: "transport", status: 0, text: "" });
+  });
+});

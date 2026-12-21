@@ -1,0 +1,101 @@
+import { Schema } from "effect";
+import { type WebhookDeliveryStatus, WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "@tx-agent-kit/factories/api";
+import { contract } from "./contract";
+
+const TriggerIdInput = Schema.Struct({ triggerId: Schema.String });
+
+/** How each delivery outcome answers the sender: a refusal tells it whether retrying can help. */
+const DELIVERY_HTTP_STATUS = {
+  enqueued: 201,
+  filtered: 200,
+  duplicate: 200,
+  unauthorized: 401,
+  disabled: 409,
+  not_found: 404,
+} as const satisfies Record<WebhookDeliveryStatus, number>;
+
+export const listWebhooks = contract({
+  id: "webhooks.list",
+  summary: "List every webhook trigger. Signing secrets appear only as a hint.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/webhooks" },
+  input: Schema.Struct({}),
+});
+
+export const createWebhook = contract({
+  id: "webhooks.create",
+  summary: "Create a signed webhook trigger for a factory. Its signing secret is returned this once.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/webhooks", successStatus: 201 },
+  input: Schema.Struct({
+    name: Schema.String,
+    factoryId: Schema.String,
+    queueId: Schema.optionalKey(Schema.String),
+    armId: Schema.optionalKey(Schema.String),
+    signingSecret: Schema.optionalKey(Schema.String),
+    signatureHeader: Schema.optionalKey(Schema.String),
+    idempotencyHeader: Schema.optionalKey(Schema.String),
+    filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
+    payloadMap: Schema.optionalKey(Schema.Array(WebhookPayloadMapEntrySchema)),
+  }),
+});
+
+export const ingestWebhook = contract({
+  id: "webhooks.ingest",
+  summary: "Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run.",
+  auth: "signed-webhook",
+  http: {
+    method: "POST",
+    path: "/v1/webhooks/:triggerId/ingest",
+    rawBodyField: "rawBody",
+    headersField: "headers",
+    status: (result: { readonly status: WebhookDeliveryStatus }) => DELIVERY_HTTP_STATUS[result.status],
+  },
+  input: Schema.Struct({
+    ...TriggerIdInput.fields,
+    rawBody: Schema.String,
+    headers: Schema.Record(Schema.String, Schema.String),
+  }),
+});
+
+export const testWebhook = contract({
+  id: "webhooks.test",
+  summary: "Send a trigger a delivery signed with its own secret, to check its filters and mapping.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/webhooks/:triggerId/test", rawBodyField: "rawBody" },
+  input: Schema.Struct({ ...TriggerIdInput.fields, rawBody: Schema.String }),
+  effects: { idempotent: false },
+});
+
+export const listWebhookDeliveries = contract({
+  id: "webhooks.listDeliveries",
+  summary: "List a trigger's recent deliveries and what became of each.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/webhooks/:triggerId/deliveries" },
+  input: TriggerIdInput,
+});
+
+export const updateWebhook = contract({
+  id: "webhooks.update",
+  summary: "Rename a trigger, pause or resume it, or change its queue, arm or filters.",
+  auth: "tailscale-operator",
+  http: { method: "PUT", path: "/v1/webhooks/:triggerId" },
+  input: Schema.Struct({
+    ...TriggerIdInput.fields,
+    name: Schema.optionalKey(Schema.String),
+    enabled: Schema.optionalKey(Schema.Boolean),
+    queueId: Schema.optionalKey(Schema.String),
+    armId: Schema.optionalKey(Schema.String),
+    filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
+  }),
+});
+
+export const deleteWebhook = contract({
+  id: "webhooks.delete",
+  summary: "Delete a webhook trigger and its delivery log. Runs it already created are kept.",
+  auth: "tailscale-operator",
+  http: { method: "DELETE", path: "/v1/webhooks/:triggerId" },
+  input: TriggerIdInput,
+});
+
+export const webhookContracts = [listWebhooks, createWebhook, ingestWebhook, testWebhook, listWebhookDeliveries, updateWebhook, deleteWebhook] as const;

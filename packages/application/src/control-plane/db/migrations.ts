@@ -1,0 +1,688 @@
+import { Effect, Schema } from "effect";
+import type { ControlPlaneError } from "../schemas";
+import type { SqliteDb } from "./sqlite";
+
+const DDL = `
+CREATE TABLE IF NOT EXISTS queues (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'intake',
+  status TEXT NOT NULL DEFAULT 'active',
+  priority_policy TEXT NOT NULL DEFAULT 'weighted-priority',
+  min_concurrency INTEGER NOT NULL DEFAULT 1,
+  max_concurrency INTEGER NOT NULL DEFAULT 3,
+  cwnd INTEGER NOT NULL DEFAULT 1,
+  ssthresh INTEGER NOT NULL DEFAULT 3,
+  rtt_ewma_ms REAL,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  last_failure_sig TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workers (
+  worker_id TEXT PRIMARY KEY,
+  host_slug TEXT NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'online',
+  capabilities_json TEXT NOT NULL,
+  max_concurrency INTEGER NOT NULL DEFAULT 2,
+  in_flight INTEGER NOT NULL DEFAULT 0,
+  cwnd INTEGER NOT NULL DEFAULT 1,
+  rtt_ewma_ms REAL,
+  ram_free_gb REAL,
+  swap_used_mb REAL,
+  disk_free_gb REAL,
+  version TEXT,
+  registered_at TEXT NOT NULL,
+  last_heartbeat_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS factories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  version TEXT NOT NULL,
+  output_type TEXT NOT NULL,
+  stages_json TEXT NOT NULL,
+  default_rubric_id TEXT NOT NULL,
+  approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve',
+  auto_approve_min_score REAL DEFAULT 88,
+  plugin_id TEXT NOT NULL DEFAULT 'core',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS factory_runs (
+  id TEXT PRIMARY KEY,
+  factory_id TEXT NOT NULL,
+  queue_id TEXT NOT NULL,
+  arm_id TEXT NOT NULL DEFAULT 'default',
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  current_stage TEXT NOT NULL DEFAULT 'script',
+  priority TEXT NOT NULL DEFAULT 'normal',
+  input_sha256 TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  timeline_ast_json TEXT,
+  leased_by_worker TEXT,
+  lease_expires_at TEXT,
+  rubric_score REAL,
+  blocker_count INTEGER DEFAULT 0,
+  human_verdict TEXT,
+  final_artifact_uri TEXT,
+  final_artifact_sha256 TEXT,
+  cost_millicents INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  published_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_runs_queue_status ON factory_runs(queue_id, status);
+CREATE INDEX IF NOT EXISTS idx_runs_factory ON factory_runs(factory_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_input_sha ON factory_runs(factory_id, input_sha256);
+
+CREATE TABLE IF NOT EXISTS workflow_journal (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  activity_name TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL,
+  result_json TEXT,
+  wake_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approval_gates (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  gate_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  deferred_token TEXT NOT NULL,
+  decision TEXT,
+  reviewer TEXT,
+  note TEXT,
+  rewind_to_stage TEXT,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_status ON approval_gates(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  backend TEXT NOT NULL,
+  storage_key TEXT NOT NULL,
+  uri TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  retention_class TEXT NOT NULL DEFAULT 'final',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_artifacts_run ON artifacts(run_id);
+
+CREATE TABLE IF NOT EXISTS alerts (
+  id TEXT PRIMARY KEY,
+  dedupe_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  severity TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  from_address TEXT NOT NULL,
+  acknowledged INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_dedupe ON alerts(dedupe_key, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS run_metrics (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  arm_id TEXT NOT NULL,
+  metric_key TEXT NOT NULL,
+  value REAL NOT NULL,
+  unit TEXT NOT NULL,
+  source TEXT NOT NULL,
+  observed_at TEXT NOT NULL,
+  lag_hours REAL,
+  tags_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_metrics_run ON run_metrics(run_id, metric_key);
+CREATE INDEX IF NOT EXISTS idx_metrics_factory ON run_metrics(factory_id, metric_key);
+
+CREATE TABLE IF NOT EXISTS rubrics (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  version TEXT NOT NULL,
+  pass_threshold REAL NOT NULL DEFAULT 85,
+  criteria_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS eval_results (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  rubric_id TEXT NOT NULL,
+  rubric_version TEXT NOT NULL,
+  overall_score REAL NOT NULL,
+  passed INTEGER NOT NULL,
+  blocker_ids_json TEXT NOT NULL DEFAULT '[]',
+  criteria_json TEXT NOT NULL DEFAULT '[]',
+  judge_model TEXT NOT NULL,
+  artifact_sha256 TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_evals_run ON eval_results(run_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS annotations (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  reviewer TEXT NOT NULL,
+  note TEXT,
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  criterion_overrides_json TEXT NOT NULL DEFAULT '{}',
+  ai_passed INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_annotations_run ON annotations(run_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS annotation_views (
+  factory_id TEXT PRIMARY KEY,
+  config_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bandit_arms (
+  id TEXT PRIMARY KEY,
+  factory_id TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  parent_arm_id TEXT,
+  optimizer TEXT,
+  config_json TEXT NOT NULL,
+  trials INTEGER NOT NULL DEFAULT 0,
+  successes INTEGER NOT NULL DEFAULT 0,
+  reward_sum REAL NOT NULL DEFAULT 0,
+  total_cost_millicents INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_arms_factory ON bandit_arms(factory_id, status);
+
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY,
+  protocol TEXT NOT NULL,
+  account_email TEXT NOT NULL,
+  host_slug TEXT NOT NULL,
+  default_model TEXT NOT NULL,
+  five_hour_remaining_pct REAL,
+  weekly_remaining_pct REAL,
+  resets_at TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_sessions (
+  session_id TEXT PRIMARY KEY,
+  run_id TEXT,
+  stage_id TEXT,
+  protocol TEXT NOT NULL,
+  provider_id TEXT NOT NULL,
+  native_session_id TEXT NOT NULL,
+  workspace_path TEXT,
+  parent_session_id TEXT,
+  forked_from_turn INTEGER,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_run ON agent_sessions(run_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_native ON agent_sessions(protocol, native_session_id);
+
+CREATE TABLE IF NOT EXISTS agent_threads (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  run_id TEXT,
+  stage_id TEXT,
+  turn_index INTEGER NOT NULL,
+  event_tag TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_threads_session ON agent_threads(session_id, turn_index);
+
+CREATE TABLE IF NOT EXISTS spend_entries (
+  id TEXT PRIMARY KEY,
+  run_id TEXT,
+  queue_id TEXT,
+  factory_id TEXT,
+  provider_id TEXT NOT NULL,
+  cost_kind TEXT NOT NULL,
+  millicents INTEGER NOT NULL,
+  units_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_spend_created ON spend_entries(created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_runs_keyset ON factory_runs(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_fac_status_keyset ON factory_runs(factory_id, status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_stage_keyset ON factory_runs(current_stage, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_journal_due_clocks ON workflow_journal(status, wake_at ASC);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id TEXT PRIMARY KEY,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  resource_type TEXT NOT NULL,
+  resource_id TEXT NOT NULL,
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_keyset ON audit_log(created_at DESC, id DESC);
+CREATE TRIGGER IF NOT EXISTS trg_audit_no_update
+  BEFORE UPDATE ON audit_log
+  BEGIN SELECT RAISE(ABORT, 'audit_log is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
+  BEFORE DELETE ON audit_log
+  BEGIN SELECT RAISE(ABORT, 'audit_log is immutable'); END;
+
+CREATE TABLE IF NOT EXISTS run_spans (
+  id TEXT PRIMARY KEY,
+  trace_id TEXT NOT NULL,
+  span_id TEXT NOT NULL,
+  parent_span_id TEXT,
+  run_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  stage_kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  worker_id TEXT,
+  session_id TEXT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  cost_millicents INTEGER NOT NULL DEFAULT 0,
+  metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_spans_run ON run_spans(run_id, started_at ASC);
+
+CREATE TABLE IF NOT EXISTS worker_heartbeats (
+  id TEXT PRIMARY KEY,
+  worker_id TEXT NOT NULL,
+  in_flight INTEGER NOT NULL,
+  cwnd INTEGER NOT NULL,
+  ram_free_gb REAL,
+  swap_used_mb REAL,
+  disk_free_gb REAL,
+  recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_worker_hb ON worker_heartbeats(worker_id, recorded_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_runs_lease ON factory_runs(status, lease_expires_at);
+CREATE INDEX IF NOT EXISTS idx_runs_status_keyset ON factory_runs(status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_fac_keyset ON factory_runs(factory_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_hb_recorded ON worker_heartbeats(recorded_at DESC);
+CREATE INDEX IF NOT EXISTS idx_journal_run ON workflow_journal(run_id, created_at ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_approvals_pending_unique
+  ON approval_gates(run_id, gate_id) WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS factory_events (
+  event_id TEXT PRIMARY KEY,
+  schema_version TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  source TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  trace_id TEXT,
+  run_id TEXT,
+  factory_id TEXT,
+  queue_id TEXT,
+  stage_id TEXT,
+  worker_id TEXT,
+  session_id TEXT,
+  payload_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_events_keyset ON factory_events(occurred_at DESC, event_id DESC);
+CREATE INDEX IF NOT EXISTS idx_events_run ON factory_events(run_id, occurred_at ASC);
+CREATE INDEX IF NOT EXISTS idx_events_type ON factory_events(event_type, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_events_factory ON factory_events(factory_id, occurred_at DESC);
+CREATE TRIGGER IF NOT EXISTS trg_events_no_update
+  BEFORE UPDATE ON factory_events
+  BEGIN SELECT RAISE(ABORT, 'factory_events is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_events_no_delete
+  BEFORE DELETE ON factory_events
+  BEGIN SELECT RAISE(ABORT, 'factory_events is immutable'); END;
+
+CREATE TABLE IF NOT EXISTS run_enrichments (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  enricher_id TEXT NOT NULL,
+  schema_version TEXT NOT NULL DEFAULT '1.0.0',
+  artifact_sha256 TEXT NOT NULL DEFAULT '',
+  transcript_text TEXT,
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  features_json TEXT NOT NULL DEFAULT '{}',
+  embedding_model TEXT,
+  embedding_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(run_id, enricher_id, artifact_sha256, schema_version)
+);
+CREATE INDEX IF NOT EXISTS idx_enrichments_run ON run_enrichments(run_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_enrichments_factory ON run_enrichments(factory_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_approvals_pending_run ON approval_gates(run_id) WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS run_activities (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  activity_name TEXT NOT NULL,
+  activity_kind TEXT NOT NULL DEFAULT 'activity',
+  attempt INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  worker_id TEXT,
+  session_id TEXT,
+  child_run_id TEXT,
+  idempotency_key TEXT,
+  scheduled_at TEXT NOT NULL,
+  started_at TEXT,
+  completed_at TEXT,
+  duration_ms INTEGER,
+  input_json TEXT NOT NULL DEFAULT '{}',
+  output_json TEXT,
+  failure_json TEXT,
+  cost_millicents INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activities_run_stage
+  ON run_activities(run_id, stage_id, attempt ASC, scheduled_at ASC);
+CREATE INDEX IF NOT EXISTS idx_activities_child
+  ON run_activities(child_run_id) WHERE child_run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_activities_run_status
+  ON run_activities(run_id, status);
+
+CREATE TABLE IF NOT EXISTS agent_messages (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  turn_index INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'normal',
+  content_text TEXT NOT NULL DEFAULT '',
+  attachments_json TEXT NOT NULL DEFAULT '[]',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_messages_run
+  ON agent_messages(run_id, stage_id, turn_index ASC, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_agent_messages_session
+  ON agent_messages(session_id, turn_index ASC, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS agent_stream_items (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  protocol TEXT NOT NULL DEFAULT 'claude-agent-rpc',
+  turn_index INTEGER NOT NULL DEFAULT 0,
+  item_type TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'completed',
+  title TEXT NOT NULL DEFAULT '',
+  detail_text TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  duration_ms INTEGER,
+  used_tokens INTEGER,
+  max_tokens INTEGER,
+  cached_tokens INTEGER,
+  reasoning_tokens INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_stream_items_run
+  ON agent_stream_items(run_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_stream_items_session
+  ON agent_stream_items(session_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS provider_quotas (
+  provider_id TEXT PRIMARY KEY,
+  weekly_remaining_pct REAL NOT NULL,
+  window_remaining_pct REAL,
+  weekly_reset_at TEXT NOT NULL,
+  reserve_floor_pct REAL NOT NULL DEFAULT 5,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workflow_signals (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  stage_id TEXT,
+  signal_name TEXT NOT NULL,
+  deferred_token TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  sender TEXT NOT NULL DEFAULT 'operator',
+  note TEXT,
+  approval_id TEXT,
+  created_at TEXT NOT NULL,
+  delivered_at TEXT,
+  consumed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_signals_run
+  ON workflow_signals(run_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_workflow_signals_pending
+  ON workflow_signals(run_id, signal_name, status);
+
+CREATE TABLE IF NOT EXISTS workflow_views (
+  factory_id TEXT PRIMARY KEY,
+  config_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workflow_schedules (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  queue_id TEXT NOT NULL DEFAULT 'default',
+  arm_id TEXT NOT NULL DEFAULT 'default',
+  cron_expr TEXT NOT NULL,
+  timezone TEXT NOT NULL DEFAULT 'UTC',
+  status TEXT NOT NULL DEFAULT 'active',
+  overlap_policy TEXT NOT NULL DEFAULT 'skip',
+  batch_size INTEGER NOT NULL DEFAULT 1,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  next_run_at TEXT NOT NULL,
+  last_run_at TEXT,
+  last_run_id TEXT,
+  total_runs INTEGER NOT NULL DEFAULT 0,
+  skipped_runs INTEGER NOT NULL DEFAULT 0,
+  buffered_pending INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_schedules_due
+  ON workflow_schedules(status, next_run_at ASC);
+
+CREATE TABLE IF NOT EXISTS provider_credentials (
+  provider_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  protocol TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  auth_mode TEXT NOT NULL DEFAULT 'oauth',
+  encrypted_api_key TEXT,
+  key_hint TEXT,
+  binary_path TEXT,
+  home_path TEXT,
+  base_url TEXT,
+  default_model TEXT,
+  is_builtin INTEGER NOT NULL DEFAULT 0,
+  oauth_status TEXT NOT NULL DEFAULT 'unknown',
+  oauth_account TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS provider_oauth_flows (
+  flow_id TEXT PRIMARY KEY,
+  provider_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  auth_method TEXT NOT NULL DEFAULT 'oauth',
+  sign_in_url TEXT,
+  user_code TEXT,
+  submitted_code TEXT,
+  worker_id TEXT,
+  detail_message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_provider_oauth_flows_provider
+  ON provider_oauth_flows(provider_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS webhook_triggers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  queue_id TEXT NOT NULL DEFAULT 'default',
+  arm_id TEXT NOT NULL DEFAULT 'auto',
+  encrypted_secret TEXT NOT NULL,
+  secret_hint TEXT NOT NULL,
+  signature_header TEXT NOT NULL DEFAULT 'x-factorify-signature',
+  idempotency_header TEXT NOT NULL DEFAULT 'x-delivery-id',
+  filter_rules_json TEXT NOT NULL DEFAULT '[]',
+  payload_map_json TEXT NOT NULL DEFAULT '[]',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  total_deliveries INTEGER NOT NULL DEFAULT 0,
+  matched_deliveries INTEGER NOT NULL DEFAULT 0,
+  last_delivery_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  id TEXT PRIMARY KEY,
+  trigger_id TEXT NOT NULL,
+  delivery_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  enqueued_run_id TEXT,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_deliveries_dedupe
+  ON webhook_deliveries(trigger_id, delivery_key);
+
+CREATE TABLE IF NOT EXISTS benchmark_suites (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  factory_id TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  baseline_arm_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS benchmark_cases (
+  id TEXT PRIMARY KEY,
+  suite_id TEXT NOT NULL,
+  source_run_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  input_payload_json TEXT NOT NULL,
+  input_sha256 TEXT NOT NULL,
+  expected_verdict TEXT,
+  baseline_score REAL,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_benchmark_cases_unique_run
+  ON benchmark_cases(suite_id, source_run_id);
+
+CREATE TABLE IF NOT EXISTS benchmark_runs (
+  id TEXT PRIMARY KEY,
+  suite_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  arm_ids_json TEXT NOT NULL,
+  results_json TEXT NOT NULL,
+  winner_arm_id TEXT,
+  started_at TEXT NOT NULL,
+  completed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_benchmark_runs_suite
+  ON benchmark_runs(suite_id, started_at DESC);
+`;
+
+/**
+ * parent_close_policy: what a child run does when its parent closes first (null: spawned before policies, request_cancel).
+ * execution_timeout_sec: the run's opt-in execution timeout, counted from creation or its latest reset (null: none).
+ */
+const FACTORY_RUNS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["parent_run_id", "TEXT"],
+  ["parent_stage_id", "TEXT"],
+  ["root_run_id", "TEXT"],
+  ["depth", "INTEGER NOT NULL DEFAULT 0"],
+  ["not_before", "TEXT"],
+  ["parent_close_policy", "TEXT"],
+  ["execution_timeout_sec", "INTEGER"],
+];
+
+const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["spend_cap_millicents", "INTEGER"],
+];
+
+const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["payload_schema_json", "TEXT NOT NULL DEFAULT '[]'"],
+];
+
+/** plugin_config_json: the view the vertical last supplied (what a reload follows and Reset restores). */
+const ANNOTATION_VIEWS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["plugin_config_json", "TEXT"]];
+
+/** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
+const WORKFLOW_SIGNALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["request_id", "TEXT"]];
+
+const POST_MIGRATION_INDEXES = `
+CREATE INDEX IF NOT EXISTS idx_runs_parent ON factory_runs(parent_run_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_runs_root ON factory_runs(root_run_id, depth ASC, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
+  ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
+`;
+
+const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
+
+const ensureColumns = (
+  db: SqliteDb,
+  tableName: string,
+  columns: ReadonlyArray<readonly [string, string]>,
+): Effect.Effect<void, ControlPlaneError> =>
+  db.withImmediateTx(() => {
+    const existing = new Set(
+      decodeTableColumns(db.raw.prepare(`PRAGMA table_info(${tableName})`).all()).map((c) => c.name),
+    );
+    for (const [col, def] of columns) {
+      if (!existing.has(col)) {
+        db.raw.exec(`ALTER TABLE ${tableName} ADD COLUMN ${col} ${def}`);
+      }
+    }
+  });
+
+/**
+ * Idempotent data repairs. Worker completions once recorded paid provider cost as 'cash',
+ * a kind the spend summary never counted; it is 'billed' spend.
+ */
+const DATA_REPAIRS = `
+UPDATE spend_entries SET cost_kind = 'billed' WHERE cost_kind = 'cash';
+`;
+
+export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+  Effect.gen(function* () {
+    yield* db.exec(DDL);
+    yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
+    yield* db.exec(POST_MIGRATION_INDEXES);
+    yield* db.exec(DATA_REPAIRS);
+  });

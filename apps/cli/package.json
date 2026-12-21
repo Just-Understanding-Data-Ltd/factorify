@@ -1,0 +1,23 @@
+{
+  "name": "@tx-agent-kit/cli",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "tx-edge": "./src/index.ts",
+    "factorify": "./src/factorify-cli.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/local-runtime": "workspace:*",
+    "@tx-agent-kit/runtime": "workspace:*",
+    "effect": "catalog:",
+    "miniflare": "5.20260930.0-alpha",
+    "proper-lockfile": "^4.1.2",
+    "wrangler": "4.145.0"
+  },
+  "scripts": {
+    "cli": "pnpm -w cli"
+  }
+}

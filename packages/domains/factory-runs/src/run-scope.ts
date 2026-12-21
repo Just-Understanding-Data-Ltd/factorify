@@ -1,0 +1,227 @@
+/**
+ * What a run holds open beside its status, and the table writes that close it: its pending approval
+ * gates, its cancel request, its scheduled and running activities, and the child_workflow activity
+ * its parent waits on.
+ *
+ * These write rows only, never a run's status, so the run state machine's terminal transition can
+ * use them (it settles a child's parent activity and closes children by their parent-close policy)
+ * without importing anything that transitions runs. Every function joins the caller's transaction.
+ */
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { Schema } from "effect";
+import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { appendFactoryEvent } from "./factory-event-log";
+import { makeFactoryEventEnvelope } from "./instrumentation";
+import type { FactoryEventEnvelope } from "./instrumentation-schema";
+import type { WorkflowSignal } from "./durable-workflow";
+import type { TerminalRunStatus } from "./run-state-machine";
+import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
+import { runActivities, workflowSignals } from "./schema.control-plane";
+import { supersedePendingApprovals } from "./stale-run-work";
+
+/** How deep sub-workflows may nest below a root run, and how far a closing run's reach goes down. */
+export const MAX_WORKFLOW_DEPTH = 8;
+
+/** A running run's pending cancel request (INV-DUR-007). */
+export const CANCEL_SIGNAL_NAME = "__cancel";
+
+/** Who closes a run, why and when. */
+export interface RunControlRequest {
+  readonly runId: string;
+  readonly actor: string;
+  readonly reason?: string | undefined;
+  readonly at: string;
+}
+
+const RunHeadRows = Schema.Array(Schema.Struct({ factory_id: Schema.String, queue_id: Schema.String }));
+
+const runHead = (db: ControlPlaneSqlite, runId: string) =>
+  Schema.decodeUnknownSync(RunHeadRows)(db.all(sql`SELECT factory_id, queue_id FROM factory_runs WHERE id = ${runId}`))[0];
+
+/** Time out every signal a run still waits on: a finished run awaits nothing more (INV-DUR-011). */
+export const timeOutWaitingSignals = (db: ControlPlaneSqlite, runId: string): void => {
+  db.update(workflowSignals)
+    .set({ status: "timed_out" })
+    .where(and(eq(workflowSignals.run_id, runId), eq(workflowSignals.status, "waiting")))
+    .run();
+};
+
+/** The run's pending cancel request: its delivered `__cancel` signal, if it has one. */
+export const pendingCancelRequest = (db: ControlPlaneSqlite, runId: string): WorkflowSignal | undefined =>
+  db
+    .select()
+    .from(workflowSignals)
+    .where(
+      and(
+        eq(workflowSignals.run_id, runId),
+        eq(workflowSignals.signal_name, CANCEL_SIGNAL_NAME),
+        eq(workflowSignals.status, "delivered"),
+      ),
+    )
+    .orderBy(asc(workflowSignals.created_at), asc(sql`rowid`))
+    .limit(1)
+    .get();
+
+/**
+ * Close what a run that has just been cancelled, terminated or timed out leaves open, apart from
+ * its children (INV-DUR-008): its pending gates (and their waiters), its cancel request and its
+ * scheduled and running activities. Returns the detail its closing event records.
+ */
+export const closeRunScope = (
+  db: ControlPlaneSqlite,
+  runId: string,
+  at: string,
+  outcome: "cancelled" | "terminated" | "timed_out" = "cancelled",
+): { readonly cancelledActivities: number } => {
+  supersedePendingApprovals(db, runId, at);
+  db.update(workflowSignals)
+    .set({ status: "consumed", consumed_at: at })
+    .where(
+      and(
+        eq(workflowSignals.run_id, runId),
+        eq(workflowSignals.signal_name, CANCEL_SIGNAL_NAME),
+        eq(workflowSignals.status, "delivered"),
+      ),
+    )
+    .run();
+  // The attempt a worker was running says why it ended, before the rest are simply cancelled.
+  const attempt = db
+    .update(runActivities)
+    .set({
+      status: outcome === "timed_out" ? "timed_out" : "cancelled",
+      output_json: JSON.stringify({ outcome }),
+      completed_at: at,
+      updated_at: at,
+    })
+    .where(
+      and(eq(runActivities.run_id, runId), eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND), eq(runActivities.status, "running")),
+    )
+    .run();
+  const cancelled = db
+    .update(runActivities)
+    .set({ status: "cancelled", completed_at: at, updated_at: at })
+    .where(and(eq(runActivities.run_id, runId), inArray(runActivities.status, ["scheduled", "running"])))
+    .run();
+  return { cancelledActivities: Number(attempt.changes) + Number(cancelled.changes) };
+};
+
+/** Record a durable cancel request on a running run, unless it already holds one. */
+export const recordCancelRequest = (
+  db: ControlPlaneSqlite,
+  request: RunControlRequest,
+): { readonly signal: WorkflowSignal; readonly duplicate: boolean; readonly event?: FactoryEventEnvelope } => {
+  const existing = pendingCancelRequest(db, request.runId);
+  if (existing) return { signal: existing, duplicate: true };
+  const { runId, actor, reason, at } = request;
+  const id = `sig_${randomUUID().slice(0, 12)}`;
+  const signal: WorkflowSignal = {
+    id,
+    run_id: runId,
+    stage_id: null,
+    signal_name: CANCEL_SIGNAL_NAME,
+    deferred_token: `cancel:${runId}:${id}`,
+    status: "delivered",
+    payload_json: JSON.stringify({ reason: reason ?? null }),
+    sender: actor,
+    note: reason ?? null,
+    approval_id: null,
+    created_at: at,
+    delivered_at: at,
+    consumed_at: null,
+    request_id: null,
+  };
+  db.insert(workflowSignals).values(signal).run();
+  const run = runHead(db, runId);
+  const { event } = appendFactoryEvent(
+    db,
+    makeFactoryEventEnvelope({
+      eventType: "run_cancel_requested",
+      actor,
+      runId,
+      ...(run ? { factoryId: run.factory_id, queueId: run.queue_id } : {}),
+      occurredAt: at,
+      payload: { signalId: id, ...(reason !== undefined ? { reason } : {}) },
+    }),
+  );
+  return { signal, duplicate: false, event };
+};
+
+/** What a child run produced, for the parent activity that waits on it. Left out, it is derived. */
+export interface ChildRunResult {
+  /** Recorded when the child passed. */
+  readonly outputJson?: string | null | undefined;
+  /** Recorded when the child failed; any other ending records why it ended. */
+  readonly failureJson?: string | null | undefined;
+  /** How long the child took; by default the time since its activity started, or was scheduled. */
+  readonly durationMs?: number | undefined;
+}
+
+/** The status a child's parent activity settles as, for each terminal status the child ends in. */
+const SETTLED_ACTIVITY_STATUS = {
+  passed: "completed",
+  failed: "failed",
+  rejected: "failed",
+  cancelled: "cancelled",
+  terminated: "cancelled",
+  timed_out: "timed_out",
+} as const satisfies { readonly [Status in TerminalRunStatus]: string };
+
+/**
+ * Settle the child_workflow activity a parent waits on, once its child run has ended, in the
+ * child's terminal transition (INV-DUR-025). A passed child completes it, a failed or rejected one
+ * fails it, a cancelled or terminated one cancels it and a timed-out one times it out. Only an
+ * activity that is not yet finished changes, so a child is settled exactly once, however often it
+ * ends (a reset child ends again). The parent's history records the settlement; its event is
+ * returned, or nothing when there was nothing to settle.
+ */
+export const settleChildActivity = (
+  db: ControlPlaneSqlite,
+  child: {
+    readonly runId: string;
+    readonly status: TerminalRunStatus;
+    readonly actor: string;
+    readonly reason?: string | undefined;
+    readonly result?: ChildRunResult | undefined;
+    readonly at: string;
+  },
+): FactoryEventEnvelope | undefined => {
+  const { runId, status, result, at } = child;
+  const activityStatus = SETTLED_ACTIVITY_STATUS[status];
+  const why = JSON.stringify({ signature: status, message: child.reason ?? `Child run ${status}` });
+  const settled = db
+    .update(runActivities)
+    .set({
+      status: activityStatus,
+      completed_at: at,
+      duration_ms:
+        result?.durationMs ??
+        sql`CAST(ROUND((julianday(${at}) - julianday(COALESCE(${runActivities.started_at}, ${runActivities.scheduled_at}))) * 86400000) AS INTEGER)`,
+      output_json: activityStatus === "completed" ? (result?.outputJson ?? null) : null,
+      failure_json: activityStatus === "completed" ? null : activityStatus === "failed" ? (result?.failureJson ?? why) : why,
+      updated_at: at,
+    })
+    .where(
+      and(
+        eq(runActivities.child_run_id, runId),
+        eq(runActivities.activity_kind, "child_workflow"),
+        inArray(runActivities.status, ["scheduled", "running"]),
+      ),
+    )
+    .returning({ id: runActivities.id, parentRunId: runActivities.run_id, stageId: runActivities.stage_id })
+    .get();
+  if (!settled) return undefined;
+  const parent = runHead(db, settled.parentRunId);
+  return appendFactoryEvent(
+    db,
+    makeFactoryEventEnvelope({
+      eventType: activityStatus === "completed" ? "child_workflow_completed" : "child_workflow_failed",
+      actor: child.actor,
+      runId: settled.parentRunId,
+      ...(parent ? { factoryId: parent.factory_id, queueId: parent.queue_id } : {}),
+      stageId: settled.stageId,
+      occurredAt: at,
+      payload: { childRunId: runId, activityId: settled.id, childStatus: status, activityStatus },
+    }),
+  ).event;
+};

@@ -1,0 +1,39 @@
+/**
+ * The statuses the control plane writes to a factory run (factory_runs.status). A run waiting for
+ * a human is `waiting-human-review`; `awaiting_approval` belongs to native jobs and credit
+ * budgets, never to a factory run.
+ */
+export const RUN_STATUSES = [
+  "queued",
+  "running",
+  "waiting-human-review",
+  "sleeping",
+  "paused",
+  "passed",
+  "failed",
+  "rejected",
+  "cancelled",
+  "terminated",
+  "timed_out",
+] as const;
+
+export const RUN_WAITING_FOR_HUMAN = "waiting-human-review";
+
+/** The Factory Floor's headline counts for the runs on screen. */
+export const floorCounts = (runs: ReadonlyArray<{ readonly status: string }>) => {
+  const count = (status: string) => runs.filter((run) => run.status === status).length;
+  return {
+    queued: count("queued"),
+    running: count("running"),
+    waiting: count(RUN_WAITING_FOR_HUMAN),
+    shipped: count("passed"),
+    failed: count("failed"),
+  };
+};
+
+/** Statuses of a run that is over and did not pass: whatever stage it was at will not finish. */
+export const ENDED_WITHOUT_PASSING: ReadonlySet<string> = new Set(["failed", "rejected", "cancelled", "terminated", "timed_out"]);
+
+/** A stage's state from its span. The control plane writes "ok" and "error"; older spans hold run words. */
+export const spanStageStatus = (status: string): "completed" | "failed" | "running" =>
+  status === "ok" || status === "passed" ? "completed" : status === "error" || status === "failed" ? "failed" : "running";

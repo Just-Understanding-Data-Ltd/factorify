@@ -1,0 +1,192 @@
+import { DatabaseSync } from "node:sqlite";
+import { getTableColumns, getTableName } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-sqlite";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import {
+  listRunAttachmentArtifacts,
+  makeRunArtifacts,
+  MAX_RUN_ATTACHMENTS,
+  recordArtifact,
+  recordStageOutput,
+  resolveRunAttachments,
+  type RunArtifactInput,
+} from "./run-artifacts";
+import { artifacts } from "./schema.control-plane";
+
+// The control plane creates this table with hand-written DDL that drizzle-parity.test.ts holds
+// equal to the Drizzle definition, so a table built from the definition is the same table.
+const createTable = (raw: DatabaseSync, table: SQLiteTable): void => {
+  const columns = Object.values(getTableColumns(table)).map((column) => {
+    const fallback = typeof column.default === "string" ? ` DEFAULT '${column.default}'` : "";
+    const constraint = column.primary ? " PRIMARY KEY" : column.notNull ? " NOT NULL" : "";
+    return `${column.name} ${column.getSQLType()}${constraint}${fallback}`;
+  });
+  raw.exec(`CREATE TABLE ${getTableName(table)} (${columns.join(", ")})`);
+};
+
+const setup = () => {
+  const raw = new DatabaseSync(":memory:");
+  createTable(raw, artifacts);
+  const db = drizzle({ client: raw });
+  return { db, runArtifacts: makeRunArtifacts(db) };
+};
+
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+
+const input = (overrides: Partial<RunArtifactInput> = {}): RunArtifactInput => ({
+  runId: "run_a",
+  filename: "final.mp4",
+  mimeType: "video/mp4",
+  backend: "local-fs",
+  storageKey: "final.mp4",
+  uri: "file:///artifacts/run_a/final.mp4",
+  sha256: "sha",
+  bytes: 1,
+  retentionClass: "final",
+  ...overrides,
+});
+
+describe("run artifacts", () => {
+  it("finds the run's newest artifact with a filename, and nothing for another run or name", async () => {
+    const { db, runArtifacts } = setup();
+    recordArtifact(db, input({ id: "art_old" }), "2026-01-01T00:00:00.000Z");
+    recordArtifact(db, input({ id: "art_new" }), "2026-01-03T00:00:00.000Z");
+    recordArtifact(db, input({ id: "art_mid" }), "2026-01-02T00:00:00.000Z");
+    recordArtifact(db, input({ id: "art_other_run", runId: "run_b" }), "2026-01-09T00:00:00.000Z");
+
+    expect((await run(runArtifacts.latestByFilename("run_a", "final.mp4")))?.id).toBe("art_new");
+    expect(await run(runArtifacts.latestByFilename("run_a", "other.mp4"))).toBeUndefined();
+    expect(await run(runArtifacts.latestByFilename("run_c", "final.mp4"))).toBeUndefined();
+  });
+
+  it("lists a run's artifacts newest first", async () => {
+    const { db, runArtifacts } = setup();
+    recordArtifact(db, input({ id: "art_1" }), "2026-01-01T00:00:00.000Z");
+    recordArtifact(db, input({ id: "art_3", filename: "b.png" }), "2026-01-03T00:00:00.000Z");
+    recordArtifact(db, input({ id: "art_2", filename: "a.png" }), "2026-01-02T00:00:00.000Z");
+    recordArtifact(db, input({ id: "art_x", runId: "run_b" }), "2026-01-04T00:00:00.000Z");
+
+    expect((await run(runArtifacts.listForRun("run_a"))).map((a) => a.id)).toEqual(["art_3", "art_2", "art_1"]);
+  });
+
+  it("records an artifact now, with a generated id unless one is given, and a duplicate id is a conflict", async () => {
+    const { runArtifacts } = setup();
+    const generated = await run(runArtifacts.record(input()));
+    expect(generated.id).toMatch(/^art_/);
+    expect(generated).toMatchObject({ run_id: "run_a", storage_key: "final.mp4", retention_class: "final", bytes: 1 });
+    expect(Date.parse(generated.created_at)).not.toBeNaN();
+
+    await run(runArtifacts.record(input({ id: "art_fixed", retentionClass: "attachment" })));
+    const error = await run(Effect.flip(runArtifacts.record(input({ id: "art_fixed" }))));
+    expect(error._tag).toBe("RunArtifactError");
+    expect(error.code).toBe("conflict");
+  });
+
+  it("stores an r2:// stage output in R2 under its key, and anything else locally under its filename", () => {
+    const { db } = setup();
+    const at = "2026-01-01T00:00:00.000Z";
+    const inR2 = recordStageOutput(
+      db,
+      { runId: "run_a", uri: "r2://media/runs/run_a/v2/final.mp4", sha256: "s1", mimeType: "video/mp4", bytes: 42 },
+      at,
+    );
+    expect(inR2).toMatchObject({
+      filename: "final.mp4",
+      backend: "cloudflare-r2",
+      storage_key: "runs/run_a/v2/final.mp4",
+      mime_type: "video/mp4",
+      bytes: 42,
+      retention_class: "final",
+      created_at: at,
+    });
+
+    const local = recordStageOutput(db, { runId: "run_a", uri: "file:///out/run_a/clip.webm", sha256: "s2" }, at);
+    expect(local).toMatchObject({
+      filename: "clip.webm",
+      backend: "local-fs",
+      storage_key: "clip.webm",
+      uri: "file:///out/run_a/clip.webm",
+      mime_type: "application/octet-stream",
+      bytes: 0,
+    });
+  });
+
+  it("joins the caller's transaction: a failed transaction records nothing", () => {
+    const { db } = setup();
+    expect(() =>
+      db.transaction(
+        (tx) => {
+          recordArtifact(tx, input({ id: "art_rolled_back" }), "2026-01-01T00:00:00.000Z");
+          throw new Error("later write failed");
+        },
+        { behavior: "immediate" },
+      ),
+    ).toThrow("later write failed");
+    expect(db.select().from(artifacts).all()).toEqual([]);
+  });
+
+  it("lists only the run's uploaded attachments, oldest first", () => {
+    const { db } = setup();
+    recordArtifact(db, input({ id: "att_2", retentionClass: "attachment" }), "2026-01-02T00:00:00.000Z");
+    recordArtifact(db, input({ id: "att_1", retentionClass: "attachment" }), "2026-01-01T00:00:00.000Z");
+    recordArtifact(db, input({ id: "art_final" }), "2026-01-01T12:00:00.000Z");
+    recordArtifact(db, input({ id: "att_other", runId: "run_b", retentionClass: "attachment" }), "2026-01-01T00:00:00.000Z");
+
+    expect(listRunAttachmentArtifacts(db, "run_a").map((a) => a.id)).toEqual(["att_1", "att_2"]);
+  });
+
+  it("resolves attachments in the order named, with the URL each is served at", () => {
+    const { db } = setup();
+    const at = "2026-01-01T00:00:00.000Z";
+    recordArtifact(db, input({ id: "art_png", filename: "a frame.png", mimeType: "image/png", bytes: 7, sha256: "p" }), at);
+    recordArtifact(db, input({ id: "art_mp4", mimeType: "video/mp4" }), at);
+
+    expect(resolveRunAttachments(db, "run a", [], "turn")).toEqual({ ok: true, attachments: [] });
+    expect(resolveRunAttachments(db, "run_a", ["art_mp4", "art_png"], "resume")).toEqual({
+      ok: true,
+      attachments: [
+        {
+          artifactId: "art_mp4",
+          mimeType: "video/mp4",
+          filename: "final.mp4",
+          mediaUrl: "/v1/artifacts/run_a/final.mp4",
+          bytes: 1,
+          sha256: "sha",
+        },
+        {
+          artifactId: "art_png",
+          mimeType: "image/png",
+          filename: "a frame.png",
+          mediaUrl: "/v1/artifacts/run_a/a%20frame.png",
+          bytes: 7,
+          sha256: "p",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    [["art_missing"], "turn", 'Attachment "art_missing" not found for run "run_a"'],
+    [["art_other"], "turn", 'Attachment "art_other" not found for run "run_a"'],
+    [["art_png", "art_pdf"], "resume", 'Attachment "art_pdf" has unsupported MIME type "application/pdf"'],
+    [Array.from({ length: MAX_RUN_ATTACHMENTS + 1 }, () => "art_png"), "resume", "At most 20 attachments are allowed per resume"],
+    [Array.from({ length: MAX_RUN_ATTACHMENTS + 1 }, () => "art_png"), "turn", "At most 20 attachments are allowed per turn"],
+  ] as const)("rejects %j for a %s: %s", (ids, per, message) => {
+    const { db } = setup();
+    const at = "2026-01-01T00:00:00.000Z";
+    recordArtifact(db, input({ id: "art_png", mimeType: "image/png" }), at);
+    recordArtifact(db, input({ id: "art_pdf", mimeType: "application/pdf" }), at);
+    recordArtifact(db, input({ id: "art_other", runId: "run_b", mimeType: "image/png" }), at);
+
+    expect(resolveRunAttachments(db, "run_a", ids, per)).toEqual({ ok: false, message });
+  });
+
+  it("accepts exactly MAX_RUN_ATTACHMENTS attachments", () => {
+    const { db } = setup();
+    recordArtifact(db, input({ id: "art_png", mimeType: "image/png" }), "2026-01-01T00:00:00.000Z");
+    const resolved = resolveRunAttachments(db, "run_a", Array.from({ length: MAX_RUN_ATTACHMENTS }, () => "art_png"), "turn");
+    expect(resolved.ok && resolved.attachments.length).toBe(MAX_RUN_ATTACHMENTS);
+  });
+});

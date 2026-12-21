@@ -1,0 +1,107 @@
+import { Schema } from "effect";
+import {
+  ChildWorkflowSpawnInputSchema,
+  RunActivityUpsertInputSchema,
+  RunControlInputSchema,
+  RunResumeInputSchema,
+} from "../schemas-execution";
+import { contract } from "./contract";
+
+export const RunIdInput = Schema.Struct({ runId: Schema.String });
+
+export const getRun = contract({
+  id: "runs.get",
+  summary: "Read one run with its artifacts, metrics, sessions, spans, recent events, activities and messages.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId" },
+  input: RunIdInput,
+});
+
+export const getRunHierarchy = contract({
+  id: "runs.hierarchy",
+  summary: "Read a run's sub-workflow tree, breadcrumb, journal, activities, events, transcript, signals and pending approvals.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/hierarchy" },
+  input: Schema.Struct({
+    runId: Schema.String,
+    /** Events to include, clamped to 10..1000 (default 500). */
+    eventLimit: Schema.optional(Schema.Union([Schema.Number, Schema.String])),
+    /** Narrow the transcript and stream items to one session. */
+    sessionId: Schema.optional(Schema.String),
+  }),
+});
+
+export const spawnChildRun = contract({
+  id: "runs.spawnChild",
+  summary: "Spawn a sub-workflow run under a parent run's stage.",
+  auth: "tailscale-operator",
+  // The body's runId names the child, so the parent's path parameter has its own name.
+  http: { method: "POST", path: "/v1/runs/:parentRunId/children", successStatus: 201 },
+  input: Schema.Struct({ parentRunId: Schema.String, ...ChildWorkflowSpawnInputSchema.fields }),
+});
+
+export const listRunActivities = contract({
+  id: "runs.listActivities",
+  summary: "List a run's activities, optionally for one stage, also grouped by stage.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/activities" },
+  input: Schema.Struct({ runId: Schema.String, stageId: Schema.optional(Schema.String) }),
+});
+
+export const recordRunActivity = contract({
+  id: "runs.recordActivity",
+  summary: "Record or update one attempt of an activity a worker ran for a run's stage.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/runs/:runId/activities" },
+  input: Schema.Struct({ ...RunActivityUpsertInputSchema.fields, ...RunIdInput.fields }),
+});
+
+export const listRunAttachments = contract({
+  id: "runs.listAttachments",
+  summary: "List the images and clips uploaded to a run, with the URL each is served at.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/attachments" },
+  input: RunIdInput,
+});
+
+export const resumeRun = contract({
+  id: "runs.resume",
+  summary: "Resume a run from a stage, or fork its agent session, optionally with a prompt and attachments.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/runs/:runId/resume" },
+  input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
+});
+
+export const cancelRun = contract({
+  id: "runs.cancel",
+  summary:
+    "Cancel a run: at once when no worker holds it, otherwise by a durable request that ends it cancelled when its attempt completes.",
+  auth: "tailscale-operator",
+  http: {
+    method: "POST",
+    path: "/v1/runs/:runId/cancel",
+    status: ({ status }: { readonly status: "cancelled" | "cancel_requested" }) => (status === "cancelled" ? 200 : 202),
+  },
+  input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
+});
+
+export const terminateRun = contract({
+  id: "runs.terminate",
+  summary: "Terminate an open run at once and take it off its worker, whose later completion is refused.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/runs/:runId/terminate" },
+  input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
+  effects: { destructive: true },
+});
+
+export const runContracts = [
+  getRun,
+  getRunHierarchy,
+  spawnChildRun,
+  listRunActivities,
+  recordRunActivity,
+  listRunAttachments,
+  resumeRun,
+  cancelRun,
+  terminateRun,
+] as const;

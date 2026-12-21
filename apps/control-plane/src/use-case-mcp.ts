@@ -1,0 +1,137 @@
+/**
+ * The MCP surface of the control-plane use cases: `POST /v1/mcp`, stateless streamable HTTP with
+ * JSON responses. The tools are derived from the catalog in the application layer; a tool call
+ * runs its use case through `invokeUseCase`, the path the HTTP routes take, so it needs the same
+ * bearer token, identifies the caller the same way and fails with the same `{ error, code }`. The
+ * server's Host and cross-site checks run before this handler, as for any other POST.
+ */
+import type { ServerResponse } from "node:http";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Effect, Exit, Option, Schema } from "effect";
+import {
+  ControlPlaneError,
+  type ControlPlaneDeps,
+  decodeMcpArguments,
+  deriveControlPlaneMcpTools,
+  findCatalogEntry,
+  type RegisteredUseCase,
+} from "@tx-agent-kit/application/control-plane";
+import { type HttpCtx, sendJson } from "./http-ctx";
+import { BASE_SECURITY_HEADERS, errorResponse } from "./http-security";
+import { invokeUseCase } from "./use-case-http";
+
+export const MCP_PATH = "/v1/mcp";
+
+/** Headers that describe the Node connection rather than the request; the body is passed whole. */
+const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "upgrade", "host"]);
+
+const decodeJsonObjectText = Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject));
+
+/** A tool result carrying the JSON body and status the HTTP route would answer with. */
+const toolResult = (httpStatus: number, body: object): CallToolResult => {
+  const text = JSON.stringify(body);
+  return {
+    content: [{ type: "text", text }],
+    ...Option.match(decodeJsonObjectText(text), { onNone: () => ({}), onSome: (json) => ({ structuredContent: json }) }),
+    isError: httpStatus >= 400,
+    _meta: { httpStatus },
+  };
+};
+
+const failureResult = (err: ControlPlaneError): CallToolResult => {
+  const { status, body } = errorResponse(err);
+  return toolResult(status, body);
+};
+
+/** Copy the transport's answer onto the Node response, with the headers every answer carries. */
+const writeResponse = async (res: ServerResponse, response: Response): Promise<void> => {
+  const headers: Record<string, string> = { ...BASE_SECURITY_HEADERS };
+  response.headers.forEach((value, name) => {
+    headers[name] = value;
+  });
+  const text = await response.text();
+  res.writeHead(response.status, headers);
+  res.end(text);
+};
+
+export const makeUseCaseMcp = (
+  useCases: ReadonlyArray<RegisteredUseCase>,
+  deps: ControlPlaneDeps,
+  workerBearerToken: string | undefined,
+) => {
+  const tools = deriveControlPlaneMcpTools();
+  const routes = new Map(
+    tools.flatMap((tool) => {
+      const useCase = useCases.find((candidate) => candidate.id === tool.useCaseId);
+      const entry = findCatalogEntry(tool.useCaseId);
+      return useCase && entry ? [[tool.name, { useCase, entry }] as const] : [];
+    }),
+  );
+
+  const callTool = (name: string, args: object, authHeader: string | undefined): Promise<CallToolResult> => {
+    const route = routes.get(name);
+    if (!route) return Promise.resolve(failureResult(new ControlPlaneError({ code: "not_found", message: `Unknown tool: ${name}` })));
+    const readInput = Schema.decodeUnknownEffect(Schema.JsonObject)(args).pipe(
+      Effect.mapError(
+        () => new ControlPlaneError({ code: "bad_request", message: `${route.entry.id}: arguments must be a JSON object` }),
+      ),
+      Effect.tap((json) => route.useCase.checkPrecondition(deps, json)),
+      Effect.flatMap((json) => decodeMcpArguments(route.entry, json)),
+    );
+    return Effect.runPromiseExit(
+      invokeUseCase(route.useCase, deps, workerBearerToken, authHeader, readInput).pipe(
+        Effect.map((outcome) => toolResult(outcome.httpStatus, outcome.output)),
+        Effect.catch((err) => Effect.succeed(failureResult(err))),
+      ),
+    ).then((exit) =>
+      Exit.isSuccess(exit) ? exit.value : toolResult(500, { error: "Internal server error" }),
+    );
+  };
+
+  const serve = async (ctx: HttpCtx): Promise<void> => {
+    const server = new Server({ name: "factorify-control-plane", version: "0.1.0" }, { capabilities: { tools: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: tools.map(({ name, title, description, inputSchema, annotations }) => ({
+        name,
+        title,
+        description,
+        inputSchema,
+        annotations,
+      })),
+    }));
+    server.setRequestHandler(CallToolRequestSchema, ({ params }) => callTool(params.name, params.arguments ?? {}, ctx.authHeader));
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+    await server.connect(transport);
+    try {
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(ctx.req.headers)) {
+        if (HOP_HEADERS.has(name)) continue;
+        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, item);
+      }
+      const response = await transport.handleRequest(
+        new Request(`http://control-plane${MCP_PATH}`, { method: ctx.method, headers, body: ctx.bodyText }),
+      );
+      await writeResponse(ctx.res, response);
+    } finally {
+      await server.close();
+    }
+  };
+
+  /** Serves `/v1/mcp`; any other path is left to the next handler. */
+  return (ctx: HttpCtx): Effect.Effect<boolean, ControlPlaneError> => {
+    if (ctx.pathname !== MCP_PATH) return Effect.succeed(false);
+    // Stateless: there is no server-sent event stream to open or session to end.
+    if (ctx.method !== "POST") {
+      return Effect.sync(() => {
+        sendJson(ctx.res, 405, { error: "The MCP endpoint takes POST only", code: "bad_request" });
+        return true;
+      });
+    }
+    return Effect.tryPromise({
+      try: () => serve(ctx),
+      catch: (cause) => new ControlPlaneError({ code: "external_error", message: `MCP transport failed: ${String(cause)}` }),
+    }).pipe(Effect.as(true));
+  };
+};

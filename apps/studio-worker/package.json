@@ -1,0 +1,16 @@
+{
+  "name": "@factorify/studio-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --external:node:* --outfile=dist/studio-worker.mjs",
+    "start": "node dist/studio-worker.mjs",
+    "test": "vitest run src/"
+  },
+  "dependencies": {
+    "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/config": "workspace:*",
+    "effect": "catalog:"
+  }
+}

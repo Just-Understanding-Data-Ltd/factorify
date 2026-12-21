@@ -1,0 +1,306 @@
+import type { DatabaseSync } from "node:sqlite";
+import { sql } from "drizzle-orm";
+import { Effect, Schema } from "effect";
+import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeDurableWorkflow, type DurableWorkflow } from "./durable-workflow";
+import { requestRunCancel, terminateRun } from "./run-cancellation";
+import { TERMINAL_RUN_STATUSES, transitionRun } from "./run-state-machine";
+import { timeOutExpiredRuns } from "./run-timeouts";
+import { runActivities } from "./schema.control-plane";
+import {
+  codeOf,
+  createControlPlaneTable,
+  openDurableWorkflowDb,
+  runState,
+  seededHolder,
+  seedRun,
+  signalLimits,
+} from "./testing";
+
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>) => run(codeOf(effect));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const payloadOf = (n: number) => JSON.stringify({ n });
+
+describe("durable signal order", () => {
+  // @spec INV-DUR-012
+  it("consumes signals of one name in send order, even when they were sent in the same millisecond", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T09:00:00.000Z"));
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1" });
+    const workflow = makeDurableWorkflow(db);
+    for (const n of [1, 2, 3, 4, 5]) {
+      await run(workflow.sendSignal({ runId: "r1", signalName: "step", payloadJson: payloadOf(n), limits: signalLimits }));
+    }
+    const consumed: Array<string> = [];
+    for (let i = 0; i < 5; i += 1) {
+      const out = await run(workflow.awaitSignal({ runId: "r1", signalName: "step", awaiter: seededHolder }));
+      expect(out.status).toBe("resolved");
+      consumed.push(out.signal.payload_json);
+    }
+    expect(consumed).toEqual([1, 2, 3, 4, 5].map(payloadOf));
+    expect((await run(workflow.listSignalsForRun("r1"))).map((signal) => signal.payload_json)).toEqual(
+      [5, 4, 3, 2, 1].map(payloadOf),
+    );
+  });
+});
+
+describe("durable signal request ids", () => {
+  // @spec INV-DUR-013
+  it("returns the original signal for a repeated request id and writes nothing, even after it was consumed", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1" });
+    const workflow = makeDurableWorkflow(db);
+    const send = (payloadJson: string) =>
+      run(workflow.sendSignal({ runId: "r1", signalName: "tweak", payloadJson, requestId: "req-1", limits: signalLimits }));
+
+    const first = await send('{"v":1}');
+    expect(first.duplicate).toBe(false);
+    expect(first.signal.request_id).toBe("req-1");
+
+    const consumed = await run(workflow.awaitSignal({ runId: "r1", signalName: "tweak", awaiter: seededHolder }));
+    expect(consumed).toMatchObject({ status: "resolved", signal: { id: first.signal.id } });
+
+    for (const payload of ['{"v":1}', '{"v":2}', '{"v":3}']) {
+      const again = await send(payload);
+      expect(again).toMatchObject({
+        duplicate: true,
+        matchedWaiter: false,
+        nextRunStatus: null,
+        signal: { id: first.signal.id, status: "consumed", payload_json: '{"v":1}' },
+      });
+    }
+    expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(1);
+    expect((await run(workflow.awaitSignal({ runId: "r1", signalName: "tweak", awaiter: seededHolder }))).status).toBe("waiting");
+
+    // The same request id on another run is a different request.
+    const other = await run(
+      workflow.sendSignal({ runId: "r2", signalName: "tweak", requestId: "req-1", limits: signalLimits }),
+    );
+    expect(other.duplicate).toBe(false);
+
+    // The unique index makes a second row for (run_id, request_id) impossible.
+    expect(() =>
+      raw
+        .prepare(
+          `INSERT INTO workflow_signals (id, run_id, signal_name, deferred_token, created_at, request_id)
+           VALUES ('sig_dupe', 'r1', 'tweak', 'signal:r1:tweak:sig_dupe', 'now', 'req-1')`,
+        )
+        .run(),
+    ).toThrow(/UNIQUE/);
+  });
+
+  // @spec INV-DUR-013
+  it("keeps the request id on the waiter a send fulfils, so a retry does not buffer a second signal", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1" });
+    const workflow = makeDurableWorkflow(db);
+    const waiter = await run(workflow.awaitSignal({ runId: "r1", signalName: "go", awaiter: seededHolder }));
+    const send = () => run(workflow.sendSignal({ runId: "r1", signalName: "go", requestId: " req-9 ", limits: signalLimits }));
+    const first = await send();
+    expect(first).toMatchObject({ matchedWaiter: true, duplicate: false, signal: { id: waiter.signal.id, request_id: "req-9" } });
+    const retry = await send();
+    expect(retry).toMatchObject({ duplicate: true, signal: { id: waiter.signal.id, status: "delivered" } });
+    expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(1);
+  });
+});
+
+describe("durable signal bounds", () => {
+  // @spec INV-DUR-015
+  it("refuses a payload over the configured byte limit with payload_too_large, counting UTF-8 bytes", async () => {
+    const { db } = openDurableWorkflowDb();
+    const workflow = makeDurableWorkflow(db);
+    const limits = { ...signalLimits, signalPayloadMaxBytes: 16 };
+    const send = (payloadJson: string) => workflow.sendSignal({ runId: "r1", signalName: "big", payloadJson, limits });
+
+    const atLimit = JSON.stringify({ p: "x".repeat(8) });
+    expect(new TextEncoder().encode(atLimit).byteLength).toBe(16);
+    expect(await failureCode(send(atLimit))).toBe("succeeded");
+    // Eight characters but sixteen bytes: the limit is on bytes stored, not characters.
+    expect(await failureCode(send(JSON.stringify({ p: "é".repeat(8) })))).toBe("payload_too_large");
+    expect(await failureCode(send(JSON.stringify({ p: "x".repeat(9) })))).toBe("payload_too_large");
+    expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(1);
+  });
+
+  // @spec INV-DUR-015
+  it("refuses a new signal once the run holds the configured number of open signals, storing nothing", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1" });
+    const workflow = makeDurableWorkflow(db);
+    const limits = { ...signalLimits, maxOpenSignalsPerRun: 2 };
+    const send = (signalName: string) => workflow.sendSignal({ runId: "r1", signalName, limits });
+
+    await run(workflow.awaitSignal({ runId: "r1", signalName: "answer", awaiter: seededHolder }));
+    expect(await failureCode(send("note"))).toBe("succeeded");
+    expect(await failureCode(send("note"))).toBe("payload_too_large");
+    expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(2);
+
+    // Fulfilling a waiter opens nothing new, so it is still accepted at the cap.
+    expect(await failureCode(send("answer"))).toBe("succeeded");
+    // A consumed signal is no longer open, which makes room again.
+    await run(workflow.awaitSignal({ runId: "r1", signalName: "note", awaiter: seededHolder }));
+    expect(await failureCode(send("note"))).toBe("succeeded");
+    // Other runs have their own allowance.
+    expect(await failureCode(workflow.sendSignal({ runId: "r2", signalName: "note", limits }))).toBe("succeeded");
+    expect(await run(workflow.listSignalsForRun("r1"))).toHaveLength(3);
+  });
+});
+
+const AT = "2026-12-21T10:00:00.000Z";
+
+const SignalRows = Schema.Array(Schema.Struct({ run_id: Schema.String, signal_name: Schema.String, status: Schema.String }));
+const signalsOf = (raw: DatabaseSync) =>
+  Schema.decodeUnknownSync(SignalRows)(
+    raw.prepare(`SELECT run_id, signal_name, status FROM workflow_signals ORDER BY run_id, rowid`).all(),
+  );
+
+/** A signal row as a worker's earlier await (waiting) or an operator's earlier send (delivered) left it. */
+const seedSignal = (raw: DatabaseSync, runId: string, signalName: string, status: "waiting" | "delivered") => {
+  raw
+    .prepare(
+      `INSERT INTO workflow_signals (id, run_id, signal_name, deferred_token, status, payload_json, sender, created_at)
+       VALUES (?, ?, ?, ?, ?, '{}', 'workflow', ?)`,
+    )
+    .run(`sig_${runId}_${signalName}`, runId, signalName, `signal:${runId}:${signalName}`, status, AT);
+};
+
+describe("signals on a finished run", () => {
+  // @spec INV-DUR-011
+  it("refuses a send to or an await on a run in any terminal status with conflict, writing no signal", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    const workflow = makeDurableWorkflow(db);
+    for (const status of TERMINAL_RUN_STATUSES) {
+      seedRun(raw, { id: `run_${status}`, status });
+      expect(
+        await failureCode(workflow.sendSignal({ runId: `run_${status}`, signalName: "go", limits: signalLimits })),
+        status,
+      ).toBe("conflict");
+      expect(
+        await failureCode(workflow.sendSignal({ runId: `run_${status}`, signalName: "human_approval", limits: signalLimits })),
+        status,
+      ).toBe("conflict");
+      expect(
+        await failureCode(workflow.awaitSignal({ runId: `run_${status}`, signalName: "go", awaiter: seededHolder })),
+        status,
+      ).toBe("conflict");
+    }
+    expect(signalsOf(raw)).toEqual([]);
+
+    // A retry of a send the run accepted while it was open still answers with that signal.
+    seedRun(raw, { id: "r1" });
+    const first = await run(workflow.sendSignal({ runId: "r1", signalName: "go", requestId: "req-1", limits: signalLimits }));
+    raw.prepare(`UPDATE factory_runs SET status = 'passed' WHERE id = 'r1'`).run();
+    const retry = await run(workflow.sendSignal({ runId: "r1", signalName: "go", requestId: "req-1", limits: signalLimits }));
+    expect(retry).toMatchObject({ duplicate: true, signal: { id: first.signal.id } });
+    expect(signalsOf(raw)).toEqual([{ run_id: "r1", signal_name: "go", status: "delivered" }]);
+  });
+
+  const humanReview = (workflow: DurableWorkflow, runId: string) =>
+    workflow.enterApprovalGate({
+      runId,
+      factoryId: "f1",
+      gateId: "final",
+      verdict: { action: "needs_human_approve", reason: "Gate requires explicit human approval" },
+    });
+
+  /** Every way a run reaches a terminal status, each from the status it ends from. */
+  const TERMINAL_PATHS: ReadonlyArray<{
+    readonly path: string;
+    readonly from: string;
+    readonly to: string;
+    readonly end: (db: ControlPlaneSqlite, runId: string) => Promise<void>;
+  }> = [
+    {
+      path: "worker completion",
+      from: "running",
+      to: "passed",
+      end: async (db, runId) => {
+        transitionRun(db, { runId, from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT });
+      },
+    },
+    {
+      path: "dead letter",
+      from: "running",
+      to: "failed",
+      end: async (db, runId) => {
+        transitionRun(db, { runId, from: ["running"], to: "failed", kind: "dead_letter", actor: "system", at: AT });
+      },
+    },
+    {
+      path: "cancel",
+      from: "paused",
+      to: "cancelled",
+      end: (db, runId) => run(Effect.asVoid(requestRunCancel(db, { runId, actor: "ops", at: AT }))),
+    },
+    {
+      path: "terminate",
+      from: "running",
+      to: "terminated",
+      end: (db, runId) => run(Effect.asVoid(terminateRun(db, { runId, actor: "ops", at: AT }))),
+    },
+    {
+      path: "run timeout",
+      from: "sleeping",
+      to: "timed_out",
+      end: (db, runId) => {
+        db.run(sql`UPDATE factory_runs SET execution_timeout_sec = 3600 WHERE id = ${runId}`);
+        return run(Effect.asVoid(timeOutExpiredRuns(db, { now: new Date("2099-06-01T00:00:00.000Z"), batchSize: 10 })));
+      },
+    },
+    {
+      path: "rejection",
+      from: "running",
+      to: "rejected",
+      end: async (db, runId) => {
+        const workflow = makeDurableWorkflow(db);
+        const entry = await run(humanReview(workflow, runId));
+        if (entry.status !== "suspended") throw new Error("expected a suspended gate");
+        await run(workflow.resolveApprovalGate(entry.approvalId, { decision: "rejected", reviewer: "ann" }));
+      },
+    },
+  ];
+
+  // @spec INV-DUR-011
+  it("times out the waiting signals of a run that reaches a terminal status, on every terminal path", async () => {
+    for (const { path, from, to, end } of TERMINAL_PATHS) {
+      const { raw, db } = openDurableWorkflowDb();
+      createControlPlaneTable(raw, runActivities);
+      seedRun(raw, { id: "r1", status: from });
+      seedRun(raw, { id: "r2", status: "running" });
+      // Only r1 is old enough for the run timeout.
+      raw.prepare(`UPDATE factory_runs SET created_at = ?, updated_at = ? WHERE id = 'r1'`).run(AT, AT);
+      seedSignal(raw, "r1", "go", "waiting");
+      seedSignal(raw, "r1", "note", "delivered");
+      seedSignal(raw, "r2", "go", "waiting");
+
+      await end(db, "r1");
+
+      expect(runState(raw, "r1").status, path).toBe(to);
+      expect(
+        signalsOf(raw).filter((signal) => !signal.signal_name.startsWith("human_approval")),
+        path,
+      ).toEqual([
+        { run_id: "r1", signal_name: "go", status: "timed_out" },
+        { run_id: "r1", signal_name: "note", status: "delivered" },
+        { run_id: "r2", signal_name: "go", status: "waiting" },
+      ]);
+    }
+  });
+
+  // @spec INV-DUR-011
+  it("still delivers a reviewer's decision to the gate's own waiter when the decision ends the run", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    const workflow = makeDurableWorkflow(db);
+    seedRun(raw, { id: "r1" });
+    const entry = await run(humanReview(workflow, "r1"));
+    if (entry.status !== "suspended") throw new Error("expected a suspended gate");
+    await run(workflow.resolveApprovalGate(entry.approvalId, { decision: "approved", reviewer: "ann" }));
+    expect(signalsOf(raw)).toEqual([{ run_id: "r1", signal_name: "human_approval:final", status: "delivered" }]);
+  });
+});

@@ -1,0 +1,18 @@
+{
+  "name": "@tx-agent-kit/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tx-agent-kit/runtime": "workspace:*",
+    "effect": "catalog:",
+    "drizzle-orm": "catalog:",
+    "stripe": "catalog:",
+    "@tx-agent-kit/application": "workspace:*",
+    "@better-auth/oauth-provider": "1.7.6",
+    "@tx-agent-kit/config": "workspace:*"
+  },
+  "scripts": {
+    "cli": "pnpm -w cli"
+  }
+}

@@ -1,0 +1,76 @@
+# Factorify Control Plane Configuration (config.toml)
+# Copy to ~/.config/factorify/config.toml (or let the control plane bootstrap it on first start).
+# Never store plaintext API keys here; keep secrets in runtime.env or 1Password.
+
+[control_plane]
+host = "127.0.0.1"
+port = 4310
+sqlite_path = "~/.local/state/factorify/factorify.db"
+secrets_env_path = "~/.config/factorify/runtime.env"
+auth_mode = "tailscale-trusted"
+
+[storage]
+# Self-cleaning disk policy + private Cloudflare R2 artifact backup.
+r2_account_id = ""
+r2_bucket = "factorify-artifacts"
+r2_secret_ref_prefix = ""
+evict_intermediate_after_run = true
+r2_backup_required = true
+local_final_min_free_gb = 150
+local_final_max_age_days = 14
+
+[enrichment]
+# Output enrichment (transcription, multimodal embeddings, custom JSON schema extractors)
+# is optional and runs strictly on registered workers (never inside the control plane).
+enabled = false
+auto_probe_media = true
+worker_capabilities = ["enrich:transcribe", "enrich:embed"]
+default_enricher_ids = []
+
+[spend]
+# Spend caps are OFF by default. Set enforced = true and uncomment limits to activate hard caps.
+enforced = false
+# per_run_max_millicents = 25000      # $0.25 per run
+# daily_utc_max_millicents = 5000000  # $50.00 per UTC day
+allowed_billed_providers = []
+oauth_reserve_floor_pct = 10
+
+[alerts]
+# Emailed through Resend when RESEND_API_KEY and both addresses are set; otherwise alerts stay in the workbench.
+from_address = ""
+to_address = ""
+dedupe_cooldown_minutes = 30
+andon_consecutive_failures = 3
+
+[workers]
+heartbeat_interval_sec = 15
+lease_reclaim_ttl_sec = 90
+primary_agent_bridge_host = ""
+
+[optimizer]
+# GEPA / MIPROv2 auto-trigger is OFF by default (manual trigger only).
+auto_trigger_enabled = false
+auto_trigger_every_runs = 25
+max_cash_usd_per_cycle = 2
+
+[provider_pacing]
+# Opt-in weekly quota pacing across multiple coding-model bandit arms.
+# Boosts under-utilized providers and throttles fast-burning ones before weekly reset.
+enabled = false
+reserve_floor_pct = 5
+max_boost_multiplier = 1.8
+min_throttle_multiplier = 0.25
+
+[ui]
+mobile_entry_route = "/annotate"
+desktop_entry_route = "/"
+default_unannotated_only = true
+
+# Queues: new queues created via POST /v1/queues, CLI, or UI are synced here automatically
+# without a spend cap unless spend_cap_millicents is explicitly specified.
+[[queues]]
+id = "default"
+kind = "intake"
+max_concurrency = 3
+priority_policy = "priority"
+# spend_cap_millicents = 2500000  # Optional: billed spend per UTC day ($25.00) after which its runs wait

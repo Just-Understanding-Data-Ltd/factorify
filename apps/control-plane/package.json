@@ -1,0 +1,21 @@
+{
+  "name": "@factorify/control-plane",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types src/index.ts",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run src/",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --external:node:* --outfile=dist/control-plane.mjs"
+  },
+  "dependencies": {
+    "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/config": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@tx-agent-kit/factories": "workspace:*"
+  }
+}

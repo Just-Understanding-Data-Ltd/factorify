@@ -1,0 +1,224 @@
+/**
+ * The studio worker registry on the control-plane SQLite database: registration, heartbeats with a
+ * short rolling history, draining and removal. Claiming and lease reclaim run inside the caller's
+ * transaction on factory_runs and use the free functions here for the worker side.
+ */
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
+import { Data, Effect, Option, Schema } from "effect";
+import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { workerHeartbeats, workers } from "./schema.control-plane";
+
+export type Worker = typeof workers.$inferSelect;
+export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;
+export type WorkerStatus = Worker["status"];
+
+export interface WorkerRegistration {
+  readonly workerId: string;
+  readonly hostSlug: string;
+  readonly name: string;
+  readonly capabilities: ReadonlyArray<string>;
+  readonly maxConcurrency?: number | undefined;
+  readonly version?: string | undefined;
+}
+
+/** What a worker reports on each heartbeat; an omitted measurement keeps the last one reported. */
+export interface WorkerBeat {
+  readonly inFlight: number;
+  readonly cwnd?: number | undefined;
+  readonly rttEwmaMs?: number | undefined;
+  readonly ramFreeGb?: number | undefined;
+  readonly swapUsedMb?: number | undefined;
+  readonly diskFreeGb?: number | undefined;
+}
+
+export class WorkerRegistryError extends Data.TaggedError("WorkerRegistryError")<{
+  readonly code: "conflict" | "db_error";
+  readonly message: string;
+}> {}
+
+/** Heartbeat samples kept per worker; older ones are pruned as new ones arrive. */
+const HEARTBEAT_SAMPLES_KEPT = 120;
+/** Samples across all workers that the dashboard charts. */
+const HEARTBEAT_HISTORY_LIMIT = 60;
+
+const attempt = <A>(op: string, body: () => A): Effect.Effect<A, WorkerRegistryError> =>
+  Effect.try({
+    try: body,
+    catch: (err) => new WorkerRegistryError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
+  });
+
+/** The worker's status, or undefined when it is not registered. Joins the caller's transaction. */
+export const workerStatus = (db: ControlPlaneSqlite, workerId: string): WorkerStatus | undefined =>
+  db.select({ status: workers.status }).from(workers).where(eq(workers.worker_id, workerId)).get()?.status;
+
+/** What claim checks about a worker: its registration and how many leases it already holds. */
+export interface WorkerClaimProfile {
+  readonly status: WorkerStatus;
+  /** The capabilities it registered: the only ones claim trusts. */
+  readonly capabilities: ReadonlyArray<string>;
+  readonly maxConcurrency: number;
+  /** Runs it holds a lease on that are still running. */
+  readonly runningLeases: number;
+}
+
+const decodeCapabilities = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
+
+/**
+ * The worker's claim profile, or undefined when it is not registered. factory_runs has no Drizzle
+ * definition yet, so its running leases are counted with parameterised SQL. Joins the caller's
+ * transaction.
+ */
+export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): WorkerClaimProfile | undefined => {
+  const worker = db
+    .select({ status: workers.status, capabilities_json: workers.capabilities_json, max_concurrency: workers.max_concurrency })
+    .from(workers)
+    .where(eq(workers.worker_id, workerId))
+    .get();
+  if (!worker) return undefined;
+  const [leases] = Schema.decodeUnknownSync(CountRows)(
+    db.all(sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
+  );
+  return {
+    status: worker.status,
+    capabilities: Option.getOrElse(decodeCapabilities(worker.capabilities_json), () => []),
+    maxConcurrency: worker.max_concurrency,
+    runningLeases: leases?.n ?? 0,
+  };
+};
+
+/**
+ * The workers that still count as live (online or draining) but last beat before `cutoff`.
+ * Joins the caller's transaction.
+ */
+export const staleWorkerIds = (db: ControlPlaneSqlite, cutoff: string): ReadonlyArray<string> =>
+  db
+    .select({ worker_id: workers.worker_id })
+    .from(workers)
+    .where(and(inArray(workers.status, ["online", "draining"]), lt(workers.last_heartbeat_at, cutoff)))
+    .all()
+    .map((row) => row.worker_id);
+
+/** Mark a worker offline. Joins the caller's transaction. */
+export const markWorkerOffline = (db: ControlPlaneSqlite, workerId: string): void => {
+  db.update(workers).set({ status: "offline" }).where(eq(workers.worker_id, workerId)).run();
+};
+
+/** Delete a worker and its heartbeat history. Joins the caller's transaction. */
+export const removeWorker = (db: ControlPlaneSqlite, workerId: string): void => {
+  db.delete(workerHeartbeats).where(eq(workerHeartbeats.worker_id, workerId)).run();
+  db.delete(workers).where(eq(workers.worker_id, workerId)).run();
+};
+
+/** The worker registry service on the control-plane database. */
+export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
+  /**
+   * Register a worker, or refresh a registration: a repeat brings it back online with the new
+   * host, name, capabilities, concurrency and version, keeping its registration time and counters.
+   */
+  register: (input: WorkerRegistration): Effect.Effect<void, WorkerRegistryError> =>
+    attempt("run", () => {
+      const ts = new Date().toISOString();
+      const refreshed = {
+        host_slug: input.hostSlug,
+        name: input.name,
+        status: "online",
+        capabilities_json: JSON.stringify(input.capabilities),
+        max_concurrency: input.maxConcurrency ?? 2,
+        version: input.version ?? "1.0.0",
+        last_heartbeat_at: ts,
+      } as const;
+      db.insert(workers)
+        .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
+        .onConflictDoUpdate({ target: workers.worker_id, set: refreshed })
+        .run();
+    }),
+
+  /**
+   * Record a heartbeat: the worker is online again unless it is draining, its measurements are
+   * updated and a sample joins its rolling history. False when the worker is not registered, in
+   * which case nothing is recorded.
+   */
+  heartbeat: (workerId: string, beat: WorkerBeat): Effect.Effect<boolean, WorkerRegistryError> =>
+    attempt("tx", () =>
+      db.transaction(
+        (tx) => {
+          const ts = new Date().toISOString();
+          const updated = tx
+            .update(workers)
+            .set({
+              status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`,
+              in_flight: beat.inFlight,
+              ...(beat.cwnd !== undefined ? { cwnd: beat.cwnd } : {}),
+              ...(beat.rttEwmaMs !== undefined ? { rtt_ewma_ms: beat.rttEwmaMs } : {}),
+              ...(beat.ramFreeGb !== undefined ? { ram_free_gb: beat.ramFreeGb } : {}),
+              ...(beat.swapUsedMb !== undefined ? { swap_used_mb: beat.swapUsedMb } : {}),
+              ...(beat.diskFreeGb !== undefined ? { disk_free_gb: beat.diskFreeGb } : {}),
+              last_heartbeat_at: ts,
+            })
+            .where(eq(workers.worker_id, workerId))
+            .run();
+          if (Number(updated.changes) === 0) return false;
+
+          tx.insert(workerHeartbeats)
+            .values({
+              id: `hb_${randomUUID().slice(0, 10)}`,
+              worker_id: workerId,
+              in_flight: beat.inFlight,
+              cwnd: beat.cwnd ?? 1,
+              ram_free_gb: beat.ramFreeGb ?? null,
+              swap_used_mb: beat.swapUsedMb ?? null,
+              disk_free_gb: beat.diskFreeGb ?? null,
+              recorded_at: ts,
+            })
+            .run();
+          const kept = tx
+            .select({ id: workerHeartbeats.id })
+            .from(workerHeartbeats)
+            .where(eq(workerHeartbeats.worker_id, workerId))
+            .orderBy(desc(workerHeartbeats.recorded_at))
+            .limit(HEARTBEAT_SAMPLES_KEPT);
+          tx.delete(workerHeartbeats)
+            .where(and(eq(workerHeartbeats.worker_id, workerId), notInArray(workerHeartbeats.id, kept)))
+            .run();
+          return true;
+        },
+        { behavior: "immediate" },
+      ),
+    ),
+
+  /** Stop a worker taking new runs. False when it is not registered. */
+  drain: (workerId: string): Effect.Effect<boolean, WorkerRegistryError> =>
+    attempt(
+      "run",
+      () =>
+        Number(
+          db
+            .update(workers)
+            .set({ status: "draining", last_heartbeat_at: new Date().toISOString() })
+            .where(eq(workers.worker_id, workerId))
+            .run().changes,
+        ) > 0,
+    ),
+
+  /** Every registered worker, by status, then host, then id. */
+  list: (): Effect.Effect<ReadonlyArray<Worker>, WorkerRegistryError> =>
+    attempt("all", () =>
+      db.select().from(workers).orderBy(asc(workers.status), asc(workers.host_slug), asc(workers.worker_id)).all(),
+    ),
+
+  /** The latest heartbeat samples across all workers, oldest first. */
+  heartbeatHistory: (): Effect.Effect<ReadonlyArray<WorkerHeartbeat>, WorkerRegistryError> =>
+    attempt("all", () =>
+      db
+        .select()
+        .from(workerHeartbeats)
+        .orderBy(desc(workerHeartbeats.recorded_at))
+        .limit(HEARTBEAT_HISTORY_LIMIT)
+        .all()
+        .reverse(),
+    ),
+});
+
+export type WorkerRegistry = ReturnType<typeof makeWorkerRegistry>;

@@ -1,0 +1,133 @@
+import { existsSync, mkdirSync, unlinkSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
+import { Effect } from "effect";
+import { describeSqliteFailure } from "@tx-agent-kit/runtime";
+import { ControlPlaneError } from "../schemas";
+
+export interface SqliteDb {
+  readonly path: string;
+  readonly raw: DatabaseSync;
+  /** The same connection through Drizzle, for domain services that own control-plane tables. */
+  readonly orm: NodeSQLiteDatabase;
+  readonly exec: (sql: string) => Effect.Effect<void, ControlPlaneError>;
+  readonly run: (
+    sql: string,
+    params?: ReadonlyArray<SQLInputValue>,
+  ) => Effect.Effect<{ readonly changes: number }, ControlPlaneError>;
+  readonly get: <T extends object>(
+    sql: string,
+    params?: ReadonlyArray<SQLInputValue>,
+  ) => Effect.Effect<T | undefined, ControlPlaneError>;
+  readonly all: <T extends object>(
+    sql: string,
+    params?: ReadonlyArray<SQLInputValue>,
+  ) => Effect.Effect<ReadonlyArray<T>, ControlPlaneError>;
+  readonly withImmediateTx: <A>(body: () => A) => Effect.Effect<A, ControlPlaneError>;
+  readonly vacuumBackup: (
+    destPath: string,
+  ) => Effect.Effect<{ readonly destPath: string; readonly integrityOk: boolean }, ControlPlaneError>;
+  readonly close: () => Effect.Effect<void>;
+}
+
+const toDbError = (op: string, err: Error | string): ControlPlaneError =>
+  new ControlPlaneError(describeSqliteFailure(op, err));
+
+export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPlaneError> =>
+  Effect.try({
+    try: () => {
+      if (dbPath !== ":memory:") {
+        mkdirSync(dirname(dbPath), { recursive: true });
+      }
+      const raw = new DatabaseSync(dbPath);
+      raw.exec("PRAGMA journal_mode = WAL;");
+      raw.exec("PRAGMA synchronous = NORMAL;");
+      raw.exec("PRAGMA busy_timeout = 5000;");
+      raw.exec("PRAGMA foreign_keys = ON;");
+
+      const db: SqliteDb = {
+        path: dbPath,
+        raw,
+        orm: drizzle({ client: raw }),
+        exec: (sql) =>
+          Effect.try({
+            try: () => {
+              raw.exec(sql);
+            },
+            catch: (err) => toDbError("exec", err instanceof Error ? err : String(err)),
+          }),
+        run: (sql, params = []) =>
+          Effect.try({
+            try: () => {
+              const info = raw.prepare(sql).run(...params);
+              return { changes: Number(info.changes) };
+            },
+            catch: (err) => toDbError("run", err instanceof Error ? err : String(err)),
+          }),
+        get: <T extends object>(sql: string, params: ReadonlyArray<SQLInputValue> = []) =>
+          Effect.try({
+            try: () => raw.prepare(sql).get(...params) as object as T | undefined,
+            catch: (err) => toDbError("get", err instanceof Error ? err : String(err)),
+          }),
+        all: <T extends object>(sql: string, params: ReadonlyArray<SQLInputValue> = []) =>
+          Effect.try({
+            try: () => raw.prepare(sql).all(...params) as ReadonlyArray<object> as ReadonlyArray<T>,
+            catch: (err) => toDbError("all", err instanceof Error ? err : String(err)),
+          }),
+        withImmediateTx: <A>(body: () => A) =>
+          Effect.suspend(() => {
+            let begun = false;
+            try {
+              raw.exec("BEGIN IMMEDIATE");
+              begun = true;
+              const result = body();
+              raw.exec("COMMIT");
+              begun = false;
+              return Effect.succeed(result);
+            } catch (err) {
+              if (begun) {
+                try {
+                  raw.exec("ROLLBACK");
+                } catch {
+                  // Already rolled back by SQLite
+                }
+              }
+              return Effect.fail(toDbError("tx", err instanceof Error ? err : String(err)));
+            }
+          }),
+        vacuumBackup: (destPath: string) =>
+          Effect.try({
+            try: () => {
+              mkdirSync(dirname(destPath), { recursive: true });
+              if (existsSync(destPath)) {
+                unlinkSync(destPath);
+              }
+              raw.prepare("VACUUM INTO ?").run(destPath);
+              const checkDb = new DatabaseSync(destPath, { readOnly: true });
+              try {
+                const row = checkDb.prepare("PRAGMA integrity_check").get() as
+                  | { readonly integrity_check?: string }
+                  | undefined;
+                return { destPath, integrityOk: row?.integrity_check === "ok" };
+              } finally {
+                checkDb.close();
+              }
+            },
+            catch: (err) => toDbError("vacuumBackup", err instanceof Error ? err : String(err)),
+          }),
+        close: () =>
+          Effect.sync(() => {
+            try {
+              raw.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+            } catch {
+              // Ignore checkpoint errors on read-only or in-memory DBs
+            }
+            raw.close();
+          }),
+      };
+
+      return db;
+    },
+    catch: (err) => toDbError("open", err instanceof Error ? err : String(err)),
+  });

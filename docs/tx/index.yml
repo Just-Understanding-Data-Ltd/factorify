@@ -1,0 +1,9 @@
+generated: true
+generated_at: 2026-12-21T19:07:57.726Z
+design_docs:
+  - name: durable-execution-invariants
+    title: Durable execution invariants
+    status: changing
+  - name: task-dispatch-invariants
+    title: Task dispatch invariants
+    status: changing

@@ -1,0 +1,270 @@
+import { describe, expect, it } from "vitest";
+import {
+  defaultFactorifyConfig,
+  parseFactorifyConfigToml,
+  renderDocumentedConfigToml,
+  upsertQueueInConfigToml,
+} from "./index";
+
+describe("Factorify config.toml defaults & queue syncing", () => {
+  it("defaults spend caps to OFF, enrichment to OFF, and provider pacing to OFF", () => {
+    expect(defaultFactorifyConfig.spend.enforced).toBe(false);
+    expect(defaultFactorifyConfig.spend.perRunMaxMillicents).toBeNull();
+    expect(defaultFactorifyConfig.spend.dailyUtcMaxMillicents).toBeNull();
+    expect(defaultFactorifyConfig.enrichment.enabled).toBe(false);
+    expect(defaultFactorifyConfig.enrichment.autoProbeMedia).toBe(true);
+    expect(defaultFactorifyConfig.providerPacing.enabled).toBe(false);
+  });
+
+  it("round-trips documented config.toml cleanly", () => {
+    const toml = renderDocumentedConfigToml(defaultFactorifyConfig);
+    expect(toml).toContain("[enrichment]");
+    expect(toml).toContain("enabled = false");
+    expect(toml).toContain("[spend]");
+    expect(toml).toContain("enforced = false");
+    expect(toml).toContain("[provider_pacing]");
+    expect(toml).toContain("[[queues]]");
+
+    const parsed = parseFactorifyConfigToml(toml);
+    expect(parsed.spend.enforced).toBe(false);
+    expect(parsed.enrichment.enabled).toBe(false);
+    expect(parsed.providerPacing.enabled).toBe(false);
+    expect(parsed.queues[0]?.id).toBe("default");
+    expect(parsed.queues[0]?.spendCapMillicents).toBeNull();
+  });
+
+  it("appends newly created queues without a spend cap and preserves existing settings", () => {
+    const base = renderDocumentedConfigToml({
+      ...defaultFactorifyConfig,
+      enrichment: { ...defaultFactorifyConfig.enrichment, enabled: true },
+    });
+    const { toml, config } = upsertQueueInConfigToml(base, {
+      id: "gpu-heavy",
+      kind: "resource",
+      maxConcurrency: 2,
+      priorityPolicy: "priority",
+      spendCapMillicents: null,
+    });
+    expect(config.enrichment.enabled).toBe(true);
+    expect(config.queues.map((q) => q.id)).toEqual(["default", "gpu-heavy"]);
+    expect(config.queues[1]?.spendCapMillicents).toBeNull();
+    expect(toml).toContain('id = "gpu-heavy"');
+    expect(toml).toContain("no spend cap");
+  });
+
+  // Creating a queue re-renders the whole file from the parsed config, so anything the
+  // parser misread (a commented header, a multi-line array) was written back as the default.
+  it("reads hand-written TOML: commented headers, multi-line arrays, quoted commas, literal strings", () => {
+    const toml = [
+      "[storage]  # Cloudflare R2",
+      'r2_bucket = "mine"',
+      "",
+      "[spend] # caps",
+      "allowed_billed_providers = [",
+      '  "elevenlabs",  # voice',
+      '  "openai, us",',
+      "]",
+      "",
+      "[enrichment]",
+      "worker_capabilities = ['render', 'gpu:light']",
+      "",
+      "[[queues]] # first",
+      'id = "morning"',
+      "[[queues]]  # second",
+      'id = "evening"',
+    ].join("\n");
+    const cfg = parseFactorifyConfigToml(toml);
+    expect(cfg.storage.r2Bucket).toBe("mine");
+    expect(cfg.spend.allowedBilledProviders).toEqual(["elevenlabs", "openai, us"]);
+    expect(cfg.enrichment.workerCapabilities).toEqual(["render", "gpu:light"]);
+    expect(cfg.queues.map((q) => q.id)).toEqual(["morning", "evening"]);
+
+    const after = parseFactorifyConfigToml(
+      upsertQueueInConfigToml(toml, {
+        id: "night",
+        kind: "intake",
+        maxConcurrency: 3,
+        priorityPolicy: "priority",
+        spendCapMillicents: null,
+      }).toml,
+    );
+    expect(after.storage.r2Bucket).toBe("mine");
+    expect(after.spend.allowedBilledProviders).toEqual(["elevenlabs", "openai, us"]);
+    expect(after.queues.map((q) => q.id)).toEqual(["morning", "evening", "night"]);
+  });
+  // Creating a queue rebuilt the whole file from the parsed config, so hand-written comments,
+  // keys the parser does not read (such as ui.mobile_entry_route) and unknown tables were lost.
+  it("edits only the matching [[queues]] block and keeps the rest of the file", () => {
+    const toml = [
+      "# my notes",
+      "[control_plane]",
+      'host = "0.0.0.0" # LAN',
+      "",
+      "[ui]",
+      'mobile_entry_route = "/m"',
+      "",
+      "[custom]",
+      'kept = "yes"',
+      "",
+      "[[queues]]",
+      'id = "morning"',
+      "max_concurrency = 5",
+      "",
+      "# evening runs overnight",
+      "[[queues]]",
+      'id = "evening"',
+      'note = "unknown key"',
+    ].join("\n");
+    const queue = {
+      kind: "intake",
+      maxConcurrency: 1,
+      priorityPolicy: "fifo",
+      spendCapMillicents: null,
+    } as const;
+    const added = upsertQueueInConfigToml(toml, { ...queue, id: "night" });
+    expect(added.toml.startsWith(toml)).toBe(true);
+    expect(added.config.queues.map((q) => q.id)).toEqual(["morning", "evening", "night"]);
+
+    const replaced = upsertQueueInConfigToml(added.toml, { ...queue, id: "morning" });
+    for (const kept of [
+      "# my notes",
+      'host = "0.0.0.0" # LAN',
+      'mobile_entry_route = "/m"',
+      'kept = "yes"',
+      "# evening runs overnight",
+      'note = "unknown key"',
+    ]) {
+      expect(replaced.toml).toContain(kept);
+    }
+    expect(replaced.toml).not.toContain("max_concurrency = 5");
+    expect(replaced.config.queues).toEqual([
+      { ...queue, id: "morning" },
+      { id: "evening", kind: "intake", maxConcurrency: 3, priorityPolicy: "priority", spendCapMillicents: null },
+      { ...queue, id: "night" },
+    ]);
+    expect(replaced.config).toEqual(parseFactorifyConfigToml(replaced.toml));
+  });
+  it("writes out the implicit default queue when the file had no [[queues]] block", () => {
+    const { toml, config } = upsertQueueInConfigToml("[spend]\nenforced = false\n", {
+      id: "gpu",
+      kind: "resource",
+      maxConcurrency: 2,
+      priorityPolicy: "priority",
+      spendCapMillicents: null,
+    });
+    expect(toml.startsWith("[spend]\nenforced = false\n")).toBe(true);
+    expect(config.queues.map((q) => q.id)).toEqual(["default", "gpu"]);
+    expect(parseFactorifyConfigToml(toml).queues.map((q) => q.id)).toEqual(["default", "gpu"]);
+  });
+  // TOML ignores whitespace around a table name. An unmatched header was skipped, so the keys
+  // under it were filed in the previous section or queue, or dropped.
+  it("reads table headers written with spaces inside the brackets", () => {
+    const cfg = parseFactorifyConfigToml(
+      [
+        "[ storage ]",
+        'r2_bucket = "mine"',
+        "[[ queues ]]",
+        'id = "spaced"',
+        "[ alerts ]",
+        'to_address = "ops@example.test"',
+      ].join("\n"),
+    );
+    expect(cfg.storage.r2Bucket).toBe("mine");
+    expect(cfg.queues.map((q) => q.id)).toEqual(["spaced"]);
+    expect(cfg.alerts.toAddress).toBe("ops@example.test");
+  });
+  it("rejects a header it cannot read instead of filing its keys under the previous one", () => {
+    expect(() =>
+      parseFactorifyConfigToml('[[queues]]\nid = "a"\n["spend"]\nenforced = true\n'),
+    ).toThrow(/line 3/);
+    expect(() => parseFactorifyConfigToml("[storage\nr2_bucket = \"b\"\n")).toThrow(/line 1/);
+  });
+  // TOML allows underscores between digits (5_000_000). Number() rejects them, so the value
+  // stayed a string and the spend cap silently fell back to its default: no cap at all.
+  it("reads numbers written with digit separators", () => {
+    const cfg = parseFactorifyConfigToml(
+      "[spend]\nenforced = true\ndaily_utc_max_millicents = 5_000_000\n\n[[queues]]\nid = \"default\"\nspend_cap_millicents = 1_250_000\n",
+    );
+    expect(cfg.spend.dailyUtcMaxMillicents).toBe(5_000_000);
+    expect(cfg.queues[0]?.spendCapMillicents).toBe(1_250_000);
+  });
+  // Worker timings were used unchecked: a lease TTL of 30 s or less expired between the worker's
+  // 30 s renewals, so every job was reclaimed and run again (paid steps included), and a
+  // heartbeat interval of 0 ran the stale-worker reaper in a busy loop.
+  it("keeps worker lease and heartbeat timings in a safe range", () => {
+    const low = parseFactorifyConfigToml("[workers]\nheartbeat_interval_sec = 0\nlease_reclaim_ttl_sec = 20\n");
+    expect(low.workers.leaseReclaimTtlSec).toBe(60);
+    expect(low.workers.heartbeatIntervalSec).toBe(5);
+    const high = parseFactorifyConfigToml("[workers]\nheartbeat_interval_sec = 100000\nlease_reclaim_ttl_sec = 999999\n");
+    expect(high.workers.leaseReclaimTtlSec).toBe(3600);
+    expect(high.workers.heartbeatIntervalSec).toBe(300);
+    const fine = parseFactorifyConfigToml("[workers]\nheartbeat_interval_sec = 15\nlease_reclaim_ttl_sec = 90\n");
+    expect(fine.workers).toMatchObject({ heartbeatIntervalSec: 15, leaseReclaimTtlSec: 90 });
+  });
+
+  it("bounds durable signals at 200 open per run and 64 KiB of payload unless [runs] says otherwise", () => {
+    const otherRunDefaults = {
+      maxChildrenPerRun: 100,
+      parentClosePolicy: "request_cancel",
+    };
+    expect(defaultFactorifyConfig.runs).toEqual({ maxOpenSignalsPerRun: 200, signalPayloadMaxBytes: 65_536, ...otherRunDefaults });
+    expect(parseFactorifyConfigToml(renderDocumentedConfigToml()).runs).toEqual(defaultFactorifyConfig.runs);
+    const custom = parseFactorifyConfigToml("[runs]\nmax_open_signals_per_run = 50\nsignal_payload_max_bytes = 1_024\n");
+    expect(custom.runs).toEqual({ maxOpenSignalsPerRun: 50, signalPayloadMaxBytes: 1024, ...otherRunDefaults });
+    const zero = parseFactorifyConfigToml("[runs]\nmax_open_signals_per_run = 0\nsignal_payload_max_bytes = 0\n");
+    expect(zero.runs).toEqual({ maxOpenSignalsPerRun: 1, signalPayloadMaxBytes: 2, ...otherRunDefaults });
+  });
+
+  it("bounds a run at 100 child runs unless [runs] max_children_per_run says otherwise, and at 1 at least", () => {
+    expect(renderDocumentedConfigToml()).toContain("max_children_per_run = 100");
+    expect(parseFactorifyConfigToml("[runs]\nmax_children_per_run = 12\n").runs.maxChildrenPerRun).toBe(12);
+    expect(parseFactorifyConfigToml("[runs]\nmax_children_per_run = 0\n").runs.maxChildrenPerRun).toBe(1);
+  });
+
+  // @spec INV-DUR-026
+  it("gives a child spawned without a policy request_cancel unless [runs] parent_close_policy says otherwise", () => {
+    expect(defaultFactorifyConfig.runs.parentClosePolicy).toBe("request_cancel");
+    expect(renderDocumentedConfigToml()).toContain('parent_close_policy = "request_cancel"');
+    for (const policy of ["terminate", "request_cancel", "abandon"]) {
+      const parsed = parseFactorifyConfigToml(`[runs]\nparent_close_policy = "${policy}"\n`);
+      expect(parsed.runs.parentClosePolicy).toBe(policy);
+      expect(parseFactorifyConfigToml(renderDocumentedConfigToml(parsed)).runs.parentClosePolicy).toBe(policy);
+    }
+    // An unknown policy keeps the default rather than leaving children without one.
+    expect(parseFactorifyConfigToml('[runs]\nparent_close_policy = "orphan"\n').runs.parentClosePolicy).toBe(
+      "request_cancel",
+    );
+  });
+
+  it("defaults the schedule catch-up window to 1 h and closed-run history to 90 days, and reads overrides", () => {
+    expect(defaultFactorifyConfig.schedules.catchUpWindowSec).toBe(3600);
+    expect(defaultFactorifyConfig.retention.closedRunHistoryDays).toBe(90);
+    const rendered = parseFactorifyConfigToml(renderDocumentedConfigToml(defaultFactorifyConfig));
+    expect(rendered.schedules).toEqual({ catchUpWindowSec: 3600 });
+    expect(rendered.retention).toEqual({ closedRunHistoryDays: 90 });
+    const custom = parseFactorifyConfigToml("[schedules]\ncatch_up_window_sec = 900\n\n[retention]\nclosed_run_history_days = 30\n");
+    expect(custom.schedules.catchUpWindowSec).toBe(900);
+    expect(custom.retention.closedRunHistoryDays).toBe(30);
+    const zero = parseFactorifyConfigToml("[schedules]\ncatch_up_window_sec = 0\n\n[retention]\nclosed_run_history_days = 0\n");
+    expect(zero.schedules.catchUpWindowSec).toBe(60);
+    expect(zero.retention.closedRunHistoryDays).toBe(1);
+  });
+
+  // @spec INV-DISPATCH-009
+  it("defaults [retry] to 30 s, x2, a 10 min cap and 5 attempts, and keeps overrides in a safe range", () => {
+    const defaults = { initialIntervalSec: 30, backoffCoefficient: 2, maxIntervalSec: 600, maxAttempts: 5 };
+    expect(defaultFactorifyConfig.retry).toEqual(defaults);
+    expect(parseFactorifyConfigToml(renderDocumentedConfigToml(defaultFactorifyConfig)).retry).toEqual(defaults);
+    const custom = parseFactorifyConfigToml(
+      "[retry]\ninitial_interval_sec = 10\nbackoff_coefficient = 1.5\nmax_interval_sec = 120\nmax_attempts = 8\n",
+    );
+    expect(custom.retry).toEqual({ initialIntervalSec: 10, backoffCoefficient: 1.5, maxIntervalSec: 120, maxAttempts: 8 });
+    const unsafe = parseFactorifyConfigToml(
+      "[retry]\ninitial_interval_sec = 0\nbackoff_coefficient = 0.5\nmax_interval_sec = 0\nmax_attempts = 0\n",
+    );
+    expect(unsafe.retry).toEqual({ initialIntervalSec: 0, backoffCoefficient: 1, maxIntervalSec: 0, maxAttempts: 1 });
+    expect(parseFactorifyConfigToml("[retry]\ninitial_interval_sec = -5\n").retry.initialIntervalSec).toBe(0);
+    const capBelowFirstWait = parseFactorifyConfigToml("[retry]\ninitial_interval_sec = 60\nmax_interval_sec = 5\n");
+    expect(capBelowFirstWait.retry.maxIntervalSec).toBe(60);
+  });
+});

@@ -1,0 +1,97 @@
+import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@tx-agent-kit/agents";
+import { makeAnnotationViews } from "@tx-agent-kit/annotations";
+import { makeAlerts } from "@tx-agent-kit/audit";
+import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@tx-agent-kit/factories";
+import {
+  makeRunArtifacts,
+  makeRunEnrichments,
+  makeRunHierarchy,
+  makeRunMetrics,
+  makeRunSpans,
+} from "@tx-agent-kit/factory-runs";
+import { makeWorkerRegistry } from "@tx-agent-kit/hosts";
+import { type EventBus, makeResendNotifier, type R2S3Config } from "./adapters";
+import { makeBackupRunner } from "./backup";
+import type { ConfigStore } from "./config-store";
+import { makeEnterpriseRepo } from "./db/enterprise-repo";
+import { makeExecutionRepo } from "./db/execution-repo";
+import type { SecretsCipher } from "./db/secrets-crypto";
+import type { SqliteDb } from "./db/sqlite";
+import { makeTelemetryRepo } from "./db/telemetry-repo";
+import { makeInstrumentation } from "./instrumentation";
+import { makeQueueAndonService } from "./queues-andon";
+import { makeRuntimeMetricsTracker } from "./runtime-metrics";
+import type { ControlPlaneDeps } from "./use-case";
+import { makeSqliteWorkflowOrchestrator } from "./workflow-engine";
+
+/** What the host supplies: open resources and configuration. Everything else is built from them. */
+export interface ControlPlaneResources {
+  /** A migrated control-plane database. */
+  readonly db: SqliteDb;
+  /** Its file path (`:memory:` for none), whose size runtime metrics report. */
+  readonly dbPath: string;
+  readonly configStore: ConfigStore;
+  readonly secretsCipher: SecretsCipher;
+  /** Live updates go out on it to the SSE stream. */
+  readonly bus: EventBus;
+  /** Where run artifacts and uploads live on this machine. */
+  readonly artifactsRoot: string;
+  /** Alert emails are sent through Resend only when a key is set. */
+  readonly resendApiKey?: string;
+  /** Artifacts, uploads and hourly backups go to R2 when set. */
+  readonly r2Config?: R2S3Config;
+  /** Where backups are kept when R2 is not configured. */
+  readonly localBackupsDir?: string;
+}
+
+/** Every service the control plane's use cases and adapters run on, built over one database. */
+export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlPlaneDeps => {
+  const { db, configStore, secretsCipher, bus, r2Config } = resources;
+  const execRepo = makeExecutionRepo(db);
+  const enterpriseRepo = makeEnterpriseRepo(db);
+  const instrumentation = makeInstrumentation(db, bus);
+  return {
+    db,
+    configStore,
+    execRepo,
+    telRepo: makeTelemetryRepo(db),
+    enterpriseRepo,
+    enrichmentRepo: makeRunEnrichments(db.orm),
+    instrumentation,
+    workflow: makeSqliteWorkflowOrchestrator(db, () => configStore.getConfig().runs),
+    queueAndon: makeQueueAndonService({
+      db,
+      execRepo,
+      instrumentation,
+      bus,
+      notifier: makeResendNotifier(resources.resendApiKey),
+      getConfig: configStore.getConfig,
+    }),
+    schedules: makeWorkflowSchedules(db.orm),
+    webhooks: makeWebhookTriggers(db.orm, secretsCipher),
+    providerCredentials: makeProviderCredentials(db.orm, secretsCipher),
+    runtimeMetrics: makeRuntimeMetricsTracker(resources.dbPath, () => bus.subscriberCount()),
+    bus,
+    backup: makeBackupRunner({
+      db,
+      enterpriseRepo,
+      instrumentation,
+      ...(r2Config ? { r2Config } : {}),
+      ...(resources.localBackupsDir === undefined ? {} : { localBackupsDir: resources.localBackupsDir }),
+    }),
+    artifactsRoot: resources.artifactsRoot,
+    ...(r2Config ? { r2Config } : {}),
+    benchmarks: makeBenchmarks(db.orm),
+    runHierarchy: makeRunHierarchy(db.orm),
+    agentTranscripts: makeAgentTranscripts(db.orm),
+    providerQuotas: makeProviderQuotas(db.orm),
+    agentSessions: makeAgentSessions(db.orm),
+    runMetrics: makeRunMetrics(db.orm),
+    annotationViews: makeAnnotationViews(db.orm),
+    workflowViews: makeWorkflowViews(db.orm),
+    workerRegistry: makeWorkerRegistry(db.orm),
+    alerts: makeAlerts(db.orm),
+    runArtifacts: makeRunArtifacts(db.orm),
+    runSpans: makeRunSpans(db.orm),
+  };
+};

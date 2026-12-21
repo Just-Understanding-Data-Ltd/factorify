@@ -1,0 +1,120 @@
+# Factorify
+
+Run content pipelines like a production line: queue work, hand it to workers on your own machines, review the output, and learn which variant performs best.
+
+Factorify is a self-hosted control plane, a worker and a web workbench, written in TypeScript on [Effect](https://effect.website). It doesn't care what you make. A *factory* describes the stages for one kind of output, and a private plugin adds your own prompts, voices and rubrics without touching the core.
+
+> **Status: early.** The orchestration layer is well tested. Stage execution is not finished: today's worker does not run a factory's stages. It renders placeholder media, with optional ElevenLabs narration, and passes the run. See [what works today](#what-works-today).
+
+## Quick start
+
+You need Node 24 and [pnpm](https://pnpm.io).
+
+```sh
+git clone https://github.com/Just-Understanding-Data-Ltd/factorify.git
+cd factorify
+pnpm install
+pnpm --filter @factorify/workbench build
+pnpm factorify:local
+```
+
+Open <http://127.0.0.1:4310>. The control plane keeps its data in `.factorify/local.db` and writes its settings to `~/.config/factorify/config.toml` the first time it starts.
+
+In another terminal, queue a run for the example factory:
+
+```sh
+export FACTORIFY_URL=http://127.0.0.1:4310
+pnpm factorify cp queues.push --queueId default \
+  --json '{"factoryId":"example-editorial","items":[{"title":"Why rivers bend","payloadJson":"{}"}]}'
+pnpm factorify runs list
+```
+
+The run waits in its queue until a worker claims it.
+
+### Start a worker
+
+A worker connects out to the control plane, so it can sit on any machine that can reach it. It needs `ffmpeg` to make images and video, and a Cloudflare R2 bucket for finished files. It refuses to start without the bucket settings.
+
+```sh
+export FACTORIFY_CONTROL_PLANE_URL=http://127.0.0.1:4310
+export R2_ACCOUNT_ID=... R2_BUCKET=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=...
+pnpm exec tsx apps/studio-worker/src/index.ts
+```
+
+Set `ELEVENLABS_API_KEY` to allow paid narration. Set the same `FACTORIFY_WORKER_TOKEN` on the control plane and its workers to require it on worker calls.
+
+## How it fits together
+
+```text
+ CLI, MCP, web workbench ──▶ control plane (HTTP + SQLite) ◀── workers (claim, renew, complete)
+                                   │
+                    queues, runs, approvals, spend, bandits
+```
+
+- **Factory:** the stages, output type, rubric and approval mode for one kind of output.
+- **Run:** one item going through a factory. Its status changes go through a single state machine, and each one is logged.
+- **Queue:** where runs wait. It has its own concurrency limit and pauses itself after repeated identical failures.
+- **Worker:** claims a run under a lease, and reports its result, cost and files.
+- **Arm:** one variant of a factory's settings. A multi-armed bandit shifts runs towards the arms that do better.
+
+Code depends in one direction: `packages/domains` → `packages/application` → `apps/*`. Every operation is one use case in the application layer, and the HTTP routes, the MCP tools and `factorify cp` are all derived from the same catalog.
+
+## What works today
+
+| Area | State |
+| --- | --- |
+| Queues, leases, retries with backoff, dead-lettering | Working |
+| Cancel, terminate, signals, child runs, opt-in run timeouts | Working, modelled on Temporal and covered by [written invariants](docs/tx/index.md) |
+| Schedules, signed webhooks, CSV import | Working |
+| Workbench, CLI and MCP server | Working |
+| Agent turns in a run, through Claude Code, Codex, pi and other CLIs | Working, using each CLI's own login |
+| Spend limits | A daily cap per queue (`spend_cap_millicents`). An overall daily cap, a per-run cap and an allowed-provider list apply once `[spend] enforced = true`. Agent turns are not metered before they run |
+| Running a factory's stages | **Not yet** |
+| Scoring output automatically | **Not yet.** The bandit gives every unscored success the same value |
+| Benchmarks | Estimates from each arm's past results. No arm is actually re-run |
+| Pausing a run at its human-review stage | **Not yet.** The gate exists, but no worker enters it |
+
+## Security
+
+Read this before you expose it to a network.
+
+- The control plane listens on `127.0.0.1` by default. **Operator actions need no login:** anyone who can reach the port can use them, and some of them choose programs that workers run. Only bind it to a private network you trust, such as a Tailscale tailnet. Never put it on the public internet.
+- `FACTORIFY_WORKER_TOKEN` protects worker calls only, not operator ones.
+- Provider keys saved in the workbench are encrypted at rest. Don't put secrets in `config.toml`.
+
+## Make your own factory
+
+Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, then change its factories, rubrics and arms. Everything there except the example is git-ignored, so private prompts and voices stay out of the repository. See [verticals](verticals/README.md).
+
+## Settings
+
+[`config.toml.example`](config.toml.example) lists every setting. The environment variables you are most likely to need:
+
+| Variable | Used by | What it does |
+| --- | --- | --- |
+| `FACTORIFY_BIND_HOST`, `FACTORIFY_PORT` | control plane | Where it listens. Default `127.0.0.1:4310` |
+| `FACTORIFY_ALLOWED_HOSTS` | control plane | Extra host names it answers to, separated by commas |
+| `FACTORIFY_SQLITE_PATH`, `FACTORIFY_CONFIG_PATH` | control plane | Where the database and settings live |
+| `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
+| `FACTORIFY_URL` | CLI | The control plane to talk to |
+| `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |
+| `RESEND_API_KEY` | control plane | Emails alerts, once both `[alerts]` addresses are set |
+
+## Working on Factorify
+
+```sh
+pnpm test
+pnpm lint
+pnpm type-check
+pnpm docs:sync   # regenerate the API reference
+```
+
+- [Worker and control plane API](docs/WORKER-API.md), also served at `/v1/docs`
+- [Events and instrumentation](docs/INSTRUMENTATION.md)
+- [Architecture](docs/ARCHITECTURE.md) and [Effect conventions](docs/EFFECT.md)
+- [The edge SaaS stack](docs/EDGE-STACK.md) that this repository also contains
+- [AGENTS.md](AGENTS.md), the rules for coding agents working here
+
+## Licence
+
+[MIT](LICENSE).

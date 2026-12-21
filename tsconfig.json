@@ -1,0 +1,90 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "types": [
+      "@cloudflare/workers-types",
+      "node",
+      "@cloudflare/vitest-plugin/types"
+    ],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["apps/web/src/*"],
+      "@wb/*": ["apps/workbench/src/*"]
+    },
+    "allowJs": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": true,
+        "diagnosticSeverity": {
+          "anyUnknownInErrorContext": "error",
+          "classSelfMismatch": "error",
+          "deterministicKeys": "error",
+          "duplicatePackage": "error",
+          "effectFnImplicitAny": "error",
+          "extendsNativeError": "error",
+          "floatingEffect": "error",
+          "genericEffectServices": "error",
+          "globalConsoleInEffect": "error",
+          "instanceOfSchema": "error",
+          "missingEffectContext": "error",
+          "missingEffectError": "error",
+          "missingLayerContext": "error",
+          "missingReturnYieldStar": "error",
+          "missingStarInYieldEffectGen": "error",
+          "nestedEffectGenYield": "error",
+          "outdatedApi": "error",
+          "outdatedEffectCodegen": "error",
+          "overriddenSchemaConstructor": "error",
+          "redundantSchemaTagIdentifier": "error",
+          "schemaStructWithTag": "error",
+          "strictEffectProvide": "error",
+          "unnecessaryFailYieldableError": "error",
+          "unsupportedServiceAccessors": "error",
+          "catchUnfailableEffect": "error",
+          "effectFnIife": "error",
+          "effectGenUsesAdapter": "error",
+          "effectInFailure": "error",
+          "effectInVoidSuccess": "error",
+          "globalErrorInEffectCatch": "error",
+          "globalErrorInEffectFailure": "error",
+          "layerMergeAllWithDependencies": "error",
+          "lazyPromiseInEffectSync": "error",
+          "leakingRequirements": "error",
+          "multipleEffectProvide": "error",
+          "returnEffectInGen": "error",
+          "runEffectInsideEffect": "error",
+          "tryCatchInEffectGen": "error",
+          "unknownInEffectCatch": "error",
+          "unsafeEffectTypeAssertion": "error",
+          "serviceNotAsClass": "error",
+          "nonObjectEffectServiceType": "off",
+          "schemaSyncInEffect": "off",
+          "scopeInLayerEffect": "off",
+          "missingEffectServiceDependency": "off",
+          "schemaUnionOfLiterals": "off"
+        },
+        "missingDiagnosticNextLine": "error"
+      }
+    ]
+  },
+  "include": [
+    "apps/**/*.ts",
+    "packages/**/*.ts",
+    "scripts/**/*.ts",
+    "*.ts",
+    "packages/tooling/lint/**/*.mjs"
+  ],
+  "exclude": ["node_modules", "**/dist/**"],
+  "$schema": "./node_modules/@effect/language-service/schema.json"
+}

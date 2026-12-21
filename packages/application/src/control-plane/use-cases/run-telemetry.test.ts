@@ -1,0 +1,137 @@
+import { Effect, type Schema } from "effect";
+import { describe, expect, it } from "vitest";
+import { decodeUseCaseInput } from "../use-case";
+import { findSimilarRuns, upsertRunEnrichment } from "./enrichments";
+import { listRunSpans, listRuns, recordRunMetric } from "./run-telemetry";
+import { createSchedule, triggerSchedule } from "./schedules";
+import { listAudit } from "./studio";
+import { openUseCaseTestDeps } from "./testing";
+
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+
+const failureOf = async <A, E>(effect: Effect.Effect<A, E>): Promise<string> => {
+  const exit = await Effect.runPromiseExit(effect);
+  expect(exit._tag).toBe("Failure");
+  return JSON.stringify(exit);
+};
+
+// The use cases run straight against an in-memory database: no HTTP server, no ports.
+const setup = async () => {
+  const { db, deps } = await run(openUseCaseTestDeps());
+  const schedule = await run(
+    createSchedule.run(deps, { name: "Once", factoryId: "example-editorial", cronExpr: "0 3 * * *" }),
+  );
+  const triggered = await run(triggerSchedule.run(deps, { scheduleId: schedule.schedule.id }));
+  const runId = triggered.createdRunIds[0] ?? "";
+  return { db, deps, runId };
+};
+
+/** Decode raw query-string fields the way the HTTP adapter hands them over. */
+const decodeQuery = <I, E>(useCase: { readonly id: string; readonly input: Schema.Codec<I, E> }, raw: object) =>
+  run(decodeUseCaseInput(useCase.id, useCase.input, raw));
+
+describe("a run's pass mark", () => {
+  it("comes with the run from its factory's rubric, 85 when it has none", async () => {
+    const { db, deps, runId } = await setup();
+    const markOf = async () => (await run(deps.execRepo.getRun(runId)))?.pass_threshold;
+    expect(await markOf()).toBe(85);
+    db.raw
+      .prepare(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb72', 'R', '1', 72, '[]', 'now')`)
+      .run();
+    db.raw
+      .prepare(
+        `INSERT OR REPLACE INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
+         VALUES ('example-editorial', 'F', '1', 'text/markdown', '[]', 'rb72', 'now')`,
+      )
+      .run();
+    expect(await markOf()).toBe(72);
+    db.raw.close();
+  });
+});
+
+describe("query-string input", () => {
+  it("reads a whole-number limit, falling back for anything not positive", async () => {
+    expect((await decodeQuery(listAudit, {})).limit).toBe(30);
+    expect((await decodeQuery(listAudit, { limit: "7.9" })).limit).toBe(7);
+    for (const limit of ["abc", "0", "-4", ""]) {
+      expect((await decodeQuery(listAudit, { limit })).limit).toBe(30);
+    }
+  });
+
+  it("treats only the exact text true as a set flag", async () => {
+    const decoded = await decodeQuery(listRuns, { rootsOnly: "true", unannotatedOnly: "1" });
+    expect(decoded).toMatchObject({ rootsOnly: true, unannotatedOnly: false, onlyDisagreements: false, limit: 50 });
+  });
+});
+
+describe("run telemetry use cases", () => {
+  it("lists every run that stopped short of passing in the paused bucket", async () => {
+    const { db, deps, runId } = await setup();
+    const statuses = ["paused", "failed", "rejected", "cancelled", "terminated", "timed_out", "passed", "running"];
+    for (const status of statuses) {
+      db.raw
+        .prepare(
+          `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage, created_at, updated_at)
+           SELECT ?, factory_id, queue_id, title, ?, manifest_json, ?, current_stage, created_at, updated_at FROM factory_runs WHERE id = ?`,
+        )
+        .run(`run_${status}`, `sha_${status}`, status, runId);
+    }
+    const page = await run(
+      listRuns.run(deps, { bucket: "paused", rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 50 }),
+    );
+    expect(page.runs.map((r) => r.status).sort()).toEqual(["cancelled", "failed", "paused", "rejected", "terminated", "timed_out"]);
+    // The count beside the bucket comes from the same definition as its list.
+    expect((await run(deps.enterpriseRepo.getDashboardAnalytics())).bucketCounts).toMatchObject({ paused: 6, "in-flight": 1, passed: 1 });
+    db.raw.close();
+  });
+
+  it("lists runs and records a metric against an existing run only", async () => {
+    const { db, deps, runId } = await setup();
+    const page = await run(listRuns.run(deps, { rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 50 }));
+    expect(page.runs.map((r) => r.id)).toEqual([runId]);
+
+    const metric = { metricKey: "views", value: 120, unit: "count", source: "manual" } as const;
+    const recorded = await run(recordRunMetric.run(deps, { runId, ...metric }));
+    expect(recorded.ok).toBe(true);
+    expect(await failureOf(recordRunMetric.run(deps, { runId: "missing", ...metric }))).toContain("not_found");
+    db.raw.close();
+  });
+
+  it("returns spans as an OTLP export only when asked", async () => {
+    const { db, deps, runId } = await setup();
+    const plain = await run(listRunSpans.run(deps, { runId }));
+    expect(plain).toEqual({ runId, spans: [] });
+    const otlp = await run(listRunSpans.run(deps, { runId, format: "otlp" }));
+    expect("resourceSpans" in otlp).toBe(true);
+    db.raw.close();
+  });
+});
+
+describe("enrichment use cases", () => {
+  it("refuses malformed enrichments before storing them", async () => {
+    const { db, deps, runId } = await setup();
+    const enrich = (fields: object) => upsertRunEnrichment.run(deps, { runId, enricherId: "e1", ...fields });
+    expect(await failureOf(enrich({ itemsJson: '{"not":"an array"}' }))).toContain("itemsJson must be a valid JSON array");
+    expect(await failureOf(enrich({ featuresJson: "[1]" }))).toContain("featuresJson must be a valid JSON object");
+    expect(await failureOf(enrich({ tags: Array.from({ length: 101 }, (_, i) => `t${i}`) }))).toContain("tags exceeds");
+    expect(await failureOf(enrich({ embeddingVector: [] }))).toContain("embeddingVector must contain");
+    expect(await failureOf(upsertRunEnrichment.run(deps, { runId: "missing", enricherId: "e1" }))).toContain("not_found");
+
+    const stored = await run(enrich({ itemsJson: "[]", featuresJson: '{"a":1}', embeddingVector: [1, 0] }));
+    expect(stored.ok).toBe(true);
+    db.raw.close();
+  });
+
+  it("checks the query vector and threshold before searching", async () => {
+    const { db, deps } = await setup();
+    expect(await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [] }))).toContain(
+      "embeddingVector must contain",
+    );
+    expect(
+      await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [1], threshold: 1.5 })),
+    ).toContain("threshold must be");
+    const found = await run(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [1, 0] }));
+    expect(found.factoryId).toBe("example-editorial");
+    db.raw.close();
+  });
+});
