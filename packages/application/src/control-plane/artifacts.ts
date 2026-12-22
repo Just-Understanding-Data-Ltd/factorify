@@ -16,7 +16,7 @@ export type ArtifactSource =
   | { readonly kind: "r2"; readonly cfg: R2S3Config; readonly key: string }
   | { readonly kind: "record"; readonly artifact: RunArtifact };
 
-export interface LocatedArtifact {
+interface LocatedArtifact {
   readonly mimeType: string;
   readonly source: ArtifactSource;
 }
@@ -132,27 +132,35 @@ export const locateRunArtifact = (
     return { mimeType, source: { kind: "record", artifact } };
   });
 
+/** A file kept for a run. */
+export interface StoredRunFile {
+  readonly uri: string;
+  readonly sha256: string;
+  readonly mimeType: string;
+  readonly bytes: number;
+}
+
 /** Keep a run's text as a file: in R2 when it is configured, else under the artifacts root. */
 export const storeRunText = (
   deps: Pick<ControlPlaneDeps, "artifactsRoot"> & { readonly r2Config?: R2S3Config | undefined },
   file: { readonly runId: string; readonly attempt: number; readonly name: string; readonly text: string; readonly json: boolean },
-): Effect.Effect<{ readonly uri: string; readonly sha256: string; readonly mimeType: string; readonly bytes: number }, ControlPlaneError> =>
+): Effect.Effect<StoredRunFile, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!isSafeRunId(file.runId)) return yield* new ControlPlaneError({ code: "bad_request", message: "Unsafe run id" });
     const body = Buffer.from(file.text);
-    const filename = `${file.name.replace(/[^\w-]+/g, "-")}.${file.json ? "json" : "md"}`;
-    const folder = `attempt-${file.attempt}`;
+    const name = `${file.name.replace(/[^\w-]+/g, "-")}.${file.json ? "json" : "md"}`;
+    const published = { runId: file.runId, folder: `attempt-${file.attempt}`, name };
     const stored = { sha256: sha256Hex(body), mimeType: file.json ? "application/json" : "text/markdown", bytes: body.byteLength };
     if (deps.r2Config) {
       const { uri } = yield* putR2Buffer({
         cfg: deps.r2Config,
-        key: `runs/${file.runId}/${folder}/${filename}`,
+        key: publishedR2Key(published),
         body,
         contentType: stored.mimeType,
       }).pipe(Effect.mapError(({ message }) => new ControlPlaneError({ code: "external_error", message })));
       return { ...stored, uri };
     }
-    const path = join(deps.artifactsRoot, file.runId, folder, filename);
+    const path = join(deps.artifactsRoot, publishedPath(published));
     yield* Effect.try({
       try: () => {
         mkdirSync(dirname(path), { recursive: true });
@@ -164,7 +172,7 @@ export const storeRunText = (
     return { ...stored, uri: `file://${path}` };
   });
 
-export type ByteRange =
+type ByteRange =
   | { readonly kind: "whole" }
   | { readonly kind: "partial"; readonly start: number; readonly end: number }
   | { readonly kind: "unsatisfiable" };

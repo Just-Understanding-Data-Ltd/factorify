@@ -1,30 +1,18 @@
 import type { RewardFormula } from "@tx-agent-kit/sdk/factory-settings";
 import { Effect } from "effect";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { cancelRun } from "../use-cases/run-control";
 import { recordRunMetric } from "../use-cases/run-telemetry";
 import { resumeRun } from "../use-cases/runs";
-import { failed, openWorkflowTest, T0, type WorkflowTest } from "./testing";
+import { failed, later, t, useWorkflowTest } from "./testing";
 
-let t: WorkflowTest;
-
-beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(T0);
-  t = await Effect.runPromise(openWorkflowTest());
-});
-
-afterEach(() => {
-  t.close();
-  vi.useRealTimers();
-});
+useWorkflowTest();
 
 const useFormula = (formula: RewardFormula | null) =>
   Effect.sync(() => t.db.raw.prepare(`UPDATE factories SET reward_json = ? WHERE id = 'fac'`).run(formula && JSON.stringify(formula)));
 const HALF: RewardFormula = { scoreWeight: 1, metrics: [{ metric: "hold", weight: 1 }] };
 
-const arm = () => ({ ...t.db.raw.prepare(`SELECT trials, successes, reward_sum FROM bandit_arms WHERE id = 'arm-1'`).get() });
-const armReward = () => Number(arm()["reward_sum"]);
+const armReward = () => Number(t.arm()["reward_sum"]);
 const earned = (runId: string) => t.db.raw.prepare(`SELECT arm_reward FROM factory_runs WHERE id = ?`).get(runId)?.["arm_reward"];
 const earnedByAll = () => Number(t.db.raw.prepare(`SELECT COALESCE(SUM(arm_reward), 0) AS total FROM factory_runs WHERE arm_id = 'arm-1'`).get()?.["total"]);
 
@@ -38,8 +26,8 @@ const metric = (runId: string, metricKey: string, value: number, observedAt?: st
     ...(observedAt ? { observedAt } : {}),
     ...(lagHours === undefined ? {} : { lagHours }),
   });
-const hourLater = Effect.sync(() => vi.setSystemTime(Date.now() + 3_600_000));
-const again = (runId: string) => resumeRun.run(t.deps, { runId, fromStage: "write" });
+const hourLater = Effect.sync(() => later(3_600_000));
+const again = (runId: string) => t.resume(runId, "write");
 
 /** Take up a queued run, and end it with this score; a score below 80 fails it. */
 const finish = (runId: string, points: number, meanwhile: Effect.Effect<object, { readonly message: string }> = Effect.succeed({})) =>
@@ -68,7 +56,7 @@ it("corrects a passed run's reward as the metrics of its factory's formula come 
   yield* metric("r1", "score", 100);
   expect(armReward()).toBeCloseTo(1.7);
   yield* metric("r1", "views", 9_000);
-  expect(arm()).toMatchObject({ trials: 2, successes: 2 });
+  expect(t.arm()).toMatchObject({ trials: 2, successes: 2 });
   expect(armReward()).toBeCloseTo(earnedByAll());
 })));
 
@@ -77,7 +65,7 @@ it("counts a metric that came while the run was still going, once it passes", ()
   yield* useFormula(HALF);
   yield* t.push("r1");
   expect(yield* finish("r1", 80, metric("r1", "hold", 0.2))).toBe("passed");
-  expect(arm()).toMatchObject({ trials: 1, successes: 1 });
+  expect(t.arm()).toMatchObject({ trials: 1, successes: 1 });
   expect(armReward()).toBeCloseTo(0.5);
 })));
 
@@ -87,17 +75,17 @@ it("leaves a failed run at 0 and a cancelled one out, and takes back what a run 
   expect(yield* judged("bad", 30)).toBe("failed");
   yield* metric("bad", "hold", 1);
   yield* metric("bad", "score", 100);
-  expect(arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
+  expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
 
   yield* judged("r1", 80);
   yield* metric("r1", "hold", 0.4);
   yield* again("r1");
-  expect(arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
+  expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
   yield* metric("r1", "hold", 0.6);
   expect(armReward()).toBe(0);
   yield* cancelRun.run(t.deps, { runId: "r1" });
   yield* metric("r1", "hold", 0.8);
-  expect(arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
+  expect(t.arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
 })));
 
 // @spec INV-WF-045
@@ -127,7 +115,7 @@ it("lets no measurement touch the arm of a factory without a formula, but its sc
   yield* metric("r1", "hold", 0.2);
   expect(earned("r1")).toBeCloseTo(0.8);
   yield* metric("r1", "score", 40);
-  expect(arm()).toEqual({ trials: 1, successes: 1, reward_sum: 0.4 });
+  expect(t.arm()).toEqual({ trials: 1, successes: 1, reward_sum: 0.4 });
 })));
 
 // @spec INV-WF-045
@@ -215,6 +203,6 @@ it("keeps the arm at the sum of what its runs earned through any order of events
     }
     expect(["passed", "failed"]).toContain(status(runId));
     expect(armReward()).toBeCloseTo(earnedByAll(), 9);
-    expect(arm()["trials"]).toBe(4);
+    expect(t.arm()["trials"]).toBe(4);
   }
 })));

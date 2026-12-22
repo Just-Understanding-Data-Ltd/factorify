@@ -1,8 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { must, readJson, testServers } from "./test-http";
+import { must, postJson, readJson, ScheduleCreated, testServers } from "./test-http";
 
-const ScheduleCreated = Schema.Struct({ schedule: Schema.Struct({ id: Schema.String }) });
 const ScheduleTriggered = Schema.Struct({ outcome: Schema.String, createdRunIds: Schema.Array(Schema.String) });
 
 describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
@@ -10,19 +9,15 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
 
   it("supports full HTTP CRUD, pause/resume, and Trigger Now via control plane", async () => {
     const { base } = await boot();
-    const created = await fetch(`${base}/v1/schedules`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "Morning Content Batch",
-        factoryId: "example-editorial",
-        queueId: "morning-q",
-        cronExpr: "0 7 * * *",
-        timezone: "Europe/London",
-        batchSize: 2,
-        overlapPolicy: "skip",
-        payloadJson: JSON.stringify({ theme: "daily" }),
-      }),
+    const created = await postJson(`${base}/v1/schedules`, {
+      name: "Morning Content Batch",
+      factoryId: "example-editorial",
+      queueId: "morning-q",
+      cronExpr: "0 7 * * *",
+      timezone: "Europe/London",
+      batchSize: 2,
+      overlapPolicy: "skip",
+      payloadJson: JSON.stringify({ theme: "daily" }),
     });
     expect(created.status).toBe(201);
     const cj = await readJson(
@@ -51,20 +46,16 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
   it("creates a new bandit arm from typed payload inputs and resolves auto (bandit) vs pinned arm on schedule trigger", async () => {
     const { srv, base } = await boot();
     // 1. Create a new arm from typed payload inputs
-    const armRes = await fetch(`${base}/v1/bandits/arms`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        factoryId: "example-editorial",
-        slug: "claude-bold-claim-v1",
-        role: "explore",
-        status: "active",
-        configJson: JSON.stringify({
-          codingProvider: "claude",
-          temperature: 0.3,
-          hookStyle: "bold-claim",
-          wordCount: 450,
-        }),
+    const armRes = await postJson(`${base}/v1/bandits/arms`, {
+      factoryId: "example-editorial",
+      slug: "claude-bold-claim-v1",
+      role: "explore",
+      status: "active",
+      configJson: JSON.stringify({
+        codingProvider: "claude",
+        temperature: 0.3,
+        hookStyle: "bold-claim",
+        wordCount: 450,
       }),
     });
     expect(armRes.status).toBe(201);
@@ -76,16 +67,12 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     expect(armJson.configHash.length).toBe(16);
 
     // 2. Schedule with armId: "auto" automatically samples the active arm and imprints its typed config
-    const schedAutoRes = await fetch(`${base}/v1/schedules`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "Auto Bandit Schedule",
-        factoryId: "example-editorial",
-        armId: "auto",
-        cronExpr: "0 7 * * *",
-        timezone: "UTC",
-      }),
+    const schedAutoRes = await postJson(`${base}/v1/schedules`, {
+      name: "Auto Bandit Schedule",
+      factoryId: "example-editorial",
+      armId: "auto",
+      cronExpr: "0 7 * * *",
+      timezone: "UTC",
     });
     expect(schedAutoRes.status).toBe(201);
     const schedAuto = await readJson(schedAutoRes, ScheduleCreated);
@@ -122,8 +109,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     expect(Array.isArray(facJson.factories)).toBe(true);
   });
 
-  // The batch picked an arm per run from stats that only change when a run completes, so a
-  // fresh factory sent every run in a batch (and every later batch) to its first arm.
+  // An arm's stats change only when a run completes, so they are the same for the whole batch.
   it("spreads an auto batch across the factory's active arms", async () => {
     const { srv, base } = await boot();
     srv.db.raw
@@ -140,18 +126,14 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
                 ('arm-c', 'batch-fac', 'c', 'active', 0, 0, '{}', datetime('now'))`,
       )
       .run();
-    const created = await fetch(`${base}/v1/schedules`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "Batch Auto",
-        factoryId: "batch-fac",
-        armId: "auto",
-        cronExpr: "0 7 * * *",
-        timezone: "UTC",
-        batchSize: 6,
-        overlapPolicy: "allow",
-      }),
+    const created = await postJson(`${base}/v1/schedules`, {
+      name: "Batch Auto",
+      factoryId: "batch-fac",
+      armId: "auto",
+      cronExpr: "0 7 * * *",
+      timezone: "UTC",
+      batchSize: 6,
+      overlapPolicy: "allow",
     });
     expect(created.status).toBe(201);
     const { schedule } = await readJson(created, ScheduleCreated);

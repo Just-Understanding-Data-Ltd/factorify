@@ -1,6 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { settleRunVerdict } from "./control-plane-runs";
@@ -15,24 +14,14 @@ import {
   type RunTransitionResult,
 } from "./run-state-machine";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { approvalGates, factoryEvents, runActivities, workflowJournal, workflowSignals } from "./schema";
-import { createControlPlaneRunsTable, createControlPlaneTable } from "./testing";
+import { eventsOf, openDurableWorkflowDb, runState, signalsOf } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
 
-// factories has no control-plane Drizzle definition yet: spawning pins the child to these columns.
 const openDb = () => {
-  const raw = new DatabaseSync(":memory:");
-  createControlPlaneRunsTable(raw);
-  createControlPlaneTable(raw, runActivities);
-  // Closing a run writes its event, its parent's activity and its children's cancel requests.
-  createControlPlaneTable(raw, factoryEvents);
-  createControlPlaneTable(raw, workflowSignals);
-  createControlPlaneTable(raw, workflowJournal);
-  createControlPlaneTable(raw, approvalGates);
-  raw.exec(`CREATE TABLE factories (id TEXT PRIMARY KEY, version TEXT NOT NULL, workflow_name TEXT, workflow_version INTEGER)`);
-  raw.prepare(`INSERT INTO factories (id, version, workflow_name, workflow_version) VALUES ('f1', '1.0.0', 'article', 1)`).run();
-  return { raw, db: drizzle({ client: raw }) };
+  const opened = openDurableWorkflowDb();
+  opened.raw.prepare(`INSERT INTO factories (id, version, workflow_name, workflow_version) VALUES ('f1', '1.0.0', 'article', 1)`).run();
+  return opened;
 };
 
 const seedParent = (raw: DatabaseSync, run: { readonly id: string; readonly status?: string; readonly depth?: number }) => {
@@ -210,12 +199,6 @@ const putIn = (raw: DatabaseSync, runId: string, status: string): void => {
     .run(status, running ? "w1" : null, running ? "2099-01-01T00:00:00.000Z" : null, runId);
 };
 
-const RunStatusRow = Schema.Struct({ status: Schema.String, leased_by_worker: Schema.NullOr(Schema.String) });
-const runOf = (raw: DatabaseSync, runId: string) =>
-  Schema.decodeUnknownSync(RunStatusRow)(
-    raw.prepare(`SELECT status, leased_by_worker FROM factory_runs WHERE id = ?`).get(runId),
-  );
-
 const ChildActivityRow = Schema.Struct({
   status: Schema.String,
   completed_at: Schema.NullOr(Schema.String),
@@ -233,17 +216,7 @@ const activityOf = (raw: DatabaseSync, childRunId: string) =>
       .get(childRunId),
   );
 
-const EventTypeRows = Schema.Array(Schema.Struct({ event_type: Schema.String }));
-const eventTypesOf = (raw: DatabaseSync, runId: string) =>
-  Schema.decodeUnknownSync(EventTypeRows)(
-    raw.prepare(`SELECT event_type FROM factory_events WHERE run_id = ? ORDER BY rowid`).all(runId),
-  ).map((row) => row.event_type);
-
-const SignalRows = Schema.Array(Schema.Struct({ signal_name: Schema.String, status: Schema.String, note: Schema.NullOr(Schema.String) }));
-const signalsOf = (raw: DatabaseSync, runId: string) =>
-  Schema.decodeUnknownSync(SignalRows)(
-    raw.prepare(`SELECT signal_name, status, note FROM workflow_signals WHERE run_id = ? ORDER BY rowid`).all(runId),
-  );
+const eventTypesOf = (raw: DatabaseSync, runId: string) => eventsOf(raw, runId).map(({ type }) => type);
 
 const PolicyRow = Schema.Struct({ parent_close_policy: Schema.NullOr(Schema.String) });
 const policyOf = (raw: DatabaseSync, runId: string) =>
@@ -313,7 +286,7 @@ describe("child settlement", () => {
 
       end(db, child.childRunId);
 
-      expect([path, runOf(raw, child.childRunId).status]).toEqual([path, status]);
+      expect([path, runState(raw, child.childRunId).status]).toEqual([path, status]);
       expect([path, activityOf(raw, child.childRunId)]).toMatchObject([
         path,
         { status: SETTLED_AS[status], completed_at: CLOSED_AT },
@@ -321,7 +294,7 @@ describe("child settlement", () => {
       // The parent hears of it in its own history, once.
       const settledEvent = status === "passed" ? "child_workflow_completed" : "child_workflow_failed";
       expect([path, eventTypesOf(raw, "run_p")]).toEqual([path, [settledEvent]]);
-      expect(runOf(raw, "run_p").status).toBe("running");
+      expect(runState(raw, "run_p").status).toBe("running");
     }
   });
 
@@ -377,7 +350,7 @@ describe("child settlement", () => {
     expect(Effect.runSync(Effect.match(cancel, { onFailure: (error) => error.code, onSuccess: () => "ok" }))).toBe(
       "db_error",
     );
-    expect(runOf(raw, child.childRunId).status).toBe("queued");
+    expect(runState(raw, child.childRunId).status).toBe("queued");
     expect(activityOf(raw, child.childRunId).status).toBe("scheduled");
     expect(eventTypesOf(raw, child.childRunId)).toEqual([]);
   });
@@ -420,20 +393,20 @@ describe("parent-close policy", () => {
 
     const result = okResult(complete(db, "run_p", "passed"));
 
-    expect(runOf(raw, family.terminate)).toEqual({ status: "terminated", leased_by_worker: null });
+    expect(runState(raw, family.terminate)).toMatchObject({ status: "terminated", leased_by_worker: null });
     // The terminated child closes in turn: its own child follows the default policy.
-    expect(runOf(raw, family.grandchild).status).toBe("cancelled");
-    expect(runOf(raw, family.cancelQueued).status).toBe("cancelled");
+    expect(runState(raw, family.grandchild).status).toBe("cancelled");
+    expect(runState(raw, family.cancelQueued).status).toBe("cancelled");
     // A running child keeps its worker and gets one cancel request, as a direct cancel would.
-    expect(runOf(raw, family.cancelRunning)).toEqual({ status: "running", leased_by_worker: "w1" });
-    expect(signalsOf(raw, family.cancelRunning)).toEqual([
+    expect(runState(raw, family.cancelRunning)).toMatchObject({ status: "running", leased_by_worker: "w1" });
+    expect(signalsOf(raw, family.cancelRunning)).toMatchObject([
       { signal_name: "__cancel", status: "delivered", note: "parent_closed" },
     ]);
     // An abandoned child, and everything below it, carries on.
-    expect(runOf(raw, family.abandon)).toEqual({ status: "running", leased_by_worker: "w1" });
+    expect(runState(raw, family.abandon)).toMatchObject({ status: "running", leased_by_worker: "w1" });
     expect(signalsOf(raw, family.abandon)).toEqual([]);
-    expect(runOf(raw, family.abandonedGrandchild).status).toBe("queued");
-    expect(runOf(raw, family.finished).status).toBe("passed");
+    expect(runState(raw, family.abandonedGrandchild).status).toBe("queued");
+    expect(runState(raw, family.finished).status).toBe("passed");
 
     // The closed children settled the parent's activities; the ones still running did not.
     expect(activityOf(raw, family.terminate).status).toBe("cancelled");
@@ -471,16 +444,16 @@ describe("parent-close policy", () => {
 
       end(db, "run_p");
 
-      expect([path, runOf(raw, "run_p").status]).toEqual([path, status]);
-      expect([path, runOf(raw, family.terminate).status]).toEqual([path, "terminated"]);
-      expect([path, runOf(raw, family.grandchild).status]).toEqual([path, "cancelled"]);
-      expect([path, runOf(raw, family.cancelQueued).status]).toEqual([path, "cancelled"]);
+      expect([path, runState(raw, "run_p").status]).toEqual([path, status]);
+      expect([path, runState(raw, family.terminate).status]).toEqual([path, "terminated"]);
+      expect([path, runState(raw, family.grandchild).status]).toEqual([path, "cancelled"]);
+      expect([path, runState(raw, family.cancelQueued).status]).toEqual([path, "cancelled"]);
       expect([path, signalsOf(raw, family.cancelRunning).map((signal) => signal.signal_name)]).toEqual([
         path,
         ["__cancel"],
       ]);
-      expect([path, runOf(raw, family.abandon).status]).toEqual([path, "running"]);
-      expect([path, runOf(raw, family.abandonedGrandchild).status]).toEqual([path, "queued"]);
+      expect([path, runState(raw, family.abandon).status]).toEqual([path, "running"]);
+      expect([path, runState(raw, family.abandonedGrandchild).status]).toEqual([path, "queued"]);
     }
   });
 
@@ -498,9 +471,9 @@ describe("parent-close policy", () => {
 
     complete(db, "run_p", "failed");
 
-    expect(runOf(raw, byDefault).status).toBe("terminated");
-    expect(runOf(raw, explicit).status).toBe("queued");
-    expect(runOf(raw, legacy).status).toBe("cancelled");
+    expect(runState(raw, byDefault).status).toBe("terminated");
+    expect(runState(raw, explicit).status).toBe("queued");
+    expect(runState(raw, legacy).status).toBe("cancelled");
   });
 
   // @spec INV-DUR-026
@@ -512,8 +485,8 @@ describe("parent-close policy", () => {
       BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
     expect(() => complete(db, "run_p", "passed")).toThrow();
-    expect(runOf(raw, "run_p").status).toBe("running");
-    expect(runOf(raw, family.cancelQueued).status).toBe("queued");
+    expect(runState(raw, "run_p").status).toBe("running");
+    expect(runState(raw, family.cancelQueued).status).toBe("queued");
     expect(signalsOf(raw, family.cancelRunning)).toEqual([]);
     expect(eventTypesOf(raw, "run_p")).toEqual([]);
   });

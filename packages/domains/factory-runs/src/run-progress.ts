@@ -3,28 +3,29 @@
  * count against the retry limit, the step it is at and its latest score. Every function joins the
  * caller's transaction.
  */
-import { randomUUID } from "node:crypto";
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notLike, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { type ControlPlaneSqlite, newId } from "@tx-agent-kit/runtime";
 import { NOTE_MARK } from "@tx-agent-kit/sdk/protocol";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { approvalGates, factoryEvents, runActivities, workflowJournal } from "./schema";
 
-interface SentBack {
+interface DecidedGate {
   readonly runId: string;
   readonly factoryId: string;
   readonly gateId: string;
-  readonly note: string;
-  readonly toStage: string;
+  readonly decision: "approved" | "rewind";
   readonly by: string;
+  readonly note: string;
+  /** The step a rewind goes back to. */
+  readonly toStage?: string;
   readonly at: string;
 }
 
-/** Record that a run was sent back without a review, by an operator's resume. Joins the caller's transaction. */
-export const recordSentBack = (db: ControlPlaneSqlite, sent: SentBack): void => {
-  const { runId, factoryId, gateId, note, toStage, by, at } = sent;
-  const id = `apr_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+/** Record a gate that nobody was asked about: one that approved itself, or an operator's resume that sent the run back. */
+export const recordDecidedGate = (db: ControlPlaneSqlite, gate: DecidedGate): void => {
+  const { runId, factoryId, gateId, decision, note, toStage, by, at } = gate;
+  const id = newId("apr");
   db.insert(approvalGates)
     .values({
       id,
@@ -34,7 +35,7 @@ export const recordSentBack = (db: ControlPlaneSqlite, sent: SentBack): void => 
       mode: "auto_approve",
       status: "resolved",
       deferred_token: `deferred:${runId}:${gateId}:${id}`,
-      decision: "rewind",
+      decision,
       reviewer: by,
       note,
       rewind_to_stage: toStage,

@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
@@ -67,29 +67,25 @@ describe("Array-First Generic Media Probe (ffprobe + Image Header + Slideshow Ar
   });
 
   it("probes a multi-slide image carousel array with zero subprocess overhead and summarizes totals", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "factorify-slides-"));
-    try {
-      const s1 = join(dir, "slide-1.png");
-      const s2 = join(dir, "slide-2.png");
-      const s3 = join(dir, "slide-3.png");
-      writeFileSync(s1, makePngHeader(1080, 1350));
-      writeFileSync(s2, makePngHeader(1080, 1350));
-      writeFileSync(s3, makePngHeader(1080, 1920));
+    const dir = tempDir();
+    const s1 = join(dir, "slide-1.png");
+    const s2 = join(dir, "slide-2.png");
+    const s3 = join(dir, "slide-3.png");
+    writeFileSync(s1, makePngHeader(1080, 1350));
+    writeFileSync(s2, makePngHeader(1080, 1350));
+    writeFileSync(s3, makePngHeader(1080, 1920));
 
-      expect(probeImageBuffer(makePngHeader(1080, 1350))?.width).toBe(1080);
+    expect(probeImageBuffer(makePngHeader(1080, 1350))?.width).toBe(1080);
 
-      const items = await Effect.runPromise(probeMediaItems([s1, s2, s3]));
-      expect(items.length).toBe(3);
-      expect(items[0]?.aspectRatioCategory).toBe("4:5");
-      expect(items[2]?.aspectRatioCategory).toBe("9:16");
+    const items = await Effect.runPromise(probeMediaItems([s1, s2, s3]));
+    expect(items.length).toBe(3);
+    expect(items[0]?.aspectRatioCategory).toBe("4:5");
+    expect(items[2]?.aspectRatioCategory).toBe("9:16");
 
-      const summary = summarizeProbedItems(items);
-      expect(summary.itemCount).toBe(3);
-      expect(summary.mediaKinds).toEqual(["image"]);
-      expect(summary.aspectRatios).toEqual(["4:5", "9:16"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const summary = summarizeProbedItems(items);
+    expect(summary.itemCount).toBe(3);
+    expect(summary.mediaKinds).toEqual(["image"]);
+    expect(summary.aspectRatios).toEqual(["4:5", "9:16"]);
   });
 
   it("parses 25-byte WebP VP8L, JPEG with 0xFF fill bytes, and handles missing/directory paths safely", async () => {
@@ -112,15 +108,11 @@ describe("Array-First Generic Media Probe (ffprobe + Image Header + Slideshow Ar
     expect(probeImageBuffer(jpg)).toEqual({ mimeType: "image/jpeg", width: 1920, height: 1080 });
 
     // Directory named foo.png never throws EISDIR defect
-    const dir = mkdtempSync(join(tmpdir(), "factorify-probe-"));
-    try {
-      const fakeImgDir = join(dir, "folder.png");
-      writeFileSync(join(dir, "ok.txt"), "hello");
-      const probed = await Effect.runPromise(probeSingleMediaFile(fakeImgDir, 0));
-      expect(probed.sizeBytes).toBe(0);
-      expect(probed.mediaKind).toBe("other");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDir();
+    const fakeImgDir = join(dir, "folder.png");
+    writeFileSync(join(dir, "ok.txt"), "hello");
+    const probed = await Effect.runPromise(probeSingleMediaFile(fakeImgDir, 0));
+    expect(probed.sizeBytes).toBe(0);
+    expect(probed.mediaKind).toBe("other");
   });
 });

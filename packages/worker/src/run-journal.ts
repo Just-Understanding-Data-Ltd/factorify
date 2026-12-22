@@ -1,10 +1,7 @@
 /** One claimed attempt's journal, kept by the control plane over HTTP. */
-import { isRetryableStatus } from "@tx-agent-kit/application/control-plane/worker";
 import { JournalError, type RunJournal } from "@tx-agent-kit/sdk";
 import { Effect, Schedule } from "effect";
-import type { ControlPlaneClient, WorkerClientError } from "./client";
-
-const isTransient = ({ status, undecodable }: WorkerClientError): boolean => !undecodable && isRetryableStatus(status);
+import { type ControlPlaneClient, isTransient, type WorkerClientError } from "./client";
 
 /** About a minute of retries at the 1 s default: every operation is safe to repeat, so a short outage costs nothing. */
 export const makeRunJournal = (

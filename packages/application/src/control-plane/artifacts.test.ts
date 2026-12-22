@@ -1,26 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Exit } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@tx-agent-kit/factory-runs";
+import { failureOf, run, tempDir } from "@tx-agent-kit/testing/testing";
 import { locatePublishedPath, locateRunArtifact, parseByteRange } from "./artifacts";
-import { runMigrations } from "./db/migrations";
-import { openSqliteDb } from "./db/sqlite";
-import type { ControlPlaneError } from "./schemas";
-
-const tempDirs: Array<string> = [];
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+import { failureCode, openTestDb } from "./use-cases/testing";
 
 const r2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" };
 
 const setup = async (withR2 = false, bucket = "media") => {
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
-  const root = mkdtempSync(join(tmpdir(), "factorify-artifacts-"));
-  tempDirs.push(root);
+  const db = await run(openTestDb());
+  const root = tempDir();
   const artifactsRoot = join(root, "artifacts");
   mkdirSync(join(artifactsRoot, "run1"), { recursive: true });
   const deps = {
@@ -31,7 +21,7 @@ const setup = async (withR2 = false, bucket = "media") => {
     ...(withR2 ? { r2Config: { ...r2Config, bucket } } : {}),
   };
   const addArtifact = (row: Partial<Omit<RunArtifact, "id" | "created_at">> & { readonly filename: string; readonly uri: string }) =>
-    Effect.runPromise(
+    run(
       deps.runArtifacts.record({
         runId: row.run_id ?? "run1",
         filename: row.filename,
@@ -47,7 +37,7 @@ const setup = async (withR2 = false, bucket = "media") => {
   const startAttempt = (attempt: number, at = new Date().toISOString()) =>
     openAttempt(db.orm, { runId: "run1", attempt, workerId: "w1", stageId: "slides", at });
   const probe = (filenames: ReadonlyArray<string>, artifactSha256?: string) =>
-    Effect.runPromise(
+    run(
       deps.enrichmentRepo.upsertForRun({
         runId: "run1",
         factoryId: "example-editorial",
@@ -57,41 +47,34 @@ const setup = async (withR2 = false, bucket = "media") => {
   return { deps, root, artifactsRoot, addArtifact, probe, startAttempt, close: () => db.raw.close() };
 };
 
-const failureCode = async <A>(effect: Effect.Effect<A, ControlPlaneError>): Promise<string> => {
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isSuccess(exit)) return "succeeded";
-  const failure = exit.cause.reasons.find((reason) => reason._tag === "Fail");
-  return failure?._tag === "Fail" ? failure.error.code : "defect";
-};
-
 describe("locateRunArtifact", () => {
   it("serves a recorded local file inside the artifacts root", async () => {
     const { deps, artifactsRoot, addArtifact, close } = await setup();
     const path = join(artifactsRoot, "run1", "final.mp4");
     writeFileSync(path, "0123456789");
     await addArtifact({ filename: "final.mp4", uri: `file://${path}` });
-    const located = await Effect.runPromise(locateRunArtifact(deps, "run1", "final.mp4"));
+    const located = await run(locateRunArtifact(deps, "run1", "final.mp4"));
     expect(located.source).toMatchObject({ kind: "local", size: 10 });
     close();
   });
 
   it("refuses traversal in either segment and a local file outside the artifacts root", async () => {
     const { deps, root, addArtifact, close } = await setup();
-    expect(await failureCode(locateRunArtifact(deps, "..", "final.mp4"))).toBe("bad_request");
-    expect(await failureCode(locateRunArtifact(deps, "run1", "a\\b.mp4"))).toBe("bad_request");
+    expect(await run(failureCode(locateRunArtifact(deps, "..", "final.mp4")))).toBe("bad_request");
+    expect(await run(failureCode(locateRunArtifact(deps, "run1", "a\\b.mp4")))).toBe("bad_request");
     const outside = join(root, "secret.txt");
     writeFileSync(outside, "secret");
     await addArtifact({ filename: "leak.mp4", uri: `file://${outside}` });
-    expect(await failureCode(locateRunArtifact(deps, "run1", "leak.mp4"))).toBe("unauthorized");
+    expect(await run(failureCode(locateRunArtifact(deps, "run1", "leak.mp4")))).toBe("unauthorized");
     // A folder whose name only starts like the root's is outside it.
     const beside = join(root, "artifacts-private");
     mkdirSync(beside);
     writeFileSync(join(beside, "clip.mp4"), "secret");
     await addArtifact({ filename: "beside.mp4", uri: `file://${join(beside, "clip.mp4")}` });
-    expect(await failureCode(locateRunArtifact(deps, "run1", "beside.mp4"))).toBe("unauthorized");
+    expect(await run(failureCode(locateRunArtifact(deps, "run1", "beside.mp4")))).toBe("unauthorized");
     await addArtifact({ filename: "gone.mp4", uri: `file://${join(root, "artifacts", "run1", "gone.mp4")}` });
-    expect(await failureCode(locateRunArtifact(deps, "run1", "gone.mp4"))).toBe("not_found");
-    expect(await failureCode(locateRunArtifact(deps, "run1", "never.mp4"))).toBe("not_found");
+    expect(await run(failureCode(locateRunArtifact(deps, "run1", "gone.mp4")))).toBe("not_found");
+    expect(await run(failureCode(locateRunArtifact(deps, "run1", "never.mp4")))).toBe("not_found");
     close();
   });
 
@@ -102,8 +85,8 @@ describe("locateRunArtifact", () => {
     for (const name of ["thumb.png", "other.png"]) writeFileSync(join(folder, name), "png");
     startAttempt(1, new Date(Date.now() - 1000).toISOString());
     await probe(["thumb.png"]);
-    expect(await Effect.runPromise(locateRunArtifact(deps, "run1", "thumb.png"))).toMatchObject({ mimeType: "image/png", source: { kind: "local", size: 3 } });
-    expect(await failureCode(locateRunArtifact(deps, "run1", "other.png"))).toBe("not_found");
+    expect(await run(locateRunArtifact(deps, "run1", "thumb.png"))).toMatchObject({ mimeType: "image/png", source: { kind: "local", size: 3 } });
+    expect(await run(failureCode(locateRunArtifact(deps, "run1", "other.png")))).toBe("not_found");
     close();
   });
 
@@ -118,7 +101,7 @@ describe("locateRunArtifact", () => {
       await probe([name], name);
     }
     for (const name of ["slide-1.png", "slide-2.png"]) {
-      expect((await Effect.runPromise(locateRunArtifact(deps, "run1", name))).source).toMatchObject({ kind: "local", size: 11 });
+      expect((await run(locateRunArtifact(deps, "run1", name))).source).toMatchObject({ kind: "local", size: 11 });
     }
     close();
   });
@@ -137,7 +120,7 @@ describe("locateRunArtifact", () => {
         ? { filename: "post.md", backend: "cloudflare-r2", storage_key: "runs/run1/attempt-2/post.md", uri: "r2://media/runs/run1/attempt-2/post.md" }
         : { filename: "post.md", uri: `file://${join(artifactsRoot, "run1", "attempt-2", "post.md")}` },
     );
-    expect((await Effect.runPromise(locateRunArtifact(deps, "run1", "slide.png"))).source).toMatchObject(
+    expect((await run(locateRunArtifact(deps, "run1", "slide.png"))).source).toMatchObject(
       withR2 ? { kind: "r2", key: "runs/run1/attempt-1/slide.png" } : { kind: "local", size: 3 },
     );
     close();
@@ -146,7 +129,7 @@ describe("locateRunArtifact", () => {
   it("returns a record it cannot serve as it is", async () => {
     const { deps, addArtifact, close } = await setup(true);
     const artifact = await addArtifact({ filename: "notes.md", backend: "external", uri: "https://example.com/notes.md" });
-    expect((await Effect.runPromise(locateRunArtifact(deps, "run1", "notes.md"))).source).toEqual({ kind: "record", artifact });
+    expect((await run(locateRunArtifact(deps, "run1", "notes.md"))).source).toEqual({ kind: "record", artifact });
     close();
   });
 });
@@ -161,15 +144,15 @@ describe("a file in R2 that this control plane cannot reach", () => {
     const { deps, artifactsRoot, addArtifact, close } = await setup(withR2, bucket);
     await addArtifact({ filename: "post.md", backend: "cloudflare-r2", storage_key: "runs/run1/attempt-1/post.md", uri });
     const unreachable = { code: "external_error", message: `The file is in R2 at ${uri}, and this control plane ${why}` };
-    expect(await Effect.runPromise(Effect.flip(locateRunArtifact(deps, "run1", "post.md")))).toMatchObject(unreachable);
+    expect(await failureOf(locateRunArtifact(deps, "run1", "post.md"))).toMatchObject(unreachable);
     // The address that the run's journal kept.
-    expect(await Effect.runPromise(Effect.flip(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md"))))).toMatchObject(unreachable);
+    expect(await failureOf(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md")))).toMatchObject(unreachable);
     close();
   });
 
   it("names R2 when a published file is not on the disk and no record says where it is", async () => {
     const { deps, artifactsRoot, close } = await setup();
-    const error = await Effect.runPromise(Effect.flip(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md"))));
+    const error = await failureOf(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md")));
     expect(error.code).toBe("not_found");
     expect(error.message).toContain("no R2 settings");
     close();

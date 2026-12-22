@@ -11,7 +11,7 @@ import { CLEAR_RUN_LEASE, OPEN_RUN_STATUSES, transitionRun } from "./run-state-m
 import { pinnedWorkflow } from "./run-version-pin";
 
 /** The reason and error signature of a run that ended because stages were removed. */
-export const STAGES_REMOVED = "stages_removed";
+const STAGES_REMOVED = "stages_removed";
 const ACTOR = "system:migration";
 const MESSAGE = "This run was made of stages, which no longer run. Queue its input again once its factory has a workflow.";
 
@@ -38,10 +38,7 @@ export const retireStageRuns = (db: ControlPlaneSqlite, at: string): ReadonlyArr
   const open = Schema.decodeUnknownSync(OpenRunRows)(
     db.all(sql`SELECT id, factory_id, queue_id, status, current_stage, attempts, leased_by_worker, manifest_json
       FROM factory_runs
-      WHERE status IN (${sql.join(
-        OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-        sql`, `,
-      )})
+      WHERE status IN ${OPEN_RUN_STATUSES}
       ORDER BY depth DESC, created_at, id`),
   );
   const failure = { errorSignature: STAGES_REMOVED, errorMessage: MESSAGE };

@@ -6,7 +6,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, lte, or, sql } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import { Data, Effect, Option } from "effect";
 import { parseJsonObject, resolveRunArm, seedFromKey } from "@tx-agent-kit/bandit-arms";
 import {
   activeScheduleRunIds,
@@ -18,7 +18,7 @@ import {
   runExistsForInput,
 } from "@tx-agent-kit/factory-runs";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { decodeJson, newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import { workflowSchedules } from "./schema";
 
@@ -107,13 +107,7 @@ const attempt = sqliteAttempt((failure) => new WorkflowScheduleError(failure));
 
 const validatePayloadJson = (raw: string): Effect.Effect<string, WorkflowScheduleError> => {
   const text = raw.trim() || "{}";
-  return Effect.try({
-    try: () => {
-      JSON.parse(text);
-      return text;
-    },
-    catch: () => badRequest("payloadJson must be valid JSON"),
-  });
+  return Option.isSome(decodeJson(text)) ? Effect.succeed(text) : Effect.fail(badRequest("payloadJson must be valid JSON"));
 };
 
 const validateCron = (cronExpr: string, timezone: string): Effect.Effect<void, WorkflowScheduleError> => {
@@ -227,7 +221,7 @@ const triggerInTx = (
 
     const arm = resolveRunArm(tx, row.factory_id, row.arm_id, seedFromKey(idemKey));
 
-    const runId = `run_sched_${randomUUID().slice(0, 10)}`;
+    const runId = newId("run_sched", 10);
     insertQueuedRootRun(tx, {
       id: runId,
       factoryId: row.factory_id,
@@ -277,8 +271,11 @@ const triggerInTx = (
 
 /** The schedules service on the control-plane database. */
 export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
+  const inTransaction = <A>(body: Parameters<typeof db.transaction<A>>[0]) =>
+    attempt("tx", () => db.transaction(body, { behavior: "immediate" }));
+
   const fire = (scheduleId: string, now: Date, mode: TriggerMode) =>
-    attempt("tx", () => db.transaction((tx) => triggerInTx(tx, scheduleId, now, mode), { behavior: "immediate" })).pipe(
+    inTransaction((tx) => triggerInTx(tx, scheduleId, now, mode)).pipe(
       Effect.flatMap((fired) => (fired instanceof WorkflowScheduleError ? Effect.fail(fired) : Effect.succeed(fired))),
     );
 
@@ -304,36 +301,31 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         const nextRunAt = computeNextFireIso(input.cronExpr, timezone, now);
         if (!nextRunAt) return yield* badRequest("Unable to compute next fire time for cron expression");
 
-        const id = input.id?.trim() || `sch_${randomUUID().slice(0, 12)}`;
+        const id = input.id?.trim() || newId("sch");
         const queueId = input.queueId?.trim() || "default";
-        return yield* attempt("tx", () =>
-          db.transaction(
-            (tx) => {
-              ensureIntakeQueue(tx, { id: queueId, ...SCHEDULE_QUEUE, updatedAt: ts });
-              tx.insert(workflowSchedules)
-                .values({
-                  id,
-                  name,
-                  factory_id: factoryId,
-                  queue_id: queueId,
-                  arm_id: input.armId?.trim() || "auto",
-                  cron_expr: input.cronExpr.trim(),
-                  timezone,
-                  status: input.status ?? "active",
-                  overlap_policy: input.overlapPolicy ?? "skip",
-                  batch_size: clampBatch(input.batchSize ?? 1),
-                  priority: input.priority ?? "normal",
-                  payload_json: payloadJson,
-                  next_run_at: nextRunAt,
-                  created_at: ts,
-                  updated_at: ts,
-                })
-                .run();
-              return selectSchedule(tx, id);
-            },
-            { behavior: "immediate" },
-          ),
-        ).pipe(Effect.flatMap(viewOrNotFound(id, now)));
+        return yield* inTransaction((tx) => {
+          ensureIntakeQueue(tx, { id: queueId, ...SCHEDULE_QUEUE, updatedAt: ts });
+          tx.insert(workflowSchedules)
+            .values({
+              id,
+              name,
+              factory_id: factoryId,
+              queue_id: queueId,
+              arm_id: input.armId?.trim() || "auto",
+              cron_expr: input.cronExpr.trim(),
+              timezone,
+              status: input.status ?? "active",
+              overlap_policy: input.overlapPolicy ?? "skip",
+              batch_size: clampBatch(input.batchSize ?? 1),
+              priority: input.priority ?? "normal",
+              payload_json: payloadJson,
+              next_run_at: nextRunAt,
+              created_at: ts,
+              updated_at: ts,
+            })
+            .run();
+          return selectSchedule(tx, id);
+        }).pipe(Effect.flatMap(viewOrNotFound(id, now)));
       }),
 
     updateSchedule: (id: string, patch: UpdateScheduleInput): Effect.Effect<WorkflowScheduleView, WorkflowScheduleError> =>
@@ -356,41 +348,31 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
           ? (computeNextFireIso(cronExpr, timezone, now) ?? existing.next_run_at)
           : existing.next_run_at;
 
-        return yield* attempt("tx", () =>
-          db.transaction(
-            (tx) => {
-              tx.update(workflowSchedules)
-                .set({
-                  name: patch.name?.trim() || existing.name,
-                  factory_id: patch.factoryId?.trim() || existing.factory_id,
-                  queue_id: patch.queueId?.trim() || existing.queue_id,
-                  arm_id: patch.armId?.trim() || existing.arm_id,
-                  cron_expr: cronExpr,
-                  timezone,
-                  status: patch.status ?? existing.status,
-                  overlap_policy: patch.overlapPolicy ?? existing.overlap_policy,
-                  batch_size: patch.batchSize !== undefined ? clampBatch(patch.batchSize) : existing.batch_size,
-                  priority: patch.priority ?? existing.priority,
-                  payload_json: payloadJson,
-                  next_run_at: nextRunAt,
-                  updated_at: ts,
-                })
-                .where(eq(workflowSchedules.id, id))
-                .run();
-              return selectSchedule(tx, id);
-            },
-            { behavior: "immediate" },
-          ),
-        ).pipe(Effect.flatMap(viewOrNotFound(id, now)));
+        return yield* inTransaction((tx) => {
+          tx.update(workflowSchedules)
+            .set({
+              name: patch.name?.trim() || existing.name,
+              factory_id: patch.factoryId?.trim() || existing.factory_id,
+              queue_id: patch.queueId?.trim() || existing.queue_id,
+              arm_id: patch.armId?.trim() || existing.arm_id,
+              cron_expr: cronExpr,
+              timezone,
+              status: patch.status ?? existing.status,
+              overlap_policy: patch.overlapPolicy ?? existing.overlap_policy,
+              batch_size: patch.batchSize !== undefined ? clampBatch(patch.batchSize) : existing.batch_size,
+              priority: patch.priority ?? existing.priority,
+              payload_json: payloadJson,
+              next_run_at: nextRunAt,
+              updated_at: ts,
+            })
+            .where(eq(workflowSchedules.id, id))
+            .run();
+          return selectSchedule(tx, id);
+        }).pipe(Effect.flatMap(viewOrNotFound(id, now)));
       }),
 
     deleteSchedule: (id: string): Effect.Effect<boolean, WorkflowScheduleError> =>
-      attempt("tx", () =>
-        db.transaction(
-          (tx) => Number(tx.delete(workflowSchedules).where(eq(workflowSchedules.id, id)).run().changes) > 0,
-          { behavior: "immediate" },
-        ),
-      ),
+      inTransaction((tx) => Number(tx.delete(workflowSchedules).where(eq(workflowSchedules.id, id)).run().changes) > 0),
 
     triggerScheduleNow: (id: string): Effect.Effect<ScheduleTriggerOutcome, WorkflowScheduleError> =>
       fire(id, new Date(), { kind: "manual" }).pipe(

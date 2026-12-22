@@ -1,25 +1,46 @@
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, type AnyColumn } from "drizzle-orm";
-import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
+import { drizzle } from "drizzle-orm/node-sqlite";
+import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
+export { failureOf, run, tempDir } from "./run";
 
 const defaultClause = ({ default: value }: AnyColumn): string => {
   if (typeof value === "string") return ` DEFAULT '${value}'`;
   return typeof value === "number" || typeof value === "boolean" ? ` DEFAULT ${Number(value)}` : "";
 };
 
+const dialect = new SQLiteDialect();
+
 /**
- * Creates a table in a test database from its Drizzle definition. The control plane makes the real
- * one with DDL of its own, which drizzle-parity.test.ts holds equal to the definition.
+ * Creates a table from its Drizzle definition, with its unique constraints and indexes. The control
+ * plane makes the real one with DDL of its own, which drizzle-parity.test.ts holds equal to the definition.
  */
-export function createTable(database: DatabaseSync, table: SQLiteTable): void {
+const createTable = (database: DatabaseSync, table: SQLiteTable): void => {
+  const name = getTableName(table);
+  const config = getTableConfig(table);
   const columns = Object.values(getTableColumns(table)).map((column) => {
     const constraint = column.primary ? " PRIMARY KEY" : column.notNull ? " NOT NULL" : "";
-    return `${column.name} ${column.getSQLType()}${constraint}${defaultClause(column)}`;
+    return `${column.name} ${column.getSQLType()}${constraint}${column.isUnique ? " UNIQUE" : ""}${defaultClause(column)}`;
   });
-  const uniques = getTableConfig(table).uniqueConstraints.map(
+  const uniques = config.uniqueConstraints.map(
     (unique) => `UNIQUE(${unique.columns.map((column) => column.name).join(", ")})`,
   );
-  database.exec(`CREATE TABLE ${getTableName(table)} (${[...columns, ...uniques].join(", ")})`);
-}
+  database.exec(`CREATE TABLE ${name} (${[...columns, ...uniques].join(", ")})`);
+  for (const index of config.indexes) {
+    const on = index.config.columns.map((column) => ("name" in column ? column.name : dialect.sqlToQuery(column).sql)).join(", ");
+    const where = index.config.where ? ` WHERE ${dialect.sqlToQuery(index.config.where).sql}` : "";
+    database.exec(`CREATE ${index.config.unique ? "UNIQUE " : ""}INDEX ${index.config.name} ON ${name}(${on})${where}`);
+  }
+};
+
+/** A control-plane database in memory with these tables. */
+export const openTestDb = (...tables: ReadonlyArray<SQLiteTable>) => {
+  const raw = new DatabaseSync(":memory:");
+  for (const table of tables) createTable(raw, table);
+  return { raw, db: drizzle({ client: raw }) };
+};
+
+/** When it was so many minutes ago, as the control plane stores a time. */
+export const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();

@@ -7,13 +7,13 @@
  * "<delivery id>.<body>". The queue, the arm and the run are written through their owning domains
  * inside the same BEGIN IMMEDIATE transaction.
  */
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { parseJsonObject, resolveRunArm, seedFromKey } from "@tx-agent-kit/bandit-arms";
 import { factoryRefusal, insertQueuedRootRun } from "@tx-agent-kit/factory-runs";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
-import { sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
+import { newHexId, sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
 import { webhookDeliveries, webhookTriggers } from "./schema";
 import {
   mapWebhookToFactoryPayload,
@@ -104,8 +104,6 @@ const filterRulesOf = (row: WebhookTrigger): ReadonlyArray<WebhookFilterRule> =>
 const payloadMapOf = (row: WebhookTrigger): ReadonlyArray<WebhookPayloadMapEntry> =>
   Option.getOrElse(decodePayloadMap(row.payload_map_json), () => []);
 
-const shortId = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
-
 const toView = (row: WebhookTrigger): WebhookTriggerView => ({
   id: row.id,
   name: row.name,
@@ -195,21 +193,23 @@ const ingestInTx = (
     .where(eq(webhookTriggers.id, trigger.id))
     .run();
 
-  const logId = shortId("whd");
-  if (!filterCheck.matched) {
-    const detail = `Filtered out (failed rule: ${filterCheck.failedRule ?? "filter"})`;
-    tx.insert(webhookDeliveries)
+  const log = (status: "enqueued" | "filtered", enqueuedRunId: string | null, detail: string) =>
+    tx
+      .insert(webhookDeliveries)
       .values({
-        id: logId,
+        id: newHexId("whd", 10),
         trigger_id: trigger.id,
         delivery_key: deliveryKey,
         signed_sha256: signedSha256,
-        status: "filtered",
-        enqueued_run_id: null,
+        status,
+        enqueued_run_id: enqueuedRunId,
         detail,
         created_at: now,
       })
       .run();
+  if (!filterCheck.matched) {
+    const detail = `Filtered out (failed rule: ${filterCheck.failedRule ?? "filter"})`;
+    log("filtered", null, detail);
     return { status: "filtered", detail };
   }
 
@@ -219,12 +219,12 @@ const ingestInTx = (
   // The arm's config travels with the run so the worker applies the arm's treatment.
   const arm = resolveRunArm(tx, trigger.factory_id, trigger.arm_id, seedFromKey(`${trigger.id}:${deliveryKey}`));
 
-  const runId = shortId("whrun");
+  const runId = newHexId("whrun", 10);
   const title =
     (typeof mapped["topic"] === "string" && mapped["topic"]) ||
     (typeof mapped["title"] === "string" && mapped["title"]) ||
     `${trigger.name} (${deliveryKey.slice(0, 12)})`;
-  const inputSha256 = createHash("sha256").update(JSON.stringify(mapped)).digest("hex");
+  const inputSha256 = sha256(JSON.stringify(mapped));
 
   // Claim only takes runs whose queue row exists, so make sure the trigger's queue does.
   ensureIntakeQueue(tx, { id: trigger.queue_id, ...WEBHOOK_QUEUE, updatedAt: now });
@@ -249,18 +249,7 @@ const ingestInTx = (
     createdAt: now,
   });
 
-  tx.insert(webhookDeliveries)
-    .values({
-      id: logId,
-      trigger_id: trigger.id,
-      delivery_key: deliveryKey,
-      signed_sha256: signedSha256,
-      status: "enqueued",
-      enqueued_run_id: runId,
-      detail: `Enqueued run ${runId} on ${trigger.factory_id}`,
-      created_at: now,
-    })
-    .run();
+  log("enqueued", runId, `Enqueued run ${runId} on ${trigger.factory_id}`);
 
   tx.update(webhookTriggers)
     .set({ matched_deliveries: sql`${webhookTriggers.matched_deliveries} + 1`, updated_at: now })
@@ -289,10 +278,10 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
           const refusal = factoryRefusal(tx, factoryId);
           if (refusal !== undefined) return new WebhookTriggerError({ code: "bad_request", message: refusal });
           const now = new Date().toISOString();
-          const id = shortId("wh");
+          const id = newHexId("wh", 10);
           const signingSecret =
             input.signingSecret?.trim() ||
-            `whsec_${Array.from(randomBytes(20), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+            `whsec_${randomBytes(20).toString("hex")}`;
           tx.insert(webhookTriggers)
             .values({
               id,
@@ -318,9 +307,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
         },
         { behavior: "immediate" },
       ),
-    ).pipe(
-      Effect.flatMap(orFail),
-    );
+    ).pipe(Effect.flatMap(orFail));
   },
 
   /** Apply the given changes; an absent field keeps its value. Null when the trigger does not exist. */

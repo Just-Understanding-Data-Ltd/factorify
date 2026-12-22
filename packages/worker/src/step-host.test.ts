@@ -5,6 +5,7 @@ import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/con
 import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
 import type { HostTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
+import { run } from "@tx-agent-kit/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
@@ -17,7 +18,7 @@ import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support"
 
 const { boot, tempDir } = testServers();
 const fake = fakeControlPlanes();
-const R2 = { r2AccountId: "acc", r2Bucket: "films", r2AccessKeyId: "id", r2SecretAccessKey: "s" };
+const R2 = { accountId: "acc", bucket: "films", accessKeyId: "id", secretAccessKey: "s" };
 const folders: Array<string> = [];
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -55,7 +56,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
     client,
-    runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? R2 : {}) },
+    runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? { r2: R2 } : {}) },
     lanes,
     signal: abort.signal,
     spendLimits: options.spendLimits,
@@ -85,7 +86,6 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   return { srv, base, dir, runId, client, ledger, abort, host, lanes, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 /** What a step's work failed with. */
 const failure = async <A, E>(effect: Effect.Effect<A, E>): Promise<E> => {
   const result = await run(Effect.result(effect));

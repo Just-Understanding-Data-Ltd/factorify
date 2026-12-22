@@ -12,7 +12,6 @@ import { failureCode, openUseCaseTestDeps } from "./use-cases/testing";
 import { createWebhook, ingestWebhook } from "./use-cases/webhooks";
 import type { SqliteDb } from "./db/sqlite";
 
-// The use cases run straight against an in-memory database with the production DDL.
 const setup = async () => {
   const testDb = await Effect.runPromise(openUseCaseTestDeps());
   await Effect.runPromise(addFactories(testDb.db, "fac"));

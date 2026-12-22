@@ -1,17 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { run, tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { makeOffer } from "./agent-instances";
 import { type ProviderCredential, type ProviderInstance, WorkerClientError } from "./client";
 import { fakeProgram } from "./test-support";
-
-const folders: Array<string> = [];
-afterEach(() => {
-  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
-});
 
 const instance = (providerId: string, protocol: string, more: Partial<ProviderInstance> = {}): ProviderInstance => ({
   providerId,
@@ -24,8 +18,7 @@ const instance = (providerId: string, protocol: string, more: Partial<ProviderIn
 
 /** A machine that has only `claude`, and a control plane whose list of instances a test may change. */
 const worker = (lanes: string) => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-agents-"));
-  folders.push(dir);
+  const dir = tempDir();
   fakeProgram(dir, "claude", ["exit 0"]);
   const parsed = parseLanes(lanes);
   if (!parsed.ok) throw new Error(parsed.message);
@@ -48,7 +41,6 @@ const worker = (lanes: string) => {
   });
   return { plane, read, registered, offer };
 };
-const run = <A>(effect: Effect.Effect<A>) => Effect.runPromise(effect);
 
 describe("the agents a worker offers", () => {
   // @spec INV-WF-036

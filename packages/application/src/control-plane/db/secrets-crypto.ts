@@ -66,7 +66,7 @@ const resolveOrCreateKeyBytes = (keyPath?: string): Effect.Effect<Uint8Array, Co
     return fresh;
   });
 
-export const maskSecretKey = (plaintext: string): string => {
+const maskSecretKey = (plaintext: string): string => {
   const trimmed = plaintext.trim();
   if (trimmed.length <= 8) return "••••";
   const prefix = trimmed.slice(0, Math.min(6, trimmed.indexOf("-") > 0 ? trimmed.indexOf("-") + 4 : 4));

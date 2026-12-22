@@ -5,11 +5,10 @@ import { join } from "node:path";
 import { fakeR2Config, openFakeR2 } from "@tx-agent-kit/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { must, readJson, testServers } from "./test-http";
+import { must, readJson, Refused, testServers } from "./test-http";
 
 const token = "worker-secret-token";
 const Stored = Schema.Struct({ uri: Schema.String, sha256: Schema.String, mimeType: Schema.String, bytes: Schema.Number });
-const Refused = Schema.Struct({ error: Schema.String, code: Schema.String });
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

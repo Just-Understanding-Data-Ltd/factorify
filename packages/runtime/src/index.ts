@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
+import type { SQL } from "drizzle-orm";
 import type { NodeSQLiteRunResult } from "drizzle-orm/node-sqlite";
 import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 /**
  * The control plane's node:sqlite database through Drizzle (drizzle-orm/node-sqlite), or a
@@ -39,6 +41,26 @@ export const sqliteAttempt =
   <E>(toError: (failure: SqliteFailure) => E) =>
   <A>(op: string, body: () => A): Effect.Effect<A, E> =>
     Effect.try({ try: body, catch: (err) => toError(describeSqliteFailure(op, err instanceof Error ? err : String(err))) });
+
+const decodeIdRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })));
+const decodeCountRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ n: Schema.Number })));
+
+/** The ids that a `SELECT id` answers with. */
+export const idsOf = (db: ControlPlaneSqlite, query: SQL): ReadonlyArray<string> => decodeIdRows(db.all(query)).map(({ id }) => id);
+
+/** The number that a `SELECT COUNT(*) AS n` answers with. */
+export const countOf = (db: ControlPlaneSqlite, query: SQL): number => decodeCountRows(db.all(query))[0]?.n ?? 0;
+
+/** A new row id, such as `sig_1b9d6bcd-bbf`. */
+export const newId = (prefix: string, length = 12): string => `${prefix}_${randomUUID().slice(0, length)}`;
+
+/** A new row id without a dash, as the tables that use it have always had: `act_1b9d6bcdbbfd`. */
+export const newHexId = (prefix: string, length = 12): string => `${prefix}_${randomUUID().replaceAll("-", "").slice(0, length)}`;
+
+/** Decoders of JSON text columns: none for text that is missing, broken or of another shape. */
+export const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
+export const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+export const decodeStrings = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 /** Encrypts secrets at rest. The control plane's AES-256-GCM cipher is the one in use. */
 export interface SecretsCipher {

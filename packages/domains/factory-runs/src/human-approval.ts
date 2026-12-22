@@ -4,7 +4,7 @@
  */
 import { Schema } from "effect";
 
-export const ApprovalResolutionSchema = Schema.Struct({
+const ApprovalResolutionSchema = Schema.Struct({
   decision: Schema.Literals(["approved", "rejected", "rewind"]),
   reviewer: Schema.String,
   note: Schema.optional(Schema.String),

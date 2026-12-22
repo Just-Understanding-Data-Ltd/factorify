@@ -1,20 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeRunHierarchy, type RunActivityStatus } from "./run-hierarchy";
 import { runActivities } from "./schema";
-import { codeOf, createControlPlaneRunsTable, createControlPlaneTable, seedRun } from "./testing";
+import { failureCode, openDurableWorkflowDb, seedRun } from "./testing";
 
 const openDb = () => {
-  const raw = new DatabaseSync(":memory:");
-  createControlPlaneTable(raw, runActivities);
-  createControlPlaneRunsTable(raw);
+  const { raw, db } = openDurableWorkflowDb();
   // run_a is running on w1's lease for attempt 1, so w1 may write its activities (INV-DUR-028).
-  seedRun(raw, { id: "run_a" });
-  raw.prepare(`UPDATE factory_runs SET attempts = 1 WHERE id = 'run_a'`).run();
-  return drizzle({ client: raw });
+  seedRun(raw, { id: "run_a", attempts: 1 });
+  return db;
 };
 
 const holder = { workerId: "w1", attempt: 1 } as const;
@@ -43,7 +38,7 @@ describe("finished activities are immutable", () => {
           outputJson: '{"v":2}',
           costMillicents: 99,
         }, holder);
-        expect([finished, status, await Effect.runPromise(codeOf(write))]).toEqual([finished, status, "conflict"]);
+        expect([finished, status, await failureCode(write)]).toEqual([finished, status, "conflict"]);
       }
       expect(db.select().from(runActivities).where(eq(runActivities.id, done.id)).get()).toEqual(stored);
     }

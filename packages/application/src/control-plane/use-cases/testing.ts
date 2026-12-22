@@ -3,31 +3,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { type EventBus, makeEventBus } from "../adapters";
+import { makeEventBus } from "../adapters";
 import type { ConfigStore } from "../config-store";
 import { runMigrations } from "../db/migrations";
 import { createSecretsCipher } from "../db/secrets-crypto";
-import { openSqliteDb, type SqliteDb } from "../db/sqlite";
+import { openSqliteDb } from "../db/sqlite";
 import { makeControlPlaneDeps } from "../deps";
 import type { ControlPlaneError, SseEvent } from "../schemas";
 import type { ControlPlaneDeps } from "../use-case";
+import { controlPlaneUseCases } from "./index";
 
-export interface UseCaseTestDb {
-  readonly db: SqliteDb;
-  readonly bus: EventBus;
-  /** Every event emitted on the bus, in order. */
-  readonly events: ReadonlyArray<SseEvent>;
-  /** The audit actions recorded against one resource, in order. */
-  readonly auditFor: (resourceId: string) => ReadonlyArray<string>;
-}
+/** The error code a use case failed with, or "succeeded". */
+export const failureCode = <A>(effect: Effect.Effect<A, ControlPlaneError>): Effect.Effect<string> =>
+  effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" }));
 
-export const openUseCaseTestDb: Effect.Effect<UseCaseTestDb, ControlPlaneError> = Effect.gen(function* () {
-  const db = yield* openSqliteDb(":memory:");
-  yield* runMigrations(db);
+/** A database with the control plane's tables, in memory unless it is given a path. */
+export const openTestDb = (dbPath = ":memory:") => openSqliteDb(dbPath).pipe(Effect.tap(runMigrations));
+
+export const openUseCaseTestDb = Effect.fnUntraced(function* (dbPath?: string) {
+  const db = yield* openTestDb(dbPath);
   const bus = makeEventBus();
-  const events: Array<SseEvent> = [];
-  bus.subscribe((event) => events.push(event));
-  const auditFor = (resourceId: string) =>
+  const emitted: Array<SseEvent> = [];
+  bus.subscribe((event) => emitted.push(event));
+  /** Every event emitted on the bus, in order. */
+  const events: ReadonlyArray<SseEvent> = emitted;
+  /** The audit actions recorded against one resource, in order. */
+  const auditFor = (resourceId: string): ReadonlyArray<string> =>
     db.raw
       .prepare(`SELECT action FROM audit_log WHERE resource_id = ? ORDER BY rowid`)
       .all(resourceId)
@@ -46,27 +47,27 @@ export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfi
   syncQueueToToml: () => Effect.succeed(config),
 });
 
-export interface UseCaseTestDeps extends UseCaseTestDb {
-  readonly deps: ControlPlaneDeps;
-}
-
 /** Every control-plane service, built the way the server builds them, over an in-memory database. */
-export const openUseCaseTestDeps = (
+export const openUseCaseTestDeps = Effect.fnUntraced(function* (
   configStore: ConfigStore = fixedConfigStore(),
-): Effect.Effect<UseCaseTestDeps, ControlPlaneError> =>
-  Effect.gen(function* () {
-    const testDb = yield* openUseCaseTestDb;
-    const deps = makeControlPlaneDeps({
-      db: testDb.db,
-      dbPath: ":memory:",
-      configStore,
-      secretsCipher: yield* createSecretsCipher(":memory:"),
-      bus: testDb.bus,
-      artifactsRoot: join(tmpdir(), "factorify-use-case-artifacts"),
-    });
-    return { ...testDb, deps };
+  { dbPath = ":memory:", artifactsRoot = join(tmpdir(), "factorify-use-case-artifacts") }: { readonly dbPath?: string; readonly artifactsRoot?: string } = {},
+) {
+  const testDb = yield* openUseCaseTestDb(dbPath);
+  const deps = makeControlPlaneDeps({
+    db: testDb.db,
+    dbPath,
+    configStore,
+    secretsCipher: yield* createSecretsCipher(":memory:"),
+    bus: testDb.bus,
+    artifactsRoot,
   });
+  return { ...testDb, deps };
+});
 
-/** The error code a use case failed with, or "succeeded". */
-export const failureCode = <A>(effect: Effect.Effect<A, ControlPlaneError>): Effect.Effect<string> =>
-  effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" }));
+export type UseCaseTestDeps = Effect.Success<ReturnType<typeof openUseCaseTestDeps>>;
+
+/** Run a use case by id through its full pipeline (precondition, input decoding, handler), as every adapter does. */
+export const execute = (deps: ControlPlaneDeps, id: string, raw: object) => {
+  const useCase = controlPlaneUseCases.find((candidate) => candidate.id === id);
+  return useCase ? useCase.execute(deps, raw) : Effect.die(`No use case ${id}`);
+};

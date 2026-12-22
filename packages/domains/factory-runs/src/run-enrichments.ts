@@ -3,10 +3,9 @@
  * (transcript, tags, items, features, an embedding), cached per enricher, artifact and schema
  * version, and similarity search over the stored embeddings of a factory.
  */
-import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { findSimilarOutputs, type SimilarityCandidate, type SimilarityMatch } from "./enrichment";
 import { runEnrichments } from "./schema";
 
@@ -103,7 +102,7 @@ export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({
             return { id: existing.id, cached: true };
           }
 
-          const id = `enr_${randomUUID().slice(0, 12)}`;
+          const id = newId("enr");
           tx.insert(runEnrichments)
             .values({
               id,

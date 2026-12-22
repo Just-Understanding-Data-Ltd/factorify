@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Exit } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
 import { type FactoryEventType, makeFactoryEventEnvelope } from "@tx-agent-kit/factory-runs";
+import { run, tempDir } from "@tx-agent-kit/testing/testing";
 import { createConfigStore } from "../config-store";
-import type { ControlPlaneError } from "../schemas";
 import { backupDatabase, checkHealth } from "./admin";
 import { listApprovals, resolveApproval } from "./approvals";
 import { listRuns } from "./run-telemetry";
@@ -22,35 +21,20 @@ import {
 } from "./workers";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
 import { sendRunSignal } from "./workflow-signals";
-
-// The use cases run straight against an in-memory database: no HTTP server, no ports.
-const tempDirs: Array<string> = [];
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+import type { ControlPlaneDeps } from "../use-case";
+import { failureCode } from "./testing";
 
 const setup = async (configToml?: string) => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-uc-ops-"));
-  tempDirs.push(dir);
+  const dir = tempDir();
   if (configToml !== undefined) writeFileSync(join(dir, "config.toml"), configToml);
   const configStore = await Effect.runPromise(createConfigStore(join(dir, "config.toml")));
   const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps(configStore));
-  await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
+  await Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
   return { deps, events, close: () => db.raw.close() };
 };
 
-const run = <A>(effect: Effect.Effect<A, ControlPlaneError>) => Effect.runPromise(effect);
-
-/** The error code an effect fails with, or "succeeded". */
-const failureCode = async <A>(effect: Effect.Effect<A, ControlPlaneError>): Promise<string> => {
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isSuccess(exit)) return "succeeded";
-  const failure = exit.cause.reasons.find((reason) => reason._tag === "Fail");
-  return failure?._tag === "Fail" ? failure.error.code : "defect";
-};
-
 /** The audit entries for one resource, sorted: entries written in the same millisecond have no order. */
-const auditOf = async (deps: Awaited<ReturnType<typeof setup>>["deps"], resourceId: string) =>
+const auditOf = async (deps: ControlPlaneDeps, resourceId: string) =>
   (await run(deps.enterpriseRepo.listAuditKeyset({ limit: 200 }))).items
     .filter((row) => row.resource_id === resourceId)
     .map((row) => `${row.actor} ${row.action}`)
@@ -123,8 +107,8 @@ describe("worker use cases", () => {
 
   it("asks an unknown worker to re-register and cannot drain it", async () => {
     const { deps, close } = await setup();
-    expect(await failureCode(heartbeatWorker.run(deps, { workerId: "ghost", inFlight: 0 }))).toBe("not_found");
-    expect(await failureCode(drainWorker.run(deps, { workerId: "ghost", caller: "operator" }))).toBe("not_found");
+    expect(await run(failureCode(heartbeatWorker.run(deps, { workerId: "ghost", inFlight: 0 })))).toBe("not_found");
+    expect(await run(failureCode(drainWorker.run(deps, { workerId: "ghost", caller: "operator" })))).toBe("not_found");
     close();
   });
 });
@@ -147,7 +131,7 @@ describe("queue use cases", () => {
 
   it("refuses a queue id outside the allowed characters", async () => {
     const { deps, close } = await setup();
-    expect(await failureCode(createQueue.run(deps, { id: "bad id/../x" }))).toBe("bad_request");
+    expect(await run(failureCode(createQueue.run(deps, { id: "bad id/../x" })))).toBe("bad_request");
     close();
   });
 
@@ -172,7 +156,7 @@ describe("queue use cases", () => {
       "active",
       "draining",
     ]);
-    expect(await failureCode(pauseQueue.run(deps, { queueId: "missing" }))).toBe("not_found");
+    expect(await run(failureCode(pauseQueue.run(deps, { queueId: "missing" })))).toBe("not_found");
     close();
   });
 });
@@ -183,23 +167,23 @@ describe("event use cases", () => {
 
   it("ingests worker and CLI events only from a caller that may act as a worker", async () => {
     const { deps, close } = await setup();
-    expect(await failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "operator" }))).toBe(
+    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "operator" })))).toBe(
       "unauthorized",
     );
-    expect(await failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "local" }))).toBe("succeeded");
-    expect(await failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "worker" }))).toBe("succeeded");
+    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "local" })))).toBe("succeeded");
+    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "worker" })))).toBe("succeeded");
     close();
   });
 
   it("never ingests control-plane events and only ui_* events from the workbench", async () => {
     const { deps, close } = await setup();
     expect(
-      await failureCode(ingestEvent.run(deps, { ...envelope("control-plane", "run_created"), caller: "worker" })),
+      await run(failureCode(ingestEvent.run(deps, { ...envelope("control-plane", "run_created"), caller: "worker" }))),
     ).toBe("unauthorized");
-    expect(await failureCode(ingestEvent.run(deps, { ...envelope("workbench", "run_created"), caller: "operator" }))).toBe(
+    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("workbench", "run_created"), caller: "operator" })))).toBe(
       "unauthorized",
     );
-    expect(await failureCode(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" }))).toBe(
+    expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" })))).toBe(
       "succeeded",
     );
     close();
@@ -209,7 +193,7 @@ describe("event use cases", () => {
   it("takes from nobody the events that record what the control plane did, which it reads back to decide by", async () => {
     const { deps, close } = await setup();
     for (const eventType of ["run_reset", "run_history_pruned", "run_passed", "run_cancel_requested", "queue_limit_changed"] as const) {
-      expect(await failureCode(ingestEvent.run(deps, { ...envelope("cli", eventType), caller: "worker" })), eventType).toBe("unauthorized");
+      expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", eventType), caller: "worker" }))), eventType).toBe("unauthorized");
     }
     expect((await run(eventLog.run(deps, {}))).events).toEqual([]);
     close();
@@ -234,9 +218,7 @@ describe("approval and admin use cases", () => {
   it("lists no pending approvals on a fresh database and refuses to resolve an unknown gate", async () => {
     const { deps, close } = await setup();
     expect((await run(listApprovals.run(deps, {}))).approvals).toEqual([]);
-    const code = await failureCode(
-      resolveApproval.run(deps, { approvalId: "missing", decision: "approved", reviewer: "operator" }),
-    );
+    const code = await run(failureCode(resolveApproval.run(deps, { approvalId: "missing", decision: "approved", reviewer: "operator" })));
     expect(code).toBe("not_found");
     close();
   });
@@ -259,12 +241,10 @@ describe("approval and admin use cases", () => {
   });
 });
 
-// A human verdict was compared with an AI verdict of "rubric score >= 80" in two copies of the
-// approval code, while the rubric's own pass mark (pass_threshold, default 85) decides a pass. A
-// run scoring 82 on an 85 rubric counted as an AI pass, skewing judge alignment, and the review
-// queue's disagreement filter used the same 80.
+// The rubric's own pass mark decides a pass, in judge alignment and in the review queue's disagreement
+// filter.
 describe("approval verdicts against the rubric's pass mark", () => {
-  const seedRun = async (deps: Awaited<ReturnType<typeof setup>>["deps"], runId: string, gateId: string) => {
+  const seedRun = async (deps: ControlPlaneDeps, runId: string, gateId: string) => {
     await run(deps.queueAndon.pushBatch("default", { factoryId: "f85", items: [{ runId, title: runId, payloadJson: "{}" }] }));
     deps.db.raw.prepare(`UPDATE factory_runs SET rubric_score = 82, status = 'waiting-human-review' WHERE id = ?`).run(runId);
     deps.db.raw
@@ -274,7 +254,7 @@ describe("approval verdicts against the rubric's pass mark", () => {
       )
       .run(`apr_${runId}`, runId, gateId, `deferred:${runId}`);
   };
-  const aiPassedFor = (deps: Awaited<ReturnType<typeof setup>>["deps"], runId: string) =>
+  const aiPassedFor = (deps: ControlPlaneDeps, runId: string) =>
     deps.db.raw.prepare(`SELECT ai_passed FROM annotations WHERE run_id = ?`).all(runId).map((row) => row["ai_passed"]);
 
   it("records the AI verdict with the factory rubric's threshold on both approval paths", async () => {

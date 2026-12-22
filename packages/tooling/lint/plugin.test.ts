@@ -40,6 +40,9 @@ const decodeOxlintReport = Schema.decodeSync(
 const lintFixture = (cwd: string, args: ReadonlyArray<string>) =>
   spawnSync(process.execPath, [oxlint, ...args], { cwd, encoding: "utf8", timeout: 20_000 });
 
+/** Each test starts Oxlint, up to three times, which is slow to load on a busy machine. */
+const LINTING_MS = 60_000;
+
 const writeFixture = async (fixture: string, files: Readonly<Record<string, string>>) => {
   for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(fixture, path)), { recursive: true });
@@ -98,7 +101,7 @@ it("reports the configured rules through real Oxlint, where each problem is", as
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
-});
+}, LINTING_MS);
 
 it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent guidance", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-max-lines-"));
@@ -133,7 +136,7 @@ it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent gu
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
-});
+}, LINTING_MS);
 
 it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-dt-url-"));
@@ -191,4 +194,4 @@ it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", as
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
-});
+}, LINTING_MS);

@@ -25,7 +25,7 @@ export type FactoryPayloadField = typeof FactoryPayloadFieldSchema.Type;
 const DeclaredFieldsJsonSchema = Schema.fromJsonString(Schema.Array(FactoryPayloadFieldSchema));
 const ArmConfigJsonSchema = Schema.fromJsonString(Schema.JsonObject);
 
-export const defaultPayloadFieldsForOutputType = (outputType: string): ReadonlyArray<FactoryPayloadField> => {
+const defaultPayloadFieldsForOutputType = (outputType: string): ReadonlyArray<FactoryPayloadField> => {
   const base: Array<FactoryPayloadField> = [
     {
       key: "codingProvider",

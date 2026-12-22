@@ -5,8 +5,8 @@
  * append-only logs (factory_events, audit_log) are never touched.
  */
 import { inArray, sql } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { Data, Effect } from "effect";
+import { idsOf, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
 import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
@@ -45,26 +45,19 @@ export class RunRetentionError extends Data.TaggedError("RunRetentionError")<{
   readonly message: string;
 }> {}
 
-const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
-
-/** Every terminal status, for an SQL `IN`. */
-export const closedStatusList = sql.join(
-  TERMINAL_RUN_STATUSES.map((status) => sql`${status}`),
-  sql`, `,
-);
-
 /** Up to `limit` runs closed before `cutoff` that still have history to prune. */
 const closedRunsWithHistory = (tx: ControlPlaneSqlite, cutoff: string, limit: number): ReadonlyArray<string> =>
-  Schema.decodeUnknownSync(IdRows)(
-    tx.all(sql`SELECT r.id FROM factory_runs r
-      WHERE r.status IN (${closedStatusList}) AND r.updated_at < ${cutoff}
+  idsOf(
+    tx,
+    sql`SELECT r.id FROM factory_runs r
+      WHERE r.status IN ${TERMINAL_RUN_STATUSES} AND r.updated_at < ${cutoff}
         AND (EXISTS (SELECT 1 FROM workflow_journal WHERE run_id = r.id)
           OR EXISTS (SELECT 1 FROM workflow_signals WHERE run_id = r.id)
           OR EXISTS (SELECT 1 FROM run_activities WHERE run_id = r.id)
           OR EXISTS (SELECT 1 FROM run_spans WHERE run_id = r.id))
       ORDER BY r.updated_at ASC, r.id ASC
-      LIMIT ${limit}`),
-  ).map((row) => row.id);
+      LIMIT ${limit}`,
+  );
 
 /** Prune one batch in one transaction: the runs are chosen and their history deleted together. */
 const pruneBatch = (

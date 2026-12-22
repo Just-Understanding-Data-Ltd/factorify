@@ -1,10 +1,8 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog, mcpToolName } from "@tx-agent-kit/application/control-plane/catalog";
-import { readJson, testServers } from "./test-http";
+import { readJson, Refused, ScheduleCreated, testServers } from "./test-http";
 
-const ErrorBody = Schema.Struct({ error: Schema.String, code: Schema.String });
-const ScheduleCreated = Schema.Struct({ schedule: Schema.Struct({ id: Schema.String }) });
 
 const ListedTools = Schema.Struct({
   result: Schema.Struct({
@@ -94,7 +92,7 @@ describe("control-plane MCP endpoint", () => {
     );
     const refused = await callTool(base, "schedules_create", { name: "No cron", factoryId: "example-editorial" });
     expect(refused).toMatchObject({ status: 400, isError: true });
-    expect(Schema.decodeUnknownSync(Schema.fromJsonString(ErrorBody))(refused.text).code).toBe("bad_request");
+    expect(Schema.decodeUnknownSync(Schema.fromJsonString(Refused))(refused.text).code).toBe("bad_request");
   });
 
   it("answers 404 for a missing run before looking at the other arguments, as HTTP does", async () => {
@@ -130,7 +128,7 @@ describe("control-plane MCP endpoint", () => {
     const { base } = await boot();
     const crossSite = await rpc(base, "tools/list", {}, { "Sec-Fetch-Site": "cross-site" });
     expect(crossSite.status).toBe(401);
-    expect(await readJson(Promise.resolve(crossSite), ErrorBody)).toEqual({
+    expect(await readJson(Promise.resolve(crossSite), Refused)).toEqual({
       error: "Cross-site state-mutating request rejected",
       code: "unauthorized",
     });

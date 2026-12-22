@@ -39,7 +39,7 @@ export function fileContext(context) {
 }
 
 /** @param {string} root */
-export function domainNames(root) {
+function domainNames(root) {
   const key = resolve(root);
   const cached = domainNamesCache.get(key);
   if (cached !== undefined) return cached;
@@ -97,6 +97,41 @@ export function staticString(node) {
   return undefined;
 }
 
+/** @param {string} path */
+export const isTestFile = (path) => /\.test\.[cm]?tsx?$/.test(path);
+
+/**
+ * Calls `check` with what a file imports, in every way that it can.
+ * @param {(specifier: string, node: import('./types.ts').AstNode) => void} check
+ */
+export function importVisitors(check) {
+  /** @param {import('./types.ts').AstNode | null | undefined} node */
+  const visit = (node) => {
+    const specifier = staticString(node);
+    if (specifier !== undefined && node != null) check(specifier, node);
+  };
+  return {
+    ImportDeclaration: (/** @type {import('./types.ts').Visited<"ImportDeclaration">} */ node) => visit(node.source),
+    ExportNamedDeclaration: (/** @type {import('./types.ts').Visited<"ExportNamedDeclaration">} */ node) => visit(node.source),
+    ExportAllDeclaration: (/** @type {import('./types.ts').Visited<"ExportAllDeclaration">} */ node) => visit(node.source),
+    ImportExpression: (/** @type {import('./types.ts').Visited<"ImportExpression">} */ node) => visit(node.source),
+    TSImportType: (/** @type {import('./types.ts').Visited<"TSImportType">} */ node) => visit(node.source),
+    TSExternalModuleReference: (/** @type {import('./types.ts').Visited<"TSExternalModuleReference">} */ node) => visit(node.expression),
+    CallExpression: (/** @type {import('./types.ts').Visited<"CallExpression">} */ node) => {
+      if (node.callee.type === "Identifier" && node.callee.name === "require") visit(node.arguments[0]);
+    },
+  };
+}
+
+/**
+ * The name something is exported under where it is imported from; undefined for a default or namespace import.
+ * @param {import('./types.ts').Visited<"ImportDeclaration">["specifiers"][number]} binding
+ */
+export function importedName(binding) {
+  if (binding.type !== "ImportSpecifier") return undefined;
+  return binding.imported.type === "Identifier" ? binding.imported.name : binding.imported.value;
+}
+
 /** @param {import('./types.ts').AstNode} node */
 export function memberName(node) {
   if (node.type !== "MemberExpression") return undefined;
@@ -106,12 +141,13 @@ export function memberName(node) {
 }
 
 /**
- * The exceptions a rule is given in .oxlintrc.json, each `path#name`. exceptions.test.ts holds the whole list.
+ * The exceptions a rule is given in .oxlintrc.json. exceptions.test.ts holds the whole list.
  * @param {import('./types.ts').RuleContext} context
+ * @param {"reviewed" | "legacy"} list `reviewed` entries are each `path#name`, `legacy` ones a path
  */
-export function reviewedNames(context) {
+export function exceptions(context, list) {
   const option = context.options[0];
-  const listed = typeof option === "object" && option !== null && !Array.isArray(option) ? option.reviewed : undefined;
+  const listed = typeof option === "object" && option !== null && !Array.isArray(option) ? option[list] : undefined;
   return new Set(Array.isArray(listed) ? listed.filter((entry) => typeof entry === "string") : []);
 }
 

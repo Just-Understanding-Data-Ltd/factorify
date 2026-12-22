@@ -327,6 +327,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     void sweepScratch();
     const sweepTimer = setInterval(() => void sweepScratch(), 6 * 3600 * 1000);
 
+    /** Wait until no more than this many jobs are in flight, or the time is up. */
+    const untilAtMost = (count: () => number, deadlineMs: number) =>
+      Effect.gen(function* () {
+        while (inFlight > count() && Date.now() < deadlineMs) yield* Effect.sleep("100 millis");
+      });
+
     return {
       pollOnce,
       stop: () =>
@@ -340,11 +346,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           // Every step is bounded so the whole stop fits the service manager's stop timeout.
           const budget = shutdownBudget(opts.shutdownGraceMs);
           yield* client.drain(budget.drainTimeoutMs).pipe(Effect.ignore);
-          // Bounded graceful wait for in-flight jobs; abort stragglers before deregistering
-          const graceUntil = Date.now() + budget.graceMs;
-          while (inFlight > 0 && Date.now() < graceUntil) {
-            yield* Effect.sleep("100 millis");
-          }
+          yield* untilAtMost(() => 0, Date.now() + budget.graceMs);
           for (const abortAttempt of activeAborts) {
             abortAttempt("shutdown");
           }
@@ -352,14 +354,10 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           // Let the aborted jobs end (their CLIs are killed, SIGKILL included) before the process
           // exits. A job holding spend to report waits for deregister, so it does not hold this up.
           const abortedUntil = Date.now() + budget.abortWaitMs;
-          while (inFlight > awaitingDeregister && Date.now() < abortedUntil) {
-            yield* Effect.sleep("100 millis");
-          }
+          yield* untilAtMost(() => awaitingDeregister, abortedUntil);
           yield* client.deregister(budget.deregisterTimeoutMs).pipe(Effect.ignore);
           yield* Deferred.succeed(deregistered, undefined);
-          while (inFlight > 0 && Date.now() < abortedUntil) {
-            yield* Effect.sleep("100 millis");
-          }
+          yield* untilAtMost(() => 0, abortedUntil);
         }),
     };
   });

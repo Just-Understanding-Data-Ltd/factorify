@@ -1,21 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@tx-agent-kit/testing/testing";
 import { defaultAnnotationViewConfig } from "./annotation-view";
 import { applyVerticalAnnotationView, makeAnnotationViews } from "./annotation-views";
 import { annotationViews } from "./schema";
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, annotationViews);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(annotationViews);
   return { db, views: makeAnnotationViews(db) };
 };
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const preset = (presetName: string) => ({ ...defaultAnnotationViewConfig("fac"), presetName });
 

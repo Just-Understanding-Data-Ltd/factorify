@@ -1,5 +1,6 @@
-import { Effect, type Schema } from "effect";
+import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { failureOf, run } from "@tx-agent-kit/testing/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { findSimilarRuns, upsertRunEnrichment } from "./enrichments";
 import { listRunSpans, listRuns, recordRunMetric } from "./run-telemetry";
@@ -7,15 +8,6 @@ import { createSchedule, triggerSchedule } from "./schedules";
 import { listAudit } from "./studio";
 import { openFactoryTestDeps } from "../run-workflow/testing";
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-
-const failureOf = async <A, E>(effect: Effect.Effect<A, E>): Promise<string> => {
-  const exit = await Effect.runPromiseExit(effect);
-  expect(exit._tag).toBe("Failure");
-  return JSON.stringify(exit);
-};
-
-// The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async () => {
   const { db, deps } = await run(openFactoryTestDeps());
   const schedule = await run(
@@ -93,7 +85,7 @@ describe("run telemetry use cases", () => {
     const metric = { metricKey: "views", value: 120, unit: "count", source: "manual" } as const;
     const recorded = await run(recordRunMetric.run(deps, { runId, ...metric }));
     expect(recorded.ok).toBe(true);
-    expect(await failureOf(recordRunMetric.run(deps, { runId: "missing", ...metric }))).toContain("not_found");
+    expect((await failureOf(recordRunMetric.run(deps, { runId: "missing", ...metric }))).code).toBe("not_found");
     db.raw.close();
   });
 
@@ -117,7 +109,7 @@ describe("run telemetry use cases", () => {
     await run(score(90));
     expect(reward()).toBeCloseTo(1.9);
 
-    expect(await failureOf(score(140))).toContain("0 to 100");
+    expect((await failureOf(score(140))).message).toContain("0 to 100");
     expect(state()).toEqual({ status: "passed", rubric_score: 90 });
     db.raw.close();
   });
@@ -149,11 +141,11 @@ describe("enrichment use cases", () => {
   it("refuses malformed enrichments before storing them", async () => {
     const { db, deps, runId } = await setup();
     const enrich = (fields: object) => upsertRunEnrichment.run(deps, { runId, enricherId: "e1", ...fields });
-    expect(await failureOf(enrich({ itemsJson: '{"not":"an array"}' }))).toContain("itemsJson must be a valid JSON array");
-    expect(await failureOf(enrich({ featuresJson: "[1]" }))).toContain("featuresJson must be a valid JSON object");
-    expect(await failureOf(enrich({ tags: Array.from({ length: 101 }, (_, i) => `t${i}`) }))).toContain("tags exceeds");
-    expect(await failureOf(enrich({ embeddingVector: [] }))).toContain("embeddingVector must contain");
-    expect(await failureOf(upsertRunEnrichment.run(deps, { runId: "missing", enricherId: "e1" }))).toContain("not_found");
+    expect((await failureOf(enrich({ itemsJson: '{"not":"an array"}' }))).message).toContain("itemsJson must be a valid JSON array");
+    expect((await failureOf(enrich({ featuresJson: "[1]" }))).message).toContain("featuresJson must be a valid JSON object");
+    expect((await failureOf(enrich({ tags: Array.from({ length: 101 }, (_, i) => `t${i}`) }))).message).toContain("tags exceeds");
+    expect((await failureOf(enrich({ embeddingVector: [] }))).message).toContain("embeddingVector must contain");
+    expect((await failureOf(upsertRunEnrichment.run(deps, { runId: "missing", enricherId: "e1" }))).code).toBe("not_found");
 
     const stored = await run(enrich({ itemsJson: "[]", featuresJson: '{"a":1}', embeddingVector: [1, 0] }));
     expect(stored.ok).toBe(true);
@@ -162,11 +154,11 @@ describe("enrichment use cases", () => {
 
   it("checks the query vector and threshold before searching", async () => {
     const { db, deps } = await setup();
-    expect(await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [] }))).toContain(
+    expect((await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [] }))).message).toContain(
       "embeddingVector must contain",
     );
     expect(
-      await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [1], threshold: 1.5 })),
+      (await failureOf(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [1], threshold: 1.5 }))).message,
     ).toContain("threshold must be");
     const found = await run(findSimilarRuns.run(deps, { factoryId: "example-editorial", embeddingVector: [1, 0] }));
     expect(found.factoryId).toBe("example-editorial");

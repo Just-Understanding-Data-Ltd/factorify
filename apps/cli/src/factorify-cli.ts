@@ -40,6 +40,13 @@ const getFlag = (args: ReadonlyArray<string>, name: string): string | undefined 
   return val && !val.startsWith("--") ? val : undefined;
 };
 
+/** The command did what it was asked. */
+const printed = (stdout: string): CommandResult => ({ exitCode: 0, stdout: `${stdout}\n`, stderr: "" });
+/** The command was tried and did not work. */
+const failed = (why: string): CommandResult => ({ exitCode: 1, stdout: "", stderr: `${why}\n` });
+/** The command line is wrong, so nothing was tried. */
+const misused = (why: string): CommandResult => ({ exitCode: 2, stdout: "", stderr: `${why}\n` });
+
 const decodeJsonOption = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 
 /** Arguments that are neither a flag nor the value after a flag (`--name value` or `--name=value`). */
@@ -88,9 +95,9 @@ const CALL_TIMEOUT_MS = 30_000;
 type Answer = Result.Result<ControlPlaneReply, ControlPlaneClientError>;
 
 const toCliResult = (answer: Answer): CommandResult => {
-  if (answer._tag === "Success") return { exitCode: 0, stdout: `${answer.success.text}\n`, stderr: "" };
+  if (answer._tag === "Success") return printed(answer.success.text);
   const { reason, message, text } = answer.failure;
-  if (reason === "transport") return { exitCode: 1, stdout: "", stderr: `HTTP request failed: ${message}\n` };
+  if (reason === "transport") return failed(`HTTP request failed: ${message}`);
   // Refused before sending: print what the control plane answers to the same input.
   if (reason === "input") {
     return { exitCode: 1, stdout: `${JSON.stringify({ error: message, code: "bad_request" })}\n`, stderr: "" };
@@ -193,37 +200,36 @@ export const runFactorifyCli = async (
       Effect.result(client.call(entry, input, { ...options, headers: { ...authFor(entry), ...options.headers }, signal: options.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) })),
     );
 
-  const [group, rawSub, arg3] = argv;
-  // A bare group lists, as the older `pnpm factorify queues` did.
+  const [group, rawSub, rawTarget] = argv;
+  /** What a command is about: a queue, run, worker or skill. */
+  const target = rawTarget?.startsWith("-") ? undefined : rawTarget;
+  // A bare group lists.
   const sub = rawSub ?? (group === "queues" || group === "workers" || group === "runs" ? "list" : undefined);
   if (!group || group === "--help" || group === "-h" || group === "help") {
-    return {
-      exitCode: 0,
-      stderr: "",
-      stdout:
-        [
-          "Factorify Operator CLI (Control Plane + Bundled .agents Skill)",
-          "",
-          "Commands:",
-          "  factorify status | health",
-          "  factorify backup-db",
-          "  factorify queues list",
-          "  factorify queues push --queue <id> --factory <fid> --file <items.json|items.csv>",
-          "  factorify queues pause|resume|drain <queueId>",
-          "  factorify queues push-csv <file.csv> [queueId] [factoryId]",
-          "  factorify runs list [--bucket human-approval] [--status <s>] [--factory <id>] [--limit 25] [--cursor <nextCursor>]",
-          "  factorify runs show <runId>",
-          "  factorify runs resume <runId> [--from <step>]",
-          "  factorify workers list | drain <workerId>",
-          "  factorify worker start [--url <control plane>] (worker start --help lists the rest)",
-          "  factorify bandits status [--factory <fid>] | select --factory <fid> | decay [--factory <fid>] [--factor 0.95]",
-          "  factorify events list [--type <eventType>] [--run <runId>] [--factory <id>] [--worker <id>] [--limit 50] [--cursor <nextCursor>]",
-          "  factorify skills [list | show <name>] [--dir .agents/skills]",
-          "  factorify skills install [--dir .agents/skills] [--force]",
-          "  factorify cp list [--json]",
-          "  factorify cp <use-case-id> [--<field> <value> ...] [--json '{...}']",
-        ].join("\n") + "\n",
-    };
+    return printed(
+      [
+        "Factorify Operator CLI (Control Plane + Bundled .agents Skill)",
+        "",
+        "Commands:",
+        "  factorify status | health",
+        "  factorify backup-db",
+        "  factorify queues list",
+        "  factorify queues push --queue <id> --factory <fid> --file <items.json|items.csv>",
+        "  factorify queues pause|resume|drain <queueId>",
+        "  factorify queues push-csv <file.csv> [queueId] [factoryId]",
+        "  factorify runs list [--bucket human-approval] [--status <s>] [--factory <id>] [--limit 25] [--cursor <nextCursor>]",
+        "  factorify runs show <runId>",
+        "  factorify runs resume <runId> [--from <step>]",
+        "  factorify workers list | drain <workerId>",
+        "  factorify worker start [--url <control plane>] (worker start --help lists the rest)",
+        "  factorify bandits status [--factory <fid>] | select --factory <fid> | decay [--factory <fid>] [--factor 0.95]",
+        "  factorify events list [--type <eventType>] [--run <runId>] [--factory <id>] [--worker <id>] [--limit 50] [--cursor <nextCursor>]",
+        "  factorify skills [list | show <name>] [--dir .agents/skills]",
+        "  factorify skills install [--dir .agents/skills] [--force]",
+        "  factorify cp list [--json]",
+        "  factorify cp <use-case-id> [--<field> <value> ...] [--json '{...}']",
+      ].join("\n"),
+    );
   }
 
   if (group === "skills" && sub === "install") {
@@ -233,45 +239,32 @@ export const runFactorifyCli = async (
     const destDir = resolve(targetRoot, "durable-run-config");
     const destFile = resolve(destDir, "SKILL.md");
     if (resolve(srcSkill) === resolve(destFile)) {
-      return { exitCode: 0, stderr: "", stdout: `${JSON.stringify({ ok: true, installed: destFile, unchanged: true })}\n` };
+      return printed(JSON.stringify({ ok: true, installed: destFile, unchanged: true }));
     }
     try {
       const outcome = await installSkillFile(srcSkill, destDir, destFile, argv.includes("--force"));
-      if (outcome === "missing") {
-        return { exitCode: 1, stdout: "", stderr: `Bundled skill not found at ${srcSkill}\n` };
-      }
-      if (outcome === "differs") {
-        return {
-          exitCode: 2,
-          stdout: "",
-          stderr: `${destFile} has local changes; rerun with --force to replace it with the bundled skill\n`,
-        };
-      }
-      return {
-        exitCode: 0,
-        stderr: "",
-        stdout: `${JSON.stringify({ ok: true, installed: destFile, ...(outcome === "unchanged" ? { unchanged: true } : {}) })}\n`,
-      };
+      if (outcome === "missing") return failed(`Bundled skill not found at ${srcSkill}`);
+      if (outcome === "differs") return misused(`${destFile} has local changes; rerun with --force to replace it with the bundled skill`);
+      return printed(JSON.stringify({ ok: true, installed: destFile, ...(outcome === "unchanged" ? { unchanged: true } : {}) }));
     } catch (err) {
-      return { exitCode: 1, stdout: "", stderr: `Failed to install skill: ${err instanceof Error ? err.message : String(err)}\n` };
+      return failed(`Failed to install skill: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
   if (group === "skills" && (sub === undefined || sub === "list" || sub === "--dir")) {
     const skillsDir = resolve(getFlag(argv, "--dir") ?? ".agents/skills");
     const names = await listSkillNames(skillsDir);
-    if (names === null) return { exitCode: 0, stderr: "", stdout: `No skills found in ${skillsDir}\n` };
-    return { exitCode: 0, stderr: "", stdout: `Skills: ${names.join(", ")}\n` };
+    if (names === null) return printed(`No skills found in ${skillsDir}`);
+    return printed(`Skills: ${names.join(", ")}`);
   }
 
   if (group === "skills" && sub === "show") {
-    const name = arg3 && !arg3.startsWith("-") ? arg3 : undefined;
-    if (!name) return { exitCode: 2, stdout: "", stderr: "Usage: factorify skills show <name> [--dir .agents/skills]\n" };
-    const skillFile = resolve(getFlag(argv, "--dir") ?? ".agents/skills", name, "SKILL.md");
+    if (!target) return misused("Usage: factorify skills show <name> [--dir .agents/skills]");
+    const skillFile = resolve(getFlag(argv, "--dir") ?? ".agents/skills", target, "SKILL.md");
     try {
       return { exitCode: 0, stderr: "", stdout: await readTextFile(skillFile) };
     } catch {
-      return { exitCode: 1, stdout: "", stderr: `Skill not found: ${name}\n` };
+      return failed(`Skill not found: ${target}`);
     }
   }
 
@@ -285,7 +278,7 @@ export const runFactorifyCli = async (
       send(cp.workers.listWorkers, {}).then((answer) => ({ label: "Workers", answer })),
       send(cp.queues.listQueues, {}).then((answer) => ({ label: "Queues", answer })),
     ]);
-    const failed = parts.some((p) => p.answer._tag === "Failure");
+    const anyFailed = parts.some((p) => p.answer._tag === "Failure");
     const stdout = parts
       .map(({ label, answer }) =>
         answer._tag === "Success"
@@ -293,7 +286,7 @@ export const runFactorifyCli = async (
           : `${label} (${answer.failure.status}): ${answer.failure.reason === "transport" ? answer.failure.message : answer.failure.text}`,
       )
       .join("\n");
-    return { exitCode: failed ? 1 : 0, stdout: `${stdout}\n`, stderr: "" };
+    return { exitCode: anyFailed ? 1 : 0, stdout: `${stdout}\n`, stderr: "" };
   }
 
   if (group === "backup-db") {
@@ -302,8 +295,8 @@ export const runFactorifyCli = async (
   }
 
   if (group === "cp") {
-    if (sub === undefined) return { exitCode: 2, stdout: "", stderr: `${cpUsage}\n` };
-    if (sub === "--help" || sub === "-h" || sub === "help") return { exitCode: 0, stdout: `${cpUsage}\n`, stderr: "" };
+    if (sub === undefined) return misused(cpUsage);
+    if (sub === "--help" || sub === "-h" || sub === "help") return printed(cpUsage);
     if (sub === "list") {
       if (argv.includes("--json")) {
         const entries = controlPlaneCatalog.map(({ id, summary, auth, http, effects }) => ({
@@ -314,18 +307,18 @@ export const runFactorifyCli = async (
           readOnly: effects.readOnly,
           summary,
         }));
-        return { exitCode: 0, stderr: "", stdout: `${JSON.stringify(entries, null, 2)}\n` };
+        return printed(JSON.stringify(entries, null, 2));
       }
       const width = Math.max(...controlPlaneCatalog.map((entry) => entry.id.length));
       const lines = controlPlaneCatalog.map(
         (entry) => `${entry.id.padEnd(width)}  ${entry.http.method} ${entry.http.path}  ${entry.summary}`,
       );
-      return { exitCode: 0, stderr: "", stdout: `${lines.join("\n")}\n` };
+      return printed(lines.join("\n"));
     }
     const entry = findCatalogEntry(sub);
-    if (!entry) return { exitCode: 2, stdout: "", stderr: `Unknown use case: ${sub}. Run 'factorify cp list' for every id.\n` };
+    if (!entry) return misused(`Unknown use case: ${sub}. Run 'factorify cp list' for every id.`);
     const parsed = inputFromFlags(argv.slice(2));
-    if (parsed._tag === "usage") return { exitCode: 2, stdout: "", stderr: `${parsed.message}\n${cpUsage}\n` };
+    if (parsed._tag === "usage") return misused(`${parsed.message}\n${cpUsage}`);
     return toCliResult(await send(entry, parsed.input));
   }
 
@@ -334,8 +327,8 @@ export const runFactorifyCli = async (
       return toCliResult(await send(cp.queues.listQueues, {}));
     }
     if (sub === "pause" || sub === "resume" || sub === "drain") {
-      const qid = getFlag(argv, "--queue") ?? (arg3 && !arg3.startsWith("-") ? arg3 : undefined);
-      if (!qid) return { exitCode: 2, stdout: "", stderr: "Usage: factorify queues pause|resume|drain <queueId>\n" };
+      const qid = getFlag(argv, "--queue") ?? target;
+      if (!qid) return misused("Usage: factorify queues pause|resume|drain <queueId>");
       const entry = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue }[sub];
       return toCliResult(await send(entry, { queueId: qid }));
     }
@@ -346,17 +339,13 @@ export const runFactorifyCli = async (
       const filePath = getFlag(argv, "--file") ?? positional.shift();
       const qid = getFlag(argv, "--queue") ?? positional.shift() ?? "default";
       const factoryId = getFlag(argv, "--factory") ?? (sub === "push-csv" ? (positional.shift() ?? "example-editorial") : undefined);
-      if (positional.length > 0) {
-        return { exitCode: 2, stdout: "", stderr: `Unexpected argument(s): ${positional.join(" ")}\n` };
-      }
-      if (!factoryId || !filePath) {
-        return { exitCode: 2, stdout: "", stderr: "Usage: factorify queues push --queue <id> --factory <fid> --file <path>\n" };
-      }
+      if (positional.length > 0) return misused(`Unexpected argument(s): ${positional.join(" ")}`);
+      if (!factoryId || !filePath) return misused("Usage: factorify queues push --queue <id> --factory <fid> --file <path>");
       let raw: string;
       try {
         raw = await readTextFile(filePath);
       } catch (err) {
-        return { exitCode: 2, stdout: "", stderr: `Failed to read ${filePath}: ${err instanceof Error ? err.message : String(err)}\n` };
+        return misused(`Failed to read ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
       }
       if (sub === "push-csv" || filePath.toLowerCase().endsWith(".csv")) {
         return toCliResult(
@@ -368,13 +357,9 @@ export const runFactorifyCli = async (
         );
       }
       const decoded = decodeJsonOption(raw);
-      if (Option.isNone(decoded)) {
-        return { exitCode: 2, stdout: "", stderr: `Invalid JSON in ${filePath}\n` };
-      }
+      if (Option.isNone(decoded)) return misused(`Invalid JSON in ${filePath}`);
       const parsed = decoded.value;
-      if (parsed === null || typeof parsed !== "object") {
-        return { exitCode: 2, stdout: "", stderr: `JSON input in ${filePath} must be an array or object\n` };
-      }
+      if (parsed === null || typeof parsed !== "object") return misused(`JSON input in ${filePath} must be an array or object`);
       // The --factory flag always wins over a factoryId inside the file. The file is checked
       // against the use case's input by the client, so it goes through the untyped contract.
       const body = Array.isArray(parsed)
@@ -397,16 +382,14 @@ export const runFactorifyCli = async (
       ]);
       return toCliResult(await send(cp.runTelemetry.listRuns, query));
     }
-    if (sub === "show" && arg3 && !arg3.startsWith("-")) {
-      return toCliResult(await send(cp.runs.getRun, { runId: arg3 }));
+    if (sub === "show" && target) {
+      return toCliResult(await send(cp.runs.getRun, { runId: target }));
     }
-    if (sub === "resume" && arg3 && !arg3.startsWith("-")) {
-      if (flagMissingValue(argv, "--from")) {
-        return { exitCode: 2, stdout: "", stderr: "--from needs a step's name; leave it out to carry on where the run failed\n" };
-      }
+    if (sub === "resume" && target) {
+      if (flagMissingValue(argv, "--from")) return misused("--from needs a step's name; leave it out to carry on where the run failed");
       const fromStage = getFlag(argv, "--from");
       return toCliResult(
-        await send(cp.runs.resumeRun, { runId: arg3, ...(fromStage ? { fromStage } : {}), invalidateDownstream: true }),
+        await send(cp.runs.resumeRun, { runId: target, ...(fromStage ? { fromStage } : {}), invalidateDownstream: true }),
       );
     }
   }
@@ -415,8 +398,8 @@ export const runFactorifyCli = async (
     if (sub === "list") {
       return toCliResult(await send(cp.workers.listWorkers, {}));
     }
-    if (sub === "drain" && arg3 && !arg3.startsWith("-")) {
-      return toCliResult(await send(cp.workers.drainWorker, { workerId: arg3 }));
+    if (sub === "drain" && target) {
+      return toCliResult(await send(cp.workers.drainWorker, { workerId: target }));
     }
   }
 
@@ -436,7 +419,7 @@ export const runFactorifyCli = async (
     }
     if (sub === "select") {
       const factoryId = getFlag(argv, "--factory");
-      if (!factoryId) return { exitCode: 2, stdout: "", stderr: "Usage: factorify bandits select --factory <fid>\n" };
+      if (!factoryId) return misused("Usage: factorify bandits select --factory <fid>");
       return toCliResult(await send(cp.bandits.selectBanditArm, { factoryId }));
     }
     if (sub === "decay") {
@@ -444,15 +427,9 @@ export const runFactorifyCli = async (
       const factor = Number(rawFactor);
       // The control plane clamps to [0.5, 1]; refuse anything else rather than guess.
       if (!/^\d*\.?\d+$/.test(rawFactor) || !(factor >= 0.5 && factor <= 1)) {
-        return {
-          exitCode: 2,
-          stdout: "",
-          stderr: `--factor must be a number from 0.5 to 1, got '${rawFactor}'\n`,
-        };
+        return misused(`--factor must be a number from 0.5 to 1, got '${rawFactor}'`);
       }
-      if (flagMissingValue(argv, "--factory")) {
-        return { exitCode: 2, stdout: "", stderr: "--factory needs a factory id; leave it out to decay every factory\n" };
-      }
+      if (flagMissingValue(argv, "--factory")) return misused("--factory needs a factory id; leave it out to decay every factory");
       const factoryId = getFlag(argv, "--factory");
       return toCliResult(await send(cp.bandits.decayBandits, { ...(factoryId ? { factoryId } : {}), decayFactor: factor }));
     }
@@ -470,7 +447,7 @@ export const runFactorifyCli = async (
     return toCliResult(await send(cp.events.eventLog, query));
   }
 
-  return { exitCode: 2, stdout: "", stderr: `Unknown factorify command: ${argv.join(" ")}\n` };
+  return misused(`Unknown factorify command: ${argv.join(" ")}`);
 };
 
 const isDirectExec = Boolean(

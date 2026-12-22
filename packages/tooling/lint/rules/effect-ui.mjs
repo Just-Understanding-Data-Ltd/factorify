@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, memberName, staticString } from "../context.mjs";
+import { fileContext, importVisitors, isTestFile, memberName } from "../context.mjs";
 
 const BANNED_PACKAGES = [
   "react",
@@ -56,37 +56,19 @@ const rule = {
     const { path } = fileContext(context);
     if (!path.startsWith("apps/workbench/src/")) return {};
 
-    const isTestFile = /\.test\.[cm]?tsx?$/.test(path);
     const isClientTransport =
-      isTestFile ||
+      isTestFile(path) ||
       CLIENT_FILE_PATTERN.test(path) ||
       /\/clients?\/[^/]+\.[cm]?tsx?$/.test(path);
 
-    /** @param {import('../types.ts').AstNode | null | undefined} node */
-    const checkImport = (node) => {
-      const specifier = staticString(node);
-      if (specifier === undefined || node == null) return;
-      if (isBannedLegacyUiImport(specifier)) {
-        context.report({
-          node,
-          messageId: "legacyImport",
-          data: { specifier },
-        });
-      }
-    };
+    const imports = importVisitors((specifier, node) => {
+      if (isBannedLegacyUiImport(specifier)) context.report({ node, messageId: "legacyImport", data: { specifier } });
+    });
 
     return {
-      ImportDeclaration: (node) => checkImport(node.source),
-      ExportNamedDeclaration: (node) => checkImport(node.source),
-      ExportAllDeclaration: (node) => checkImport(node.source),
-      ImportExpression: (node) => checkImport(node.source),
-      TSImportType: (node) => checkImport(node.source),
-      TSExternalModuleReference: (node) => checkImport(node.expression),
+      ...imports,
       CallExpression(node) {
-        if (node.callee.type === "Identifier" && node.callee.name === "require") {
-          checkImport(node.arguments[0]);
-          return;
-        }
+        imports.CallExpression(node);
         const callee = node.callee;
         if (callee.type === "MemberExpression" && memberName(callee) === "disabled" && startsWithButton(callee.object)) {
           context.report({ node, messageId: "buttonDisabled" });

@@ -38,7 +38,7 @@ export interface PacedBanditSelection {
   readonly providerWeights: ReadonlyArray<ProviderPacingWeight>;
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
@@ -61,10 +61,7 @@ const extractProviderFromArm = (arm: TwoLevelArmState): string | null => {
 export const nextWeeklyResetMs = (resetMs: number, nowMs: number): number =>
   Number.isFinite(resetMs) && resetMs <= nowMs ? resetMs + (Math.floor((nowMs - resetMs) / WEEK_MS) + 1) * WEEK_MS : resetMs;
 
-/**
- * Computes how aggressively to route traffic toward a provider so weekly subscription
- * usage is squeezed efficiently without breaching the reserve floor before reset.
- */
+/** How much to favour a provider, so its weekly quota is used up by the reset without going below the reserve floor. */
 export const computeProviderPacingWeight = (
   quota: ProviderQuotaSnapshot,
   cfg: ProviderPacingConfig,
@@ -78,11 +75,10 @@ export const computeProviderPacingWeight = (
   const timeLeftMs = Number.isFinite(resetMs) ? clamp(resetMs - nowMs, 0, WEEK_MS) : WEEK_MS / 2;
   const expectedRemainingPct = Number(((timeLeftMs / WEEK_MS) * 100).toFixed(1));
 
+  const quotaNow = { providerId: quota.providerId, weeklyRemainingPct: remaining, expectedRemainingPct };
   if (remaining <= floor || windowRem <= floor) {
     return {
-      providerId: quota.providerId,
-      weeklyRemainingPct: remaining,
-      expectedRemainingPct,
+      ...quotaNow,
       pacingMultiplier: 0,
       status: "paused_floor",
       reason: `At or below ${floor}% reserve floor (weekly=${remaining}%, window=${windowRem}%)`,
@@ -100,9 +96,7 @@ export const computeProviderPacingWeight = (
 
   if (multiplier >= 1.15) {
     return {
-      providerId: quota.providerId,
-      weeklyRemainingPct: remaining,
-      expectedRemainingPct,
+      ...quotaNow,
       pacingMultiplier: multiplier,
       status: "boost_underutilized",
       reason: `Surplus weekly quota (${remaining}% left vs ${expectedRemainingPct}% expected); boosting ${multiplier}x`,
@@ -110,18 +104,14 @@ export const computeProviderPacingWeight = (
   }
   if (multiplier <= 0.85) {
     return {
-      providerId: quota.providerId,
-      weeklyRemainingPct: remaining,
-      expectedRemainingPct,
+      ...quotaNow,
       pacingMultiplier: multiplier,
       status: "throttle_burning_fast",
       reason: `Burning ahead of pace (${remaining}% left vs ${expectedRemainingPct}% expected); throttling ${multiplier}x`,
     };
   }
   return {
-    providerId: quota.providerId,
-    weeklyRemainingPct: remaining,
-    expectedRemainingPct,
+    ...quotaNow,
     pacingMultiplier: multiplier,
     status: "on_pace",
     reason: `On weekly pace (${remaining}% left vs ${expectedRemainingPct}% expected)`,
@@ -143,10 +133,7 @@ const sampleBetaApprox = (alpha: number, beta: number, seed: number, idx: number
   return clamp(mean + z * std, 0.001, 0.999);
 };
 
-/**
- * Selects a coding-model / workflow bandit arm using Thompson sampling modulated
- * by opt-in provider weekly quota pacing.
- */
+/** Thompson sampling whose draws are weighted by each arm's provider pacing, when that is on. */
 export const selectArmWithProviderPacing = (params: {
   readonly arms: ReadonlyArray<TwoLevelArmState>;
   readonly quotas: ReadonlyArray<ProviderQuotaSnapshot>;

@@ -8,6 +8,7 @@ import { memoryRun, type MemoryRun, testHost } from "./testing";
 const run = Effect.runPromise;
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 const options = { version: 1, input: Schema.Null };
+const approved = { ok: true, value: { by: "ann", automatic: false } } as const;
 
 /** Records what steps did, so a test can tell what ran, ended, or was stopped. */
 const makeLog = () => {
@@ -65,7 +66,7 @@ describe("branches that cannot go on", () => {
         const memory = makeRun(flow);
         expect(yield* attemptOf(flow, memory)).toEqual({ end: "released", reason: "waiting", status: "waiting" });
         expect(finished(memory)).toEqual(["a", "b-1", "b-2", "b-3", "c"]);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "completed" });
         expect(lines.filter((line) => line.startsWith("start"))).toHaveLength(5);
       }),
@@ -214,7 +215,7 @@ describe("a race between waits", () => {
         yield* attemptOf(flow, memory);
         expect(memory.waitingFor()).toEqual(["go"]);
         // Approved too late: a replay still takes the path that was taken.
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         memory.answer("go", { ok: true, value: null });
         yield* attemptOf(flow, memory);
         expect(memory.outcome()).toEqual({ ok: true, value: "timeout" });
@@ -227,7 +228,7 @@ describe("a race between waits", () => {
       Effect.gen(function* () {
         const memory = makeRun(flow);
         yield* attemptOf(flow, memory);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         memory.passTime("1 hour");
         memory.answer("go", { ok: true, value: null });
         yield* attemptOf(flow, memory);
@@ -267,7 +268,7 @@ describe("failures", () => {
         expect(lines).toEqual(["start slow", "start quick", "end quick", "stop slow"]);
         expect(finished(memory)).toEqual(["bad", "quick"]);
         expect(memory.entries().map((entry) => entry.name)).toEqual(["slow", "bad", "quick", "approve"]);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         yield* attemptOf(flow, memory);
         expect(memory.outcome()).toEqual({ ok: true, value: "bad: broke" });
         // The replay did not start the step that was stopped.
@@ -463,7 +464,7 @@ describe("failures", () => {
         const flow = workflow("w", options, () => Effect.as(Effect.andThen(humanReview("approve"), humanReview("approve")), 1));
         const memory = makeRun(flow);
         yield* attemptOf(flow, memory);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         yield* attemptOf(flow, memory);
         const outcome = memory.outcome();
         expect(outcome?.ok === false ? outcome.error.message : outcome).toContain('named "approve"');
@@ -613,7 +614,7 @@ describe("a crash", () => {
       const crashing = crashingAt(at, reached, crash);
       let before: { readonly lines: number; readonly kept: ReadonlyArray<string> } | undefined;
       while (memory.status() !== "completed") {
-        if (memory.status() === "waiting") memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        if (memory.status() === "waiting") memory.answer("approve", approved);
         const journal = before ? memory.claim() : crashing.wrap(memory.claim());
         const died = Effect.tap(Deferred.await(crash), () =>
           Effect.sync(() => {
@@ -723,7 +724,7 @@ describe("starting a step", () => {
         );
         const memory = makeRun(flow);
         yield* attemptOf(flow, memory);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         yield* attemptOf(flow, memory);
         expect(memory.outcome()).toEqual({ ok: true, value: "ended" });
         expect(lines).toEqual(["start sibling", "stop sibling"]);

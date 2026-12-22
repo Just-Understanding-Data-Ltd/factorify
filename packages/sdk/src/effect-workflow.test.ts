@@ -7,6 +7,7 @@ import { memoryRun, testHost } from "./testing";
 
 const run = Effect.runPromise;
 const options = { version: 1, input: Schema.Null };
+const approved = { ok: true, value: { by: "ann", automatic: false } } as const;
 class Refused extends Schema.TaggedError<Refused>()("Refused", { code: Schema.Number }) {}
 
 const makeDriver = (flow: AnyWorkflow, maxAttempts = 3) => {
@@ -50,7 +51,7 @@ describe("effect/workflow inside a workflow", () => {
         const { memory, go, again } = makeDriver(flow);
         yield* go;
         expect(memory.entries().map((entry) => [entry.name, entry.outcome?.ok])).toEqual([["day", true], ["nothing", true], ["refused", false], ["approve", undefined]]);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         yield* again;
         expect(memory.outcome()).toEqual({ ok: true, value: [0, 402] });
         expect(ran).toEqual(["day", "nothing", "refused"]);
@@ -125,7 +126,7 @@ describe("effect/workflow inside a workflow", () => {
         const { memory, go, again } = makeDriver(flow);
         yield* go;
         expect(memory.waitingFor()).toEqual(["approve"]);
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         yield* again;
         expect(memory.outcome()).toEqual({ ok: true, value: 7 });
       }),
@@ -166,7 +167,7 @@ describe("effect/workflow inside a workflow", () => {
         );
         const { memory, go, again } = makeDriver(flow);
         yield* go;
-        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("approve", approved);
         yield* again;
         expect(memory.outcome()).toEqual({ ok: true, value: "fast" });
         expect(ran).toBe(2);
@@ -198,7 +199,6 @@ describe("compensation", () => {
         return yield* step("pay", { success: Schema.Number }, last);
       }),
     );
-  const approval = { ok: true, value: { by: "ann", automatic: false } } as const;
 
   it("runs when the workflow fails, as steps of the run, and not when it is only put down", () =>
     run(
@@ -207,7 +207,7 @@ describe("compensation", () => {
         const { memory, go, again } = makeDriver(makeFlow(undone, new StepError({ signature: "declined", message: "no" })));
         yield* go;
         expect(undone).toEqual([]);
-        memory.answer("approve", approval);
+        memory.answer("approve", approved);
         yield* again;
         expect(undone).toEqual(["seat"]);
         expect(memory.entries().at(-1)).toMatchObject({ name: "release", outcome: { ok: true } });
@@ -221,7 +221,7 @@ describe("compensation", () => {
         const undone: Array<string> = [];
         const { memory, go, again } = makeDriver(makeFlow(undone, Effect.succeed(1)));
         yield* go;
-        memory.answer("approve", approval);
+        memory.answer("approve", approved);
         yield* again;
         expect(memory.outcome()).toEqual({ ok: true, value: 1 });
         expect(undone).toEqual([]);

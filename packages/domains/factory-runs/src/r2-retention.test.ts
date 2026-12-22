@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { selectExpiredSqliteBackups } from "./r2-retention";
-import { parseListObjectsV2Page, parseListObjectsV2Xml } from "./r2-s3";
+import { parseListObjectsV2Page } from "./r2-s3";
 
 describe("R2 SQLite backup retention and bucket listing", () => {
   it("enforces distinct-bucket 24 hourly + 30 daily R2 SQLite backup retention and XML listing", () => {
@@ -14,15 +14,14 @@ describe("R2 SQLite backup retention and bucket listing", () => {
     entries.push({ key: "artifacts/run-1/final.mp4", lastModifiedIso: "2020-01-01T00:00:00.000Z" });
     entries.push({ key: "runs/run-1/attempt-1/export.db", lastModifiedIso: "2020-01-01T00:00:00.000Z" });
 
-    const expired = selectExpiredSqliteBackups(entries, { keepHourly: 24, keepDaily: 30 });
+    const expired = selectExpiredSqliteBackups(entries);
     expect(expired.length).toBe(10);
     expect(expired.every((k) => k.startsWith("backups/sqlite/"))).toBe(true);
 
-    const parsed = parseListObjectsV2Xml(
+    const parsed = parseListObjectsV2Page(
       `<ListBucketResult><Contents><Key>backups/sqlite/a.db</Key><LastModified>2026-12-20T01:00:00.000Z</LastModified><Size>1234</Size></Contents></ListBucketResult>`,
     );
-    expect(parsed.length).toBe(1);
-    expect(parsed[0]?.size).toBe(1234);
+    expect(parsed.objects).toEqual([{ key: "backups/sqlite/a.db", lastModifiedIso: "2026-12-20T01:00:00.000Z", size: 1234 }]);
   });
 
   it("parses a truncated ListObjectsV2 page and its continuation token", () => {

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { Effect, Option, Schema } from "effect";
 
@@ -77,6 +77,8 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
 /** What a file's name says it is. */
 export const mimeTypeOf = (filename: string): string => MIME_BY_EXT[extname(filename).toLowerCase()] ?? "application/octet-stream";
 
+const isDocument = (mimeType: string): boolean => mimeType.startsWith("text/") || mimeType === "application/json";
+
 const withinTol = (val: number, target: number, tol = 0.04): boolean => Math.abs(val - target) <= tol;
 
 export const classifyAspectRatio = (width?: number, height?: number): AspectRatioCategory => {
@@ -103,13 +105,13 @@ const parseRationalFps = (raw?: string): number | undefined => {
   return Number.isFinite(direct) && direct > 0 ? Math.round(direct * 100) / 100 : undefined;
 };
 
-/** Pure zero-dependency binary header probe for PNG, JPEG, WebP, and GIF images (DataView universal). */
 const asciiAt = (buf: Uint8Array, start: number, len: number): string => {
   let out = "";
   for (let i = 0; i < len; i += 1) out += String.fromCharCode(buf[start + i] ?? 0);
   return out;
 };
 
+/** What the first bytes of a PNG, JPEG, WebP or GIF say about it. */
 export const probeImageBuffer = (
   buf: Uint8Array,
 ): { readonly mimeType: string; readonly width: number; readonly height: number } | null => {
@@ -178,10 +180,7 @@ export const probeImageBuffer = (
   return null;
 };
 
-/**
- * Pure parser for ffprobe JSON output:
- * Audio files with embedded album-art (disposition.attached_pic === 1) report hasVideo: false.
- */
+/** What ffprobe says about a file. Cover art in an audio file is no video. */
 export const parseFfprobeJson = (params: {
   readonly index: number;
   readonly filename: string;
@@ -219,7 +218,7 @@ export const parseFfprobeJson = (params: {
       ? "video"
       : hasAudio
         ? "audio"
-        : params.mimeType.startsWith("text/") || params.mimeType === "application/json"
+        : isDocument(params.mimeType)
           ? "document"
           : "other";
 
@@ -244,7 +243,7 @@ export const parseFfprobeJson = (params: {
   };
 };
 
-const runFfprobeAsync = (filePath: string): Effect.Effect<string | null> =>
+const runFfprobe = (filePath: string): Effect.Effect<string | null> =>
   Effect.callback<string | null>((resume) => {
     const child = execFile(
       "ffprobe",
@@ -261,7 +260,6 @@ const runFfprobeAsync = (filePath: string): Effect.Effect<string | null> =>
 
 const safeStatFileSize = (filePath: string): number | null => {
   try {
-    if (!existsSync(filePath)) return null;
     const st = statSync(filePath);
     return st.isFile() ? st.size : null;
   } catch {
@@ -283,88 +281,40 @@ const readFileHeaderBytes = (filePath: string, maxBytes: number): Uint8Array | n
       try {
         closeSync(fd);
       } catch {
-        // ignore close errors
+        // The bytes are read; nothing depends on the close.
       }
     }
   }
 };
 
-/** Probe a single local file (bounded 64KB image header fast-path, async ffprobe for video/audio, metadata for docs). */
+/** Images are read from their first 64 kB, video and audio by ffprobe, and documents by name alone. */
 export const probeSingleMediaFile = (filePath: string, index: number): Effect.Effect<MediaItemProbe> =>
   Effect.gen(function* () {
     const filename = basename(filePath);
-    const fallbackMime = mimeTypeOf(filePath);
+    const mimeType = mimeTypeOf(filePath);
     const sizeBytes = safeStatFileSize(filePath);
     if (sizeBytes === null) {
-      return {
-        index,
-        filename,
-        mediaKind: "other" as const,
-        mimeType: fallbackMime,
-        sizeBytes: 0,
-        hasVideo: false,
-        hasAudio: false,
-      };
+      return { index, filename, mediaKind: "other", mimeType, sizeBytes: 0, hasVideo: false, hasAudio: false };
     }
+    const still = { index, filename, mimeType, sizeBytes, hasVideo: false, hasAudio: false };
 
-    // Bounded 64KB header read for images (zero subprocess overhead & zero full-file RAM spike)
-    if (fallbackMime.startsWith("image/") && sizeBytes > 0) {
+    if (mimeType.startsWith("image/") && sizeBytes > 0) {
       const headBuf = readFileHeaderBytes(filePath, Math.min(65_536, sizeBytes));
       const img = headBuf ? probeImageBuffer(headBuf) : null;
       if (img) {
-        return {
-          index,
-          filename,
-          mediaKind: "image" as const,
-          mimeType: img.mimeType,
-          sizeBytes,
-          width: img.width,
-          height: img.height,
-          aspectRatioCategory: classifyAspectRatio(img.width, img.height),
-          hasVideo: false,
-          hasAudio: false,
-        };
+        return { ...still, ...img, mediaKind: "image", aspectRatioCategory: classifyAspectRatio(img.width, img.height) };
       }
     }
 
-    if (fallbackMime.startsWith("text/") || fallbackMime === "application/json") {
-      return {
-        index,
-        filename,
-        mediaKind: "document" as const,
-        mimeType: fallbackMime,
-        sizeBytes,
-        hasVideo: false,
-        hasAudio: false,
-      };
-    }
+    if (isDocument(mimeType)) return { ...still, mediaKind: "document" };
 
-    const rawJson = yield* runFfprobeAsync(filePath);
-    if (rawJson) {
-      return parseFfprobeJson({ index, filename, sizeBytes, mimeType: fallbackMime, rawJson });
-    }
-    const fallbackKind: ProbedMediaKind = fallbackMime.startsWith("video/")
-      ? "video"
-      : fallbackMime.startsWith("image/")
-        ? "image"
-        : fallbackMime.startsWith("audio/")
-          ? "audio"
-          : "other";
-    return {
-      index,
-      filename,
-      mediaKind: fallbackKind,
-      mimeType: fallbackMime,
-      sizeBytes,
-      hasVideo: fallbackKind === "video",
-      hasAudio: fallbackKind === "audio",
-    };
+    const rawJson = yield* runFfprobe(filePath);
+    if (rawJson) return parseFfprobeJson({ index, filename, sizeBytes, mimeType, rawJson });
+    // Without ffprobe the name still says what it is.
+    const mediaKind = (["video", "image", "audio"] as const).find((kind) => mimeType.startsWith(`${kind}/`)) ?? "other";
+    return { ...still, mediaKind, hasVideo: mediaKind === "video", hasAudio: mediaKind === "audio" };
   });
 
-/**
- * Array-first generic media prober: operates natively on arrays of 1..N outputs
- * (single video [short.mp4], slideshow/carousel [slide1.png, slide2.png, ...], or mixed outputs).
- */
 export const probeMediaItems = (
   filePaths: ReadonlyArray<string>,
 ): Effect.Effect<ReadonlyArray<MediaItemProbe>> =>

@@ -8,7 +8,7 @@ import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
 import { currentProtocol, PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
-import { sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
@@ -219,13 +219,23 @@ const selectProvider = (tx: ControlPlaneSqlite, providerId: string): ProviderCre
 const selectFlow = (tx: ControlPlaneSqlite, flowId: string): ProviderOAuthFlowRow | undefined =>
   tx.select().from(providerOAuthFlows).where(eq(providerOAuthFlows.flow_id, flowId)).get();
 
+const isActiveFlowOf = (providerId: string) =>
+  and(eq(providerOAuthFlows.provider_id, providerId), inArray(providerOAuthFlows.status, ACTIVE_FLOW_STATUSES));
+
+const updateFlow = (
+  tx: ControlPlaneSqlite,
+  flowId: string,
+  change: Partial<Omit<ProviderOAuthFlowRow, "flow_id" | "updated_at">>,
+  ts = new Date().toISOString(),
+): void => {
+  tx.update(providerOAuthFlows).set({ ...change, updated_at: ts }).where(eq(providerOAuthFlows.flow_id, flowId)).run();
+};
+
 const activeFlowFor = (tx: ControlPlaneSqlite, providerId: string): ProviderOAuthFlowRow | undefined =>
   tx
     .select()
     .from(providerOAuthFlows)
-    .where(
-      and(eq(providerOAuthFlows.provider_id, providerId), inArray(providerOAuthFlows.status, ACTIVE_FLOW_STATUSES)),
-    )
+    .where(isActiveFlowOf(providerId))
     .orderBy(desc(providerOAuthFlows.created_at))
     .limit(1)
     .get();
@@ -256,15 +266,12 @@ const expireStaleOAuthFlows = (tx: ControlPlaneSqlite): void => {
     .where(and(inArray(providerOAuthFlows.status, ACTIVE_FLOW_STATUSES), lt(providerOAuthFlows.updated_at, cutoff)))
     .all();
   for (const flow of stale) {
-    tx.update(providerOAuthFlows)
-      .set({
-        status: "failed",
-        submitted_code: null,
-        detail_message: "Sign-in expired before it finished. Start sign-in again.",
-        updated_at: ts,
-      })
-      .where(eq(providerOAuthFlows.flow_id, flow.flow_id))
-      .run();
+    updateFlow(
+      tx,
+      flow.flow_id,
+      { status: "failed", submitted_code: null, detail_message: "Sign-in expired before it finished. Start sign-in again." },
+      ts,
+    );
     tx.update(providerCredentials)
       .set({ oauth_status: "unknown", updated_at: ts })
       .where(
@@ -275,12 +282,7 @@ const expireStaleOAuthFlows = (tx: ControlPlaneSqlite): void => {
             tx
               .select({ flow_id: providerOAuthFlows.flow_id })
               .from(providerOAuthFlows)
-              .where(
-                and(
-                  eq(providerOAuthFlows.provider_id, flow.provider_id),
-                  inArray(providerOAuthFlows.status, ACTIVE_FLOW_STATUSES),
-                ),
-              ),
+              .where(isActiveFlowOf(flow.provider_id)),
           ),
         ),
       )
@@ -294,16 +296,17 @@ const applyFlowReport = (tx: ControlPlaneSqlite, flowId: string, input: WorkerOA
   // The login CLI killed by a cancel or timeout reports "failed" after the fact.
   if (!existing || ENDED_FLOW_STATUSES.has(existing.status)) return;
   const status = input.status ?? existing.status;
-  tx.update(providerOAuthFlows)
-    .set({
+  updateFlow(
+    tx,
+    flowId,
+    {
       status,
       sign_in_url: input.signInUrl !== undefined ? input.signInUrl : existing.sign_in_url,
       user_code: input.userCode !== undefined ? input.userCode : existing.user_code,
       detail_message: input.detailMessage !== undefined ? input.detailMessage : existing.detail_message,
-      updated_at: ts,
-    })
-    .where(eq(providerOAuthFlows.flow_id, flowId))
-    .run();
+    },
+    ts,
+  );
   const forProvider = eq(providerCredentials.provider_id, existing.provider_id);
   if (status === "authenticated") {
     tx.update(providerCredentials)
@@ -503,19 +506,14 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       Effect.gen(function* () {
         yield* ensureDefaults();
         const ts = new Date().toISOString();
-        const flowId = `oauth_${crypto.randomUUID().slice(0, 10)}`;
+        const flowId = newId("oauth", 10);
         const flow = yield* attempt("tx", () =>
           db.transaction((tx) => {
             // The worker only picks up flows for a known provider; refuse the rest up front.
             if (!selectProvider(tx, providerId)) return null;
             tx.update(providerOAuthFlows)
               .set({ status: "cancelled", updated_at: ts })
-              .where(
-                and(
-                  eq(providerOAuthFlows.provider_id, providerId),
-                  inArray(providerOAuthFlows.status, ACTIVE_FLOW_STATUSES),
-                ),
-              )
+              .where(isActiveFlowOf(providerId))
               .run();
             const row = tx
               .insert(providerOAuthFlows)
@@ -556,14 +554,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       attempt("tx", () =>
         db.transaction((tx) => {
           if (!selectFlow(tx, flowId)) return null;
-          tx.update(providerOAuthFlows)
-            .set({
-              submitted_code: code.trim(),
-              detail_message: "Code submitted, verifying with CLI...",
-              updated_at: new Date().toISOString(),
-            })
-            .where(eq(providerOAuthFlows.flow_id, flowId))
-            .run();
+          updateFlow(tx, flowId, { submitted_code: code.trim(), detail_message: "Code submitted, verifying with CLI..." });
           return flowView(tx, flowId);
         }, IMMEDIATE),
       ),
@@ -575,15 +566,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
           const existing = selectFlow(tx, flowId);
           if (!existing) return null;
           if (ENDED_FLOW_STATUSES.has(existing.status)) return toFlowView(existing);
-          tx.update(providerOAuthFlows)
-            .set({
-              status: "cancelled",
-              submitted_code: null,
-              detail_message: "Cancelled by operator.",
-              updated_at: new Date().toISOString(),
-            })
-            .where(eq(providerOAuthFlows.flow_id, flowId))
-            .run();
+          updateFlow(tx, flowId, { status: "cancelled", submitted_code: null, detail_message: "Cancelled by operator." });
           return flowView(tx, flowId);
         }, IMMEDIATE),
       ),
@@ -613,15 +596,8 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             .limit(WORKER_POLL_BATCH)
             .all();
           for (const flow of pending) {
-            tx.update(providerOAuthFlows)
-              .set({
-                status: "awaiting_url",
-                worker_id: workerId,
-                detail_message: "Starting provider CLI sign-in...",
-                updated_at: ts,
-              })
-              .where(eq(providerOAuthFlows.flow_id, flow.flowId))
-              .run();
+            const started = { status: "awaiting_url", worker_id: workerId, detail_message: "Starting provider CLI sign-in..." } as const;
+            updateFlow(tx, flow.flowId, started, ts);
           }
 
           const submittedCodes = tx
@@ -636,10 +612,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
             .all()
             .flatMap(({ flowId, code }) => (code === null ? [] : [{ flowId, code }]));
           for (const { flowId } of submittedCodes) {
-            tx.update(providerOAuthFlows)
-              .set({ submitted_code: null, updated_at: ts })
-              .where(eq(providerOAuthFlows.flow_id, flowId))
-              .run();
+            updateFlow(tx, flowId, { submitted_code: null }, ts);
           }
 
           const cancelledFlowIds = tx

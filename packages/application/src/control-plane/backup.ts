@@ -30,7 +30,7 @@ const keepLocalSnapshot = (snapshot: string, backupsDir: string, name: string): 
     catch: (err) => new ControlPlaneError({ code: "external_error", message: `Local backup failed: ${String(err)}` }),
   });
 
-export interface BackupResult {
+interface BackupResult {
   readonly ok: true;
   readonly integrityOk: true;
   readonly r2Key: string | null;

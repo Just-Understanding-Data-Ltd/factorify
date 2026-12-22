@@ -1,7 +1,9 @@
 // @ts-check
-import { fileContext } from "../context.mjs";
+import { fileContext, importedName, isTestFile } from "../context.mjs";
 
 const URL_BACKED_KEYS = new Set(["sortKey", "sortDir", "page", "pageSize", "value"]);
+
+const URL_NAVIGATION = new Set(["readTableUrlState", "navigatePush", "navigateReplace"]);
 
 /**
  * Enforces that every DataTable view binds its sort, filter/search, and pagination
@@ -26,12 +28,7 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    if (
-      path.endsWith("/data-table.ts") ||
-      /.(?:test|spec).[^/]+$/.test(path)
-    ) {
-      return {};
-    }
+    if (path.endsWith("/data-table.ts") || isTestFile(path)) return {};
 
     let hasUrlNavImport = false;
     /** @type {Array<import('../types.ts').AstNode>} */
@@ -39,17 +36,7 @@ const rule = {
 
     return {
       ImportDeclaration(node) {
-        const specifiers = node.specifiers ?? [];
-        for (const spec of specifiers) {
-          const importedName = spec.type === "ImportSpecifier" && spec.imported?.type === "Identifier" ? spec.imported.name : (spec.local?.name ?? "");
-          if (
-            importedName === "readTableUrlState" ||
-            importedName === "navigatePush" ||
-            importedName === "navigateReplace"
-          ) {
-            hasUrlNavImport = true;
-          }
-        }
+        if (node.specifiers.some((binding) => URL_NAVIGATION.has(importedName(binding) ?? ""))) hasUrlNavImport = true;
       },
       CallExpression(node) {
         if (node.callee?.type === "Identifier" && node.callee.name === "DataTable") {

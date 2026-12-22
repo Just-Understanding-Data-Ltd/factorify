@@ -3,12 +3,9 @@
  * can be compared and promoted without touching the live bandit's trials.
  */
 import { Effect } from "effect";
-import type { BenchmarkError } from "@tx-agent-kit/factories";
 import { ControlPlaneError } from "../schemas";
-import { useCase } from "../use-case";
+import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/benchmarks";
-
-const fromBenchmarkError = ({ code, message }: BenchmarkError) => new ControlPlaneError({ code, message });
 
 const suiteNotFound = () => new ControlPlaneError({ code: "not_found", message: "Benchmark suite not found" });
 
@@ -17,7 +14,7 @@ export const listBenchmarks = useCase({
   deps: ["benchmarks"],
   run: (deps) =>
     deps.benchmarks.listSuites().pipe(
-      Effect.mapError(fromBenchmarkError),
+      Effect.mapError(fromDomainError),
       Effect.map((suites) => ({ suites })),
     ),
 });
@@ -34,7 +31,7 @@ export const createBenchmark = useCase({
           ...(input.description ? { description: input.description } : {}),
           ...(input.baselineArmId ? { baselineArmId: input.baselineArmId } : {}),
         })
-        .pipe(Effect.mapError(fromBenchmarkError));
+        .pipe(Effect.mapError(fromDomainError));
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "benchmark.suite_created",
@@ -51,7 +48,7 @@ export const removeBenchmarkCase = useCase({
   deps: ["benchmarks"],
   run: (deps, { suiteId, caseId }) =>
     deps.benchmarks.removeCase(suiteId, caseId).pipe(
-      Effect.mapError(fromBenchmarkError),
+      Effect.mapError(fromDomainError),
       Effect.map((ok) => ({ ok })),
     ),
 });
@@ -63,7 +60,7 @@ export const addBenchmarkCase = useCase({
     Effect.gen(function* () {
       const added = yield* deps.benchmarks
         .addRunToBenchmark({ suiteId, runId })
-        .pipe(Effect.mapError(fromBenchmarkError));
+        .pipe(Effect.mapError(fromDomainError));
       if (!added) {
         return yield* new ControlPlaneError({ code: "not_found", message: "Run or benchmark suite not found" });
       }
@@ -78,7 +75,7 @@ export const replayBenchmark = useCase({
     Effect.gen(function* () {
       const replay = yield* deps.benchmarks
         .runSuiteReplay({ suiteId, ...(armIds ? { armIds } : {}) })
-        .pipe(Effect.mapError(fromBenchmarkError));
+        .pipe(Effect.mapError(fromDomainError));
       if (!replay) return yield* suiteNotFound();
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
@@ -98,7 +95,7 @@ export const promoteBenchmarkArm = useCase({
     Effect.gen(function* () {
       const promotion = yield* deps.benchmarks
         .promoteWinnerArm(suiteId, armId)
-        .pipe(Effect.mapError(fromBenchmarkError));
+        .pipe(Effect.mapError(fromDomainError));
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "benchmark.arm_promoted",
@@ -116,7 +113,7 @@ export const getBenchmark = useCase({
   deps: ["benchmarks"],
   run: (deps, { suiteId }) =>
     Effect.gen(function* () {
-      const detail = yield* deps.benchmarks.getSuiteDetail(suiteId).pipe(Effect.mapError(fromBenchmarkError));
+      const detail = yield* deps.benchmarks.getSuiteDetail(suiteId).pipe(Effect.mapError(fromDomainError));
       if (!detail) return yield* suiteNotFound();
       return detail;
     }),
@@ -127,7 +124,7 @@ export const deleteBenchmark = useCase({
   deps: ["benchmarks"],
   run: (deps, { suiteId }) =>
     deps.benchmarks.deleteSuite(suiteId).pipe(
-      Effect.mapError(fromBenchmarkError),
+      Effect.mapError(fromDomainError),
       Effect.map((ok) => ({ ok })),
     ),
 });

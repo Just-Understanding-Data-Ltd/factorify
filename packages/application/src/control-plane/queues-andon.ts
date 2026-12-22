@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { closeWaitingMessages } from "@tx-agent-kit/agents";
 import { makeAlerts } from "@tx-agent-kit/audit";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
+import { hashRunConfig } from "@tx-agent-kit/factories";
 import {
   attemptsUsed,
   factoryRefusal,
@@ -22,6 +22,7 @@ import {
   rewardForPassing,
   nextNotBefore,
   SAFE_RUN_ID_RULE,
+  sha256Hex,
   spawnChildRun,
   transitionRun,
   UNSUCCESSFUL_RUN_STATUSES,
@@ -38,12 +39,11 @@ import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, ty
 
 const MAX_BATCH_ITEMS = 500;
 
-const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 const decodePayloadObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 
 /** An item's payload as an object of JSON values; anything else (invalid JSON, an array, a scalar) is empty. */
-const safeParsePayload = (raw: string): { readonly [key: string]: RunConfigValue } =>
+const safeParsePayload = (raw: string): Schema.JsonObject =>
   Option.getOrElse(decodePayloadObject(raw), () => ({}));
 
 /** The fields of the completing run that the completion reads. */
@@ -118,7 +118,7 @@ export const parseCsvToItems = (
   return out;
 };
 
-export interface QueueAndonDeps {
+interface QueueAndonDeps {
   readonly db: SqliteDb;
   readonly execRepo: ExecutionRepo;
   readonly instrumentation: Instrumentation;
@@ -162,11 +162,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           }
         }
 
-        yield* deps.execRepo.ensureQueue(queueId, "intake", 4);
+        yield* deps.execRepo.ensureQueue(queueId, 4);
         const ts = new Date().toISOString();
         const priority = body.priority ?? "normal";
 
-        const items = body.items.map((item) => ({ ...item, hash: sha256(`${body.factoryId}::${item.title}::${item.payloadJson}`) }));
+        const items = body.items.map((item) => ({ ...item, hash: sha256Hex(`${body.factoryId}::${item.title}::${item.payloadJson}`) }));
         const result = yield* deps.db.withImmediateTx(() => {
           const refusal = factoryRefusal(deps.db.orm, body.factoryId);
           if (refusal !== undefined) return { kind: "refused" as const, message: refusal };

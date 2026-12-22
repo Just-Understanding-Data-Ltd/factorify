@@ -11,7 +11,6 @@ const cliEvent = () =>
   JSON.stringify(makeFactoryEventEnvelope({ eventType: "run_created", source: "cli", actor: "cli:test", payload: {} }));
 
 describe("control-plane request pipeline", () => {
-  // The check used to live in one route file's preamble, so it held only for routes served after it.
   it("refuses a cross-site state change on every kind of route before any handler runs", async () => {
     const { srv, base } = await start();
     const crossSite = { "Sec-Fetch-Site": "cross-site", "Content-Type": "application/json" };

@@ -5,9 +5,8 @@
  * The annotations table has no Drizzle definition yet, so the statement is parameterised Drizzle
  * `sql`. Callers keep this signature when it gets one.
  */
-import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 
 export interface RunVerdictAnnotation {
   readonly runId: string;
@@ -24,7 +23,7 @@ export interface RunVerdictAnnotation {
 
 /** Record a reviewer's verdict on a run next to the AI's. Returns the annotation id. */
 export const insertRunVerdictAnnotation = (db: ControlPlaneSqlite, annotation: RunVerdictAnnotation): string => {
-  const id = `ann_${randomUUID().slice(0, 12)}`;
+  const id = newId("ann");
   db.run(sql`INSERT INTO annotations
     (id, run_id, factory_id, verdict, reviewer, note, tags_json, criterion_overrides_json, ai_passed, created_at)
     VALUES (${id}, ${annotation.runId}, ${annotation.factoryId}, ${annotation.verdict}, ${annotation.reviewer},

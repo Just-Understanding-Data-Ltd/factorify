@@ -1,6 +1,7 @@
 import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { WorkerOAuthReport } from "@tx-agent-kit/application/control-plane/worker";
 import type { AgentProcess, ProviderHost, SignInStatus } from "@tx-agent-kit/provider-core";
 import { AGENT_PROVIDERS, providerForProtocol } from "@tx-agent-kit/provider-registry";
 import { Effect } from "effect";
@@ -8,14 +9,13 @@ import type { ControlPlaneClient } from "./client";
 import { makeModelReporter } from "./instance-models";
 
 /**
- * T3-Code-inspired interactive OAuth sign-in driver & provider auth status prober.
- * Never reads or stores raw OAuth tokens in Factorify: delegates sign-in to the provider's own
- * program (such as `claude auth login`), extracts only HTTPS sign-in links on the provider's own
- * sites and device codes, and forwards any user-pasted one-time code directly to its stdin.
+ * Signing in to agents from the workbench. No token is read or kept: the provider's own program
+ * (such as `claude auth login`) does the work. Only its sign-in links on the provider's own sites and
+ * its device codes are passed on, and a code the operator pastes goes straight to its stdin.
  */
 
 /** Where agents keep their settings and sessions when they must not touch the user's own home. */
-export const ISOLATED_HOME = join(tmpdir(), "factorify-harness-home");
+const ISOLATED_HOME = join(tmpdir(), "factorify-harness-home");
 
 /** This machine, as a provider sees it. */
 export const thisHost = (): ProviderHost => ({ env: process.env, home: homedir(), isolatedHome: ISOLATED_HOME });
@@ -53,9 +53,7 @@ const extractValidatedSignInUrl = (raw: string, sites: ReadonlyArray<string>): s
 };
 
 const extractDeviceUserCode = (raw: string): string | undefined => {
-  const cleaned = raw.replace(ANSI_ESCAPE, "");
-  const m = DEVICE_CODE_RE.exec(cleaned);
-  return m?.[1];
+  return DEVICE_CODE_RE.exec(raw.replace(ANSI_ESCAPE, ""))?.[1];
 };
 
 /** Whether each of these agents is signed in on this machine by default, without reading any ~/Desktop symlink or secret. */
@@ -81,8 +79,6 @@ export const findAgents = (env: ProviderHost["env"]) =>
   ).pipe(Effect.map(([found, missing]) => ({ found, missing })));
 
 interface ActiveLoginProc {
-  readonly flowId: string;
-  readonly providerId: string;
   readonly child: ChildProcess;
   readonly timer: ReturnType<typeof setTimeout>;
 }
@@ -159,34 +155,22 @@ export const createWorkerOAuthManager = (
 
       for (const flow of poll.pendingFlows) {
         if (active.has(flow.flowId)) continue;
+        const { flowId } = flow;
+        const report = (progress: WorkerOAuthReport) => client.updateOAuthFlow({ flowId, ...progress }).pipe(Effect.ignore);
+        const failed = (detailMessage: string) => runBg(report({ status: "failed", detailMessage }));
         const signIn = providerForProtocol(flow.protocol)?.signIn;
         const spec = signIn?.login?.({ homePath: flow.homePath ?? undefined, binaryPath: flow.binaryPath ?? undefined }, thisHost());
         if (signIn === undefined || spec === undefined) {
-          runBg(
-            client
-              .updateOAuthFlow({
-                flowId: flow.flowId,
-                status: "failed",
-                detailMessage:
-                  signIn === undefined
-                    ? `"${flow.protocol}" has no sign-in: set its base URL and API key instead.`
-                    : `This sign-in asks questions that need somebody at the worker: run "${signIn.command}" there.`,
-              })
-              .pipe(Effect.ignore),
+          failed(
+            signIn === undefined
+              ? `"${flow.protocol}" has no sign-in: set its base URL and API key instead.`
+              : `This sign-in asks questions that need somebody at the worker: run "${signIn.command}" there.`,
           );
           continue;
         }
         const started = yield* spawnLogin(spec).pipe(Effect.result);
         if (started._tag === "Failure") {
-          runBg(
-            client
-              .updateOAuthFlow({
-                flowId: flow.flowId,
-                status: "failed",
-                detailMessage: `Failed to start ${spec.bin}: ${started.failure}`,
-              })
-              .pipe(Effect.ignore),
-          );
+          failed(`Failed to start ${spec.bin}: ${started.failure}`);
           continue;
         }
         const child = started.success;
@@ -205,17 +189,14 @@ export const createWorkerOAuthManager = (
             foundUrl = url ?? foundUrl;
             foundCode = userCode ?? foundCode;
             runBg(
-              client
-                .updateOAuthFlow({
-                  flowId: flow.flowId,
-                  status: "awaiting_code",
-                  signInUrl: foundUrl ?? null,
-                  userCode: foundCode ?? null,
-                  detailMessage: foundCode
-                    ? `Open the sign-in link and enter device code ${foundCode}.`
-                    : "Open the sign-in link in your browser. If prompted with a one-time code, paste it below.",
-                })
-                .pipe(Effect.ignore),
+              report({
+                status: "awaiting_code",
+                signInUrl: foundUrl ?? null,
+                userCode: foundCode ?? null,
+                detailMessage: foundCode
+                  ? `Open the sign-in link and enter device code ${foundCode}.`
+                  : "Open the sign-in link in your browser. If prompted with a one-time code, paste it below.",
+              }),
             );
           }
         };
@@ -224,16 +205,8 @@ export const createWorkerOAuthManager = (
         child.stderr.on("data", handleChunk);
 
         child.on("error", (err) => {
-          cleanup(flow.flowId);
-          runBg(
-            client
-              .updateOAuthFlow({
-                flowId: flow.flowId,
-                status: "failed",
-                detailMessage: `Failed to start ${spec.bin}: ${err.message}`,
-              })
-              .pipe(Effect.ignore),
-          );
+          cleanup(flowId);
+          failed(`Failed to start ${spec.bin}: ${err.message}`);
         });
 
         child.on("close", (code) => {
@@ -256,19 +229,11 @@ export const createWorkerOAuthManager = (
         });
 
         const timer = setTimeout(() => {
-          cleanup(flow.flowId);
-          runBg(
-            client
-              .updateOAuthFlow({
-                flowId: flow.flowId,
-                status: "failed",
-                detailMessage: "OAuth sign-in timed out after 5 minutes. Start sign-in again.",
-              })
-              .pipe(Effect.ignore),
-          );
+          cleanup(flowId);
+          failed("OAuth sign-in timed out after 5 minutes. Start sign-in again.");
         }, 300_000);
 
-        active.set(flow.flowId, { flowId: flow.flowId, providerId: flow.providerId, child, timer });
+        active.set(flowId, { child, timer });
       }
     }).pipe(
       // Runs from a timer with `void runPromise`: a defect here must be logged, never exit the worker.
@@ -280,10 +245,7 @@ export const createWorkerOAuthManager = (
     pollAndDrive,
     stopAll: () => {
       stopping.abort();
-      const ids = Array.from(active.keys());
-      for (const flowId of ids) {
-        cleanup(flowId);
-      }
+      for (const flowId of active.keys()) cleanup(flowId);
     },
   };
 };

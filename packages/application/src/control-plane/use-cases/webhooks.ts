@@ -5,21 +5,29 @@
  */
 import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
-import { type WebhookTriggerError } from "@tx-agent-kit/factories";
 import { ControlPlaneError } from "../schemas";
-import { useCase } from "../use-case";
+import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/webhooks";
 
-const triggerNotFound = () => new ControlPlaneError({ code: "not_found", message: "Webhook trigger not found" });
+/** Take a delivery in, and announce the run it started. */
+const deliver = (deps: Pick<ControlPlaneDeps, "webhooks" | "bus">, delivery: Parameters<ControlPlaneDeps["webhooks"]["ingestDelivery"]>[0]) =>
+  deps.webhooks.ingestDelivery(delivery).pipe(
+    Effect.mapError(fromDomainError),
+    Effect.tap((result) =>
+      Effect.sync(() => {
+        if (result.status === "enqueued") deps.bus.emit("run.created", { runId: result.runId ?? null, triggerId: delivery.triggerId });
+      }),
+    ),
+  );
 
-const fromWebhookError = ({ code, message }: WebhookTriggerError) => new ControlPlaneError({ code, message });
+const triggerNotFound = () => new ControlPlaneError({ code: "not_found", message: "Webhook trigger not found" });
 
 export const listWebhooks = useCase({
   ...contract.listWebhooks,
   deps: ["webhooks"],
   run: (deps) =>
     deps.webhooks.listTriggers().pipe(
-      Effect.mapError(fromWebhookError),
+      Effect.mapError(fromDomainError),
       Effect.map((triggers) => ({ triggers })),
     ),
 });
@@ -29,7 +37,7 @@ export const createWebhook = useCase({
   deps: ["webhooks", "enterpriseRepo", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      const created = yield* deps.webhooks.createTrigger(input).pipe(Effect.mapError(fromWebhookError));
+      const created = yield* deps.webhooks.createTrigger(input).pipe(Effect.mapError(fromDomainError));
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "webhook.created",
@@ -47,13 +55,10 @@ export const ingestWebhook = useCase({
   deps: ["webhooks", "bus"],
   run: (deps, { triggerId, rawBody, headers }) =>
     Effect.gen(function* () {
-      const result = yield* deps.webhooks
-        .ingestDelivery({ triggerId, rawBody, headers })
-        .pipe(Effect.mapError(fromWebhookError));
+      const result = yield* deliver(deps, { triggerId, rawBody, headers });
       if (result.status === "not_found" || result.status === "unauthorized" || result.status === "disabled") {
         return result;
       }
-      if (result.status === "enqueued") deps.bus.emit("run.created", { runId: result.runId ?? null, triggerId });
       return { ok: true as const, ...result };
     }),
 });
@@ -66,11 +71,8 @@ export const testWebhook = useCase({
       const body =
         rawBody.trim() ||
         JSON.stringify({ event: "webhook.test", title: `Webhook test ${new Date().toISOString().slice(11, 19)}` });
-      const result = yield* deps.webhooks
-        .ingestDelivery({ triggerId, rawBody: body, headers: {}, testKey: `test_${randomUUID().slice(0, 12)}` })
-        .pipe(Effect.mapError(fromWebhookError));
+      const result = yield* deliver(deps, { triggerId, rawBody: body, headers: {}, testKey: `test_${randomUUID().slice(0, 12)}` });
       if (result.status === "not_found") return yield* triggerNotFound();
-      if (result.status === "enqueued") deps.bus.emit("run.created", { runId: result.runId ?? null, triggerId });
       return { ok: true as const, ...result };
     }),
 });
@@ -80,7 +82,7 @@ export const listWebhookDeliveries = useCase({
   deps: ["webhooks"],
   run: (deps, { triggerId }) =>
     deps.webhooks.listDeliveries(triggerId).pipe(
-      Effect.mapError(fromWebhookError),
+      Effect.mapError(fromDomainError),
       Effect.map((deliveries) => ({ deliveries })),
     ),
 });
@@ -90,7 +92,7 @@ export const updateWebhook = useCase({
   deps: ["webhooks", "bus"],
   run: (deps, { triggerId, ...changes }) =>
     Effect.gen(function* () {
-      const trigger = yield* deps.webhooks.updateTrigger(triggerId, changes).pipe(Effect.mapError(fromWebhookError));
+      const trigger = yield* deps.webhooks.updateTrigger(triggerId, changes).pipe(Effect.mapError(fromDomainError));
       if (!trigger) return yield* triggerNotFound();
       deps.bus.emit("webhook.updated", { triggerId });
       return { trigger };
@@ -102,7 +104,7 @@ export const deleteWebhook = useCase({
   deps: ["webhooks", "bus"],
   run: (deps, { triggerId }) =>
     Effect.gen(function* () {
-      const deleted = yield* deps.webhooks.deleteTrigger(triggerId).pipe(Effect.mapError(fromWebhookError));
+      const deleted = yield* deps.webhooks.deleteTrigger(triggerId).pipe(Effect.mapError(fromDomainError));
       if (!deleted) return yield* triggerNotFound();
       deps.bus.emit("webhook.updated", { triggerId });
       return { ok: true as const };

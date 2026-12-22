@@ -19,7 +19,7 @@ export const readStatus = (code: number, stdout: string): SignInStatus => {
   return { oauthStatus: "authenticated", oauthAccount: account?.email ?? account?.accountType ?? null };
 };
 
-export const kiroAgent: AcpAgent = {
+const kiroAgent: AcpAgent = {
   info: kiroInfo,
   bin: "kiro-cli",
   // Only the v3 engine has the "autopilot" setting. With "cli", Kiro keeps its access tokens to itself.

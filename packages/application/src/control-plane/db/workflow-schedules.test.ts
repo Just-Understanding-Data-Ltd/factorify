@@ -4,8 +4,8 @@ import { makeWorkflowSchedules } from "@tx-agent-kit/factories";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { tickSchedules } from "../maintenance";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
-import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import type { SqliteDb } from "./sqlite";
+import { openTestDb } from "../use-cases/testing";
 
 // The factories domain's schedule service against the live control-plane DDL: overlap policies
 // read the runs a schedule created from factory_runs.
@@ -18,8 +18,7 @@ const must = <A>(value: A | null | undefined, what: string): A => {
 const CATCH_UP_WINDOW_SEC = 3600;
 
 const openDb = async (): Promise<SqliteDb> => {
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
+  const db = await Effect.runPromise(openTestDb());
   await Effect.runPromise(addFactories(db, "example-editorial"));
   return db;
 };
@@ -245,8 +244,7 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   it("treats a batch as still running while any of its runs is active", async () => {
-    // Only the batch's last run id was checked. If it finished first, the next tick fired a
-    // new batch on top of runs still in flight, and cancel_other left them running.
+    // The last run of a batch may finish before the others.
     const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);
     for (const policy of ["skip", "cancel_other"] as const) {

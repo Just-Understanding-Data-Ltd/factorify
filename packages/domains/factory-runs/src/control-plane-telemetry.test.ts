@@ -1,22 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@tx-agent-kit/testing/testing";
 import { makeFactoryEventLog } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import { isEmbeddingVector, makeRunEnrichments } from "./run-enrichments";
 import { factoryEvents, runEnrichments } from "./schema";
 import { createFactoryEventsFactory, createRunEnrichmentsFactory } from "./testing";
 
-const openDb = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, runEnrichments);
-  createTable(raw, factoryEvents);
-  return drizzle({ client: raw });
-};
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+const openDb = () => openTestDb(runEnrichments, factoryEvents).db;
 
 describe("run enrichments", () => {
   it("caches by run, enricher, artifact and schema version, overwriting only the supplied fields", async () => {
@@ -208,8 +199,7 @@ describe("factory event log", () => {
   });
 
   it("reports a database failure as a db_error", async () => {
-    const raw = new DatabaseSync(":memory:");
-    const exit = await Effect.runPromiseExit(makeFactoryEventLog(drizzle({ client: raw })).countsByType());
+    const exit = await Effect.runPromiseExit(makeFactoryEventLog(openTestDb().db).countsByType());
     expect(Exit.isFailure(exit)).toBe(true);
     expect(JSON.stringify(exit)).toContain('"code":"db_error"');
   });
