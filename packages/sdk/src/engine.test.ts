@@ -456,6 +456,20 @@ describe("failures", () => {
       }),
     ));
 
+  // @spec INV-WF-004
+  it("does not take one answer for two waits with one name", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () => Effect.as(Effect.andThen(humanReview("approve"), humanReview("approve")), 1));
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        yield* attemptOf(flow, memory);
+        const outcome = memory.outcome();
+        expect(outcome?.ok === false ? outcome.error.message : outcome).toContain('named "approve"');
+      }),
+    ));
+
   it("keeps the failure of a value that does not fit, so it can be caught, with what it cost", () =>
     run(
       Effect.gen(function* () {
@@ -652,6 +666,67 @@ describe("a step that is repeated", () => {
         yield* Fiber.interrupt(crashed);
         expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "completed" });
         expect(keys).toEqual(["1 run-1/pay", "2 run-1/pay"]);
+      }),
+    ));
+});
+
+describe("starting a step", () => {
+  it("takes the outcome the control plane already has, and does no work", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const flow = workflow("w", options, () => work("paid"));
+        const memory = makeRun(flow);
+        const journal: RunJournal = { ...memory.claim(), startStep: () => Effect.succeed({ next: "finished", outcome: { ok: true, value: "saved" } }) };
+        yield* runWorkflow(flow, { journal, host: testHost() });
+        expect(memory.outcome()).toEqual({ ok: true, value: "saved" });
+        expect(lines).toEqual([]);
+      }),
+    ));
+
+  it("tells the reviewer's note to the step the run was sent back to, and to no other", () =>
+    run(
+      Effect.gen(function* () {
+        const heard: Array<string> = [];
+        const hears = (name: string) => step(name, StepContext.use(({ feedback }) => Effect.sync(() => (heard.push(`${name}: ${feedback?.note}`), name))));
+        const flow = workflow("w", options, () => Effect.andThen(hears("draft"), Effect.andThen(hears("title"), Effect.as(humanReview("approve"), 1))));
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        memory.rewind("draft", "Shorter");
+        yield* attemptOf(flow, memory);
+        expect(heard).toEqual(["draft: undefined", "title: undefined", "draft: Shorter", "title: undefined"]);
+      }),
+    ));
+
+  it("does not keep the run for a sibling that was refused room as well", () =>
+    run(
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        const host = testHost({ takeRoom: (needs, { wait }) => Effect.sync(() => (asked.push(`${needs.join()} ${wait}`), "elsewhere" as const)) });
+        const flow = workflow("w", options, () =>
+          Effect.as(Effect.forEach(["a", "b"], (name) => step(name, { needs: [name] }, Effect.succeed(name)), { concurrency: "unbounded" }), 1),
+        );
+        expect(yield* attemptOf(flow, makeRun(flow), host)).toMatchObject({ reason: "elsewhere" });
+        expect(asked).toEqual(["a false", "b false"]);
+      }),
+    ));
+
+  it("does not start again what a failure had stopped, though the code before that failure is slow", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const flow = workflow("w", options, () =>
+          Effect.all([Effect.andThen(Effect.sleep(15), failing("bad")), work("sibling", 5000)], { concurrency: "unbounded" }).pipe(
+            Effect.catchTag("StepFailed", () => humanReview("approve")),
+            Effect.as("ended"),
+          ),
+        );
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        yield* attemptOf(flow, memory);
+        expect(memory.outcome()).toEqual({ ok: true, value: "ended" });
+        expect(lines).toEqual(["start sibling", "stop sibling"]);
       }),
     ));
 });

@@ -152,7 +152,7 @@ describe("a run that pays for a job", () => {
         const submitting = yield* Deferred.make<void>();
         const slow: MediaProvider = {
           ...provider,
-          ...(provider.answers === "later" ? { submit: (job) => Effect.andThen(Deferred.succeed(submitting, undefined), Effect.delay(provider.submit(job), 20)) } : {}),
+          ...(provider.answers === "later" ? { submit: (job) => Effect.andThen(Deferred.succeed(submitting, undefined), Effect.tap(provider.submit(job), Effect.sleep(20))) } : {}),
         };
         const memory = makeRun();
         const stopped = yield* Effect.forkChild(runWorkflow(flow, { journal: memory.claim(), host: studio(slow) }));
@@ -204,6 +204,43 @@ describe("a run that pays for a job", () => {
         expect(provider.paid).toEqual([]);
       }),
     ));
+
+  it.each(["unavailable", "lease_lost"] as const)("pays for nothing else either, though the step goes on without the job: %s", (reason) =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia();
+        const film = (prompt: string) => generateMedia({ kind: "video", model: fakeVideo, prompt, durationSec: 4 });
+        let wentOn = false;
+        const stubborn = workflow("w", options, () =>
+          step(
+            "clip",
+            film("Tide").pipe(
+              Effect.catchTag("StepError", () => {
+                wentOn = true;
+                return film("Sand");
+              }),
+              Effect.as("made"),
+            ),
+          ),
+        );
+        const journal = memoryRun({ workflow: stubborn, input: null }).claim();
+        let notes = 0;
+        const failed = yield* Effect.flip(
+          runWorkflow(stubborn, {
+            journal: {
+              ...journal,
+              startStep: (entry) =>
+                entry.name.startsWith(noteName("clip", "")) && (notes += 1) === 1 ? new JournalError({ reason, message: "No" }) : journal.startStep(entry),
+            },
+            host: studio(provider),
+          }),
+        );
+        expect(failed).toMatchObject({ reason });
+        expect(provider.paid).toEqual([]);
+        expect(wentOn).toBe(reason === "unavailable");
+      }),
+    ),
+  );
 
   it("starts no job once the run is cancelled", () =>
     run(
