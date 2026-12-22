@@ -2,8 +2,12 @@ import {
   defaultFactorifyConfig,
   mergeFactorifyConfig,
   type FactorifyConfig,
+  type FactorifyMachine,
   type FactorifyQueueConfig,
 } from "./factorify-config.ts";
+import { GONE_SETTINGS } from "./gone-settings.ts";
+import { between, type ConfigWarning, makeTomlReader, wholeBetween } from "./toml-reader.ts";
+import { scanToml, type TomlTable } from "./toml.ts";
 
 const quoteToml = (value: string): string =>
   `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -26,6 +30,17 @@ const renderQueueBlock = (q: FactorifyQueueConfig): string => {
   }
   return lines.join("\n");
 };
+
+const renderMachineBlock = ({ name, ssh, folder, verticals }: FactorifyMachine): string =>
+  [
+    "[[machines]]",
+    `name = ${quoteToml(name)}`,
+    `ssh = ${quoteToml(ssh)}`,
+    `folder = ${quoteToml(folder)}`,
+    ...(verticals.length > 0 ? [`verticals = ${formatStringArray(verticals)}`] : []),
+  ].join("\n");
+
+const EXAMPLE_MACHINE = renderMachineBlock({ name: "builder", ssh: "me@builder", folder: "~/factorify", verticals: ["my-work"] }).replace(/^/gm, "# ");
 
 /**
  * Renders a richly documented config.toml suitable for control-plane installation.
@@ -146,323 +161,174 @@ export const renderDocumentedConfigToml = (
     `max_interval_sec = ${cfg.retry.maxIntervalSec}`,
     `max_attempts = ${cfg.retry.maxAttempts}`,
     "",
+    "# Your other machines, for `factorify update --all`. ssh is what you type after ssh, and folder is the checkout there.",
+    "# verticals are folders in verticals/ that git ignores: they are copied there before each update.",
+    cfg.machines.length > 0 ? cfg.machines.map(renderMachineBlock).join("\n\n") : EXAMPLE_MACHINE,
+    "",
     "# Queues: new queues created via API/CLI/UI are added here automatically without a spend cap.",
     queueBlocks,
     "",
   ].join("\n");
 };
 
-/**
- * Walks a TOML fragment outside of quoted strings ("basic" strings honour backslash escapes,
- * 'literal' strings do not) and calls visit for each unquoted character.
- */
-const scanUnquoted = (raw: string, visit: (ch: string, i: number) => boolean | void): void => {
-  let quote: '"' | "'" | null = null;
-  for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw.charAt(i);
-    if (quote === '"' && ch === "\\") {
-      i += 1;
-      continue;
-    }
-    if (quote) {
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (visit(ch, i) === true) return;
-  }
-};
-
-const stripInlineComment = (raw: string): string => {
-  let cut = raw.length;
-  scanUnquoted(raw, (ch, i) => {
-    if (ch !== "#") return false;
-    cut = i;
-    return true;
-  });
-  return raw.slice(0, cut).trim();
-};
-
-/** Net count of unquoted '[' over ']', to tell when a multi-line array is complete. */
-const bracketDepth = (raw: string): number => {
-  let depth = 0;
-  scanUnquoted(raw, (ch) => {
-    if (ch === "[") depth += 1;
-    else if (ch === "]") depth -= 1;
-  });
-  return depth;
-};
-
-const splitUnquotedCommas = (raw: string): ReadonlyArray<string> => {
-  const parts: Array<string> = [];
-  let from = 0;
-  scanUnquoted(raw, (ch, i) => {
-    if (ch !== ",") return;
-    parts.push(raw.slice(from, i));
-    from = i + 1;
-  });
-  parts.push(raw.slice(from));
-  return parts;
-};
-
-const unquote = (p: string): string | null => {
-  if (p.length >= 2 && p.startsWith('"') && p.endsWith('"')) {
-    return p.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-  }
-  if (p.length >= 2 && p.startsWith("'") && p.endsWith("'")) return p.slice(1, -1);
-  return null;
-};
-
-const parseScalar = (raw: string): string | number | boolean | ReadonlyArray<string> | null => {
-  const cleaned = stripInlineComment(raw);
-  if (cleaned === "true") return true;
-  if (cleaned === "false") return false;
-  if (cleaned === "null" || cleaned === "") return null;
-  const quoted = unquote(cleaned);
-  if (quoted !== null) return quoted;
-  if (cleaned.startsWith("[") && cleaned.endsWith("]")) {
-    const items: Array<string> = [];
-    for (const part of splitUnquotedCommas(cleaned.slice(1, -1))) {
-      const p = part.trim();
-      if (p.length === 0) continue;
-      items.push(unquote(p) ?? p);
-    }
-    return items;
-  }
-  // TOML allows one underscore between digits (5_000_000); Number() does not.
-  const digits = /^[+-]?\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:[eE][+-]?\d+(?:_\d+)*)?$/.test(cleaned)
-    ? cleaned.replace(/_/g, "")
-    : cleaned;
-  const num = Number(digits);
-  return Number.isFinite(num) ? num : cleaned;
-};
-
-/** TOML ignores whitespace around a table name: `[ alerts ]` and `[[ queues ]]` are valid headers. */
-const tableHeader = (
-  line: string,
-): { readonly array: boolean; readonly name: string } | undefined => {
-  const arrayName = /^\[\[\s*([a-zA-Z0-9_.-]+)\s*\]\]$/.exec(line)?.[1];
-  if (arrayName !== undefined) return { array: true, name: arrayName };
-  const tableName = /^\[\s*([a-zA-Z0-9_.-]+)\s*\]$/.exec(line)?.[1];
-  return tableName === undefined ? undefined : { array: false, name: tableName };
-};
-
-type TomlValue = string | number | boolean | ReadonlyArray<string> | null;
-type TomlTable = Record<string, TomlValue>;
-
-interface QueueBlock {
-  readonly values: TomlTable;
-  /** Index of the [[queues]] header line. */
-  readonly start: number;
-  /** Index after the block's last key line, so trailing comments stay with what follows. */
-  end: number;
+/** What config.toml says, and which of it does nothing. */
+export interface ReadConfig {
+  readonly config: FactorifyConfig;
+  readonly warnings: ReadonlyArray<ConfigWarning>;
+  /** What the [[queues]] blocks set, as it is used. */
+  readonly queueSettings: ReadonlyArray<QueueSetting>;
 }
 
-/** Splits config.toml into its tables and [[queues]] blocks, with each block's line range. */
-const scanConfigToml = (
-  tomlText: string,
-): { readonly sections: Record<string, TomlTable>; readonly queues: ReadonlyArray<QueueBlock> } => {
-  const sections: Record<string, TomlTable> = {};
-  const queues: Array<QueueBlock> = [];
-  let currentSection = "";
-  let activeQueue: QueueBlock | null = null;
-
-  const lines = tomlText.split(/\r?\n/).entries();
-  for (const [index, rawLine] of lines) {
-    // Comments may follow a header or a value; strip them before matching anything.
-    let line = stripInlineComment(rawLine);
-    if (!line) continue;
-    let lastIndex = index;
-    // A multi-line array continues until its brackets balance.
-    const eqAt = line.indexOf("=");
-    if (eqAt > 0 && line.slice(eqAt + 1).trim().startsWith("[")) {
-      while (bracketDepth(line.slice(eqAt + 1)) > 0) {
-        const next = lines.next();
-        if (next.done) break;
-        lastIndex = next.value[0];
-        line = `${line} ${stripInlineComment(next.value[1])}`;
-      }
-    }
-    if (line.startsWith("[")) {
-      const header = tableHeader(line);
-      if (header === undefined) {
-        throw new Error(`config.toml line ${index + 1}: unrecognised table header ${line}`);
-      }
-      activeQueue = null;
-      if (header.array) {
-        // Only [[queues]] is read; keys under any other array of tables are ignored.
-        currentSection = header.name === "queues" ? "queues" : "";
-        if (currentSection === "queues") {
-          activeQueue = { values: {}, start: index, end: index + 1 };
-          queues.push(activeQueue);
-        }
-      } else {
-        currentSection = header.name;
-        sections[currentSection] ??= {};
-      }
-      continue;
-    }
-    const eqIdx = line.indexOf("=");
-    if (eqIdx <= 0) continue;
-    const key = line.slice(0, eqIdx).trim();
-    const val = parseScalar(line.slice(eqIdx + 1));
-    if (currentSection === "queues" && activeQueue) {
-      activeQueue.values[key] = val;
-      activeQueue.end = lastIndex + 1;
-    } else if (currentSection) {
-      const section = (sections[currentSection] ??= {});
-      section[key] = val;
-    }
-  }
-  return { sections, queues };
-};
-
-const queueId = (values: TomlTable): string | undefined => {
-  const id = values["id"];
-  return typeof id === "string" && id.trim().length > 0 ? id.trim() : undefined;
-};
+/** One setting written for a queue, by the name it has in config.toml. */
+export interface QueueSetting {
+  readonly queueId: string;
+  readonly key: "kind" | "max_concurrency" | "spend_cap_millicents";
+  readonly value: string | number | null;
+  readonly line: number;
+}
 
 /**
- * Lightweight deterministic TOML parser for Factorify config.toml.
- * Merges parsed values cleanly over defaultFactorifyConfig. Throws on a table header it cannot
- * read, so its keys are never filed under the previous section.
+ * Reads config.toml over `base`. A value that cannot be used is replaced by one that can, and named in
+ * `warnings`, as is everything that nothing reads. Throws on a table header it cannot read.
  */
-export const parseFactorifyConfigToml = (
-  tomlText: string,
-  base: FactorifyConfig = defaultFactorifyConfig,
-): FactorifyConfig => {
-  const { sections, queues } = scanConfigToml(tomlText);
-  const cp = sections["control_plane"] ?? {};
-  const st = sections["storage"] ?? {};
-  const sp = sections["spend"] ?? {};
-  const al = sections["alerts"] ?? {};
-  const wk = sections["workers"] ?? {};
-  const pp = sections["provider_pacing"] ?? {};
-  const aq = sections["adaptive_queues"] ?? {};
-  const gp = sections["gepa"] ?? {};
-  const rn = sections["runs"] ?? {};
-  const sc = sections["schedules"] ?? {};
-  const rt = sections["retention"] ?? {};
-  const ry = sections["retry"] ?? {};
-  const parentClosePolicy = rn["parent_close_policy"];
+export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig = defaultFactorifyConfig): ReadConfig => {
+  const toml = makeTomlReader(scanToml(tomlText), GONE_SETTINGS);
+  const cp = toml.table("control_plane");
+  const st = toml.table("storage");
+  const sp = toml.table("spend");
+  const al = toml.table("alerts");
+  const wk = toml.table("workers");
+  const pp = toml.table("provider_pacing");
+  const aq = toml.table("adaptive_queues");
+  const gp = toml.table("gepa");
+  const rn = toml.table("runs");
+  const sc = toml.table("schedules");
+  const rt = toml.table("retention");
+  const ry = toml.table("retry");
 
-  type TomlVal = TomlValue | undefined;
-  const str = (v: TomlVal, fallback: string): string => (typeof v === "string" ? v : fallback);
-  const num = (v: TomlVal, fallback: number): number => (typeof v === "number" ? v : fallback);
-  const clampNum = (v: number, min: number, max: number): number => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : min);
-  const numOrNull = (v: TomlVal, fallback: number | null): number | null =>
-    typeof v === "number" ? v : v === null ? null : fallback;
-  const bool = (v: TomlVal, fallback: boolean): boolean => (typeof v === "boolean" ? v : fallback);
-  const strArr = (v: TomlVal, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
-    Array.isArray(v) ? v.filter((x) => typeof x === "string") : fallback;
+  const queueBlocks = toml.list("queues");
+  const queueSettings: Array<QueueSetting> = [];
+  const queues = queueBlocks.flatMap((q): ReadonlyArray<FactorifyQueueConfig> => {
+    const id = q.needed("id");
+    if (id === undefined) return [];
+    const noted = <A extends QueueSetting["value"]>(key: QueueSetting["key"], value: A): A => {
+      const line = q.lineOf(key);
+      if (line !== undefined) queueSettings.push({ queueId: id, key, value, line });
+      return value;
+    };
+    const priorityPolicy = q.choice("priority_policy", ["fifo", "priority", "deadline"], "priority");
+    if (priorityPolicy !== "priority") {
+      q.warn("priority_policy", `= "${priorityPolicy}" does nothing: runs of every queue go by their priority, and then by age.`);
+    }
+    return [
+      {
+        id,
+        kind: noted("kind", q.choice("kind", ["intake", "resource"], "intake")),
+        maxConcurrency: noted("max_concurrency", q.number("max_concurrency", 3, wholeBetween(1, 64))),
+        priorityPolicy,
+        spendCapMillicents: noted("spend_cap_millicents", q.limit("spend_cap_millicents", null)),
+      },
+    ];
+  });
 
-  const whole = (v: TomlVal, fallback: number, min: number, max: number): number => Math.floor(clampNum(num(v, fallback), min, max));
-  const slowStepFactor = num(aq["slow_step_factor"], base.adaptiveQueues.slowStepFactor);
+  const machines = toml.list("machines").flatMap((machine): ReadonlyArray<FactorifyMachine> => {
+    const name = machine.needed("name");
+    const ssh = name === undefined ? undefined : machine.needed("ssh");
+    const folder = ssh === undefined ? undefined : machine.needed("folder");
+    if (name === undefined || ssh === undefined || folder === undefined) return [];
+    return [{ name, ssh, folder, verticals: machine.texts("verticals", []) }];
+  });
 
   // 0 s makes a requeued run claimable at once.
-  const retryInitialSec = clampNum(num(ry["initial_interval_sec"], base.retry.initialIntervalSec), 0, 86_400);
+  const retryInitialSec = ry.number("initial_interval_sec", base.retry.initialIntervalSec, between(0, 86_400));
 
-  const parsedQueues: ReadonlyArray<FactorifyQueueConfig> =
-    queues.length > 0
-      ? queues.flatMap(({ values: q }) => {
-          const id = queueId(q);
-          if (id === undefined) return [];
-          const priorityPolicy = q["priority_policy"];
-          return [
-            {
-              id,
-              kind: q["kind"] === "resource" ? "resource" : "intake",
-              maxConcurrency: Math.max(1, num(q["max_concurrency"], 3)),
-              priorityPolicy:
-                priorityPolicy === "fifo" || priorityPolicy === "deadline" ? priorityPolicy : "priority",
-              spendCapMillicents: numOrNull(q["spend_cap_millicents"], null),
-            },
-          ];
-        })
-      : base.queues;
-
-  return mergeFactorifyConfig({
+  const config = mergeFactorifyConfig({
     controlPlane: {
-      secretsEnvPath: str(cp["secrets_env_path"], base.controlPlane.secretsEnvPath),
+      secretsEnvPath: cp.text("secrets_env_path", base.controlPlane.secretsEnvPath),
     },
     storage: {
-      workerUploadMaxMb: Math.max(1, num(st["worker_upload_max_mb"], base.storage.workerUploadMaxMb)),
-      moveLocalFilesToR2: bool(st["move_local_files_to_r2"], base.storage.moveLocalFilesToR2),
+      workerUploadMaxMb: st.number("worker_upload_max_mb", base.storage.workerUploadMaxMb, between(1)),
+      moveLocalFilesToR2: st.flag("move_local_files_to_r2", base.storage.moveLocalFilesToR2),
       // A day at least: a run that only just closed may still be looked at or done again.
-      localFilesMaxAgeDays: clampNum(num(st["local_files_max_age_days"], base.storage.localFilesMaxAgeDays), 1, 3650),
-      localFilesMinFreeGb: Math.max(0, num(st["local_files_min_free_gb"], base.storage.localFilesMinFreeGb)),
+      localFilesMaxAgeDays: st.number("local_files_max_age_days", base.storage.localFilesMaxAgeDays, between(1, 3650)),
+      localFilesMinFreeGb: st.number("local_files_min_free_gb", base.storage.localFilesMinFreeGb, between(0)),
     },
     spend: {
-      enforced: bool(sp["enforced"], base.spend.enforced),
-      perRunMaxMillicents: numOrNull(sp["per_run_max_millicents"], base.spend.perRunMaxMillicents),
-      dailyUtcMaxMillicents: numOrNull(sp["daily_utc_max_millicents"], base.spend.dailyUtcMaxMillicents),
-      allowedBilledProviders: strArr(sp["allowed_billed_providers"], base.spend.allowedBilledProviders),
+      enforced: sp.flag("enforced", base.spend.enforced),
+      perRunMaxMillicents: sp.limit("per_run_max_millicents", base.spend.perRunMaxMillicents),
+      dailyUtcMaxMillicents: sp.limit("daily_utc_max_millicents", base.spend.dailyUtcMaxMillicents),
+      allowedBilledProviders: sp.texts("allowed_billed_providers", base.spend.allowedBilledProviders),
     },
     alerts: {
-      fromAddress: str(al["from_address"], base.alerts.fromAddress),
-      toAddress: str(al["to_address"], base.alerts.toAddress),
-      dedupeCooldownMinutes: num(al["dedupe_cooldown_minutes"], base.alerts.dedupeCooldownMinutes),
-      andonConsecutiveFailures: num(al["andon_consecutive_failures"], base.alerts.andonConsecutiveFailures),
+      fromAddress: al.text("from_address", base.alerts.fromAddress),
+      toAddress: al.text("to_address", base.alerts.toAddress),
+      dedupeCooldownMinutes: al.number("dedupe_cooldown_minutes", base.alerts.dedupeCooldownMinutes),
+      andonConsecutiveFailures: al.number("andon_consecutive_failures", base.alerts.andonConsecutiveFailures),
     },
     workers: {
       // The worker renews its lease every 30 s, so a TTL under 60 s expires between renewals and
       // every job is reclaimed; a heartbeat of 0 would run the stale-worker reaper in a busy loop.
-      heartbeatIntervalSec: clampNum(num(wk["heartbeat_interval_sec"], base.workers.heartbeatIntervalSec), 5, 300),
-      leaseReclaimTtlSec: clampNum(num(wk["lease_reclaim_ttl_sec"], base.workers.leaseReclaimTtlSec), 60, 3600),
+      heartbeatIntervalSec: wk.number("heartbeat_interval_sec", base.workers.heartbeatIntervalSec, between(5, 300)),
+      leaseReclaimTtlSec: wk.number("lease_reclaim_ttl_sec", base.workers.leaseReclaimTtlSec, between(60, 3600)),
     },
     providerPacing: {
-      enabled: bool(pp["enabled"], base.providerPacing.enabled),
-      reserveFloorPct: num(pp["reserve_floor_pct"], base.providerPacing.reserveFloorPct),
-      maxBoostMultiplier: num(pp["max_boost_multiplier"], base.providerPacing.maxBoostMultiplier),
-      minThrottleMultiplier: num(pp["min_throttle_multiplier"], base.providerPacing.minThrottleMultiplier),
+      enabled: pp.flag("enabled", base.providerPacing.enabled),
+      reserveFloorPct: pp.number("reserve_floor_pct", base.providerPacing.reserveFloorPct),
+      maxBoostMultiplier: pp.number("max_boost_multiplier", base.providerPacing.maxBoostMultiplier),
+      minThrottleMultiplier: pp.number("min_throttle_multiplier", base.providerPacing.minThrottleMultiplier),
     },
     adaptiveQueues: {
-      enabled: bool(aq["enabled"], base.adaptiveQueues.enabled),
-      growAfterRuns: whole(aq["grow_after_runs"], base.adaptiveQueues.growAfterRuns, 1, 1000),
+      enabled: aq.flag("enabled", base.adaptiveQueues.enabled),
+      growAfterRuns: aq.number("grow_after_runs", base.adaptiveQueues.growAfterRuns, wholeBetween(1, 1000)),
       // At 1 or above the limit would never come down.
-      shrinkFactor: clampNum(num(aq["shrink_factor"], base.adaptiveQueues.shrinkFactor), 0.1, 0.9),
-      cooldownSec: clampNum(num(aq["cooldown_sec"], base.adaptiveQueues.cooldownSec), 0, 86_400),
-      slowStepFactor: slowStepFactor > 0 ? Math.max(1.1, slowStepFactor) : 0,
+      shrinkFactor: aq.number("shrink_factor", base.adaptiveQueues.shrinkFactor, between(0.1, 0.9)),
+      cooldownSec: aq.number("cooldown_sec", base.adaptiveQueues.cooldownSec, between(0, 86_400)),
+      slowStepFactor: aq.number("slow_step_factor", base.adaptiveQueues.slowStepFactor, (factor) => (factor > 0 ? Math.max(1.1, factor) : 0)),
     },
     gepa: {
-      enabled: bool(gp["enabled"], base.gepa.enabled),
-      everyRuns: whole(gp["every_runs"], base.gepa.everyRuns, 0, 1_000_000),
-      maxPerDay: whole(gp["max_per_day"], base.gepa.maxPerDay, 0, 1000),
-      maxOpenCandidates: whole(gp["max_open_candidates"], base.gepa.maxOpenCandidates, 1, 100),
-      maxTraces: whole(gp["max_traces"], base.gepa.maxTraces, 1, 50),
-      provider: str(gp["provider"], base.gepa.provider).trim() || base.gepa.provider,
-      model: str(gp["model"], base.gepa.model).trim(),
-      reasoning: str(gp["reasoning"], base.gepa.reasoning).trim(),
+      enabled: gp.flag("enabled", base.gepa.enabled),
+      everyRuns: gp.number("every_runs", base.gepa.everyRuns, wholeBetween(0, 1_000_000)),
+      maxPerDay: gp.number("max_per_day", base.gepa.maxPerDay, wholeBetween(0, 1000)),
+      maxOpenCandidates: gp.number("max_open_candidates", base.gepa.maxOpenCandidates, wholeBetween(1, 100)),
+      maxTraces: gp.number("max_traces", base.gepa.maxTraces, wholeBetween(1, 50)),
+      provider: gp.text("provider", base.gepa.provider, (provider) => provider || base.gepa.provider),
+      model: gp.text("model", base.gepa.model),
+      reasoning: gp.text("reasoning", base.gepa.reasoning),
     },
     runs: {
-      maxOpenSignalsPerRun: Math.max(1, num(rn["max_open_signals_per_run"], base.runs.maxOpenSignalsPerRun)),
-      signalPayloadMaxBytes: Math.max(2, num(rn["signal_payload_max_bytes"], base.runs.signalPayloadMaxBytes)),
-      maxChildrenPerRun: Math.max(1, num(rn["max_children_per_run"], base.runs.maxChildrenPerRun)),
-      parentClosePolicy:
-        parentClosePolicy === "terminate" || parentClosePolicy === "request_cancel" || parentClosePolicy === "abandon"
-          ? parentClosePolicy
-          : base.runs.parentClosePolicy,
+      maxOpenSignalsPerRun: rn.number("max_open_signals_per_run", base.runs.maxOpenSignalsPerRun, between(1)),
+      signalPayloadMaxBytes: rn.number("signal_payload_max_bytes", base.runs.signalPayloadMaxBytes, between(2)),
+      maxChildrenPerRun: rn.number("max_children_per_run", base.runs.maxChildrenPerRun, between(1)),
+      parentClosePolicy: rn.choice("parent_close_policy", ["terminate", "request_cancel", "abandon"], base.runs.parentClosePolicy),
     },
-    queues: parsedQueues,
+    queues: queueBlocks.length > 0 ? queues : base.queues,
     schedules: {
-      catchUpWindowSec: clampNum(num(sc["catch_up_window_sec"], base.schedules.catchUpWindowSec), 60, 7 * 86_400),
+      catchUpWindowSec: sc.number("catch_up_window_sec", base.schedules.catchUpWindowSec, between(60, 7 * 86_400)),
     },
     retention: {
       // A day at least: a smaller window would prune the history of runs that only just closed.
-      closedRunHistoryDays: clampNum(num(rt["closed_run_history_days"], base.retention.closedRunHistoryDays), 1, 3650),
+      closedRunHistoryDays: rt.number("closed_run_history_days", base.retention.closedRunHistoryDays, between(1, 3650)),
     },
     retry: {
       initialIntervalSec: retryInitialSec,
       // Below 1 the wait would shrink with each attempt.
-      backoffCoefficient: clampNum(num(ry["backoff_coefficient"], base.retry.backoffCoefficient), 1, 10),
+      backoffCoefficient: ry.number("backoff_coefficient", base.retry.backoffCoefficient, between(1, 10)),
       // The cap is never below the first wait.
-      maxIntervalSec: clampNum(num(ry["max_interval_sec"], base.retry.maxIntervalSec), retryInitialSec, 86_400),
-      maxAttempts: Math.floor(clampNum(num(ry["max_attempts"], base.retry.maxAttempts), 1, 100)),
+      maxIntervalSec: ry.number("max_interval_sec", base.retry.maxIntervalSec, between(retryInitialSec, 86_400)),
+      maxAttempts: ry.number("max_attempts", base.retry.maxAttempts, wholeBetween(1, 100)),
     },
+    machines: machines.length > 0 ? machines : base.machines,
   });
+  return { config, warnings: toml.warnings(), queueSettings };
+};
+
+/** Only the settings, for who has nobody to warn. */
+export const parseFactorifyConfigToml = (tomlText: string, base: FactorifyConfig = defaultFactorifyConfig): FactorifyConfig =>
+  readFactorifyConfigToml(tomlText, base).config;
+
+const queueIdOf = ({ settings }: TomlTable): string | undefined => {
+  const id = settings.filter(({ key }) => key === "id").at(-1)?.value;
+  return typeof id === "string" ? id.trim() : undefined;
 };
 
 /**
@@ -472,15 +338,15 @@ export const parseFactorifyConfigToml = (
 export const upsertQueueInConfigToml = (
   existingToml: string,
   queue: FactorifyQueueConfig,
-): { readonly toml: string; readonly config: FactorifyConfig } => {
+): { readonly toml: string } & ReadConfig => {
   const eol = existingToml.includes("\r\n") ? "\r\n" : "\n";
   const renderBlock = (q: FactorifyQueueConfig): string => renderQueueBlock(q).split("\n").join(eol);
-  const { queues } = scanConfigToml(existingToml);
-  const match = queues.find((block) => queueId(block.values) === queue.id);
+  const queues = scanToml(existingToml).tables.filter(({ name, isListed }) => name === "queues" && isListed);
+  const match = queues.find((block) => queueIdOf(block) === queue.id);
   let toml: string;
   if (match) {
     const lines = existingToml.split(/\r?\n/);
-    toml = [...lines.slice(0, match.start), renderBlock(queue), ...lines.slice(match.end)].join(eol);
+    toml = [...lines.slice(0, match.line - 1), renderBlock(queue), ...lines.slice(match.lastLine)].join(eol);
   } else {
     // With no [[queues]] block the parser falls back to the default queues; write them out
     // so adding a queue does not silently drop them.
@@ -490,5 +356,5 @@ export const upsertQueueInConfigToml = (
     const blocks = [...implicit, queue].map(renderBlock).join(eol + eol);
     toml = `${kept.length > 0 ? kept + eol + eol : ""}${blocks}${eol}`;
   }
-  return { toml, config: parseFactorifyConfigToml(toml) };
+  return { toml, ...readFactorifyConfigToml(toml) };
 };

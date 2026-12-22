@@ -352,7 +352,7 @@ export const RuntimeMetricsSchema = Schema.Struct({
 
 const ProviderPacingConfigSchema = Schema.Struct({ enabled: Schema.Boolean, reserveFloorPct: Schema.Number });
 
-export const ControlPlaneConfigSnapshotSchema = Schema.Struct({
+const ControlPlaneConfigSnapshotSchema = Schema.Struct({
   /** After how many identical failures in a row a queue is slowed to one run at a time. */
   alerts: Schema.Struct({ andonConsecutiveFailures: Schema.Number }),
   spend: Schema.Struct({
@@ -361,6 +361,14 @@ export const ControlPlaneConfigSnapshotSchema = Schema.Struct({
     dailyUtcMaxMillicents: NullableNumber,
   }),
   providerPacing: ProviderPacingConfigSchema,
+});
+
+/** A setting in `config.toml` that does not count as it is written, and what does. */
+const ConfigWarningSchema = Schema.Struct({ line: Schema.Number, setting: Schema.String, message: Schema.String });
+export const ConfigResponseSchema = Schema.Struct({
+  config: ControlPlaneConfigSnapshotSchema,
+  // Absent from a control plane that is older than this page.
+  warnings: Schema.optionalKey(Schema.Array(ConfigWarningSchema)),
 });
 
 export const DashboardSnapshotDataSchema = Schema.Struct({
@@ -374,6 +382,7 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
   analytics: Schema.NullOr(DashboardAnalyticsSchema),
   runtime: Schema.NullOr(RuntimeMetricsSchema),
   config: Schema.NullOr(ControlPlaneConfigSnapshotSchema),
+  configWarnings: Schema.Array(ConfigWarningSchema),
   spendTodayMillicents: Schema.Number,
 });
 export type DashboardSnapshotData = typeof DashboardSnapshotDataSchema.Type;

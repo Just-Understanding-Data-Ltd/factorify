@@ -17,10 +17,12 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     path: "/v1/config",
     tag: "Sessions, Bandits & Admin",
     summary: "Read the settings, without secrets",
-    description: "Returns active Factorify config with all secrets/tokens redacted.",
+    description:
+      "Returns the settings in use, without storage paths or other host-only ones. `warnings` lists each line of config.toml that does not count as it is written, and what counts instead.",
     auth: "tailscale-operator",
     curlExample: "curl $FACTORIFY_URL/v1/config",
-    responseExample: '{"config":{"spend":{"enforced":true,"perRunMaxMillicents":25000},"retry":{"maxAttempts":5}}}',
+    responseExample:
+      '{"config":{"spend":{"enforced":true,"perRunMaxMillicents":25000},"retry":{"maxAttempts":5}},"warnings":[{"line":7,"setting":"storage.r2_bucket","message":"storage.r2_bucket does nothing any more. Set R2_BUCKET in the environment instead."}]}',
   },
   {
     method: "GET",

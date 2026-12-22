@@ -3,18 +3,21 @@
  * analytics, the audit trail, spend, and alerts an operator acknowledges.
  */
 import { Effect } from "effect";
+import { configWarnings } from "../configured-queues";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/studio";
 
 export const getConfig = useCase({
   ...contract.getConfig,
-  deps: ["configStore"],
+  deps: ["configStore", "execRepo"],
   run: (deps) =>
-    Effect.sync(() => {
-      const { controlPlane: _, ...config } = deps.configStore.getConfig();
-      return { config };
-    }),
+    configWarnings(deps).pipe(
+      Effect.map((warnings) => {
+        const { controlPlane: _path, machines: _machines, ...config } = deps.configStore.getConfig();
+        return { config, warnings };
+      }),
+    ),
 });
 
 export const getRuntimeMetrics = useCase({

@@ -5,9 +5,11 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
 import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import {
+  configWarnings,
   type ControlPlaneError,
   controlPlaneUseCases,
   createConfigStore,
+  createConfiguredQueues,
   createSecretsCipher,
   loadVerticalPluginsFromDir,
   makeControlPlaneDeps,
@@ -182,7 +184,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       // A lookup that fails admits nobody.
       accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
     };
-    const { execRepo, runtimeMetrics, backup: runBackup } = useCaseDeps;
+    const { runtimeMetrics, backup: runBackup } = useCaseDeps;
     // Seeds the built-in providers too.
     const providers = yield* useCaseDeps.providerCredentials.listProviders().pipe(
       Effect.mapError(({ code, message }) => refuse(code, message)),
@@ -191,7 +193,10 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, tokens);
     const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens);
 
-    yield* execRepo.ensureQueue("default", 4);
+    yield* createConfiguredQueues(useCaseDeps);
+    for (const { line, message } of yield* configWarnings(useCaseDeps)) {
+      yield* Effect.logWarning(`${resolvedConfigPath}, line ${line}: ${message}`);
+    }
     if (opts.verticalsDir) {
       yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
     }

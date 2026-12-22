@@ -4,6 +4,7 @@ export * from "./artifacts";
 export { locateForWorker, receiveRunFile, type RunFileUpload } from "./run-files";
 export * from "./backup";
 export * from "./config-store";
+export * from "./configured-queues";
 export * from "./db/enterprise-repo";
 export * from "./db/execution-repo";
 export * from "./db/migrations";

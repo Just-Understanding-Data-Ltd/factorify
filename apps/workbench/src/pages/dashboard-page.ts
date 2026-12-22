@@ -91,6 +91,26 @@ const figureCard = <Msg>(h: Html.H<Msg>, title: View.Content<Msg>, figure: strin
     ),
   );
 
+/** One closed line, because these are worth knowing and never urgent. Nothing when every setting counts. */
+const settingsNotice = <Msg>(h: Html.H<Msg>, warnings: DashboardSnapshotData["configWarnings"]) =>
+  warnings.length === 0
+    ? null
+    : h.details.class("rounded-lg border border-border/60 px-3 py-2 text-xs text-muted-foreground").children(
+        h.summary.class("cursor-pointer").children(
+          warnings.length === 1
+            ? "1 setting in config.toml does not work as written"
+            : `${warnings.length} settings in config.toml do not work as written`,
+        ),
+        h.ul.class("mt-2 space-y-1").children(
+          warnings.map((warning) =>
+            h.li
+              .key(`${warning.line} ${warning.setting}`)
+              .class("break-words")
+              .children(`Line ${warning.line}: ${warning.message}`),
+          ),
+        ),
+      );
+
 const renderDashboardContent = (
   h: Html.H<typeof DashboardMsg.Type>,
   data: DashboardSnapshotData,
@@ -151,6 +171,8 @@ const renderDashboardContent = (
           ),
         )
       : null,
+
+    settingsNotice(h, data.configWarnings),
 
     FactoryFloorGrid(h, {
       runs: data.recentRuns,

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeLocalFileMover, sweepControlPlane } from "@factorify/application/control-plane";
-import { Effect, Schema } from "effect";
+import { Effect, Logger, Schema } from "effect";
 import { afterEach } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";
 
@@ -93,6 +93,9 @@ export const testServers = () => {
   /** Starts a control plane with `example-editorial` whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
   const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
     const { dir = tempDir(), ...overrides } = options;
+    /** What it has logged. */
+    const log: Array<string> = [];
+    const keepLog = Logger.make(({ message }) => log.push(String(message)));
     const srv = await Effect.runPromise(
       startControlPlaneServer({
         host: "127.0.0.1",
@@ -101,7 +104,7 @@ export const testServers = () => {
         secretsKeyPath: join(dir, "secrets.key"),
         verticalsDir: exampleVerticals(),
         ...overrides,
-      }),
+      }).pipe(Effect.provide(Logger.layer([keepLog], { mergeWithExisting: true }))),
     );
     let open = true;
     const close = async () => {
@@ -114,7 +117,7 @@ export const testServers = () => {
     const sweep = Effect.suspend(() => sweepControlPlane(srv, new Date()));
     /** One pass over the files on its disk, as if it were `at`. */
     const moveFiles = (at: Date) => Effect.runPromise(makeLocalFileMover(srv)(at));
-    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close, sweep, moveFiles };
+    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, log, close, sweep, moveFiles };
   };
 
   return { boot, tempDir };

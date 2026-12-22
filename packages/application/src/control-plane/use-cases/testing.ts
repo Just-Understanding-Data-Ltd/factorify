@@ -40,7 +40,8 @@ export const openUseCaseTestDb = Effect.fnUntraced(function* (dbPath?: string) {
 export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfig): ConfigStore => ({
   configPath: ":memory:",
   getConfig: () => config,
-  getTomlText: () => "",
+  getReading: () => ({ config, warnings: [], queueSettings: [] }),
+  isOutdated: () => false,
   syncQueueToToml: () => Effect.succeed(config),
 });
 

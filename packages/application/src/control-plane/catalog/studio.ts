@@ -3,7 +3,7 @@ import { contract, QueryWholeNumber } from "./contract";
 
 export const getConfig = contract({
   id: "config.get",
-  summary: "Read the live configuration, without storage paths or other host-only settings.",
+  summary: "Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/config" },
   input: Schema.Struct({}),

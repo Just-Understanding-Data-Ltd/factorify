@@ -3,18 +3,22 @@ import { dirname } from "node:path";
 import { Effect } from "effect";
 import {
   defaultFactorifyConfig,
-  parseFactorifyConfigToml,
+  readFactorifyConfigToml,
   renderDocumentedConfigToml,
   upsertQueueInConfigToml,
   type FactorifyConfig,
   type FactorifyQueueConfig,
+  type ReadConfig,
 } from "@factorify/config";
 import { ControlPlaneError } from "./schemas";
 
 export interface ConfigStore {
   readonly configPath: string;
   readonly getConfig: () => FactorifyConfig;
-  readonly getTomlText: () => string;
+  /** The settings in use, with what config.toml says that does nothing. */
+  readonly getReading: () => ReadConfig;
+  /** Whether config.toml has changed since it was read: what it says now counts after a restart. */
+  readonly isOutdated: () => boolean;
   readonly syncQueueToToml: (queue: FactorifyQueueConfig) => Effect.Effect<FactorifyConfig, ControlPlaneError>;
 }
 
@@ -29,12 +33,13 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
         currentToml = renderDocumentedConfigToml(defaultFactorifyConfig);
         writeFileSync(configPath, currentToml, { encoding: "utf8", mode: 0o600 });
       }
-      let currentConfig = parseFactorifyConfigToml(currentToml, defaultFactorifyConfig);
+      let reading = readFactorifyConfigToml(currentToml, defaultFactorifyConfig);
 
       return {
         configPath,
-        getConfig: () => currentConfig,
-        getTomlText: () => currentToml,
+        getConfig: () => reading.config,
+        getReading: () => reading,
+        isOutdated: () => existsSync(configPath) && readFileSync(configPath, "utf8") !== currentToml,
         syncQueueToToml: (queue: FactorifyQueueConfig) =>
           Effect.try({
             try: () => {
@@ -42,8 +47,8 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
               const updated = upsertQueueInConfigToml(latestToml, queue);
               writeFileSync(configPath, updated.toml, { encoding: "utf8", mode: 0o600 });
               currentToml = updated.toml;
-              currentConfig = updated.config;
-              return currentConfig;
+              reading = updated;
+              return updated.config;
             },
             catch: (err) =>
               new ControlPlaneError({

@@ -199,12 +199,27 @@ describe("the dashboard", () => {
     analytics: { scoreBuckets: [{ bucket: "0-50", count: 1 }, { bucket: "50-100", cnt: 4 }], hourlyThroughput: [] },
     runtime: null,
     config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
+    configWarnings: [],
     spendTodayMillicents: 100_000,
   };
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
 
   it("counts runs, workers and spend", () => {
     for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON", "Provider Pacing: Optional"]) open().expect(text(words)).toExist();
+  });
+
+  it("has one quiet notice of the settings that do not count, and none when they all do", () => {
+    const show = (...configWarnings: DashboardSnapshotData["configWarnings"]) =>
+      HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, alerts: [], configWarnings });
+    const gone = { line: 7, setting: "storage.r2_bucket", message: "storage.r2_bucket does nothing any more. Set R2_BUCKET in the environment instead." };
+    const wrong = { line: 12, setting: "queues.max_concurrency", message: "queues.max_concurrency cannot be 90, so 3 is used." };
+    show().expect(text("in config.toml")).toBeAbsent();
+    show(gone).expect(text("1 setting in config.toml does not work as written")).toExist();
+    show(gone, wrong)
+      .expect(text("2 settings in config.toml do not work as written")).toExist()
+      .expect(text(`Line 7: ${gone.message}`)).toExist()
+      .expect(text(`Line 12: ${wrong.message}`)).toExist()
+      .expect(role("alert")).toBeAbsent();
   });
 
   it("says why a queue runs one at a time, until an operator pauses it", () => {

@@ -7195,7 +7195,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Read the settings, without secrets",
-        "description": "Returns active Factorify config with all secrets/tokens redacted.",
+        "description": "Returns the settings in use, without storage paths or other host-only ones. `warnings` lists each line of config.toml that does not count as it is written, and what counts instead.",
         "security": [
           {
             "operatorBearer": []
