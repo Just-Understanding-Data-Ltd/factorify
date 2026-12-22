@@ -96,6 +96,30 @@ describe("Pi's command", () => {
 });
 
 describe("Pi's output", () => {
+  /** What becomes of a turn in which pi ends these messages. Pi exits 0 even when the last one failed. */
+  const turnOf = async (...messages: ReadonlyArray<object>) => {
+    const nothing = { lines: [] };
+    const lines = messages.flatMap((message) => ["message_end", "turn_end"].map((type) => ({ type, message: { role: "assistant", content: [], ...message } })));
+    const trial = await tryTurn(piProvider, cliStandIn({ answers: { lines }, fails: nothing, "is rate limited": nothing, "is signed out": nothing }), "answers");
+    return trial.run();
+  };
+  const said = (text: string, cost: number) => ({ content: [{ type: "text", text }], stopReason: "stop", usage: { totalTokens: 9, cost: { total: cost } } });
+  const failed = (errorMessage: string, cost = 0) => ({ stopReason: "error", errorMessage, usage: { cost: { total: cost } } });
+
+  it("reads why a message failed, which nothing else says", async () => {
+    expect(await turnOf(failed("429 Too many requests"))).toMatchObject({ failure: { reason: "rate_limited", retryable: true } });
+    expect(await turnOf(failed("401 Unauthorized"))).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
+  });
+
+  it("adds up what each message cost, those that failed before pi tried again too", async () => {
+    expect(await turnOf(failed("429 Too many requests", 0.01), said(ANSWER, 0.02))).toMatchObject({ success: { text: ANSWER, costMillicents: 3000 } });
+  });
+
+  it("does not take an answer that was cut off for a whole one", async () => {
+    const cut = await turnOf({ ...said("Hello th", 0.02), stopReason: "length" });
+    expect(cut).toMatchObject({ failure: { reason: "failed", said: "Hello th", costMillicents: 2000 } });
+  });
+
   it("reads the session, each delta and the message", () => {
     const readLine = (line: object) => readStreamLine(piAgent.readLine, JSON.stringify(line), "turn_1", 1);
     expect(readLine(session).nativeSessionId).toBe("pi-sess-77");

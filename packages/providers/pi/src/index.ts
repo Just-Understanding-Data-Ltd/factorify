@@ -4,8 +4,10 @@ import { join } from "node:path";
 import {
   type AgentLine,
   chosenModel,
+  failureLine,
   type LineEvents,
   messageEvent,
+  millicentsOf,
   type NormalizedStreamEvent,
   type ProviderModel,
   reasoningOption,
@@ -78,19 +80,27 @@ const readUpdate = ({ assistantMessageEvent: update, usage }: AgentLine, turnId:
   return { events: used };
 };
 
-const readEnd = ({ message, usage }: AgentLine, turnId: string): LineEvents | undefined => {
+/** A message in full. pi exits 0 whatever became of it, so only this says that it failed or was cut off. */
+const readEnd = ({ message }: AgentLine, turnId: string, seq: number): LineEvents | undefined => {
   if (typeof message !== "object" || message.role !== "assistant") return undefined;
-  const blocks = typeof message.content === "object" ? message.content : [];
+  const { content, usage, stopReason = "stop", errorMessage } = message;
+  const blocks = typeof content === "object" ? content : [];
   const text = blocks
     .flatMap((block) => (block.type === "text" && block.text ? [block.text] : []))
     .join("")
     .trim();
+  const failure = ["error", "aborted", "length"].includes(stopReason)
+    ? { ...failureLine(turnId, seq, errorMessage ?? `pi stopped before it was done (${stopReason})`), turnFailed: true }
+    : undefined;
   return {
     ...(text ? { finalAssistantText: text } : {}),
+    ...failure,
+    ...(usage?.cost?.total === undefined ? {} : { addedCostMillicents: millicentsOf(usage.cost.total) }),
     events: [
       ...blocks.flatMap((block) => (block.type === "thinking" && block.thinking ? [thinkingEvent(turnId, block.thinking, false)] : [])),
       ...(text ? [messageEvent(turnId, text, { done: true })] : []),
-      ...usageEvents(turnId, message.usage ?? usage),
+      ...(failure?.events ?? []),
+      ...usageEvents(turnId, usage),
     ],
   };
 };
@@ -129,8 +139,7 @@ export const piAgent: CliAgent = {
     ],
   }),
   apiKeyEnv: () => ({}),
-  readLine: (line, turnId) =>
-    line.type === "message_update" ? readUpdate(line, turnId) : line.type === "message_end" || line.type === "turn_end" ? readEnd(line, turnId) : undefined,
+  readLine: (line, turnId, seq) => (line.type === "message_update" ? readUpdate(line, turnId) : line.type === "message_end" ? readEnd(line, turnId, seq) : undefined),
   isolateHome: (realHome, isolatedHome) => {
     makeIsolatedHome(realHome, isolatedHome, [".pi/agent", ".pi/sessions"]);
     const agentDir = join(isolatedHome, ".pi", "agent");
