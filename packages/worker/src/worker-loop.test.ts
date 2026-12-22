@@ -24,8 +24,8 @@ afterEach(async () => {
   }
 });
 
-/** One that has ended can stay listed as a zombie until its parent hears of it, and still takes a signal 0. */
-const isAlive = (pid: number): boolean => /^[^Z]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
+/** One that has ended stays listed for a moment, as exiting (`E`, on a Mac) or as a zombie (`Z`) until its parent hears of it. */
+const isAlive = (pid: number): boolean => /^[^Z][^E]*$/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
 
 type Engine = typeof runWorkflow;
 
