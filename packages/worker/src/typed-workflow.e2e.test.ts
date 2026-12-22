@@ -10,6 +10,7 @@ const { tempDir, pluginOf, openLab, fakeClaude } = e2e();
 const Topic = Schema.Struct({ topic: Schema.String });
 
 describe("a typed workflow, end to end", () => {
+  // @spec INV-WF-021, INV-WF-026
   it("goes through two machines, an agent, a judge and a reviewer who sends it back once", async () => {
     const asked = fakeClaude(`return asked.includes("sent back") ? "Second draft" : "First draft";`);
     const film = workflow("film", { version: 1, input: Topic }, ({ topic }) =>
@@ -72,6 +73,7 @@ describe("a typed workflow, end to end", () => {
     expect(linesOf(did)).toEqual(["first", "second", "second"]);
   }, 60_000);
 
+  // @spec INV-WF-028
   it("ends with the step's own words when a step fails for good", async () => {
     const broken = workflow("broken", { version: 1, input: Topic }, () => step("burn", command(node("console.error('no more ink');process.exit(3)"))));
     const lab = await openLab(pluginOf({ id: "fires", workflow: broken }));

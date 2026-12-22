@@ -36,6 +36,7 @@ describe("a lane's limit", () => {
   const gpu = lane("gpu", 2);
 
   // @spec INV-STAGE-008
+  // @spec INV-WF-032
   it("rises one at a time, only while every slot is in use, up to its ceiling", () => {
     expect(nextLaneState(render, { limit: 2, holdUntilMs: 0 }, look({ inFlight: 1 })).limit).toBe(2);
     expect(nextLaneState(render, { limit: 2, holdUntilMs: 0 }, look({ inFlight: 2 })).limit).toBe(3);
@@ -43,6 +44,7 @@ describe("a lane's limit", () => {
   });
 
   // @spec INV-STAGE-008
+  // @spec INV-WF-032
   it("halves a processor lane on a full processor, and leaves the other lanes alone", () => {
     const load = { ...idle, cpuBusy: 0.97 };
     expect(nextLaneState(render, { limit: 4, holdUntilMs: 0 }, look({ inFlight: 4, load })).limit).toBe(2);
@@ -50,6 +52,7 @@ describe("a lane's limit", () => {
   });
 
   // @spec INV-STAGE-008
+  // @spec INV-WF-032
   it("halves an agent lane when its provider refuses work, then holds before it climbs again", () => {
     const backedOff = nextLaneState(agent, { limit: 8, holdUntilMs: 0 }, look({ inFlight: 8, rateLimited: true }));
     expect(backedOff).toEqual({ limit: 4, holdUntilMs: 1_000 + LANE_HOLD_MS });
@@ -59,6 +62,7 @@ describe("a lane's limit", () => {
   });
 
   // @spec INV-STAGE-008
+  // @spec INV-WF-032
   it("adds a second GPU job only while the first leaves the GPU room", () => {
     const one = { limit: 1, holdUntilMs: 0 };
     expect(nextLaneState(gpu, one, look({ inFlight: 1, load: { ...idle, gpuBusy: 0.99 } })).limit).toBe(1);
@@ -67,6 +71,7 @@ describe("a lane's limit", () => {
   });
 
   // @spec INV-STAGE-008
+  // @spec INV-WF-032
   it("falls in every lane when memory runs out, but never below one", () => {
     const load = { ...idle, ramFreeGb: 10 };
     for (const each of [render, agent, gpu]) {

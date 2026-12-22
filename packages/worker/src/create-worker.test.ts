@@ -111,6 +111,7 @@ describe("createWorker", () => {
     expect(cp.sent("claim")).toHaveLength(claims);
   });
 
+  // @spec INV-WF-025
   it.each([
     ["the token is refused", { status: 401 }, {}, "token_refused"],
     ["the control plane does not take it", { status: 400, body: { error: "old worker" } }, {}, "refused"],
@@ -167,6 +168,7 @@ describe("a run of a typed workflow", () => {
     ]);
   });
 
+  // @spec INV-WF-029
   it("is stopped when its cancellation is requested, and says so even when it spent nothing", async () => {
     let interrupted = false;
     const { cp, until } = await shift({

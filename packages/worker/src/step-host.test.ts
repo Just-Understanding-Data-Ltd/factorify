@@ -70,7 +70,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     folders.push(tools.folder);
     return tools;
   };
-  return { srv, base, runId, client, ledger, abort, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
+  return { srv, base, dir, runId, client, ledger, abort, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
@@ -230,6 +230,7 @@ describe("running a command", () => {
 });
 
 describe("publishing a file", () => {
+  // @spec INV-WF-033
   it("sends it through the control plane when the worker has nowhere of its own, and it is served at once", async () => {
     const { step, base, runId } = await claimed();
     const one = await step("clip/1");
@@ -248,6 +249,7 @@ describe("publishing a file", () => {
     expect(await run(one.publishFile("out/final cut.mp4"))).toEqual(first);
   });
 
+  // @spec INV-WF-033
   it("copies it into a shared artifacts folder", async () => {
     const { step } = await claimed({ artifactsRoot: true });
     const { publishFile, folder } = await step("page");
@@ -257,6 +259,7 @@ describe("publishing a file", () => {
     expect(readFileSync(uri.replace("file://", ""), "utf8")).toBe("# Tea");
   });
 
+  // @spec INV-WF-034
   it("publishes nothing from outside the run's folder", async () => {
     const { step } = await claimed();
     const { publishFile, folder } = await step("leak");
@@ -266,6 +269,17 @@ describe("publishing a file", () => {
     for (const path of [secret, "../../../secret.txt", "link.txt", ".", "missing.txt"]) {
       expect(await failure(publishFile(path)), path).toMatchObject({ signature: "artifact_missing" });
     }
+  });
+
+  // @spec INV-WF-034
+  it("may be tried again when the file could not be stored", async () => {
+    const { step, dir, runId } = await claimed({ artifactsRoot: true });
+    const { publishFile, folder } = await step("page");
+    writeFileSync(join(folder, "page.md"), "# Tea");
+    // Something else is where the run's folder should be.
+    mkdirSync(join(dir, "artifacts"), { recursive: true });
+    writeFileSync(join(dir, "artifacts", runId), "");
+    expect(await failure(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_copied", retryable: true });
   });
 
   it("fails for good when the control plane refuses the file", async () => {

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
 import { signWebhookPayload } from "@tx-agent-kit/factories";
@@ -10,12 +11,14 @@ import { runMigrations } from "../db/migrations";
 import { openSqliteDb } from "../db/sqlite";
 import { checkVerticalPlugin, registerVerticalPlugin } from "../plugins";
 import { ARTICLE, factory, ok, openWorkflowTest } from "./testing";
+import { resolveApproval } from "../use-cases/approvals";
 import { addBenchmarkCase, replayBenchmark } from "../use-cases/benchmarks";
 import { proposeTopics } from "../use-cases/queues";
 import { resumeRun, spawnChildRun } from "../use-cases/runs";
 import { createSchedule, triggerSchedule } from "../use-cases/schedules";
 import { createWebhook, ingestWebhook } from "../use-cases/webhooks";
 
+// @spec INV-WF-023
 it("pins the factory's workflow on a run however it is created, over anything the caller supplies", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   const forged = { workflow: { name: "forged", version: 9 } };
@@ -52,6 +55,7 @@ it("pins the factory's workflow on a run however it is created, over anything th
   t.close();
 })));
 
+// @spec INV-WF-023
 it("keeps a run on the version it was created with when its factory moves on, through a resume too", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   yield* t.push("r1");
@@ -69,6 +73,26 @@ it("keeps a run on the version it was created with when its factory moves on, th
   yield* registerVerticalPlugin(t.db, { ...plugin, factories: [factory("fac", { workflow: undefined, stagesJson: "[]" })] });
   yield* t.push("r3");
   expect(pinnedWorkflow(t.runRow("r3").manifest_json)).toBeUndefined();
+  t.close();
+})));
+
+// @spec INV-WF-023
+it("keeps the version through a retry and a rewind", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* openWorkflowTest(mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 } }));
+  yield* t.push("r1");
+  yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac", { workflow: { name: "article", version: 2 } })] });
+  yield* t.register("w2", { workflows: ["article@2"] });
+  const first = yield* t.take("r1");
+  yield* first.step("write");
+  yield* first.startStep("check");
+  yield* first.retry("check", { signature: "down", message: "down" });
+  expect(yield* t.claim("w2")).toBeNull();
+  const second = yield* t.take("r1");
+  yield* second.ask({ kind: "review", name: "ok" });
+  yield* second.waitFor("ok");
+  yield* resolveApproval.run(t.deps, { approvalId: yield* t.gate("r1", "ok"), decision: "rewind", reviewer: "alice", rewindToStage: "write" });
+  expect(yield* t.claim("w2")).toBeNull();
+  expect((yield* (yield* t.take("r1")).open()).workflow).toEqual(ARTICLE);
   t.close();
 })));
 

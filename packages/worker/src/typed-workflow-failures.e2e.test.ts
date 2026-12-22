@@ -28,6 +28,7 @@ const endless = (did: string, costMillicents: number) =>
   command(node(`console.log(JSON.stringify({costMillicents:${costMillicents},providerId:"p"}));fs.appendFileSync(process.argv[1],"up\\n");setInterval(()=>{},1000)`, did));
 
 describe("a step that fails", () => {
+  // @spec INV-WF-008
   it("is tried again after a longer wait each time, without repeating what was finished", async () => {
     const did = join(tempDir(), "did");
     const plan = join(tempDir(), "plan");
@@ -46,6 +47,7 @@ describe("a step that fails", () => {
     expect(linesOf(plan)).toHaveLength(1);
   }, 60_000);
 
+  // @spec INV-WF-009
   it("fails the run with its own words once the retries are used up", async () => {
     const did = join(tempDir(), "did");
     const upload = workflow("upload", { version: 1, input: Nothing }, () => step("send", flaky(did, 99)));
@@ -76,6 +78,7 @@ describe("a step that fails", () => {
     expect(await lab.view("run_essay")).toMatchObject({ attempts: 2 });
   }, 60_000);
 
+  // @spec INV-WF-007
   it("stops the steps beside it, and what those had spent still counts", async () => {
     const did = join(tempDir(), "did");
     const wait = (n: number) => node(`setInterval(()=>{if(fs.existsSync(process.argv[1])&&fs.readFileSync(process.argv[1],"utf8").split("up").length>${n})process.exit(3)},20)`, did);
@@ -110,6 +113,7 @@ describe("a step that fails", () => {
 });
 
 describe("a step that is under way", () => {
+  // @spec INV-WF-029
   it("is stopped when the run is cancelled, with its cost kept and nothing after it done", async () => {
     const did = join(tempDir(), "did");
     const long = workflow("long", { version: 1, input: Nothing }, () => Effect.andThen(step("film", endless(did, 30)), step("send", Effect.succeed("sent"))));
@@ -126,6 +130,7 @@ describe("a step that is under way", () => {
     await vi.waitFor(() => expect(linesOf(did)).toEqual(["up", "up"]), { timeout: 20_000 });
   }, 60_000);
 
+  // @spec INV-WF-006, INV-WF-007
   it("is stopped when the lease is lost, and only the worker that has the run now can finish it", async () => {
     const did = join(tempDir(), "did");
     // The first try hangs; any later one ends.
@@ -165,6 +170,7 @@ describe("a step that is under way", () => {
 });
 
 describe("a workflow that changes", () => {
+  // @spec INV-WF-023, INV-WF-024
   it("carries runs under way to their end with the version they began with", async () => {
     const asked = fakeClaude(`return "Text";`);
     const noteV1 = workflow("note", { version: 1, input: Nothing }, () =>

@@ -32,6 +32,7 @@ describe("room for a workflow's steps", () => {
     expect(lanes.available()).toEqual(["gpu", "editor"]);
   });
 
+  // @spec INV-WF-030
   it("is given back when the step ends, to the one that waits", async () => {
     const lanes = keeper("gpu=1");
     const first = taking(lanes, ["gpu"]);
@@ -48,6 +49,7 @@ describe("room for a workflow's steps", () => {
     expect(await Promise.all([second.answer(), third.answer()])).toEqual(["taken", "taken"]);
   });
 
+  // @spec INV-WF-031
   it("is all of the lanes or none, so two steps cannot each hold what the other needs", async () => {
     const lanes = keeper("gpu=1,agent=1");
     const gpu = taking(lanes, ["gpu"]);

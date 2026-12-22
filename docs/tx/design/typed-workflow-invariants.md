@@ -99,7 +99,7 @@ the run by one worker.
 |-----|-------------|------------|
 | - | The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key. | - |
 | - | A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013). | - |
-| - | A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it (INV-WF-023, INV-WF-024). | - |
+| - | A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024). | - |
 | - | A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020). | - |
 | - | Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it. | - |
 
@@ -126,4 +126,6 @@ Every test that proves an invariant carries a `// @spec INV-WF-NNN` comment on t
 The engine is tested against the in-memory journal, with no server. The control plane's half is tested
 through its use cases on a real SQLite database. The worker's tests run its real loop against the real
 control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
-script. The lane rules are pure and tested alone.
+script. The lane rules are pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
+carry whole runs from the queue to their end, the latter with `factorify worker start` as a process that is
+killed.

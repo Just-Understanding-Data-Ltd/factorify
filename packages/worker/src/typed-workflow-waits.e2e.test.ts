@@ -1,15 +1,17 @@
 /** What a run waits for, end to end: people, the factory's rule, time, signals and other runs. */
+import { join } from "node:path";
 import { command, humanReview, judge, runChild, sleep, step, waitForSignal, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { e2e, node } from "./testing";
+import { e2e, linesOf, node } from "./testing";
 
-const { pluginOf, openLab } = e2e();
+const { tempDir, pluginOf, openLab } = e2e();
 
 const Nothing = Schema.Struct({});
 const lanes = "agent=1";
 
 describe("a run that waits", () => {
+  // @spec INV-WF-015
   it("ends when a person rejects the work, and never goes on", async () => {
     const pitch = workflow("pitch", { version: 1, input: Nothing }, () =>
       Effect.gen(function* () {
@@ -33,6 +35,7 @@ describe("a run that waits", () => {
     expect((await lab.entries("run_reject")).map(({ name }) => name)).toEqual(["write", "approve"]);
   }, 60_000);
 
+  // @spec INV-WF-015
   it("is approved by the factory's rule when the verdict is good enough, and asks a person when it is not", async () => {
     const Scored = Schema.Struct({ score: Schema.Number });
     const memo = workflow("memo", { version: 1, input: Scored }, ({ score }) =>
@@ -55,6 +58,7 @@ describe("a run that waits", () => {
     expect((await lab.entry("run_fair", "file")).outcome).toEqual({ ok: true, value: "sam, false" });
   }, 60_000);
 
+  // @spec INV-WF-016
   it("sleeps without a worker, for no less than it was asked to", async () => {
     const nap = workflow("nap", { version: 1, input: Nothing }, () =>
       Effect.gen(function* () {
@@ -74,6 +78,7 @@ describe("a run that waits", () => {
     expect(Date.parse(after.startedAt) - Date.parse(rest.startedAt)).toBeGreaterThanOrEqual(2_000);
   }, 60_000);
 
+  // @spec INV-WF-017
   it("is given a signal sent before it asked, and one sent while it waits", async () => {
     const Order = Schema.Struct({ cups: Schema.Number });
     const cafe = workflow("cafe", { version: 1, input: Nothing }, () =>
@@ -95,6 +100,26 @@ describe("a run that waits", () => {
     expect((await lab.entry("run_cafe", "total")).outcome).toEqual({ ok: true, value: 5 });
   }, 60_000);
 
+  // @spec INV-WF-030
+  it("holds no lane while it waits, and never has more of a kind of step under way than the lane allows", async () => {
+    const log = join(tempDir(), "log");
+    const shot = (name: string) =>
+      step(name, { needs: ["gpu"] }, command(node(`fs.appendFileSync(process.argv[1],"+\\n");setTimeout(()=>fs.appendFileSync(process.argv[1],"-\\n"),150)`, log)));
+    const film = workflow("film", { version: 1, input: Nothing }, () =>
+      Effect.gen(function* () {
+        yield* Effect.all([shot("one"), shot("two")], { concurrency: "unbounded" });
+        yield* humanReview("approve");
+        return "done";
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    for (const runId of ["run_a", "run_b", "run_c"]) await lab.push("films", runId);
+    await lab.work("camera", { workflows: [film], lanes: "gpu=1" });
+    for (const runId of ["run_a", "run_b", "run_c"]) await lab.until(runId, "waiting-human-review");
+    expect(linesOf(log)).toEqual(Array.from({ length: 6 }, () => ["+", "-"]).flat());
+  }, 60_000);
+
+  // @spec INV-WF-018
   it("waits for a run of another factory, which a second worker carries out", async () => {
     const Scene = Schema.Struct({ scene: Schema.Number });
     const clip = workflow("clip", { version: 1, input: Scene, output: Schema.String }, ({ scene }) =>

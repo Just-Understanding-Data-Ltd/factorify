@@ -31,7 +31,17 @@ const makeRun = (flow: AnyWorkflow, more: { readonly maxAttempts?: number } = {}
 const attemptOf = (flow: AnyWorkflow, memory: MemoryRun, host: StepHost = testHost()) => runWorkflow(flow, { journal: memory.claim(), host });
 const finished = (memory: MemoryRun) => memory.entries().flatMap((entry) => (entry.outcome ? [entry.name] : []));
 
+/** Notes every call that changes the run, in the order they were made. */
+const counting = (journal: RunJournal, calls: Array<string>): RunJournal => ({
+  ...journal,
+  startStep: (entry) => Effect.andThen(Effect.sync(() => calls.push(`start ${entry.name}`)), journal.startStep(entry)),
+  finishStep: (entry) => Effect.andThen(Effect.sync(() => calls.push(`finish ${entry.name}`)), journal.finishStep(entry)),
+  leave: (because) => Effect.andThen(Effect.sync(() => calls.push("leave")), journal.leave(because)),
+  finish: (result) => Effect.andThen(Effect.sync(() => calls.push("finish run")), journal.finish(result)),
+});
+
 describe("branches that cannot go on", () => {
+  // @spec INV-WF-011
   it("lets a sibling go through all its steps before leaving the run to wait", () =>
     run(
       Effect.gen(function* () {
@@ -60,6 +70,7 @@ describe("branches that cannot go on", () => {
       }),
     ));
 
+  // @spec INV-WF-011
   it("saves steps under way before leaving to retry, and does not run them again", () =>
     run(
       Effect.gen(function* () {
@@ -68,7 +79,10 @@ describe("branches that cannot go on", () => {
           Effect.all([failing("flaky", true), work("paid", 40), humanReview("approve")], { concurrency: "unbounded" }).pipe(Effect.as(true)),
         );
         const memory = makeRun(flow, { maxAttempts: 2 });
-        expect(yield* attemptOf(flow, memory)).toEqual({ end: "released", reason: "retry", status: "queued" });
+        const calls: Array<string> = [];
+        expect(yield* runWorkflow(flow, { journal: counting(memory.claim(), calls), host: testHost() })).toEqual({ end: "released", reason: "retry", status: "queued" });
+        // It leaves once, after the last report.
+        expect(calls).toEqual(["start flaky", "start paid", "finish flaky", "finish paid", "leave"]);
         expect(finished(memory)).toEqual(["paid"]);
         // No attempts are left the second time, so the failure is kept and fails the workflow.
         expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "failed" });
@@ -77,6 +91,7 @@ describe("branches that cannot go on", () => {
       }),
     ));
 
+  // @spec INV-WF-012
   it("leaves for a retry first, then for another worker, then to wait", () =>
     run(
       Effect.gen(function* () {
@@ -191,6 +206,7 @@ describe("a race between waits", () => {
 });
 
 describe("failures", () => {
+  // @spec INV-WF-002, INV-WF-009
   it("stops the siblings of a step that failed for good, and keeps no outcome for them", () =>
     run(
       Effect.gen(function* () {
@@ -257,6 +273,7 @@ describe("failures", () => {
       }),
     ));
 
+  // @spec INV-WF-007
   it("records what a step had cost when a sibling's failure or a lost race stopped it", () =>
     run(
       Effect.gen(function* () {
@@ -296,6 +313,7 @@ describe("failures", () => {
       }),
     ));
 
+  // @spec INV-WF-002
   it("runs only what failed when a failed run is run again", () =>
     run(
       Effect.gen(function* () {
@@ -348,6 +366,7 @@ describe("failures", () => {
       return outcome?.ok === false ? outcome.error : outcome;
     });
 
+  // @spec INV-WF-004
   it("ends the run with a useful message for every kind of mistake", () =>
     run(
       Effect.gen(function* () {
@@ -378,6 +397,18 @@ describe("failures", () => {
       }),
     ));
 
+  // @spec INV-WF-004
+  it("does not run the second of two steps with one name", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const memory = makeRun(workflow("w", options, () => Effect.andThen(work("draft"), work("draft"))));
+        yield* attemptOf(workflow("w", options, () => Effect.andThen(work("draft"), work("draft"))), memory);
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { message: expect.stringContaining('named "draft"') } });
+        expect(lines).toEqual(["start draft", "end draft"]);
+      }),
+    ));
+
   it("keeps the failure of a value that does not fit, so it can be caught, with what it cost", () =>
     run(
       Effect.gen(function* () {
@@ -395,15 +426,7 @@ describe("failures", () => {
 });
 
 describe("losing the run", () => {
-  /** Every write after the attempt ended would show up here. */
-  const counting = (journal: RunJournal, calls: Array<string>): RunJournal => ({
-    ...journal,
-    startStep: (entry) => Effect.andThen(Effect.sync(() => calls.push(`start ${entry.name}`)), journal.startStep(entry)),
-    finishStep: (entry) => Effect.andThen(Effect.sync(() => calls.push(`finish ${entry.name}`)), journal.finishStep(entry)),
-    leave: (because) => Effect.andThen(Effect.sync(() => calls.push("leave")), journal.leave(because)),
-    finish: (result) => Effect.andThen(Effect.sync(() => calls.push("finish run")), journal.finish(result)),
-  });
-
+  // @spec INV-WF-006
   it("ends everything at once when the lease is lost", () =>
     run(
       Effect.gen(function* () {
@@ -441,6 +464,7 @@ describe("losing the run", () => {
       }),
     ));
 
+  // @spec INV-WF-029
   it("stops when the run is cancelled", () =>
     run(
       Effect.gen(function* () {
@@ -560,6 +584,31 @@ describe("a crash", () => {
   );
 });
 
+describe("a step that is repeated", () => {
+  // @spec INV-WF-003
+  it("has the idempotency key it had before", () =>
+    run(
+      Effect.gen(function* () {
+        const keys: Array<string> = [];
+        const flow = workflow("w", options, () =>
+          step(
+            "pay",
+            StepContext.use(({ attempt, idempotencyKey }) => {
+              keys.push(`${attempt} ${idempotencyKey}`);
+              return attempt === 1 ? Effect.never : Effect.succeed("paid");
+            }),
+          ),
+        );
+        const memory = makeRun(flow);
+        const crashed = yield* Effect.forkChild(attemptOf(flow, memory));
+        yield* Effect.sleep(20);
+        yield* Fiber.interrupt(crashed);
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "completed" });
+        expect(keys).toEqual(["1 run-1/pay", "2 run-1/pay"]);
+      }),
+    ));
+});
+
 describe("the ends of a run", () => {
   it("hands on the file a workflow answers with", () =>
     run(
@@ -588,6 +637,7 @@ describe("the ends of a run", () => {
       }),
     ));
 
+  // @spec INV-WF-025
   it("finds workflows by name and version, and refuses two that are the same", () =>
     run(
       Effect.gen(function* () {

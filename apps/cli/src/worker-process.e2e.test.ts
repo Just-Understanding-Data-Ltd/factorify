@@ -47,6 +47,7 @@ const startWorker = (url: string, verticals: string, name: string): Promise<{ re
   });
 
 describe("factorify worker start, as a process", () => {
+  // @spec INV-WF-003
   it("killed during parallel steps, leaves a run that another worker takes on, repeating only what had not finished", async () => {
     const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
     const dir = tempDir();

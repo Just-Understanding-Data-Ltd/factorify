@@ -50,6 +50,7 @@ describe("an author's workflow", () => {
       }),
     ));
 
+  // @spec INV-WF-021
   it("gives a step that was sent back the note and what it made before, and repeats only what followed it", () =>
     run(
       Effect.gen(function* () {
