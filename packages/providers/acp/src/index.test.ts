@@ -54,6 +54,9 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
     const tool = { sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read" };
     expect(await endOf({ updates: [say("Let me look. "), tool, say("Hello "), say("there")] })).toMatchObject({ success: { text: ANSWER } });
     expect(await endOf({ updates: [say("First.", "m1"), say(ANSWER, "m2")] })).toMatchObject({ success: { text: ANSWER } });
+    // A tool that ends while it speaks does not start another answer.
+    const ended = { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" };
+    expect(await endOf({ updates: [tool, say("Hello "), ended, say("there")] })).toMatchObject({ success: { text: ANSWER } });
   });
 
   // The protocol gives the cost of the whole conversation. Counted as it is, each turn of a long
@@ -90,6 +93,7 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
       expect(trial.seen()).not.toContain("session/prompt");
     };
     await unsupported({ models: { m: [effort] }, stubborn: true }, { reasoning: "high" });
+    await unsupported({ models: { m: [], n: [] }, stubborn: true }, { model: "n" });
     // Its answer to a change of model says nothing of the new one's settings.
     await unsupported({ models: { m: [effort], n: [effort] }, terse: true }, { model: "n", reasoning: "high" });
     expect(await endOf({ models: { m: [effort] }, terse: true }, { reasoning: "high" })).toMatchObject({ _tag: "Success" });

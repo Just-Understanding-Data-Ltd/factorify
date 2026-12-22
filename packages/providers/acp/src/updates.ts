@@ -56,10 +56,10 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
   const readTool = (update: Schema.JsonObject): LineEvents | undefined => {
     const changed = Option.getOrUndefined(decodeToolCall(update));
     if (changed?.toolCallId === undefined) return undefined;
+    // The agent's last message is its answer, and text after a new tool call starts another one.
+    if (!tools.has(changed.toolCallId)) answer = "";
     const tool = { ...tools.get(changed.toolCallId), ...changed };
     tools.set(changed.toolCallId, tool);
-    // The agent's last message is its answer, and text after a tool call starts another one.
-    answer = "";
     return {
       events: [
         {
