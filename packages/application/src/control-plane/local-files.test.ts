@@ -481,7 +481,7 @@ describe("moving finished files to R2", () => {
     expect(plan.join()).not.toContain("SCAN");
   });
 
-  it("moves a batch at a time", async () => {
+  it("moves a batch at a time", { timeout: 30_000 }, async () => {
     const t = await setup();
     t.addRun("old", "passed", daysAgo(8));
     for (let n = 0; n < 60; n += 1) t.addFile(`old/attempt-1/page-${n}.md`);

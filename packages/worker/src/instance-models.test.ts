@@ -12,8 +12,12 @@ import { fakeProgram } from "./test-support";
 const machine = (hangs = false) => {
   const dir = tempDir();
   const calls = join(dir, "calls");
-  const list = JSON.stringify({ models: [{ slug: "gpt-a", supported_reasoning_levels: [{ effort: "low" }] }] });
-  const binaryPath = fakeProgram(dir, "codex-2", [`echo "$* $CODEX_HOME" >> '${calls}'`, hangs ? "exec sleep 60" : `echo '${list}'`]);
+  const answers = [{ id: 1, result: {} }, { id: 2, result: { data: [{ id: "gpt-a", supportedReasoningEfforts: [{ reasoningEffort: "low" }] }] } }];
+  const binaryPath = fakeProgram(dir, "codex-2", [
+    `echo "$1 $CODEX_HOME" >> '${calls}'`,
+    // The request, and for the list also the notice before it.
+    ...(hangs ? ["exec sleep 60"] : ["read asked", `echo '${JSON.stringify(answers[0])}'`, "read ready", "read asked", `echo '${JSON.stringify(answers[1])}'`]),
+  ]);
   const reports: Array<Parameters<ControlPlaneClient["updateOAuthFlow"]>[0]> = [];
   const stop = new AbortController();
   const report = makeModelReporter(
@@ -37,7 +41,7 @@ describe("the models a worker reports", () => {
       report([instance("codex-b", "codex-app-server"), instance("kiro", "kiro-acp"), instance("later", "of-a-newer-version"), instance("router", "openai-compat")]),
     );
     expect(reports).toMatchObject([{ workerId: "w1", providerModels: [{ providerId: "codex-b", models: [{ id: "gpt-a", options: [{ id: "reasoning_effort", role: "reasoning" }] }] }] }]);
-    expect(calls()).toEqual(["debug models /srv/codex-b"]);
+    expect(calls()).toEqual(["app-server /srv/codex-b"]);
   });
 
   it("are no longer waited for once the worker stops, and never asked for after", async () => {

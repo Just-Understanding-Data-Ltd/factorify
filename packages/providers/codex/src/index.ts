@@ -1,190 +1,155 @@
-/** Codex: `codex exec --json`. */
+/** Codex: `codex app-server`, over the protocol its own apps use. */
 import { join } from "node:path";
 import {
-  type AgentLine,
+  type AgentProvider,
   chosenModel,
-  type LineEvents,
-  messageEvent,
-  type OptionDescriptor,
+  imagesRefused,
+  makeTurnLog,
+  modelsPerInstance,
+  type ProviderInstance,
   type ProviderModel,
-  reasoningOption,
+  reasonOf,
+  settingsFor,
   type SignInStatus,
-  usageEvents,
+  type TurnFailure,
+  turnFailure,
+  type TurnLog,
+  type TurnRequest,
+  type TurnResult,
+  type TurnSettings,
 } from "@tx-agent-kit/provider-core";
-import {
-  type CliAgent,
-  cliProvider,
-  makeIsolatedHome,
-  readAuthFile,
-  safeCopyIfNotDesktop,
-  statusFromFile,
-  TOOL_PATIENCE_SEC,
-  TOOL_SERVER,
-  TOOLS_TOKEN,
-} from "@tx-agent-kit/provider-core/node";
-import { Option, Schema } from "effect";
+import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile, type ToolServer, withTools } from "@tx-agent-kit/provider-core/node";
+import { Deferred, Effect, type Option, type Schema } from "effect";
+import type { Connection, ParamsOf } from "./connection";
+import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";
 import { codexInfo } from "./info";
+import { EFFORT, readModels, SERVICE_TIER } from "./models";
+import { BIN, GOODBYE, HOME_VARIABLE, withCodex } from "./program";
+import { decodeOpened, decodeTurnStarted } from "./protocol";
 
-const EFFORT = "reasoning_effort";
-const SERVICE_TIER = "service_tier";
+const { displayName } = codexInfo;
+
+/** Getting ready takes seconds. The turn's own time is for the prompt. */
+const SETUP_TIMEOUT = "60 seconds";
+const LISTING_TIMEOUT = "20 seconds";
+
+type Opening = ParamsOf<"thread/start"> & ParamsOf<"thread/resume"> & ParamsOf<"thread/fork">;
+/** What holds in every conversation, new or opened again, whatever it or a file of settings said before. */
+const SAFEGUARDS: Pick<Opening, "sandbox" | "approvalPolicy"> = { sandbox: "read-only", approvalPolicy: "never" };
+
+const inTime = <A>(work: Effect.Effect<A, TurnFailure>, duration: typeof SETUP_TIMEOUT | typeof LISTING_TIMEOUT): Effect.Effect<A, TurnFailure> =>
+  Effect.timeoutOrElse(work, { duration, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });
+
+/** Codex's answer to a request; an error, or an answer it should not have, fails the turn. */
+const ask = <M extends Parameters<Connection["request"]>[0]>(link: Connection, method: M, params: ParamsOf<M>): Effect.Effect<Schema.Json, TurnFailure> =>
+  link.request(method, params).pipe(
+    Effect.catchTag("Refusal", ({ message }) => Effect.fail(turnFailure(reasonOf(message) ?? "failed", `${displayName} refused ${method}: ${message}`))),
+  );
+const readable = <A>(asked: string, answer: Option.Option<A>): Effect.Effect<A, TurnFailure> =>
+  Effect.mapError(Effect.fromOption(answer), () => turnFailure("failed", `${displayName} answered ${asked} with something that cannot be read`));
+
+/** The start of every connection, with the operator's key when there is one. */
+const greet = (link: Connection, { setup }: ProviderInstance): Effect.Effect<void, TurnFailure> =>
+  Effect.gen(function* () {
+    yield* ask(link, "initialize", { clientInfo: { name: "factorify", title: "Factorify", version: "1.0.0" }, capabilities: null });
+    link.notify({ method: "initialized" });
+    const apiKey = configuredKey(setup);
+    if (apiKey !== undefined) yield* ask(link, "account/login/start", { type: "apiKey", apiKey });
+  });
+
+const textSetting = (settings: TurnSettings, id: string): string | undefined => (typeof settings[id] === "string" ? settings[id] : undefined);
+
+/** Open the conversation and put the prompt to it. */
+const begin = (link: Connection, request: TurnRequest, settings: TurnSettings, log: TurnLog) =>
+  Effect.gen(function* () {
+    yield* greet(link, request);
+    const { conversation, workspacePath: cwd, prompt } = request;
+    const model = chosenCodexModel(request.model);
+    const opening: Pick<Opening, "cwd" | "model"> = { cwd, ...(model === undefined ? {} : { model }), ...SAFEGUARDS };
+    // What was said before is Codex's to know: none of it is of this turn.
+    const again = (threadId: string): Pick<Opening, "threadId" | "excludeTurns"> => ({ threadId, excludeTurns: true });
+    const opened = yield* conversation === undefined
+      ? ask(link, "thread/start", opening)
+      : ask(link, conversation.fork ? "thread/fork" : "thread/resume", { ...again(conversation.nativeSessionId), ...opening });
+    const { thread, sandbox, approvalPolicy } = yield* readable("the opening of a conversation", decodeOpened(opened));
+    // A policy of the machine's owner can change what was asked for.
+    if (sandbox.type !== "readOnly" || approvalPolicy !== SAFEGUARDS.approvalPolicy) {
+      return yield* turnFailure("failed", `${displayName} did not open the conversation read-only, so its turn was not started`);
+    }
+    log.add({ nativeSessionId: thread.id, events: [] });
+    const effort = textSetting(settings, EFFORT);
+    const serviceTier = textSetting(settings, SERVICE_TIER);
+    const chosen: Pick<ParamsOf<"turn/start">, "effort" | "serviceTier"> = { ...(effort === undefined ? {} : { effort }), ...(serviceTier === undefined ? {} : { serviceTier }) };
+    const started = yield* ask(link, "turn/start", { threadId: thread.id, input: [{ type: "text", text: prompt, text_elements: [] }], ...chosen });
+    const { turn } = yield* readable("turn/start", decodeTurnStarted(started));
+    return { threadId: thread.id, turnId: turn.id };
+  });
+
+const outcomeOf = ({ status, error }: TurnEnd, log: TurnLog): TurnResult | TurnFailure => {
+  const text = log.answer();
+  if (status === "completed") return text ? { ...log.facts(), text } : turnFailure("failed", `${displayName} ended without an answer`);
+  const failure = error ? failureFrom(error) : turnFailure(status === "interrupted" ? "interrupted" : "failed", `${displayName}'s turn ended early (${status})`);
+  return turnFailure(failure.reason, failure.message, { said: text || failure.message });
+};
+
+const runTurn = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
+  Effect.gen(function* () {
+    const log = makeTurnLog(request.onOutput);
+    const ended = yield* Deferred.make<TurnEnd, TurnFailure>();
+    const reader: TurnReader = makeTurnReader(request.turnId, { onOutput: log.add, onEnd: (end) => Deferred.doneUnsafe(ended, Effect.succeed(end)) });
+    return yield* withCodex(
+      request,
+      { cwd: () => request.workspacePath, log, tools, onNotice: reader.receive, onLost: (failure) => Deferred.doneUnsafe(ended, Effect.fail(failure)) },
+      (link) =>
+        Effect.gen(function* () {
+          const turn = yield* inTime(begin(link, request, settings, log), SETUP_TIMEOUT);
+          reader.begin(turn.threadId, turn.turnId);
+          const end = yield* Deferred.await(ended).pipe(
+            // It ends the commands it runs, which may not be in its own process group.
+            Effect.onInterrupt(() => link.request("turn/interrupt", turn).pipe(Effect.timeoutOption(GOODBYE), Effect.ignore)),
+          );
+          const outcome = outcomeOf(end, log);
+          return "text" in outcome ? outcome : yield* outcome;
+        }),
+    ).pipe(
+      // Whatever went wrong, the conversation it went wrong in is known by then.
+      Effect.mapError(({ reason, message, retryable, said, exitCode }) => turnFailure(reason, message, { ...log.facts(), retryable, said, exitCode })),
+    );
+  });
+
+const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
+  withCodex(instance, { cwd: () => modelsFolder(instance.host), log: makeTurnLog(() => undefined), onNotice: () => undefined, onLost: () => undefined }, (link) =>
+    inTime(
+      Effect.gen(function* () {
+        yield* greet(link, instance);
+        return yield* readable("model/list", readModels(yield* ask(link, "model/list", {})));
+      }),
+      LISTING_TIMEOUT,
+    ),
+  );
+
+const chosenCodexModel = (model: string): string | undefined => chosenModel(model, /^codex:/, "gpt-5.4-codex");
 
 /** What `auth.json` holds for a sign-in with an account. */
 const ACCOUNT = ["tokens", "personal_access_token", "agent_identity"];
 
-const decodeCatalog = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      models: Schema.Array(
-        Schema.Struct({
-          slug: Schema.String,
-          display_name: Schema.optional(Schema.String),
-          visibility: Schema.optional(Schema.String),
-          default_reasoning_level: Schema.optional(Schema.NullOr(Schema.String)),
-          supported_reasoning_levels: Schema.optional(
-            Schema.Array(Schema.Struct({ effort: Schema.String, description: Schema.optional(Schema.NullOr(Schema.String)) })),
-          ),
-          service_tiers: Schema.optional(
-            Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.optional(Schema.NullOr(Schema.String)) })),
-          ),
-        }),
-      ),
-    }),
-  ),
-);
+const models = modelsPerInstance(listModels);
 
-/** `codex debug models`: the models of the account, without those Codex hides from its own picker. */
-const readModels = (stdout: string): ReadonlyArray<ProviderModel> | undefined =>
-  Option.getOrUndefined(decodeCatalog(stdout))
-    ?.models.filter(({ visibility }) => visibility !== "hide")
-    .map((model) => {
-      const levels = (model.supported_reasoning_levels ?? []).map(({ effort, description }) => ({ id: effort, description: description ?? undefined }));
-      const tiers = (model.service_tiers ?? []).map(({ id, name, description }) => ({ id, label: name, ...(description ? { description } : {}) }));
-      const options: ReadonlyArray<OptionDescriptor> = [
-        ...(levels.length > 0 ? [reasoningOption(EFFORT, "Reasoning effort", levels, model.default_reasoning_level)] : []),
-        ...(tiers.length > 0 ? [{ id: SERVICE_TIER, label: "Service tier", type: "select" as const, options: tiers }] : []),
-      ];
-      return { id: model.slug, label: model.display_name ?? model.slug, options };
-    });
-
-/** Codex restarts item ids (item_0, item_1, ...) in every run, so they are scoped to the turn. */
-const readItem = ({ type, item }: AgentLine, turnId: string, seq: number): LineEvents | undefined => {
-  if (!item) return undefined;
-  const status = type === "item.completed" ? "completed" : "inProgress";
-  const itemId = (fallback: string) => (item.id ? `${turnId}_${item.id}` : `${turnId}_${fallback}`);
-  if (item.type === "agent_message" && item.text) {
-    return {
-      finalAssistantText: item.text,
-      events: [messageEvent(turnId, item.text, { done: status === "completed", itemId: itemId("msg") })],
-    };
-  }
-  if (item.type === "reasoning" && item.text) {
-    return {
-      events: [
-        {
-          itemId: itemId(`reason_${seq}`),
-          itemType: "reasoning",
-          status,
-          title: item.text.slice(0, 80).replace(/\s+/g, " "),
-          detailText: item.text,
-        },
-      ],
-    };
-  }
-  if (item.type === "command_execution") {
-    return {
-      events: [
-        {
-          itemId: itemId(`cmd_${seq}`),
-          itemType: "command_execution",
-          status,
-          title: item.command || "command",
-          detailText: item.aggregated_output || "",
-          payloadJson: JSON.stringify({ command: item.command ?? "", exitCode: item.exit_code ?? 0 }),
-        },
-      ],
-    };
-  }
-  if (item.type === "mcp_tool_call") {
-    return {
-      events: [
-        {
-          itemId: itemId(`tool_${seq}`),
-          itemType: "mcp_tool_call",
-          status: item.status === "failed" ? "failed" : status,
-          title: item.tool || "Tool",
-          detailText: JSON.stringify(item.arguments ?? {}, null, 2),
-        },
-      ],
-    };
-  }
-  return undefined;
-};
-
-export const codexAgent: CliAgent = {
+export const codexProvider: AgentProvider = {
   info: codexInfo,
-  capabilities: { resume: true, fork: true, models: true, tools: true },
-  bin: "codex",
-  homeVariable: "CODEX_HOME",
-  chosenModel: (model) => chosenModel(model, /^codex:/, "gpt-5.4-codex"),
-  listModels: { start: { args: ["debug", "models"] }, read: readModels },
+  capabilities: { resume: true, fork: true, images: false, models: true, tools: true },
+  models,
+  missingSetup: () => undefined,
+  isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
   // No fallbackOptions: which levels there are depends on the model.
-  turn: ({ model, settings, prompt, nativeSessionId, fork, baseUrl, tools }) => {
-    const override = (key: string, value: string | number | boolean | ReadonlyArray<string> | undefined) => (value === undefined ? [] : ["-c", `${key}=${JSON.stringify(value)}`]);
-    const lend = (key: string, value: string | number | boolean | ReadonlyArray<string>) => override(`mcp_servers.${TOOL_SERVER}.${key}`, value);
-    const toolArgs = tools
-      ? [
-          ...lend("url", tools.url),
-          ...lend("bearer_token_env_var", TOOLS_TOKEN),
-          ...lend("enabled_tools", tools.names),
-          // Nobody is there to approve a call, and these are the caller's own.
-          ...lend("default_tools_approval_mode", "approve"),
-          // It does not start without them.
-          ...lend("required", true),
-          ...lend("tool_timeout_sec", TOOL_PATIENCE_SEC),
-        ]
-      : [];
-    const configArgs = [
-      ...(model === undefined ? [] : ["--model", model]),
-      ...override("model_reasoning_effort", settings[EFFORT]),
-      ...override("service_tier", settings[SERVICE_TIER]),
-      ...override("openai_base_url", baseUrl),
-      ...toolArgs,
-    ];
-    return {
-      // "-" has it read the prompt from its input: an argument could be taken for a flag, and has a maximum length.
-      stdinText: prompt,
-      args: nativeSessionId
-        ? [
-            "exec",
-            fork ? "fork" : "resume",
-            nativeSessionId,
-            "--json",
-            "--skip-git-repo-check",
-            // These two have no --sandbox flag; the config override keeps them read-only whatever
-            // the copied ~/.codex/config.toml says.
-            "-c",
-            'sandbox_mode="read-only"',
-            ...configArgs,
-            "-",
-          ]
-        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...configArgs, "-"],
-    };
-  },
-  // Unlike OPENAI_API_KEY, this one goes before a ChatGPT sign-in.
-  apiKeyEnv: (apiKey) => ({ CODEX_API_KEY: apiKey }),
-  readLine: (line, turnId, seq) =>
-    line.type === "item.completed" || line.type === "item.started"
-      ? readItem(line, turnId, seq)
-      : line.type === "turn.completed"
-        ? { events: usageEvents(turnId, line.usage) }
-        : undefined,
-  isolateHome: (realHome, isolatedHome) => {
-    makeIsolatedHome(realHome, isolatedHome, [".codex"]);
-    const codexHome = join(isolatedHome, ".codex");
-    for (const file of ["auth.json", "config.toml"]) safeCopyIfNotDesktop(join(realHome, ".codex", file), join(codexHome, file));
-    return { env: { HOME: isolatedHome, CODEX_HOME: codexHome } };
-  },
-  signIn: {
+  runTurn: (request) =>
+    Effect.gen(function* () {
+      const refused = imagesRefused(displayName, request.images);
+      if (refused) return yield* refused;
+      const settings = yield* settingsFor({ displayName, models: models(request) }, chosenCodexModel(request.model), request);
+      return yield* withTools(displayName, request.tools, (tools) => runTurn(request, settings, tools));
+    }),
+  signIn: programSignIn(BIN, HOME_VARIABLE, {
     loginArgs: ["login", "--device-auth"],
     hosts: ["auth.openai.com", "chatgpt.com", "openai.com"],
     command: "codex login",
@@ -196,7 +161,5 @@ export const codexAgent: CliAgent = {
           ? { oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" }
           : { oauthStatus: "unauthenticated", oauthAccount: null };
       }),
-  },
+  }),
 };
-
-export const codexProvider = cliProvider(codexAgent);

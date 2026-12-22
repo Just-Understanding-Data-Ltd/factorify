@@ -88,6 +88,8 @@ A *factory* is a workflow plus what is needed to run it well: a scoring rubric, 
 
 Every folder in `verticals/` except the example is git-ignored, so your prompts and rules stay private. See [verticals](verticals/README.md).
 
+They can also live [in a project of your own](docs/WORKFLOWS.md#in-a-project-of-your-own), with your own worker script.
+
 ## Workers
 
 A worker connects out to the control plane and asks for work, so it can run on any machine that can reach it. `pnpm factorify worker start` takes every workflow in `verticals/`. To choose them in code:
