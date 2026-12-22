@@ -38,13 +38,13 @@ const VERTICAL = `export const plugin = {
       name: "Factory",
       version: "1",
       outputType: "video/mp4",
-      stagesJson: "[]",
+      workflow: { name: "film", version: 1 },
       defaultRubricId: "rb",
       approvalMode: "needs_human_approve",
       defaultAnnotationView: {
         verdictActions: [
           { id: "good", label: "Good", hotkey: "G", tone: "positive", workflowDecision: "approved" },
-          { id: "fac-nested", name: "Nested", version: "1", outputType: "video/mp4", stagesJson: "[]" },
+          { id: "fac-nested", name: "Nested", version: "1", outputType: "video/mp4", workflow: { name: "film", version: 1 } },
         ],
       },
     },
@@ -104,6 +104,14 @@ describe("vertical plugin loading", () => {
     expect(plugin?.factories).toEqual([factory]);
   });
 
+  it("skips a factory without a workflow, says why, and keeps the others", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { workflow: _, ...old } = { ...factory, id: "old" };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [old, factory] });
+    expect(plugin?.factories.map(({ id }) => id)).toEqual(["news"]);
+    expect(warnings).toEqual([expect.stringContaining("factory old has no workflow, so nothing could carry out its runs, and was skipped")]);
+  });
+
   it("a vertical that fails to import is skipped, and the others still load", async () => {
     const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
     dirs.push(root);
@@ -131,7 +139,7 @@ describe("vertical annotation views", () => {
     return `export const plugin = {
   id: "view-vertical", name: "Views", version: "1.0.0",
   rubrics: [{ id: "rb", name: "Rubric", version: "1", passThreshold: 80, criteriaJson: "[]" }],
-  factories: [{ id: "fac-v", name: "F", version: "1", outputType: "video/mp4", stagesJson: "[]", defaultRubricId: "rb",
+  factories: [{ id: "fac-v", name: "F", version: "1", outputType: "video/mp4", workflow: { name: "film", version: 1 }, defaultRubricId: "rb",
     approvalMode: "needs_human_approve", defaultAnnotationView: ${view} }],
   arms: [],
 };

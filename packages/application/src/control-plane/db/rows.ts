@@ -65,14 +65,13 @@ export const FactoryRow = Schema.Struct({
   name: Schema.String,
   version: Schema.String,
   output_type: Schema.String,
-  stages_json: Schema.String,
   default_rubric_id: Schema.String,
   approval_mode: Schema.String,
   auto_approve_min_score: Schema.NullOr(Schema.Number),
   plugin_id: Schema.String,
   updated_at: Schema.String,
   payload_schema_json: Schema.String,
-  /** The typed workflow its runs carry out; both null for a factory of stages. */
+  /** The typed workflow its runs carry out; both null for a factory whose vertical has yet to be loaded with one. */
   workflow_name: Schema.NullOr(Schema.String),
   workflow_version: Schema.NullOr(Schema.Number),
 });

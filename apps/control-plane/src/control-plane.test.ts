@@ -5,11 +5,10 @@ import { buildR2SignedRequest } from "@tx-agent-kit/application/control-plane";
 import { articleWorker, Enqueued, must, readJson, testServers } from "./test-http";
 
 describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, AnnotationView)", () => {
-  const { boot, exampleVerticals } = testServers();
+  const { boot } = testServers();
 
   it("runs full worker lifecycle, CSV bulk push, SessionStore mapping, Approval suspend/resume, AnnotationView customization, Andon Cord, and WAL backup", async () => {
     const { srv, base, dir } = await boot({
-      verticalsDir: exampleVerticals(),
       workerBearerToken: "secret-tok",
     });
 
@@ -26,7 +25,7 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
     // 2. Worker auth + register + heartbeat
     const unauth = await fetch(`${base}/v1/workers/register`, {
       method: "POST",
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"] }),
+      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"], workflows: ["article@1"] }),
     });
     expect(unauth.status).toBe(401);
 

@@ -88,11 +88,10 @@ export const AgentMessageCreateInputSchema = Schema.Struct({
 export type AgentMessageCreateInput = typeof AgentMessageCreateInputSchema.Type;
 
 export const RunResumeInputSchema = Schema.Struct({
-  /** The stage or workflow step to go back to. A run of stages must name one; a typed workflow without one carries on where it failed. */
+  /** The step to go back to. Without one the run carries on where it failed. */
   fromStage: Schema.optional(Schema.String),
   invalidateDownstream: Schema.optional(Schema.Boolean),
   note: Schema.optional(Schema.String),
-  nodeInputsJson: Schema.optional(Schema.String),
   mode: Schema.optional(Schema.Literals(["resume", "fork"])),
   prompt: Schema.optional(Schema.String),
   attachmentIds: Schema.optional(Schema.Array(Schema.String)),

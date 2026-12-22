@@ -15,11 +15,11 @@ import {
 } from "./runs";
 import { awaitRunSignal, sendRunSignal } from "./workflow-signals";
 import { claimRun, registerWorker } from "./workers";
-import { openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
 
 // The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async () => {
-  const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps());
+  const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
   await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
   await Effect.runPromise(
     deps.queueAndon.pushBatch("default", {
@@ -47,7 +47,7 @@ const activity = {
 
 /** Worker w1 claims run_root, so it holds the lease of attempt 1. */
 const claimRoot = async (deps: Awaited<ReturnType<typeof setup>>["deps"]) => {
-  await Effect.runPromise(deps.workerRegistry.register({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [] }));
+  await Effect.runPromise(deps.workerRegistry.register({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }));
   const claimed = await Effect.runPromise(
     deps.execRepo.claimNextRun("w1", { leaseTtlSec: 90, dailySpendCapMillicents: null, now: new Date() }),
   );
@@ -145,7 +145,7 @@ describe("run use cases", () => {
     );
     expect(sent.matchedWaiter).toBe(false);
     // Only the worker holding the run may await it (INV-DUR-014).
-    await Effect.runPromise(registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [] }));
+    await Effect.runPromise(registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }));
     await Effect.runPromise(claimRun.run(deps, { workerId: "w1" }));
     const awaited = await Effect.runPromise(
       awaitRunSignal.run(deps, { runId: "run_root", signalName: "override_params", workerId: "w1", attempt: 1 }),

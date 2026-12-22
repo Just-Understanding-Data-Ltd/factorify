@@ -2,12 +2,13 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeUseCaseInput } from "../use-case";
 import { controlPlaneUseCases } from "./index";
-import { failureCode, openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
+import { failureCode } from "./testing";
 import { awaitRunSignal, sendRunSignal } from "./workflow-signals";
 
 // The use cases run on the exact production DDL (runMigrations), indexes included.
 const setup = async () => {
-  const testDeps = await Effect.runPromise(openUseCaseTestDeps());
+  const testDeps = await Effect.runPromise(openFactoryTestDeps());
   const { deps } = testDeps;
   await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
   await Effect.runPromise(
@@ -39,7 +40,7 @@ const execute = (deps: Awaited<ReturnType<typeof setup>>["deps"], id: string, ra
 
 /** Worker w1 claims run_root, which makes its attempt 1. */
 const claimRoot = async (deps: Awaited<ReturnType<typeof setup>>["deps"]) => {
-  await Effect.runPromise(execute(deps, "workers.register", { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [] }));
+  await Effect.runPromise(execute(deps, "workers.register", { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }));
   await Effect.runPromise(execute(deps, "workers.claim", { workerId: "w1" }));
 };
 

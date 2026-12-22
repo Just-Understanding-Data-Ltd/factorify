@@ -47,7 +47,7 @@ const EXAMPLE_PLUGIN = {
       approvalMode: "needs_human_approve",
     },
   ],
-  arms: [{ id: "arm-article", factoryId: "example-editorial", slug: "baseline", status: "active", configJson: "{}" }],
+  arms: [],
 };
 
 /** A worker that can carry out `article@1`, as it calls a control plane over HTTP. */
@@ -83,11 +83,26 @@ export const testServers = () => {
     return dir;
   };
 
-  /** Starts a control plane whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
+  /** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`. */
+  const exampleVerticals = (): string => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "example"));
+    writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(EXAMPLE_PLUGIN)};`);
+    return dir;
+  };
+
+  /** Starts a control plane with `example-editorial` whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
   const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
     const { dir = tempDir(), ...overrides } = options;
     const srv = await Effect.runPromise(
-      startControlPlaneServer({ host: "127.0.0.1", port: 0, dbPath: join(dir, "control-plane.db"), secretsKeyPath: join(dir, "secrets.key"), ...overrides }),
+      startControlPlaneServer({
+        host: "127.0.0.1",
+        port: 0,
+        dbPath: join(dir, "control-plane.db"),
+        secretsKeyPath: join(dir, "secrets.key"),
+        verticalsDir: exampleVerticals(),
+        ...overrides,
+      }),
     );
     let open = true;
     const close = async () => {
@@ -101,13 +116,5 @@ export const testServers = () => {
     return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close, sweep };
   };
 
-  /** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`. */
-  const exampleVerticals = (): string => {
-    const dir = tempDir();
-    mkdirSync(join(dir, "example"));
-    writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(EXAMPLE_PLUGIN)};`);
-    return dir;
-  };
-
-  return { boot, tempDir, exampleVerticals };
+  return { boot, tempDir };
 };

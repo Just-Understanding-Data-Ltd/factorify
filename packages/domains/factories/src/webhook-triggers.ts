@@ -9,10 +9,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { parseJsonObject, resolveRunArm, seedFromKey } from "@tx-agent-kit/bandit-arms";
-import { insertQueuedRootRun } from "@tx-agent-kit/factory-runs";
+import { factoryRefusal, insertQueuedRootRun } from "@tx-agent-kit/factory-runs";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { findControlPlaneFactory } from "./control-plane-factories";
 import { webhookDeliveries, webhookTriggers } from "./schema";
 import {
   mapWebhookToFactoryPayload,
@@ -139,6 +138,10 @@ const attempt = <A>(op: string, body: () => A): Effect.Effect<A, WebhookTriggerE
     catch: (err) => new WebhookTriggerError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
   });
 
+/** Fails with the rule a transaction body reported, or succeeds with its value. */
+const orFail = <A>(result: A | WebhookTriggerError): Effect.Effect<A, WebhookTriggerError> =>
+  result instanceof WebhookTriggerError ? Effect.fail(result) : Effect.succeed(result);
+
 const selectTrigger = (db: ControlPlaneSqlite, id: string): WebhookTrigger | undefined =>
   db.select().from(webhookTriggers).where(eq(webhookTriggers.id, id)).get();
 
@@ -147,7 +150,7 @@ const ingestInTx = (
   tx: ControlPlaneSqlite,
   cipher: WebhookSecretCipher,
   params: IngestDeliveryInput,
-): WebhookDeliveryOutcome => {
+): WebhookDeliveryOutcome | WebhookTriggerError => {
   const now = new Date().toISOString();
   const trigger = selectTrigger(tx, params.triggerId);
   if (!trigger) return { status: "not_found", detail: "Webhook trigger not found" };
@@ -177,6 +180,10 @@ const ingestInTx = (
       detail: `Duplicate delivery "${deliveryKey}" ignored idempotently`,
     };
   }
+
+  // Refused before anything is recorded, so the sender's next try is not taken for a duplicate.
+  const refusal = factoryRefusal(tx, trigger.factory_id);
+  if (refusal !== undefined) return new WebhookTriggerError({ code: "bad_request", message: refusal });
 
   // Filters and payload mapping read fields, so anything but a JSON object counts as {}.
   const payload = parseJsonObject(params.rawBody);
@@ -275,8 +282,9 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: WebhookSecre
     return attempt("tx", () =>
       db.transaction(
         (tx) => {
-          // A trigger for a factory that does not exist would accept deliveries that can never run.
-          if (!findControlPlaneFactory(tx, factoryId)) return undefined;
+          // A trigger for a factory that cannot run would accept deliveries for nothing.
+          const refusal = factoryRefusal(tx, factoryId);
+          if (refusal !== undefined) return new WebhookTriggerError({ code: "bad_request", message: refusal });
           const now = new Date().toISOString();
           const id = shortId("wh");
           const signingSecret =
@@ -301,16 +309,14 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: WebhookSecre
             })
             .run();
           const row = selectTrigger(tx, id);
-          return row ? { trigger: toView(row), signingSecretOnce: signingSecret } : undefined;
+          return row
+            ? { trigger: toView(row), signingSecretOnce: signingSecret }
+            : new WebhookTriggerError({ code: "db_error", message: `Webhook trigger "${id}" was not kept` });
         },
         { behavior: "immediate" },
       ),
     ).pipe(
-      Effect.flatMap((created) =>
-        created
-          ? Effect.succeed(created)
-          : Effect.fail(new WebhookTriggerError({ code: "bad_request", message: `Unknown factory "${factoryId}"` })),
-      ),
+      Effect.flatMap(orFail),
     );
   },
 
@@ -368,7 +374,9 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: WebhookSecre
    * atomically.
    */
   ingestDelivery: (params: IngestDeliveryInput): Effect.Effect<WebhookDeliveryOutcome, WebhookTriggerError> =>
-    attempt("tx", () => db.transaction((tx) => ingestInTx(tx, cipher, params), { behavior: "immediate" })),
+    attempt("tx", () => db.transaction((tx) => ingestInTx(tx, cipher, params), { behavior: "immediate" })).pipe(
+      Effect.flatMap(orFail),
+    ),
 
   /** Sign a body with the trigger's own secret; null when the trigger or its secret is gone. */
   signForTest: (triggerId: string, rawBody: string): Effect.Effect<string | null, WebhookTriggerError> =>

@@ -1,16 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
 import { Effect, Schema } from "effect";
-import { expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { signWebhookPayload } from "@tx-agent-kit/factories";
 import { pinnedWorkflow } from "@tx-agent-kit/factory-runs";
 import { runMigrations } from "../db/migrations";
 import { openSqliteDb } from "../db/sqlite";
 import { checkVerticalPlugin, registerVerticalPlugin } from "../plugins";
-import { ARTICLE, factory, ok, openWorkflowTest } from "./testing";
+import { addStagesFactory, ARTICLE, factory, ok, openWorkflowTest, T0, type WorkflowTest } from "./testing";
 import { resolveApproval } from "../use-cases/approvals";
 import { addBenchmarkCase, replayBenchmark } from "../use-cases/benchmarks";
 import { proposeTopics } from "../use-cases/queues";
@@ -23,8 +19,6 @@ it("pins the factory's workflow on a run however it is created, over anything th
   const t = yield* openWorkflowTest();
   const forged = { workflow: { name: "forged", version: 9 } };
   yield* t.push("pushed", "fac", forged);
-  yield* t.push("staged", "stages", forged);
-  yield* t.push("unknown", "no-such-factory", forged);
   yield* spawnChildRun.run(t.deps, { parentRunId: "pushed", parentStageId: "a", factoryId: "fac", runId: "spawned", title: "C", payloadJson: JSON.stringify(forged) });
   const topics = yield* proposeTopics.run(t.deps, { queueId: "default", factoryId: "fac", topics: [{ title: "Topic", payloadJson: JSON.stringify(forged) }] });
   const { schedule } = yield* createSchedule.run(t.deps, { name: "Nightly", factoryId: "fac", cronExpr: "0 3 * * *" });
@@ -50,10 +44,80 @@ it("pins the factory's workflow on a run however it is created, over anything th
   }
   expect([...pins.values()].filter((pin) => pin.factoryId === "fac" && pin.workflow?.name !== "article")).toEqual([]);
   expect([...pins.keys()].some((id) => id.startsWith("whrun"))).toBe(true);
-  expect(pins.get("staged")?.workflow).toBeUndefined();
-  expect(pins.get("unknown")?.workflow).toBeUndefined();
   t.close();
 })));
+
+describe("a factory that cannot run", () => {
+  const cannotRun = ["old", "no-such-factory"];
+  const runs = (t: WorkflowTest) => t.db.raw.prepare(`SELECT id FROM factory_runs ORDER BY id`).all().map((row) => row["id"]);
+  /** What a refused call said. */
+  const refusal = <A, E extends { readonly code: string; readonly message: string }, R>(call: Effect.Effect<A, E, R>) =>
+    call.pipe(Effect.match({ onSuccess: () => "queued", onFailure: ({ code, message }) => `${code}: ${message}` }));
+
+  it("has every way of queueing a run refused as a bad request that names it", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* openWorkflowTest();
+    addStagesFactory(t.db, "old");
+    yield* t.push("parent");
+    for (const factoryId of cannotRun) {
+      const refused = [
+        refusal(t.push("pushed", factoryId)),
+        refusal(proposeTopics.run(t.deps, { queueId: "default", factoryId, topics: [{ title: "Topic", payloadJson: "{}" }] })),
+        refusal(spawnChildRun.run(t.deps, { parentRunId: "parent", parentStageId: "a", factoryId, title: "C", payloadJson: "{}" })),
+        refusal(createWebhook.run(t.deps, { name: "Hook", factoryId })),
+        refusal(
+          createSchedule.run(t.deps, { name: "Nightly", factoryId, cronExpr: "0 3 * * *" }).pipe(
+            Effect.flatMap(({ schedule }) => triggerSchedule.run(t.deps, { scheduleId: schedule.id })),
+          ),
+        ),
+      ];
+      for (const said of yield* Effect.all(refused)) {
+        expect(said).toMatch(/^bad_request: /);
+        expect(said).toContain(`"${factoryId}"`);
+      }
+    }
+    expect(runs(t)).toEqual(["parent"]);
+    t.close();
+  })));
+
+  it("has a workflow that waits on a child of it told so", () => Effect.runPromise(Effect.gen(function* () {
+    const t = yield* openWorkflowTest();
+    addStagesFactory(t.db, "old");
+    yield* t.push("parent");
+    const run = yield* t.take("parent");
+    const asked = yield* run.ask({ kind: "child", name: "part", factoryId: "old", title: "Part", input: {} });
+    expect(asked).toMatchObject({ state: "ready", outcome: { ok: false, error: { signature: "child_refused" } } });
+    expect(runs(t)).toEqual(["parent"]);
+    t.close();
+  })));
+
+  it("has a due schedule skipped, which says why, and a delivery refused without being remembered", () => Effect.runPromise(Effect.gen(function* () {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    const t = yield* openWorkflowTest();
+    const { schedule } = yield* createSchedule.run(t.deps, { name: "Hourly", factoryId: "fac", cronExpr: "0 * * * *" });
+    const { trigger, signingSecretOnce } = yield* createWebhook.run(t.deps, { name: "Hook", factoryId: "fac" });
+    t.db.raw.exec(`UPDATE factories SET workflow_name = NULL, workflow_version = NULL WHERE id = 'fac'`);
+
+    const fired = yield* t.deps.schedules.tickDueSchedules(new Date(schedule.next_run_at), 3_600);
+    expect(fired).toMatchObject([{ outcome: "skipped", createdRunIds: [] }]);
+    const after = yield* t.deps.schedules.getSchedule(schedule.id);
+    expect(after?.last_error).toContain('"fac" has no workflow');
+    expect(after && after.next_run_at > schedule.next_run_at).toBe(true);
+
+    const deliver = ingestWebhook.run(t.deps, {
+      triggerId: trigger.id,
+      rawBody: "{}",
+      headers: { "x-factorify-signature": signWebhookPayload("{}", signingSecretOnce), "x-delivery-id": "d-1" },
+    });
+    expect(yield* refusal(deliver)).toContain('"fac" has no workflow');
+    expect(runs(t)).toEqual([]);
+    // Once the factory can run, the sender's next try is taken.
+    yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac")] });
+    expect(yield* deliver).toMatchObject({ status: "enqueued" });
+    t.close();
+    vi.useRealTimers();
+  })));
+});
 
 // @spec INV-WF-023
 it("keeps a run on the version it was created with when its factory moves on, through a resume too", () => Effect.runPromise(Effect.gen(function* () {
@@ -69,10 +133,6 @@ it("keeps a run on the version it was created with when its factory moves on, th
   yield* resumeRun.run(t.deps, { runId: "r1" });
   expect(yield* t.claim("w2")).toBeNull();
   expect((yield* t.claim("w1"))?.id).toBe("r1");
-  // A factory that goes back to stages stops naming a workflow.
-  yield* registerVerticalPlugin(t.db, { ...plugin, factories: [factory("fac", { workflow: undefined, stagesJson: "[]" })] });
-  yield* t.push("r3");
-  expect(pinnedWorkflow(t.runRow("r3").manifest_json)).toBeUndefined();
   t.close();
 })));
 
@@ -97,7 +157,7 @@ it("keeps the version through a retry and a rewind", () => Effect.runPromise(Eff
 })));
 
 it("takes only the name and version of the workflow a vertical exports, which is code", () => {
-  const { stagesJson: _none, ...spec } = factory("fac");
+  const spec = factory("fac");
   const circular: { self?: object } = {};
   circular.self = circular;
   const poster = () => "run";
@@ -137,34 +197,14 @@ const NEW_COLUMNS = {
   ],
 } as const;
 
-it("adds the workflow columns to a database that has runs, and leaves those runs as they were", () => Effect.runPromise(Effect.gen(function* () {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-upgrade-"));
-  const path = join(dir, "control-plane.db");
-  const first = yield* openSqliteDb(path);
-  yield* runMigrations(first);
-  first.raw.close();
-  // The database as it was before typed workflows, with a run part of the way through its stages.
-  const old = new DatabaseSync(path);
-  for (const [table, columns] of Object.entries(NEW_COLUMNS)) for (const column of columns) old.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
-  old.exec(
-    `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at) VALUES ('stages', 'S', '1', 'text/markdown', '[{"id":"write"}]', 'rb', 'then');
-     INSERT INTO factory_runs (id, factory_id, queue_id, title, status, current_stage, input_sha256, manifest_json, created_at, updated_at)
-     VALUES ('old', 'stages', 'default', 'Old', 'queued', 'write', 'sha', '{"stageIds":["write"]}', '2026-01-01', '2026-01-01');
-     INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, result_json, created_at, updated_at)
-     VALUES ('j1', 'old', 'write', 'old:write', 'completed', '1', '2026-01-01', '2026-01-01');`,
-  );
-  old.close();
-
-  const t = yield* openWorkflowTest(undefined, path);
+it("adds the workflow columns to a database from before them", () => Effect.runPromise(Effect.gen(function* () {
+  const db = yield* openSqliteDb(":memory:");
+  yield* runMigrations(db);
+  for (const [table, columns] of Object.entries(NEW_COLUMNS)) for (const column of columns) db.raw.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  yield* runMigrations(db);
   for (const [table, columns] of Object.entries(NEW_COLUMNS)) {
-    const now = Schema.decodeUnknownSync(Columns)(t.db.raw.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()).map((c) => c.name);
+    const now = Schema.decodeUnknownSync(Columns)(db.raw.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()).map((c) => c.name);
     expect(now, table).toEqual(expect.arrayContaining([...columns]));
   }
-  expect(yield* t.entries("old")).toEqual([]);
-  expect((yield* t.claim())?.id).toBe("old");
-  // Running the migrations again changes nothing.
-  yield* runMigrations(t.db);
-  expect(t.runRow("old").status).toBe("running");
-  t.close();
-  rmSync(dir, { recursive: true, force: true });
+  db.raw.close();
 })));

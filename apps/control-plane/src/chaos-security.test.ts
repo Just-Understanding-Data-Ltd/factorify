@@ -6,13 +6,12 @@ import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { articleWorker, must, readJson, testServers } from "./test-http";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
-  const { boot, tempDir, exampleVerticals } = testServers();
+  const { boot, tempDir } = testServers();
 
   it("survives full server crash/restart preserving the step journal, a pending review, SessionStore, and custom AnnotationView", async () => {
     const dir = tempDir();
-    const verticalsDir = exampleVerticals();
 
-    const { base: base1, close: close1 } = await boot({ dir, verticalsDir, workerBearerToken: "tok" });
+    const { base: base1, close: close1 } = await boot({ dir, workerBearerToken: "tok" });
     const pushed = await readJson(
       fetch(`${base1}/v1/queues/q1/push`, {
         method: "POST",
@@ -78,7 +77,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
 
     // Stop the server, then boot a second one on the same SQLite file
     await close1();
-    const { base: base2 } = await boot({ dir, verticalsDir, workerBearerToken: "tok" });
+    const { base: base2 } = await boot({ dir, workerBearerToken: "tok" });
 
     // Pending approval survived restart and supports surgical rewind!
     const aprs = await readJson(
@@ -125,8 +124,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
 
   it("takes a paid step's outcome from the journal after a crash, and does not pay for it again", async () => {
     const dir = tempDir();
-    const verticalsDir = exampleVerticals();
-    const first = await boot({ dir, verticalsDir, workerBearerToken: "tok" });
+    const first = await boot({ dir, workerBearerToken: "tok" });
     await fetch(`${first.base}/v1/queues/q1/push`, {
       method: "POST",
       body: JSON.stringify({ factoryId: "example-editorial", items: [{ runId: "paid", title: "Paid", payloadJson: "{}" }] }),
@@ -140,7 +138,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
 
     // The server stops with the run still leased, and the worker is not heard from again.
     await first.close();
-    const { srv, base } = await boot({ dir, verticalsDir, workerBearerToken: "tok" });
+    const { srv, base } = await boot({ dir, workerBearerToken: "tok" });
     const longAgo = new Date(Date.now() - 120_000).toISOString();
     await Effect.runPromise(srv.db.run(`UPDATE workers SET last_heartbeat_at = ?`, [longAgo]));
     await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, now: new Date() }));
@@ -161,7 +159,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
   });
 
   it("enforces atomic single-winner concurrent claim, stale worker 90s reclaim, draining guard, path traversal 400, and Range 206/416", async () => {
-    const { srv, base, dir } = await boot({ verticalsDir: exampleVerticals(), workerBearerToken: "secret" });
+    const { srv, base, dir } = await boot({ workerBearerToken: "secret" });
     const auth = { Authorization: "Bearer secret" };
 
     // Register 2 workers

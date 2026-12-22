@@ -39,21 +39,6 @@ export const listRunSpans = useCase({
     ),
 });
 
-export const getRunDag = useCase({
-  ...contract.getRunDag,
-  deps: ["execRepo", "telRepo", "agentSessions", "workflow", "runSpans"],
-  run: (deps, { runId }) =>
-    Effect.gen(function* () {
-      const run = yield* deps.execRepo.getRun(runId);
-      if (!run) return yield* runNotFound(runId);
-      const factory = yield* deps.telRepo.getFactory(run.factory_id);
-      const journal = yield* deps.workflow.listJournalForRun(runId);
-      const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
-      const spans = yield* deps.runSpans.listForRun(runId).pipe(Effect.mapError(fromDomainError));
-      return { run, stagesJson: factory?.stages_json ?? "[]", journal, sessions, spans };
-    }),
-});
-
 export const listRunMetrics = useCase({
   ...contract.listRunMetrics,
   deps: ["runMetrics"],
@@ -86,4 +71,4 @@ export const recordRunMetric = useCase({
     }),
 });
 
-export const runTelemetryUseCases = [listRuns, listRunSpans, getRunDag, listRunMetrics, recordRunMetric] as const;
+export const runTelemetryUseCases = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;

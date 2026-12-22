@@ -17,8 +17,8 @@ import { failureCode, openUseCaseTestDb } from "./testing";
 const setup = async () => {
   const testDb = await Effect.runPromise(openUseCaseTestDb);
   testDb.db.raw.exec(
-    `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-     VALUES ('demo-fac', 'Demo Factory', '1.0.0', 'video/mp4', '[{"id":"script","kind":"agent"}]', 'rubric-default', datetime('now'));
+    `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+     VALUES ('demo-fac', 'Demo Factory', '1.0.0', 'video/mp4', 'article', 1, 'rubric-default', datetime('now'));
      INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
      VALUES ('arm-base', 'demo-fac', 'baseline', 'active', 10, 7.5, '{"prompt":"v1"}', datetime('now')),
             ('arm-cand', 'demo-fac', 'gepa-v2', 'candidate', 10, 9.2, '{"prompt":"v2"}', datetime('now'));

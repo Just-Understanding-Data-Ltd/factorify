@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Effect, Option, Schema } from "effect";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { hashRunConfig } from "@tx-agent-kit/factories";
-import { computeTopicHash, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@tx-agent-kit/factory-runs";
+import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@tx-agent-kit/factory-runs";
 import { ControlPlaneError, type TopicProposalInput } from "../schemas";
 import { AuditLogRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -213,7 +213,9 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
             message: "Topic proposal exceeds maximum of 500 items per request",
           });
         }
-        return yield* db.withImmediateTx(() => {
+        const proposed = yield* db.withImmediateTx(() => {
+          const refusal = factoryRefusal(db.orm, input.factoryId);
+          if (refusal !== undefined) return new ControlPlaneError({ code: "bad_request", message: refusal });
           const ts = nowIso();
           const findByHash = db.raw.prepare(
             `SELECT id FROM factory_runs WHERE factory_id = ? AND input_sha256 = ? LIMIT 1`,
@@ -285,6 +287,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
 
           return { queueId, accepted, rejected };
         });
+        return proposed instanceof ControlPlaneError ? yield* proposed : proposed;
       }),
 
     getDashboardAnalytics: () =>

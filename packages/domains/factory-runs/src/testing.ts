@@ -28,7 +28,7 @@ export const CONTROL_PLANE_RUNS_DDL = `CREATE TABLE factory_runs (
   arm_id TEXT NOT NULL DEFAULT 'default',
   title TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued',
-  current_stage TEXT NOT NULL DEFAULT 'script',
+  current_stage TEXT NOT NULL DEFAULT '',
   priority TEXT NOT NULL DEFAULT 'normal',
   input_sha256 TEXT NOT NULL,
   manifest_json TEXT NOT NULL,
@@ -114,7 +114,7 @@ export const openDurableWorkflowDb = () => {
     );
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
-      stages_json TEXT NOT NULL DEFAULT '[]', workflow_name TEXT, workflow_version INTEGER
+      workflow_name TEXT, workflow_version INTEGER
     );
     CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL NOT NULL DEFAULT 85);
   `);

@@ -12,9 +12,7 @@ import {
   applyRunReset,
   makeDurableWorkflow,
   planRunReset,
-  recordStageOverride,
   resolveRunAttachments,
-  scheduleActivity,
   type DurableWorkflowError,
   type SendSignalParams,
   type SignalAwaiter,
@@ -58,11 +56,10 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
 
     resumeRunFromStage: (params: {
       readonly runId: string;
-      /** Optional for a typed workflow, which otherwise carries on where it failed. */
+      /** Without one the run carries on where it failed. */
       readonly fromStage?: string;
       readonly invalidateDownstream?: boolean;
       readonly note?: string;
-      readonly nodeInputsJson?: string;
       readonly mode?: "resume" | "fork";
       readonly prompt?: string;
       readonly attachmentIds?: ReadonlyArray<string>;
@@ -103,7 +100,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
           let sessionId: string | null = null;
           let parentSessionId: string | null = null;
           let nativeSessionId: string | null = null;
-          let parentNativeSessionId: string | null = null;
           let forkedFromTurn: number | null = null;
           let messageId: string | null = null;
 
@@ -117,7 +113,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
 
             if (mode === "fork") {
               parentSessionId = existingSession?.session_id ?? null;
-              parentNativeSessionId = existingSession?.native_session_id ?? null;
               const parentLastTurn = parentSessionId ? lastTurnIndex(db.orm, params.runId, parentSessionId) : undefined;
               forkedFromTurn = params.forkFromTurn ?? parentLastTurn ?? 0;
               sessionId = `ses_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -173,40 +168,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
             }
           }
 
-          const overridePayload =
-            params.nodeInputsJson || hasMultimodalTurn
-              ? JSON.stringify({
-                  resumeMode: mode,
-                  note: params.note ?? null,
-                  sessionId,
-                  parentSessionId,
-                  nativeSessionId,
-                  parentNativeSessionId,
-                  forkedFromTurn,
-                  messageId,
-                  prompt: params.prompt ?? null,
-                  attachments: resolvedAttachments,
-                  nodeInputsRaw: params.nodeInputsJson ?? null,
-                })
-              : null;
-
-          if (overridePayload) {
-            recordStageOverride(db.orm, { runId: params.runId, stageId: toStage, inputJson: overridePayload }, ts);
-          }
-
-          // A workflow's own journal shows what it does next.
-          if (!planned.plan.workflow) {
-            scheduleActivity(db.orm, {
-              runId: params.runId,
-              stageId: toStage,
-              activityName: toStage,
-              activityKind: hasMultimodalTurn ? "agent" : "activity",
-              sessionId,
-              inputJson: overridePayload ?? "{}",
-              at: ts,
-            });
-          }
-
           reactivateQueue(db.orm, planned.plan.queueId, ts);
 
           return {
@@ -221,7 +182,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               nativeSessionId,
               messageId,
               attachmentCount: resolvedAttachments.length,
-              hasNodeInputs: Boolean(overridePayload),
             },
             resetEvents: [...reset.relatedEvents, reset.event],
           };

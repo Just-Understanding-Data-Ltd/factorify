@@ -9,7 +9,6 @@ import {
   type FactorifyVerticalPlugin,
   type VerticalFactorySpec,
 } from "./schemas";
-import { factoryStagePlan } from "@tx-agent-kit/factories";
 import { importPluginFiles } from "./plugin-files";
 import type { SqliteDb } from "./db/sqlite";
 
@@ -88,10 +87,6 @@ export const checkVerticalPlugin = (
     factories,
     (item) =>
       Option.map(decodeFactory(item), (factory): VerticalFactorySpec => {
-        const plan = factoryStagePlan(factory.stagesJson ?? "[]");
-        if (plan.kind === "invalid") {
-          warnings.push(`${source}: factory ${factory.id} cannot run its stages, so its runs will fail: ${plan.message}`);
-        }
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
         return Option.match(decodeView(view), {
@@ -104,7 +99,10 @@ export const checkVerticalPlugin = (
           onSome: (defaultAnnotationView) => ({ ...factory, defaultAnnotationView }),
         });
       }),
-    (item, index) => `${source}: factory ${itemId(item, index)} is not a valid factory and was skipped`,
+    (item, index) =>
+      jsonField(item, "workflow") === undefined
+        ? `${source}: factory ${itemId(item, index)} has no workflow, so nothing could carry out its runs, and was skipped`
+        : `${source}: factory ${itemId(item, index)} is not a valid factory and was skipped`,
     warnings,
   );
   const checkedRubrics = decodeItems(
@@ -149,13 +147,12 @@ export const registerVerticalPlugin = (
     for (const f of plugin.factories) {
       db.raw
         .prepare(
-          `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              name = excluded.name,
              version = excluded.version,
              output_type = excluded.output_type,
-             stages_json = excluded.stages_json,
              default_rubric_id = excluded.default_rubric_id,
              approval_mode = excluded.approval_mode,
              auto_approve_min_score = excluded.auto_approve_min_score,
@@ -169,13 +166,12 @@ export const registerVerticalPlugin = (
           f.name,
           f.version,
           f.outputType,
-          f.stagesJson ?? "[]",
           f.defaultRubricId,
           f.approvalMode,
           f.autoApproveMinScore ?? 88,
           plugin.id,
-          f.workflow?.name ?? null,
-          f.workflow?.version ?? null,
+          f.workflow.name,
+          f.workflow.version,
           ts,
         );
       applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });

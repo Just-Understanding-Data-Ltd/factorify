@@ -20,7 +20,7 @@ import {
   registerWorker,
   renewWorkerLease,
 } from "./workers";
-import { openUseCaseTestDeps } from "./testing";
+import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
 import { sendRunSignal } from "./workflow-signals";
 
 // The use cases run straight against an in-memory database: no HTTP server, no ports.
@@ -34,7 +34,7 @@ const setup = async (configToml?: string) => {
   tempDirs.push(dir);
   if (configToml !== undefined) writeFileSync(join(dir, "config.toml"), configToml);
   const configStore = await Effect.runPromise(createConfigStore(join(dir, "config.toml")));
-  const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps(configStore));
+  const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps(configStore));
   await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
   return { deps, events, close: () => db.raw.close() };
 };
@@ -56,7 +56,7 @@ const auditOf = async (deps: Awaited<ReturnType<typeof setup>>["deps"], resource
     .map((row) => `${row.actor} ${row.action}`)
     .sort();
 
-const register = { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: ["video"] };
+const register = { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: ["video"], workflows: ["article@1"] };
 
 describe("worker use cases", () => {
   it("registers, beats, claims, drains and deregisters a worker, auditing each change", async () => {
@@ -272,12 +272,8 @@ describe("approval verdicts against the rubric's pass mark", () => {
     deps.db.raw
       .prepare(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb85', 'R', '1', 85, '[]', 'now')`)
       .run();
-    deps.db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('f85', 'F', '1', 'video', '[]', 'rb85', 'now')`,
-      )
-      .run();
+    await run(addFactories(deps.db, "f85"));
+    deps.db.raw.prepare(`UPDATE factories SET default_rubric_id = 'rb85' WHERE id = 'f85'`).run();
     await seedRun(deps, "r-route", "g1");
     await seedRun(deps, "r-signal", "g2");
 
@@ -300,6 +296,7 @@ describe("approval verdicts against the rubric's pass mark", () => {
 
   it("announces the run transitions a decision or a wake records, so live views see them", async () => {
     const { deps, events, close } = await setup();
+    await run(addFactories(deps.db, "f85"));
     await seedRun(deps, "r-route", "g1");
     await seedRun(deps, "r-signal", "g2");
     await seedRun(deps, "r-wake", "g3");
@@ -317,7 +314,7 @@ describe("approval verdicts against the rubric's pass mark", () => {
     );
     await run(sendRunSignal.run(deps, { runId: "r-wake", signalName: "go", wakeRun: true }));
 
-    expect(transitionsOf("r-route")).toEqual([["run_passed", "passed"]]);
+    expect(transitionsOf("r-route")).toEqual([["run_transitioned", "queued"]]);
     expect(transitionsOf("r-signal")).toEqual([["run_rejected", "rejected"]]);
     expect(transitionsOf("r-wake")).toEqual([["run_transitioned", "queued"]]);
     close();

@@ -5,7 +5,8 @@ import { mergeFactorifyConfig } from "@tx-agent-kit/config";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
 import { controlPlaneUseCases } from "./index";
-import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
+import { failureCode, fixedConfigStore } from "./testing";
 import { registerWorker, renewWorkerLease } from "./workers";
 
 // Worker calls on a claimed run, run through each use case's full pipeline (precondition, input
@@ -32,13 +33,13 @@ const execute = (deps: Awaited<ReturnType<typeof setup>>["deps"], id: string, ra
 
 /** Worker w1 holds attempt 1 of run_a, which has a buffered signal waiting to be awaited. */
 const setup = async () => {
-  const testDeps = await Effect.runPromise(openUseCaseTestDeps());
+  const testDeps = await Effect.runPromise(openFactoryTestDeps());
   const { deps } = testDeps;
   await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
   await Effect.runPromise(
     deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] }),
   );
-  await Effect.runPromise(execute(deps, "workers.register", { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [] }));
+  await Effect.runPromise(execute(deps, "workers.register", { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }));
   await Effect.runPromise(execute(deps, "workers.claim", { workerId: "w1" }));
   await Effect.runPromise(execute(deps, "signals.send", { runId: "run_a", signalName: "go", payloadJson: "{}" }));
   return testDeps;
@@ -147,10 +148,10 @@ describe("spend limits on a claim", () => {
       const config = mergeFactorifyConfig({
         spend: { enforced, perRunMaxMillicents: 5_000, allowedBilledProviders: ["elevenlabs"] },
       });
-      const { db, deps } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
+      const { db, deps } = await Effect.runPromise(openFactoryTestDeps(fixedConfigStore(config)));
       await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
       await Effect.runPromise(
-        registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [] }),
+        registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }),
       );
       await Effect.runPromise(
         deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] }),

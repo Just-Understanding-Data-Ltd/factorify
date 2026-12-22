@@ -6,13 +6,14 @@ import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, Wait } from "@tx-agent-kit/sdk/protocol";
 import { makeEventBus } from "../adapters";
+import type { ConfigStore } from "../config-store";
 import { runMigrations } from "../db/migrations";
 import { createSecretsCipher } from "../db/secrets-crypto";
 import { openSqliteDb, type SqliteDb } from "../db/sqlite";
 import { makeControlPlaneDeps } from "../deps";
 import { registerVerticalPlugin } from "../plugins";
 import { ControlPlaneError, type VerticalFactorySpec } from "../schemas";
-import { failureCode, fixedConfigStore } from "../use-cases/testing";
+import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "../use-cases/testing";
 import { claimRun, registerWorker } from "../use-cases/workers";
 
 export const T0 = Date.parse("2026-06-01T12:00:00.000Z");
@@ -29,9 +30,20 @@ export const factory = (id: string, over: Partial<VerticalFactorySpec> = {}): Ve
   ...over,
 });
 
+/** A factory from before workflows, as its row was left when the stages were removed: nothing can carry out its runs. */
+export const addStagesFactory = (db: SqliteDb, id: string): void => {
+  db.raw
+    .prepare(`INSERT INTO factories (id, name, version, output_type, default_rubric_id, updated_at) VALUES (?, ?, '1', 'text/markdown', 'rb', 'then')`)
+    .run(id, id);
+};
+
 /** Register factories that carry out `article@1`, for tests that only need their runs. */
 export const addFactories = (db: SqliteDb, ...ids: ReadonlyArray<string>) =>
   registerVerticalPlugin(db, { id: "test", name: "Test", version: "1", rubrics: [], arms: [], factories: ids.map((id) => factory(id)) });
+
+/** Every control-plane service, and the factory `example-editorial` that carries out `article@1`. */
+export const openFactoryTestDeps = (configStore?: ConfigStore) =>
+  openUseCaseTestDeps(configStore).pipe(Effect.tap(({ db }) => addFactories(db, "example-editorial")));
 
 const RunState = Schema.Struct({
   status: Schema.String,
@@ -74,7 +86,6 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
     factories: [
       factory("fac"),
       factory("auto", { approvalMode: "auto_approve", autoApproveMinScore: 90 }),
-      factory("stages", { workflow: undefined, stagesJson: '[{"id":"write"}]' }),
     ],
     arms: [{ id: "arm-1", factoryId: "fac", slug: "one", status: "active", configJson: '{"tone":"dry"}' }],
   });

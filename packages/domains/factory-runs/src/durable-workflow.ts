@@ -268,30 +268,6 @@ const pendingGateForSignal = (
     .get();
 };
 
-/** Record the input a resumed stage uses instead of its usual one: one override per run and stage, the latest wins. */
-export const recordStageOverride = (
-  db: ControlPlaneSqlite,
-  override: { readonly runId: string; readonly stageId: string; readonly inputJson: string },
-  at: string,
-): void => {
-  db.insert(workflowJournal)
-    .values({
-      id: newId("wfj"),
-      run_id: override.runId,
-      activity_name: override.stageId,
-      idempotency_key: `${override.runId}:${override.stageId}:override`,
-      status: "override-input",
-      result_json: override.inputJson,
-      created_at: at,
-      updated_at: at,
-    })
-    .onConflictDoUpdate({
-      target: workflowJournal.idempotency_key,
-      set: { result_json: override.inputJson, updated_at: at },
-    })
-    .run();
-};
-
 /** The durable workflow service on the control-plane database. */
 export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
   /** A run's signals, newest first (at most 200). */

@@ -17,7 +17,7 @@ const PNG_1X1 = Buffer.from(
 const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
 describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.toml & Provider Pacing", () => {
-  const { boot, exampleVerticals } = testServers();
+  const { boot } = testServers();
 
   it("bootstraps documented config.toml (spend caps OFF, enrichment OFF) and syncs newly created queues without spend cap", async () => {
     const { base, dir } = await boot();
@@ -84,7 +84,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     await fetch(`${base}/v1/workers/register`, {
       method: "POST",
       headers: workerAuth,
-      body: JSON.stringify({ workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [] }),
+      body: JSON.stringify({ workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }),
     });
     const claimed = await readJson(fetch(`${base}/v1/workers/worker-1/claim`, { method: "POST", headers: workerAuth, body: "{}" }), Claimed);
     expect(claimed.job).toMatchObject({ id: "run_root_1", attempts: 1 });
@@ -204,13 +204,13 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fromStage: "generate",
         mode: "resume",
         prompt: "steal attachment",
         attachmentIds: [pngJson.attachment.artifactId],
       }),
     });
     expect(idorRes.status).toBe(400);
+    expect(await idorRes.text()).toContain(pngJson.attachment.artifactId);
 
     // Seed canonical <-> native session mapping
     const sessRes = await fetch(`${base}/v1/sessions`, {
@@ -236,7 +236,6 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fromStage: "generate",
         mode: "resume",
         sessionId: "ses_canon_1",
         prompt: "Use the attached reference frame and clip pacing",
@@ -257,7 +256,6 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        fromStage: "generate",
         mode: "fork",
         sessionId: "ses_canon_1",
         forkFromTurn: 0,
@@ -422,7 +420,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
   });
 
   it("answers a workflow's review with a human_approval signal: the waiter, the gate and the run move together", async () => {
-    const { srv, base } = await boot({ verticalsDir: exampleVerticals() });
+    const { srv, base } = await boot();
     const post = (path: string, body: object) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
     await post("/v1/queues/q/push", { factoryId: "example-editorial", items: [{ runId: "r1", title: "Review me", payloadJson: "{}" }] });
     const worker = articleWorker(base, "w1");

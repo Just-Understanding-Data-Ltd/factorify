@@ -83,6 +83,7 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
         hostSlug: "studio",
         name: "Studio Ent",
         capabilities: ["render"],
+        workflows: ["article@1"],
       }),
     });
     await fetch(`${base}/v1/workers/w-ent/heartbeat`, {
@@ -118,7 +119,6 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
         runId,
         attempt: must(claimed.job, "a claimed job").attempts,
         stageId: "render",
-        stageKind: "render",
         ok: true,
         durationMs: 4200,
         costMillicents: 900,
