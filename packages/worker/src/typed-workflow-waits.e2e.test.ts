@@ -8,7 +8,7 @@ import { e2e, linesOf, node } from "./testing";
 const { tempDir, pluginOf, openLab } = e2e();
 
 const Nothing = Schema.Struct({});
-const lanes = "agent=1";
+const queues = "agent=1";
 
 describe("a run that waits", () => {
   // @spec INV-WF-015
@@ -22,7 +22,7 @@ describe("a run that waits", () => {
     );
     const lab = await openLab(pluginOf({ id: "pitches", workflow: pitch }));
     await lab.push("pitches", "run_reject");
-    await lab.work("one", { workflows: [pitch], lanes });
+    await lab.work("one", { workflows: [pitch], queues });
     await lab.until("run_reject", "waiting-human-review");
     // It waits without a worker.
     expect((await lab.view("run_reject")).leased_by_worker).toBeNull();
@@ -49,7 +49,7 @@ describe("a run that waits", () => {
     await lab.push("memos", "run_good", { score: 95 });
     // Good enough to pass, but not to go unread.
     await lab.push("memos", "run_fair", { score: 85 });
-    await lab.work("one", { workflows: [memo], lanes });
+    await lab.work("one", { workflows: [memo], queues });
     await lab.until("run_good", "passed");
     expect((await lab.entry("run_good", "file")).outcome).toEqual({ ok: true, value: "system:auto_approve, true" });
     await lab.until("run_fair", "waiting-human-review");
@@ -68,11 +68,11 @@ describe("a run that waits", () => {
     );
     const open = await openLab(pluginOf({ id: "memos", workflow: memo, approvalMode: "auto_approve" }));
     await open.push("memos", "run_open");
-    await open.work("one", { workflows: [memo], lanes });
+    await open.work("one", { workflows: [memo], queues });
     await open.until("run_open", "passed");
     const strict = await openLab(pluginOf({ id: "memos", workflow: memo, approvalMode: "auto_approve", autoApproveMinScore: 90 }));
     await strict.push("memos", "run_strict");
-    await strict.work("one", { workflows: [memo], lanes });
+    await strict.work("one", { workflows: [memo], queues });
     await strict.until("run_strict", "waiting-human-review");
   }, 60_000);
 
@@ -87,7 +87,7 @@ describe("a run that waits", () => {
     );
     const lab = await openLab(pluginOf({ id: "naps", workflow: nap }));
     await lab.push("naps", "run_nap");
-    await lab.work("one", { workflows: [nap], lanes });
+    await lab.work("one", { workflows: [nap], queues });
     await vi.waitFor(async () => expect(await lab.journal("run_nap")).toEqual(["before: completed", "rest: waiting"]), { timeout: 20_000 });
     await vi.waitFor(async () => expect((await lab.view("run_nap")).leased_by_worker).toBeNull());
     await lab.until("run_nap", "passed");
@@ -110,7 +110,7 @@ describe("a run that waits", () => {
     await lab.push("cafes", "run_cafe");
     // Nobody has taken the run up yet.
     await lab.signal("run_cafe", "order", { cups: 2 });
-    await lab.work("one", { workflows: [cafe], lanes });
+    await lab.work("one", { workflows: [cafe], queues });
     await vi.waitFor(async () => expect(await lab.journal("run_cafe")).toEqual(["order: completed", "refill: waiting"]), { timeout: 20_000 });
     await vi.waitFor(async () => expect((await lab.view("run_cafe")).leased_by_worker).toBeNull());
     await lab.signal("run_cafe", "refill", { cups: 3 });
@@ -119,7 +119,7 @@ describe("a run that waits", () => {
   }, 60_000);
 
   // @spec INV-WF-030
-  it("holds no lane while it waits, and never has more of a kind of step under way than the lane allows", async () => {
+  it("holds no room while it waits, and never has more of a kind of step under way than its worker queue allows", async () => {
     const log = join(tempDir(), "log");
     const shot = (name: string) =>
       step(name, { needs: ["gpu"] }, command(node(`fs.appendFileSync(process.argv[1],"+\\n");setTimeout(()=>fs.appendFileSync(process.argv[1],"-\\n"),150)`, log)));
@@ -132,7 +132,7 @@ describe("a run that waits", () => {
     );
     const lab = await openLab(pluginOf({ id: "films", workflow: film }));
     for (const runId of ["run_a", "run_b", "run_c"]) await lab.push("films", runId);
-    await lab.work("camera", { workflows: [film], lanes: "gpu=1" });
+    await lab.work("camera", { workflows: [film], queues: "gpu=1" });
     for (const runId of ["run_a", "run_b", "run_c"]) await lab.until(runId, "waiting-human-review");
     expect(linesOf(log)).toEqual(Array.from({ length: 6 }, () => ["+", "-"]).flat());
   }, 60_000);
@@ -153,8 +153,8 @@ describe("a run that waits", () => {
     );
     const lab = await openLab(pluginOf({ id: "movies", workflow: movie }, { id: "clips", workflow: clip }));
     await lab.push("movies", "run_movie");
-    await lab.work("editor", { workflows: [movie], lanes });
-    await lab.work("camera", { workflows: [clip], lanes: "gpu=1" });
+    await lab.work("editor", { workflows: [movie], queues });
+    await lab.work("camera", { workflows: [clip], queues: "gpu=1" });
     await lab.until("run_movie", "passed");
     expect((await lab.entry("run_movie", "cut")).outcome).toEqual({ ok: true, value: "clip 1 + clip 2" });
     expect((await lab.entry("run_movie", "cut")).workerId).toMatch(/editor$/);

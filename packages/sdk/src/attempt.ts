@@ -296,7 +296,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
   /** Steps that have room or wait for it here. */
   let staying = 0;
   /**
-   * With nothing else of this run under way, a full lane hands the run on instead of keeping it here.
+   * With nothing else of this run under way, a full worker queue hands the run on instead of keeping it here.
    * Decided one step at a time: of several parallel steps the first gets room, and the others wait for it.
    */
   const takeRoom = (needs: ReadonlyArray<string>): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> =>

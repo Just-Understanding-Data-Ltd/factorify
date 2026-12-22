@@ -5,12 +5,12 @@
  */
 export {
   type HostLoad,
-  initialLaneState,
-  type Lane,
-  lane,
-  type LaneState,
-  nextLaneState,
-  parseLanes,
+  initialQueueState,
+  nextQueueState,
+  parseWorkerQueues,
+  type WorkerQueue,
+  workerQueue,
+  type WorkerQueueState,
 } from "@tx-agent-kit/hosts/api";
 export type { WorkerOAuthReport } from "@tx-agent-kit/agents";
 export {

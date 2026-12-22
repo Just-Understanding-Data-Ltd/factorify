@@ -1,7 +1,7 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { type ClaimSpendLimits, parseWorkerQueues } from "@tx-agent-kit/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
 import type { HostTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
@@ -10,7 +10,7 @@ import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readJson, testServers } from "@factorify/control-plane/test-http";
 import { makeControlPlaneClient } from "./client";
-import { makeLaneKeeper } from "./lane-keeper";
+import { makeQueueKeeper } from "./queue-keeper";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
@@ -37,7 +37,7 @@ const Enrichments = Schema.Struct({
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly lanes?: string } = {}) => {
+const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly queues?: string } = {}) => {
   const { srv, base, dir } = await boot();
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
   await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
@@ -47,16 +47,16 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const artifactsRoot = join(dir, "artifacts");
   const client = makeControlPlaneClient({ baseUrl: base, bearerToken: "", workerId: "w1" });
   const { attempts = 2 } = options;
-  const parsed = parseLanes(options.lanes ?? "agent=2");
+  const parsed = parseWorkerQueues(options.queues ?? "agent=2");
   if (!parsed.ok) throw new Error(parsed.message);
-  const lanes = makeLaneKeeper(parsed.lanes, () => undefined, options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"]);
+  const queues = makeQueueKeeper(parsed.queues, () => undefined, options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"]);
   const ledger = makeSpendLedger();
   const abort = new AbortController();
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
     client,
     runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? { r2: fakeR2Config } : {}) },
-    lanes,
+    queues,
     signal: abort.signal,
     spendLimits: options.spendLimits,
     ledger,
@@ -82,7 +82,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     folders.push(tools.folder);
     return tools;
   };
-  return { srv, base, dir, runId, client, ledger, abort, host, lanes, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
+  return { srv, base, dir, runId, client, ledger, abort, host, queues, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
 const node = (body: string) => [process.execPath, "-e", `const fs=require("node:fs");${body}`] as const;
@@ -239,9 +239,9 @@ describe("asking an agent", () => {
   });
 
   // @spec INV-WF-036
-  it("gives the lanes in use less when a provider has no room, and no others", async () => {
+  it("gives the queues in use less when a provider has no room, and no others", async () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
-    const { step, host, lanes } = await claimed({ lanes: "agent=4,editor=4" });
+    const { step, host, queues } = await claimed({ queues: "agent=4,editor=4" });
     const { askAgent } = await step("draft");
     await run(
       Effect.gen(function* () {
@@ -250,8 +250,8 @@ describe("asking an agent", () => {
         yield* Effect.flip(askAgent({ instanceId: "claude", prompt: "one" }));
       }).pipe(Effect.scoped),
     );
-    lanes.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 0);
-    expect(lanes.totals().limit).toBe(6);
+    queues.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 0);
+    expect(queues.totals().limit).toBe(6);
     await run(
       Effect.gen(function* () {
         const editor = yield* Scope.make();
@@ -261,9 +261,9 @@ describe("asking an agent", () => {
         yield* Effect.flip(askAgent({ instanceId: "claude", prompt: "two" }));
       }).pipe(Effect.scoped),
     );
-    lanes.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 24 * 3600 * 1000);
-    // The lane for agents went from 4 to 2 and then to 1, and the other is as it was.
-    expect(lanes.totals().limit).toBe(5);
+    queues.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 24 * 3600 * 1000);
+    // The queue for agents went from 4 to 2 and then to 1, and the other is as it was.
+    expect(queues.totals().limit).toBe(5);
   });
 
   it("refuses a paid agent when the run had spent its limit before this step", async () => {

@@ -1,23 +1,23 @@
 /**
- * How much work of each kind a worker takes on. A lane is one capability with a ceiling, such as one
+ * How much work of each kind a worker takes on. A worker queue is one capability with a ceiling, such as one
  * GPU job, four agents and three renders. Its limit moves between one and the ceiling with the load
- * that lane is bound by: free memory for all of them, then the GPU, the processor, or a provider
+ * that queue is bound by: free memory for all of them, then the GPU, the processor, or a provider
  * that answers "too many requests". It rises by one while every slot is in use and there is room,
- * and halves when the lane is saturated.
+ * and halves when the queue is saturated.
  */
 
-/** What a lane runs out of first, besides memory. */
-export type LaneBound = "gpu" | "cpu" | "quota";
+/** What a queue runs out of first, besides memory. */
+export type QueueBound = "gpu" | "cpu" | "quota";
 
-export interface Lane {
+export interface WorkerQueue {
   readonly capability: string;
   readonly max: number;
-  readonly bound: LaneBound;
+  readonly bound: QueueBound;
 }
 
-export interface LaneState {
+export interface WorkerQueueState {
   readonly limit: number;
-  /** The limit does not rise before this time, so a lane that backed off does not climb straight back. */
+  /** The limit does not rise before this time, so a queue that backed off does not climb straight back. */
   readonly holdUntilMs: number;
 }
 
@@ -44,7 +44,7 @@ const CPU_ROOM = 0.75;
 const GPU_ROOM = 0.8;
 const GPU_MEMORY_FULL = 0.95;
 const GPU_MEMORY_ROOM = 0.6;
-export const LANE_HOLD_MS = 60_000;
+export const QUEUE_HOLD_MS = 60_000;
 
 /** macOS leaves pages in swap long after pressure passes, so swap counts only while free memory is also low. */
 export const memoryPressure = ({ ramFreeGb, ramTotalGb, swapUsedMb }: Pick<HostLoad, "ramFreeGb" | "ramTotalGb" | "swapUsedMb">): MemoryPressure => {
@@ -54,38 +54,38 @@ export const memoryPressure = ({ ramFreeGb, ramTotalGb, swapUsedMb }: Pick<HostL
   return tight ? "warm" : "healthy";
 };
 
-/** A GPU lane is named gpu…, a processor lane render… or cpu…; anything else waits on a provider's quota. */
-const boundOf = (capability: string): LaneBound =>
+/** A GPU queue is named gpu…, a processor queue render… or cpu…; anything else waits on a provider's quota. */
+const boundOf = (capability: string): QueueBound =>
   capability.startsWith("gpu") ? "gpu" : /^(render|cpu)/.test(capability) ? "cpu" : "quota";
 
-export const lane = (capability: string, max: number): Lane => ({ capability, max, bound: boundOf(capability) });
+export const workerQueue = (capability: string, max: number): WorkerQueue => ({ capability, max, bound: boundOf(capability) });
 
-/** Lanes as text: "gpu=1,agent=4,render=3". */
-export const parseLanes = (
+/** Worker queues as text: "gpu=1,agent=4,render=3". */
+export const parseWorkerQueues = (
   text: string,
-): { readonly ok: true; readonly lanes: ReadonlyArray<Lane> } | { readonly ok: false; readonly message: string } => {
-  const lanes: Array<Lane> = [];
+): { readonly ok: true; readonly queues: ReadonlyArray<WorkerQueue> } | { readonly ok: false; readonly message: string } => {
+  const queues: Array<WorkerQueue> = [];
   for (const part of text.split(",").map((piece) => piece.trim())) {
     if (part === "") continue;
     const match = /^([\w:.-]+)=(\d{1,3})$/.exec(part);
     const capability = match?.[1];
     const max = Number(match?.[2]);
-    if (capability === undefined || max < 1) return { ok: false, message: `"${part}" is not a lane: write capability=slots, such as gpu=1` };
-    if (lanes.some((earlier) => earlier.capability === capability)) return { ok: false, message: `The lane "${capability}" is listed twice` };
-    lanes.push(lane(capability, max));
+    if (capability === undefined || max < 1) return { ok: false, message: `"${part}" is not a worker queue: write capability=slots, such as gpu=1` };
+    if (queues.some((earlier) => earlier.capability === capability)) return { ok: false, message: `The queue "${capability}" is listed twice` };
+    queues.push(workerQueue(capability, max));
   }
-  return lanes.length === 0 ? { ok: false, message: "No lanes are listed" } : { ok: true, lanes };
+  return queues.length === 0 ? { ok: false, message: "No queues are listed" } : { ok: true, queues };
 };
 
 /** Start low where memory or the processor decides, and full where only a provider's answer can. */
-export const initialLaneState = ({ max, bound }: Lane): LaneState => ({ limit: bound === "quota" ? max : Math.min(2, max), holdUntilMs: 0 });
+export const initialQueueState = ({ max, bound }: WorkerQueue): WorkerQueueState => ({ limit: bound === "quota" ? max : Math.min(2, max), holdUntilMs: 0 });
 
-/** The lane's limit after a look at the host. `rateLimited` says a provider refused this lane's work since the last look. */
-export const nextLaneState = (
-  { max, bound }: Lane,
-  state: LaneState,
+/** The queue's limit after a look at the host. `rateLimited` says a provider refused this queue's work since the last look. */
+export const nextQueueState = (
+  { max, bound }: WorkerQueue,
+  state: WorkerQueueState,
   now: { readonly inFlight: number; readonly load: HostLoad; readonly rateLimited: boolean; readonly atMs: number },
-): LaneState => {
+): WorkerQueueState => {
   const { load } = now;
   const memory = memoryPressure(load);
   const gpuMemoryFull = load.gpuMemoryFull ?? 0;
@@ -96,7 +96,7 @@ export const nextLaneState = (
     (bound === "quota" && now.rateLimited);
   const held = now.atMs < state.holdUntilMs;
   if (saturated) {
-    return held ? state : { limit: Math.max(1, Math.floor(state.limit / 2)), holdUntilMs: now.atMs + LANE_HOLD_MS };
+    return held ? state : { limit: Math.max(1, Math.floor(state.limit / 2)), holdUntilMs: now.atMs + QUEUE_HOLD_MS };
   }
   const room = bound === "cpu" ? load.cpuBusy < CPU_ROOM : bound === "gpu" ? (load.gpuBusy ?? 1) < GPU_ROOM && gpuMemoryFull < GPU_MEMORY_ROOM : true;
   const wanted = now.inFlight >= state.limit;

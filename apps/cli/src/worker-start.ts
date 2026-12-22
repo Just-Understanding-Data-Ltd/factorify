@@ -26,7 +26,7 @@ export interface CommandResult {
 
 const HEALTH_TIMEOUT_MS = 5_000;
 
-const OPTIONS = ["url", "token", "verticals", "lanes", "name", "artifacts-root"] as const;
+const OPTIONS = ["url", "token", "verticals", "queues", "name", "artifacts-root"] as const;
 
 const usage = [
   "Usage: factorify worker start [options]",
@@ -35,7 +35,7 @@ const usage = [
   "",
   "  --url <url>              The control plane. Default: FACTORIFY_URL, FACTORIFY_CONTROL_PLANE_URL or http://127.0.0.1:4310",
   "  --verticals <folder>     Where your workflows are. Default: FACTORIFY_VERTICALS_DIR or ./verticals",
-  "  --lanes <lanes>          How much it does at once, like gpu=1,agent=4. Default: FACTORIFY_LANES or the built-in ones",
+  "  --queues <queues>        How much it does at once, like gpu=1,agent=4. Default: FACTORIFY_QUEUES or the built-in ones",
   "  --name <name>            Give two workers on one machine different names. Default: FACTORIFY_WORKER_NAME",
   "  --artifacts-root <path>  The control plane's artifacts folder, when this machine shares it. Default:",
   "                           FACTORIFY_ARTIFACTS_ROOT; without either, finished files are sent to the control plane",
@@ -99,6 +99,8 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   const pollIntervalMs = yield* intervalFrom(env, "FACTORIFY_POLL_MS", 250);
   const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000);
 
+  if (env["FACTORIFY_LANES"]?.trim()) return yield* Effect.fail("FACTORIFY_LANES is now FACTORIFY_QUEUES. Rename it where you set it.");
+
   const folder = resolve(flags.get("verticals") ?? env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
   if (!(yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false)))) {
     return yield* Effect.fail(`No folder ${folder}. Start in your project, or say where your workflows are with --verticals.`);
@@ -131,7 +133,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     url,
     token: token?.value,
     workflows,
-    lanes: flags.get("lanes") ?? (env["FACTORIFY_LANES"]?.trim() || undefined),
+    queues: flags.get("queues") ?? (env["FACTORIFY_QUEUES"]?.trim() || undefined),
     id: env["FACTORIFY_WORKER_ID"] || undefined,
     name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
     hostSlug: env["FACTORIFY_HOST_SLUG"] || undefined,
@@ -141,7 +143,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     r2: r2FromEnv(env),
     media: mediaFromEnv(env),
     onStarted: (worker) =>
-      print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (lanes: ${worker.lanes.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),
+      print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (queues: ${worker.queues.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),
   })
     .run()
     .pipe(Effect.mapError((error) => refusal(error, url, token)));

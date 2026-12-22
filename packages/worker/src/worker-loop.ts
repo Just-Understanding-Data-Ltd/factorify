@@ -5,22 +5,22 @@ import {
   abortedAttemptReport,
   type AttemptAbortReason,
   isRetryableStatus,
-  type Lane,
   leaseRenewalAbort,
   nextRenewDelayMs,
   shutdownBudget,
+  type WorkerQueue,
 } from "@tx-agent-kit/application/control-plane/worker";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
-import { makeLaneKeeper } from "./lane-keeper";
+import { makeQueueKeeper } from "./queue-keeper";
 import { runWorkflow, type WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
 import { makeOwedSpendStore, OWED_SPEND_ROOT } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
 
-/** How long a run may keep the next claim waiting for its first step to take its lanes. */
+/** How long a run may keep the next claim waiting for its first step to take room. */
 const PLACING_TIMEOUT_MS = 1_000;
 
 const NO_WORKFLOWS: WorkflowRegistry = { keys: [], find: () => undefined };
@@ -32,7 +32,7 @@ export interface WorkerLoopOptions {
   readonly hostSlug: string;
   readonly name: string;
   /** What this worker can do, and how much of each at once. */
-  readonly lanes: ReadonlyArray<Lane>;
+  readonly queues: ReadonlyArray<WorkerQueue>;
   /** What else it can do, without a limit of its own. */
   readonly capabilities?: ReadonlyArray<string>;
   /** The typed workflows it can carry out. */
@@ -63,11 +63,11 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     let draining = false;
     let inFlight = 0;
     let claiming = false;
-    const maxConcurrency = opts.lanes.reduce((sum, { max }) => sum + max, 0);
-    const lanes = makeLaneKeeper(
-      opts.lanes,
+    const maxConcurrency = opts.queues.reduce((sum, { max }) => sum + max, 0);
+    const queues = makeQueueKeeper(
+      opts.queues,
       ({ capability }, from, to) => {
-        process.stdout.write(`Lane ${capability}: ${from} -> ${to}\n`);
+        process.stdout.write(`Worker queue ${capability}: ${from} -> ${to}\n`);
       },
       unlimited,
     );
@@ -83,7 +83,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       client.register({
         hostSlug: opts.hostSlug,
         name: opts.name,
-        capabilities: [...opts.lanes.map(({ capability }) => capability), ...unlimited],
+        capabilities: [...opts.queues.map(({ capability }) => capability), ...unlimited],
         maxConcurrency,
         version: "1.0.0",
         ...(workflows.keys.length > 0 ? { workflows: workflows.keys } : {}),
@@ -101,7 +101,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     yield* client
       .emitEvent({
         eventType: "worker_booted",
-        payload: { hostSlug: opts.hostSlug, lanes: opts.lanes.map(({ capability, max }) => `${capability}=${max}`).join(",") },
+        payload: { hostSlug: opts.hostSlug, queues: opts.queues.map(({ capability, max }) => `${capability}=${max}`).join(",") },
       })
       .pipe(Effect.ignore);
 
@@ -109,11 +109,11 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       if (heartbeatRunning) return Effect.void;
       heartbeatRunning = true;
       const load = readHostLoad();
-      lanes.adjust(load, Date.now());
+      queues.adjust(load, Date.now());
       return client
         .heartbeat({
           inFlight,
-          cwnd: lanes.totals().limit,
+          cwnd: queues.totals().limit,
           ramFreeGb: load.ramFreeGb,
           swapUsedMb: load.swapUsedMb,
           diskFreeGb: load.diskFreeGb,
@@ -183,8 +183,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       let gotWork = false;
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
       return Effect.gen(function* () {
-        // The run itself holds no lane: its steps take their own.
-        const claimed = yield* lanes.askWithRoom((available) =>
+        // The run itself holds no room: its steps take their own.
+        const claimed = yield* queues.askWithRoom((available) =>
           client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null, spendLimits: undefined }))),
         );
         // A claim answered after stop() began starts nothing; deregister releases its lease.
@@ -242,7 +242,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           runWorkflow: opts.runWorkflow ?? runWorkflow,
           client,
           runtime: opts.runtime,
-          lanes,
+          queues,
           signal: abortCtrl.signal,
           spendLimits: claimed.spendLimits,
           owedSpend,

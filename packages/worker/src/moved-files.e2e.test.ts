@@ -33,7 +33,7 @@ it.each(["sends its files", "shares the folder"])("does a step again with a pict
   };
   const dir = tempDir();
   const artifactsRoot = join(dir, "artifacts");
-  const worker = { workflows: [film], media: [provider], lanes: "agent=1", ...(how === "shares the folder" ? { artifactsRoot } : {}) };
+  const worker = { workflows: [film], media: [provider], queues: "agent=1", ...(how === "shares the folder" ? { artifactsRoot } : {}) };
   const verticals = pluginOf({ id: "films", workflow: film });
 
   const before = await openLab(verticals, { dir });
@@ -84,7 +84,7 @@ it("ends again with a file that has moved, and records it once, where it is", as
   vi.stubGlobal("fetch", r2.fetch);
   const dir = tempDir();
   const verticals = pluginOf({ id: "posters", workflow: poster });
-  const worker = { workflows: [poster], media: [fakeMedia()], lanes: "agent=1" };
+  const worker = { workflows: [poster], media: [fakeMedia()], queues: "agent=1" };
   const before = await openLab(verticals, { dir });
   await before.push("posters", "run_poster");
   await before.work("one", worker);

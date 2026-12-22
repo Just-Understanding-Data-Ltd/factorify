@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { parseWorkerQueues } from "@tx-agent-kit/application/control-plane/worker";
 import { run, tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -17,10 +17,10 @@ const instance = (providerId: string, protocol: string, more: Partial<ProviderIn
 });
 
 /** A machine that has only `claude`, and a control plane whose list of instances a test may change. */
-const worker = (lanes: string) => {
+const worker = (queues: string) => {
   const dir = tempDir();
   fakeProgram(dir, "claude", ["exit 0"]);
-  const parsed = parseLanes(lanes);
+  const parsed = parseWorkerQueues(queues);
   if (!parsed.ok) throw new Error(parsed.message);
   const plane: { instances: ReadonlyArray<ProviderInstance> | undefined; keys: Readonly<Record<string, string>> } = { instances: [], keys: {} };
   const read: Array<string> = [];
@@ -35,7 +35,7 @@ const worker = (lanes: string) => {
       },
     },
     host: { env: { PATH: dir }, home: dir, isolatedHome: join(dir, "isolated") },
-    lanes: parsed.lanes,
+    queues: parsed.queues,
     others: ["editor"],
     registerAgain: (capabilities) => Effect.sync(() => void registered.push([...capabilities])),
   });
@@ -62,7 +62,7 @@ describe("the agents a worker offers", () => {
   });
 
   // @spec INV-WF-036
-  it("are none without a lane for agents", async () => {
+  it("are none without a queue for agents", async () => {
     const { plane, offer, read } = worker("gpu=1");
     plane.instances = [instance("claude", "claude-agent-rpc")];
     await run(offer.look);

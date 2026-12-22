@@ -1,12 +1,12 @@
 /** The agents a worker can ask: the configured instances whose program is on its machine. */
-import type { Lane } from "@tx-agent-kit/application/control-plane/worker";
+import type { WorkerQueue } from "@tx-agent-kit/application/control-plane/worker";
 import type { ProviderHost } from "@tx-agent-kit/provider-core";
 import { providerForProtocol } from "@tx-agent-kit/provider-registry";
 import { agentCapability } from "@tx-agent-kit/sdk/settings";
 import { Effect } from "effect";
 import type { ControlPlaneClient, ProviderInstance, WorkerClientError } from "./client";
 import { setupOf } from "./instance-models";
-import { isAgentLane } from "./lane-keeper";
+import { isAgentQueue } from "./queue-keeper";
 
 /** The capabilities of those instances. Looks for them anew each time it is run, and reads an instance's settings again only when they changed. */
 const makeAgentFinder = (
@@ -33,18 +33,18 @@ const makeAgentFinder = (
   );
 };
 
-/** What a worker has to offer besides its lanes, kept up to date with the agents it can ask. */
+/** What a worker has to offer besides its worker queues, kept up to date with the agents it can ask. */
 export const makeOffer = (worker: {
   readonly client: Pick<ControlPlaneClient, "listProviders" | "resolveProviderCredential">;
   readonly host: ProviderHost;
-  readonly lanes: ReadonlyArray<Lane>;
+  readonly queues: ReadonlyArray<WorkerQueue>;
   readonly others: ReadonlyArray<string>;
   readonly registerAgain: (capabilities: ReadonlyArray<string>) => Effect.Effect<void, WorkerClientError>;
 }) => {
-  const { client, host, lanes, others, registerAgain } = worker;
+  const { client, host, queues, others, registerAgain } = worker;
   const capabilities = [...others];
-  const taken = new Set([...others, ...lanes.map(({ capability }) => capability)]);
-  const find = lanes.some(isAgentLane) ? makeAgentFinder(client, host) : Effect.succeed([]);
+  const taken = new Set([...others, ...queues.map(({ capability }) => capability)]);
+  const find = queues.some(isAgentQueue) ? makeAgentFinder(client, host) : Effect.succeed([]);
   /** The agents known before stay when the control plane does not answer. */
   const look = find.pipe(
     Effect.map((agents) => {

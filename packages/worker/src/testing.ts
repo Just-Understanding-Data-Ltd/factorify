@@ -148,7 +148,7 @@ export const e2e = () => {
         await Effect.runPromise(sweep);
       },
       /** Start a worker, and answer once it takes work. */
-      work: (name: string, more: Pick<WorkerOptions, "workflows" | "lanes"> & Partial<WorkerOptions>) =>
+      work: (name: string, more: Pick<WorkerOptions, "workflows" | "queues"> & Partial<WorkerOptions>) =>
         new Promise<RunningWorker>((resolve, reject) => {
           const worker = Effect.runFork(
             createWorker({

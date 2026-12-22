@@ -1,6 +1,6 @@
 /** A worker as a value: what a script and `factorify worker start` both start. */
 import { hostname } from "node:os";
-import { parseLanes, type R2S3Config } from "@tx-agent-kit/application/control-plane/worker";
+import { parseWorkerQueues, type R2S3Config } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
 import { improveInstructions } from "@tx-agent-kit/optimizer";
 import type { AnyWorkflow } from "@tx-agent-kit/sdk";
@@ -16,7 +16,7 @@ import { startWorker } from "./worker-loop";
 
 /** Why a worker could not start; `message` says what to do about it. */
 export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("WorkerStartError", {
-  reason: Schema.Literals(["unreachable", "token_refused", "refused", "duplicate_workflow", "invalid_lanes"]),
+  reason: Schema.Literals(["unreachable", "token_refused", "refused", "duplicate_workflow", "invalid_queues"]),
   message: Schema.String,
 }) {}
 
@@ -24,7 +24,7 @@ export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("Wo
 const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
 
 /** What a worker takes when nobody says: steps ask for these by name in `needs`. */
-const DEFAULT_LANES = "gpu:heavy=1,gpu:light=2,render=3,agent-bridge=4";
+const DEFAULT_QUEUES = "gpu:heavy=1,gpu:light=2,render=3,agent-bridge=4";
 
 export interface WorkerOptions {
   /** The control plane's address. */
@@ -34,10 +34,10 @@ export interface WorkerOptions {
   /** The workflows this worker carries out. */
   readonly workflows: ReadonlyArray<AnyWorkflow>;
   /**
-   * What it can do and how much of each at once, like "gpu=1,agent=4"; DEFAULT_LANES when absent. The
-   * lane "agent", or "agent-bridge", is for all agents together.
+   * What it can do and how much of each at once, like "gpu=1,agent=4"; DEFAULT_QUEUES when absent. The
+   * queue "agent", or "agent-bridge", is for all agents together.
    */
-  readonly lanes?: string | undefined;
+  readonly queues?: string | undefined;
   /** Shown in the workbench, and part of the worker's id: give two workers on one machine different names. */
   readonly name?: string | undefined;
   /** What else its steps may ask for, without a limit. */
@@ -64,8 +64,8 @@ export interface StartedWorker {
   readonly workerId: string;
   /** `name@version` of each workflow it was given. */
   readonly workflows: ReadonlyArray<string>;
-  /** Each lane as `capability=max`. */
-  readonly lanes: ReadonlyArray<string>;
+  /** Each worker queue as `capability=max`. */
+  readonly queues: ReadonlyArray<string>;
   readonly capabilities: ReadonlyArray<string>;
 }
 
@@ -99,10 +99,10 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const registry = yield* workflowRegistry([...workflows, ...BUILT_IN_WORKFLOWS]).pipe(
         Effect.mapError(({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message })),
       );
-      const parsed = parseLanes(options.lanes ?? DEFAULT_LANES);
-      if (!parsed.ok) return yield* new WorkerStartError({ reason: "invalid_lanes", message: `Lanes: ${parsed.message}` });
-      const { lanes } = parsed;
-      const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !lanes.some((lane) => lane.capability === capability));
+      const parsed = parseWorkerQueues(options.queues ?? DEFAULT_QUEUES);
+      if (!parsed.ok) return yield* new WorkerStartError({ reason: "invalid_queues", message: `Worker queues: ${parsed.message}` });
+      const { queues } = parsed;
+      const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !queues.some((queue) => queue.capability === capability));
       const host = options.hostSlug ?? hostname();
       const workerId = options.id ?? `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
       const runtime = runtimeOf(options);
@@ -112,14 +112,14 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const offer = makeOffer({
         client,
         host: thisHost(),
-        lanes,
+        queues,
         others: extra,
         registerAgain: (capabilities) =>
           client.register({
             hostSlug: host,
             name: name ?? "Worker",
-            capabilities: [...lanes.map(({ capability }) => capability), ...capabilities],
-            maxConcurrency: lanes.reduce((sum, { max }) => sum + max, 0),
+            capabilities: [...queues.map(({ capability }) => capability), ...capabilities],
+            maxConcurrency: queues.reduce((sum, { max }) => sum + max, 0),
             version: "1.0.0",
             workflows: registry.keys,
             refresh: true,
@@ -135,7 +135,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
               workerId,
               hostSlug: host,
               name: name ?? "Worker",
-              lanes,
+              queues,
               capabilities: offer.capabilities,
               workflows: registry,
               pollIntervalMs: options.pollIntervalMs ?? 3000,
@@ -152,7 +152,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
           yield* offer.keepUp;
           yield* Effect.forkScoped(Effect.forever(Effect.delay(offer.keepUp, heartbeatIntervalMs)));
           const own = [...new Set(workflows.map(workflowKey))];
-          if (options.onStarted) options.onStarted({ workerId, workflows: own, lanes: lanes.map(({ capability, max }) => `${capability}=${max}`), capabilities: [...offer.capabilities] });
+          if (options.onStarted) options.onStarted({ workerId, workflows: own, queues: queues.map(({ capability, max }) => `${capability}=${max}`), capabilities: [...offer.capabilities] });
           else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
           return yield* Effect.never;
         }),

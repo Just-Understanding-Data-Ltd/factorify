@@ -1,23 +1,23 @@
-import { type HostLoad, initialLaneState, type Lane, type LaneState, nextLaneState } from "@tx-agent-kit/application/control-plane/worker";
+import { type HostLoad, initialQueueState, nextQueueState, type WorkerQueue, type WorkerQueueState } from "@tx-agent-kit/application/control-plane/worker";
 import { agentCapability } from "@tx-agent-kit/sdk/settings";
 import { Deferred, Effect, type Scope, Semaphore } from "effect";
 
-/** A lane for agents of every kind, by either of its names. Without one a worker asks no agents. */
-export const isAgentLane = ({ capability }: Lane): boolean => capability === "agent" || capability === "agent-bridge";
+/** A queue for agents of every kind, by either of its names. Without one a worker asks no agents. */
+export const isAgentQueue = ({ capability }: WorkerQueue): boolean => capability === "agent" || capability === "agent-bridge";
 
 /**
- * What a worker's lanes hold now. The rules for their limits are in the hosts domain. `unlimited` are
- * the capabilities the worker has without a lane. There is always room for them, except that asking one
- * agent, such as "agent:claude", takes a slot of the lane for all agents. The list may change.
+ * What a worker's queues hold now. The rules for their limits are in the hosts domain. `unlimited` are
+ * the capabilities the worker has without a queue. There is always room for them, except that asking one
+ * agent, such as "agent:claude", takes a slot of the queue for all agents. The list may change.
  */
-export const makeLaneKeeper = (
-  lanes: ReadonlyArray<Lane>,
-  onChange: (lane: Lane, from: number, to: number) => void = () => undefined,
+export const makeQueueKeeper = (
+  queues: ReadonlyArray<WorkerQueue>,
+  onChange: (queue: WorkerQueue, from: number, to: number) => void = () => undefined,
   unlimited: ReadonlyArray<string> = [],
 ) => {
-  const slots = lanes.map((lane): { readonly lane: Lane; state: LaneState; inFlight: number; rateLimited: boolean } => ({
-    lane,
-    state: initialLaneState(lane),
+  const slots = queues.map((queue): { readonly queue: WorkerQueue; state: WorkerQueueState; inFlight: number; rateLimited: boolean } => ({
+    queue,
+    state: initialQueueState(queue),
     inFlight: 0,
     rateLimited: false,
   }));
@@ -33,15 +33,15 @@ export const makeLaneKeeper = (
   };
 
   const slotOf = (capability: string) =>
-    slots.find(({ lane }) => lane.capability === capability) ??
-    (capability.startsWith(agentCapability("")) ? slots.find(({ lane }) => isAgentLane(lane)) : undefined);
+    slots.find(({ queue }) => queue.capability === capability) ??
+    (capability.startsWith(agentCapability("")) ? slots.find(({ queue }) => isAgentQueue(queue)) : undefined);
   const hasRoom = ({ state, inFlight }: (typeof slots)[number]): boolean => inFlight < state.limit;
 
-  const has = (capability: string): boolean => unlimited.includes(capability) || slots.some(({ lane }) => lane.capability === capability);
+  const has = (capability: string): boolean => unlimited.includes(capability) || slots.some(({ queue }) => queue.capability === capability);
 
-  /** The capabilities whose lanes have a free slot, and those that need none. */
+  /** The capabilities whose queues have a free slot, and those that need none. */
   const available = (): ReadonlyArray<string> => [
-    ...slots.filter(hasRoom).map(({ lane }) => lane.capability),
+    ...slots.filter(hasRoom).map(({ queue }) => queue.capability),
     ...unlimited.filter((capability) => {
       const slot = slotOf(capability);
       return slot === undefined || hasRoom(slot);
@@ -97,21 +97,21 @@ export const makeLaneKeeper = (
     /** Ask for work with the room there is. No step takes a slot meanwhile, so the answer is about what is free. */
     askWithRoom: <A, E, R>(ask: (room: ReadonlyArray<string>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       deciding.withPermits(1)(Effect.suspend(() => ask(available()))),
-    /** A provider refused work that ran in these lanes. */
+    /** A provider refused work that ran in these queues. */
     rateLimited: (capabilities: ReadonlyArray<string>) => {
       for (const capability of capabilities) {
         const slot = slotOf(capability);
         if (slot) slot.rateLimited = true;
       }
     },
-    /** Set every lane's limit by what the host is doing now. */
+    /** Set every queue's limit by what the host is doing now. */
     adjust: (load: HostLoad, atMs: number) => {
       for (const slot of slots) {
-        const { lane, state, inFlight, rateLimited } = slot;
-        const next = nextLaneState(lane, state, { inFlight, load, rateLimited, atMs });
+        const { queue, state, inFlight, rateLimited } = slot;
+        const next = nextQueueState(queue, state, { inFlight, load, rateLimited, atMs });
         slot.rateLimited = false;
         slot.state = next;
-        if (next.limit !== state.limit) onChange(lane, state.limit, next.limit);
+        if (next.limit !== state.limit) onChange(queue, state.limit, next.limit);
       }
       roomMayBeFree();
     },
@@ -122,4 +122,4 @@ export const makeLaneKeeper = (
   };
 };
 
-export type LaneKeeper = ReturnType<typeof makeLaneKeeper>;
+export type QueueKeeper = ReturnType<typeof makeQueueKeeper>;

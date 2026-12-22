@@ -47,7 +47,7 @@ const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
       url: cp.url,
       token: "secret",
       workflows: [tea],
-      lanes: "agent=1,gpu=1",
+      queues: "agent=1,gpu=1",
       name: "Kitchen",
       hostSlug: "desk.local",
       pollIntervalMs: 20,
@@ -81,7 +81,7 @@ const completions = (cp: { readonly sent: (operation: string) => ReadonlyArray<S
 describe("createWorker", () => {
   it("registers what it can do and works until it is stopped", async () => {
     const { cp, started, stop } = await shift({ options: { capabilities: ["editor", "gpu"] } });
-    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], lanes: ["agent=1", "gpu=1"], capabilities: ["editor"] });
+    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], queues: ["agent=1", "gpu=1"], capabilities: ["editor"] });
     expect(cp.sent("register")).toMatchObject([
       { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1", "factorify-gepa@1"] },
     ]);
@@ -129,7 +129,7 @@ describe("createWorker", () => {
     ["the token is refused", { status: 401 }, {}, "token_refused"],
     ["the control plane does not take it", { status: 400, body: { error: "old worker" } }, {}, "refused"],
     ["two workflows share a name and version", undefined, { workflows: [tea, { ...tea }] }, "duplicate_workflow"],
-    ["its lanes make no sense", undefined, { lanes: "agent=lots" }, "invalid_lanes"],
+    ["its queues make no sense", undefined, { queues: "agent=lots" }, "invalid_queues"],
   ] as const)("does not start when %s", async (_, answer, options, reason) => {
     const { worker, cp } = await shift({ answers: (operation) => (operation === "register" ? answer : undefined), options });
     expect(Exit.findErrorOption(await Effect.runPromise(Fiber.await(worker)))).toMatchObject({ value: { reason } });
@@ -161,7 +161,7 @@ describe("a run of a typed workflow", () => {
     expect(completions(cp)).toEqual([]);
   });
 
-  it("leaves lanes to other runs, and the worker claims beside it", async () => {
+  it("leaves room to other runs, and the worker claims beside it", async () => {
     const running = new Set<string>();
     const { cp, until } = await shift({
       jobs: [claimedRun("run_a"), claimedRun("run_b")],

@@ -1,7 +1,7 @@
 /** The claim loop against a control plane that goes away, refuses and changes its mind. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { lane } from "@tx-agent-kit/application/control-plane/worker";
+import { workerQueue } from "@tx-agent-kit/application/control-plane/worker";
 import { memoryNotes } from "@tx-agent-kit/media-core/testing";
 import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { tempDir } from "@tx-agent-kit/testing/testing";
@@ -61,7 +61,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
       workerId: "w1",
       hostSlug: "studio",
       name: "Studio",
-      lanes: [lane("agent", 1)],
+      queues: [workerQueue("agent", 1)],
       capabilities: ["agent:claude"],
       workflows: await Effect.runPromise(workflowRegistry([tea])),
       runWorkflow: engine,
@@ -173,12 +173,12 @@ describe("stopping a worker", () => {
     expect(operations().slice(operations().lastIndexOf("deregister"))).not.toContain("register");
   }, 30_000);
 
-  it("claims no other run before the first has taken its lanes", async () => {
+  it("claims no other run before the first has taken its room", async () => {
     const { cp } = await shift({
       jobs: [claimedRun("run_a"), claimedRun("run_b"), claimedRun("run_c")],
       // It takes none for now, so how much room it leaves is not known yet.
       engine: () => Effect.never,
-      options: { lanes: [lane("agent", 3)], pollIntervalMs: 10 },
+      options: { queues: [workerQueue("agent", 3)], pollIntervalMs: 10 },
     });
     await until(() => expect(cp.sent("claim")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 300));

@@ -131,7 +131,7 @@ A model belongs to its instance and options to their model. When a line names an
 
 A setting that the model does not have fails the step with `agent_setting_unsupported` before anything is spent, and the message says what the model takes. So does setting `reasoning` and the option behind it to different things. The run keeps the settings each step really used.
 
-The step goes to a worker that has the instance: it needs the capability `agent:<instanceId>`. A worker offers every provider that is turned on, set up, and has its program on that machine, and looks again while it runs. All of them share its lane `agent` (or `agent-bridge`), and a worker without that lane asks no agents. A lane such as `agent:claude-work=1` gives one instance a limit of its own.
+The step goes to a worker that has the instance: it needs the capability `agent:<instanceId>`. A worker offers every provider that is turned on, set up, and has its program on that machine, and looks again while it runs. All of them share its worker queue `agent` (or `agent-bridge`), and a worker without that queue asks no agents. A queue such as `agent:claude-work=1` gives one instance a limit of its own.
 
 When a thread is carried on by a machine that does not have the agent's conversation, or after the run's folder is gone, the agent is told what was said before.
 
@@ -227,7 +227,7 @@ const drafts = yield* Effect.forEach([1, 2, 3], (n) => agent(`draft-${n}`, { pro
 });
 ```
 
-They all run on the worker that holds the run, as far as its lanes have room. To spread work over several machines, use [child runs](#child-runs).
+They all run on the worker that holds the run, as far as its worker queues have room. To spread work over several machines, use [child runs](#child-runs).
 
 ## Judging, and doing it again
 
@@ -402,7 +402,7 @@ A failure you caught is saved like a result, so the step fails the same way on e
 
 `signature` is a short name for the kind of failure, such as `voice_quota`. When the same one keeps coming back, you get an alert and the queue runs one at a time until a run passes, so leave ids and times out of it.
 
-With [`[adaptive_queues]`](SETTINGS.md#queues-that-find-their-own-limit) on, the signature also tells the queue to run less at once. That takes one of these in it, as whole words: `rate_limit`, `overloaded`, `out_of_memory`, `timeout` or `unreachable`. While such a failure will be tried again, it does not count as a failure that keeps coming back:
+With [`[adaptive_queues]`](SETTINGS.md#run-queues-that-find-their-own-limit) on, the signature also tells the queue to run less at once. That takes one of these in it, as whole words: `rate_limit`, `overloaded`, `out_of_memory`, `timeout` or `unreachable`. While such a failure will be tried again, it does not count as a failure that keeps coming back:
 
 ```ts
 return yield* new StepError({ signature: "renderer_overloaded", message, retryable: true });
@@ -490,7 +490,7 @@ import { Effect, Fiber } from "effect";
 import { note } from "./index";
 
 const worker = Effect.runFork(
-  createWorker({ url: "http://127.0.0.1:4310", workflows: [note], lanes: "agent-bridge=2" }).run(),
+  createWorker({ url: "http://127.0.0.1:4310", workflows: [note], queues: "agent-bridge=2" }).run(),
 );
 // Stop taking work, and finish or hand back what is under way.
 process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
@@ -498,7 +498,7 @@ process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
 
 `loadWorkflows("verticals")`, from the same package, answers with the workflows `factorify worker start` would take, to add yours to. `token`, `name`, `capabilities`, `artifactsRoot`, `r2` and `media` are optional. `media: mediaFromEnv(process.env)` takes the media providers whose key is set, as `factorify worker start` does. Two workers on one machine need different names. Two different workflows with the same name and version stop the worker from starting.
 
-A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. What it may do at once is set in [`FACTORIFY_LANES`](SETTINGS.md#lanes).
+A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. What it may do at once is set in [`FACTORIFY_QUEUES`](SETTINGS.md#worker-queues).
 
 ### Run it as a service
 

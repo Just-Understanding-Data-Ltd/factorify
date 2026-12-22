@@ -63,7 +63,7 @@ export const mediaTool = (job: {
   readonly notes: StepNotes;
   readonly spendLimits: ClaimSpendLimits | undefined;
   readonly ledger: SpendLedger;
-  /** A provider had no room: the lanes in use take less for a while. */
+  /** A provider had no room: the queues in use take less for a while. */
   readonly onRateLimit: () => void;
 }): StepTools["generateMedia"] => {
   const { runtime, run, client, step, folder, feedback, notes, spendLimits, ledger, onRateLimit } = job;

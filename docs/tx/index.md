@@ -35,7 +35,7 @@
 - journal: 8
 - child-runs: 5
 - activities: 2
-- lanes: 3
+- worker-queues: 3
 - leaving: 3
 - waits: 5
 - rewind: 4

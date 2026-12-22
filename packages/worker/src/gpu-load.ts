@@ -1,7 +1,7 @@
 /**
  * How busy the host's GPU is. macOS says through `ioreg`, an AMD GPU on Linux through its driver's
  * files, and an NVIDIA GPU through `nvidia-smi`. Intel's Linux driver gives no reading without root,
- * so it stays unknown there, and a GPU lane does not grow on an unknown load.
+ * so it stays unknown there, and a GPU queue does not grow on an unknown load.
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";

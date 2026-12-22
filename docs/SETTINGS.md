@@ -16,7 +16,7 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 | `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for. Default `http://127.0.0.1:4310` |
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
-| `FACTORIFY_LANES` | worker | How much of each kind of work it does at once |
+| `FACTORIFY_QUEUES` | worker | How much of each kind of work it does at once |
 | `FACTORIFY_WORKER_NAME` | worker | Tells two workers on one machine apart. It is part of the worker's id |
 | `FACTORIFY_HOST_SLUG` | worker | The machine's name, shown for the worker and part of its id. Default: the host name |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |
@@ -30,13 +30,15 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 - Give each person, script or worker its own token instead of sharing those two: `pnpm factorify cp serviceAccounts.create --name ci --role operator` (or `--role worker`). It is shown once, and `serviceAccounts.revoke` stops it at once.
 - Save provider keys on the workbench's Providers page, where they are encrypted at rest. An agent is never given a key that Factorify finds in the machine's environment. The exception is `ELEVENLABS_API_KEY`, which a worker reads from its environment to make sound. Do not put secrets in `config.toml`.
 
-## Lanes
+## Worker queues
 
-`FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders at once. The worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
+A worker queue says how much of one kind of work a worker does at once.
 
-## Queues that find their own limit
+`FACTORIFY_QUEUES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders at once. The worker lowers a queue's limit when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 
-Without this, a queue takes up to its `max_concurrency` runs at once. Turned on, each queue finds how many it can take, as TCP finds how fast it can send:
+## Run queues that find their own limit
+
+A run queue is where runs wait on the control plane. Without this, a queue takes up to its `max_concurrency` runs at once. Turned on, each queue finds how many it can take, as TCP finds how fast it can send:
 
 ```toml
 [adaptive_queues]

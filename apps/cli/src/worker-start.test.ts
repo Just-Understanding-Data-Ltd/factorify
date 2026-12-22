@@ -77,10 +77,10 @@ describe("factorify worker start", () => {
   it("registers the workflows it found, says so in one line, and ends well when stopped", async () => {
     const { env } = project();
     const cp = await controlPlane("from-env");
-    const result = await run(["--lanes", "agent=2", "--name", "Kitchen"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
+    const result = await run(["--queues", "agent=2", "--name", "Kitchen"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
     expect(result).toMatchObject({ exitCode: 0, stderr: "", stdout: "Worker stopped\n" });
     expect(result.lines.filter((line) => line.startsWith("Worker "))).toEqual([
-      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(lanes: agent=2; agents: claude\\)`)),
+      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(queues: agent=2; agents: claude\\)`)),
     ]);
     // It answers only once the control plane knows the worker is gone.
     expect(cp.paths.filter((path) => path.endsWith("/deregister"))).toHaveLength(1);
@@ -210,10 +210,17 @@ describe("factorify worker start", () => {
     expect(lines[2]).toContain("agents: none");
   });
 
-  it("refuses lanes and options it cannot read", async () => {
+  it("refuses the old name of its queues, which would leave it with the default ones", async () => {
+    const { env } = project();
+    const { exitCode, stderr } = await run([], { ...env, FACTORIFY_LANES: "gpu=1" });
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("FACTORIFY_LANES is now FACTORIFY_QUEUES");
+  });
+
+  it("refuses queues and options it cannot read", async () => {
     const { env } = project();
     const cp = await controlPlane();
-    expect((await run(["--lanes", "gpu"], env, cp.url)).stderr).toContain("Lanes:");
+    expect((await run(["--queues", "gpu"], env, cp.url)).stderr).toContain("Worker queues:");
     for (const [args, problem] of [
       [["--tokn", "x"], "Unknown option: --tokn"],
       [["--name"], "--name needs a value"],

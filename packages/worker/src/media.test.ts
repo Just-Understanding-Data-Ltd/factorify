@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
-import { makeLaneKeeper } from "./lane-keeper";
+import { makeQueueKeeper } from "./queue-keeper";
 import { mediaCapabilities, mediaFromEnv } from "./media";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
@@ -40,7 +40,7 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
     // Without a control plane a file has no labels, and nothing else is missing.
     client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
     runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
-    lanes: makeLaneKeeper([], undefined, mediaCapabilities(media)),
+    queues: makeQueueKeeper([], undefined, mediaCapabilities(media)),
     signal: new AbortController().signal,
     spendLimits: options.spendLimits,
     ledger,

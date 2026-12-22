@@ -7,7 +7,7 @@ import { workflowKey } from "@tx-agent-kit/sdk/protocol";
 import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
-import type { LaneKeeper } from "./lane-keeper";
+import type { QueueKeeper } from "./queue-keeper";
 import type { OwedSpendStore } from "./owed-spend";
 import { makeRunJournal } from "./run-journal";
 import { makeSpendLedger } from "./spend-ledger";
@@ -34,7 +34,7 @@ export const runWorkflowAttempt = (job: {
   readonly runWorkflow: typeof runWorkflow;
   readonly client: ControlPlaneClient;
   readonly runtime: WorkerRuntimeConfig;
-  readonly lanes: LaneKeeper;
+  readonly queues: QueueKeeper;
   readonly signal: AbortSignal;
   readonly spendLimits: ClaimSpendLimits | undefined;
   readonly owedSpend: OwedSpendStore;

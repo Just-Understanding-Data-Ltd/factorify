@@ -18,7 +18,7 @@ afterEach(async () => {
 /** The command as a service manager runs it, with no settings and no login of this machine. */
 const spawnWorker = (url: string, verticals: string, name: string) => {
   const home = tempDir();
-  const worker = spawn(process.execPath, ["--import", "tsx", CLI, "worker", "start", "--name", name, "--lanes", "agent-bridge=2"], {
+  const worker = spawn(process.execPath, ["--import", "tsx", CLI, "worker", "start", "--name", name, "--queues", "agent-bridge=2"], {
     env: {
       PATH: process.env["PATH"],
       HOME: home,

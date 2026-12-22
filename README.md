@@ -73,12 +73,12 @@ A worker connects out to the control plane and asks for work, so it can run on a
 ```typescript
 import { createWorker } from "@tx-agent-kit/worker";
 
-createWorker({ url: "http://127.0.0.1:4310", workflows: [film], lanes: "agent-bridge=2,gpu:heavy=1" }).run();
+createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: "agent-bridge=2,gpu:heavy=1" }).run();
 ```
 
 `run()` is an Effect that works until it is interrupted. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly.
 
-*Lanes* say how much of each kind of work the worker may do at once. Each number is a ceiling: the worker does less when memory, the processor, the GPU or a provider's rate limit is full.
+A *worker queue* says how much of one kind of work the worker may do at once. Each number is a ceiling: the worker does less when memory, the processor, the GPU or a provider's rate limit is full.
 
 On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`.
 
@@ -91,7 +91,8 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 ```
 
 - **Run:** one item going through a factory's workflow. Its journal holds every finished step.
-- **Queue:** where runs wait. It has its own concurrency limit and never stops by itself: after repeated identical failures you get an alert, and it runs one at a time until a run passes.
+- **Run queue:** where runs wait. It has its own concurrency limit and never stops by itself: after repeated identical failures you get an alert, and it runs one at a time until a run passes.
+- **Worker queue:** how much of one kind of work a worker does at once, such as two GPU jobs.
 - **Lease:** a worker's time-limited hold on a run. When the worker disappears, another one carries on.
 - **Bandit:** sends more runs to the arms that do better.
 
@@ -105,7 +106,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |
 | Judges, rework and human review | Working. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#asking-a-person) |
 | Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Agent turns are not metered before they run |
-| Lanes that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its lanes do not grow |
+| Worker queues that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its GPU queues do not grow |
 | Benchmarks | Estimates from past results. No arm is run again |
 
 ## Switched off until you want it
@@ -135,7 +136,7 @@ defineFactory({
 });
 ```
 
-A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
+A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#run-queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
 
 ## Security
 
