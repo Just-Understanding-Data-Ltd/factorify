@@ -23,25 +23,6 @@ export const ensureIntakeQueue = (db: ControlPlaneSqlite, queue: IntakeQueueDefa
       ${queue.updatedAt})`);
 };
 
-const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
-
-/**
- * Where a resumed run goes: its own queue while that queue is active, else the first active queue
- * ("default" first), else its own queue anyway.
- */
-export const resumeQueueFor = (db: ControlPlaneSqlite, queueId: string): string => {
-  const [active] = Schema.decodeUnknownSync(IdRows)(
-    db.all(sql`SELECT id FROM queues WHERE status = 'active'
-      ORDER BY CASE id WHEN ${queueId} THEN 0 WHEN 'default' THEN 1 ELSE 2 END, id ASC LIMIT 1`),
-  );
-  return active?.id ?? queueId;
-};
-
-/** Put a queue back to work: active again, with its failure streak cleared. */
-export const reactivateQueue = (db: ControlPlaneSqlite, queueId: string, at: string): void => {
-  db.run(sql`UPDATE queues SET status = 'active', consecutive_failures = 0, updated_at = ${at} WHERE id = ${queueId}`);
-};
-
 const QueueAdmissionRows = Schema.Array(
   Schema.Struct({
     status: Schema.String,
