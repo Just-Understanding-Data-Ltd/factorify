@@ -1,18 +1,8 @@
 /** `codex app-server`, started for one turn or one list of models, and ended with it. */
 import type { ProviderInstance, TurnFailure, TurnLog } from "@factorify/provider-core";
-import {
-  agentEnvironment,
-  configuredKey,
-  crashOf,
-  prepared,
-  runProcess,
-  TOOL_PATIENCE_SEC,
-  TOOL_SERVER,
-  type ToolServer,
-  TOOLS_TOKEN,
-} from "@factorify/provider-core/node";
+import { agentEnvironment, configuredKey, crashOf, makeRpcConnection, prepared, type RpcListener, runProcess, TOOL_PATIENCE_SEC, TOOL_SERVER, TOOLS_TOKEN, type ToolServer } from "@factorify/provider-core/node";
 import { Effect, Fiber } from "effect";
-import { type Connection, type Listener, makeConnection } from "./connection";
+import type { Connection } from "./connection";
 import { codexInfo } from "./info";
 import { isolateHome } from "./home";
 
@@ -56,7 +46,7 @@ const startSettings = ({ setup }: ProviderInstance, tools: ToolServer | undefine
 /** Codex's program with a connection to it, ended when `use` is. */
 export const withCodex = <A>(
   instance: ProviderInstance,
-  { cwd: folder, log, tools, ...listener }: Listener & { readonly cwd: () => string; readonly log: TurnLog; readonly tools?: ToolServer | undefined },
+  { cwd: folder, log, tools, ...listener }: RpcListener & { readonly cwd: () => string; readonly log: TurnLog; readonly tools?: ToolServer | undefined },
   use: (link: Connection, cwd: string) => Effect.Effect<A, TurnFailure>,
 ): Effect.Effect<A, TurnFailure> =>
   Effect.gen(function* () {
@@ -72,7 +62,8 @@ export const withCodex = <A>(
       const settings = Object.entries(startSettings(instance, tools)).flatMap(([name, value]) => ["-c", `${name}=${JSON.stringify(value)}`]);
       return { process: { bin: setup.binaryPath || BIN, args: ["app-server", ...settings], env: tools ? tools.within(env) : env }, cwd: folder() };
     });
-    const link = makeConnection(listener);
+    // Codex asks for approvals, answers and tools too. Nobody is there to give any, so all are refused.
+    const link = makeRpcConnection(listener);
     return yield* Effect.acquireUseRelease(
       Effect.forkChild(
         runProcess({ process, cwd, onStart: link.open, onStdout: link.receive }).pipe(

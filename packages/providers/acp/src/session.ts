@@ -1,9 +1,10 @@
 /** Opening a conversation with an agent and choosing its settings: everything before the prompt. */
 import type { AgentRequestMethod, AgentRequestParamsByMethod, InitializeRequest, NewSessionRequest } from "@agentclientprotocol/sdk";
 import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, type TurnSettings } from "@factorify/provider-core";
+import type { AgentRefusal } from "@factorify/provider-core/node";
 import { Effect, Option, type Schema } from "effect";
 import type { AcpAgent } from "./index";
-import { type AgentRefusal, type Connection, errorText } from "./connection";
+import { type Connection, errorText } from "./connection";
 import { choicesOf, modelOption } from "./settings";
 import { AUTH_REQUIRED, type ConfigOption, configOptionsOf, decodeCreated, decodeInitialized, type OpenedSession, openedSession, PROTOCOL_VERSION } from "./wire";
 
@@ -29,8 +30,8 @@ const failureFrom =
   ({ info }: AcpAgent, log: TurnLog) =>
   (cause: AgentRefusal | TurnFailure): TurnFailure => {
     if (cause._tag === "TurnFailure") return cause;
-    const message = errorText(cause.error);
-    if (cause.error.code === AUTH_REQUIRED) return turnFailure("signed_out", `${info.displayName} is not signed in: ${message}`, log.facts());
+    const message = errorText(cause);
+    if (cause.code === AUTH_REQUIRED) return turnFailure("signed_out", `${info.displayName} is not signed in: ${message}`, log.facts());
     return turnFailure(reasonOf(message) ?? "failed", `${info.displayName} refused ${cause.method}: ${message}`, log.facts());
   };
 
@@ -45,7 +46,7 @@ export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
   const open = <M extends AgentRequestMethod>(method: M, params: AgentRequestParamsByMethod[M]): Effect.Effect<Schema.Json, TurnFailure> =>
     link.request(method, params).pipe(
       Effect.catchTag("AgentRefusal", (refusal) => {
-        if (refusal.error.code !== AUTH_REQUIRED || agent.authMethodId === undefined) return Effect.fail(refusal);
+        if (refusal.code !== AUTH_REQUIRED || agent.authMethodId === undefined) return Effect.fail(refusal);
         return link.request("authenticate", { methodId: agent.authMethodId }).pipe(
           // Signed out, it may wait for somebody to sign in, and nobody will.
           Effect.timeoutOrElse({ duration: SIGN_IN_TIMEOUT, orElse: () => Effect.fail(refusal) }),

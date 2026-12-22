@@ -20,7 +20,7 @@ import {
 } from "@factorify/provider-core";
 import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile, type ToolServer, withTools } from "@factorify/provider-core/node";
 import { Deferred, Effect, type Option, type Schema } from "effect";
-import type { Connection, ParamsOf } from "./connection";
+import type { Connection, Method, ParamsOf } from "./connection";
 import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";
 import { codexInfo } from "./info";
 import { EFFORT, readModels, SERVICE_TIER } from "./models";
@@ -41,9 +41,9 @@ const inTime = <A>(work: Effect.Effect<A, TurnFailure>, duration: typeof SETUP_T
   Effect.timeoutOrElse(work, { duration, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });
 
 /** Codex's answer to a request; an error, or an answer it should not have, fails the turn. */
-const ask = <M extends Parameters<Connection["request"]>[0]>(link: Connection, method: M, params: ParamsOf<M>): Effect.Effect<Schema.Json, TurnFailure> =>
+const ask = <M extends Method>(link: Connection, method: M, params: ParamsOf<M>): Effect.Effect<Schema.Json, TurnFailure> =>
   link.request(method, params).pipe(
-    Effect.catchTag("Refusal", ({ message }) => Effect.fail(turnFailure(reasonOf(message) ?? "failed", `${displayName} refused ${method}: ${message}`))),
+    Effect.catchTag("AgentRefusal", ({ message }) => Effect.fail(turnFailure(reasonOf(message) ?? "failed", `${displayName} refused ${method}: ${message}`))),
   );
 const readable = <A>(asked: string, answer: Option.Option<A>): Effect.Effect<A, TurnFailure> =>
   Effect.mapError(Effect.fromOption(answer), () => turnFailure("failed", `${displayName} answered ${asked} with something that cannot be read`));
@@ -52,7 +52,7 @@ const readable = <A>(asked: string, answer: Option.Option<A>): Effect.Effect<A, 
 const greet = (link: Connection, { setup }: ProviderInstance): Effect.Effect<void, TurnFailure> =>
   Effect.gen(function* () {
     yield* ask(link, "initialize", { clientInfo: { name: "factorify", title: "Factorify", version: "1.0.0" }, capabilities: null });
-    link.notify({ method: "initialized" });
+    link.notify("initialized", undefined);
     const apiKey = configuredKey(setup);
     if (apiKey !== undefined) yield* ask(link, "account/login/start", { type: "apiKey", apiKey });
   });
@@ -118,7 +118,7 @@ const runTurn = (request: TurnRequest, settings: TurnSettings, tools: ToolServer
   });
 
 const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
-  withCodex(instance, { cwd: () => modelsFolder(instance.host), log: makeTurnLog(() => undefined), onNotice: () => undefined, onLost: () => undefined }, (link) =>
+  withCodex(instance, { cwd: () => modelsFolder(instance.host), log: makeTurnLog(() => undefined) }, (link) =>
     inTime(
       Effect.gen(function* () {
         yield* greet(link, instance);

@@ -10,31 +10,12 @@ import { Option, Schema } from "effect";
 
 export const PROTOCOL_VERSION = 1 satisfies typeof acp.PROTOCOL_VERSION;
 export const AUTH_REQUIRED = -32000;
-export const METHOD_NOT_FOUND = -32601;
 
 /** Some fields of a type, or of any of its variants. A name the protocol does not have fails the type check. */
 type Reads<T> = { readonly [K in T extends T ? keyof T : never]?: Schema.Top };
 
 const text = lenient(Schema.String);
 const number = lenient(Schema.Number);
-
-const RpcId = Schema.Union([Schema.String, Schema.Number]);
-export type RpcId = typeof RpcId.Type;
-
-const RpcErrorSchema = Schema.Struct({ code: Schema.Number, message: Schema.String, data: Schema.optionalKey(Schema.Json) } satisfies Reads<acp.ErrorResponse>);
-export type RpcError = typeof RpcErrorSchema.Type;
-
-export const decodeMessage = Schema.decodeOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      id: lenient(RpcId),
-      method: text,
-      params: Schema.optionalKey(Schema.Json),
-      result: Schema.optionalKey(Schema.Json),
-      error: lenient(RpcErrorSchema),
-    } satisfies Reads<acp.AnyMessage>),
-  ),
-);
 
 export const decodeInitialized = Schema.decodeUnknownOption(
   Schema.Struct({
