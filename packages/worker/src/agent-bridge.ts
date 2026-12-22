@@ -45,6 +45,8 @@ interface AgentTurn {
   readonly workspacePath: string;
   readonly signal?: AbortSignal | undefined;
   readonly spendLimits?: ClaimSpendLimits | undefined;
+  /** Told what the agent had said it cost when the turn was interrupted. */
+  readonly onCutShort?: ((spend: Pick<ExecutionOutcome, "costMillicents" | "providerId">) => Effect.Effect<void>) | undefined;
   /** Set when the turn is a stage's own work: its prompt goes to the agent as written. */
   readonly stage?:
     | (WantedSettings & {
@@ -61,6 +63,14 @@ interface AgentTurn {
  * normalized T3 items live back to the control plane, and persist the final assistant reply.
  */
 export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =>
+  Effect.suspend(() => {
+    let billed: Pick<ExecutionOutcome, "costMillicents" | "providerId"> = {};
+    return answerTurn(turn, (spend) => {
+      billed = spend;
+    }).pipe(Effect.onInterrupt(() => turn.onCutShort?.(billed) ?? Effect.void));
+  });
+
+const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "costMillicents" | "providerId">) => void): Effect.Effect<AgentTurnOutcome> =>
   Effect.gen(function* () {
     const { run, client, hierarchy, message: latestMsg, session, workspacePath, signal } = turn;
     const t0 = Date.now();
@@ -202,6 +212,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     /** The agent no longer had the conversation, so it was told of it in a new one. */
     let startedAnew = false;
     const onOutput = (output: TurnOutput) => {
+      if (isPaid && output.costMillicents !== undefined) onBilled({ costMillicents: output.costMillicents, providerId });
       didSomething ||= output.events.some(({ itemType, status }) => itemType !== "token_usage" && status !== "failed");
       if (output.nativeSessionId && (ownNativeId === undefined || startedAnew) && !reportedNativeId) {
         reportedNativeId = true;

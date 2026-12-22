@@ -73,6 +73,7 @@ export const makeStepHost = (job: {
             timeoutSec,
             sessionId,
             spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
+            onCutShort: record,
             takeWaiting: (message) => {
               const key = `${message.session_id}#${message.turn_index}`;
               if (answering.has(key)) return false;

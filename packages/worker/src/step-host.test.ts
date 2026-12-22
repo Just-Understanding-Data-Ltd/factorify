@@ -277,6 +277,24 @@ describe("asking an agent", () => {
     expect(await run(askAgent({ instanceId: "claude", prompt: "two" }))).toMatchObject({ text: "Answer to: two" });
   });
 
+  // @spec INV-DISPATCH-016
+  it("still owes what the agent had said it cost when the step is interrupted", async () => {
+    const mark = join(tempDir(), "priced");
+    fakeClaude(`printf '{"type":"result","result":"Done","total_cost_usd":0.02}\\n'; touch "${mark}"; sleep 5`);
+    const elsewhere = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }))
+        : elsewhere(input, init),
+    );
+    const { step, ledger } = await claimed();
+    const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }));
+    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await run(Fiber.interrupt(asking));
+    expect(ledger.owed()).toEqual([{ step: "draft", costMillicents: 2_000, providerId: "claude" }]);
+  });
+
   it("stops the agent, and writes nothing more, once the step is interrupted", async () => {
     const mark = join(tempDir(), "late");
     fakeClaude(`sleep 5; touch "${mark}"`);
