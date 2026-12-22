@@ -266,6 +266,26 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/control-plane/artifacts.test.ts
+  - id: INV-WF-050
+    rule: "The control plane shall delete a local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/local-files.test.ts
+  - id: INV-WF-051
+    rule: "The control plane shall move only regular files that it finds, without following a link, in the attempt and attachment folders of a run that is closed and has no open run in its tree, and shall check this again in the transaction that updates the records."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/local-files.test.ts
+  - id: INV-WF-052
+    rule: "A published file that moved to R2 shall be served at the address it had, and a step that is given its journalled `file://` address as a reference shall still read it, also when the run was sent back after it closed."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/moved-files.e2e.test.ts
+  - id: INV-WF-053
+    rule: "While move_local_files_to_r2 is off, or R2 is not set up, the control plane shall leave every local file and its records as they are."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/local-files.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

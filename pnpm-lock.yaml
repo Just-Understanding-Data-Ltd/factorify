@@ -118,6 +118,9 @@ importers:
       '@tx-agent-kit/factories':
         specifier: workspace:*
         version: link:../../packages/domains/factories
+      '@tx-agent-kit/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
       esbuild:
         specifier: ^0.27.0
         version: 0.27.7
@@ -234,6 +237,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/config: {}
 
@@ -667,6 +674,9 @@ importers:
       '@factorify/control-plane':
         specifier: workspace:*
         version: link:../../apps/control-plane
+      '@tx-agent-kit/testing':
+        specifier: workspace:*
+        version: link:../testing
 
 packages:
 

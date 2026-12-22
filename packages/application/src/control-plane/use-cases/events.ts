@@ -31,6 +31,7 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "run_timed_out",
   "run_attempt_closed",
   "run_history_pruned",
+  "local_files_moved",
 ]);
 
 const DEFAULT_LOG_LIMIT = 50;

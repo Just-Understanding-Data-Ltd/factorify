@@ -1005,6 +1005,22 @@ curl -X PUT "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/files/clip.mp4?att
 
 Response (200): `{"uri":"file:///artifacts/run_123/attempt-1/clip.mp4","sha256":"9f86d081...","mimeType":"video/mp4","bytes":1048576}`
 
+### `GET /v1/workers/{workerId}/runs/{runId}/published-file`
+
+**Read a published file by the file:// address a step was given** (Workers, auth: `worker-bearer`)
+
+For the worker that holds the run's attempt. The address may name a file of any run, and still works after the file has moved from the artifacts folder to R2.
+
+- **Query Parameters:**
+  - `attempt`: The attempt the worker claimed (required)
+  - `uri`: The file:// address of the published file (required)
+
+```bash
+curl -G "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/published-file" -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -d attempt=2 --data-urlencode uri=file:///artifacts/run_123/attempt-1/clip.mp4 -o clip.mp4
+```
+
+Response (200): `(binary file)`
+
 ### `GET /v1/runs/{runId}/messages`
 
 **List T3-style agent conversation turns for a run or forked session lineage** (Runs & DAG, auth: `tailscale-operator`)
@@ -4496,6 +4512,7 @@ Response: 200
         "schedule_deleted",
         "agent_stream_item",
         "run_history_pruned",
+        "local_files_moved",
         "run_attempt_closed"
       ]
     },

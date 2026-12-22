@@ -55,7 +55,7 @@ export interface MediaSite<E> {
   readonly hold: (call: { readonly key: string; readonly providerId: string; readonly estimatedMillicents: number }) => Effect.Effect<void, E>;
   /** The call was not made, or cost nothing. */
   readonly release: (key: string) => Effect.Effect<void>;
-  /** Reads a uri that is neither http(s), data nor file. */
+  /** Reads a uri that is neither http(s) nor data, and a file that is not where its uri says. */
   readonly readFile?: ((uri: string) => Effect.Effect<Uint8Array, MediaProviderError>) | undefined;
 }
 
@@ -144,12 +144,16 @@ const readReference =
     const { uri } = reference;
     const name = `the ${reference.role} ${reference.kind}`;
     const scheme = uri.slice(0, Math.max(0, uri.indexOf(":")));
+    const other = (why?: string) => readOther?.(uri) ?? Effect.fail(badReference(why ?? `This worker cannot read ${name}: ${uri}`));
     const bytes =
       scheme === "http" || scheme === "https" || scheme === "data"
         ? Effect.map(callProvider({ provider: "reference", url: uri }), (answer) => answer.bytes)
         : scheme === "file"
-          ? Effect.try({ try: (): Uint8Array => readFileSync(fileURLToPath(uri)), catch: (error) => badReference(`Could not read ${name}: ${String(error)}`) })
-          : (readOther?.(uri) ?? Effect.fail(badReference(`This worker cannot read ${name}: ${uri}`)));
+          ? Effect.catch(
+              Effect.try({ try: (): Uint8Array => readFileSync(fileURLToPath(uri)), catch: (error) => `Could not read ${name}: ${String(error)}` }),
+              other,
+            )
+          : other();
     return Effect.filterOrFail(
       bytes,
       (read) => reference.sha256 === undefined || sha256(read) === reference.sha256,

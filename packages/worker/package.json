@@ -18,6 +18,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@factorify/control-plane": "workspace:*"
+    "@factorify/control-plane": "workspace:*",
+    "@tx-agent-kit/testing": "workspace:*"
   }
 }

@@ -110,4 +110,4 @@ A step that is still under way can keep *notes*, which are rows of their own nam
 
 ## Files
 
-Finished files go to a Cloudflare R2 bucket, or to a folder the control plane and its workers share. Database backups go to R2 when it is set up.
+Finished files go to a Cloudflare R2 bucket, or to a folder the control plane and its workers share. With `move_local_files_to_r2` the control plane moves the files of closed runs from that folder to R2 (`local-files.ts`). The journal keeps their old `file://` addresses, so whoever reads one asks the control plane where the file is now. Database backups go to R2 when it is set up.

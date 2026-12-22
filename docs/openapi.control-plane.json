@@ -2585,6 +2585,7 @@
               "schedule_deleted",
               "agent_stream_item",
               "run_history_pruned",
+              "local_files_moved",
               "run_attempt_closed"
             ]
           },
@@ -7727,6 +7728,70 @@
             "in": "query",
             "required": false,
             "description": "The attempt the worker claimed (required)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/runs/{runId}/published-file": {
+      "get": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Read a published file by the file:// address a step was given",
+        "description": "For the worker that holds the run's attempt. The address may name a file of any run, and still works after the file has moved from the artifacts folder to R2.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "required": false,
+            "description": "The attempt the worker claimed (required)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uri",
+            "in": "query",
+            "required": false,
+            "description": "The file:// address of the published file (required)",
             "schema": {
               "type": "string"
             }

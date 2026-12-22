@@ -1,14 +1,16 @@
 /**
  * Files a worker sends for a run it holds, for workers with neither R2 nor the artifacts folder. The
- * file is recorded as the run's artifact at once, so the usual artifact reading serves it.
+ * file is recorded as the run's artifact at once, so the usual artifact reading serves it. And files a
+ * worker asks for by the address an earlier step was given, wherever they are now.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { Effect, Stream } from "effect";
-import { holdsRunLease, isSafeRunId, recordStepOutput } from "@tx-agent-kit/factory-runs";
+import { holdsRunLease, isSafeRunId, publishedFileAt, recordStepOutput } from "@tx-agent-kit/factory-runs";
 import { putR2File } from "./adapters";
+import { type ArtifactSource, locatePublishedPath } from "./artifacts";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 
@@ -72,6 +74,23 @@ const receive = (
       }),
     );
     return { sha256: hash.digest("hex"), bytes };
+  });
+
+/**
+ * Where the published file with this `file://` address is now, for the worker that holds the attempt.
+ * Its workflow may have been given the file of any run, such as a child's.
+ */
+export const locateForWorker = (
+  deps: Pick<ControlPlaneDeps, "db" | "artifactsRoot" | "r2Config">,
+  { uri, ...lease }: { readonly workerId: string; readonly runId: string; readonly attempt: number; readonly uri: string },
+): Effect.Effect<ArtifactSource, ControlPlaneError> =>
+  Effect.gen(function* () {
+    if (!holdsRunLease(deps.db.orm, { ...lease, at: new Date().toISOString() })) {
+      return yield* refuse("conflict", `Worker ${lease.workerId} does not hold attempt ${lease.attempt} of run ${lease.runId}`);
+    }
+    const path = uri.startsWith("file://") ? uri.slice("file://".length) : "";
+    if (!publishedFileAt(path)) return yield* refuse("bad_request", "Not the address of a published file");
+    return yield* locatePublishedPath(deps, path);
   });
 
 /** Store a file for the attempt the worker holds. Sending the same file again answers the same artifact. */

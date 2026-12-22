@@ -40,6 +40,7 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
       "GET /v1/docs/worker-api.md",
       "GET /v1/events",
       "GET /v1/openapi.json",
+      "GET /v1/workers/{workerId}/runs/{runId}/published-file",
       "POST /v1/mcp",
       "POST /v1/runs/{runId}/attachments",
       "PUT /v1/workers/{workerId}/runs/{runId}/files/{name}",

@@ -289,7 +289,7 @@ const film = yield* step(
 return film; // the film is now the run's result
 ```
 
-`publishFile` answers with `{ uri, sha256, mimeType, bytes }`. Files go to your R2 bucket, or without one to the control plane's artifacts folder.
+`publishFile` answers with `{ uri, sha256, mimeType, bytes }`. Files go to your R2 bucket, or without one to the control plane's artifacts folder. Hand the address on as it is, for example as a reference of `generate`, and do not open it yourself: the file may [move to R2](SETTINGS.md#where-finished-files-go) once the run is over.
 
 ## Images, video and sound
 
