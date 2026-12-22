@@ -140,7 +140,8 @@ describe("vertical plugin loading", () => {
     const checked = (reward: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, reward }] });
     const term = { metric: "views", weight: 1 };
     const sound = { scoreWeight: 0, metrics: [{ ...term, hitAt: 100, afterHours: { from: 24, to: 24 } }] };
-    expect(checked(sound)).toEqual({ plugin: expect.objectContaining({ factories: [{ ...factory, reward: sound }] }), warnings: [] });
+    expect(checked(sound).plugin?.factories).toEqual([{ ...factory, reward: sound }]);
+    expect(checked(sound).warnings).toEqual([]);
     for (const [reward, why] of [
       [{ scoreWeight: 0, metrics: [] }, "Nothing counts"],
       [{ scoreWeight: -1, metrics: [term] }, "scoreWeight"],

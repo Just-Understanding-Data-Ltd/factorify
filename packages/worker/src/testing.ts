@@ -32,6 +32,7 @@ const Entries = Schema.Struct({
       attempt: Schema.Number,
       workerId: Schema.NullOr(Schema.String),
       costMillicents: Schema.NullOr(Schema.Number),
+      score: Schema.NullOr(Schema.Number),
       startedAt: Schema.String,
       finishedAt: Schema.NullOr(Schema.String),
       artifact: Schema.NullOr(ArtifactSchema),

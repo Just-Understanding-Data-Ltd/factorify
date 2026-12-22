@@ -63,12 +63,12 @@ describe("a judge that goes by criterion", () => {
       Effect.gen(function* () {
         for (const [answer, why] of [
           [[first], 'said nothing on "clear"'],
-          [[...good, result("witty", 100, true)], '"witty", which is not in the rubric'],
-          [[first, first, second], '"true" twice'],
+          [[...good, result("witty", 100, true)], 'judged "witty", which is not in the rubric'],
+          [[first, first, second], 'judged "true" twice'],
         ] as const) {
           const test = yield* judged({ criteria: answer });
           expect(test.asked()).toHaveLength(3);
-          expect(test.state()).toMatchObject({ status: "failed", error: { signature: "no_verdict", message: expect.stringContaining(why) } });
+          expect(test.state()).toMatchObject({ status: "failed", error: { signature: "no_verdict", message: `"judge" must judge each criterion of the rubric once, but it ${why}` } });
         }
         let asked = 0;
         const recovered = yield* judged(() => ({ criteria: asked++ === 0 ? [first] : good }));

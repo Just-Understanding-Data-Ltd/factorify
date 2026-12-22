@@ -14,6 +14,8 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/sdk/protocol",
   // How agents are set and what an arm makes of that. Plain data and pure rules.
   "@tx-agent-kit/sdk/settings",
+  // What a factory may opt in to, such as a reward made of metrics: schemas only.
+  "@tx-agent-kit/sdk/factory-settings",
   // Models that make images, video and audio, and the machine side of asking them.
   "@tx-agent-kit/media-core",
   "@tx-agent-kit/media-core/node",

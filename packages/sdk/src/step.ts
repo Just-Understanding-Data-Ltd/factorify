@@ -142,13 +142,13 @@ const byCriterion = <E>(name: string, options: JudgedBy<GivenCriteria, E>, { rub
  * score and the blockers are calculated from those, with the criteria's weights.
  */
 export const judge = <E = never>(name: string, options: JudgeOptions<E>): StepAnswer<Verdict> =>
-  WorkflowRun.use(({ info, step }) =>
-    step({
+  WorkflowRun.use((run) =>
+    run.step({
       name,
       kind: "eval",
-      needs: capabilitiesFor(info.arm, options.needs ?? [], options.handler ? undefined : options),
+      needs: capabilitiesFor(run.info.arm, options.needs ?? [], options.handler ? undefined : options),
       perform: Effect.map(
-        options.by === "criterion" ? byCriterion(name, options, info) : overall(name, options, info),
+        options.by === "criterion" ? byCriterion(name, options, run.info) : overall(name, options, run.info),
         (value) => ({ value, score: value.score, blockers: value.blockers }),
       ),
     }),
