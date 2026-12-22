@@ -64,7 +64,8 @@ the only app edits are wiring (the maintenance sweep call and the worker consumi
   (INV-DISPATCH-008). With adaptive queues on, below the queue's own limit instead, which
   adjustQueueLimit moves by the rules in adaptive.ts (INV-DISPATCH-032 to 035).
 - packages/application/src/control-plane/queue-limit.ts: adaptQueueLimit, called where an attempt
-  ends (queues-andon.ts, run-workflow), reads what the attempt says and records the change.
+  ends (queues-andon.ts, run-workflow), reads what the attempt says and records the change. overloadSignal says
+  which failures are an overload, for the limit and for the queue's pause (INV-DISPATCH-036).
 - packages/domains/hosts/src/worker-registry.ts: workerClaimProfile(db, workerId): status, registered
   capabilities, max_concurrency and the number of running leases it holds (INV-DISPATCH-006, 007).
 - packages/application/src/control-plane/run-workflow: when a run is left for another worker, what
@@ -193,7 +194,8 @@ is dropped, renamed or made NOT NULL.
 | INV-DISPATCH-032 | While queues are adaptive, the control plane shall keep each queue's limit between its min_concurrency (at least 1) and its max_concurrency, whatever runs report and however the bounds change, and shall lease a run only while fewer of the queue's runs than that limit are running. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
 | INV-DISPATCH-033 | While adaptive queues are switched off, the control plane shall admit runs up to max_concurrency and shall leave every queue's limit, streak, cooldown and last signal as they are. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
 | INV-DISPATCH-034 | When runs that were claimed before a queue's limit last came down fail with a congestion signal, or any run does within the cooldown, the control plane shall not lower the limit again. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
-| INV-DISPATCH-035 | When an attempt ends, the control plane shall adjust its queue's limit at most once, in the transaction that ends the attempt, however often its end is reported. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-035 | When an attempt ends, the control plane shall adjust its queue's limit at most once, in the transaction that ends the attempt, however often its end is reported, and shall not lower it when a run fails with what its child run failed with. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-036 | While queues are adaptive, the control plane shall not count a failed attempt that says the outside is overloaded towards pausing its queue, nor take it for the end of another failure, when its run will be tried again; a run that fails for good shall count. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
 
 ## Failure Modes
 

@@ -58,7 +58,10 @@ export interface FactorifyConfig {
     readonly shrinkFactor: number;
     /** How long the limit then stays where it is. */
     readonly cooldownSec: number;
-    /** Steps this many times slower than they usually are count as an overload. 0 ignores how long they take. */
+    /**
+     * Steps this many times slower than they usually are count as an overload. 0 ignores how long they take:
+     * where work may be short or long, long work would keep the limit low.
+     */
     readonly slowStepFactor: number;
   };
   /** Opt-in: an agent reads what went wrong in a factory's runs and proposes better instructions, as a candidate arm. */
@@ -159,7 +162,7 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     growAfterRuns: 3,
     shrinkFactor: 0.5,
     cooldownSec: 60,
-    slowStepFactor: 3,
+    slowStepFactor: 0,
   },
   gepa: {
     enabled: false,

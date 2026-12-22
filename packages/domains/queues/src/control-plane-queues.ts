@@ -78,7 +78,7 @@ const LimitRows = Schema.Array(
     cwnd: Schema.Number,
     ssthresh: Schema.Number,
     healthy_streak: Schema.Number,
-    cooldown_until: Schema.NullOr(Schema.String),
+    shrunk_at: Schema.NullOr(Schema.String),
     last_signal: Schema.NullOr(Schema.String),
     running: Schema.Number,
   }),
@@ -110,7 +110,7 @@ export const adjustQueueLimit = (db: ControlPlaneSqlite, settings: AdaptiveSetti
   const { queueId, at, signal, good } = ended;
   if (signal === undefined && !good) return undefined;
   const [row] = Schema.decodeUnknownSync(LimitRows)(
-    db.all(sql`SELECT q.min_concurrency, q.max_concurrency, q.cwnd, q.ssthresh, q.healthy_streak, q.cooldown_until, q.last_signal,
+    db.all(sql`SELECT q.min_concurrency, q.max_concurrency, q.cwnd, q.ssthresh, q.healthy_streak, q.shrunk_at, q.last_signal,
         (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running
       FROM queues q WHERE q.id = ${queueId}`),
   );
@@ -121,7 +121,7 @@ export const adjustQueueLimit = (db: ControlPlaneSqlite, settings: AdaptiveSetti
     cwnd: row.cwnd,
     ssthresh: row.ssthresh,
     healthyStreak: row.healthy_streak,
-    cooldownUntil: row.cooldown_until,
+    shrunkAt: row.shrunk_at,
     lastSignal: row.last_signal,
   };
   const after =
@@ -130,7 +130,7 @@ export const adjustQueueLimit = (db: ControlPlaneSqlite, settings: AdaptiveSetti
       : applyCongestion(before, settings, signal, ended);
   if (after === before) return undefined;
   db.run(sql`UPDATE queues SET cwnd = ${after.cwnd}, ssthresh = ${after.ssthresh}, healthy_streak = ${after.healthyStreak},
-    cooldown_until = ${after.cooldownUntil}, last_signal = ${after.lastSignal}, updated_at = ${at} WHERE id = ${queueId}`);
+    shrunk_at = ${after.shrunkAt}, last_signal = ${after.lastSignal}, updated_at = ${at} WHERE id = ${queueId}`);
   const [from, to] = [currentLimit(before), currentLimit(after)];
   return from === to ? undefined : { from, to, signal: signal ?? null };
 };

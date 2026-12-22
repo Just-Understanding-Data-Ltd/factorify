@@ -500,6 +500,7 @@ describe("running a command", () => {
     expect(refused.message).toContain("no paper");
     expect(refused.retryable).toBeUndefined();
     expect(await failure(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }))).toMatchObject({ signature: "command_timeout" });
+    expect(await failure(runCommand({ command: node(`process.kill(process.pid,"SIGKILL")`) }))).toMatchObject({ signature: "command_exit_137" });
   });
 
   it("is stopped with its step, and what it had spent is still owed", async () => {

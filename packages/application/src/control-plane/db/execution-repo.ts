@@ -225,9 +225,6 @@ export const makeExecutionRepo = (db: SqliteDb) => {
                kind = excluded.kind,
                priority_policy = excluded.priority_policy,
                max_concurrency = excluded.max_concurrency,
-               -- An adaptive limit stays within the new maximum, and looks for the new room fast.
-               cwnd = MIN(queues.cwnd, excluded.max_concurrency),
-               ssthresh = CASE WHEN excluded.max_concurrency = queues.max_concurrency THEN queues.ssthresh ELSE excluded.max_concurrency END,
                spend_cap_millicents = excluded.spend_cap_millicents,
                updated_at = excluded.updated_at`,
           )

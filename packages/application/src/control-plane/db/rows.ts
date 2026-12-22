@@ -60,7 +60,7 @@ export const QueueRow = Schema.Struct({
   updated_at: Schema.String,
   spend_cap_millicents: Schema.NullOr(Schema.Number),
   healthy_streak: Schema.Number,
-  cooldown_until: Schema.NullOr(Schema.String),
+  shrunk_at: Schema.NullOr(Schema.String),
   last_signal: Schema.NullOr(Schema.String),
 });
 export type QueueRow = typeof QueueRow.Type;

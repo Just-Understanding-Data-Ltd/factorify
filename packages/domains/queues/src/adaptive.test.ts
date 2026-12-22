@@ -10,7 +10,7 @@ const state = (over: Partial<LimitState> = {}): LimitState => ({
   cwnd: 4,
   ssthresh: 4,
   healthyStreak: 0,
-  cooldownUntil: null,
+  shrunkAt: null,
   lastSignal: null,
   ...over,
 });
@@ -20,9 +20,12 @@ const goodRuns = (from: LimitState, count: number): LimitState =>
 
 describe("the limit of an adaptive queue", () => {
   it("grows with every good run until something was too much, and then by one after growAfterRuns", () => {
-    expect(goodRuns(state({ cwnd: 1, ssthresh: 8 }), 3).cwnd).toBe(4);
-    expect(goodRuns(state(), 2)).toMatchObject({ cwnd: 4, healthyStreak: 2 });
-    expect(goodRuns(state(), 3)).toMatchObject({ cwnd: 5, healthyStreak: 0 });
+    expect(goodRuns(state({ cwnd: 1, ssthresh: 1 }), 3).cwnd).toBe(4);
+    const shrunk = state({ shrunkAt: at(-90) });
+    expect(goodRuns(shrunk, 2)).toMatchObject({ cwnd: 4, healthyStreak: 2 });
+    expect(goodRuns(shrunk, 3)).toMatchObject({ cwnd: 5, healthyStreak: 0 });
+    // Up to where it was brought down to, so many were fine.
+    expect(goodRuns({ ...shrunk, cwnd: 1 }, 3).cwnd).toBe(4);
   });
 
   it("does not grow while the queue is not full", () => {
@@ -32,7 +35,7 @@ describe("the limit of an adaptive queue", () => {
 
   it("shrinks by the factor, says why, and stays there for the cooldown", () => {
     const shrunk = applyCongestion(state(), settings, "rate_limit", { startedAt: at(0), at: at(10) });
-    expect(shrunk).toMatchObject({ cwnd: 2, ssthresh: 2, cooldownUntil: at(70), lastSignal: "rate_limit" });
+    expect(shrunk).toMatchObject({ cwnd: 2, ssthresh: 2, shrunkAt: at(10), lastSignal: "rate_limit" });
     expect(applyCompletion(shrunk, settings, { running: 2, at: at(69) })).toBe(shrunk);
     expect(applyCompletion(shrunk, settings, { running: 2, at: at(70) }).healthyStreak).toBe(1);
   });
@@ -50,8 +53,18 @@ describe("the limit of an adaptive queue", () => {
     expect(applyCongestion(shrunk, settings, "timeout", { startedAt: at(11), at: at(70) })).toMatchObject({ cwnd: 2, lastSignal: "timeout" });
   });
 
+  it("measures the cooldown with the present setting", () => {
+    const shrunk = applyCongestion(state({ cwnd: 8 }), settings, "rate_limit", { startedAt: at(0), at: at(10) });
+    const [longer, shorter] = [{ ...settings, cooldownSec: 600 }, { ...settings, cooldownSec: 1 }];
+    expect(applyCongestion(shrunk, longer, "timeout", { startedAt: at(5), at: at(900) })).toEqual(shrunk);
+    expect(applyCompletion(shrunk, longer, { running: 4, at: at(100) })).toBe(shrunk);
+    expect(applyCongestion(shrunk, shorter, "timeout", { startedAt: at(11), at: at(12) }).cwnd).toBe(2);
+    expect(applyCompletion(shrunk, shorter, { running: 4, at: at(12) }).healthyStreak).toBe(1);
+  });
+
   it("starts the count of good runs again after a signal, even one that does not lower the limit", () => {
-    const counting = goodRuns(state({ cooldownUntil: at(0) }), 2);
+    const counting = goodRuns(state({ shrunkAt: at(-60) }), 2);
+    expect(counting.healthyStreak).toBe(2);
     expect(applyCongestion(counting, settings, "timeout", { startedAt: at(-90), at: at(5) })).toMatchObject({ cwnd: 4, healthyStreak: 0 });
   });
 
@@ -126,6 +139,11 @@ describe("classifyErrorSignal", () => {
     ["torch.OutOfMemoryError: CUDA out of memory.", "memory"],
     ["connect ETIMEDOUT 10.0.0.1:443", "timeout"],
     ["connect ECONNREFUSED 127.0.0.1:22", "unreachable"],
+    ["HTTP 408: no answer", "timeout"],
+    ["HTTP 504: no answer", "timeout"],
+    ["HTTP 522: no answer", "timeout"],
+    ["HTTP 524: no answer", "timeout"],
+    ["HTTP 502: no answer", "unreachable"],
   ])("reads what a program printed when its signature says nothing: %s", (message, signal) => {
     expect(classifyErrorSignal({ signature: "command_exit_1", message })).toBe(signal);
     expect(classifyErrorSignal({ message })).toBe(signal);

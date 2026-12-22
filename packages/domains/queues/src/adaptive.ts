@@ -17,17 +17,21 @@ export interface LimitState {
   readonly minConcurrency: number;
   readonly maxConcurrency: number;
   readonly cwnd: number;
-  /** Below this the limit grows with every good run: nothing has said yet that so many are too many. */
+  /** Up to this the limit grows with every good run: it came down to it, so that many were not too many. */
   readonly ssthresh: number;
   readonly healthyStreak: number;
-  /** The limit stays where it is until then. */
-  readonly cooldownUntil: string | null;
+  /** When the limit last came down; null while nothing has been too much. */
+  readonly shrunkAt: string | null;
   readonly lastSignal: string | null;
 }
 
 /** The limit in force. The bounds are applied as it is read, so changing them counts at once. */
 export const currentLimit = ({ minConcurrency, maxConcurrency, cwnd }: Pick<LimitState, "minConcurrency" | "maxConcurrency" | "cwnd">): number =>
   Math.min(maxConcurrency, Math.max(1, minConcurrency, cwnd));
+
+/** Calculated from the present setting, so that changing it counts at once. */
+const isCoolingDown = ({ shrunkAt }: LimitState, cooldownSec: number, at: string): boolean =>
+  shrunkAt !== null && Date.parse(at) < Date.parse(shrunkAt) + cooldownSec * 1000;
 
 /**
  * The outside said it is too much. Runs that were claimed before the limit last came down say nothing about
@@ -39,18 +43,15 @@ export const applyCongestion = (
   signal: CongestionSignal,
   { startedAt, at }: { readonly startedAt: string; readonly at: string },
 ): LimitState => {
-  if (state.cooldownUntil !== null) {
-    const cooldownEnd = Date.parse(state.cooldownUntil);
-    const lastShrunk = cooldownEnd - cooldownSec * 1000;
-    if (Date.parse(at) < cooldownEnd || Date.parse(startedAt) <= lastShrunk) return { ...state, healthyStreak: 0 };
-  }
+  const isSameBurst = state.shrunkAt !== null && Date.parse(startedAt) <= Date.parse(state.shrunkAt);
+  if (isSameBurst || isCoolingDown(state, cooldownSec, at)) return { ...state, healthyStreak: 0 };
   const reduced = currentLimit({ ...state, cwnd: Math.floor(currentLimit(state) * shrinkFactor) });
   return {
     ...state,
     cwnd: reduced,
     ssthresh: reduced,
     healthyStreak: 0,
-    cooldownUntil: new Date(Date.parse(at) + cooldownSec * 1000).toISOString(),
+    shrunkAt: at,
     lastSignal: signal,
   };
 };
@@ -58,14 +59,13 @@ export const applyCongestion = (
 /** A run went well. `running` counts it too: a queue that was not full has not shown that it can take more. */
 export const applyCompletion = (
   state: LimitState,
-  { growAfterRuns }: AdaptiveSettings,
+  { growAfterRuns, cooldownSec }: AdaptiveSettings,
   { running, at }: { readonly running: number; readonly at: string },
 ): LimitState => {
   const limit = currentLimit(state);
-  const coolingDown = state.cooldownUntil !== null && Date.parse(at) < Date.parse(state.cooldownUntil);
-  if (coolingDown || running < limit || limit >= state.maxConcurrency) return state;
+  if (isCoolingDown(state, cooldownSec, at) || running < limit || limit >= state.maxConcurrency) return state;
   const healthyStreak = state.healthyStreak + 1;
-  return healthyStreak >= (limit < state.ssthresh ? 1 : growAfterRuns)
+  return healthyStreak >= (state.shrunkAt === null || limit < state.ssthresh ? 1 : growAfterRuns)
     ? { ...state, cwnd: limit + 1, healthyStreak: 0 }
     : { ...state, healthyStreak };
 };
@@ -95,8 +95,8 @@ const MESSAGES: ReadonlyArray<readonly [CongestionSignal, RegExp]> = [
   ["rate_limit", /\b429 too many requests\b|\b(http|status)( code)?[ :=]+429\b|\brate[ _-]?limit (was |has been )?(exceeded|reached|hit)\b|\brate_limit_(exceeded|error)\b/i],
   ["overload", /\b(503 service unavailable|529 overloaded)\b|\b(http|status)( code)?[ :=]+(503|529)\b|\boverloaded_error\b/i],
   ["memory", /\bENOMEM\b|\bOOMKilled\b|\bheap out of memory\b|\b(CUDA|MPS)( backend)? out of memory\b|\bcannot allocate memory\b/i],
-  ["timeout", /\b(ETIMEDOUT|ESOCKETTIMEDOUT|UND_ERR_\w+_TIMEOUT)\b|\b504 gateway time-?out\b/i],
-  ["unreachable", /\b(ECONNREFUSED|EHOSTUNREACH|ENETUNREACH)\b|\b502 bad gateway\b/i],
+  ["timeout", /\b(ETIMEDOUT|ESOCKETTIMEDOUT|UND_ERR_\w+_TIMEOUT)\b|\b504 gateway time-?out\b|\b(http|status)( code)?[ :=]+(408|504|522|524)\b/i],
+  ["unreachable", /\b(ECONNREFUSED|EHOSTUNREACH|ENETUNREACH)\b|\b502 bad gateway\b|\b(http|status)( code)?[ :=]+(502|520|521|523)\b/i],
 ];
 
 const matching = (rules: typeof SIGNATURES, text: string): CongestionSignal | undefined => rules.find(([, pattern]) => pattern.test(text))?.[0];
