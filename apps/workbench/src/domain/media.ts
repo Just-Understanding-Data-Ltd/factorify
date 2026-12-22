@@ -28,61 +28,49 @@ export const artifactUrl = (runId: string, filename: string): string =>
 /** The name a file was stored under: the end of its storage URI. */
 export const storedFilename = (uri: string): string => uri.slice(uri.lastIndexOf("/") + 1);
 
-export const extractProbedItems = (
-  runId: string,
-  enrichments: ReadonlyArray<RunEnrichmentRow>,
-): ReadonlyArray<ProbedMediaItem> => {
-  const probe = enrichments.find((e) => e.enricher_id === "core-media-probe");
-  if (!probe) return [];
-  return parseJsonSafe(Schema.Array(ProbedMediaItemSchema), probe.items_json, []).map((it) => ({
-    ...it,
-    mediaUrl: artifactUrl(runId, it.filename),
-  }));
-};
+/** Every file of the run that was measured, oldest first: a worker labels each file it publishes. */
+const probedItems = (runId: string, enrichments: ReadonlyArray<RunEnrichmentRow>): ReadonlyArray<ProbedMediaItem> =>
+  enrichments
+    .filter((e) => e.enricher_id === "core-media-probe")
+    .reverse()
+    .flatMap((e) => parseJsonSafe(Schema.Array(ProbedMediaItemSchema), e.items_json, []))
+    .map((item) => ({ ...item, mediaUrl: artifactUrl(runId, item.filename) }));
 
+interface PrimaryMedia {
+  readonly kind: "video" | "carousel" | "image" | "audio" | "none";
+  readonly url: string | null;
+  readonly slides: ReadonlyArray<ProbedMediaItem>;
+  readonly probeSummary: ProbedMediaItem | null;
+}
+
+/**
+ * What to show of a run: its final file when that is a film, a picture or a sound, else the newest
+ * film or sound it published, else all its pictures.
+ */
 export const resolvePrimaryMedia = (
   run: RunRow,
   artifacts: ReadonlyArray<ArtifactRow>,
   enrichments: ReadonlyArray<RunEnrichmentRow>,
-): {
-  readonly kind: "video" | "carousel" | "image" | "audio" | "text" | "none";
-  readonly url: string | null;
-  readonly slides: ReadonlyArray<ProbedMediaItem>;
-  readonly probeSummary: ProbedMediaItem | null;
-} => {
-  const probed = extractProbedItems(run.id, enrichments);
-  const imageSlides = probed.filter((p) => p.mediaKind === "image" && p.filename);
-  const [firstSlide] = imageSlides;
-  if (firstSlide && imageSlides.length > 1) {
-    return { kind: "carousel", url: firstSlide.mediaUrl, slides: imageSlides, probeSummary: firstSlide };
-  }
+): PrimaryMedia => {
+  const probed = probedItems(run.id, enrichments);
+  const show = (filename: string, mimeType: string): PrimaryMedia | null => {
+    const kind = (["video", "image", "audio"] as const).find((media) => mimeType.startsWith(`${media}/`));
+    return kind === undefined
+      ? null
+      : { kind, url: artifactUrl(run.id, filename), slides: [], probeSummary: probed.find((item) => item.filename === filename) ?? null };
+  };
+  const published = artifacts.filter((a) => a.retention_class !== "attachment");
+  const final = published.find((a) => a.uri === run.final_artifact_uri);
+  const finalMedia = final ? show(final.filename, final.mime_type) : null;
+  if (finalMedia) return finalMedia;
 
-  const finalArt =
-    artifacts.find((a) => a.retention_class === "final") ??
-    artifacts.find((a) => a.retention_class !== "attachment") ??
-    null;
-
-  const fallbackUrl = finalArt
-    ? artifactUrl(run.id, finalArt.filename)
-    : run.final_artifact_uri
-      ? artifactUrl(run.id, storedFilename(run.final_artifact_uri))
-      : null;
-
-  const mime = finalArt?.mime_type ?? probed[0]?.mimeType ?? "";
-  if (mime.startsWith("video/") || fallbackUrl?.endsWith(".mp4") || fallbackUrl?.endsWith(".webm")) {
-    return { kind: "video", url: fallbackUrl, slides: [], probeSummary: probed[0] ?? null };
+  const slides = probed.filter((item) => item.mediaKind === "image");
+  const [firstSlide] = slides;
+  const newest = probed.at(-1);
+  if (firstSlide && newest?.mediaKind === "image" && slides.length > 1) {
+    return { kind: "carousel", url: firstSlide.mediaUrl, slides, probeSummary: firstSlide };
   }
-  if (firstSlide && imageSlides.length === 1) {
-    return { kind: "image", url: firstSlide.mediaUrl, slides: imageSlides, probeSummary: firstSlide };
-  }
-  if (mime.startsWith("image/") && fallbackUrl) {
-    return { kind: "image", url: fallbackUrl, slides: [], probeSummary: probed[0] ?? null };
-  }
-  if (mime.startsWith("audio/") && fallbackUrl) {
-    return { kind: "audio", url: fallbackUrl, slides: [], probeSummary: probed[0] ?? null };
-  }
-  if ((mime.startsWith("text/") || mime === "application/json") && fallbackUrl) {
-    return { kind: "text", url: fallbackUrl, slides: [], probeSummary: probed[0] ?? null };
-  }
-  return { kind: "none", url: fallbackUrl, slides: [], probeSummary: probed[0] ?? null };
+  // A file without a label still has its record.
+  const [file] = [newest && show(newest.filename, newest.mimeType), ...published.map((a) => show(a.filename, a.mime_type))].filter((media) => media != null);
+  return file ?? { kind: "none", url: final ? artifactUrl(run.id, final.filename) : null, slides: [], probeSummary: null };
 };
