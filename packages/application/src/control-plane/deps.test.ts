@@ -1,15 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
+import { tempFolder } from "@tx-agent-kit/testing/testing";
 import { makeEventBus } from "./adapters";
 import { createConfigStore } from "./config-store";
-import { runMigrations } from "./db/migrations";
 import { createSecretsCipher } from "./db/secrets-crypto";
-import { openSqliteDb } from "./db/sqlite";
 import { makeControlPlaneDeps } from "./deps";
 import type { ControlPlaneDeps } from "./use-case";
+import { openTestDb } from "./use-cases/testing";
 
 /** Every key of ControlPlaneDeps: `satisfies` fails to compile when one is added or removed. */
 const everyDep = {
@@ -46,16 +44,9 @@ const everyDep = {
   serviceAccounts: true,
 } satisfies Record<keyof ControlPlaneDeps, true>;
 
-const dirs: Array<string> = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
 const resources = async () => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-cp-deps-"));
-  dirs.push(dir);
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
+  const dir = tempFolder();
+  const db = await Effect.runPromise(openTestDb());
   return {
     db,
     dbPath: ":memory:",

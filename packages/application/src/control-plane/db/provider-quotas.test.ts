@@ -1,13 +1,11 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeProviderQuotas } from "@tx-agent-kit/agents";
-import { runMigrations } from "./migrations";
-import { openSqliteDb } from "./sqlite";
+import { openTestDb } from "../use-cases/testing";
 
 describe("provider quota upsert", () => {
   it("keeps the stored reset time, window and floor when an update leaves them out", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     const repo = makeProviderQuotas(db.orm);
 
     await Effect.runPromise(
@@ -29,8 +27,7 @@ describe("provider quota upsert", () => {
   });
 
   it("gives a new provider a reset time a week out when none is sent", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     const repo = makeProviderQuotas(db.orm);
 
     const before = Date.now();
@@ -43,8 +40,7 @@ describe("provider quota upsert", () => {
   });
 
   it("moves a kept reset time that has passed on to the next weekly reset", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     const repo = makeProviderQuotas(db.orm);
     const twoWeeksAgo = new Date(Date.now() - 14 * 86_400_000 - 3_600_000).toISOString();
     await Effect.runPromise(repo.upsert({ providerId: "pi", weeklyRemainingPct: 70, weeklyResetAt: twoWeeksAgo }));

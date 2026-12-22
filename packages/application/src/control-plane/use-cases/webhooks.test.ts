@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeWebhookTriggers, signWebhookPayload } from "@tx-agent-kit/factories";
+import { addFactories } from "../run-workflow/testing";
 import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { createSecretsCipher } from "../db/secrets-crypto";
 import { failureCode, openUseCaseTestDb } from "./testing";
@@ -13,15 +14,9 @@ import {
   updateWebhook,
 } from "./webhooks";
 
-// The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async () => {
-  const testDb = await Effect.runPromise(openUseCaseTestDb);
-  testDb.db.raw
-    .prepare(
-      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
-    )
-    .run();
+  const testDb = await Effect.runPromise(openUseCaseTestDb());
+  await Effect.runPromise(addFactories(testDb.db, "hook-fac"));
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
   const deps = {
     webhooks: makeWebhookTriggers(testDb.db.orm, cipher),

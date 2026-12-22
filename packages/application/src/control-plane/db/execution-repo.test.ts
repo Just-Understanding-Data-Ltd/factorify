@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { holdsRunLease, requestRunCancel, retryDelaySec } from "@tx-agent-kit/factory-runs";
+import { run } from "@tx-agent-kit/testing/testing";
 import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { claimRun } from "../use-cases/workers";
 
@@ -11,8 +12,6 @@ import { claimRun } from "../use-cases/workers";
 const T0 = new Date("2026-12-21T10:00:00.000Z");
 const at = (seconds: number): Date => new Date(T0.getTime() + seconds * 1000);
 const retry = defaultFactorifyConfig.retry;
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const RunLease = Schema.Struct({
   status: Schema.String,

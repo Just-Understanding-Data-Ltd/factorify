@@ -3,6 +3,7 @@ import { getTableColumns, getTableName, type AnyColumn } from "drizzle-orm";
 import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
+export { failureOf, run, tempFolder } from "./run";
 
 const defaultClause = ({ default: value }: AnyColumn): string => {
   if (typeof value === "string") return ` DEFAULT '${value}'`;

@@ -3,11 +3,12 @@ import { Effect, Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
 import { requestRunCancel } from "@tx-agent-kit/factory-runs";
+import { failureOf, run } from "@tx-agent-kit/testing/testing";
 import { parseCsvToItems } from "./queues-andon";
-import { QueuePushBodySchema, type ControlPlaneError, type WorkerCompleteInput } from "./schemas";
-import { addFactories, openFactoryTestDeps } from "./run-workflow/testing";
+import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";
+import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";
 import { fixedConfigStore, parseJson } from "./use-cases/testing";
-import { claimRun, registerWorker } from "./use-cases/workers";
+import { claimRun } from "./use-cases/workers";
 
 describe("parseCsvToItems", () => {
   it("keeps every data row so an oversized CSV reaches the batch limit instead of being cut short", () => {
@@ -46,25 +47,11 @@ describe("parseCsvToItems", () => {
   });
 });
 
-const T0 = Date.parse("2026-06-01T12:00:00.000Z");
 const FACTORY = "example-editorial";
 
 afterEach(() => {
   vi.useRealTimers();
 });
-
-const run = <A>(effect: Effect.Effect<A, ControlPlaneError>) => Effect.runPromise(effect);
-
-/** The code and message an effect fails with, or "succeeded". */
-const failureOf = <A>(effect: Effect.Effect<A, ControlPlaneError>) =>
-  Effect.runPromise(
-    effect.pipe(
-      Effect.match({
-        onFailure: (error) => ({ code: error.code, message: error.message }),
-        onSuccess: () => ({ code: "succeeded", message: "" }),
-      }),
-    ),
-  );
 
 /** A control plane with one online worker "w1" and the default queue, at a fixed clock. */
 const setup = async (config = defaultFactorifyConfig) => {
@@ -73,10 +60,9 @@ const setup = async (config = defaultFactorifyConfig) => {
   const testDb = await run(openFactoryTestDeps(fixedConfigStore(config)));
   const { deps, db } = testDb;
   await run(deps.execRepo.ensureQueue("default", 4));
-  await run(registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }));
+  await run(registerArticleWorker(deps));
 
-  const push = (runId: string) =>
-    run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ runId, title: runId, payloadJson: "{}" }] }));
+  const push = (runId: string) => run(pushRun(deps, runId));
   const claim = async () => {
     const { job } = await run(claimRun.run(deps, { workerId: "w1" }));
     if (!job) throw new Error("expected a job to claim");

@@ -1,16 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { makeAnnotationViews } from "@tx-agent-kit/annotations";
+import { tempFolder } from "@tx-agent-kit/testing/testing";
 import { controlPlaneSchema } from "./db/schema";
-import { runMigrations } from "./db/migrations";
-import { openSqliteDb } from "./db/sqlite";
 import { importPluginFiles } from "./plugin-files";
 import { checkVerticalPlugin, loadVerticalPluginsFromDir } from "./plugins";
 import { defaultAnnotationViewConfig } from "./schemas";
+import { openTestDb } from "./use-cases/testing";
 
 const { annotationViews } = controlPlaneSchema;
 
@@ -19,14 +18,7 @@ const storedView = (db: Parameters<typeof loadVerticalPluginsFromDir>[0], factor
 
 const StoredPreset = Schema.fromJsonString(Schema.Struct({ presetName: Schema.String }));
 
-const dirs: Array<string> = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-});
-
-// A misplaced bracket in a vertical nested a whole factory inside the previous factory's
-// verdictActions. The loader never checked plugin shape, so it stored the broken view and the
-// nested factory silently never existed.
+/** A vertical with a misplaced bracket: a whole factory sits inside the previous factory's verdictActions. */
 const VERTICAL = `export const plugin = {
   id: "broken-vertical",
   name: "Broken",
@@ -56,10 +48,14 @@ const VERTICAL = `export const plugin = {
 };
 `;
 
+const writeVertical = (root: string, folder: string, source: string): void => {
+  mkdirSync(join(root, folder));
+  writeFileSync(join(root, folder, "index.mjs"), source);
+};
+
 describe("vertical plugin loading", () => {
   it("skips an arm that sets an agent its factory does not declare", async () => {
-    const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
-    dirs.push(root);
+    const root = tempFolder();
     const arm = (slug: string, agent: string) => ({ id: slug, factoryId: "f", slug, status: "active", configJson: JSON.stringify({ agents: { [agent]: { reasoning: "low" } } }) });
     const plugin = {
       id: "v",
@@ -69,10 +65,8 @@ describe("vertical plugin loading", () => {
       factories: [{ id: "f", name: "F", version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, agents: [{ name: "writer" }], defaultRubricId: "rb", approvalMode: "auto_approve" }],
       arms: [arm("good", "writer"), arm("typo", "writter")],
     };
-    mkdirSync(join(root, "v"));
-    writeFileSync(join(root, "v", "index.mjs"), `export default ${JSON.stringify(plugin)}`);
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    writeVertical(root, "v", `export default ${JSON.stringify(plugin)}`);
+    const db = await Effect.runPromise(openTestDb());
     const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
     expect(loaded?.warnings).toEqual([expect.stringMatching(/arm typo was skipped: .*"writter"/)]);
     expect(db.raw.prepare(`SELECT id FROM bandit_arms`).all()).toMatchObject([{ id: "good" }]);
@@ -91,24 +85,18 @@ describe("vertical plugin loading", () => {
   });
 
   it("loads a vertical through a link, as a linked worktree has them", async () => {
-    const [root, elsewhere] = ["factorify-verticals-", "factorify-shared-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
-    if (root === undefined || elsewhere === undefined) throw new Error("no temp folder");
-    dirs.push(root, elsewhere);
+    const [root, elsewhere] = [tempFolder(), tempFolder()];
     writeFileSync(join(elsewhere, "index.ts"), VERTICAL);
     symlinkSync(elsewhere, join(root, "linked"), "dir");
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     expect((await Effect.runPromise(loadVerticalPluginsFromDir(db, root))).map((entry) => entry.pluginId)).toEqual(["broken-vertical"]);
     await Effect.runPromise(db.close());
   });
 
   it("loads the valid parts of a vertical and warns about the broken ones", async () => {
-    const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
-    dirs.push(root);
-    mkdirSync(join(root, "broken"));
-    writeFileSync(join(root, "broken", "index.mjs"), VERTICAL);
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const root = tempFolder();
+    writeVertical(root, "broken", VERTICAL);
+    const db = await Effect.runPromise(openTestDb());
 
     const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
 
@@ -124,9 +112,7 @@ describe("vertical plugin loading", () => {
     expect(arms.map((a) => String(a["id"]))).toEqual(["arm-ok"]);
     await Effect.runPromise(db.close());
   });
-  // A syntax error in one vertical failed the import, which failed loadVerticalPluginsFromDir
-  // and so the whole control plane refused to start (a crash loop under systemd), taking every
-  // other vertical down with it. A shape-broken vertical was already only a warning.
+
   // Earlier versions are code that only workers use, and code need not fit into JSON.
   it("takes no notice of a factory's earlier workflows", () => {
     const earlier: { name: string; version: number; self?: object } = { name: "article", version: 1 };
@@ -169,15 +155,12 @@ describe("vertical plugin loading", () => {
     }
   });
 
+  // Otherwise a syntax error in one vertical would keep the whole control plane from starting.
   it("a vertical that fails to import is skipped, and the others still load", async () => {
-    const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
-    dirs.push(root);
-    mkdirSync(join(root, "a-typo"));
-    writeFileSync(join(root, "a-typo", "index.mjs"), "export const plugin = { id: 'typo', factories: [ };\n");
-    mkdirSync(join(root, "b-good"));
-    writeFileSync(join(root, "b-good", "index.mjs"), VERTICAL);
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const root = tempFolder();
+    writeVertical(root, "a-typo", "export const plugin = { id: 'typo', factories: [ };\n");
+    writeVertical(root, "b-good", VERTICAL);
+    const db = await Effect.runPromise(openTestDb());
 
     const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
 
@@ -186,10 +169,6 @@ describe("vertical plugin loading", () => {
   });
 });
 
-// Plugin views were inserted ON CONFLICT DO NOTHING, so once a factory had a stored view a
-// corrected or updated vertical view never landed (a vertical repaired after its view fell
-// back to the generic default kept the generic view forever), and "Reset view" dropped a
-// vertical factory to the generic default instead of the vertical's own view.
 describe("vertical annotation views", () => {
   const verticalWithView = (presetName: string | null) => {
     const view = presetName === null ? "{ verdictActions: [{ id: 'x' }] }" : JSON.stringify({ ...defaultAnnotationViewConfig("fac-v"), presetName });
@@ -203,18 +182,15 @@ describe("vertical annotation views", () => {
 `;
   };
   const loadVersion = async (db: Parameters<typeof loadVerticalPluginsFromDir>[0], presetName: string | null) => {
-    const root = mkdtempSync(join(tmpdir(), "factorify-views-"));
-    dirs.push(root);
-    mkdirSync(join(root, "v"));
-    writeFileSync(join(root, "v", "index.mjs"), verticalWithView(presetName));
+    const root = tempFolder();
+    writeVertical(root, "v", verticalWithView(presetName));
     await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
   };
   const storedPreset = (db: Parameters<typeof loadVerticalPluginsFromDir>[0]) =>
     Schema.decodeUnknownSync(StoredPreset)(storedView(db, "fac-v")?.config_json).presetName;
 
   it("a repaired or updated vertical view replaces the one it stored before", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     await loadVersion(db, null);
     expect(storedPreset(db)).toBe(defaultAnnotationViewConfig("fac-v").presetName);
     await loadVersion(db, "vertical-v1");
@@ -225,8 +201,7 @@ describe("vertical annotation views", () => {
   });
 
   it("keeps an operator's edited view, and Reset restores the vertical's view", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     const repo = makeAnnotationViews(db.orm);
     await loadVersion(db, "vertical-v1");
     await Effect.runPromise(repo.save("fac-v", { ...defaultAnnotationViewConfig("fac-v"), presetName: "operator-edit" }));
@@ -241,8 +216,7 @@ describe("vertical annotation views", () => {
 
 describe("importPluginFiles", () => {
   it("answers each plugin with its problem beside it, and skips folders that hold none", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
-    dirs.push(dir);
+    const dir = tempFolder();
     for (const [name, text] of [
       ["empty", undefined],
       ["broken", "export const plugin = {"],

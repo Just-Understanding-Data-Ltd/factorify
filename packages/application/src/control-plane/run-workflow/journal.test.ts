@@ -1,56 +1,21 @@
 import { Effect } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
+import { describe, expect, it } from "vitest";
+import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { registerVerticalPlugin } from "../plugins";
-import { resolveApproval } from "../use-cases/approvals";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { resumeRun } from "../use-cases/runs";
-import { sendRunSignal } from "../use-cases/workflow-signals";
-import { factory, failed, ok, openWorkflowTest, T0, type WorkflowTest } from "./testing";
+import { factory, failed, later, NEVER_PAUSES, ok, reopen, t, useWorkflowTest } from "./testing";
 
-let t: WorkflowTest;
+useWorkflowTest();
 
-beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(T0);
-  t = await Effect.runPromise(openWorkflowTest());
-});
-
-afterEach(() => {
-  t.close();
-  vi.useRealTimers();
-});
-
-const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const review = (name: string) => ({ kind: "review", name }) as const;
 const signal = (name: string) => ({ kind: "signal", name }) as const;
-const resume = (runId: string, fromStage?: string) => resumeRun.run(t.deps, { runId, ...(fromStage ? { fromStage } : {}) });
-const send = (runId: string, signalName: string, payload: string) =>
-  sendRunSignal.run(t.deps, { runId, signalName, payloadJson: JSON.stringify(payload) });
-const decide = (runId: string, gate: string, decision: "approved" | "rewind", note?: string) =>
-  t.gate(runId, gate).pipe(
-    Effect.flatMap((approvalId) => resolveApproval.run(t.deps, { approvalId, decision, reviewer: "alice", ...(note ? { note } : {}) })),
-  );
 /** The statuses of the signals of one name that a run holds or held, oldest first. */
 const signalsOf = (runId: string, name: string) =>
   t.db.raw
     .prepare(`SELECT status FROM workflow_signals WHERE run_id = ? AND signal_name = ? ORDER BY rowid`)
     .all(runId, name)
     .map((row) => row["status"]);
-
-/** Start over with a queue that repeated failures do not pause. */
-const patient = Effect.gen(function* () {
-  t.close();
-  t = yield* openWorkflowTest(mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } }));
-});
-
-/** Push a run, claim it and finish a first step. */
-const begin = Effect.fnUntraced(function* (runId: string, factoryId: string = "fac") {
-  yield* t.push(runId, factoryId);
-  const run = yield* t.take(runId);
-  yield* run.step("write", "draft one");
-  return run;
-});
 
 describe("steps", () => {
   // @spec INV-WF-006
@@ -96,7 +61,7 @@ describe("steps", () => {
 describe("verdicts", () => {
   // @spec INV-WF-027
   it("takes no verdict from a judge that failed", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.startStep("judge", "eval");
     yield* run.finishStep("judge", failed("no_answer"), { kind: "eval", score: 20, blockers: 1 });
     expect(t.runRow("r1")).toMatchObject({ rubric_score: null, blocker_count: 0 });
@@ -105,11 +70,11 @@ describe("verdicts", () => {
 
   // @spec INV-WF-027
   it("lets an approval overrule only the verdicts before it", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.judge("judge-draft", 20);
     yield* run.ask(review("ok"));
     yield* run.waitFor("ok");
-    yield* decide("r1", "ok", "approved");
+    yield* t.decide("r1", "ok", "approved");
     const again = yield* t.take("r1");
     yield* again.judge("judge-final", 20);
     expect(yield* again.finish()).toBe("failed");
@@ -134,7 +99,7 @@ describe("verdicts", () => {
       ["lenient", 79, 0],
       ["lenient", null, 0],
     ] as const) {
-      const run = yield* begin(`r-${factoryId}-${score}`, factoryId);
+      const run = yield* t.begin(`r-${factoryId}-${score}`, factoryId);
       if (score !== null) yield* run.judge("judge", score, blockers);
       outcomes.push(`${factoryId} ${score}/${blockers}: ${(yield* run.ask(review("ok"))).state}`);
     }
@@ -152,39 +117,39 @@ describe("verdicts", () => {
 describe("going back", () => {
   // @spec INV-WF-020
   it("keeps a failure the workflow dealt with when a run that passed is resumed", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.startStep("extra");
     yield* run.finishStep("extra", failed("no_stock"));
     expect(yield* run.finish()).toBe("passed");
-    yield* resume("r1");
+    yield* t.resume("r1");
     expect(yield* t.journal("r1")).toEqual(["write:completed", "extra:failed"]);
   })));
 
   // @spec INV-WF-020
   it("withdraws the review of a run that is resumed instead of decided", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
     yield* run.waitFor("ok");
-    yield* resume("r1", "write");
+    yield* t.resume("r1", "write");
     expect(yield* t.deps.workflow.listPendingApprovals()).toEqual([]);
   })));
 
   // @spec INV-WF-020
   it("offers a resumed run at once to any worker, whatever it was put down for", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.elsewhere("render", ["gpu"]);
-    yield* resume("r1", "write");
+    yield* t.resume("r1", "write");
     const again = yield* t.take("r1");
     yield* again.startStep("write");
     expect(yield* again.retry("write", { signature: "http_503", message: "busy" })).toBe("queued");
     expect(yield* t.claim()).toBeNull();
-    yield* resume("r1", "write");
+    yield* t.resume("r1", "write");
     expect((yield* t.claim())?.id).toBe("r1");
   })));
 
   // @spec INV-WF-010
   it("gives a step its full number of attempts again after a resume", () => Effect.runPromise(Effect.gen(function* () {
-    yield* patient;
+    yield* reopen(NEVER_PAUSES);
     yield* t.push("r1");
     const attempts = Array.from({ length: defaultFactorifyConfig.retry.maxAttempts }, (_, n) => n);
     const tryAll = Effect.fnUntraced(function* () {
@@ -200,14 +165,14 @@ describe("going back", () => {
     });
     const all = attempts.map((n) => (n === attempts.length - 1 ? "failed" : "queued"));
     expect(yield* tryAll()).toEqual(all);
-    yield* resume("r1");
+    yield* t.resume("r1");
     later(1000);
     expect(yield* tryAll()).toEqual(all);
   })));
 
   // @spec INV-WF-010
   it("does not count the tries an earlier step needed against the next one", () => Effect.runPromise(Effect.gen(function* () {
-    yield* patient;
+    yield* reopen(NEVER_PAUSES);
     yield* t.push("r1");
     const busy = { signature: "http_503", message: "busy" };
     for (let n = 1; n < defaultFactorifyConfig.retry.maxAttempts; n += 1) {
@@ -223,19 +188,19 @@ describe("going back", () => {
 
   // @spec INV-WF-016
   it("goes by itself to the last step that ended before the review was asked for, not one beside it", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.startStep("image");
     yield* run.ask(review("ok"));
     yield* run.finishStep("image", ok("img"));
     yield* run.waitFor("ok");
-    yield* decide("r1", "ok", "rewind", "shorter");
+    yield* t.decide("r1", "ok", "rewind", { note: "shorter" });
     expect(yield* t.journal("r1")).toEqual(["write:forgotten", "image:forgotten", "ok:forgotten"]);
     expect((yield* (yield* t.take("r1")).open()).feedback).toEqual({ step: "write", note: "shorter", previous: "draft one" });
   })));
 
   // @spec INV-WF-021
   it("shows a step what it made the last time, however often it is sent back", () => Effect.runPromise(Effect.gen(function* () {
-    let run = yield* begin("r1");
+    let run = yield* t.begin("r1");
     for (const next of ["draft two", "draft three"]) {
       yield* run.finish();
       yield* resumeRun.run(t.deps, { runId: "r1", fromStage: "write", note: "again" });
@@ -249,14 +214,14 @@ describe("going back", () => {
 
   // @spec INV-WF-018
   it("tells listeners about the child it cancels", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.ask({ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} });
     yield* run.ask(review("ok"));
     yield* run.waitFor("ok", "part");
     const childRunId = (yield* t.entries("r1")).find(({ name }) => name === "part")?.childRunId;
     const heard: Array<string> = [];
     t.deps.bus.subscribe((event) => heard.push(JSON.stringify(event)));
-    yield* decide("r1", "ok", "rewind");
+    yield* t.decide("r1", "ok", "rewind");
     expect(heard.some((event) => event.includes("run_cancelled") && event.includes(String(childRunId)))).toBe(true);
   })));
 });
@@ -264,20 +229,20 @@ describe("going back", () => {
 describe("signals and waits", () => {
   // @spec INV-WF-017
   it("uses a signal up, also when it wakes the run, and stops showing a wait that was answered or forgotten", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
-    yield* send("r1", "early", "a");
+    const run = yield* t.begin("r1");
+    yield* t.send("r1", "early", "a");
     expect(yield* run.ask(signal("early"))).toMatchObject({ state: "ready" });
     expect(signalsOf("r1", "early")).toEqual(["consumed"]);
 
     yield* run.ask(signal("answer"));
     yield* run.waitFor("answer");
-    yield* send("r1", "answer", "b");
+    yield* t.send("r1", "answer", "b");
     expect(signalsOf("r1", "answer")).toEqual(["consumed"]);
 
     const again = yield* t.take("r1");
     yield* again.ask(signal("more"));
     yield* again.waitFor("more");
-    yield* resume("r1", "write");
+    yield* t.resume("r1", "write");
     expect(signalsOf("r1", "more")).toEqual(["timed_out"]);
     // What was used up is not handed to the wait that is asked for once more.
     const third = yield* t.take("r1");
@@ -287,21 +252,21 @@ describe("signals and waits", () => {
 
   // @spec INV-WF-013
   it("is woken only by what it was last put down for", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     yield* run.ask(signal("old"));
     yield* run.ask(signal("nudge"));
     yield* run.waitFor("old", "nudge");
-    yield* send("r1", "nudge", "x");
+    yield* t.send("r1", "nudge", "x");
     const again = yield* t.take("r1");
     yield* again.ask(signal("new"));
     yield* again.waitFor("new");
-    yield* send("r1", "old", "late");
+    yield* t.send("r1", "old", "late");
     expect(t.runRow("r1").status).toBe("sleeping");
   })));
 
   // @spec INV-WF-013, INV-WF-018
   it("is not woken by a child it does not wait for yet, whose value it finds later", () => Effect.runPromise(Effect.gen(function* () {
-    const run = yield* begin("r1");
+    const run = yield* t.begin("r1");
     const part = { kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} } as const;
     yield* run.ask(part);
     yield* run.ask(signal("go"));
@@ -309,7 +274,7 @@ describe("signals and waits", () => {
     const child = yield* t.claim();
     yield* t.attemptOf(child?.id ?? "", 1).finish(ok("made"));
     expect(t.runRow("r1").status).toBe("sleeping");
-    yield* send("r1", "go", "x");
+    yield* t.send("r1", "go", "x");
     expect(yield* (yield* t.take("r1")).ask(part)).toEqual({ state: "ready", outcome: ok("made") });
   })));
 });
@@ -318,12 +283,12 @@ describe("a run that is done again more than once", () => {
   // @spec INV-WF-041
   it("takes its trial back only once", () => Effect.runPromise(Effect.gen(function* () {
     const trials = () => t.db.raw.prepare(`SELECT trials FROM bandit_arms WHERE id = 'arm-1'`).get()?.["trials"];
-    for (const id of ["other", "r1"]) yield* (yield* begin(id)).finish();
+    for (const id of ["other", "r1"]) yield* (yield* t.begin(id)).finish();
     expect(trials()).toBe(2);
-    yield* resume("r1", "write");
+    yield* t.resume("r1", "write");
     yield* cancelRun.run(t.deps, { runId: "r1" });
-    yield* resume("r1", "write");
-    yield* resume("r1", "write");
+    yield* t.resume("r1", "write");
+    yield* t.resume("r1", "write");
     expect(trials()).toBe(1);
   })));
 });

@@ -1,27 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
-import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import { describe, expect, it } from "vitest";
+import type { SqliteDb } from "./sqlite";
 import { makeTelemetryRepo } from "./telemetry-repo";
+import { openTestDb } from "../use-cases/testing";
 
-const dbs: Array<{ readonly db: SqliteDb; readonly dir: string }> = [];
-afterEach(() => {
-  for (const { db, dir } of dbs.splice(0)) {
-    db.raw.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-const openDb = async (): Promise<SqliteDb> => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-telemetry-"));
-  const db = await Effect.runPromise(openSqliteDb(join(dir, "cp.sqlite")));
-  await Effect.runPromise(runMigrations(db));
-  dbs.push({ db, dir });
-  return db;
-};
+const openDb = () => Effect.runPromise(openTestDb());
 
 const insertArm = (db: SqliteDb, id: string, trials: number, successes: number) =>
   db.raw
