@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, type RequestChanges, tryTurn } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, type RequestChanges, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, tryTurn } from "@tx-agent-kit/provider-testing";
 import { boundedTurn } from "@tx-agent-kit/provider-core";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -17,20 +17,22 @@ const agent: AcpAgent = {
 };
 const provider = acpProvider(agent);
 type Plan = Parameters<typeof acpStandIn>[0];
+/** What the agent does that the protocol does not have. */
+type Odd = Parameters<typeof acpStandIn>[1];
 
-const turn = (plan: Plan, changes?: RequestChanges) => tryTurn(provider, acpStandIn(plan), "answers", changes);
+const turn = (plan: Plan, changes?: RequestChanges, odd?: Odd) => tryTurn(provider, acpStandIn(plan, odd), "answers", changes);
 const endOf = async (plan: Plan, changes?: RequestChanges) => (await turn(plan, changes)).run();
-const say = (text: string, messageId?: string) => ({ sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text } });
-const cost = (amount: number) => ({ sessionUpdate: "usage_update", used: 100, size: 1000, cost: { amount, currency: "USD" } });
+const say = (text: string, messageId?: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text } });
+const cost = (amount: number): SessionUpdate => ({ sessionUpdate: "usage_update", used: 100, size: 1000, cost: { amount, currency: "USD" } });
 
 describeProvider(provider, acpStandIn(), acpSetting);
 
 // Each test starts several programs, which takes long on a busy machine.
 describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, () => {
   it("is answered at once when it asks for leave, and offered no tools of ours", async () => {
-    const options = ["allow_once", "allow_always", "reject_once"].map((kind) => ({ optionId: `id-${kind}`, name: kind, kind }));
-    const leave = (toolCall: { readonly toolCallId: string; readonly kind: string; readonly locations?: ReadonlyArray<{ readonly path: string }> }, offered = options) => ({
-      method: "session/request_permission",
+    const options = (["allow_once", "allow_always", "reject_once"] as const).map((kind) => ({ optionId: `id-${kind}`, name: kind, kind }));
+    const leave = (toolCall: ToolCallUpdate, offered = options) => ({
+      method: "session/request_permission" as const,
       params: { toolCall: { title: "x", ...toolCall }, options: offered },
     });
     const trial = await turn({
@@ -51,11 +53,11 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
   });
 
   it("answers with its last message, not with what it said between its tools", async () => {
-    const tool = { sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read" };
+    const tool: SessionUpdate = { sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read" };
     expect(await endOf({ updates: [say("Let me look. "), tool, say("Hello "), say("there")] })).toMatchObject({ success: { text: ANSWER } });
     expect(await endOf({ updates: [say("First.", "m1"), say(ANSWER, "m2")] })).toMatchObject({ success: { text: ANSWER } });
     // A tool that ends while it speaks does not start another answer.
-    const ended = { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" };
+    const ended: SessionUpdate = { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" };
     expect(await endOf({ updates: [tool, say("Hello "), ended, say("there")] })).toMatchObject({ success: { text: ANSWER } });
   });
 
@@ -82,7 +84,7 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
     await failsWith("cannot use \"model-1\"", { models: {} }, { model: "example:model-1" });
   });
 
-  const level = { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "low" };
+  const level = { id: "effort", name: "Effort", category: "thought_level", type: "select" as const, currentValue: "low" };
   const choice = (value: string) => ({ value, name: value });
 
   it("does not run with a setting the agent took and did not keep, or cannot say it has", async () => {
@@ -100,7 +102,7 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
   });
 
   it("never offers a setting that is one of its safeguards, whatever it is called", async () => {
-    const caution = { id: "caution", name: "Caution", category: "model_config", type: "select", currentValue: "high", options: [choice("high"), choice("none")] };
+    const caution: SessionConfigOption = { id: "caution", name: "Caution", category: "model_config", type: "select", currentValue: "high", options: [choice("high"), choice("none")] };
     const careful = acpProvider({ ...agent, safeguards: [{ id: "caution", value: "high" }] });
     const trial = await tryTurn(careful, acpStandIn({ settings: [caution] }), "answers", { options: { caution: "none" } });
     expect(failureOf(await trial.run()).reason).toBe("unsupported");
@@ -109,9 +111,65 @@ describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, 
 
   it("reads grouped choices, and passes over a setting of a kind it does not know", async () => {
     const grouped = { ...level, options: [{ group: "g", name: "G", options: [choice("low"), choice("high")] }, choice("max")] };
-    const trial = await turn({ models: {}, session: { configOptions: [{ id: "later", type: "slider", options: 7 }, { type: "nameless" }, grouped] } }, { reasoning: "high" });
-    expect(failureOf(await trial.run()).message).toContain("refused session/set_config_option");
-    expect(trial.seen()).toContain(acpSetting("effort", "high"));
+    const bare = { id: "effort", category: "thought_level", currentValue: 3, options: [{ value: "high", more: true }] };
+    for (const setting of [grouped, bare]) {
+      const configOptions = [{ id: "later", type: "slider", options: 7 }, { type: "nameless" }, 7, setting];
+      const trial = await turn({ models: {} }, { reasoning: "high" }, { session: { configOptions } });
+      expect(failureOf(await trial.run()).message).toContain("refused session/set_config_option");
+      expect(trial.seen()).toContain(acpSetting("effort", "high"));
+    }
+  });
+
+  // Agents add fields and kinds of their own, and leave out some they must send.
+  it("hears an agent that does not quite keep to the protocol", async () => {
+    const trial = await turn({}, undefined, {
+      capabilities: { loadSession: "yes", promptCapabilities: 7, later: {} },
+      updates: [
+        { sessionUpdate: "later", content: { type: "text", text: "not this" } },
+        { sessionUpdate: "agent_message_chunk", content: 7 },
+        { sessionUpdate: "tool_call", toolCallId: "t1" },
+        { sessionUpdate: "tool_call_update", toolCallId: "t1", kind: "later", status: "later", locations: 3, content: [{ type: "later" }, { path: "notes.md" }] },
+        { sessionUpdate: "tool_call_update", status: "completed" },
+        { sessionUpdate: "agent_message_chunk", messageId: 7, content: { text: ANSWER, later: 1 } },
+        { sessionUpdate: "usage_update", used: 120.5 },
+        { sessionUpdate: "usage_update", cost: { amount: 0.02, currency: "USD" } },
+      ],
+    });
+    expect(await trial.run()).toMatchObject({ success: { text: ANSWER, costMillicents: 2_000, usage: { usedTokens: 120.5 } } });
+    const tools = trial.outputs.flatMap(({ events }) => events).filter(({ itemId }) => itemId === "turn_1_tool_t1");
+    expect(tools).toMatchObject([{ title: "Tool" }, { title: "later", status: "inProgress", detailText: "notes.md" }]);
+    const stopped = await turn({}, undefined, { ends: { stopReason: "later" } });
+    expect(failureOf(await stopped.run())).toMatchObject({ reason: "failed", message: "The agent stopped before it was done (later)", said: ANSWER });
+  });
+
+  // Answering a log line with an error would put a message the agent never expects among its input.
+  it("sends nothing in answer to output that is no message", async () => {
+    const trial = await turn({ garbled: true });
+    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    const sent = trial.seen().split("\n").filter((line) => line.includes('"jsonrpc"'));
+    expect(sent.length).toBeGreaterThan(2);
+    expect(sent.filter((line) => !line.includes('"method"'))).toEqual([]);
+  });
+
+  it("judges a request for leave by all it knows of the tool, and by the last it was told", async () => {
+    const options = [{ optionId: "yes", kind: "allow_once" }, { optionId: "later", kind: "later" }, { optionId: "no", kind: "reject_once" }];
+    const leave = (toolCall: object) => ({ method: "session/request_permission", params: { sessionId: 7, toolCall: { toolCallId: "t1", ...toolCall }, options } });
+    const trial = await turn(
+      { firstUpdates: [{ sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read", locations: [{ path: "notes.md" }] }] },
+      undefined,
+      // A kind we do not know is no reason to go by the one before it.
+      { asks: [leave({}), leave({ kind: "later" }), { method: "session/request_permission", params: { toolCall: {} } }] },
+    );
+    writeFileSync(join(trial.workspacePath, "notes.md"), "mine");
+    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    expect(trial.seen()).toContain('"id":"ask-0","result":{"outcome":{"outcome":"selected","optionId":"yes"}}');
+    expect(trial.seen()).toContain('"id":"ask-1","result":{"outcome":{"outcome":"selected","optionId":"no"}}');
+    expect(trial.seen()).toContain('"id":"ask-2","result":{"outcome":{"outcome":"cancelled"}}');
+  });
+
+  it("fails at once when its program ends before it has said anything", async () => {
+    const trial = await turn({}, { setup: { binaryPath: "/usr/bin/true" } });
+    expect(await trial.run()).toMatchObject({ failure: { reason: "crashed", exitCode: 0 } });
   });
 
   it("puts its model back once it has read the settings of each", async () => {

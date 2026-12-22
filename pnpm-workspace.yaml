@@ -13,6 +13,7 @@ packages:
   - packages/tooling/*
 
 catalog:
+  "@agentclientprotocol/sdk": 2.15.0
   effect: 4.2.1
   "@effect/platform-node": 4.2.1
   "@effect/language-service": 0.87.5

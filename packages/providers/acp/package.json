@@ -12,6 +12,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "catalog:",
     "@tx-agent-kit/provider-testing": "workspace:*"
   }
 }
