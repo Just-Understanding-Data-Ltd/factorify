@@ -63,7 +63,7 @@ const oneWorker = (worker: Worker, version: string, now: number): Finding => {
     return {
       code: "worker",
       text: `${name} is offline: it ${lastHeardFrom(worker, now)}, and ran ${runs}.`,
-      todo: `Start it again on its machine with ${START_WORKER}, or forget it: factorify cp workers.deregister --workerId ${worker.worker_id}`,
+      todo: `Start it again on its machine with ${START_WORKER}, or forget it: pnpm factorify cp workers.deregister --workerId ${worker.worker_id}`,
     };
   }
   const workflows = Option.getOrElse(decodeStrings(worker.workflows_json), () => []);
@@ -79,7 +79,7 @@ const oneWorker = (worker: Worker, version: string, now: number): Finding => {
     : {
         code: "worker",
         text: `${name} is online, but runs ${runs} while the control plane runs ${version}.`,
-        todo: "Update the one that is behind, on its machine: factorify update",
+        todo: "Update the one that is behind, on its machine: pnpm factorify update",
       };
 };
 
@@ -96,7 +96,7 @@ const withoutWorker = (unserved: ReadonlyArray<UnservedRuns>): ReadonlyArray<Fin
       code: "runs_without_worker",
       text: `No online worker can take ${counted(count, "queued run")}.`,
       details: lines([...details].sort()),
-      todo: `See more of one: factorify diagnose ${first}`,
+      todo: `See more of one: pnpm factorify diagnose ${first}`,
     },
   ];
 };
@@ -139,7 +139,7 @@ const openAlerts = (alerts: ReadonlyArray<Alert>, now: number): Finding => {
       open.map(({ id, title, detail, created_at }) => `${title}: ${sentence(oneLine(detail))} (${ago(created_at, now)}, ${id})`),
       NAMED,
     ),
-    todo: `Once one is dealt with: factorify cp alerts.acknowledge --alertId ${latest.id}`,
+    todo: `Once one is dealt with: pnpm factorify cp alerts.acknowledge --alertId ${latest.id}`,
   };
 };
 
@@ -155,7 +155,7 @@ const lastBackup = (last: FactoryEvent | undefined, isHourly: boolean, upMs: num
       return {
         code: "backup",
         text: `The database was ${when}. That should happen every hour.`,
-        todo: "See in the control plane's log why it fails, or try it now: factorify cp admin.backupDb",
+        todo: "See in the control plane's log why it fails, or try it now: pnpm factorify cp admin.backupDb",
       };
     }
     return { code: "backup", text: `The database was ${when}.${last === undefined ? " The first one comes an hour after the start." : ""}` };
@@ -164,7 +164,7 @@ const lastBackup = (last: FactoryEvent | undefined, isHourly: boolean, upMs: num
   return {
     code: "backup",
     text: `The database was ${when}${last === undefined ? `, and ${byItself}` : `. W${byItself.slice(1)}`}`,
-    ...(age > WEEK ? { todo: "Make one now: factorify cp admin.backupDb. For one every hour, set the R2 variables (docs/SETTINGS.md)." } : {}),
+    ...(age > WEEK ? { todo: "Make one now: pnpm factorify cp admin.backupDb. For one every hour, set the R2 variables (docs/SETTINGS.md)." } : {}),
   };
 };
 

@@ -349,7 +349,7 @@ export const runFactorifyCli = async (
       return printed(lines.join("\n"));
     }
     const entry = findCatalogEntry(sub);
-    if (!entry) return misused(`Unknown use case: ${sub}. Run 'factorify cp list' for every id.`);
+    if (!entry) return misused(`Unknown use case: ${sub}. Run 'pnpm factorify cp list' for every id.`);
     const parsed = inputFromFlags(entry, argv.slice(2));
     if (parsed._tag === "usage") return misused(`${parsed.message}\n${cpUsage}`);
     return toCliResult(await send(entry, parsed.input));

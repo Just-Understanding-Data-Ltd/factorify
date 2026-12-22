@@ -41,9 +41,9 @@ it("says when a queue does something else than its block in config.toml says, an
   await run(createConfiguredQueues(deps));
   expect(await run(deps.execRepo.getQueue("default"))).toMatchObject({ max_concurrency: 4, spend_cap_millicents: null });
   expect(await messages()).toEqual([
-    '3: queues.max_concurrency = 5 does nothing: the queue "default" is there already, with 4. This changes it: factorify cp queues.create --id default --maxConcurrency 5',
+    '3: queues.max_concurrency = 5 does nothing: the queue "default" is there already, with 4. This changes it: pnpm factorify cp queues.create --id default --maxConcurrency 5',
     "4: queues.max does nothing: there is no such setting.",
-    '5: queues.spend_cap_millicents = 100 does nothing: the queue "default" is there already, with no cap. This changes it: factorify cp queues.create --id default --spendCapMillicents 100',
+    '5: queues.spend_cap_millicents = 100 does nothing: the queue "default" is there already, with no cap. This changes it: pnpm factorify cp queues.create --id default --spendCapMillicents 100',
   ]);
   expect((await run(getConfig.run(deps, {}))).warnings).toHaveLength(3);
 

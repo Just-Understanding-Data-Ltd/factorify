@@ -12,7 +12,7 @@ import type { Machine } from "../machine/machine";
 import type { Settings } from "../machine/processes";
 import { readServiceFile } from "../machine/service-files";
 import { factorifyRemote, makeMachine, said, type StandInProgram } from "../machine/testing";
-import { cliTests } from "./testing";
+import { cliTests, inAMoment } from "./testing";
 
 const { open } = cliTests();
 
@@ -132,7 +132,7 @@ describe("factorify install", () => {
       `Factorify ${version} at ${base}. The workbench's page is built.`,
       "",
       "Workers",
-      "  None is registered. Start one: factorify worker start",
+      "  None is registered. Start one: pnpm factorify worker start",
       "",
       `  Settings  ${planeEnv}`,
       `  Database  ${at(".local/state/factorify/factorify.db")}`,
@@ -293,7 +293,7 @@ describe("factorify uninstall", () => {
     // Somebody who does not want to wait after all.
     const stopped = running("uninstall", "worker");
     await vi.waitFor(() => expect(stopped.lines).toHaveLength(2), 10_000);
-    expect(stopped.lines).toEqual(["Letting worker-studio finish what it holds. --now would not wait.", expect.stringContaining('"Rivers of Europe" (run_rivers): "write" has run for a moment')]);
+    expect(stopped.lines.map(inAMoment)).toEqual(["Letting worker-studio finish what it holds. --now would not wait.", expect.stringContaining('"Rivers of Europe" (run_rivers): "write" has run for a moment')]);
     stopped.stop();
     expect((await stopped.done).exitCode).toBe(130);
     expect((await cp("status")).stdout).toMatch(/worker-studio \(studio\) +online/);

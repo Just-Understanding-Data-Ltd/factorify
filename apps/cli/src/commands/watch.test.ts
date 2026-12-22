@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { must, parseJson } from "@factorify/testing/testing";
 import { runFactorifyCli } from "../factorify-cli";
-import { cliTests } from "./testing";
+import { cliTests, inAMoment } from "./testing";
 
 const { open } = cliTests();
 
@@ -16,8 +16,8 @@ const watching = (base: string, ...argv: ReadonlyArray<string>) => {
   const ending = new AbortController();
   stops.push(() => ending.abort());
   const lines: Array<string> = [];
-  const print = (line: string) => void lines.push(line.replace(/^\d\d:\d\d:\d\d /, "TIME "));
-  const done = runFactorifyCli(["watch", ...argv], { baseUrl: base, print, stop: ending.signal });
+  const print = (line: string) => void lines.push(inAMoment(line.replace(/^\d\d:\d\d:\d\d /, "TIME ")));
+  const done = runFactorifyCli(["watch", ...argv], { baseUrl: base, print, stop: ending.signal }).then((result) => ({ ...result, stdout: inAMoment(result.stdout) }));
   /** Until a line that contains this is printed. */
   const shows = (text: string) => vi.waitFor(() => expect(lines.join("\n")).toContain(text), { timeout: 8_000, interval: 10 });
   return { lines, done, shows, stop: () => ending.abort() };
@@ -33,7 +33,7 @@ it("follows a run from its beginning until it passed", async () => {
   await watch.shows("no step of it runs now");
   await first.judge("judge", 72);
   await first.askFor("approve");
-  await watch.shows("To do: Decide it: factorify approve run_rivers");
+  await watch.shows("To do: Decide it: pnpm factorify approve run_rivers");
   await cp.cli("approve", "run_rivers");
   await watch.shows("operator approved it");
   await (await worker.take()).end();

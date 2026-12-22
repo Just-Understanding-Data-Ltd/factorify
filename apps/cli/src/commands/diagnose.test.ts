@@ -31,7 +31,7 @@ it("says what one run waits for, and what to do about it", async () => {
       'It waits for a person, at "approve".',
       "",
       'It has waited a moment for a person to decide "approve".',
-      '  To do: Decide it: factorify approve run_rivers, factorify reject run_rivers, or factorify send-back run_rivers --note "what to change". That goes back to "write".',
+      '  To do: Decide it: pnpm factorify approve run_rivers, pnpm factorify reject run_rivers, or pnpm factorify send-back run_rivers --note "what to change". That goes back to "write".',
       "",
     ].join("\n"),
   });
@@ -55,7 +55,7 @@ it("goes over the whole system, marks what needs doing, and ends with 1 until it
     ].join("\n"),
   );
   expect(broken.stdout).toContain("\n    To do: Change or delete those lines, and restart the control plane.\n");
-  expect(broken.stdout).toContain("!!  No worker is registered, so no run is carried out.\n    To do: Start one: factorify worker start\n");
+  expect(broken.stdout).toContain("!!  No worker is registered, so no run is carried out.\n    To do: Start one: pnpm factorify worker start\n");
   // The page and the backup are missing too.
   expect(lines.at(-2)).toBe("4 things to do.");
 });
@@ -115,7 +115,7 @@ it("keeps the old output of status for scripts, and says when a control plane ha
   const cp = await open();
   const json = await cp.cli("status", "--json");
   expect(json.stdout).toMatch(/^Health \(200\): \{.+\}\nWorkers \(200\): \{"workers":\[\]\}\nQueues \(200\): \{.+\}\n$/);
-  expect((await cp.cli("status")).stdout).toContain("Workers\n  None is registered. Start one: factorify worker start\n");
+  expect((await cp.cli("status")).stdout).toContain("Workers\n  None is registered. Start one: pnpm factorify worker start\n");
 });
 
 it("says that something else answers, or a version that does not know the command", async () => {
@@ -125,7 +125,7 @@ it("says that something else answers, or a version that does not know the comman
     baseUrl: "http://cp.local",
     fetchImpl: async () => new Response('{"error":"Not found","path":"/v1/diagnosis"}', { status: 404 }),
   });
-  expect(older).toMatchObject({ exitCode: 1, stderr: "The control plane at http://cp.local is older than this command. Update it: factorify update\n" });
+  expect(older).toMatchObject({ exitCode: 1, stderr: "The control plane at http://cp.local is older than this command. Update it: pnpm factorify update\n" });
   const locked = await runFactorifyCli(["review"], {
     baseUrl: "http://cp.local",
     fetchImpl: async () => new Response('{"error":"Operator token required","code":"unauthorized"}', { status: 401 }),

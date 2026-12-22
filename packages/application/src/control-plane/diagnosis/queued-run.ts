@@ -45,7 +45,7 @@ const queue = Effect.fnUntraced(function* (
   const its = `Its queue "${queueId}"`;
   switch (refusal.reason) {
     case "missing":
-      return { code: "queue_missing", text: `${its} does not exist.`, todo: `Create it: factorify cp queues.create --id ${queueId} --maxConcurrency 4` } satisfies Finding;
+      return { code: "queue_missing", text: `${its} does not exist.`, todo: `Create it: pnpm factorify cp queues.create --id ${queueId} --maxConcurrency 4` } satisfies Finding;
     case "paused":
       return { code: "queue_paused", text: `${its} is paused.`, todo: resumeQueue(queueId) } satisfies Finding;
     case "draining":
@@ -120,7 +120,7 @@ export const queuedRun = Effect.fnUntraced(function* (
   const asking = registered.filter(({ status }) => status !== "offline").map(({ worker_id }) => worker_id);
   const why = yield* deps.execRepo.explainClaim(run, asking, { ...claimLimits(config), now: new Date(now) });
   if (why.workflow === undefined) {
-    const todo = `Queue its input again, and cancel this one: factorify cancel ${run.id}`;
+    const todo = `Queue its input again, and cancel this one: pnpm factorify cancel ${run.id}`;
     return [{ code: "made_of_stages", text: "It was made of stages, from before workflows. Nothing can carry it out any more.", todo }] satisfies ReadonlyArray<Finding>;
   }
   const findings: ReadonlyArray<Finding> = [

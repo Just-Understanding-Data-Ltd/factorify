@@ -32,7 +32,7 @@ export const review: Command = {
     if (reviews.length === 0) return printed(`Nothing${factoryId === undefined ? "" : ` of "${factoryId}"`} waits for a person.`);
     const now = yield* Clock.currentTimeMillis;
     const waits = `${counted(reviews.length, "run")} ${reviews.length === 1 ? "waits" : "wait"}`;
-    const how = 'Decide it with factorify approve <run>, factorify reject <run>, or factorify send-back <run> --note "what to change"';
+    const how = 'To decide: pnpm factorify approve <run>, reject <run>, or send-back <run> --note "what to change"';
     return printed([...reviews.map((each) => `${oneReview(each, now)}\n`), `${waits}. ${how}.`].join("\n"));
   }),
 };

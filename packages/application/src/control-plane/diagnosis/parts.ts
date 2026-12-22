@@ -8,8 +8,8 @@ import { ago, dollars, duration, workerName } from "../words";
 /** How many workers or runs a sentence names before it only counts the rest. */
 export const NAMED = 5;
 
-export const START_WORKER = "factorify worker start";
-export const WHY_THEY_FAIL = "See why they failed: factorify cp runs.list --status failed --limit 5";
+export const START_WORKER = "pnpm factorify worker start";
+export const WHY_THEY_FAIL = "See why they failed: pnpm factorify cp runs.list --status failed --limit 5";
 
 export const nameOf = ({ worker_id, host_slug }: Pick<Worker, "worker_id" | "host_slug">): string => workerName(worker_id, host_slug);
 
@@ -20,7 +20,7 @@ export const isDraining = (worker: Worker): Pick<Finding, "text" | "todo"> => ({
   todo: `Start it again on its machine: ${START_WORKER}`,
 });
 
-export const resumeQueue = (queueId: string): string => `Resume it: factorify cp queues.resume --queueId ${queueId}`;
+export const resumeQueue = (queueId: string): string => `Resume it: pnpm factorify cp queues.resume --queueId ${queueId}`;
 
 /** A spend cap counts anew from midnight UTC. */
 const tomorrow = (now: number) => {
@@ -52,7 +52,7 @@ export const spentQueue = (
   return {
     code: "queue_spent",
     text: `${queue} has spent its cap for today: ${dollars(spentMillicents)} of ${dollars(capMillicents)}, with what its runs may still spend. It starts nothing ${text}.`,
-    todo: `To go on today, raise it, for example to ${dollars(more)}: factorify cp queues.create --id ${queueId} --spendCapMillicents ${more}`,
+    todo: `To go on today, raise it, for example to ${dollars(more)}: pnpm factorify cp queues.create --id ${queueId} --spendCapMillicents ${more}`,
     until,
   };
 };

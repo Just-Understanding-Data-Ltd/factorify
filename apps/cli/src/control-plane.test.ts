@@ -15,7 +15,7 @@ it.each<[string, () => Promise<Response>, string, string | undefined]>([
   ["another site", async () => new Response("<h1>Hello</h1>"), NOT_OURS, undefined],
   ["another service", async () => Response.json({ hello: true }), NOT_OURS, undefined],
   ["another service without this path", async () => new Response("Not found", { status: 404 }), NOT_OURS, undefined],
-  ["an older control plane", async () => Response.json({ error: "Not found", path: "/health" }, { status: 404 }), "The control plane at http://plane.example is older than this command. Update it: factorify update", undefined],
+  ["an older control plane", async () => Response.json({ error: "Not found", path: "/health" }, { status: 404 }), "The control plane at http://plane.example is older than this command. Update it: pnpm factorify update", undefined],
   [
     "one that wants a token",
     async () => Response.json({ error: "Missing or invalid operator token", code: "unauthorized" }, { status: 401 }),

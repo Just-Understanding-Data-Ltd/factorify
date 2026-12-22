@@ -61,7 +61,7 @@ export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
     `Factorify ${version ?? "of an unknown version"} at ${plane.baseUrl}.${page}`,
     "",
     "Workers",
-    ...(workers.length === 0 ? ["  None is registered. Start one: factorify worker start"] : table(workers.map((worker) => workerRow(worker, version, now)))),
+    ...(workers.length === 0 ? ["  None is registered. Start one: pnpm factorify worker start"] : table(workers.map((worker) => workerRow(worker, version, now)))),
   ];
 });
 

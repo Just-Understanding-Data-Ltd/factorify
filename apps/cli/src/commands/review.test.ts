@@ -24,7 +24,7 @@ it("lists what waits for a person, and how to decide it", async () => {
       '  Has waited a moment for "approve". It scored 72, and the pass mark is 85.',
       "  May go back to write. Without --to it goes back to write.",
       "",
-      '1 run waits. Decide it with factorify approve <run>, factorify reject <run>, or factorify send-back <run> --note "what to change".',
+      '1 run waits. To decide: pnpm factorify approve <run>, reject <run>, or send-back <run> --note "what to change".',
       "",
     ].join("\n"),
   );

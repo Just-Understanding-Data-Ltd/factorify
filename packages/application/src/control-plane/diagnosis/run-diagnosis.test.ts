@@ -82,7 +82,7 @@ describe("a queued run", () => {
 
   test("says what its queue does", () => Effect.gen(function* () {
     yield* t.push("r1");
-    const todo = "Resume it: factorify cp queues.resume --queueId default";
+    const todo = "Resume it: pnpm factorify cp queues.resume --queueId default";
     setQueue("status = 'paused'");
     expect(yield* said("r1")).toEqual([{ code: "queue_paused", text: 'Its queue "default" is paused.', todo }]);
     setQueue("status = 'draining'");
@@ -93,7 +93,7 @@ describe("a queued run", () => {
     expect(yield* said("r2")).toEqual([{ code: "queue_full", text: 'Its queue "default" is full: it runs 1 of at most 1.' }]);
     t.db.raw.exec("UPDATE factory_runs SET queue_id = 'gone' WHERE id = 'r2'");
     expect(yield* said("r2")).toEqual([
-      { code: "queue_missing", text: 'Its queue "gone" does not exist.', todo: "Create it: factorify cp queues.create --id gone --maxConcurrency 4" },
+      { code: "queue_missing", text: 'Its queue "gone" does not exist.', todo: "Create it: pnpm factorify cp queues.create --id gone --maxConcurrency 4" },
     ]);
   }));
 
@@ -106,7 +106,7 @@ describe("a queued run", () => {
       {
         code: "queue_slowed",
         text: 'Its queue "default" takes one run at a time, and one runs now: 3 runs in a row failed the same way (provider_auth). It speeds up again when a run passes.',
-        todo: "See why they failed: factorify cp runs.list --status failed --limit 5",
+        todo: "See why they failed: pnpm factorify cp runs.list --status failed --limit 5",
       },
     ]);
   }));
@@ -142,7 +142,7 @@ describe("a queued run", () => {
       {
         code: "queue_spent",
         text: 'Its queue "default" has spent its cap for today: $6.00 of $5.50, with what its runs may still spend. It starts nothing before midnight UTC, in 12 hours.',
-        todo: "To go on today, raise it, for example to $11.00: factorify cp queues.create --id default --spendCapMillicents 1100000",
+        todo: "To go on today, raise it, for example to $11.00: pnpm factorify cp queues.create --id default --spendCapMillicents 1100000",
         until: "2026-06-02T00:00:00.000Z",
       },
     ]);
@@ -152,7 +152,7 @@ describe("a queued run", () => {
     yield* t.push("r1");
     later(3 * HOUR);
     yield* sweepControlPlane(t.deps, new Date());
-    const todo = "Start one: factorify worker start";
+    const todo = "Start one: pnpm factorify worker start";
     expect(yield* said("r1")).toEqual([{ code: "no_worker", text: "No worker is online. w1 (host) was last heard from 3 hours ago.", todo }]);
     t.db.raw.exec("DELETE FROM workers");
     expect(yield* said("r1")).toEqual([{ code: "no_worker", text: "No worker is online.", todo }]);
@@ -193,7 +193,7 @@ describe("a queued run", () => {
     expect(yield* said("r1")).toEqual([{ code: "no_room", text: 'w1 (host) has no room for its next step, "film": gpu runs 1 of at most 1 there.' }]);
     yield* execute(t.deps, "workers.drain", { workerId: "w1", caller: "operator" });
     expect(yield* said("r1")).toEqual([
-      { code: "worker_draining", text: "w1 (host) is draining: it takes nothing new until it is started again.", todo: "Start it again on its machine: factorify worker start" },
+      { code: "worker_draining", text: "w1 (host) is draining: it takes nothing new until it is started again.", todo: "Start it again on its machine: pnpm factorify worker start" },
     ]);
     yield* t.register("w1", { capabilities: ["gpu"] });
     t.db.raw.exec("UPDATE workers SET max_concurrency = 1");
@@ -225,7 +225,7 @@ describe("a queued run", () => {
       {
         code: "made_of_stages",
         text: "It was made of stages, from before workflows. Nothing can carry it out any more.",
-        todo: "Queue its input again, and cancel this one: factorify cancel r1",
+        todo: "Queue its input again, and cancel this one: pnpm factorify cancel r1",
       },
     ]);
     expect((yield* diagnose("r1")).run.workflow).toBeNull();
@@ -270,7 +270,7 @@ describe("a running run", () => {
     const attempt = yield* t.begin("r1");
     yield* attempt.startStep("draw");
     later(MINUTE);
-    const todo = "Look at that worker, and start it again if it stopped: factorify worker start";
+    const todo = "Look at that worker, and start it again if it stopped: pnpm factorify worker start";
     expect(yield* findings("r1")).toEqual([
       {
         code: "worker_gone",
@@ -322,7 +322,7 @@ describe("a run that waits", () => {
       {
         code: "waits_for_review",
         text: 'It has waited 2 hours for a person to decide "approve". It scored 72, and the pass mark is 80.',
-        todo: 'Decide it: factorify approve r1, factorify reject r1, or factorify send-back r1 --note "what to change". That goes back to "draw", or with --to to write.',
+        todo: 'Decide it: pnpm factorify approve r1, pnpm factorify reject r1, or pnpm factorify send-back r1 --note "what to change". That goes back to "draw", or with --to to write.',
         since: at(0),
       },
     ]);
@@ -335,8 +335,8 @@ describe("a run that waits", () => {
     yield* attempt.ask({ kind: "review", name: "tone" });
     yield* attempt.waitFor("facts", "tone");
     expect((yield* said("r1")).map(({ todo }) => todo)).toEqual([
-      "Decide it: factorify approve r1 --review facts, or factorify reject r1 --review facts",
-      "Decide it: factorify approve r1 --review tone, or factorify reject r1 --review tone",
+      "Decide it: pnpm factorify approve r1 --review facts, or pnpm factorify reject r1 --review facts",
+      "Decide it: pnpm factorify approve r1 --review tone, or pnpm factorify reject r1 --review tone",
     ]);
   }));
 
@@ -349,7 +349,7 @@ describe("a run that waits", () => {
       {
         code: "waits_for_signal",
         text: 'It has waited 1 minute for the signal "go".',
-        todo: "Send it, with --payloadJson when the workflow expects a value: factorify cp signals.send --runId r1 --signalName go",
+        todo: "Send it, with --payloadJson when the workflow expects a value: pnpm factorify cp signals.send --runId r1 --signalName go",
         since: at(0),
       },
     ]);
@@ -377,7 +377,7 @@ describe("a run that waits", () => {
       {
         code: "waits_for_child",
         text: `It has waited 1 minute for its child run ${child} ("The pictures"), which is queued.`,
-        todo: `See what keeps that one: factorify diagnose ${child}`,
+        todo: `See what keeps that one: pnpm factorify diagnose ${child}`,
         since: at(0),
       },
     ]);
@@ -385,7 +385,7 @@ describe("a run that waits", () => {
 });
 
 describe("a run that ended", () => {
-  const resume = "factorify cp runs.resume --runId r1";
+  const resume = "pnpm factorify cp runs.resume --runId r1";
 
   test("failed at a step, and can go on from there", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
@@ -451,7 +451,7 @@ describe("a run that ended", () => {
       {
         code: "failed",
         text: `It failed a moment ago, with its child run ${job?.id}: No brief (bad_input).`,
-        todo: `See what that one ran into: factorify diagnose ${job?.id}. Then carry on from there: ${resume}`,
+        todo: `See what that one ran into: pnpm factorify diagnose ${job?.id}. Then carry on from there: ${resume}`,
       },
     ]);
   }));

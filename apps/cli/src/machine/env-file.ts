@@ -28,7 +28,7 @@ export const SETTINGS: Readonly<Record<Role, ReadonlyArray<string>>> = {
     "RESEND_API_KEY",
     ...SHARED,
   ],
-  worker: ["FACTORIFY_CONTROL_PLANE_URL", "FACTORIFY_QUEUES", "FACTORIFY_WORKER_NAME", "FACTORIFY_WORKER_ID", "FACTORIFY_HOST_SLUG", "ELEVENLABS_API_KEY", ...SHARED],
+  worker: ["FACTORIFY_CONTROL_PLANE_URL", "FACTORIFY_QUEUES", "FACTORIFY_WORKER_NAME", "FACTORIFY_WORKER_ID", "FACTORIFY_HOST_SLUG", "FACTORIFY_MACHINE_DIR", "ELEVENLABS_API_KEY", ...SHARED],
 };
 
 export const envFileOf = ({ home }: Machine, role: Role, name: string | undefined): string =>

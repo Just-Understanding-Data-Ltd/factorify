@@ -26,7 +26,7 @@ export const configWarnings = Effect.fnUntraced(function* ({ configStore, execRe
     const queue = queues.find(({ id }) => id === queueId);
     if (queue === undefined || value === null || queue[key] === value) return [];
     const setting = `queues.${key}`;
-    const message = `${setting} = ${value} does nothing: the queue "${queueId}" is there already, with ${queue[key] ?? "no cap"}. This changes it: factorify cp queues.create --id ${queueId} --${FLAGS[key]} ${value}`;
+    const message = `${setting} = ${value} does nothing: the queue "${queueId}" is there already, with ${queue[key] ?? "no cap"}. This changes it: pnpm factorify cp queues.create --id ${queueId} --${FLAGS[key]} ${value}`;
     return [{ line, setting, message }];
   });
   return [...warnings, ...overruled].sort((one, other) => one.line - other.line);

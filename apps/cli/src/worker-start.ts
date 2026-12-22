@@ -86,7 +86,7 @@ const intervalFrom = (env: WorkerCommandContext["env"], name: string, least: num
 
 const refusal = (error: WorkerStartError, url: string, token: WorkerToken | undefined): string =>
   error.reason === "token_refused"
-    ? `${token ? `${error.message} from ${token.source}` : `The control plane at ${url} asks for a worker token, and none is set`}. Set FACTORIFY_WORKER_TOKEN to the token it was started with, or to one from 'factorify cp serviceAccounts.create --name <name> --role worker'.`
+    ? `${token ? `${error.message} from ${token.source}` : `The control plane at ${url} asks for a worker token, and none is set`}. Set FACTORIFY_WORKER_TOKEN to the token it was started with, or to one from 'pnpm factorify cp serviceAccounts.create --name <name> --role worker'.`
     : error.message;
 
 const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, { env, baseUrl, version, print }: WorkerCommandContext) {

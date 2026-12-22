@@ -106,18 +106,18 @@ test("says which workers are behind, draining, away or missing", () => Effect.ge
   yield* register("w2", { hostSlug: "tower" });
   yield* execute(t.deps, "workers.drain", { workerId: "w2", caller: "operator" });
   expect(yield* checks(["worker", "no_worker"])).toEqual([
-    { text: "w2 (tower) is draining: it takes nothing new until it is started again.", todo: "Start it again on its machine: factorify worker start" },
+    { text: "w2 (tower) is draining: it takes nothing new until it is started again.", todo: "Start it again on its machine: pnpm factorify worker start" },
     {
       text: "w3 (mini) is offline: it was last heard from 3 days ago, and ran 1.4.0+0a1b2c3.",
-      todo: "Start it again on its machine with factorify worker start, or forget it: factorify cp workers.deregister --workerId w3",
+      todo: "Start it again on its machine with pnpm factorify worker start, or forget it: pnpm factorify cp workers.deregister --workerId w3",
     },
     {
       text: "w1 (studio) is online, but runs 1.3.0+fffffff while the control plane runs 1.4.0+0a1b2c3.",
-      todo: "Update the one that is behind, on its machine: factorify update",
+      todo: "Update the one that is behind, on its machine: pnpm factorify update",
     },
   ]);
   t.db.raw.exec("DELETE FROM workers");
-  expect(yield* checks(["worker", "no_worker"])).toEqual([{ text: "No worker is registered, so no run is carried out.", todo: "Start one: factorify worker start" }]);
+  expect(yield* checks(["worker", "no_worker"])).toEqual([{ text: "No worker is registered, so no run is carried out.", todo: "Start one: pnpm factorify worker start" }]);
 }));
 
 test("groups the queued runs that no online worker can take, by what is missing", () => Effect.gen(function* () {
@@ -131,13 +131,13 @@ test("groups the queued runs that no online worker can take, by what is missing"
     {
       text: "No online worker can take 5 queued runs.",
       details: ["article@1: no worker that has it also offers editor (film)", "news@3: no worker has it (n1, n2, n3 and 1 more)"],
-      todo: "See more of one: factorify diagnose film",
+      todo: "See more of one: pnpm factorify diagnose film",
     },
   ]);
   later(3 * DAY);
   yield* sweepControlPlane(t.deps, new Date());
   expect(yield* checks(["runs_without_worker"])).toEqual([
-    { text: "6 runs are queued, and no worker is online to take them.", todo: "Start a worker: factorify worker start" },
+    { text: "6 runs are queued, and no worker is online to take them.", todo: "Start a worker: pnpm factorify worker start" },
   ]);
 }));
 
@@ -147,13 +147,13 @@ test("says which queues are stopped or slowed, and which of that needs doing som
   expect(yield* checks(codes)).toEqual([{ text: 'The queue "default" is paused. No run waits in it.' }]);
   yield* t.push("r1");
   expect(yield* checks(codes)).toEqual([
-    { text: 'The queue "default" is paused, and 1 run waits in it.', todo: "Resume it: factorify cp queues.resume --queueId default" },
+    { text: 'The queue "default" is paused, and 1 run waits in it.', todo: "Resume it: pnpm factorify cp queues.resume --queueId default" },
   ]);
   setQueue("status = 'active', consecutive_failures = 3, last_failure_sig = 'provider_auth'");
   expect(yield* checks(codes)).toEqual([
     {
       text: 'The queue "default" takes one run at a time: 3 runs in a row failed the same way (provider_auth). It speeds up again when a run passes.',
-      todo: "See why they failed: factorify cp runs.list --status failed --limit 5",
+      todo: "See why they failed: pnpm factorify cp runs.list --status failed --limit 5",
     },
   ]);
   yield* reopen(mergeFactorifyConfig({ adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } }));
@@ -185,7 +185,7 @@ test("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
     {
       text: "2 alerts are open.",
       details: [`Two: More about Two. (1 hour ago, ${second.id})`, `One: More about One. (2 hours ago, ${first.id})`],
-      todo: `Once one is dealt with: factorify cp alerts.acknowledge --alertId ${second.id}`,
+      todo: `Once one is dealt with: pnpm factorify cp alerts.acknowledge --alertId ${second.id}`,
     },
   ]);
   yield* execute(t.deps, "alerts.acknowledge", { alertId: second.id });
@@ -193,7 +193,7 @@ test("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
 }));
 
 test("says when the last backup was, or that there is none", () => Effect.gen(function* () {
-  const now = "Make one now: factorify cp admin.backupDb";
+  const now = "Make one now: pnpm factorify cp admin.backupDb";
   const hourly = "For one every hour, set the R2 variables (docs/SETTINGS.md).";
   expect(yield* checks(["backup"])).toEqual([{ text: "The database was never backed up, and without R2 that does not happen by itself.", todo: `${now}. ${hourly}` }]);
   yield* backedUp("local");
@@ -212,7 +212,7 @@ test("expects a backup every hour once R2 is set, but not in the first hours aft
   expect(yield* checks(["backup"], withR2())).toEqual([
     {
       text: "The database was last backed up 3 hours ago, to R2. That should happen every hour.",
-      todo: "See in the control plane's log why it fails, or try it now: factorify cp admin.backupDb",
+      todo: "See in the control plane's log why it fails, or try it now: pnpm factorify cp admin.backupDb",
     },
   ]);
 }));

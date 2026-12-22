@@ -32,7 +32,7 @@ const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
 const MISSED_HEARTBEATS = 3;
 
 const resumeCommand = (runId: string, fromStep?: string): string =>
-  `factorify cp runs.resume --runId ${runId}${fromStep === undefined ? "" : ` --fromStage ${fromStep}`}`;
+  `pnpm factorify cp runs.resume --runId ${runId}${fromStep === undefined ? "" : ` --fromStage ${fromStep}`}`;
 
 const scored = ({ rubric_score, pass_threshold }: Run): string =>
   rubric_score === null ? "" : ` It scored ${rubric_score}, and the pass mark is ${pass_threshold}.`;
@@ -97,7 +97,7 @@ const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now
 
 /** How to decide a review. It names the review only when several wait. */
 const howToDecide = (run: Run, review: string, { places, target }: ReturnType<typeof waysBack>, isOneOfMany: boolean): string => {
-  const command = (verb: string) => `factorify ${verb} ${run.id}${isOneOfMany ? ` --review ${review}` : ""}`;
+  const command = (verb: string) => `pnpm factorify ${verb} ${run.id}${isOneOfMany ? ` --review ${review}` : ""}`;
   if (places.length === 0) return `Decide it: ${command("approve")}, or ${command("reject")}`;
   const others = places.filter((place) => place !== target);
   const elsewhere = others.length === 0 ? "" : `, or with --to to ${listed(others)}`;
@@ -122,14 +122,14 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: numbe
           return { code: "waits_for_review", text: `${waited} a person to decide "${name}".${scored(run)}`, todo, since } satisfies Finding;
         }
         case "signal": {
-          const todo = `Send it, with --payloadJson when the workflow expects a value: factorify cp signals.send --runId ${run.id} --signalName ${name}`;
+          const todo = `Send it, with --payloadJson when the workflow expects a value: pnpm factorify cp signals.send --runId ${run.id} --signalName ${name}`;
           return { code: "waits_for_signal", text: `${waited} the signal "${name}".`, todo, since } satisfies Finding;
         }
         case "child": {
           const child = child_run_id === null ? undefined : yield* deps.execRepo.getRun(child_run_id);
-          if (!child) return { code: "waits_for_child", text: `${waited} a child run, "${name}", that is gone.`, todo: `End it: factorify cancel ${run.id}`, since } satisfies Finding;
+          if (!child) return { code: "waits_for_child", text: `${waited} a child run, "${name}", that is gone.`, todo: `End it: pnpm factorify cancel ${run.id}`, since } satisfies Finding;
           const text = `${waited} its child run ${child.id} ("${child.title}"), which is ${child.status}.`;
-          return { code: "waits_for_child", text, todo: `See what keeps that one: factorify diagnose ${child.id}`, since } satisfies Finding;
+          return { code: "waits_for_child", text, todo: `See what keeps that one: pnpm factorify diagnose ${child.id}`, since } satisfies Finding;
         }
         default: {
           const until = wake_at ?? since;
@@ -181,7 +181,7 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
       return {
         code: "failed",
         text: `It failed ${when}, with its child run ${cause.child_run_id}: ${sentence(error)}`,
-        todo: `See what that one ran into: factorify diagnose ${cause.child_run_id}. Then ${again}`,
+        todo: `See what that one ran into: pnpm factorify diagnose ${cause.child_run_id}. Then ${again}`,
         since: at,
       };
     }

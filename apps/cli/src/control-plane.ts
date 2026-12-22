@@ -37,7 +37,7 @@ const inWords = (baseUrl: string, { reason, status, message, body }: ControlPlan
   // A proxy says so when the control plane behind it is away.
   if (status >= 500) return silent(baseUrl, `HTTP ${status}`);
   // It names the path that it does not know.
-  return refuse(status === 404 && path !== undefined ? `The control plane at ${baseUrl} is older than this command. Update it: factorify update` : notOurs);
+  return refuse(status === 404 && path !== undefined ? `The control plane at ${baseUrl} is older than this command. Update it: pnpm factorify update` : notOurs);
 };
 
 export const makeControlPlane = (options: {

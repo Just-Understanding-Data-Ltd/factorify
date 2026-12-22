@@ -3,7 +3,7 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { must, writeFiles } from "@factorify/testing/testing";
 import { Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { cliTests } from "../commands/testing";
+import { cliTests, inAMoment } from "../commands/testing";
 import { makeControlPlane } from "../control-plane";
 import type { Machine } from "./machine";
 import type { Role, Settings } from "./processes";
@@ -89,7 +89,7 @@ describe("letting a worker finish", () => {
     await carryOut(drain(running));
     let isIdle = false;
     const idle = carryOut(untilIdle([running], context)).then(() => (isIdle = true));
-    await vi.waitFor(() => expect(printed).toEqual(['  "Rivers of Europe" (run_rivers): "write" has run for a moment on w1 (studio).']));
+    await vi.waitFor(() => expect(printed.map(inAMoment)).toEqual(['  "Rivers of Europe" (run_rivers): "write" has run for a moment on w1 (studio).']));
     await run.finish("write", { outcome: { ok: true, value: "x" } });
     await run.start("render");
     await vi.waitFor(() => expect(printed.slice(1)).toEqual([expect.stringMatching(/^ {2}"Rivers of Europe" \(run_rivers\): "render" has run for .+ on w1 \(studio\)\.$/)]));

@@ -5,13 +5,19 @@ import { runFactorifyCli } from "../factorify-cli";
 
 export const VERSION = "1.4.0+0a1b2c3";
 
+/** What took a few seconds on a busy machine took a moment. */
+export const inAMoment = (text: string): string => text.replace(/\b[1-9] seconds?\b/g, "a moment");
+
 export const cliTests = () => {
   const servers = testServers();
 
   const open = async (options: Parameters<typeof servers.boot>[0] = {}) => {
     const plane = await servers.boot({ version: VERSION, ...options });
     const { base } = plane;
-    const cli = (...argv: ReadonlyArray<string>) => runFactorifyCli(argv, { baseUrl: base });
+    const cli = async (...argv: ReadonlyArray<string>) => {
+      const { exitCode, stdout, stderr } = await runFactorifyCli(argv, { baseUrl: base });
+      return { exitCode, stdout: inAMoment(stdout), stderr: inAMoment(stderr) };
+    };
     const post = async (path: string, body: object) => {
       const response = await postJson(`${base}${path}`, body);
       if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
