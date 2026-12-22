@@ -5,6 +5,7 @@ const exclude = ["**/node_modules/**", "**/dist/**"];
 
 export default defineConfig({
   test: {
+    globalSetup: ["./packages/tooling/worktree/before-tests.ts"],
     projects: [
       {
         // The workbench's modules import each other as `@wb/...`, and it loads the verticals' review pages. See its vite.config.ts.

@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv } from "node:util";
 
 export const DEV_ENV_FILE = ".factorify/dev.env";
-const MAIN_PORT = 4310;
+export const MAIN_PORT = 4310;
 const PORT_STEP = 10;
 const MAX_WORKTREES = 200;
 
@@ -25,7 +25,7 @@ export interface Worktree {
   readonly port: number | undefined;
 }
 
-const git = (cwd: string, ...args: ReadonlyArray<string>): string =>
+export const git = (cwd: string, ...args: ReadonlyArray<string>): string =>
   execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 const devPort = (path: string): number | undefined => {
@@ -54,7 +54,7 @@ const mainCheckout = (cwd: string): Worktree => {
   return main;
 };
 
-const portFree = (port: number): Promise<boolean> =>
+export const portFree = (port: number): Promise<boolean> =>
   new Promise((done) => {
     const server = createServer();
     server.once("error", () => done(false));
@@ -171,7 +171,7 @@ export const removeWorktree = async (
     throw new Error("Run this from another checkout, not the one being removed");
   }
   if (entry.port !== undefined && !((await portFree(entry.port)) && (await portFree(entry.port + 1)))) {
-    throw new Error(`${branch} is still running on port ${entry.port} or ${entry.port + 1}. Stop it first.`);
+    throw new Error(`${branch} is still running on port ${entry.port} or ${entry.port + 1}. \`pnpm worktree stop ${branch}\` stops it.`);
   }
   const unsaved = privateVerticals(entry.path);
   if (unsaved.length > 0) {

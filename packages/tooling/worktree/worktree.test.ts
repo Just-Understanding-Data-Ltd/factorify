@@ -1,30 +1,20 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { commit, git, repository } from "./testing.ts";
 import { addWorktree, DEV_ENV_FILE, listWorktrees, removeWorktree, setupWorktree } from "./worktree";
 
 let main = "";
 let settings = "";
-const git = (cwd: string, ...args: ReadonlyArray<string>) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: "pipe" });
 
 beforeEach(() => {
-  main = realpathSync(mkdtempSync(join(tmpdir(), "factorify-worktree-")));
+  main = repository({
+    "verticals/example/index.ts": "export {};\n",
+    "verticals/private/index.ts": "export const secret = 1;\n",
+    ".factorify/owner.toml": "[spend]\nenforced = true\n",
+  });
   settings = join(main, ".factorify", "owner.toml");
-  git(main, "init", "-q", "-b", "main");
-  git(main, "config", "user.name", "Test");
-  git(main, "config", "user.email", "test@example.test");
-  mkdirSync(join(main, "verticals/example"), { recursive: true });
-  mkdirSync(join(main, "verticals/private"), { recursive: true });
-  mkdirSync(join(main, ".factorify"));
-  writeFileSync(join(main, ".gitignore"), ".worktrees/\n.factorify/\nverticals/*\n!verticals/example/\n");
-  writeFileSync(join(main, "verticals/example/index.ts"), "export {};\n");
-  writeFileSync(join(main, "verticals/private/index.ts"), "export const secret = 1;\n");
-  writeFileSync(settings, "[spend]\nenforced = true\n");
-  git(main, "add", ".");
-  git(main, "commit", "-qm", "start");
 });
 afterEach(() => rmSync(main, { recursive: true, force: true }));
 
@@ -96,9 +86,7 @@ describe("parallel worktrees", { timeout: 30_000 }, () => {
 
   it("keeps a branch that is not merged", async () => {
     const path = addWorktree(main, "feat/a", "HEAD");
-    writeFileSync(join(path, "work.txt"), "done");
-    git(path, "add", ".");
-    git(path, "commit", "-qm", "work");
+    commit(path, { "work.txt": "done" });
     expect((await removeWorktree(main, "feat/a")).branchKept).toBe(true);
     expect(git(main, "branch", "--list", "feat/a")).toContain("feat/a");
   });

@@ -20,7 +20,8 @@ const isProgram = (path: string): boolean => {
   }
 };
 
-const machine = mkdtempSync(join(tmpdir(), "factorify-no-agents-"));
+// Its name says whose it is, so that what a killed test run started can be found and stopped: see packages/tooling/worktree/servers.ts.
+const machine = mkdtempSync(join(tmpdir(), `factorify-tests-${process.pid}-`));
 const [bin, home, temporary] = [join(machine, "bin"), join(machine, "home"), join(machine, "tmp")];
 for (const folder of [bin, home, temporary]) mkdirSync(folder);
 

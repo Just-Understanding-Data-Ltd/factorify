@@ -179,6 +179,7 @@ A proposal from GEPA is only a candidate: no run uses it until you activate it. 
 ## Working on Factorify
 
 ```sh
+pnpm dev         # the control plane and the workbench, following your changes
 pnpm check       # types, lint, tests and builds, as CI runs them
 pnpm docs:sync   # regenerate the API reference
 ```

@@ -14,6 +14,7 @@
     "lint:oxlint": "oxlint apps packages verticals/example vitest.config.ts --deny-warnings",
     "lint:project": "tsx packages/tooling/lint/check-project.ts",
     "lint:effect": "node --max-old-space-size=4096 ./node_modules/@effect/language-service/cli.js diagnostics --project tsconfig.json --format text --severity error,warning --strict",
+    "dev": "node packages/tooling/worktree/dev.ts",
     "test": "vitest run",
     "build": "pnpm -r build",
     "check": "pnpm type-check && pnpm lint && pnpm test && pnpm build",

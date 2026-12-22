@@ -51,11 +51,14 @@ Use one git worktree per task. Each has its own ports, database, settings and fi
 
 ```sh
 pnpm worktree create feat/example   # from HEAD, in .worktrees/, installed and set up
-pnpm worktree list                  # every checkout and its port
+pnpm dev                            # in it: the control plane and the workbench, following your changes
+pnpm worktree list                  # every checkout, its port and what runs there
+pnpm worktree stop feat/example     # stop what runs there
 pnpm worktree remove feat/example   # refuses while it is running or has uncommitted work
 ```
 
 - In a worktree another tool made, run `pnpm install --frozen-lockfile && pnpm worktree setup`.
 - `pnpm factorify`, `factorify:local` and the workbench's dev server read that checkout's ports from `.factorify/dev.env`. Variables already set in your shell win, so unset `FACTORIFY_URL` first.
 - Private verticals are links to the main checkout: an edit to one shows up everywhere, and the code it imports by relative path is the main checkout's.
+- Servers that nobody needs any more are stopped by `pnpm dev`, and once an hour by the tests: those of a worktree that is gone, those of a merged branch an hour after they started, and what a killed test run left. `pnpm worktree reap` does it now, and `FACTORIFY_KEEP_SERVERS=1` keeps them.
 - Remove a worktree with the command above. Plain `git worktree remove` also deletes ignored files, without the checks.
