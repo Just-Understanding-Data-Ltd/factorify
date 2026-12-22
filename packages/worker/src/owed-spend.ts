@@ -1,0 +1,59 @@
+/** What a worker's attempts owe, kept on disk: one that was killed tells it when it starts again. */
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isRetryableStatus } from "@tx-agent-kit/application/control-plane/worker";
+import { Effect, Option, Schema } from "effect";
+import { type ControlPlaneClient, patiently } from "./client";
+
+export const OWED_SPEND_ROOT = join(tmpdir(), "factorify-owed-spend");
+
+const OwedSpendSchema = Schema.Struct({ step: Schema.String, costMillicents: Schema.Number, providerId: Schema.optional(Schema.String) });
+export type OwedSpend = typeof OwedSpendSchema.Type;
+const AttemptSchema = Schema.Struct({ runId: Schema.String, attempt: Schema.Number, owed: Schema.Array(OwedSpendSchema) });
+type OwingAttempt = typeof AttemptSchema.Type;
+const decodeAttempt = Schema.decodeOption(Schema.fromJsonString(AttemptSchema));
+
+export const makeOwedSpendStore = (controlPlaneUrl: string, workerId: string) => {
+  const folder = join(OWED_SPEND_ROOT, createHash("sha256").update(JSON.stringify([controlPlaneUrl, workerId])).digest("hex").slice(0, 32));
+
+  /** Replaces what was kept for the attempt. A disk that takes nothing must not stop the run. */
+  const keep = (attempt: OwingAttempt): void => {
+    const path = join(folder, `${encodeURIComponent(attempt.runId)}-${attempt.attempt}.json`);
+    try {
+      if (attempt.owed.length === 0) return rmSync(path, { force: true });
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      writeFileSync(`${path}.new`, JSON.stringify(attempt), { mode: 0o600 });
+      renameSync(`${path}.new`, path);
+    } catch {
+      // The attempt still tells it at its end.
+    }
+  };
+
+  const kept = (): ReadonlyArray<OwingAttempt> => {
+    try {
+      const files = readdirSync(folder).filter((name) => name.endsWith(".json"));
+      return files.flatMap((name) => Option.toArray(decodeAttempt(readFileSync(join(folder, name), "utf8"))));
+    } catch {
+      return [];
+    }
+  };
+
+  /** Tell what earlier lives of this worker still owed. The control plane counts a step's cost once per attempt. */
+  const tell = (attempts: ReadonlyArray<OwingAttempt>, client: Pick<ControlPlaneClient, "stopStep">): Effect.Effect<void> =>
+    Effect.forEach(
+      attempts,
+      ({ runId, attempt, owed }) =>
+        Effect.filter(owed, ({ step, ...spend }) =>
+          patiently(client.stopStep({ runId, attempt, name: step, ...spend })).pipe(
+            Effect.match({ onSuccess: () => false, onFailure: ({ status, undecodable }) => !undecodable && isRetryableStatus(status) }),
+          ),
+        ).pipe(Effect.map((untold) => keep({ runId, attempt, owed: untold }))),
+      { discard: true },
+    );
+
+  return { keep, kept, tell };
+};
+
+export type OwedSpendStore = ReturnType<typeof makeOwedSpendStore>;

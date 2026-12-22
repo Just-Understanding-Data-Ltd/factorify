@@ -7,6 +7,7 @@ import { memoryNotes } from "@tx-agent-kit/media-core/testing";
 import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
 import { startStudioWorker, type StudioWorkerOptions } from "./worker-loop";
 
@@ -82,6 +83,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
 const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 20 });
 
 const finished: Engine = (_, { journal }) => Effect.as(journal.finish({ outcome: { ok: true, value: "done" } }), { end: "finished", status: "passed" });
+const putDown: Engine = () => Effect.succeed({ end: "released", reason: "waiting", status: "waiting" });
 const breaks: Engine = () => Effect.die(new Error("ENOSPC: no space left on device, write"));
 /** The step "tea" asks an agent, and the run ends with its answer. */
 const asksAnAgent: Engine = (flow, machine) =>
@@ -127,6 +129,60 @@ describe("stopping a worker", () => {
     const pid = claude.pid();
     await stop();
     expect(isAlive(pid)).toBe(false);
+  }, 30_000);
+
+  // Deregistering gives the run to another worker, so nothing of it may still run here by then.
+  // @spec INV-DISPATCH-014
+  it("lets go of a run only after its agent CLI has ended", async () => {
+    const claude = fakeClaude("trap 'sleep 1; exit 0' TERM", "cat > /dev/null", "sleep 60 & wait");
+    const atDeregister: Array<boolean> = [];
+    const { stop } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: asksAnAgent,
+      answers: (operation) => {
+        if (operation === "deregister") atDeregister.push(isAlive(claude.pid()));
+        return undefined;
+      },
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    await stop();
+    expect(atDeregister).toEqual([false]);
+  }, 30_000);
+
+  it("registers again when the control plane has forgotten it, but not after another failure or its own end", async () => {
+    const statuses = [200, 503, 404];
+    let beats = 0;
+    let answerLast: (given: FakeAnswer) => void = () => undefined;
+    const { cp, stop, operations } = await shift({
+      jobs: [],
+      engine: finished,
+      answers: (operation) => {
+        if (operation === "deregister") answerLast({ status: 404 });
+        if (operation !== "heartbeat") return undefined;
+        const status = statuses[beats];
+        beats += 1;
+        return status === undefined ? new Promise((resolve) => (answerLast = resolve)) : { status };
+      },
+      options: { heartbeatIntervalMs: 30 },
+    });
+    await until(() => expect(beats).toBe(4));
+    // At the start and after the 404, not after the 503.
+    expect(cp.sent("register")).toHaveLength(2);
+    await stop();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(operations().slice(operations().lastIndexOf("deregister"))).not.toContain("register");
+  }, 30_000);
+
+  it("claims no other run before the first has taken its lanes", async () => {
+    const { cp } = await shift({
+      jobs: [claimedRun("run_a"), claimedRun("run_b"), claimedRun("run_c")],
+      // It takes none for now, so how much room it leaves is not known yet.
+      engine: () => Effect.never,
+      options: { lanes: [lane("agent", 3)], pollIntervalMs: 10 },
+    });
+    await until(() => expect(cp.sent("claim")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(cp.sent("claim")).toHaveLength(1);
   }, 30_000);
 
   // stop() awaited drain() (a 15 s request timeout) before the grace period and the abort, and
@@ -222,7 +278,75 @@ describe("telling how a run ended", () => {
   }, 30_000);
 });
 
+// @spec INV-DISPATCH-016
+describe("what a stopped step had cost", () => {
+  /** A step that cost 40 and was never saved, and then this end of the attempt. */
+  const owing =
+    (end: Engine): Engine =>
+    (flow, machine) =>
+      Effect.gen(function* () {
+        const { addCost } = yield* machine.host.tools({
+          name: "tea",
+          run: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] },
+          runSpentMillicents: 0,
+          feedback: undefined,
+          notes: memoryNotes(),
+          report: { addCost: () => Effect.void, setSession: () => Effect.void },
+        });
+        yield* addCost({ millicents: 40 });
+        return yield* end(flow, machine);
+      }).pipe(Effect.catchTag("StepError", Effect.die));
+
+  it.each([
+    ["the run was put down", putDown, []],
+    ["the attempt broke", breaks, [{ errorSignature: "worker_defect" }]],
+  ])("is reported when %s, and then forgotten", async (_, end, before) => {
+    const { cp } = await shift({ jobs: [claimedRun("run_a")], engine: owing(end) });
+    await until(() => expect(cp.sent("complete")).toMatchObject([...before, { stageId: "tea", costMillicents: 40 }]));
+    await until(() => expect(makeOwedSpendStore(cp.url, "w1").kept()).toEqual([]));
+  });
+
+  it("is kept for the worker's next start when the control plane does not hear it", async () => {
+    const { cp } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: owing(putDown),
+      answers: (operation) => (operation === "complete" ? { status: 503 } : undefined),
+      options: { completeRetryBaseMs: 1 },
+    });
+    await until(() => expect(cp.sent("complete")).toHaveLength(7));
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(4));
+    const store = makeOwedSpendStore(cp.url, "w1");
+    expect(store.kept()).toEqual([{ runId: "run_a", attempt: 2, owed: [{ step: "tea", costMillicents: 40 }] }]);
+    store.keep({ runId: "run_a", attempt: 2, owed: [] });
+  });
+});
+
 describe("the lease of a run", () => {
+  it("is not renewed again once the run has ended, though a renewal is still being answered", async () => {
+    const { cp } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: finished,
+      answers: (operation) =>
+        operation === "renew-lease" ? new Promise((resolve) => setTimeout(() => resolve({ body: { renewed: true, leaseTtlSec: 0.06 } }), 100)) : undefined,
+    });
+    await until(() => expect(cp.sent("finish-run")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(cp.sent("renew-lease")).toHaveLength(1);
+  });
+
+  it("is kept until the cancellation has been heard", async () => {
+    let reports = 0;
+    const { cp, operations } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: () => Effect.succeed({ end: "cancelled" }),
+      answers: (operation) => (operation === "complete" && (reports += 1) <= 6 ? { status: 503 } : undefined),
+      options: { leaseRenewIntervalMs: 20, completeRetryBaseMs: 20 },
+    });
+    await until(() => expect(cp.sent("complete")).toHaveLength(7));
+    const sinceFirst = operations().slice(operations().indexOf("complete"));
+    expect(sinceFirst.filter((operation) => operation === "renew-lease").length).toBeGreaterThan(3);
+  }, 30_000);
+
   // Renewal ran on a fixed 30 s interval and ignored the TTL the control plane granted, so a
   // 15 s lease lapsed mid-stage.
   // @spec INV-DISPATCH-013
@@ -236,6 +360,21 @@ describe("the lease of a run", () => {
     await until(() => expect(operations()).toContain("finish-run"));
     const during = operations().slice(operations().indexOf("claim"), operations().indexOf("finish-run"));
     expect(during.filter((operation) => operation === "renew-lease").length).toBeGreaterThanOrEqual(8);
+  }, 30_000);
+
+  // The control plane refuses a lease that has run out, so from then on the run may be another worker's.
+  // @spec INV-DISPATCH-002, INV-WF-039
+  it("stops the agent CLI when the lease has run out because it could not be renewed", async () => {
+    const claude = fakeClaude("cat > /dev/null", "sleep 30");
+    const { cp } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: asksAnAgent,
+      answers: (operation) => (operation === "renew-lease" ? (claude.isUp() ? { status: 503 } : { body: { renewed: true, leaseTtlSec: 1 } }) : undefined),
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    const pid = claude.pid();
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false), { timeout: 10_000 });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(1));
   }, 30_000);
 
   // The renew reply gains cancelRequested once a run's cancellation is requested. The worker

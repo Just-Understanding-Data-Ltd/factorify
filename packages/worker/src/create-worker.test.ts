@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeMedia, memoryNotes } from "@tx-agent-kit/media-core/testing";
-import type { runWorkflow } from "@tx-agent-kit/sdk/engine";
+import { step, StepContext, workflow } from "@tx-agent-kit/sdk";
+import { runWorkflow } from "@tx-agent-kit/sdk/engine";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
@@ -27,7 +28,7 @@ type Engine = typeof runWorkflow;
 
 interface Shift {
   readonly jobs?: ReadonlyArray<ReturnType<typeof claimedRun>>;
-  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined;
+  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
   readonly options?: Partial<WorkerOptions>;
   /** What the engine does; it finishes the run by default. */
   readonly engine?: Engine;
@@ -258,6 +259,35 @@ describe("a run of a typed workflow", () => {
     const order = cp.calls.map(({ path }) => path.split("/").at(-1)).filter((operation) => operation === "deregister" || operation === "complete");
     expect(order).toEqual(["deregister", "complete"]);
     expect(completions(cp)).toMatchObject([{ stageId: "voice", costMillicents: 15, errorSignature: "worker_shutdown", retryable: true }]);
+  });
+
+  // @spec INV-DISPATCH-016
+  it("reports what a step said it cost when the worker stops while the step is being saved", async () => {
+    const billed = workflow("tea", { version: 1, input: Schema.Struct({}) }, () =>
+      step("voice", Effect.as(Effect.flatMap(StepContext, ({ addCost }) => addCost({ millicents: 70, providerId: "voice" })), "said")),
+    );
+    const { cp, stop, until } = await shift({
+      jobs: [claimedRun("run_a")],
+      options: { workflows: [billed] },
+      engine: runWorkflow,
+      answers: (operation) => (operation === "finish-step" ? new Promise(() => undefined) : undefined),
+    });
+    await until(() => expect(cp.sent("finish-step")).toHaveLength(1));
+    await stop();
+    expect(completions(cp)).toMatchObject([{ stageId: "voice", costMillicents: 70, providerId: "voice", errorSignature: "worker_shutdown" }]);
+  });
+
+  // @spec INV-DISPATCH-016
+  it("tells what a worker that was killed still owed when it starts again, and tells it once", async () => {
+    const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never) });
+    await killed.until(() => expect(killed.cp.sent("start-step")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Nothing of the first worker's end is seen by the second, as after SIGKILL.
+    const again = await shift({ options: { url: killed.cp.url } });
+    await again.until(() => expect(killed.cp.sent("stop-step")).toEqual([{ runId: "run_a", attempt: 2, name: "voice", costMillicents: 40, providerId: "voice" }]));
+    await again.stop();
+    await (await shift({ options: { url: killed.cp.url } })).stop();
+    expect(killed.cp.sent("stop-step")).toHaveLength(1);
   });
 
   it("does not report again what a saved step spent", async () => {

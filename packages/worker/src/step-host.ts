@@ -1,7 +1,7 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
 import { mkdirSync } from "node:fs";
 import { type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
-import { StepError, type StepHost, type StepTools } from "@tx-agent-kit/sdk";
+import { StepError, type StepHost, type HostTools } from "@tx-agent-kit/sdk";
 import { agentCapability, choiceOf } from "@tx-agent-kit/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
@@ -30,7 +30,7 @@ export const makeStepHost = (job: {
   /** Messages that a question of this attempt answers or carries on from. */
   const answering = new Set<string>();
 
-  const toolsFor = ({ name, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): StepTools => {
+  const toolsFor = ({ name, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
     // The SDK has settled who answers, so the arm has no more say.
     const site: WorkSite = { run, stageId: name, arm: {}, folder, client, runtime, signal };
     let asked = 0;
@@ -53,6 +53,7 @@ export const makeStepHost = (job: {
     };
     return {
       folder,
+      addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
       askAgent: ({ agent, instanceId, model, reasoning, options, prompt, thread, timeoutSec }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);
@@ -72,6 +73,7 @@ export const makeStepHost = (job: {
             timeoutSec,
             sessionId,
             spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
+            onCutShort: record,
             takeWaiting: (message) => {
               const key = `${message.session_id}#${message.turn_index}`;
               if (answering.has(key)) return false;

@@ -236,6 +236,21 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/control-plane/use-cases/run-telemetry.test.ts
+  - id: INV-WF-038
+    rule: "A replay shall hand out finished entries one at a time in the order they finished, and an attempt shall be told of a wait that ended before any step that finished after it, so a race has the same winner every time."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/order.test.ts
+  - id: INV-WF-039
+    rule: "When a worker cannot renew a run's lease, it shall stop the run once the time it was last granted has passed, with every program the run started."
+    enforcement: integration_test
+    subsystem: leases
+    test_ref: packages/worker/src/worker-loop.test.ts
+  - id: INV-WF-040
+    rule: "A worker shall keep on its disk what its steps have spent and not yet reported, and shall report it when it starts again after it was killed. The control plane shall count it once."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/owed-spend.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
