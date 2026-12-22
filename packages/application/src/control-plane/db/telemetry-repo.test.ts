@@ -1,27 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
-import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import { describe, expect, it } from "vitest";
+import type { SqliteDb } from "./sqlite";
 import { makeTelemetryRepo } from "./telemetry-repo";
+import { openTestDb } from "../use-cases/testing";
 
-const dbs: Array<{ readonly db: SqliteDb; readonly dir: string }> = [];
-afterEach(() => {
-  for (const { db, dir } of dbs.splice(0)) {
-    db.raw.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-const openDb = async (): Promise<SqliteDb> => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-telemetry-"));
-  const db = await Effect.runPromise(openSqliteDb(join(dir, "cp.sqlite")));
-  await Effect.runPromise(runMigrations(db));
-  dbs.push({ db, dir });
-  return db;
-};
+const openDb = () => Effect.runPromise(openTestDb());
 
 const insertArm = (db: SqliteDb, id: string, trials: number, successes: number) =>
   db.raw
@@ -39,8 +22,7 @@ const armTrials = (db: SqliteDb, id: string) =>
   );
 
 describe("applyBanditDriftDecay", () => {
-  // Rounding trials * 0.95 back to the same integer meant an arm with 10 or fewer trials never
-  // decayed, so a young arm's early luck was never forgotten.
+  // Rounded back to whole trials, 10 or fewer would never shrink.
   it("shrinks every arm with trials when the factor is below 1", async () => {
     const db = await openDb();
     insertArm(db, "small", 10, 6);

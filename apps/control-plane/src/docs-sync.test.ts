@@ -58,8 +58,7 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     expect(spec.components.schemas["AwaitWorkflowSignalInput"]).not.toHaveProperty("properties.runId");
   });
 
-  // The server gained terminated and timed_out; the workbench's copy did not, so its status filter
-  // could not find those runs. The browser bundle cannot import the domain, so compare the lists.
+  // The browser bundle cannot import the domain, so its copy of the list is compared here.
   it("the workbench knows every status the control plane writes to a run", () => {
     const statusesIn = (path: string) => {
       const source = readFileSync(resolve(repoRoot, path), "utf8");
@@ -71,8 +70,6 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     expect(statusesIn("apps/workbench/src/domain/run-status.ts")).toEqual(server);
   });
 
-  // The workbench listened for 'annotation.recorded' while the bus sends 'annotation.created',
-  // so a verdict never refreshed other open tabs; run.created and queue.status were never heard.
   it("the workbench listens for every event the control plane broadcasts", () => {
     // The routes and the application use cases they serve both broadcast on the bus.
     const sourceDirs = [import.meta.dirname, resolve(repoRoot, "packages/application/src/control-plane")];

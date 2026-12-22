@@ -1,31 +1,19 @@
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { run } from "@tx-agent-kit/testing/testing";
 import { findCatalogEntry } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { sendRunSignal } from "./workflow-signals";
-import { openFactoryTestDeps } from "../run-workflow/testing";
+import { openQueuedRunTestDeps } from "../run-workflow/testing";
 import { failureCode } from "./testing";
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 /** One run of the example factory, pushed onto the default queue and then put in `status`. */
 const setup = async (status: string) => {
-  const opened = await run(openFactoryTestDeps());
-  const { db, deps } = opened;
-  await run(deps.execRepo.ensureQueue("default", "intake", 4));
-  await run(
-    deps.queueAndon.pushBatch("default", {
-      factoryId: "example-editorial",
-      items: [{ runId: "run_a", title: "A", payloadJson: "{}" }],
-    }),
-  );
-  const leased = status === "running";
-  db.raw
-    .prepare(
-      `UPDATE factory_runs SET status = ?, leased_by_worker = ?, lease_expires_at = ?, attempts = 1 WHERE id = 'run_a'`,
-    )
-    .run(status, leased ? "w1" : null, leased ? "2099-01-01T00:00:00.000Z" : null);
+  const opened = await run(openQueuedRunTestDeps("run_a"));
+  const running = status === "running";
+  opened.db.raw
+    .prepare(`UPDATE factory_runs SET status = ?, leased_by_worker = ?, lease_expires_at = ?, attempts = 1 WHERE id = 'run_a'`)
+    .run(status, running ? "w1" : null, running ? "2099-01-01T00:00:00.000Z" : null);
   return opened;
 };
 

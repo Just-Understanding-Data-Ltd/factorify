@@ -1,9 +1,10 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeWebhookTriggers, signWebhookPayload } from "@tx-agent-kit/factories";
-import { runMigrations } from "./migrations";
+import { addFactories } from "../run-workflow/testing";
+import { failureOf } from "@tx-agent-kit/testing/testing";
 import { createSecretsCipher } from "./secrets-crypto";
-import { openSqliteDb } from "./sqlite";
+import { openTestDb } from "../use-cases/testing";
 
 // The factories domain's webhook service against the live control-plane DDL: what a delivery
 // writes to the trigger, the delivery log, the queue and the run it enqueues.
@@ -24,14 +25,8 @@ const Manifest = Schema.fromJsonString(
 );
 
 const setup = async () => {
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
-  db.raw
-    .prepare(
-      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
-    )
-    .run();
+  const db = await Effect.runPromise(openTestDb());
+  await Effect.runPromise(addFactories(db, "hook-fac"));
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
   const webhooks = makeWebhookTriggers(db.orm, cipher);
   const { trigger, signingSecretOnce } = await Effect.runPromise(
@@ -107,7 +102,7 @@ describe("webhook triggers service", () => {
     expect(await Effect.runPromise(webhooks.listDeliveries(trigger.id, 0))).toEqual([]);
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM factory_runs").get()).toEqual({ n: 0 });
 
-    const orphan = await Effect.runPromise(Effect.flip(webhooks.createTrigger({ name: "Orphan", factoryId: "hook-fac" })));
+    const orphan = await failureOf(webhooks.createTrigger({ name: "Orphan", factoryId: "hook-fac" }));
     expect(orphan).toMatchObject({ code: "bad_request", message: 'There is no factory "hook-fac"' });
 
     db.raw.prepare("UPDATE factories SET id = 'hook-fac' WHERE id = 'moved'").run();

@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { holdsRunLease, requestRunCancel, retryDelaySec } from "@tx-agent-kit/factory-runs";
+import { run } from "@tx-agent-kit/testing/testing";
 import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { claimRun } from "../use-cases/workers";
 
@@ -11,8 +12,6 @@ import { claimRun } from "../use-cases/workers";
 const T0 = new Date("2026-12-21T10:00:00.000Z");
 const at = (seconds: number): Date => new Date(T0.getTime() + seconds * 1000);
 const retry = defaultFactorifyConfig.retry;
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const RunLease = Schema.Struct({
   status: Schema.String,
@@ -37,7 +36,7 @@ const AttemptEvent = Schema.Struct({ worker_id: Schema.NullOr(Schema.String), pa
 const setup = async () => {
   const testDeps = await run(openUseCaseTestDeps());
   const { db, deps } = testDeps;
-  await run(deps.execRepo.ensureQueue("default", "intake", 64));
+  await run(deps.execRepo.ensureQueue("default", 64));
   db.raw
     .prepare(
       `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
@@ -254,8 +253,8 @@ describe("claim filters", () => {
   it("skips a queue already running max_concurrency runs and leases from the next eligible queue", async () => {
     const t = await setup();
     await register(t, "w1");
-    await run(t.deps.execRepo.ensureQueue("q-one", "intake", 1));
-    await run(t.deps.execRepo.ensureQueue("q-two", "intake", 2));
+    await run(t.deps.execRepo.ensureQueue("q-one", 1));
+    await run(t.deps.execRepo.ensureQueue("q-two", 2));
     addRun(t, "run_one_a", { queue: "q-one", createdAt: "2026-12-21T06:00:00.000Z" });
     addRun(t, "run_one_b", { queue: "q-one", createdAt: "2026-12-21T07:00:00.000Z" });
     addRun(t, "run_two_a", { queue: "q-two", createdAt: "2026-12-21T08:00:00.000Z" });
@@ -271,9 +270,9 @@ describe("claim filters", () => {
   it("skips a queue whose billed spend since UTC midnight reached its cap; no cap is no limit and a cap of 0 admits nothing", async () => {
     const t = await setup();
     await register(t, "w1");
-    await run(t.deps.execRepo.ensureQueue("q-capped", "intake", 4, "priority", 1000));
-    await run(t.deps.execRepo.ensureQueue("q-zero", "intake", 4, "priority", 0));
-    await run(t.deps.execRepo.ensureQueue("q-yesterday", "intake", 4, "priority", 1000));
+    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-capped", kind: "intake", maxConcurrency: 4, priorityPolicy: "priority", spendCapMillicents: 1000 }));
+    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-zero", kind: "intake", maxConcurrency: 4, priorityPolicy: "priority", spendCapMillicents: 0 }));
+    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-yesterday", kind: "intake", maxConcurrency: 4, priorityPolicy: "priority", spendCapMillicents: 1000 }));
     addRun(t, "run_capped", { queue: "q-capped", createdAt: "2026-12-21T06:00:00.000Z" });
     addRun(t, "run_zero", { queue: "q-zero", createdAt: "2026-12-21T07:00:00.000Z" });
     addRun(t, "run_yesterday", { queue: "q-yesterday", createdAt: "2026-12-21T08:00:00.000Z" });
@@ -467,8 +466,6 @@ describe("cancel requests on a released lease", () => {
     t.db.raw.close();
   });
 
-  // A completion that honoured a cancel request closed the run's scope first, which marked the
-  // attempt record cancelled without its outcome, so the record never said how the attempt ended.
   // @spec INV-DISPATCH-003
   it("closes a completed attempt that honoured a cancel request with outcome cancelled", async () => {
     const t = await setup();

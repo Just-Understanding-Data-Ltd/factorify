@@ -3,18 +3,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
+import { run } from "@tx-agent-kit/testing/testing";
 import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, Wait } from "@tx-agent-kit/sdk/protocol";
-import { makeEventBus } from "../adapters";
+import { afterEach, beforeEach, vi } from "vitest";
 import type { ConfigStore } from "../config-store";
-import { runMigrations } from "../db/migrations";
-import { createSecretsCipher } from "../db/secrets-crypto";
-import { openSqliteDb, type SqliteDb } from "../db/sqlite";
-import { makeControlPlaneDeps } from "../deps";
+import type { SqliteDb } from "../db/sqlite";
 import { registerVerticalPlugin } from "../plugins";
 import { ControlPlaneError, type VerticalFactorySpec } from "../schemas";
+import type { ControlPlaneDeps } from "../use-case";
+import { resolveApproval } from "../use-cases/approvals";
+import { resumeRun } from "../use-cases/runs";
 import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "../use-cases/testing";
 import { claimRun, registerWorker } from "../use-cases/workers";
+import { sendRunSignal } from "../use-cases/workflow-signals";
 
 export const T0 = Date.parse("2026-06-01T12:00:00.000Z");
 export const ARTICLE = { name: "article", version: 1 } as const;
@@ -45,6 +47,21 @@ export const addFactories = (db: SqliteDb, ...ids: ReadonlyArray<string>) =>
 export const openFactoryTestDeps = (configStore?: ConfigStore) =>
   openUseCaseTestDeps(configStore).pipe(Effect.tap(({ db }) => addFactories(db, "example-editorial")));
 
+export const pushRun = (deps: ControlPlaneDeps, runId: string, factoryId = "example-editorial") =>
+  deps.queueAndon.pushBatch("default", { factoryId, items: [{ runId, title: runId, payloadJson: "{}" }] });
+
+/** `openFactoryTestDeps` with one run of the factory on the default queue. */
+export const openQueuedRunTestDeps = (runId: string, configStore?: ConfigStore) =>
+  openFactoryTestDeps(configStore).pipe(Effect.tap(({ deps }) => pushRun(deps, runId)));
+
+/** Register a worker that can carry out `article@1`. */
+export const registerArticleWorker = (deps: ControlPlaneDeps, workerId = "w1") =>
+  registerWorker.run(deps, { workerId, hostSlug: "studio", name: workerId, capabilities: [], workflows: ["article@1"] });
+
+/** Worker w1 registers and claims the next run, so it holds the run's lease. */
+export const claimForW1 = (deps: ControlPlaneDeps) =>
+  registerArticleWorker(deps).pipe(Effect.andThen(claimRun.run(deps, { workerId: "w1" })), Effect.map(({ job }) => job));
+
 const RunState = Schema.Struct({
   status: Schema.String,
   current_stage: Schema.String,
@@ -65,19 +82,10 @@ export const failed = (signature: string, message = signature): EntryOutcome => 
 
 const missing = (message: string) => new ControlPlaneError({ code: "not_found", message });
 
-export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath: string = ":memory:") {
+export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath?: string) {
   const artifactsRoot = mkdtempSync(join(tmpdir(), "factorify-workflow-"));
-  const db = yield* openSqliteDb(dbPath);
-  yield* runMigrations(db);
-  const deps = makeControlPlaneDeps({
-    db,
-    dbPath,
-    configStore: fixedConfigStore(config),
-    secretsCipher: yield* createSecretsCipher(":memory:"),
-    bus: makeEventBus(),
-    artifactsRoot,
-  });
-  yield* deps.execRepo.ensureQueue("default", "intake", 8);
+  const { db, deps } = yield* openUseCaseTestDeps(fixedConfigStore(config), { artifactsRoot, ...(dbPath === undefined ? {} : { dbPath }) });
+  yield* deps.execRepo.ensureQueue("default", 8);
   yield* registerVerticalPlugin(db, {
     id: "test",
     name: "Test",
@@ -148,6 +156,18 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
       ),
     );
 
+  /** Push a run, claim it and finish a first step. */
+  const begin = Effect.fnUntraced(function* (runId: string, factoryId?: string) {
+    yield* push(runId, factoryId);
+    const attempt = yield* take(runId);
+    yield* attempt.step("write", "draft one");
+    return attempt;
+  });
+
+  const resume = (runId: string, fromStage?: string) => resumeRun.run(deps, { runId, ...(fromStage ? { fromStage } : {}) });
+  const send = (runId: string, signalName: string, payload: string) =>
+    sendRunSignal.run(deps, { runId, signalName, payloadJson: JSON.stringify(payload) });
+
   const runRow = (runId: string) =>
     Schema.decodeUnknownSync(RunState)(db.raw.prepare(`SELECT * FROM factory_runs WHERE id = ?`).get(runId));
   const entries = (runId: string) => deps.workflow.listEntriesForRun(runId);
@@ -171,11 +191,52 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
         return found ? Effect.succeed(found.id) : Effect.fail(missing(`no pending review ${name}`));
       }),
     );
+  /** Decide the pending review `name`, as alice. */
+  const decide = (
+    runId: string,
+    name: string,
+    decision: "approved" | "rejected" | "rewind",
+    more: { readonly note?: string; readonly rewindToStage?: string } = {},
+  ) => gate(runId, name).pipe(Effect.flatMap((approvalId) => resolveApproval.run(deps, { approvalId, decision, reviewer: "alice", ...more })));
+  /** What the arm of the factory "fac" has earned. */
+  const arm = () => ({ ...db.raw.prepare(`SELECT trials, successes, reward_sum FROM bandit_arms WHERE id = 'arm-1'`).get() });
   const close = () => {
     db.raw.close();
     rmSync(artifactsRoot, { recursive: true, force: true });
   };
-  return { db, deps, code: failureCode, register, push, claim, take, attemptOf, runRow, entries, journal, eventsOf, spendOf, gate, close };
+  return { db, deps, code: failureCode, register, push, claim, take, begin, attemptOf, resume, send, decide, runRow, entries, journal, eventsOf, spendOf, gate, arm, close };
 });
 
 export type WorkflowTest = Effect.Success<ReturnType<typeof openWorkflowTest>>;
+
+/** The control plane of the test under way, once `useWorkflowTest` is called at the top of its file. */
+export let t: WorkflowTest;
+
+const open = Effect.fnUntraced(function* (config?: FactorifyConfig) {
+  t = yield* openWorkflowTest(config);
+});
+
+/** Start over with other settings. */
+export const reopen = (config: FactorifyConfig) =>
+  Effect.suspend(() => {
+    t.close();
+    return open(config);
+  });
+
+/** Give every test of the calling file a new `t`, with the clock at T0. The config is asked for anew each time. */
+export const useWorkflowTest = (config?: () => FactorifyConfig): void => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    return run(open(config?.()));
+  });
+  afterEach(() => {
+    t.close();
+    vi.useRealTimers();
+  });
+};
+
+/** Settings under which repeated failures do not pause the queue. */
+export const NEVER_PAUSES = mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } });
+
+export const later = (ms: number) => vi.setSystemTime(Date.now() + ms);

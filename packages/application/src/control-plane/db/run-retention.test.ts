@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { pruneClosedRunHistory } from "@tx-agent-kit/factory-runs";
-import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import type { SqliteDb } from "./sqlite";
+import { openTestDb } from "../use-cases/testing";
 
 // Retention on the live control-plane DDL: closed-run history is pruned after the retention
 // period, open runs keep theirs, and the append-only logs are never touched.
@@ -12,12 +12,6 @@ const OLD = "2026-09-01T00:00:00.000Z"; // well past 90 days before NOW
 const RECENT = "2026-12-01T00:00:00.000Z"; // inside 90 days
 
 const HISTORY_TABLES = ["workflow_journal", "workflow_signals", "run_activities", "run_spans"] as const;
-
-const openDb = async (): Promise<SqliteDb> => {
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
-  return db;
-};
 
 /** A run with one row in every history table, one event and one audit entry. */
 const seedRun = (db: SqliteDb, id: string, status: string, updatedAt: string) => {
@@ -80,7 +74,7 @@ const openStatuses = ["queued", "running", "waiting-human-review", "sleeping", "
 describe("closed-run history retention", () => {
   // @spec INV-DISPATCH-024
   it("prunes history only of runs closed longer than the retention period, never of an open run", async () => {
-    const db = await openDb();
+    const db = await Effect.runPromise(openTestDb());
     for (const status of closedStatuses) seedRun(db, `old-${status}`, status, OLD);
     for (const status of openStatuses) seedRun(db, `open-${status}`, status, OLD);
     seedRun(db, "recent-passed", "passed", RECENT);
@@ -107,7 +101,7 @@ describe("closed-run history retention", () => {
 
   // @spec INV-DISPATCH-024
   it("keeps a closed run's history until it is older than the period, measured from updated_at", async () => {
-    const db = await openDb();
+    const db = await Effect.runPromise(openTestDb());
     seedRun(db, "edge", "failed", "2026-09-22T12:00:00.000Z"); // exactly 90 days before NOW
 
     await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 10 }));
@@ -122,7 +116,7 @@ describe("closed-run history retention", () => {
 
   // @spec INV-DISPATCH-025
   it("never prunes factory_events or audit_log, and their triggers refuse every UPDATE and DELETE", async () => {
-    const db = await openDb();
+    const db = await Effect.runPromise(openTestDb());
     for (const status of closedStatuses) seedRun(db, `old-${status}`, status, OLD);
 
     await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 1, batchSize: 100 }));

@@ -31,8 +31,6 @@ const journalRuns = (db: SqliteDb): ReadonlyArray<string> =>
     .map((row) => String(row.run_id));
 
 describe("control-plane maintenance", () => {
-  // The ticker was built once with `tickDueSchedules()`, whose `now` defaulted when it was called,
-  // so every later tick used the boot time: a schedule fired at most once per server start.
   it("reads the clock on every schedule tick, so a slot that falls due after boot fires", async () => {
     const program = Effect.gen(function* () {
       const { db, deps } = yield* openFactoryTestDeps();

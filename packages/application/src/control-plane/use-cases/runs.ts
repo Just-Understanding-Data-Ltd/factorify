@@ -4,8 +4,7 @@
  * operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import type { AgentTranscriptError } from "@tx-agent-kit/agents";
-import type { RunActivity, RunHierarchyError } from "@tx-agent-kit/factory-runs";
+import type { RunActivity } from "@tx-agent-kit/factory-runs";
 import type { ExecutionRepo } from "../db/execution-repo";
 import type { RunRow } from "../db/rows";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";
@@ -31,10 +30,6 @@ export const runMustExist = (deps: Pick<ControlPlaneDeps, "execRepo">, raw: obje
     Effect.flatMap(({ runId }) => requireRun(deps.execRepo, runId)),
     Effect.asVoid,
   );
-
-export const fromHierarchyError = ({ code, message }: RunHierarchyError) => new ControlPlaneError({ code, message });
-
-export const fromTranscriptError = ({ code, message }: AgentTranscriptError) => new ControlPlaneError({ code, message });
 
 /** A transcript filter from optional query values; an empty value filters nothing. */
 export const transcriptFilter = (input: {
@@ -84,9 +79,9 @@ export const getRun = useCase({
       const spans = yield* deps.runSpans.listForRun(runId).pipe(Effect.mapError(fromDomainError));
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit: 200 });
       const viewConfig = yield* deps.annotationViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
-      const childCount = yield* deps.runHierarchy.countDirectChildren(runId).pipe(Effect.mapError(fromHierarchyError));
-      const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromHierarchyError));
-      const messages = yield* deps.agentTranscripts.listMessages(runId).pipe(Effect.mapError(fromTranscriptError));
+      const childCount = yield* deps.runHierarchy.countDirectChildren(runId).pipe(Effect.mapError(fromDomainError));
+      const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
+      const messages = yield* deps.agentTranscripts.listMessages(runId).pipe(Effect.mapError(fromDomainError));
       return { run, childCount, artifacts, metrics, sessions, spans, events, activities, messages, viewConfig };
     }),
 });
@@ -108,18 +103,18 @@ export const getRunHierarchy = useCase({
       const run = yield* requireRun(deps.execRepo, runId);
       const limit = Math.max(10, Math.min(1000, positiveWholeNumber(eventLimit, 500)));
       const filter = transcriptFilter({ sessionId });
-      const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId).pipe(Effect.mapError(fromHierarchyError));
-      const childrenTree = yield* deps.runHierarchy.childrenTree(runId).pipe(Effect.mapError(fromHierarchyError));
-      const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromHierarchyError));
+      const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId).pipe(Effect.mapError(fromDomainError));
+      const childrenTree = yield* deps.runHierarchy.childrenTree(runId).pipe(Effect.mapError(fromDomainError));
+      const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
       const journal = yield* deps.workflow.listJournalForRun(runId);
       const spans = yield* deps.runSpans.listForRun(runId).pipe(Effect.mapError(fromDomainError));
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
       const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
-      const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.mapError(fromTranscriptError));
-      const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.mapError(fromTranscriptError));
+      const agentThread = yield* deps.agentTranscripts.listMessages(runId, filter).pipe(Effect.mapError(fromDomainError));
+      const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter).pipe(Effect.mapError(fromDomainError));
       const signals = yield* deps.workflow.listSignalsForRun(runId);
       const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
-      const attachments = yield* deps.runHierarchy.listAttachments(runId).pipe(Effect.mapError(fromHierarchyError));
+      const attachments = yield* deps.runHierarchy.listAttachments(runId).pipe(Effect.mapError(fromDomainError));
       const pending = yield* deps.workflow.listPendingApprovals();
       return {
         run,
@@ -163,7 +158,7 @@ export const listRunActivities = useCase({
   deps: ["runHierarchy"],
   run: (deps, { runId, stageId }) =>
     deps.runHierarchy.listActivities(runId, stageId).pipe(
-      Effect.mapError(fromHierarchyError),
+      Effect.mapError(fromDomainError),
       Effect.map((activities) => ({ runId, activities, activitiesByStage: groupActivitiesByStage(activities) })),
     ),
 });
@@ -178,7 +173,7 @@ export const recordRunActivity = useCase({
       // Only the worker holding the run's lease for the attempt it names may record (INV-DUR-028).
       const activity = yield* deps.runHierarchy
         .upsertActivity(runId, input, { workerId: input.workerId, attempt: input.attempt })
-        .pipe(Effect.mapError(fromHierarchyError));
+        .pipe(Effect.mapError(fromDomainError));
       yield* deps.instrumentation.emit({
         eventType: activityEventType(input.status),
         actor: `worker:${input.workerId}`,
@@ -206,7 +201,7 @@ export const listRunAttachments = useCase({
   run: (deps, { runId }) =>
     Effect.gen(function* () {
       yield* requireRun(deps.execRepo, runId);
-      const rows = yield* deps.runHierarchy.listAttachments(runId).pipe(Effect.mapError(fromHierarchyError));
+      const rows = yield* deps.runHierarchy.listAttachments(runId).pipe(Effect.mapError(fromDomainError));
       return {
         runId,
         attachments: rows.map((row) => ({
@@ -225,7 +220,7 @@ export const listRunAttachments = useCase({
 });
 
 /** A stored attachment, as the upload transport hands it over. */
-export interface RunAttachmentUpload {
+interface RunAttachmentUpload {
   readonly artifactId: string;
   readonly filename: string;
   readonly mimeType: string;

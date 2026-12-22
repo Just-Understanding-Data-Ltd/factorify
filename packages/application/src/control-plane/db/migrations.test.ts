@@ -7,15 +7,15 @@ import { addFactories, openWorkflowTest, type WorkflowTest } from "../run-workfl
 import { spawnChildRun } from "../use-cases/runs";
 import { cancelRun } from "../use-cases/run-control";
 import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import type { SqliteDb } from "./sqlite";
+import { openTestDb } from "../use-cases/testing";
 
 const now = "2026-01-01T00:00:00.000Z";
 
 describe("a database from before the Agent Client Protocol providers", () => {
   // Antigravity's rows say "acp" there. Left so, its sessions and settings would belong to no provider.
   it("has its Antigravity rows renamed, once, with all else left as it was", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     db.orm
       .insert(providerCredentials)
       .values([

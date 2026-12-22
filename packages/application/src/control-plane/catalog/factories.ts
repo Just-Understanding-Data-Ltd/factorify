@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { WorkflowDetailViewConfigSchema } from "@tx-agent-kit/factories/api";
 import { contract } from "./contract";
 
-const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
+export const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
 
 export const listFactories = contract({
   id: "factories.list",

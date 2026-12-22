@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { makeEventBus } from "./adapters";
 
 describe("makeEventBus", () => {
-  // The 129th subscriber silently dropped the oldest listener while its SSE response stayed
-  // open on keep-alive pings: that tab looked connected and never received another event.
+  // Kept open by keep-alive pings, its tab would look connected and hear nothing more.
   it("tells an evicted subscriber so its connection can be closed", () => {
     const bus = makeEventBus();
     const subscribers = Array.from({ length: 129 }, () => ({ received: vi.fn<() => void>(), evicted: vi.fn<() => void>() }));

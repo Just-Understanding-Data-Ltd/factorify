@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { articleWorker, must, readJson, testServers } from "./test-http";
+import { articleWorker, must, postJson, readJson, testServers } from "./test-http";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
   const { boot, tempDir } = testServers();
@@ -188,7 +188,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     const beta = articleWorker(base, "w-beta", "secret");
     await beta.register();
     await Effect.runPromise(srv.db.run(`UPDATE factory_runs SET not_before = NULL WHERE id = 'race-1'`));
-    await fetch(`${base}/v1/workers/w-beta/drain`, { method: "POST", headers: auth, body: "{}" });
+    await postJson(`${base}/v1/workers/w-beta/drain`, {}, auth);
     expect(await beta.claim()).toBeNull();
 
     // Security: path traversal must return 400

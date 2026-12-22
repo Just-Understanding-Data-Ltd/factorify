@@ -28,16 +28,6 @@ import {
   useCaseEffects,
 } from "./catalog/contract";
 
-export {
-  type ControlPlaneAuth,
-  type ControlPlaneHttpMethod,
-  QueryFlag,
-  QueryWholeNumber,
-  type UseCaseContract,
-  type UseCaseEffects,
-  type UseCaseHttp,
-} from "./catalog/contract";
-
 /**
  * Everything a control-plane use case may depend on. A use case names the part it needs with
  * `Pick<ControlPlaneDeps, ...>`, so a test hands it just those services (real ones on an in-memory
@@ -90,7 +80,7 @@ export type ControlPlaneCaller = typeof CallerSchema.Type;
 
 export const mayActAsWorker = (caller: ControlPlaneCaller): boolean => caller !== "operator";
 
-export interface UseCaseSpec<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object>
+interface UseCaseSpec<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object>
   extends Omit<UseCaseContract, "http" | "input"> {
   readonly http: UseCaseHttp<S>;
   readonly input: Schema.Codec<I, E>;
@@ -130,7 +120,7 @@ export interface UseCaseOutcome {
   readonly httpStatus: number;
 }
 
-export type ControlPlaneUseCase<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object> =
+type ControlPlaneUseCase<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object> =
   UseCaseSpec<K, I, E, O, S> & RegisteredUseCase;
 
 /** Decode transport input once, before the typed use case runs. */
@@ -176,6 +166,9 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S, S e
   };
 };
 
+/** A failure to yield, or to give `Effect.fail`. */
+export const refuse = (code: ControlPlaneError["code"], message: string): ControlPlaneError => new ControlPlaneError({ code, message });
+
 /** A domain service's failure as the control plane's error, keeping its code. */
 export const fromDomainError = ({ code, message }: Pick<ControlPlaneError, "code" | "message">): ControlPlaneError =>
-  new ControlPlaneError({ code, message });
+  refuse(code, message);

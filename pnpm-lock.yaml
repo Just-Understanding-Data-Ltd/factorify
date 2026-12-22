@@ -96,6 +96,9 @@ importers:
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@tx-agent-kit/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
 
   apps/control-plane:
     dependencies:

@@ -3,7 +3,7 @@ import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
 import type { Improve, RewardFormula } from "@tx-agent-kit/sdk/factory-settings";
 import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 import { AgentSchema } from "@tx-agent-kit/sdk/settings";
-import { AgentProtocolSchema } from "./schemas-execution";
+import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
   readonly code:
@@ -108,13 +108,8 @@ export type WorkerCompleteInput = typeof WorkerCompleteInputSchema.Type;
 export const QueuePushBodySchema = Schema.Struct({
   factoryId: Schema.String,
   armId: Schema.optional(Schema.String),
-  priority: Schema.optional(Schema.Literals(["high", "normal", "low"])),
-  /**
-   * Opt-in execution timeout in seconds, as Temporal's WorkflowExecutionTimeout: the run ends
-   * timed_out once this long has passed since its creation (or latest resume), whatever it is doing.
-   * Absent: the run may run and wait for as long as it takes.
-   */
-  executionTimeoutSec: Schema.optional(Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)))),
+  priority: Schema.optional(RunPrioritySchema),
+  executionTimeoutSec: ExecutionTimeoutSecSchema,
   items: Schema.Array(
     Schema.Struct({
       runId: Schema.optional(Schema.String),
@@ -178,8 +173,8 @@ export type SessionUpsertInput = typeof SessionUpsertInputSchema.Type;
  * The one rule for how long a worker lease lasts, on claim and on renewal. The upper bound is the
  * [workers] lease_reclaim_ttl_sec maximum, so a configured TTL is never cut short.
  */
-export const LEASE_TTL_MIN_SEC = 15;
-export const LEASE_TTL_MAX_SEC = 3600;
+const LEASE_TTL_MIN_SEC = 15;
+const LEASE_TTL_MAX_SEC = 3600;
 export const clampLeaseTtlSec = (seconds: number): number =>
   Number.isFinite(seconds) ? Math.max(LEASE_TTL_MIN_SEC, Math.min(LEASE_TTL_MAX_SEC, seconds)) : LEASE_TTL_MIN_SEC;
 
@@ -233,7 +228,7 @@ export const BanditArmStatusInputSchema = Schema.Struct({
 });
 export type BanditArmStatusInput = typeof BanditArmStatusInputSchema.Type;
 
-export const FunnelStepDefinitionSchema = Schema.Struct({
+const FunnelStepDefinitionSchema = Schema.Struct({
   stageId: Schema.String,
   metricKey: Schema.String,
   label: Schema.String,
@@ -307,7 +302,7 @@ export const VerticalRubricSpecSchema = Schema.Struct({
   passThreshold: Schema.Number,
   criteriaJson: Schema.String,
 });
-export type VerticalRubricSpec = typeof VerticalRubricSpecSchema.Type;
+type VerticalRubricSpec = typeof VerticalRubricSpecSchema.Type;
 
 export const VerticalArmSpecSchema = Schema.Struct({
   id: Schema.String,
@@ -316,7 +311,7 @@ export const VerticalArmSpecSchema = Schema.Struct({
   status: Schema.Literals(["active", "candidate", "retired"]),
   configJson: Schema.String,
 });
-export type VerticalArmSpec = typeof VerticalArmSpecSchema.Type;
+type VerticalArmSpec = typeof VerticalArmSpecSchema.Type;
 
 export interface FactorifyVerticalPlugin {
   readonly id: string;

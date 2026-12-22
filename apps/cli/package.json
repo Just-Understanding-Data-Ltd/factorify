@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@factorify/control-plane": "workspace:*",
-    "@tx-agent-kit/sdk": "workspace:*"
+    "@tx-agent-kit/sdk": "workspace:*",
+    "@tx-agent-kit/testing": "workspace:*"
   }
 }
