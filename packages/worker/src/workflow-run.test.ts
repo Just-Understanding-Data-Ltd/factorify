@@ -11,7 +11,12 @@ import { runWorkflowAttempt } from "./workflow-run";
 
 const fake = fakeControlPlanes();
 
-const attempt = async (engine: typeof runWorkflow, answers: (operation: string) => FakeAnswer | undefined = () => undefined, signal = new AbortController().signal) => {
+const attempt = async (
+  engine: typeof runWorkflow,
+  answers: (operation: string) => FakeAnswer | undefined = () => undefined,
+  signal = new AbortController().signal,
+  queues = makeQueueKeeper([]),
+) => {
   const cp = await fake(answers);
   return Effect.runPromise(
     runWorkflowAttempt({
@@ -20,7 +25,7 @@ const attempt = async (engine: typeof runWorkflow, answers: (operation: string) 
       runWorkflow: engine,
       client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "w1" }),
       runtime: {},
-      queues: makeQueueKeeper([]),
+      queues,
       signal,
       spendLimits: undefined,
       owedSpend: makeOwedSpendStore(cp.url, "w1"),
@@ -51,6 +56,26 @@ describe("an attempt", () => {
     );
     expect(outcome).toMatchObject(expected);
     expect(outcome?.retryable).toBe(status === 503 ? true : undefined);
+  });
+
+  // @spec INV-WF-070
+  it.each([
+    ["is over", () => Effect.succeed({ end: "cancelled" as const })],
+    ["is stopped", (stop: () => void) => Effect.andThen(Effect.sync(stop), Effect.never)],
+  ])("leaves the room of its last step free at once when it %s", async (_, afterStep) => {
+    const queues = makeQueueKeeper([{ name: "gpu", slots: 1, resource: "gpu" }]);
+    const abort = new AbortController();
+    const engine: typeof runWorkflow = (_, { host }) =>
+      Effect.andThen(
+        Effect.scoped(host.takeRoom(["gpu"], { wait: false })),
+        Effect.suspend(() => {
+          // Until then it is the run's, in case it has another step for it.
+          expect(queues.available()).toEqual([]);
+          return afterStep(() => abort.abort());
+        }),
+      );
+    await attempt(engine, undefined, abort.signal, queues);
+    expect(queues.available()).toEqual(["gpu"]);
   });
 
   it("ends at once when it was stopped before it began", async () => {

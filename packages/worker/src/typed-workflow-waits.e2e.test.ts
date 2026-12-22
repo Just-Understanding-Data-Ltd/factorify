@@ -137,6 +137,28 @@ describe("a run that waits", () => {
     expect(linesOf(log)).toEqual(Array.from({ length: 6 }, () => ["+", "-"]).flat());
   }, 60_000);
 
+  // @spec INV-WF-070
+  it("lets the run that came first go from clip to clip, and takes the GPU when that one has its film", async () => {
+    const log = join(tempDir(), "log");
+    const film = workflow("film", { version: 1, input: Nothing }, (_, { runId }) =>
+      Effect.gen(function* () {
+        const shoot = Effect.tap(command(node("fs.appendFileSync(...process.argv.slice(1))", log, `${runId}\n`)), Effect.sleep("100 millis"));
+        const shots = Effect.forEach([1, 2, 3], (n) => step(`clip-${n}`, { needs: ["gpu"] }, shoot));
+        // With this under way first, a run waits for the GPU on the worker, right behind the other one.
+        const title = step("title", { needs: ["agent"] }, Effect.as(Effect.repeat(Effect.sleep("20 millis"), { until: () => linesOf(log).length >= 6 }), "A title"));
+        yield* Effect.all([title, shots], { concurrency: "unbounded" });
+        return "done";
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "films", workflow: film }));
+    for (const runId of ["run_a", "run_b"]) await lab.push("films", runId);
+    // So many that a busy machine, on which a queue may run half as many, still has room for both.
+    await lab.work("camera", { workflows: [film], queues: { gpu: 1, agent: 8 } });
+    for (const runId of ["run_a", "run_b"]) await lab.until(runId, "passed");
+    const [first, second] = ["run_a", "run_b"].sort((a) => (linesOf(log)[0] === a ? -1 : 1));
+    expect(linesOf(log)).toEqual([first, first, first, second, second, second]);
+  }, 60_000);
+
   // @spec INV-WF-018
   it("waits for a run of another factory, which a second worker carries out", async () => {
     const Scene = Schema.Struct({ scene: Schema.Number });

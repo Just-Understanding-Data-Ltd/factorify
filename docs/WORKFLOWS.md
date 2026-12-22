@@ -59,6 +59,22 @@ To do several at once, use Effect's own concurrency:
 const drafts = yield* Effect.forEach([1, 2, 3], (n) => agent(`draft-${n}`, { prompt: `Version ${n}` }), { concurrency: 3 });
 ```
 
+### Long work in parts
+
+Make each part in a step of its own that also checks it. A bad part is then made again before anything builds on it, the run's page shows how far the work is, and a reviewer can send back one part.
+
+```ts
+const clips: Array<Artifact> = [];
+for (const [i, scene] of scenes.entries()) {
+  const shoot = (take: number) => step(`clip-${i + 1}-take-${take}`, { needs: ["gpu:heavy"], success: Clip }, filmAndCheck(scene, take));
+  let clip = yield* shoot(1);
+  for (let take = 2; take <= 3 && !clip.isGood; take++) clip = yield* shoot(take);
+  clips.push(clip.file);
+}
+```
+
+The run keeps the GPU from one clip to the next, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
+
 ### Code between steps runs again
 
 The worker calls your function from the top after every wait, retry or crash. Finished steps answer at once with what was saved, but the code between them runs again, so it must do the same each time. **Do these only inside a step:** read the clock, a file, a setting or the network, use randomness, write or send anything, spend money.

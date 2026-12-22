@@ -23,8 +23,12 @@ export const makeStepHost = (job: {
   readonly ledger: SpendLedger;
   /** Called when a step has been given room, or refused it: what the worker has room for is known again. */
   readonly onPlaced: () => void;
-}): StepHost => {
+}): StepHost & {
+  /** For when the attempt is over: it asks for no more room. */
+  readonly end: () => void;
+} => {
   const { run, client, runtime, queues, signal, spendLimits, ledger, onPlaced } = job;
+  const { room: takeRoom, end } = queues.forRun();
   /** The worker queues this run's steps hold now, one entry for each hold. */
   const holding: Array<ReadonlyArray<string>> = [];
   /** Messages that a question of this attempt answers or carries on from. */
@@ -96,8 +100,9 @@ export const makeStepHost = (job: {
   };
 
   return {
+    end,
     takeRoom: (needs, { wait }) =>
-      queues.room(needs, wait).pipe(
+      takeRoom(needs, wait).pipe(
         Effect.tap((room) => {
           onPlaced();
           if (room === "elsewhere") return Effect.void;

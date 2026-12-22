@@ -67,13 +67,14 @@ export const runWorkflowAttempt = (job: {
         Effect.tap(() => Effect.sync(() => ledger.settle(step.name, step.costMillicents))),
         Effect.tapError(() => Effect.sync(() => ledger.owe(step.name, step))),
       );
+    const host = makeStepHost({ ...job, ledger });
     const machine = {
       journal: {
         ...journal,
         finishStep: (step: Parameters<typeof journal.finishStep>[0]) => accounted(step, journal.finishStep(step)),
         stopStep: (step: Parameters<typeof journal.stopStep>[0]) => accounted(step, journal.stopStep(step)),
       },
-      host: makeStepHost({ ...job, ledger }),
+      host,
     };
 
     const result = (outcome: ExecutionOutcome | null, ended?: AttemptAbortReason): AttemptResult => ({
@@ -96,5 +97,6 @@ export const runWorkflowAttempt = (job: {
       Effect.catchDefect((defect) =>
         Effect.succeed(result(failure("worker_defect", defect instanceof Error ? `${defect.name}: ${defect.message}` : String(defect), false))),
       ),
+      Effect.ensuring(Effect.sync(host.end)),
     );
   });

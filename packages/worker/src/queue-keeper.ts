@@ -18,6 +18,10 @@ import { ALONE, type MachineShare } from "./machine-share";
 
 /** How soon a step that waits sees that another worker of the machine has made room for it. */
 const LOOK_AGAIN_MS = 1_000;
+/** How long the room of a step that has ended is its run's, for the next step to go on with. */
+const KEEP_MS = 1_000;
+/** How long a run goes on like that, from step to step, while others wait for the room. */
+const GO_ON_MS = 60 * 60_000;
 
 /** A queue for agents of every kind, by either of its names. Without one a worker asks no agents. */
 export const isAgentQueue = ({ name }: WorkerQueue): boolean => name === "agent" || name === "agent-bridge";
@@ -32,6 +36,15 @@ interface ClaimAnswer {
 /** A step that asked for room. It waits, holds a slot in each of its queues, or has left. */
 interface Asking extends WaitingTask {
   readonly started: Deferred.Deferred<void>;
+  /** The same object for all steps of one run. */
+  readonly run?: object | undefined;
+}
+
+/** What a step had that has ended, and since when its run has had it. */
+interface Kept {
+  readonly step: Asking;
+  readonly sinceMs: number;
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 const sameQueues = (one: ReadonlyArray<WorkerQueue>, other: ReadonlyArray<WorkerQueue>): boolean =>
@@ -170,6 +183,50 @@ export const makeQueueKeeper = (
     ];
   };
 
+  /** `room` below, for a step of this `run`; `onEnd` is what becomes of its room when it ends. */
+  const takeRoom = (
+    needs: ReadonlyArray<string>,
+    wait: boolean,
+    run?: object,
+    onEnd: (step: Asking) => void = leave,
+  ): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> => {
+    if (!needs.every(has)) return Effect.succeed("elsewhere");
+    const wanted = queuesOf(needs);
+    if (wanted.length === 0) return Effect.succeed("taken");
+    return Effect.gen(function* () {
+      const started = Deferred.makeUnsafe<void>();
+      const step = yield* deciding.withPermits(1)(
+        Effect.acquireRelease(
+          Effect.sync((): Asking => {
+            // A run that was passed over comes with its next step alone, and has its turn by when it was first told of.
+            const turn = !wait && passedOver && sameQueues(passedOver.queues, wanted) ? passedOver : undefined;
+            const asking = { queues: wanted, sinceMs: turn?.sinceMs ?? clock(), started, run };
+            waiting = [...waiting, asking].sort((a, b) => a.sinceMs - b.sinceMs);
+            if (turn) passedOver = undefined;
+            startThoseThatMay();
+            if (!wait && !holding.has(asking)) {
+              passedOver ??= turn;
+              leave(asking);
+            }
+            return asking;
+          }),
+          (asking) => Effect.sync(() => onEnd(asking)),
+        ),
+      );
+      if (holding.has(step)) return "taken";
+      if (!wait) return "elsewhere";
+      // Another worker that makes room says so in its file alone, so the first in line looks there for them all.
+      const lookAgain = Effect.sync(() => {
+        if (waiting[0] === step) startThoseThatMay();
+      });
+      return yield* Deferred.await(started).pipe(
+        Effect.raceFirst(Effect.forever(Effect.delay(lookAgain, lookAgainMs))),
+        Effect.onInterrupt(() => Effect.sync(() => leave(step))),
+        Effect.as("taken" as const),
+      );
+    });
+  };
+
   const hear = ({ job, passedOver: needs = [] }: ClaimAnswer) => {
     const wanted = queuesOf(needs);
     if (wanted.length > 0) {
@@ -189,42 +246,57 @@ export const makeQueueKeeper = (
      * Room for a step for as long as the scope is open, in all of its queues at once or in none, so that two
      * steps cannot each hold what the other waits for; "elsewhere" when this worker cannot give it, or not now.
      */
-    room: (needs: ReadonlyArray<string>, wait: boolean): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> => {
-      if (!needs.every(has)) return Effect.succeed("elsewhere");
-      const wanted = queuesOf(needs);
-      if (wanted.length === 0) return Effect.succeed("taken");
-      return Effect.gen(function* () {
-        const started = Deferred.makeUnsafe<void>();
-        const step = yield* deciding.withPermits(1)(
+    room: (needs: ReadonlyArray<string>, wait: boolean) => takeRoom(needs, wait),
+    /**
+     * Room for the steps of one run. When one ends and the next needs the same queues, that one goes on with its room,
+     * whoever else waits, so that a run is finished before others are begun. Whatever else a step had is free at once.
+     */
+    forRun: () => {
+      const run = {};
+      const kept = new Set<Kept>();
+      const letGo = (all: ReadonlyArray<Kept>) => {
+        for (const each of all) {
+          clearTimeout(each.timer);
+          kept.delete(each);
+        }
+        for (const { step } of all) leave(step);
+      };
+      const keep = (step: Asking, sinceMs: number) => {
+        // Another step of the run waits for the same already, in line with everyone.
+        if (waiting.some((each) => each.run === run && sameQueues(each.queues, step.queues))) return leave(step);
+        const mine: Kept = { step, sinceMs, timer: setTimeout(() => letGo([mine]), KEEP_MS) };
+        kept.add(mine);
+      };
+      const onEnd = (step: Asking) => {
+        const sinceMs = holding.get(step);
+        return sinceMs === undefined ? leave(step) : keep(step, sinceMs);
+      };
+      /** What the run goes on with, now that a step needs these. */
+      const goOn = (needs: ReadonlyArray<string>): Kept | undefined => {
+        const wanted = needs.every(has) ? queuesOf(needs) : [];
+        const mine = [...kept].find(({ step }) => sameQueues(step.queues, wanted));
+        letGo([...kept].filter((each) => each !== mine));
+        if (mine === undefined) return undefined;
+        clearTimeout(mine.timer);
+        kept.delete(mine);
+        holding.delete(mine.step);
+        others = machine.others();
+        const ahead = clock() - mine.sinceMs < GO_ON_MS ? [] : inLine();
+        // The last reading still shows what the step before did, so only slots and limits say whether there is room for another.
+        const isMine = mayStart(wanted, { ...now(), load: undefined, ahead });
+        if (isMine) holding.set(mine.step, clock());
+        startThoseThatMay();
+        return isMine ? mine : undefined;
+      };
+      return {
+        room: (needs: ReadonlyArray<string>, wait: boolean): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> =>
           Effect.acquireRelease(
-            Effect.sync((): Asking => {
-              // A run that was passed over comes with its next step alone, and has its turn by when it was first told of.
-              const turn = !wait && passedOver && sameQueues(passedOver.queues, wanted) ? passedOver : undefined;
-              const asking = { queues: wanted, sinceMs: turn?.sinceMs ?? clock(), started };
-              waiting = [...waiting, asking].sort((a, b) => a.sinceMs - b.sinceMs);
-              if (turn) passedOver = undefined;
-              startThoseThatMay();
-              if (!wait && !holding.has(asking)) {
-                passedOver ??= turn;
-                leave(asking);
-              }
-              return asking;
-            }),
-            (asking) => Effect.sync(() => leave(asking)),
-          ),
-        );
-        if (holding.has(step)) return "taken";
-        if (!wait) return "elsewhere";
-        // Another worker that makes room says so in its file alone, so the first in line looks there for them all.
-        const lookAgain = Effect.sync(() => {
-          if (waiting[0] === step) startThoseThatMay();
-        });
-        return yield* Deferred.await(started).pipe(
-          Effect.raceFirst(Effect.forever(Effect.delay(lookAgain, lookAgainMs))),
-          Effect.onInterrupt(() => Effect.sync(() => leave(step))),
-          Effect.as("taken" as const),
-        );
-      });
+            Effect.sync(() => goOn(needs)),
+            (mine) => Effect.sync(() => mine && keep(mine.step, mine.sinceMs)),
+          ).pipe(Effect.flatMap((mine) => (mine ? Effect.succeed("taken" as const) : takeRoom(needs, wait, run, onEnd)))),
+        /** The run asks for no more. */
+        end: () => letGo([...kept]),
+      };
     },
     /** Ask for a run with the room there is. */
     claimWithRoom: <A extends ClaimAnswer, E, R>(claim: (room: ReadonlyArray<string>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
