@@ -1,5 +1,6 @@
 import { Data, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
+import { WorkerLoadSchema } from "@tx-agent-kit/hosts/api";
 import type { Improve, RewardFormula } from "@tx-agent-kit/sdk/factory-settings";
 import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 import { AgentSchema } from "@tx-agent-kit/sdk/settings";
@@ -71,6 +72,8 @@ export const WorkerHeartbeatInputSchema = Schema.Struct({
   ramFreeGb: Schema.optional(Schema.Number),
   swapUsedMb: Schema.optional(Schema.Number),
   diskFreeGb: Schema.optional(Schema.Number),
+  /** Its worker queues, and how busy its processor and GPU are; absent from an older worker. */
+  load: Schema.optional(WorkerLoadSchema),
 });
 export type WorkerHeartbeatInput = typeof WorkerHeartbeatInputSchema.Type;
 

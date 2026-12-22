@@ -48,7 +48,9 @@ describe("worker use cases", () => {
     await run(registerWorker.run(deps, register));
     expect((await run(heartbeatWorker.run(deps, { workerId: "w1", inFlight: 0 }))).ok).toBe(true);
     expect((await run(claimRun.run(deps, { workerId: "w1" }))).job).toBeNull();
-    expect((await run(listWorkers.run(deps, {}))).workers.map((w) => w.worker_id)).toEqual(["w1"]);
+    const load = { queues: [{ name: "agent", resource: "provider", limit: 4, slots: 4, running: 1, waiting: 0 }], cpuBusy: 0.2 } as const;
+    await run(heartbeatWorker.run(deps, { workerId: "w1", inFlight: 1, load }));
+    expect((await run(listWorkers.run(deps, {}))).workers).toMatchObject([{ worker_id: "w1", load }]);
 
     expect(await run(drainWorker.run(deps, { workerId: "w1", caller: "worker" }))).toEqual({ ok: true, status: "draining" });
     await run(drainWorker.run(deps, { workerId: "w1", caller: "operator" }));
@@ -64,6 +66,7 @@ describe("worker use cases", () => {
     ]);
     expect(events.map((e) => e.type).filter((t) => t.startsWith("worker."))).toEqual([
       "worker.registered",
+      "worker.heartbeat",
       "worker.heartbeat",
       "worker.draining",
       "worker.draining",

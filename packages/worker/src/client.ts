@@ -34,6 +34,7 @@ import {
   isRetryableStatus,
   type SessionUpsertInput,
   type WorkerOAuthReport,
+  type WorkerLoad,
 } from "@tx-agent-kit/application/control-plane/worker";
 
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
@@ -276,6 +277,7 @@ export const makeControlPlaneClient = (cfg: {
       readonly ramFreeGb: number;
       readonly swapUsedMb: number;
       readonly diskFreeGb: number;
+      readonly load: WorkerLoad;
     }) => post(own("heartbeat"), params),
 
     /** Without leaseTtlSec the control plane renews for its configured [workers] lease TTL. */

@@ -86,6 +86,27 @@ describe("worker registry", () => {
     expect(statusOf("w1")).toBe("online");
   });
 
+  it("lists the last load a worker reported since it started, and none for one that reports none", async () => {
+    const { db, registry } = setup();
+    const loadOf = async () => (await run(registry.list()))[0]?.load;
+    const film = { name: "film", resource: "gpu", limit: 1, slots: 2, running: 1, waiting: 3 } as const;
+    await run(registry.register(register));
+    await run(registry.heartbeat("w1", { inFlight: 1 }));
+    expect(await loadOf()).toBeNull();
+
+    await run(registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.4, gpuBusy: 0.9, gpuMemoryFull: 0.5, gpuMemoryTotalGb: 24 } }));
+    await run(registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.5 } }));
+    await run(registry.register({ ...register, refresh: true }));
+    // What the last one leaves out is not known any more.
+    expect(await loadOf()).toEqual({ queues: [film], cpuBusy: 0.5 });
+
+    db.update(workers).set({ load_json: '{"queues":"of a newer version"}' }).run();
+    expect(await loadOf()).toBeNull();
+    await run(registry.heartbeat("w1", { inFlight: 1, load: { queues: [film], cpuBusy: 0.5 } }));
+    await run(registry.register(register));
+    expect(await loadOf()).toBeNull();
+  });
+
   it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {
     const { db, registry, statusOf } = setup();
     expect(await run(registry.heartbeat("ghost", { inFlight: 0 }))).toBe(false);

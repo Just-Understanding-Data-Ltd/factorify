@@ -3,9 +3,9 @@
  * and three renders, and what that work uses up. When a task may start is decided in ./resource-plan.
  */
 
-const RESOURCES = ["gpu", "general", "provider"] as const;
+export const WORKER_RESOURCES = ["gpu", "general", "provider"] as const;
 /** What a queue's tasks use up: the GPU, this machine's processor and memory, or a rate limit elsewhere. */
-export type WorkerResource = (typeof RESOURCES)[number];
+export type WorkerResource = (typeof WORKER_RESOURCES)[number];
 
 export interface WorkerQueue {
   /** The capability that steps ask for in `needs`. */
@@ -51,8 +51,8 @@ export const parseWorkerQueues = (text: string): Read<{ readonly settings: Worke
     if (part === "") continue;
     const [, name, slots, tag, memoryGb] = /^([\w:.-]+)=(\d+)(?:@(\w+))?(?::(\d+(?:\.\d+)?)gb)?$/i.exec(part) ?? [];
     if (name === undefined) return unreadable(`"${part}" is not a worker queue: write name=slots, such as agent=4, or name=slots@resource:memory, such as film=2@gpu:20gb`);
-    const resource = RESOURCES.find((each) => each === tag);
-    if (tag !== undefined && resource === undefined) return unreadable(`"${part}" uses up "${tag}", which is none of ${RESOURCES.join(", ")}`);
+    const resource = WORKER_RESOURCES.find((each) => each === tag);
+    if (tag !== undefined && resource === undefined) return unreadable(`"${part}" uses up "${tag}", which is none of ${WORKER_RESOURCES.join(", ")}`);
     if (settings.has(name)) return unreadable(`The queue "${name}" is listed twice`);
     settings.set(name, { slots: Number(slots), resource, ...(memoryGb === undefined ? {} : { memoryGb: Number(memoryGb) }) });
   }

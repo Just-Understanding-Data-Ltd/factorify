@@ -4,13 +4,16 @@
  * transaction on factory_runs and use the free functions here for the worker side.
  */
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
-import { Data, Effect, Option } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { workerHeartbeats, workers } from "./schema";
+import { type WorkerLoad, WorkerLoadSchema } from "./worker-load";
 
-export type Worker = typeof workers.$inferSelect;
+type WorkerRow = typeof workers.$inferSelect;
+/** A worker as it is listed: its row, with its load read. */
+export type Worker = Omit<WorkerRow, "load_json"> & { readonly load: WorkerLoad | null };
 export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;
-export type WorkerStatus = Worker["status"];
+export type WorkerStatus = WorkerRow["status"];
 
 export interface WorkerRegistration {
   readonly workerId: string;
@@ -33,6 +36,8 @@ export interface WorkerBeat {
   readonly ramFreeGb?: number | undefined;
   readonly swapUsedMb?: number | undefined;
   readonly diskFreeGb?: number | undefined;
+  /** Its queues, processor and GPU. */
+  readonly load?: WorkerLoad | undefined;
 }
 
 export class WorkerRegistryError extends Data.TaggedError("WorkerRegistryError")<{
@@ -44,6 +49,8 @@ export class WorkerRegistryError extends Data.TaggedError("WorkerRegistryError")
 const HEARTBEAT_SAMPLES_KEPT = 120;
 /** Samples across all workers that the dashboard charts. */
 const HEARTBEAT_HISTORY_LIMIT = 60;
+
+const decodeLoad = Schema.decodeUnknownOption(Schema.fromJsonString(WorkerLoadSchema));
 
 const attempt = sqliteAttempt((failure) => new WorkerRegistryError(failure));
 
@@ -147,7 +154,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
       } as const;
       db.insert(workers)
         .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
-        .onConflictDoUpdate({ target: workers.worker_id, set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : refreshed })
+        .onConflictDoUpdate({ target: workers.worker_id, set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, load_json: null } })
         .run();
     }),
 
@@ -171,6 +178,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
               ...(beat.ramFreeGb !== undefined ? { ram_free_gb: beat.ramFreeGb } : {}),
               ...(beat.swapUsedMb !== undefined ? { swap_used_mb: beat.swapUsedMb } : {}),
               ...(beat.diskFreeGb !== undefined ? { disk_free_gb: beat.diskFreeGb } : {}),
+              ...(beat.load !== undefined ? { load_json: JSON.stringify(beat.load) } : {}),
               last_heartbeat_at: ts,
             })
             .where(eq(workers.worker_id, workerId))
@@ -221,7 +229,12 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
   /** Every registered worker, by status, then host, then id. */
   list: (): Effect.Effect<ReadonlyArray<Worker>, WorkerRegistryError> =>
     attempt("all", () =>
-      db.select().from(workers).orderBy(asc(workers.status), asc(workers.host_slug), asc(workers.worker_id)).all(),
+      db
+        .select()
+        .from(workers)
+        .orderBy(asc(workers.status), asc(workers.host_slug), asc(workers.worker_id))
+        .all()
+        .map(({ load_json, ...worker }) => ({ ...worker, load: Option.getOrNull(decodeLoad(load_json)) })),
     ),
 
   /** The latest heartbeat samples across all workers, oldest first. */

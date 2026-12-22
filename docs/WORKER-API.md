@@ -46,14 +46,14 @@ Response (200): `{"ok":true,"service":"factorify-control-plane","onlineWorkers":
 
 **List all registered compute workers and latest AIMD telemetry** (Workers, auth: `tailscale-operator`)
 
-Includes status, capabilities, cwnd, RAM/swap/disk free, and last heartbeat timestamp.
+Includes status, capabilities, cwnd, RAM/swap/disk free, and last heartbeat timestamp. load is what the worker last said of its worker queues, processor and GPU, in the shape of the heartbeat's load, and null when it has said nothing since it started. Shares are from 0 to 1.
 
 
 ```bash
 curl $FACTORIFY_URL/v1/workers
 ```
 
-Response (200): `{"workers":[{"worker_id":"worker-01","status":"online","cwnd":3}]}`
+Response (200): `{"workers":[{"worker_id":"worker-01","status":"online","cwnd":3,"load":{"queues":[{"name":"film","resource":"gpu","limit":1,"slots":2,"running":1,"waiting":2}],"cpuBusy":0.31,"gpuBusy":0.84,"gpuMemoryFull":0.62,"gpuMemoryTotalGb":24}}]}`
 
 ### `POST /v1/workers/register`
 
@@ -73,12 +73,12 @@ Response (200): `{"ok":true,"workerId":"worker-01"}`
 
 **Report live AIMD cwnd, RAM/swap/disk telemetry, and liveness** (Workers, auth: `worker-bearer`)
 
-Call every 15s. Stores a rolling telemetry sample in worker_heartbeats. Returns 404 if the worker was pruned, instructing it to re-register.
+Call every 15s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, instructing it to re-register.
 
 - **Request Schema:** `WorkerHeartbeatInput`
 
 ```bash
-curl -X POST $FACTORIFY_URL/v1/workers/worker-01/heartbeat -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"inFlight":1,"cwnd":3,"rttEwmaMs":42,"ramFreeGb":64.2,"swapUsedMb":0,"diskFreeGb":240.5}'
+curl -X POST $FACTORIFY_URL/v1/workers/worker-01/heartbeat -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"inFlight":1,"cwnd":3,"rttEwmaMs":42,"ramFreeGb":64.2,"swapUsedMb":0,"diskFreeGb":240.5,"load":{"queues":[{"name":"film","resource":"gpu","limit":1,"slots":2,"running":1,"waiting":2}],"cpuBusy":0.31,"gpuBusy":0.84}}'
 ```
 
 Response (200): `{"ok":true}`
@@ -2002,6 +2002,180 @@ Response: 200
             "-Infinity",
             "NaN"
           ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "load": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "queues": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "resource": {
+                    "type": "string",
+                    "enum": [
+                      "gpu",
+                      "general",
+                      "provider"
+                    ]
+                  },
+                  "limit": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  },
+                  "slots": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  },
+                  "running": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  },
+                  "waiting": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "resource",
+                  "limit",
+                  "slots",
+                  "running",
+                  "waiting"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "cpuBusy": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                }
+              ]
+            },
+            "gpuBusy": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gpuMemoryFull": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gpuMemoryTotalGb": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "queues",
+            "cpuBusy"
+          ],
+          "additionalProperties": true
         },
         {
           "type": "null"

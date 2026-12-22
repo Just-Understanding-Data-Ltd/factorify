@@ -87,6 +87,14 @@ describe("createWorker", () => {
     ]);
     expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
     await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"] }));
+    expect(cp.sent("heartbeat")[0]).toMatchObject({
+      load: {
+        queues: [
+          { name: "agent", resource: "provider", limit: 1, slots: 1, running: 0, waiting: 0 },
+          { name: "gpu", resource: "gpu", limit: 1, slots: 1, running: 0, waiting: 0 },
+        ],
+      },
+    });
     await stop();
     expect(cp.sent("deregister")).toHaveLength(1);
     const claims = cp.sent("claim").length;

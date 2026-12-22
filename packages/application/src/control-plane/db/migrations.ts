@@ -650,7 +650,11 @@ const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 /** Where a proposed arm came from, as ArmProposalSchema JSON; null for every other arm. */
 const BANDIT_ARMS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["proposal_json", "TEXT"]];
 
-const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["workflows_json", "TEXT NOT NULL DEFAULT '[]'"]];
+const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["workflows_json", "TEXT NOT NULL DEFAULT '[]'"],
+  // Null until the worker reports one.
+  ["load_json", "TEXT"],
+];
 
 /** What a row says when it is one named entry of a typed workflow; all null on every other row. */
 const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [

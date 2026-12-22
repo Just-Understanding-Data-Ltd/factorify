@@ -215,6 +215,180 @@
                 "type": "null"
               }
             ]
+          },
+          "load": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "queues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "resource": {
+                          "type": "string",
+                          "enum": [
+                            "gpu",
+                            "general",
+                            "provider"
+                          ]
+                        },
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "slots": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "running": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "waiting": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "resource",
+                        "limit",
+                        "slots",
+                        "running",
+                        "waiting"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "cpuBusy": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  },
+                  "gpuBusy": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "gpuMemoryFull": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "gpuMemoryTotalGb": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "queues",
+                  "cpuBusy"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4858,7 +5032,7 @@
           "Workers"
         ],
         "summary": "List all registered compute workers and latest AIMD telemetry",
-        "description": "Includes status, capabilities, cwnd, RAM/swap/disk free, and last heartbeat timestamp.",
+        "description": "Includes status, capabilities, cwnd, RAM/swap/disk free, and last heartbeat timestamp. load is what the worker last said of its worker queues, processor and GPU, in the shape of the heartbeat's load, and null when it has said nothing since it started. Shares are from 0 to 1.",
         "security": [
           {
             "operatorBearer": []
@@ -4925,7 +5099,7 @@
           "Workers"
         ],
         "summary": "Report live AIMD cwnd, RAM/swap/disk telemetry, and liveness",
-        "description": "Call every 15s. Stores a rolling telemetry sample in worker_heartbeats. Returns 404 if the worker was pruned, instructing it to re-register.",
+        "description": "Call every 15s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, instructing it to re-register.",
         "security": [
           {
             "workerBearer": []

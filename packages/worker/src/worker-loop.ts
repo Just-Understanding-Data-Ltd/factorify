@@ -117,6 +117,13 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           ramFreeGb: load.ramFreeGb,
           swapUsedMb: load.swapUsedMb,
           diskFreeGb: load.diskFreeGb,
+          load: {
+            queues: queues.report(),
+            cpuBusy: load.cpuBusy,
+            gpuBusy: load.gpuBusy,
+            gpuMemoryFull: load.gpuMemoryFull,
+            gpuMemoryTotalGb: load.gpuMemoryTotalGb,
+          },
         })
         .pipe(
           // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is

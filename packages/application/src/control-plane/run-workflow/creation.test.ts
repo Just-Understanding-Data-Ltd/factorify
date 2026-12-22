@@ -177,7 +177,7 @@ const Columns = Schema.Array(Schema.Struct({ name: Schema.String }));
 const NEW_COLUMNS = {
   factory_runs: ["required_capabilities", "arm_reward"],
   factories: ["workflow_name", "workflow_version", "agents_json"],
-  workers: ["workflows_json"],
+  workers: ["workflows_json", "load_json"],
   workflow_journal: [
     "kind",
     "started_seq",

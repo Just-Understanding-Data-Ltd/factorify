@@ -1,0 +1,28 @@
+/** What a worker says of its queues and its machine with every heartbeat, as it is sent, stored and shown. */
+import { Schema } from "effect";
+import { WORKER_RESOURCES } from "./worker-queues";
+
+export const WorkerQueueLoadSchema = Schema.Struct({
+  name: Schema.String,
+  resource: Schema.Literals(WORKER_RESOURCES),
+  /** How many of its tasks may run now, beside what the other queues of the resource run. It can be less than `running` for a while. */
+  limit: Schema.Number,
+  /** The most that may ever run at once. */
+  slots: Schema.Number,
+  running: Schema.Number,
+  /** Steps of runs that this worker holds. Runs that wait for room on the control plane are not counted. */
+  waiting: Schema.Number,
+});
+export type WorkerQueueLoad = typeof WorkerQueueLoadSchema.Type;
+
+export const WorkerLoadSchema = Schema.Struct({
+  queues: Schema.Array(WorkerQueueLoadSchema),
+  /** Busy share of the processor, 0 to 1. */
+  cpuBusy: Schema.Number,
+  /** Busy share of the GPU, 0 to 1; absent when it cannot be read. */
+  gpuBusy: Schema.optional(Schema.Number),
+  /** Used share of the GPU's own memory, 0 to 1; absent when it shares the host's or cannot be read. */
+  gpuMemoryFull: Schema.optional(Schema.Number),
+  gpuMemoryTotalGb: Schema.optional(Schema.Number),
+});
+export type WorkerLoad = typeof WorkerLoadSchema.Type;

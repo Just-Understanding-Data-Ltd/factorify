@@ -8,6 +8,7 @@ import {
   type ResourceState,
   type WaitingTask,
   type WorkerQueue,
+  type WorkerQueueLoad,
 } from "@tx-agent-kit/application/control-plane/worker";
 import { agentCapability } from "@tx-agent-kit/sdk/settings";
 import { Deferred, Effect, type Scope, Semaphore } from "effect";
@@ -212,7 +213,7 @@ export const makeQueueKeeper = (
       startThoseThatMay();
     },
     /** Each queue as it is now. `limit` is how many of its tasks may run beside what the resource's other queues run. */
-    report: () => {
+    report: (): ReadonlyArray<WorkerQueueLoad> => {
       const { running } = now();
       return queues.map((queue) => {
         const key = resourceKey(queue);

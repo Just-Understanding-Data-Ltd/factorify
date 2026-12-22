@@ -31,6 +31,8 @@ export const workers = sqliteTable("workers", {
   last_heartbeat_at: text("last_heartbeat_at").notNull(),
   /** JSON array of the typed workflows it can carry out, each `name@version`. */
   workflows_json: text("workflows_json").notNull().default("[]"),
+  /** The last `WorkerLoad` it reported since it started; null for an older worker, which reports none. */
+  load_json: text("load_json"),
 });
 
 /** One heartbeat a worker sent, kept as a short rolling history per worker. */
