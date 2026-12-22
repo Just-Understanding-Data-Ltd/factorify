@@ -490,7 +490,7 @@ import { Effect, Fiber } from "effect";
 import { note } from "./index";
 
 const worker = Effect.runFork(
-  createWorker({ url: "http://127.0.0.1:4310", workflows: [note], queues: "agent-bridge=2" }).run(),
+  createWorker({ url: "http://127.0.0.1:4310", workflows: [note], queues: { agent: 2 } }).run(),
 );
 // Stop taking work, and finish or hand back what is under way.
 process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));

@@ -1,23 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { type HostLoad, initialQueueState, memoryPressure, nextQueueState, parseWorkerQueues, QUEUE_HOLD_MS, workerQueue } from "./worker-queues";
+import { type HostLoad, initialQueueState, memoryPressure, nextQueueState, parseWorkerQueues, QUEUE_HOLD_MS, readWorkerQueues, workerQueue, workerQueueText } from "./worker-queues";
 
 const idle: HostLoad = { ramFreeGb: 80, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0.1, gpuBusy: 0 };
 const look = (over: Partial<Parameters<typeof nextQueueState>[2]> = {}) => ({ inFlight: 0, load: idle, rateLimited: false, atMs: 1_000, ...over });
 
-describe("worker queues written as text", () => {
-  it("name a capability and its slots", () => {
-    expect(parseWorkerQueues("gpu:heavy=1, agent=4,render=3")).toEqual({
-      ok: true,
-      queues: [
-        { capability: "gpu:heavy", max: 1, bound: "gpu" },
-        { capability: "agent", max: 4, bound: "quota" },
-        { capability: "render", max: 3, bound: "cpu" },
-      ],
-    });
+describe("the settings of worker queues", () => {
+  const film = { name: "film", slots: 2, resource: "gpu", memoryGb: 20 };
+  const agent = { name: "agent", slots: 4, resource: "provider" };
+  const render = { name: "render", slots: 3, resource: "general" };
+
+  it("are the same from code and from text", () => {
+    expect(readWorkerQueues({ film: { slots: 2, resource: "gpu", memoryGb: 20 }, agent: 4, render: { slots: 3, resource: "general" } })).toEqual({ ok: true, queues: [film, agent, render] });
+    const parsed = parseWorkerQueues("film=2@gpu:20gb, agent=4,render=3@general");
+    expect(parsed.ok && readWorkerQueues(parsed.settings)).toEqual({ ok: true, queues: [film, agent, render] });
+    expect([workerQueue("film", { slots: 2, resource: "gpu", memoryGb: 20 }), workerQueue("agent", 4)].map(workerQueueText)).toEqual(["film=2@gpu:20gb", "agent=4@provider"]);
   });
 
-  it.each(["", "gpu", "gpu=0", "gpu=two", "gpu=1,gpu=2"])("refuse %j", (text) => {
+  it.each([
+    ["gpu", "gpu"],
+    ["gpu:heavy", "gpu"],
+    ["agent", "provider"],
+    ["agent-bridge", "provider"],
+    ["agent:claude", "provider"],
+    ["media:elevenlabs", "provider"],
+    ["render", "general"],
+    ["ffmpeg", "general"],
+  ])("say what %s uses up by its name: %s", (name, resource) => {
+    expect(workerQueue(name, 1).resource).toBe(resource);
+  });
+
+  it.each(["gpu", "gpu=two", "gpu=1,gpu=2", "gpu=1@", "gpu=1@cpu", "gpu=1@gpu:20", "gpu=1@gpu:lots"])("are refused as the text %j", (text) => {
     expect(parseWorkerQueues(text).ok).toBe(false);
+  });
+
+  it.each([{}, { gpu: 0 }, { gpu: 1.5 }, { "g pu": 1 }, { gpu: { slots: 1, memoryGb: 0 } }, { gpu: { slots: 1, memoryGb: Number.NaN } }])("are refused as %j", (settings) => {
+    expect(readWorkerQueues(settings).ok).toBe(false);
   });
 });
 

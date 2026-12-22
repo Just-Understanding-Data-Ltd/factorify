@@ -3,7 +3,7 @@ import { agentCapability } from "@tx-agent-kit/sdk/settings";
 import { Deferred, Effect, type Scope, Semaphore } from "effect";
 
 /** A queue for agents of every kind, by either of its names. Without one a worker asks no agents. */
-export const isAgentQueue = ({ capability }: WorkerQueue): boolean => capability === "agent" || capability === "agent-bridge";
+export const isAgentQueue = ({ name }: WorkerQueue): boolean => name === "agent" || name === "agent-bridge";
 
 /**
  * What a worker's queues hold now. The rules for their limits are in the hosts domain. `unlimited` are
@@ -33,15 +33,15 @@ export const makeQueueKeeper = (
   };
 
   const slotOf = (capability: string) =>
-    slots.find(({ queue }) => queue.capability === capability) ??
+    slots.find(({ queue }) => queue.name === capability) ??
     (capability.startsWith(agentCapability("")) ? slots.find(({ queue }) => isAgentQueue(queue)) : undefined);
   const hasRoom = ({ state, inFlight }: (typeof slots)[number]): boolean => inFlight < state.limit;
 
-  const has = (capability: string): boolean => unlimited.includes(capability) || slots.some(({ queue }) => queue.capability === capability);
+  const has = (capability: string): boolean => unlimited.includes(capability) || slots.some(({ queue }) => queue.name === capability);
 
   /** The capabilities whose queues have a free slot, and those that need none. */
   const available = (): ReadonlyArray<string> => [
-    ...slots.filter(hasRoom).map(({ queue }) => queue.capability),
+    ...slots.filter(hasRoom).map(({ queue }) => queue.name),
     ...unlimited.filter((capability) => {
       const slot = slotOf(capability);
       return slot === undefined || hasRoom(slot);

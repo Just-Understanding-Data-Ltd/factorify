@@ -5,7 +5,7 @@ import { parseEnv } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { controlPlaneContracts as cp, makeControlPlaneClient } from "@tx-agent-kit/application/control-plane/catalog";
 import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@tx-agent-kit/config";
-import { createWorker, findAgents, loadWorkflows, mediaFromEnv, type WorkerStartError } from "@tx-agent-kit/worker";
+import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@tx-agent-kit/worker";
 import { Cause, Effect, FileSystem } from "effect";
 import { readFlags } from "./flags";
 
@@ -35,7 +35,8 @@ const usage = [
   "",
   "  --url <url>              The control plane. Default: FACTORIFY_URL, FACTORIFY_CONTROL_PLANE_URL or http://127.0.0.1:4310",
   "  --verticals <folder>     Where your workflows are. Default: FACTORIFY_VERTICALS_DIR or ./verticals",
-  "  --queues <queues>        How much it does at once, like gpu=1,agent=4. Default: FACTORIFY_QUEUES or the built-in ones",
+  "  --queues <queues>        How much of each kind of work it does at once, and what that uses up: gpu, general or provider.",
+  "                           Like film=2@gpu:20gb,agent=4,render=3. Default: FACTORIFY_QUEUES or the built-in ones",
   "  --name <name>            Give two workers on one machine different names. Default: FACTORIFY_WORKER_NAME",
   "  --artifacts-root <path>  The control plane's artifacts folder, when this machine shares it. Default:",
   "                           FACTORIFY_ARTIFACTS_ROOT; without either, finished files are sent to the control plane",
@@ -100,6 +101,9 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000);
 
   if (env["FACTORIFY_LANES"]?.trim()) return yield* Effect.fail("FACTORIFY_LANES is now FACTORIFY_QUEUES. Rename it where you set it.");
+  const queuesText = flags.get("queues") ?? (env["FACTORIFY_QUEUES"]?.trim() || undefined);
+  const queues = queuesText === undefined ? undefined : parseWorkerQueues(queuesText);
+  if (queues?.ok === false) return yield* Effect.fail(`Worker queues: ${queues.message}`);
 
   const folder = resolve(flags.get("verticals") ?? env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
   if (!(yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false)))) {
@@ -133,7 +137,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     url,
     token: token?.value,
     workflows,
-    queues: flags.get("queues") ?? (env["FACTORIFY_QUEUES"]?.trim() || undefined),
+    queues: queues?.settings,
     id: env["FACTORIFY_WORKER_ID"] || undefined,
     name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
     hostSlug: env["FACTORIFY_HOST_SLUG"] || undefined,

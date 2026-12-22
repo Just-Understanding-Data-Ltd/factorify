@@ -8,7 +8,7 @@ import { e2e, linesOf, node } from "./testing";
 const { tempDir, pluginOf, openLab, fakeClaude } = e2e();
 
 const Nothing = Schema.Struct({});
-const queues = "agent=1";
+const queues = { agent: 1 };
 
 /** Notes that it ran, and the first `failures` times fails in a way that may pass. */
 const flaky = (did: string, failures: number) =>

@@ -45,7 +45,7 @@ describe("GEPA, end to end", () => {
     const arms = async () => (await readJson(fetch(`${lab.base}/v1/bandits?factoryId=notes`), Bandits)).arms;
     await lab.post("/v1/bandits/arms", { factoryId: "notes", slug: "plain", configJson: "{}" });
     // The worker is given the vertical's own workflow and nothing else.
-    await lab.work("desk", { workflows: [note], queues: "agent=1" });
+    await lab.work("desk", { workflows: [note], queues: { agent: 1 } });
     await lab.push("notes", "run_one", { topic: "tides" });
     await lab.until("run_one", "failed");
 

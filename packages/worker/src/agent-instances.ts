@@ -43,7 +43,7 @@ export const makeOffer = (worker: {
 }) => {
   const { client, host, queues, others, registerAgain } = worker;
   const capabilities = [...others];
-  const taken = new Set([...others, ...queues.map(({ capability }) => capability)]);
+  const taken = new Set([...others, ...queues.map(({ name }) => name)]);
   const find = queues.some(isAgentQueue) ? makeAgentFinder(client, host) : Effect.succeed([]);
   /** The agents known before stay when the control plane does not answer. */
   const look = find.pipe(

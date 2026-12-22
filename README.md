@@ -73,7 +73,7 @@ A worker connects out to the control plane and asks for work, so it can run on a
 ```typescript
 import { createWorker } from "@tx-agent-kit/worker";
 
-createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: "agent-bridge=2,gpu:heavy=1" }).run();
+createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run();
 ```
 
 `run()` is an Effect that works until it is interrupted. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly.

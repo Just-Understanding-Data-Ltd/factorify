@@ -80,7 +80,7 @@ describe("factorify worker start", () => {
     const result = await run(["--queues", "agent=2", "--name", "Kitchen"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
     expect(result).toMatchObject({ exitCode: 0, stderr: "", stdout: "Worker stopped\n" });
     expect(result.lines.filter((line) => line.startsWith("Worker "))).toEqual([
-      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(queues: agent=2; agents: claude\\)`)),
+      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(queues: agent=2@provider; agents: claude\\)`)),
     ]);
     // It answers only once the control plane knows the worker is gone.
     expect(cp.paths.filter((path) => path.endsWith("/deregister"))).toHaveLength(1);
@@ -221,6 +221,7 @@ describe("factorify worker start", () => {
     const { env } = project();
     const cp = await controlPlane();
     expect((await run(["--queues", "gpu"], env, cp.url)).stderr).toContain("Worker queues:");
+    expect((await run([], { ...env, FACTORIFY_QUEUES: "gpu=0" }, cp.url)).stderr).toContain("Worker queues:");
     for (const [args, problem] of [
       [["--tokn", "x"], "Unknown option: --tokn"],
       [["--name"], "--name needs a value"],

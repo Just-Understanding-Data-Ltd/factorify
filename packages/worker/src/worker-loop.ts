@@ -9,6 +9,7 @@ import {
   nextRenewDelayMs,
   shutdownBudget,
   type WorkerQueue,
+  workerQueueText,
 } from "@tx-agent-kit/application/control-plane/worker";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
@@ -63,11 +64,11 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     let draining = false;
     let inFlight = 0;
     let claiming = false;
-    const maxConcurrency = opts.queues.reduce((sum, { max }) => sum + max, 0);
+    const maxConcurrency = opts.queues.reduce((sum, { slots }) => sum + slots, 0);
     const queues = makeQueueKeeper(
       opts.queues,
-      ({ capability }, from, to) => {
-        process.stdout.write(`Worker queue ${capability}: ${from} -> ${to}\n`);
+      ({ name }, from, to) => {
+        process.stdout.write(`Worker queue ${name}: ${from} -> ${to}\n`);
       },
       unlimited,
     );
@@ -83,7 +84,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       client.register({
         hostSlug: opts.hostSlug,
         name: opts.name,
-        capabilities: [...opts.queues.map(({ capability }) => capability), ...unlimited],
+        capabilities: [...opts.queues.map(({ name }) => name), ...unlimited],
         maxConcurrency,
         version: "1.0.0",
         ...(workflows.keys.length > 0 ? { workflows: workflows.keys } : {}),
@@ -101,7 +102,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     yield* client
       .emitEvent({
         eventType: "worker_booted",
-        payload: { hostSlug: opts.hostSlug, queues: opts.queues.map(({ capability, max }) => `${capability}=${max}`).join(",") },
+        payload: { hostSlug: opts.hostSlug, queues: opts.queues.map(workerQueueText).join(",") },
       })
       .pipe(Effect.ignore);
 

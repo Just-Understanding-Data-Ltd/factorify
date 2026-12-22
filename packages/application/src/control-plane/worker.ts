@@ -8,9 +8,13 @@ export {
   initialQueueState,
   nextQueueState,
   parseWorkerQueues,
+  readWorkerQueues,
   type WorkerQueue,
   workerQueue,
+  type WorkerQueueSettings,
   type WorkerQueueState,
+  workerQueueText,
+  type WorkerResource,
 } from "@tx-agent-kit/hosts/api";
 export type { WorkerOAuthReport } from "@tx-agent-kit/agents";
 export {

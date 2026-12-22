@@ -32,11 +32,11 @@ describe("a typed workflow, end to end", () => {
     );
     const lab = await openLab(pluginOf({ id: "films", workflow: film }));
     await lab.push("films", "run_film", { topic: "tides" });
-    await lab.work("desk", { workflows: [film], queues: "agent=1" });
+    await lab.work("desk", { workflows: [film], queues: { agent: 1 } });
     await vi.waitFor(async () => expect(await lab.journal("run_film")).toContain("check: completed"), { timeout: 20_000 });
     // Nobody here has a gpu, so the run waits for a machine that does.
     await lab.until("run_film", "queued");
-    await lab.work("studio", { workflows: [film], queues: "gpu=1" });
+    await lab.work("studio", { workflows: [film], queues: { gpu: 1 } });
 
     await lab.until("run_film", "waiting-human-review");
     await lab.review("run_film", { decision: "rewind", note: "More salt", rewindToStage: "draft" });
@@ -64,11 +64,11 @@ describe("a typed workflow, end to end", () => {
     );
     const lab = await openLab(pluginOf({ id: "relays", workflow: relay }));
     await lab.push("relays", "run_relay", { topic: "x" });
-    const one = await lab.work("one", { workflows: [relay], queues: "agent=1", shutdownGraceMs: 0 });
+    const one = await lab.work("one", { workflows: [relay], queues: { agent: 1 }, shutdownGraceMs: 0 });
     await vi.waitFor(() => expect(linesOf(did)).toEqual(["first", "second"]), { timeout: 20_000 });
     await Effect.runPromise(Fiber.interrupt(one));
     expect((await lab.view("run_relay")).status).toBe("queued");
-    await lab.work("two", { workflows: [relay], queues: "agent=1" });
+    await lab.work("two", { workflows: [relay], queues: { agent: 1 } });
     await lab.until("run_relay", "passed");
     expect(linesOf(did)).toEqual(["first", "second", "second"]);
   }, 60_000);
@@ -86,7 +86,7 @@ describe("a typed workflow, end to end", () => {
     );
     const lab = await openLab(pluginOf({ id: "letters", workflow: letter }));
     await lab.push("letters", "run_letter", { topic: "tides" });
-    await lab.work("one", { workflows: [letter], queues: "agent=1" });
+    await lab.work("one", { workflows: [letter], queues: { agent: 1 } });
     await vi.waitFor(async () => expect(await lab.view("run_letter")).toMatchObject({ status: "queued", leased_by_worker: null }));
     expect(linesOf(asked)).toEqual([]);
     // Set up while the worker runs.
@@ -101,7 +101,7 @@ describe("a typed workflow, end to end", () => {
     const broken = workflow("broken", { version: 1, input: Topic }, () => step("burn", command(node("console.error('no more ink');process.exit(3)"))));
     const lab = await openLab(pluginOf({ id: "fires", workflow: broken }));
     await lab.push("fires", "run_broken", { topic: "x" });
-    await lab.work("one", { workflows: [broken], queues: "agent=1" });
+    await lab.work("one", { workflows: [broken], queues: { agent: 1 } });
     await vi.waitFor(async () => expect((await lab.view("run_broken")).last_error).toContain("no more ink"), { timeout: 20_000 });
     expect((await lab.view("run_broken")).attempts).toBe(1);
   }, 60_000);

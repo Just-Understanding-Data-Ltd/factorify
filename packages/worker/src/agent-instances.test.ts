@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { parseWorkerQueues } from "@tx-agent-kit/application/control-plane/worker";
+import { workerQueue } from "@tx-agent-kit/application/control-plane/worker";
 import { run, tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -17,11 +17,9 @@ const instance = (providerId: string, protocol: string, more: Partial<ProviderIn
 });
 
 /** A machine that has only `claude`, and a control plane whose list of instances a test may change. */
-const worker = (queues: string) => {
+const worker = (queue: string) => {
   const dir = tempDir();
   fakeProgram(dir, "claude", ["exit 0"]);
-  const parsed = parseWorkerQueues(queues);
-  if (!parsed.ok) throw new Error(parsed.message);
   const plane: { instances: ReadonlyArray<ProviderInstance> | undefined; keys: Readonly<Record<string, string>> } = { instances: [], keys: {} };
   const read: Array<string> = [];
   const registered: Array<ReadonlyArray<string>> = [];
@@ -35,7 +33,7 @@ const worker = (queues: string) => {
       },
     },
     host: { env: { PATH: dir }, home: dir, isolatedHome: join(dir, "isolated") },
-    queues: parsed.queues,
+    queues: [workerQueue(queue, 2)],
     others: ["editor"],
     registerAgain: (capabilities) => Effect.sync(() => void registered.push([...capabilities])),
   });
@@ -45,7 +43,7 @@ const worker = (queues: string) => {
 describe("the agents a worker offers", () => {
   // @spec INV-WF-036
   it("are the instances that are on, set up, and have their program on this machine", async () => {
-    const { plane, offer } = worker("agent=2");
+    const { plane, offer } = worker("agent");
     plane.instances = [
       instance("claude", "claude-agent-rpc"),
       instance("claude-b", "claude-agent-rpc"),
@@ -63,7 +61,7 @@ describe("the agents a worker offers", () => {
 
   // @spec INV-WF-036
   it("are none without a queue for agents", async () => {
-    const { plane, offer, read } = worker("gpu=1");
+    const { plane, offer, read } = worker("gpu");
     plane.instances = [instance("claude", "claude-agent-rpc")];
     await run(offer.look);
     expect(offer.capabilities).toEqual(["editor"]);
@@ -71,7 +69,7 @@ describe("the agents a worker offers", () => {
   });
 
   it("are registered again when they change, and only then", async () => {
-    const { plane, offer, read, registered } = worker("agent=2");
+    const { plane, offer, read, registered } = worker("agent");
     plane.instances = [instance("claude", "claude-agent-rpc")];
     await run(offer.look);
     await run(offer.keepUp);

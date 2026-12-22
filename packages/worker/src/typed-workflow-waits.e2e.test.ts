@@ -8,7 +8,7 @@ import { e2e, linesOf, node } from "./testing";
 const { tempDir, pluginOf, openLab } = e2e();
 
 const Nothing = Schema.Struct({});
-const queues = "agent=1";
+const queues = { agent: 1 };
 
 describe("a run that waits", () => {
   // @spec INV-WF-015
@@ -132,7 +132,7 @@ describe("a run that waits", () => {
     );
     const lab = await openLab(pluginOf({ id: "films", workflow: film }));
     for (const runId of ["run_a", "run_b", "run_c"]) await lab.push("films", runId);
-    await lab.work("camera", { workflows: [film], queues: "gpu=1" });
+    await lab.work("camera", { workflows: [film], queues: { gpu: 1 } });
     for (const runId of ["run_a", "run_b", "run_c"]) await lab.until(runId, "waiting-human-review");
     expect(linesOf(log)).toEqual(Array.from({ length: 6 }, () => ["+", "-"]).flat());
   }, 60_000);
@@ -154,7 +154,7 @@ describe("a run that waits", () => {
     const lab = await openLab(pluginOf({ id: "movies", workflow: movie }, { id: "clips", workflow: clip }));
     await lab.push("movies", "run_movie");
     await lab.work("editor", { workflows: [movie], queues });
-    await lab.work("camera", { workflows: [clip], queues: "gpu=1" });
+    await lab.work("camera", { workflows: [clip], queues: { gpu: 1 } });
     await lab.until("run_movie", "passed");
     expect((await lab.entry("run_movie", "cut")).outcome).toEqual({ ok: true, value: "clip 1 + clip 2" });
     expect((await lab.entry("run_movie", "cut")).workerId).toMatch(/editor$/);

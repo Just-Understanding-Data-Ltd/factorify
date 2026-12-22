@@ -1,12 +1,12 @@
-import { parseWorkerQueues } from "@tx-agent-kit/application/control-plane/worker";
+import { readWorkerQueues, type WorkerQueueSettings } from "@tx-agent-kit/application/control-plane/worker";
 import { Effect, Exit, Fiber, Scope } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeQueueKeeper } from "./queue-keeper";
 
-const keeper = (text: string, unlimited: ReadonlyArray<string> = []) => {
-  const parsed = parseWorkerQueues(text);
-  if (!parsed.ok) throw new Error(parsed.message);
-  return makeQueueKeeper(parsed.queues, () => undefined, unlimited);
+const keeper = (settings: WorkerQueueSettings, unlimited: ReadonlyArray<string> = []) => {
+  const read = readWorkerQueues(settings);
+  if (!read.ok) throw new Error(read.message);
+  return makeQueueKeeper(read.queues, () => undefined, unlimited);
 };
 
 /** Take room and keep it until the returned scope is closed. */
@@ -24,7 +24,7 @@ const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 describe("room for a workflow's steps", () => {
   it("is refused for a capability this worker lacks, and always there for one without a queue", async () => {
-    const queues = keeper("gpu=1", ["editor"]);
+    const queues = keeper({ gpu: 1 }, ["editor"]);
     expect(await taking(queues, ["render"], true).answer()).toBe("elsewhere");
     expect(await taking(queues, ["editor"]).answer()).toBe("taken");
     expect(await taking(queues, ["editor"]).answer()).toBe("taken");
@@ -34,7 +34,7 @@ describe("room for a workflow's steps", () => {
 
   // @spec INV-WF-030
   it("is given back when the step ends, to the one that waits", async () => {
-    const queues = keeper("gpu=1");
+    const queues = keeper({ gpu: 1 });
     const first = taking(queues, ["gpu"]);
     expect(await first.answer()).toBe("taken");
     expect(await taking(queues, ["gpu"]).answer()).toBe("elsewhere");
@@ -51,7 +51,7 @@ describe("room for a workflow's steps", () => {
 
   // @spec INV-WF-030, INV-WF-036
   it("counts every agent against the one queue for agents, and a rate limit with it", async () => {
-    const queues = keeper("agent-bridge=2,gpu=1", ["agent:claude", "agent:codex"]);
+    const queues = keeper({ "agent-bridge": 2, gpu: 1 }, ["agent:claude", "agent:codex"]);
     expect([queues.has("agent:claude"), queues.has("agent:pi")]).toEqual([true, false]);
     const both = taking(queues, ["agent:claude", "agent:codex"]);
     await both.answer();
@@ -69,14 +69,14 @@ describe("room for a workflow's steps", () => {
   });
 
   it("follows an agent's own queue when it has one", async () => {
-    const queues = keeper("agent=2,agent:claude=1", ["agent:codex"]);
+    const queues = keeper({ agent: 2, "agent:claude": 1 }, ["agent:codex"]);
     await taking(queues, ["agent:claude"]).answer();
     expect(queues.available()).toEqual(["agent", "agent:codex"]);
   });
 
   // @spec INV-WF-031
   it("is all of the queues or none, so two steps cannot each hold what the other needs", async () => {
-    const queues = keeper("gpu=1,agent=1");
+    const queues = keeper({ gpu: 1, agent: 1 });
     const gpu = taking(queues, ["gpu"]);
     await gpu.answer();
     const both = taking(queues, ["agent", "gpu"], true);
@@ -89,7 +89,7 @@ describe("room for a workflow's steps", () => {
   });
 
   it("is not taken while the worker asks for more work, which is told what is free", async () => {
-    const queues = keeper("gpu=1");
+    const queues = keeper({ gpu: 1 });
     let answered = () => {};
     const asking = Effect.runPromise(
       queues.askWithRoom((free) => Effect.promise(() => new Promise<ReadonlyArray<string>>((resolve) => (answered = () => resolve(free))))),
@@ -104,7 +104,7 @@ describe("room for a workflow's steps", () => {
   });
 
   it("is less after one rate limit, once, and what comes back goes to the one that waits", async () => {
-    const queues = keeper("agent=4");
+    const queues = keeper({ agent: 4 });
     const load = { ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 };
     queues.rateLimited(["agent"]);
     queues.adjust(load, 0);
@@ -119,7 +119,7 @@ describe("room for a workflow's steps", () => {
   });
 
   it("is not kept by a step that stopped waiting", async () => {
-    const queues = keeper("gpu=1");
+    const queues = keeper({ gpu: 1 });
     const first = taking(queues, ["gpu"]);
     await first.answer();
     const gone = taking(queues, ["gpu"], true);
