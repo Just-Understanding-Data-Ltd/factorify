@@ -27,6 +27,7 @@ import {
 } from "@tx-agent-kit/provider-core";
 import { Effect, Option, Schema, Stream } from "effect";
 import { openAiCompatInfo } from "./info";
+import { answerCalls, callsIn, CallPieces, offer } from "./tool-calls";
 
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 
@@ -74,7 +75,7 @@ const Chunk = Schema.fromJsonString(
     choices: Schema.optional(
       Schema.Array(
         Schema.Struct({
-          delta: Schema.optional(Schema.Struct({ content: Schema.optional(Schema.NullOr(Schema.String)) })),
+          delta: Schema.optional(Schema.Struct({ content: Schema.optional(Schema.NullOr(Schema.String)), tool_calls: CallPieces })),
           finish_reason: Schema.optional(Schema.NullOr(Schema.String)),
         }),
       ),
@@ -139,18 +140,24 @@ const listModels = (setup: ProviderSetup): Effect.Effect<ReadonlyArray<ProviderM
     }),
   ).pipe(Effect.timeoutOrElse({ duration: "20 seconds", orElse: () => Effect.fail(turnFailure("timed_out", "The service took too long to list its models")) }));
 
-/** Ask for one streamed answer to the whole conversation. */
-const ask = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal): Effect.Effect<TurnResult, TurnFailure> =>
+/** A model that calls tools for ever is stopped here. */
+const MAX_ROUNDS = 50;
+
+/** One streamed answer to the whole conversation: what the model said, and the tools it wants called before it goes on. */
+const askOnce = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal, log: TurnLog, messages: ReadonlyArray<Schema.JsonObject>) =>
   Effect.gen(function* () {
-    const { setup, turnId } = request;
-    const log = makeTurnLog(request.onOutput);
+    const { setup, turnId, tools } = request;
+    const paidBefore = log.facts().costMillicents ?? 0;
+    const calls = callsIn();
+    let said = "";
     const response = yield* call(
       setup,
       "chat/completions",
       signal,
       JSON.stringify({
         model: request.model,
-        messages: [...(request.history ?? []), { role: "user", content: request.prompt }],
+        messages,
+        ...offer(tools),
         stream: true,
         stream_options: { include_usage: true },
         ...(settings[EFFORT] === undefined ? {} : { reasoning_effort: settings[EFFORT] }),
@@ -160,11 +167,11 @@ const ask = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal):
     let ended: string | undefined;
     if (!response.ok || !body) {
       const text = (yield* textOf(response)).slice(0, 2_000);
-      const said = Option.match(decodeError(text), {
+      const complaint = Option.match(decodeError(text), {
         onNone: () => text,
         onSome: ({ error }) => (typeof error === "string" ? error : error.message),
       });
-      return yield* refusedBy(response.status, `HTTP ${response.status}: ${withoutKey(setup, said) || "no answer"}`);
+      return yield* refusedBy(response.status, `HTTP ${response.status}: ${withoutKey(setup, complaint) || "no answer"}`);
     }
     yield* Stream.fromReadableStream({ evaluate: () => body, onError: requestError }).pipe(
       Stream.decodeText(),
@@ -177,17 +184,33 @@ const ask = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal):
           const choice = chunk?.choices?.[0];
           ended = choice?.finish_reason ?? ended ?? (data === "[DONE]" ? "stop" : undefined);
           const delta = choice?.delta?.content;
+          for (const piece of choice?.delta?.tool_calls ?? []) calls.add(piece);
+          if (delta) said += delta;
           if (delta) log.add({ assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true })] });
           if (!chunk?.usage) return;
           const { cost, ...usage } = chunk.usage;
-          log.add({ events: usageEvents(turnId, usage), ...(typeof cost === "number" ? { costMillicents: millicentsOf(cost) } : {}) });
+          log.add({ events: usageEvents(turnId, usage), ...(typeof cost === "number" ? { costMillicents: paidBefore + millicentsOf(cost) } : {}) });
         });
       }),
     );
     const short = cutShort(ended, log);
     if (short) return yield* short;
-    const text = log.answer();
-    return text ? { ...log.facts(), text } : yield* turnFailure("failed", "The model answered with no text", log.facts());
+    return { said, calls: calls.all() };
+  });
+
+const ask = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal): Effect.Effect<TurnResult, TurnFailure> =>
+  Effect.gen(function* () {
+    const log = makeTurnLog(request.onOutput);
+    const messages: Array<Schema.JsonObject> = [...(request.history ?? []), { role: "user", content: request.prompt }].map(({ role, content }) => ({ role, content }));
+    for (let round = 1; round <= MAX_ROUNDS; round++) {
+      const { said, calls } = yield* askOnce(request, settings, signal, log, messages);
+      if (calls.length === 0) {
+        const text = said.trim();
+        return text ? { ...log.facts(), text } : yield* turnFailure("failed", "The model answered with no text", log.facts());
+      }
+      messages.push(...(yield* answerCalls(request, log, round, said, calls)));
+    }
+    return yield* turnFailure("failed", `The model was still calling tools after ${MAX_ROUNDS} answers`, log.facts());
   });
 
 const models = modelsPerInstance(({ setup }) => listModels(setup));
@@ -196,7 +219,7 @@ const fallbackOptions = [effortOption(REASONING_LEVELS)];
 
 export const openAiCompatProvider: AgentProvider = {
   info: openAiCompatInfo,
-  capabilities: { resume: false, fork: false, images: false, models: true },
+  capabilities: { resume: false, fork: false, images: false, models: true, tools: true },
   // Without an address or a key there is nowhere this conversation was meant to go.
   missingSetup: ({ baseUrl, apiKey }) => (baseUrl || apiKey ? undefined : "it has no base URL or API key"),
   // There is no program to look for: a service can be called from any machine.

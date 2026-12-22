@@ -5555,6 +5555,12 @@ Response: 200
                     }
                   ]
                 }
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             },
             "required": [

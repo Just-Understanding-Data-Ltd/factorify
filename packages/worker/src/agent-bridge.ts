@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClaimSpendLimits, paidCallRefusal } from "@tx-agent-kit/application/control-plane/worker";
-import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type WantedSettings } from "@tx-agent-kit/provider-core";
+import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnTool, type WantedSettings } from "@tx-agent-kit/provider-core";
 import { providerForProtocol } from "@tx-agent-kit/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
@@ -52,6 +52,7 @@ interface AgentTurn {
     | (WantedSettings & {
         readonly timeoutMs: number;
         readonly model: string | undefined;
+        readonly tools?: ReadonlyArray<TurnTool> | undefined;
         /** The agent's own record of the conversation is not to be used: it is told what was said. */
         readonly replay?: boolean | undefined;
       })
@@ -237,6 +238,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
         model: modelToUse,
         reasoning: turn.stage?.reasoning,
         options: turn.stage?.options,
+        tools: turn.stage?.tools,
         // One that keeps its own conversations does not read `history`.
         prompt: turn.stage && conversation === undefined && provider.capabilities.resume ? withConversation(said, fullPrompt) : fullPrompt,
         ...(conversation ? { conversation } : {}),

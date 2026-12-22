@@ -13,6 +13,8 @@ export type { SessionConfigOption, SessionUpdate, ToolCallUpdate } from "@agentc
 export type Scene =
   /** Answers ANSWER. */
   | "answers"
+  /** Calls the tool in GIVEN_TOOL with its input, and answers what the tool told it. */
+  | "uses a tool"
   /** Reports that SOMETHING_BROKE. */
   | "fails"
   | "is rate limited"
@@ -26,6 +28,8 @@ export type Scene =
 
 export const ANSWER = "Hello there";
 export const SOMETHING_BROKE = "Something broke";
+/** What the agent calls when it uses a tool. */
+export const GIVEN_TOOL = { name: "look_up_price", input: { sku: "A1" } };
 
 /** A program or a server in the place of the real agent. */
 export interface StandIn {
@@ -72,7 +76,10 @@ export interface Recording {
 }
 
 /** What a program that runs once per turn prints in each scene. */
-export type CliRecordings = Readonly<Record<"answers" | "fails" | "is rate limited" | "is signed out", Recording>>;
+export type CliRecordings = Readonly<Record<"answers" | "fails" | "is rate limited" | "is signed out", Recording>> & {
+  /** Left out for a program that cannot be given tools. ANSWER stands for what the tool told it. */
+  readonly "uses a tool"?: Recording;
+};
 
 const GARBAGE = ["\u0000\u0007not json", '{"type":"assistant","message":', "null", "42", '{"type":7,"message":[{}],"result":[],"error":3}', "{}"];
 
@@ -81,7 +88,7 @@ export const cliStandIn =
   (recordings: CliRecordings, listing?: { readonly argument: string; readonly lines: ReadonlyArray<object> }) =>
   (scene: Scene, dir: string): StandIn => {
     const recording: Recording =
-      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
+      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : (recordings[scene] ?? { lines: [] });
     const printed = recording.lines.map((line) => JSON.stringify(line));
     const text = (lines: ReadonlyArray<string>) => lines.map((line) => `${line}\n`).join("");
     return program(dir, "fake-cli.ts", {
@@ -89,6 +96,7 @@ export const cliStandIn =
       stderr: recording.stderr ?? "",
       exitCode: String(recording.exitCode ?? 0),
       ...(scene === "hangs" ? { hangs: "" } : {}),
+      ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
       ...(listing ? { listingArgument: listing.argument, listing: text(listing.lines.map((line) => JSON.stringify(line))) } : {}),
     });
   };
@@ -108,7 +116,10 @@ export const talkingStandIn =
       type,
       lines.flatMap((line) => [...(isGarbled ? GARBAGE : []), JSON.stringify(line)]),
     ]);
-    return program(dir, "fake-talk.ts", { plan: JSON.stringify({ ...talk, answers: Object.fromEntries(printed) } satisfies TalkPlan) });
+    return program(dir, "fake-talk.ts", {
+      plan: JSON.stringify({ ...talk, answers: Object.fromEntries(printed) } satisfies TalkPlan),
+      ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
+    });
   };
 
 interface ClaudeRecording extends Recording {
@@ -131,6 +142,7 @@ export const claudeStandIn =
       exitCode: String(exitCode),
       introduction: introduction(models),
       ...(scene === "hangs" ? { hangs: "" } : {}),
+      ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
     });
   };
 
@@ -174,6 +186,7 @@ export const acpSetting = (id: string, value: string | boolean): string => `"con
 
 const PROMPT_ENDS: Readonly<Record<Scene, Partial<AcpPlan>>> = {
   answers: {},
+  "uses a tool": {},
   "answers among garbage": { garbled: true },
   fails: { updates: [], ends: { error: { code: -32603, message: "Internal error", data: SOMETHING_BROKE } } },
   "is rate limited": { updates: [], ends: { error: { code: -32603, message: "Internal error", data: "429: rate limit exceeded" } } },
@@ -190,6 +203,7 @@ export const acpStandIn =
   (plan: Partial<AcpPlan> = {}, odd: Partial<WrittenPlan> = {}) =>
   (scene: Scene, dir: string): StandIn =>
     program(dir, "fake-acp.ts", {
+      ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
       plan: JSON.stringify({ ...({
         protocolVersion: 1,
         capabilities: { loadSession: true, promptCapabilities: { image: true } },

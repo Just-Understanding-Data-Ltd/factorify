@@ -1,6 +1,7 @@
 /** Stands in for an agent that is talked to while its turn runs: it answers each command, a JSON line, with recorded lines. */
 import { createInterface } from "node:readline";
 import { note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
+import { withToolAnswer } from "./fake-tools.ts";
 import { decodeCommand, decodePlan } from "./talk-plan.ts";
 
 noteStart();
@@ -14,9 +15,10 @@ dieAfter("start");
 if (stays) setInterval(() => undefined, 1_000);
 
 const input = createInterface({ input: process.stdin });
-input.on("line", (line) => {
+input.on("line", async (line) => {
   note("seen", `${line}\n`);
   const { type } = decodeCommand(line);
   if (stays && type === "prompt") startStubbornHelper();
-  process.stdout.write((answers[type] ?? []).map((answer) => `${answer}\n`).join(""), () => dieAfter(type));
+  const lines = (answers[type] ?? []).map((answer) => `${answer}\n`).join("");
+  process.stdout.write(type === "prompt" ? await withToolAnswer(lines) : lines, () => dieAfter(type));
 });

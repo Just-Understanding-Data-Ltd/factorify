@@ -61,6 +61,18 @@ const Record = Schema.Union([
     result: lenient(partOf<NonNullable<Event<"compaction_end">["result"]>>()({ usage: lenient(Usage) })),
   }),
   partOf<Event<"agent_settled">>()({ type: Schema.Literal("agent_settled") }),
+  partOf<Event<"tool_execution_start">>()({
+    type: Schema.Literal("tool_execution_start"),
+    toolCallId: Schema.String,
+    toolName: Schema.String,
+    args: lenient(Schema.Json),
+  }),
+  partOf<Event<"tool_execution_end">>()({
+    type: Schema.Literal("tool_execution_end"),
+    toolCallId: Schema.String,
+    toolName: Schema.String,
+    isError: lenient(Schema.Boolean),
+  }),
   partOf<RpcExtensionUIRequest>()({ type: Schema.Literal("extension_ui_request"), id: Schema.String }),
   partOf<Answer<"get_state">>()({
     type: response,
@@ -128,6 +140,11 @@ const readEnd = ({ content = [], usage, stopReason = "stop", errorMessage }: typ
   };
 };
 
+/** Every tool a turn has is one that it was lent. */
+const toolEvent = (turnId: string, toolCallId: string, more: Pick<NormalizedStreamEvent, "status" | "title" | "detailText">): Heard => ({
+  events: [{ itemId: `${turnId}_tool_${toolCallId}`, itemType: "mcp_tool_call", ...more }],
+});
+
 const NOTHING: Heard = { events: [] };
 
 const readResponse = (answer: Extract<typeof Record.Type, { type: "response" }>): Heard => {
@@ -155,6 +172,10 @@ export const hear = (line: string, turnId: string, seq: number): Heard => {
       return readEnd(record.message, turnId, seq);
     case "compaction_end":
       return { ...NOTHING, ...costOf(record.result?.usage) };
+    case "tool_execution_start":
+      return toolEvent(turnId, record.toolCallId, { status: "inProgress", title: record.toolName, detailText: JSON.stringify(record.args ?? {}, null, 2) });
+    case "tool_execution_end":
+      return toolEvent(turnId, record.toolCallId, { status: record.isError ? "failed" : "completed", title: record.toolName, detailText: "" });
     // Not "agent_end": pi may still try again, or make its conversation shorter and go on.
     case "agent_settled":
       return { ...NOTHING, isOver: true };

@@ -296,6 +296,26 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/control-plane/local-files.test.ts
+  - id: INV-WF-054
+    rule: "An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/sdk/src/tool.test.ts
+  - id: INV-WF-055
+    rule: "The tools of an agent shall come from the workflow's code alone, whatever the arm: an arm shall not set them, and of each tool only its name shall be kept, in the factory's listing and with the step that gave it. A step that carries a conversation on shall give the agent only its own tools. Two tools with one name shall fail the step before anything is asked."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/sdk/src/tool.test.ts
+  - id: INV-WF-056
+    rule: "When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-057
+    rule: "The tools of a turn shall be served to its agent's program on this machine's own address only, for as long as the turn lasts, and to nobody without that turn's token, which shall never be in an argument or a file. The agent shall be allowed these tools and nothing else that it is not allowed without them. When the turn ends, the server and every call under way shall end with it."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/providers/testing/src/contract.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

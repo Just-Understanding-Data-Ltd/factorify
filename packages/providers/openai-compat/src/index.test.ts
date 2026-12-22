@@ -1,6 +1,7 @@
 import { createServer, type ServerResponse } from "node:http";
-import { ANSWER, describeProvider, failureOf, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@tx-agent-kit/provider-testing";
-import { Effect, Fiber } from "effect";
+import type { TurnTool } from "@tx-agent-kit/provider-core";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@tx-agent-kit/provider-testing";
+import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { openAiCompatProvider } from "./index";
 
@@ -10,10 +11,22 @@ const ended = (reason: string) => ({ choices: [{ delta: { content: "" }, finish_
 const DONE = "data: [DONE]\n\n";
 const USAGE = { choices: [], usage: { total_tokens: 42 } };
 
+/** Pieces of a call, whose arguments are cut in the middle. */
+const calls = (id: string, name: string, input: string, index = 0) => [
+  { choices: [{ delta: { tool_calls: [{ index, id, type: "function", function: { name, arguments: input.slice(0, 5) } }] } }] },
+  { choices: [{ delta: { tool_calls: [{ index, function: { arguments: input.slice(5) } }] } }] },
+];
+const Told = Schema.fromJsonString(
+  Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.NullOr(Schema.String), tool_call_id: Schema.optionalKey(Schema.String) })) }),
+);
+/** What its tools have told the model so far. */
+const toldIn = (body: string) => Schema.decodeSync(Told)(body).messages.filter(({ role }) => role === "tool");
+
 const refuse = (response: ServerResponse, status: number, message: string) => {
   response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: { message } }));
 };
-const SCENES: Readonly<Record<Scene, (response: ServerResponse) => void>> = {
+type Respond = (response: ServerResponse, body: string) => void;
+const SCENES: Readonly<Record<Scene, Respond>> = {
   answers: (response) => {
     const text = data(said("Hello "), said("there"), USAGE) + DONE;
     // Pieces of a stream end anywhere, also in the middle of a word.
@@ -24,6 +37,10 @@ const SCENES: Readonly<Record<Scene, (response: ServerResponse) => void>> = {
   fails: (response) => refuse(response, 500, SOMETHING_BROKE),
   "is rate limited": (response) => refuse(response, 429, "slow down"),
   "is signed out": (response) => refuse(response, 401, "Incorrect API key provided"),
+  "uses a tool": (response, body) => {
+    const [told] = toldIn(body);
+    response.end(data(...(told ? [said(told.content ?? ""), ended("stop")] : [...calls("call_1", GIVEN_TOOL.name, JSON.stringify(GIVEN_TOOL.input)), ended("tool_calls")]), USAGE) + DONE);
+  },
   "says nothing": (response) => response.end(DONE),
   hangs: (response) => response.write(data(said("Hello "))),
 };
@@ -40,7 +57,7 @@ const listModels = (response: ServerResponse) => {
 };
 
 /** A server on this machine in the place of the service. */
-const serve = async (respond: (response: ServerResponse) => void, models: (response: ServerResponse) => void = listModels): Promise<StandIn> => {
+const serve = async (respond: Respond, models: (response: ServerResponse) => void = listModels): Promise<StandIn> => {
   let seen = "";
   let starts = 0;
   const open = new Set<ServerResponse>();
@@ -49,8 +66,12 @@ const serve = async (respond: (response: ServerResponse) => void, models: (respo
     response.on("close", () => open.delete(response));
     starts += 1;
     seen += `${request.url} ${JSON.stringify(request.headers)}\n`;
-    request.on("data", (text) => (seen += String(text)));
-    request.on("end", () => (request.url === "/v1/models" ? models(response) : respond(response)));
+    let body = "";
+    request.on("data", (text) => {
+      seen += String(text);
+      body += String(text);
+    });
+    request.on("end", () => (request.url === "/v1/models" ? models(response) : respond(response, body)));
   });
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
   onTestFinished(() => {
@@ -132,6 +153,51 @@ describe("an OpenAI-compatible service", () => {
     const models = await Effect.runPromise(openAiCompatProvider.models(trial.instance));
     const levels = models.map(({ options }) => options?.flatMap((option) => (option.type === "select" ? option.options.map(({ id }) => id) : [])));
     expect(levels).toEqual([undefined, ["minimal", "low", "medium", "high", "xhigh", "max"], [], []]);
+  });
+
+  describe("with tools", () => {
+    const tool = (name: string, call: TurnTool["call"]): TurnTool => ({ name, description: "", inputSchema: { type: "object" }, call });
+    const says = (name: string) => tool(name, (input) => Effect.succeed({ text: `${name} ${JSON.stringify(input)}`, isError: false }));
+
+    it("offers them, and tells the model of each call by its id, also of one that cannot be made", async () => {
+      const wanted = [...calls("c1", "one", '{"a":1}'), ...calls("c2", "two", '{"b":', 1), ...calls("c3", "three", "{}", 2), ...calls("c4", "fails", "{}", 3)];
+      const told: Array<ReturnType<typeof toldIn>> = [];
+      const respond: Respond = (response, body) => {
+        told.push(toldIn(body));
+        const usage = (cost: number) => ({ choices: [], usage: { total_tokens: 42, cost } });
+        response.end(told.length === 1 ? data(said("Let me look."), ...wanted, ended("tool_calls"), usage(0.02)) + DONE : data(said(ANSWER), ended("stop"), usage(0.01)) + DONE);
+      };
+      const fails = tool("fails", () => Effect.succeed({ text: "No such page", isError: true }));
+      const trial = await tryTurn(openAiCompatProvider, () => serve(respond), "answers", { tools: [says("one"), says("two"), fails] });
+      // What it said before it called them is not its answer, and both requests are paid for.
+      expect(await trial.run()).toMatchObject({ success: { text: ANSWER, costMillicents: 3_000 } });
+      expect(trial.seen()).toContain('"tools":[{"type":"function","function":{"name":"one","description":"","parameters":{"type":"object"}}}');
+      expect(told[1]?.map(({ tool_call_id, content }) => [tool_call_id, content])).toEqual([
+        ["c1", 'one {"a":1}'],
+        ["c2", "Error: The arguments are not a JSON object"],
+        ["c3", 'Error: There is no tool "three"'],
+        ["c4", "Error: No such page"],
+      ]);
+      const ends = trial.outputs.flatMap(({ events }) => events).filter(({ itemType, status }) => itemType === "mcp_tool_call" && status !== "inProgress");
+      expect(ends.map(({ title, status }) => [title, status])).toEqual([["one", "completed"], ["two", "failed"], ["three", "failed"], ["fails", "failed"]]);
+    });
+
+    it("tells apart calls that a service gives one number, or none", async () => {
+      const unnumbered = ["x", "y"].map((id) => ({ choices: [{ delta: { tool_calls: [{ id, function: { name: "one", arguments: `{"id":"${id}"}` } }] } }] }));
+      const respond: Respond = (response, body) => {
+        const told = toldIn(body);
+        response.end(data(...(told.length > 0 ? [said(told.map(({ content }) => content).join(" "))] : [...calls("a", "one", '{"id":"a"}'), ...calls("b", "one", '{"id":"b"}'), ...unnumbered])) + DONE);
+      };
+      const trial = await tryTurn(openAiCompatProvider, () => serve(respond), "answers", { tools: [says("one")] });
+      expect(await trial.run()).toMatchObject({ success: { text: 'one {"id":"a"} one {"id":"b"} one {"id":"x"} one {"id":"y"}' } });
+    });
+
+    it("stops a model that never stops calling them", async () => {
+      const respond: Respond = (response) => response.end(data(...calls("c1", "one", "{}"), ended("tool_calls")) + DONE);
+      const trial = await tryTurn(openAiCompatProvider, () => serve(respond), "answers", { tools: [says("one")] });
+      expect(await trial.run()).toMatchObject({ failure: { reason: "failed", message: "The model was still calling tools after 50 answers" } });
+      expect(trial.starts()).toBe(50);
+    });
   });
 
   it("still runs a turn with a level when the service lists no models", async () => {

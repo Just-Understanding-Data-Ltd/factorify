@@ -18,6 +18,7 @@ const cursorAgent: AcpAgent = {
   bin: "cursor-agent",
   args: ["acp"],
   images: true,
+  tools: false,
   homeVariable: "CURSOR_CONFIG_DIR",
   keyVariable: "CURSOR_API_KEY",
   authMethodId: "cursor_login",

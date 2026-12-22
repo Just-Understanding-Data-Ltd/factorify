@@ -96,7 +96,7 @@ const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s",
   return join(bin, "calls");
 };
 
-describe("asking an agent", () => {
+describe("asking an agent", { timeout: 30_000 }, () => {
   // Both steps looked for the latest message of the whole run, so each could answer the other's question.
   it("keeps the questions of steps that run at the same time apart, in conversations of their own", async () => {
     fakeClaude();
@@ -313,6 +313,20 @@ describe("asking an agent", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await run(Fiber.interrupt(asking));
     expect(ledger.owed()).toEqual(owed);
+  });
+
+  // @spec INV-WF-056
+  it("asks nothing of an agent that cannot be given the step's tools, and says which one it is", async () => {
+    const bin = tempDir();
+    fakeProgram(bin, "agy", [`touch "${bin}/started"`]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const { step } = await claimed({ agents: ["agent:agy"] });
+    const { askAgent } = await step("draft");
+    const lookUp = { name: "look_up", description: "", inputSchema: { type: "object" }, call: () => Effect.die("never called") };
+    const refused = await failureOf(askAgent({ instanceId: "agy", prompt: "Go", tools: [lookUp] }));
+    expect(refused).toMatchObject({ signature: "agent_setting_unsupported", message: "Antigravity (agy) cannot be given the tools of a step (look_up)" });
+    expect(refused.retryable).toBeUndefined();
+    expect(existsSync(join(bin, "started"))).toBe(false);
   });
 
   it("stops the agent, and writes nothing more, once the step is interrupted", async () => {

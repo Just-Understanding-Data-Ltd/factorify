@@ -24,7 +24,9 @@ export type FakeFile =
   /** Its answer to the first thing it is asked: what it has. Without one it never answers. */
   | "introduction"
   /** Lines of sh that answer a prompt, instead of recorded lines. */
-  | "script";
+  | "script"
+  /** The tool that the agent calls, with its input. */
+  | "tool";
 
 export const [, , folder = "", ...args] = process.argv;
 

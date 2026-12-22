@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import type { SDKControlResponse, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as Schema from "effect/Schema";
 import { args, folder, note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
+import { withToolAnswer } from "./fake-tools.ts";
 
 const decodeIntroduction = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 const decodeInput = Schema.decodeSync(
@@ -33,10 +34,10 @@ const runScript = (prompt: string) => {
   script.on("exit", (code) => end(code ?? 143));
 };
 
-const printLines = (lines: string) => {
+const printLines = async (lines: string) => {
   const hangs = written("hangs") !== undefined;
   if (hangs) startStubbornHelper();
-  process.stdout.write(lines);
+  process.stdout.write(await withToolAnswer(lines));
   process.stderr.write(written("stderr") ?? "");
   const exitCode = Number(written("exitCode"));
   if (hangs) setInterval(() => undefined, 1_000);
@@ -49,7 +50,7 @@ const receive = (line: string) => {
   const input = decodeInput(line);
   if (input.type === "user") {
     const lines = written("lines");
-    return lines === undefined ? runScript(input.message.content.map(({ text }) => text).join("")) : printLines(lines);
+    return lines === undefined ? runScript(input.message.content.map(({ text }) => text).join("")) : void printLines(lines);
   }
   const introduction = written("introduction");
   if (introduction === undefined) return undefined;

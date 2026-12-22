@@ -10,7 +10,7 @@ import {
 } from "@tx-agent-kit/application/control-plane/worker";
 import { buildSanitizedOAuthEnv, runProcess } from "@tx-agent-kit/provider-core/node";
 import { providerById, providerForProtocol } from "@tx-agent-kit/provider-registry";
-import type { WantedSettings } from "@tx-agent-kit/provider-core";
+import type { TurnTool, WantedSettings } from "@tx-agent-kit/provider-core";
 import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS } from "@tx-agent-kit/sdk/protocol";
 import { choiceOf } from "@tx-agent-kit/sdk/settings";
 import { Effect, Option, Schema } from "effect";
@@ -93,6 +93,7 @@ export interface AgentQuestion extends WantedSettings {
   readonly sessionId: string;
   /** A conversation to carry on. What was said in it after the thread's last answer is left out. */
   readonly thread?: CarriedThread | undefined;
+  readonly tools?: ReadonlyArray<TurnTool> | undefined;
   readonly spendLimits: ClaimSpendLimits | undefined;
   /** Claims a message for this question, to answer it or to carry on right after it; false when another question has it. */
   readonly takeWaiting: (message: AgentThread[number]) => boolean;
@@ -205,6 +206,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
           model: sameAgent ? model : undefined,
           ...settings,
+          tools: question.tools,
           replay: isCopy && !(atHand && provider.capabilities.fork),
         },
       });

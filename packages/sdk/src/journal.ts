@@ -3,6 +3,7 @@
  * worker's journal speaks HTTP to the control plane; the one in ./testing.ts keeps it in memory.
  */
 import type { MadeMedia, MediaRequest } from "@tx-agent-kit/media-core";
+import type { TurnTool } from "@tx-agent-kit/provider-core";
 import { type Effect, type Option, Schema, type Scope } from "effect";
 import type {
   AgentChoice,
@@ -75,6 +76,8 @@ export interface AgentAsk extends AgentChoice {
    */
   readonly thread?: AgentThread;
   readonly timeoutSec?: number;
+  /** Tools of the workflow's own. An agent that cannot be given any fails the step before it is asked. */
+  readonly tools?: ReadonlyArray<TurnTool>;
 }
 
 export interface AgentReply {

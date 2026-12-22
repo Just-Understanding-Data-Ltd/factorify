@@ -83,6 +83,8 @@ const text = (said: string): Block => ({ type: "text", text: said, citations: nu
 const thinking = (thought: string): Block => ({ type: "thinking", thinking: thought, signature: "s" });
 const ls: Block = { type: "tool_use", id: "tool_1", name: "Bash", input: { command: "ls -la", opts: { all: [true] } } };
 
+const lookUp: Block = { type: "tool_use", id: "tool_2", name: "mcp__factorify__look_up_price", input: { sku: "A1" } };
+
 const spent = { duration_ms: 1, duration_api_ms: 1, num_turns: 1, stop_reason: null, total_cost_usd: 0, usage, modelUsage: {}, permission_denials: [] };
 const result = (fields: Partial<SDKResultSuccess>): SDKResultSuccess => ({ ...place, ...spent, type: "result", subtype: "success", is_error: false, result: "", ...fields });
 const brokeOff = (errors: ReadonlyArray<string>): SDKResultError => ({ ...place, ...spent, type: "result", subtype: "error_max_turns", is_error: true, errors: [...errors] });
@@ -100,6 +102,7 @@ const MODELS: ReadonlyArray<ModelInfo> = [
 const standIn = claudeStandIn(
   {
     answers: { lines: [init, writes("Hello "), writes("there"), assistant([text(ANSWER)]), result({ result: ANSWER, total_cost_usd: 0.0123 })] },
+    "uses a tool": { lines: [init, assistant([lookUp]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
     fails: { lines: [init, brokeOff([SOMETHING_BROKE])], exitCode: 1 },
     "is rate limited": { lines: [init, result({ is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
     "is signed out": { lines: [init, result({ is_error: true, result: "Not logged in \u00b7 Please run /login" })], exitCode: 1 },
@@ -133,6 +136,28 @@ describe("Claude Code's program", { timeout: 30_000 }, () => {
     expect(sent).toHaveLength(2);
     expect(sent[0]).toMatch(/"request":\{"subtype":"initialize"\}/);
     expect(sent[1]).toContain('"text":"Go"');
+  });
+
+  it("is allowed the turn's tools and nothing more, and no argument holds their token", async () => {
+    const tool = (name: string) => ({ name, description: "", inputSchema: {}, call: () => Effect.succeed({ text: "", isError: false }) });
+    const { args, env } = await start({ tools: [tool("look_up"), tool("note")] });
+    const server = {
+      type: "http",
+      url: "${FACTORIFY_TOOLS_URL}",
+      headers: { Authorization: "Bearer ${FACTORIFY_TOOLS_TOKEN}" },
+      timeout: 86_400_000,
+      alwaysLoad: true,
+    };
+    const { args: bare } = await start();
+    expect(args.filter((arg) => !bare.includes(arg))).toEqual([
+      "--allowedTools=mcp__factorify__look_up,mcp__factorify__note",
+      "--mcp-config",
+      JSON.stringify({ mcpServers: { factorify: server } }),
+    ]);
+    expect(env["FACTORIFY_TOOLS_TOKEN"]).toMatch(/.{40}/);
+    expect(args.join(" ")).not.toContain(env["FACTORIFY_TOOLS_TOKEN"]);
+    // It would otherwise answer without a tool that takes over two minutes.
+    expect(env["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"]).toBe("0");
   });
 
   it("starts, resumes and forks a conversation", async () => {
@@ -263,6 +288,11 @@ describe("Claude Code's messages", () => {
     expect(out.events.map((e) => e.itemType)).toEqual(["reasoning", "command_execution", "message_delta", "token_usage"]);
     expect(out.events[1]).toMatchObject({ title: "ls -la", detailText: JSON.stringify({ command: "ls -la", opts: { all: [true] } }, null, 2) });
     expect(out.events[3]).toMatchObject({ usedTokens: 1020, cachedTokens: 400 });
+  });
+
+  it("do not judge a tool of a server's by its name", () => {
+    const itemType = (name: string) => readOne(assistant([{ type: "tool_use", id: "t1", name, input: {} }])).events[0]?.itemType;
+    expect(["mcp__factorify__write_note", "WebSearch"].map(itemType)).toEqual(["mcp_tool_call", "web_search"]);
   });
 
   // A failed turn is {"type":"result","is_error":true}; it was read as the assistant's answer, so

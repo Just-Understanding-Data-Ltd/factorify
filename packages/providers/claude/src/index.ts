@@ -1,5 +1,5 @@
 /** Claude Code, through its vendor's Agent SDK and the program that is installed on this machine. */
-import type { ModelInfo, Options } from "@anthropic-ai/claude-agent-sdk";
+import type { McpHttpServerConfig, ModelInfo, Options } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentProvider,
   chosenModel,
@@ -17,7 +17,20 @@ import {
   type TurnResult,
   type TurnSettings,
 } from "@tx-agent-kit/provider-core";
-import { agentEnvironment, isInstalled, modelsFolder, prepared, programSignIn, turnOutcome } from "@tx-agent-kit/provider-core/node";
+import {
+  agentEnvironment,
+  isInstalled,
+  modelsFolder,
+  prepared,
+  programSignIn,
+  TOOL_PATIENCE_SEC,
+  TOOL_SERVER,
+  type ToolServer,
+  TOOLS_TOKEN,
+  TOOLS_URL,
+  turnOutcome,
+  withTools,
+} from "@tx-agent-kit/provider-core/node";
 import { Effect, Option, Schema, Stream } from "effect";
 import { claudeInfo } from "./info";
 import { messageReader } from "./messages";
@@ -37,12 +50,24 @@ const ISOLATION = {
   settings: { disableAllHooks: true },
   // As an argument it works with any version of the program. There is no secret in it.
   settingsDelivery: "argv",
+  // As well. It fills in the variables that TOOLS names itself.
+  mcpServersDelivery: "argv",
   permissionMode: "dontAsk",
   strictMcpConfig: true,
   // Left out, it is an empty prompt instead of Claude Code's own.
   systemPrompt: { type: "preset", preset: "claude_code" },
 } as const satisfies Options;
 const NO_COMMANDS = { "disable-slash-commands": null };
+
+/** Where the turn's own tools are. Both are given as variables, so that no argument holds the token. */
+const TOOLS: McpHttpServerConfig = {
+  type: "http",
+  url: `\${${TOOLS_URL}}`,
+  headers: { Authorization: `Bearer \${${TOOLS_TOKEN}}` },
+  timeout: TOOL_PATIENCE_SEC * 1000,
+  // Otherwise it may have to search for them first.
+  alwaysLoad: true,
+};
 
 /** The program and environment of one instance. */
 const programOptions = ({ setup, host }: ProviderInstance) => ({
@@ -63,16 +88,20 @@ const programOptions = ({ setup, host }: ProviderInstance) => ({
 
 const nameOf = (model: string) => chosenModel(model, /^claude-cli:/) ?? DEFAULT_MODEL;
 
-const turnOptions = (request: TurnRequest, settings: TurnSettings) => {
+const turnOptions = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined) => {
   const { model, conversation, workspacePath } = request;
   const effort = settings[EFFORT];
+  const program = programOptions(request);
   return {
-    ...programOptions(request),
+    ...program,
+    // It would otherwise go on without the answer of a tool that takes over two minutes.
+    ...(tools ? { env: tools.within({ ...program.env, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0" }) } : {}),
     cwd: workspacePath,
     model: nameOf(model),
     includePartialMessages: true,
-    // The only servers whose tools the agent has. A turn's own tools belong here.
-    mcpServers: {},
+    // The only servers whose tools the agent has. Any other tool that needs a permission is still turned down.
+    mcpServers: tools ? { [TOOL_SERVER]: TOOLS } : {},
+    allowedTools: tools?.names.map((name) => `mcp__${TOOL_SERVER}__${name}`) ?? [],
     ...(conversation ? { resume: conversation.nativeSessionId, forkSession: conversation.fork === true } : {}),
     // Not as the SDK's own option: the program says which levels there are, and may know newer ones.
     // It runs a level its model does not have as the next one below it, so there are no fallbackOptions.
@@ -148,7 +177,7 @@ const decodeAuthStatus = Schema.decodeUnknownOption(
 
 export const claudeProvider: AgentProvider = {
   info: claudeInfo,
-  capabilities: { resume: true, fork: true, images: false, models: true },
+  capabilities: { resume: true, fork: true, images: false, models: true, tools: true },
   missingSetup: () => undefined,
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
   models,
@@ -157,10 +186,14 @@ export const claudeProvider: AgentProvider = {
       const refused = imagesRefused(displayName, request.images);
       if (refused) return yield* refused;
       const settings = yield* settingsFor({ displayName, models: models(request) }, nameOf(request.model), request);
-      const options = turnOptions(request, settings);
-      const session = yield* openSession(request.prompt, options);
-      return yield* converse(session, request, options.pathToClaudeCodeExecutable);
-    }).pipe(Effect.scoped),
+      return yield* withTools(displayName, request.tools, (tools) =>
+        Effect.gen(function* () {
+          const options = turnOptions(request, settings, tools);
+          const session = yield* openSession(request.prompt, options);
+          return yield* converse(session, request, options.pathToClaudeCodeExecutable);
+        }).pipe(Effect.scoped),
+      );
+    }),
   signIn: programSignIn(BIN, HOME_VARIABLE, {
     loginArgs: ["auth", "login"],
     hosts: ["claude.ai", "claude.com", "anthropic.com"],

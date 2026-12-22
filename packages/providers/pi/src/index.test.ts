@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { turnProcess } from "@tx-agent-kit/provider-core/node";
 import { ANSWER, describeProvider, type RequestChanges, SOMETHING_BROKE, type Talk, talkingStandIn, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
@@ -94,8 +95,15 @@ const answer = ended({
   ],
   usage: usage(518, 0.02),
 });
+const lookUp = { toolCallId: "call_1", toolName: "mcp__factorify__look_up_price" };
 const talks = {
   answers: talk(...streamed, ...answer, settled),
+  "uses a tool": talk(
+    { type: "tool_execution_start", ...lookUp, args: { sku: "A1" } },
+    { type: "tool_execution_end", ...lookUp, result: {}, isError: false },
+    ...said(ANSWER),
+    settled,
+  ),
   fails: talk(...failed(SOMETHING_BROKE), settled),
   "is rate limited": talk(...failed("429 rate_limit_error"), settled),
   "is signed out": refused("No API key found for anthropic. Use /login to sign in."),
@@ -143,6 +151,18 @@ describe("Pi's command", () => {
     const bare = "--mode rpc --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --no-approve --offline";
     expect(start().replace(/--session-dir \S+/, "--session-dir X")).toBe(`${bare} --session-dir X`);
     expect(piAgent.listModels?.start.args.join(" ")).toBe(bare.replace("rpc", "rpc --no-session"));
+  });
+
+  it("is allowed the turn's tools and nothing more, and no argument or file holds their token", () => {
+    const server = { url: "http://127.0.0.1:4321/mcp", token: "the-token", names: ["look_up", "note"], within: (env: Readonly<Record<string, string>>) => env, wasAsked: () => true };
+    const { args } = turnProcess(piAgent, turnRequest(), {}, server);
+    const extension = args.find((arg) => arg.endsWith(".js")) ?? "";
+    expect(args.slice(0, -2).join(" ").replace(extension, "X")).toBe(
+      "--mode rpc --no-extensions --extension builtin:mcp --extension X --tools mcp__factorify__look_up,mcp__factorify__note " +
+        "--no-skills --no-context-files --no-prompt-templates --no-approve --offline",
+    );
+    expect(extension).toMatch(/\/isolated\/\.pi\/factorify-tools\.js$/);
+    expect(readFileSync(extension, "utf8")).not.toMatch(/the-token|4321/);
   });
 
   it("takes a prompt that looks like a flag or a file, has lines, or is longer than an argument may be", () => {

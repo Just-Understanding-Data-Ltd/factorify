@@ -52,6 +52,7 @@ A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Curso
 - **`runTurn`** starts, continues or forks a conversation. It hands on what the agent says as one kind of event, and answers with the text, the tokens used and the cost, or fails with a `TurnFailure` that says why and whether another try may help. Interrupting it ends the agent and every program it started.
 - **`signIn`** says whether the agent is signed in, and how to do so.
 - **`models`** lists what an instance offers, as the program or service itself says, without a turn. Settings belong to a model: each has its own list of descriptors, a choice or a switch. One of them may have the role `reasoning`, which a turn's `reasoning` sets, because agents name that differently.
+- **`tools`** of a turn are functions the agent may call. A program is lent them by a small MCP server on 127.0.0.1 with a token of its own, which ends with the turn (`tool-server.ts`). A provider without the capability refuses such a turn.
 - **`isPresent`** says whether its program is on this machine, and **`capabilities`** what it can do. Callers check these, never a provider's id.
 
 A row of `provider_credentials` is an *instance*: a provider's protocol with a sign-in or key, home and address of its own. A step names an instance. The worker finds its provider by the protocol, and tells the control plane which models each instance on its machine offers. The control plane serves that with the provider as `offered`.

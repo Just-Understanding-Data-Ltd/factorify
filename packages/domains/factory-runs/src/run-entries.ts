@@ -11,8 +11,8 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "dr
 import { Option, Schema } from "effect";
 import { newHexId, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import {
-  type AgentChoice,
-  AgentChoiceSchema,
+  type AskedAgent,
+  AskedAgentSchema,
   type Artifact,
   ArtifactSchema,
   type EntryKind,
@@ -42,7 +42,7 @@ const OutcomeJson = Schema.fromJsonString(EntryOutcomeSchema);
 const decodeOutcome = Schema.decodeUnknownOption(OutcomeJson);
 const encodeOutcome = Schema.encodeSync(OutcomeJson);
 const decodeArtifact = Schema.decodeUnknownOption(Schema.fromJsonString(ArtifactSchema));
-const decodeAgents = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AgentChoiceSchema)));
+const decodeAgents = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AskedAgentSchema)));
 const decodeWait = Schema.decodeUnknownOption(Schema.fromJsonString(WaitSchema));
 
 /** A finished entry's outcome, or undefined while it is not finished. */
@@ -163,7 +163,7 @@ export interface EntryFinish {
   readonly score?: number | undefined;
   readonly blockers?: number | undefined;
   readonly artifact?: Artifact | undefined;
-  readonly agents?: ReadonlyArray<AgentChoice> | undefined;
+  readonly agents?: ReadonlyArray<AskedAgent> | undefined;
 }
 
 /** Save how an entry ended. The first outcome stands: false when it had already finished. */

@@ -14,6 +14,7 @@ import {
   type ProviderInfo,
   type ProviderInstance,
   type ProviderModel,
+  toolsRefused,
   type TurnFailure,
   turnFailure,
   type TurnImage,
@@ -34,6 +35,8 @@ import {
   type ProgramSignIn,
   programSignIn,
   runProcess,
+  type ToolServer,
+  withTools,
 } from "@tx-agent-kit/provider-core/node";
 import { Clock, Effect, Fiber, Option } from "effect";
 import { type Connection, type Listener, makeConnection } from "./connection";
@@ -51,6 +54,12 @@ export interface AcpAgent {
   /** What starts it as an Agent Client Protocol server. */
   readonly args: ReadonlyArray<string>;
   readonly images: boolean;
+  /**
+   * Whether it can be lent tools. The protocol has a way to, but a request for permission names a tool only
+   * in words for a person, so an agent that asks before each call cannot be allowed ours and nothing more.
+   * One that can connects to them by its own settings, which allow them: see `isolateHome`.
+   */
+  readonly tools: boolean;
   readonly signIn: ProgramSignIn;
   /** The variable that points it at another settings folder. */
   readonly homeVariable: string | undefined;
@@ -64,7 +73,8 @@ export interface AcpAgent {
    */
   readonly safeguards: ReadonlyArray<{ readonly id: string; readonly value: string }>;
   readonly permissions?: PermissionPolicy;
-  readonly isolateHome?: (realHome: string, isolatedHome: string) => IsolatedHome;
+  /** `hasTools` when the turn's tools are to be had at TOOLS_URL with TOOLS_TOKEN, both in the program's environment. */
+  readonly isolateHome?: (realHome: string, isolatedHome: string, hasTools: boolean) => IsolatedHome;
 }
 
 /** Getting ready takes seconds. The turn's own time is for the prompt. */
@@ -148,23 +158,23 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
 const withProgram = <A>(
   agent: AcpAgent,
   { setup, host }: ProviderInstance,
-  place: { readonly cwd: () => string; readonly log: TurnLog },
+  place: { readonly cwd: () => string; readonly log: TurnLog; readonly tools?: ToolServer | undefined },
   listener: Listener,
   use: (link: Connection, cwd: string) => Effect.Effect<A, TurnFailure>,
 ): Effect.Effect<A, TurnFailure> =>
   Effect.gen(function* () {
     const { info, keyVariable } = agent;
-    const { isolated, cwd } = yield* prepared(info.displayName, () => ({ isolated: agent.isolateHome?.(host.home, host.isolatedHome), cwd: place.cwd() }));
-    const process = {
-      bin: setup.binaryPath || agent.bin,
-      args: agent.args,
-      env: agentEnvironment(
-        { homeVariable: agent.homeVariable, apiKeyEnv: (key) => (keyVariable === undefined ? {} : { [keyVariable]: key }) },
-        setup,
-        host.env,
-        isolated,
-      ),
-    };
+    const { isolated, cwd } = yield* prepared(info.displayName, () => ({
+      isolated: agent.isolateHome?.(host.home, host.isolatedHome, place.tools !== undefined),
+      cwd: place.cwd(),
+    }));
+    const env = agentEnvironment(
+      { homeVariable: agent.homeVariable, apiKeyEnv: (key) => (keyVariable === undefined ? {} : { [keyVariable]: key }) },
+      setup,
+      host.env,
+      isolated,
+    );
+    const process = { bin: setup.binaryPath || agent.bin, args: agent.args, env: place.tools ? place.tools.within(env) : env };
     const link = makeConnection(listener);
     const crashed = (end: ProcessEnd | null) => crashOf(info.displayName, process.bin, end, place.log);
     return yield* Effect.acquireUseRelease(
@@ -184,7 +194,7 @@ const withProgram = <A>(
     );
   });
 
-const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResult, TurnFailure> =>
+const answerTurn = (agent: AcpAgent, request: TurnRequest, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
   Effect.suspend(() => {
     const { workspacePath } = request;
     const { permissions = readWorkspaceOnly } = agent;
@@ -193,7 +203,7 @@ const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResul
     return withProgram(
       agent,
       request,
-      { cwd: () => workspacePath, log },
+      { cwd: () => workspacePath, log, tools },
       {
         onUpdate: (params) => {
           const output = updates.read(params);
@@ -211,6 +221,11 @@ const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResul
       (link) => converse(agent, request, link, updates, log),
     );
   });
+
+const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResult, TurnFailure> => {
+  const { displayName } = agent.info;
+  return (agent.tools ? undefined : toolsRefused(displayName, request.tools)) ?? withTools(displayName, request.tools, (tools) => answerTurn(agent, request, tools));
+};
 
 /**
  * The models a new conversation offers. An agent tells a model's settings only once it is chosen, so
@@ -254,7 +269,7 @@ export const acpProvider = (agent: AcpAgent): AgentProvider => ({
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || agent.bin, host.env)),
   models: modelsPerInstance((instance) => listModels(agent, instance)),
   info: agent.info,
-  capabilities: { resume: true, fork: false, images: agent.images, models: true },
+  capabilities: { resume: true, fork: false, images: agent.images, models: true, tools: agent.tools },
   signIn: programSignIn(agent.bin, agent.homeVariable, agent.signIn),
   missingSetup: (setup) =>
     agent.keyVariable === undefined && configuredKey(setup) !== undefined

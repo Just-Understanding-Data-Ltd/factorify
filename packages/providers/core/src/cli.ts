@@ -3,12 +3,13 @@ import { Effect } from "effect";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
 import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, type ProgramSignIn, programSignIn } from "./environment";
-import { imagesRefused, reasonOf, turnFailure } from "./failure";
+import { imagesRefused, reasonOf, toolsRefused, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderModel, settingsFor, type TurnSettings } from "./model";
 import { type ProcessEnd, type ProcessInput, runProcess } from "./process";
 import { type AgentLine, type LineEvents, readStreamLine, type TurnOutput } from "./stream-line";
+import { type ToolServer, withTools } from "./tool-server";
 import { lineReader, makeTurnLog, type TurnLog } from "./turn-log";
 
 export interface CliTurn {
@@ -24,6 +25,10 @@ export interface CliTurn {
   readonly baseUrl?: string | undefined;
   /** The agent's session folder inside an isolated home, when it keeps one. */
   readonly sessionDir?: string | undefined;
+  /** The turn's tools, for an agent that can be lent some. The token is in its environment (TOOLS_TOKEN). */
+  readonly tools?: Pick<ToolServer, "url" | "names"> | undefined;
+  /** The file in an isolated home that connects the agent to them, when it needs one. */
+  readonly toolConfig?: string | undefined;
 }
 
 interface AgentProgram extends AgentVariables {
@@ -40,7 +45,7 @@ interface AgentProgram extends AgentVariables {
     readonly read: (stdout: string) => ReadonlyArray<ProviderModel> | undefined;
   };
   readonly fallbackOptions?: ReadonlyArray<OptionDescriptor>;
-  readonly turn: (turn: CliTurn) => Pick<AgentProcess, "args" | "stdinText">;
+  readonly turn: (turn: CliTurn) => Pick<AgentProcess, "args" | "stdinText"> & { readonly env?: AgentProcess["env"] };
   /** A home for background use, seeded from the user's own; absent when the program needs the real one. */
   readonly isolateHome?: (realHome: string, isolatedHome: string) => IsolatedHome;
 }
@@ -64,24 +69,24 @@ export interface TalkingAgent extends AgentProgram {
 }
 
 /** The program that runs one turn, with settings its model is known to take. */
-export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings: TurnSettings = {}): AgentProcess => {
+export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings: TurnSettings = {}, tools?: ToolServer): AgentProcess => {
   const { setup, host, model, prompt, conversation } = request;
   const isolated = agent.isolateHome?.(host.home, host.isolatedHome);
   const apiKey = configuredKey(setup);
-  return {
-    bin: setup.binaryPath || agent.bin,
-    ...agent.turn({
-      model: agent.chosenModel(model),
-      settings,
-      prompt,
-      nativeSessionId: conversation?.nativeSessionId,
-      fork: conversation?.fork,
-      apiKey,
-      ...(apiKey && setup.baseUrl ? { baseUrl: setup.baseUrl } : {}),
-      sessionDir: isolated?.sessionDir,
-    }),
-    env: agentEnvironment(agent, setup, host.env, isolated),
-  };
+  const command = agent.turn({
+    model: agent.chosenModel(model),
+    settings,
+    prompt,
+    nativeSessionId: conversation?.nativeSessionId,
+    fork: conversation?.fork,
+    apiKey,
+    ...(apiKey && setup.baseUrl ? { baseUrl: setup.baseUrl } : {}),
+    sessionDir: isolated?.sessionDir,
+    tools,
+    toolConfig: isolated?.toolConfig,
+  });
+  const env = { ...agentEnvironment(agent, setup, host.env, isolated), ...command.env };
+  return { bin: setup.binaryPath || agent.bin, ...command, env: tools ? tools.within(env) : env };
 };
 
 /** Why a program that could not be started or that ended early failed its turn. */
@@ -155,12 +160,9 @@ const askForModels = (agent: AgentProgram, { setup, host }: ProviderInstance): E
 export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
   const models = modelsPerInstance((instance) => askForModels(agent, instance));
   const { info, fallbackOptions } = agent;
-  const runTurn = (request: TurnRequest) =>
+  const converse = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined) =>
     Effect.gen(function* () {
-      const refused = imagesRefused(info.displayName, request.images);
-      if (refused) return yield* refused;
-      const settings = yield* settingsFor({ displayName: info.displayName, models: models(request), fallbackOptions }, agent.chosenModel(request.model), request);
-      const process = yield* prepared(info.displayName, () => turnProcess(agent, request, settings));
+      const process = yield* prepared(info.displayName, () => turnProcess(agent, request, settings, tools));
       const log = makeTurnLog(request.onOutput);
       let seq = 0;
       let input: ProcessInput | undefined;
@@ -185,6 +187,13 @@ export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
       const outcome =
         "hear" in agent ? talkOutcome(info.displayName, process.bin, end, log, isOver) : turnOutcome(info.displayName, process.bin, end, log);
       return outcome instanceof TurnFailure ? yield* outcome : outcome;
+    });
+  const runTurn = (request: TurnRequest) =>
+    Effect.gen(function* () {
+      const refused = imagesRefused(info.displayName, request.images) ?? (agent.capabilities.tools ? undefined : toolsRefused(info.displayName, request.tools));
+      if (refused) return yield* refused;
+      const settings = yield* settingsFor({ displayName: info.displayName, models: models(request), fallbackOptions }, agent.chosenModel(request.model), request);
+      return yield* withTools(info.displayName, request.tools, (tools) => converse(request, settings, tools));
     });
   return {
     info,
