@@ -53,6 +53,11 @@ export interface FactoryDefinition {
   readonly name: string;
   readonly outputType: OutputType;
   readonly workflow: AnyWorkflow;
+  /**
+   * Versions that runs under way were made with. Workers keep carrying them out; new runs use `workflow`.
+   * Remove one when its runs have all ended.
+   */
+  readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
   readonly rubric: {
     /** `<factory id>-rubric` by default. Two factories may give the same rubric. */
     readonly id?: string;
@@ -102,6 +107,8 @@ export interface VerticalPlugin {
     readonly autoApproveMinScore: number;
     readonly defaultAnnotationView?: AnnotationView;
     readonly workflow: AnyWorkflow;
+    /** For workers only: the control plane knows a run's version from the run. */
+    readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
   }>;
   readonly rubrics: ReadonlyArray<{
     readonly id: string;
@@ -143,6 +150,7 @@ export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: P
     autoApproveMinScore: factory.autoApproveMinScore ?? factory.rubric.passMark,
     ...(factory.defaultAnnotationView ? { defaultAnnotationView: factory.defaultAnnotationView } : {}),
     workflow: factory.workflow,
+    ...(factory.previousWorkflows ? { previousWorkflows: factory.previousWorkflows } : {}),
   })),
   // A rubric that several factories share is listed once.
   rubrics: [

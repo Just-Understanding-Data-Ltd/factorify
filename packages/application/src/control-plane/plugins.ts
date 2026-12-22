@@ -58,9 +58,12 @@ const decodeItems = <A>(
     }),
   );
 
-/** A workflow is code; only its name and version are data, so only those take part in the check below. */
+/**
+ * A workflow is code; only its name and version are data, so only those take part in the check below.
+ * Earlier versions are for workers: each run here says which version it carries out.
+ */
 const workflowAsRef = (key: string, value: object | string | number | boolean | null | undefined) =>
-  key === "workflow" && value instanceof Object && "name" in value && "version" in value
+  key === "previousWorkflows" ? undefined : key === "workflow" && value instanceof Object && "name" in value && "version" in value
     ? { name: value.name, version: value.version }
     : value;
 

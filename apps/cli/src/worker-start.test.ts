@@ -21,7 +21,7 @@ const project = () => {
     writeFileSync(join(dir, "verticals", name, "index.mjs"), code);
   };
   // The key is how @tx-agent-kit/sdk marks a workflow; a plugin outside the repository cannot import it here.
-  plugin("news", `export const plugin = { factories: [{ workflow: { name: "article", version: 2, "~@tx-agent-kit/sdk/Workflow": () => undefined } }] };`);
+  plugin("news", `export const plugin = { factories: [{ workflow: { name: "article", version: 2, "~@tx-agent-kit/sdk/Workflow": () => undefined }, previousWorkflows: [{ name: "article", version: 1, "~@tx-agent-kit/sdk/Workflow": () => undefined }, "not one"] }] };`);
   mkdirSync(join(dir, "bin"));
   writeFileSync(join(dir, "bin", "claude"), "#!/bin/sh\n");
   chmodSync(join(dir, "bin", "claude"), 0o755);
@@ -78,7 +78,7 @@ describe("factorify worker start", () => {
     const result = await run(["--lanes", "agent=2", "--name", "Kitchen"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
     expect(result).toMatchObject({ exitCode: 0, stderr: "", stdout: "Worker stopped\n" });
     expect(result.lines.filter((line) => line.startsWith("Worker "))).toEqual([
-      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2 from ${cp.url} \\(lanes: agent=2; agents: claude\\)`)),
+      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(lanes: agent=2; agents: claude\\)`)),
     ]);
     // It answers only once the control plane knows the worker is gone.
     expect(cp.paths.at(-1)).toMatch(/\/deregister$/);
