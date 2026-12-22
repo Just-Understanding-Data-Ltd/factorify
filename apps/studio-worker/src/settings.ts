@@ -1,6 +1,4 @@
 /** What a worker reads from its environment. */
-import type { WorkerOptions } from "@tx-agent-kit/worker";
-
 type Env = Readonly<Record<string, string | undefined>>;
 
 const WORKER_NUMBERS = [
@@ -36,9 +34,3 @@ export const workerNumbersFromEnv = (
 
 /** What the worker does at once, like "gpu=1,agent=4,render=3"; undefined leaves it to the worker's own choice. */
 export const lanesFromEnv = (env: Env): string | undefined => env["FACTORIFY_LANES"]?.trim() || undefined;
-
-/** R2 as the worker's own place for files; undefined unless every setting is there. */
-export const r2FromEnv = (env: Env): WorkerOptions["r2"] => {
-  const { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey } = env;
-  return accountId && bucket && accessKeyId && secretAccessKey ? { accountId, bucket, accessKeyId, secretAccessKey } : undefined;
-};

@@ -54,6 +54,22 @@ describe("runProcess", () => {
   });
 });
 
+describe("a program that leaves a helper behind", () => {
+  // The helper holds the program's output open, so the answer that was already there waited for the turn's time to run out.
+  it("has ended when it ends itself, and the helper goes with it", async () => {
+    const helper = `process.on("SIGTERM",()=>{});console.log(process.pid);setInterval(()=>{},1000)`;
+    const program = `require("child_process").spawn(process.execPath,["-e",${JSON.stringify(helper)}],{stdio:"inherit"}).unref();setTimeout(()=>process.exit(3),300)`;
+    let stdout = "";
+    const began = Date.now();
+    const end = await Effect.runPromise(
+      runProcess({ process: { bin: process.execPath, args: ["-e", program], env: {} }, cwd: tmpdir(), timeoutMs: 15_000, onStdout: (text) => (stdout += text) }),
+    );
+    expect(end).toMatchObject({ exitCode: 3, timedOut: false });
+    expect(Date.now() - began).toBeLessThan(12_000);
+    await vi.waitFor(() => expect(() => process.kill(Number(stdout), 0)).toThrow());
+  }, 20_000);
+});
+
 describe("quickCommand", () => {
   /** A program that hangs, started by another as a wrapper script does. */
   const hanging = (dir: string) => {

@@ -28,7 +28,13 @@ export interface ProviderAnswer {
 
 const MAX_TOLD_CHARS = 500;
 /** The request never left this machine. */
-const neverSent = Schema.is(Schema.Struct({ cause: Schema.Struct({ code: Schema.Literals(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]) }) }));
+const neverSent = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({ code: Schema.Literals(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]) }),
+  }),
+);
+/** A gateway that lost the answer, or gave up waiting for it, says nothing about the work behind it. */
+const ANSWER_LOST: ReadonlySet<number> = new Set([502, 504, 520, 522, 524]);
 
 /** Whether the same call may succeed later. */
 export const isPassingStatus = (status: number): boolean => status === 408 || status === 425 || status === 429 || status >= 500;
@@ -67,8 +73,7 @@ export const callProvider = (call: ProviderCall): Effect.Effect<ProviderAnswer, 
             signature: status === 429 ? `provider_rate_limit_${provider}` : `${provider}_http_${status}`,
             message: withoutKey(`${provider} answered ${status}: ${new TextDecoder().decode(bytes)}`),
             retryable: isPassingStatus(status),
-            // A gateway that gave up waiting says nothing about the work behind it.
-            charged: status === 502 || status === 504 ? maybeCharged : "no",
+            charged: ANSWER_LOST.has(status) ? maybeCharged : "no",
           }),
     ),
   );

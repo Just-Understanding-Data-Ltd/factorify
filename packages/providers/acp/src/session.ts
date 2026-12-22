@@ -3,7 +3,7 @@ import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, typ
 import { Effect, Option, type Schema } from "effect";
 import type { AcpAgent } from "./index";
 import { type AgentRefusal, type Connection, errorText } from "./connection";
-import { modelOption } from "./settings";
+import { choicesOf, modelOption } from "./settings";
 import { AUTH_REQUIRED, type ConfigOption, configOptionsOf, decodeCreated, decodeInitialized, decodeOpened, type OpenedSession, PROTOCOL_VERSION } from "./wire";
 
 const SIGN_IN_TIMEOUT = "15 seconds";
@@ -90,21 +90,27 @@ export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
       }),
     );
 
-  const chooseModel = (session: Session, requested: string): Effect.Effect<Session, TurnFailure> => {
-    const model = chosenModel(requested, new RegExp(`^${agent.info.id}:`));
-    if (model === undefined) return Effect.succeed(session);
-    const option = modelOption(session.options);
-    return option === undefined
-      ? Effect.fail(turnFailure("failed", `${displayName} does not let its model be chosen, so it cannot use "${model}"`))
-      : choose(session, option.id, model);
-  };
+  const notKept = (id: string, value: string | boolean) => turnFailure("unsupported", `${displayName} did not keep "${id}" at ${JSON.stringify(value)}`);
+
+  const chooseModel = (session: Session, requested: string): Effect.Effect<Session, TurnFailure> =>
+    Effect.gen(function* () {
+      const model = chosenModel(requested, new RegExp(`^${agent.info.id}:`));
+      if (model === undefined) return session;
+      const option = modelOption(session.options);
+      if (option === undefined) return yield* turnFailure("failed", `${displayName} does not let its model be chosen, so it cannot use "${model}"`);
+      const chosen = yield* choose(session, option.id, model);
+      // A name it does not list may be a short one, which it answers with the full name.
+      const listed = choicesOf(option).some(({ value }) => value === model);
+      if (listed && !holds(chosen, option.id, model)) return yield* notKept(option.id, model);
+      return chosen;
+    });
 
   const applySettings = (session: Session, settings: TurnSettings): Effect.Effect<Session, TurnFailure> =>
     Effect.gen(function* () {
       let current = session;
       for (const [id, value] of Object.entries(settings)) current = yield* choose(current, id, value);
       const changed = Object.entries(settings).find(([id, value]) => !holds(current, id, value));
-      if (changed) return yield* turnFailure("unsupported", `${displayName} did not keep "${changed[0]}" at ${JSON.stringify(changed[1])}`);
+      if (changed) return yield* notKept(...changed);
       return current;
     });
 

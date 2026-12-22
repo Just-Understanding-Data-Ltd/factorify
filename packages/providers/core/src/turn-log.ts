@@ -24,11 +24,18 @@ export const makeTurnLog = (onOutput: (output: TurnOutput) => void): TurnLog => 
     add: (output) => {
       nativeSessionId ??= output.nativeSessionId;
       if (output.assistantDelta) streamed += output.assistantDelta;
-      if (output.finalAssistantText) final = output.finalAssistantText;
+      if (output.finalAssistantText) {
+        final = output.finalAssistantText;
+        // It got over whatever went wrong before.
+        message = "";
+        rateLimited = false;
+        turnFailed = false;
+      }
       if (output.errorMessage) message = output.errorMessage;
       if (output.rateLimited) rateLimited = true;
       if (output.turnFailed) turnFailed = true;
       costMillicents = output.costMillicents ?? costMillicents;
+      if (output.addedCostMillicents !== undefined) costMillicents = (costMillicents ?? 0) + output.addedCostMillicents;
       for (const { usedTokens, maxTokens, cachedTokens, reasoningTokens } of output.events) {
         if (usedTokens !== undefined) usage = { usedTokens, maxTokens, cachedTokens, reasoningTokens };
       }

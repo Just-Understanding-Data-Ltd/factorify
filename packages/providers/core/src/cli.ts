@@ -22,6 +22,8 @@ export interface CliTurn {
   readonly nativeSessionId?: string | undefined;
   readonly fork?: boolean | undefined;
   readonly apiKey?: string | undefined;
+  /** Where the key is used, when that is not the vendor's own address. */
+  readonly baseUrl?: string | undefined;
   /** The agent's session folder inside an isolated home, when it keeps one. */
   readonly sessionDir?: string | undefined;
 }
@@ -51,6 +53,7 @@ export interface CliAgent extends AgentVariables {
 export const turnProcess = (agent: CliAgent, request: TurnRequest, settings: TurnSettings = {}): AgentProcess => {
   const { setup, host, model, prompt, conversation } = request;
   const isolated = agent.isolateHome?.(host.home, host.isolatedHome);
+  const apiKey = configuredKey(setup);
   return {
     bin: setup.binaryPath || agent.bin,
     ...agent.turn({
@@ -59,7 +62,8 @@ export const turnProcess = (agent: CliAgent, request: TurnRequest, settings: Tur
       prompt,
       nativeSessionId: conversation?.nativeSessionId,
       fork: conversation?.fork,
-      apiKey: configuredKey(setup),
+      apiKey,
+      ...(apiKey && setup.baseUrl ? { baseUrl: setup.baseUrl } : {}),
       sessionDir: isolated?.sessionDir,
     }),
     env: agentEnvironment(agent, setup, host.env, isolated),

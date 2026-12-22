@@ -1,7 +1,7 @@
 /** Making media on a machine: each paid job is started once, remembered in the run's journal, and its file saved. */
 import { createHash } from "node:crypto";
 import { createWriteStream, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -98,11 +98,24 @@ const localError = (what: string, error: string) =>
 const onDisk = <A>(what: string, work: () => A): Effect.Effect<A, MediaProviderError> =>
   Effect.try({ try: work, catch: (error) => localError(what, String(error)) });
 
+/** Try again a few times, seconds apart, what may succeed later. */
+const patiently = <A>(work: Effect.Effect<A, MediaProviderError>) =>
+  Effect.retry(work, { while: ({ retryable }) => retryable, schedule: Schedule.exponential("2 seconds"), times: 4 });
+
+/** `fetch`, but the headers, which may hold a key, go to no other server than the one they were meant for. */
+const fetchFile = (url: URL, headers: Readonly<Record<string, string>>, signal: AbortSignal, redirects = 5): Promise<Response> =>
+  fetch(url, { headers, signal, redirect: "manual" }).then((response) => {
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+    if (location === null || redirects === 0) return response;
+    const next = new URL(location, url);
+    return (response.body?.cancel() ?? Promise.resolve()).then(() => fetchFile(next, next.origin === url.origin ? headers : {}, signal, redirects - 1));
+  });
+
 const download = (url: string, headers: Readonly<Record<string, string>>, path: string): Effect.Effect<void, MediaProviderError> =>
   Effect.tryPromise({
     try: (interrupted) => {
       const signal = AbortSignal.any([interrupted, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]);
-      return fetch(url, { headers, signal }).then((response) => {
+      return fetchFile(new URL(url), headers, signal).then((response) => {
         const { ok, status, body } = response;
         if (ok && body) return pipeline(Readable.from(body), createWriteStream(path), { signal }).then(() => undefined);
         return (body?.cancel() ?? Promise.resolve()).then(() => status);
@@ -150,6 +163,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
   const choosing = Semaphore.makeUnsafe(1);
   /** Jobs that calls of this attempt have or are making. */
   const taken = new Set<string>();
+  /** Within `folder`; made before anything is paid. */
   const ownFolder = `media/${step.replaceAll(/[^\w-]+/g, "-").slice(-60)}-${sha256(step).slice(0, 8)}`;
 
   const save = (key: string, { content, mimeType }: MediaOutput): Effect.Effect<string, MediaProviderError> =>
@@ -157,7 +171,6 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       const path = `${ownFolder}/${key}${EXTENSION[mimeType]}`;
       const target = join(folder, path);
       const part = `${target}.part`;
-      yield* onDisk("make a folder", () => mkdirSync(dirname(target), { recursive: true }));
       if ("bytes" in content) yield* onDisk("save the file", () => writeFileSync(part, content.bytes));
       else yield* download(content.url, content.headers ?? {}, part);
       yield* onDisk("save the file", () => renameSync(part, target));
@@ -199,11 +212,15 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
         ? Effect.gen(function* () {
             const output = yield* provider.generate(job);
             const costMillicents = Math.ceil(output.costMillicents ?? estimate);
-            const made = yield* Effect.flatMap(save(key, output), (path) =>
-              Effect.map(onDisk("read the file", () => sha256(readFileSync(join(folder, path)))), (hash) => ({ path, sha256: hash })),
-            ).pipe(Effect.mapError(({ signature, message, retryable }) => new MediaProviderError({ signature, message, retryable, charged: "maybe" })));
             const { requestId } = output;
-            return { value: { state: "made", ...made, ...(requestId === undefined ? {} : { requestId }), costMillicents }, cost: cost(costMillicents) };
+            return yield* patiently(save(key, output)).pipe(
+              Effect.flatMap((path) => Effect.map(onDisk("read the file", () => sha256(readFileSync(join(folder, path)))), (hash) => ({ path, sha256: hash }))),
+              Effect.match({
+                onSuccess: (file): JobNote => ({ state: "made", ...file, ...(requestId === undefined ? {} : { requestId }), costMillicents }),
+                onFailure: ({ signature, message, retryable }): JobNote => ({ state: "lost", signature, message, retryable }),
+              }),
+              Effect.map((value): Started => ({ value, cost: cost(costMillicents) })),
+            );
           })
         : Effect.map(provider.submit(job), ({ requestId }) => ({
             value: { state: "submitted", requestId, estimateMillicents: estimate },
@@ -242,8 +259,6 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
     estimate: number,
   ): Effect.Effect<Pick<MadeFile, "path" | "costMillicents">, MediaProviderError | E> =>
     Effect.gen(function* () {
-      const patiently = <A>(work: Effect.Effect<A, MediaProviderError>) =>
-        Effect.retry(work, { while: ({ retryable }) => retryable, schedule: Schedule.exponential("2 seconds"), times: 4 });
       const settle = (costMillicents: number | undefined): Effect.Effect<void, E> =>
         costMillicents === undefined || Math.ceil(costMillicents) === estimate
           ? Effect.void
@@ -290,6 +305,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       const { key, note: earlier } = yield* choose(jobs);
       const job: MediaJob = { modelId: model.id, request, idempotencyKey: `${step}/${key}`, read: readReference(site.readFile) };
       return yield* Effect.gen(function* () {
+        yield* onDisk("make a folder", () => mkdirSync(join(folder, ownFolder), { recursive: true }));
         const note = earlier ?? (yield* start(key, provider, job, estimate));
         const facts = { model: request.model };
         if (note.state === "lost") return yield* new MediaProviderError({ ...note, charged: "maybe" });

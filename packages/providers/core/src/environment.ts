@@ -22,6 +22,7 @@ const HOST_VARIABLES_TO_STRIP = new Set([
   // The worker's and control plane's own credentials: an agent must never see or reuse them.
   "FACTORIFY_WORKER_TOKEN",
   "FACTORIFY_OPERATOR_TOKEN",
+  "FACTORIFY_SECRETS_KEY",
   "R2_ACCESS_KEY_ID",
   "R2_SECRET_ACCESS_KEY",
   "ELEVENLABS_API_KEY",
@@ -56,8 +57,8 @@ const settingsFolder = ({ homeVariable }: Pick<AgentVariables, "homeVariable">, 
   homePath && homeVariable ? { [homeVariable]: homePath } : {};
 
 /**
- * The environment one turn runs in. A provider's key is passed only when the operator configured
- * one, and never an Anthropic one found in the host's environment.
+ * The environment one turn runs in. A provider's key is passed only when the operator configured one:
+ * a key found in the machine's environment was not given to Factorify, and using it would cost money.
  */
 export const agentEnvironment = (
   variables: AgentVariables,
@@ -66,8 +67,9 @@ export const agentEnvironment = (
   isolated: IsolatedHome | undefined,
 ): Readonly<Record<string, string>> => {
   const apiKey = configuredKey(setup);
+  const unasked = Object.fromEntries(Object.keys(variables.apiKeyEnv("", undefined)).map((name) => [name, undefined]));
   return {
-    ...buildSanitizedOAuthEnv(hostEnv),
+    ...buildSanitizedOAuthEnv({ ...hostEnv, ...unasked }),
     ...isolated?.env,
     ...settingsFolder(variables, setup),
     ...(apiKey ? variables.apiKeyEnv(apiKey, setup.baseUrl) : {}),

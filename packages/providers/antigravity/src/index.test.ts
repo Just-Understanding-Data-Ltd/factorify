@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readStreamLine } from "@tx-agent-kit/provider-core";
 import { turnProcess } from "@tx-agent-kit/provider-core/node";
-import { ANSWER, cliStandIn, describeProvider, SOMETHING_BROKE, turnRequest } from "@tx-agent-kit/provider-testing";
+import { ANSWER, cliStandIn, describeProvider, failureOf, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
 import { describe, expect, it } from "vitest";
 import { antigravityAgent, antigravityProvider } from "./index";
 
@@ -18,16 +18,14 @@ const result = {
   },
 };
 
-describeProvider(
-  antigravityProvider,
-  cliStandIn({
-    answers: { lines: [init, { event: "step_update", step_update: step }, result] },
-    fails: { lines: [init], stderr: `Error: ${SOMETHING_BROKE}\n`, exitCode: 1 },
-    "is rate limited": { lines: [init, { type: "error", error: { message: "RESOURCE_EXHAUSTED: quota exceeded (429)" } }] },
-    "is signed out": { lines: [], stderr: "Error: not logged in. Run agy login\n", exitCode: 1 },
-  }),
-  (_id, value) => `"--effort","${String(value)}"`,
-);
+const recordings = {
+  answers: { lines: [init, { event: "step_update", step_update: step }, result] },
+  fails: { lines: [init], stderr: `Error: ${SOMETHING_BROKE}\n`, exitCode: 1 },
+  "is rate limited": { lines: [init, { type: "error", error: { message: "RESOURCE_EXHAUSTED: quota exceeded (429)" } }] },
+  "is signed out": { lines: [], stderr: "Error: not logged in. Run agy login\n", exitCode: 1 },
+};
+
+describeProvider(antigravityProvider, cliStandIn(recordings), (_id, value) => `"--effort","${String(value)}"`);
 
 describe("Antigravity's command", () => {
   it("starts and resumes a conversation, and starts a new one for a fork", () => {
@@ -36,6 +34,12 @@ describe("Antigravity's command", () => {
     expect(flags()).toMatch(/--print=Go$/);
     expect(flags(false)).toContain("--conversation n-1");
     expect(flags(true)).not.toContain("n-1");
+  });
+
+  it("never pays with a key found on the machine", () => {
+    const env = { GEMINI_API_KEY: "the-host-s" };
+    expect(turnProcess(antigravityAgent, turnRequest({ env })).env).not.toHaveProperty("GEMINI_API_KEY");
+    expect(turnProcess(antigravityAgent, turnRequest({ env, setup: { apiKey: "user-key" } })).env["GEMINI_API_KEY"]).toBe("user-key");
   });
 
   it("takes the user's sign-in with it but not their instructions, nor a link into the Desktop", () => {
@@ -58,5 +62,11 @@ describe("Antigravity's output", () => {
     const ended = readLine(result);
     expect(ended.finalAssistantText).toBe(ANSWER);
     expect(ended.events).toContainEqual(expect.objectContaining({ itemType: "token_usage", usedTokens: 1245, reasoningTokens: 30 }));
+  });
+
+  it("does not take what it said before an error for its answer", async () => {
+    const broken = { event: "result", result: { ...result.result, status: "ERROR", error: SOMETHING_BROKE } };
+    const trial = await tryTurn(antigravityProvider, cliStandIn({ ...recordings, answers: { lines: [init, broken] } }), "answers");
+    expect(failureOf(await trial.run())).toMatchObject({ reason: "failed", said: ANSWER, message: SOMETHING_BROKE });
   });
 });

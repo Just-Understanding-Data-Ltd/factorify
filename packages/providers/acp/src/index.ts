@@ -151,15 +151,13 @@ const withProgram = <A>(
       try: () => ({ isolated: agent.isolateHome?.(host.home, host.isolatedHome), cwd: place.cwd() }),
       catch: (err) => turnFailure("failed", `Could not prepare ${info.displayName}'s folders: ${String(err)}`),
     });
-    // A key in the machine's environment was not given to Factorify, and using it would cost money.
-    const env = keyVariable === undefined ? host.env : { ...host.env, [keyVariable]: undefined };
     const process = {
       bin: setup.binaryPath || agent.bin,
       args: agent.args,
       env: agentEnvironment(
         { homeVariable: agent.homeVariable, apiKeyEnv: (key) => (keyVariable === undefined ? {} : { [keyVariable]: key }) },
         setup,
-        env,
+        host.env,
         isolated,
       ),
     };

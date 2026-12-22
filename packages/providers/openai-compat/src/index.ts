@@ -4,6 +4,7 @@ import {
   imagesRefused,
   makeTurnLog,
   messageEvent,
+  millicentsOf,
   modelsPerInstance,
   type OptionDescriptor,
   type ProviderModel,
@@ -14,6 +15,7 @@ import {
   settingsFor,
   type TurnFailure,
   turnFailure,
+  type TurnLog,
   type TurnRequest,
   type TurnResult,
   type TurnSettings,
@@ -66,9 +68,17 @@ const optionsOf = ({ reasoning, supported_parameters: parameters }: ListedModel)
 const Chunk = Schema.fromJsonString(
   Schema.Struct({
     choices: Schema.optional(
-      Schema.Array(Schema.Struct({ delta: Schema.optional(Schema.Struct({ content: Schema.optional(Schema.NullOr(Schema.String)) })) })),
+      Schema.Array(
+        Schema.Struct({
+          delta: Schema.optional(Schema.Struct({ content: Schema.optional(Schema.NullOr(Schema.String)) })),
+          finish_reason: Schema.optional(Schema.NullOr(Schema.String)),
+        }),
+      ),
     ),
-    usage: Schema.optional(Schema.NullOr(Schema.Struct({ total_tokens: Schema.optionalKey(Schema.Number) }))),
+    /** `cost` is OpenRouter's, in US dollars. */
+    usage: Schema.optional(
+      Schema.NullOr(Schema.Struct({ total_tokens: Schema.optionalKey(Schema.Number), cost: Schema.optional(Schema.NullOr(Schema.Number)) })),
+    ),
     error: Schema.optional(Schema.Struct({ message: Schema.String })),
   }),
 );
@@ -89,24 +99,34 @@ const refusedBy = (status: number, message: string): TurnFailure => {
 const requestError = <E>(cause: E): TurnFailure =>
   turnFailure("failed", `Request failed: ${cause instanceof Error ? cause.message : String(cause)}`, { retryable: true });
 
-/** The JSON of a server-sent event line; undefined for blank lines, comments and the closing [DONE]. */
-const eventData = (line: string): string | undefined => {
-  const data = /^data:\s*(.+)$/.exec(line)?.[1];
-  return data === "[DONE]" ? undefined : data;
+/** What a server-sent event line carries; undefined for blank lines and comments. */
+const eventData = (line: string): string | undefined => /^data:\s*(.+)$/.exec(line)?.[1]?.trim();
+
+/** Why an answer that ended is not the whole answer; undefined when it is. */
+const cutShort = (ended: string | undefined, log: TurnLog): TurnFailure | undefined => {
+  const details = { ...log.facts(), said: log.answer() || undefined };
+  if (ended === undefined) return turnFailure("failed", "The service stopped in the middle of its answer", { ...details, retryable: true });
+  if (ended === "content_filter") return turnFailure("refused", "The service held back the rest of the answer", details);
+  return ended === "length" ? turnFailure("failed", "The model stopped before it was done (length)", details) : undefined;
 };
 
+/** Without the key, which an error may repeat. */
+const withoutKey = ({ apiKey }: ProviderSetup, message: string): string => (apiKey ? message.replaceAll(apiKey, "[key]") : message);
+
 /** Call the service at the operator's address with the operator's key. */
-const call = ({ baseUrl, apiKey }: ProviderSetup, path: string, signal: AbortSignal, body?: string): Effect.Effect<Response, TurnFailure> =>
+const call = (setup: ProviderSetup, path: string, signal: AbortSignal, body?: string): Effect.Effect<Response, TurnFailure> =>
   Effect.tryPromise({
-    try: () =>
-      fetch(`${(baseUrl ?? OPENAI_BASE_URL).replace(/\/+$/, "")}/${path}`, {
+    try: () => {
+      const { baseUrl, apiKey } = setup;
+      return fetch(`${(baseUrl ?? OPENAI_BASE_URL).replace(/\/+$/, "")}/${path}`, {
         ...(body === undefined ? {} : { method: "POST", body }),
         headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
         signal,
         // A redirect could carry the conversation and its key to another host.
         redirect: "error",
-      }),
-    catch: requestError,
+      });
+    },
+    catch: (cause) => turnFailure("failed", withoutKey(setup, requestError(cause).message), { retryable: true }),
   });
 const textOf = (response: Response) => Effect.tryPromise({ try: () => response.text(), catch: requestError });
 
@@ -149,30 +169,37 @@ const ask = (request: TurnRequest, settings: TurnSettings, signal: AbortSignal):
       }),
     );
     const { body } = response;
+    let ended: string | undefined;
     if (!response.ok || !body) {
       const text = (yield* textOf(response)).slice(0, 2_000);
       const said = Option.match(decodeError(text), {
         onNone: () => text,
         onSome: ({ error }) => (typeof error === "string" ? error : error.message),
       });
-      return yield* refusedBy(response.status, `HTTP ${response.status}: ${said || "no answer"}`);
+      return yield* refusedBy(response.status, `HTTP ${response.status}: ${withoutKey(setup, said) || "no answer"}`);
     }
     yield* Stream.fromReadableStream({ evaluate: () => body, onError: requestError }).pipe(
       Stream.decodeText(),
       Stream.splitLines,
       Stream.runForEach((line) => {
-        const chunk = Option.getOrUndefined(decodeChunk(eventData(line)));
-        if (chunk?.error) return Effect.fail(failed(chunk.error.message));
+        const data = eventData(line);
+        const chunk = Option.getOrUndefined(decodeChunk(data));
+        if (chunk?.error) return Effect.fail(failed(withoutKey(setup, chunk.error.message)));
         return Effect.sync(() => {
-          const delta = chunk?.choices?.[0]?.delta?.content;
+          const choice = chunk?.choices?.[0];
+          ended = choice?.finish_reason ?? ended ?? (data === "[DONE]" ? "stop" : undefined);
+          const delta = choice?.delta?.content;
           if (delta) log.add({ assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true })] });
-          const usage = usageEvents(turnId, chunk?.usage ?? undefined);
-          if (usage.length > 0) log.add({ events: usage });
+          if (!chunk?.usage) return;
+          const { cost, ...usage } = chunk.usage;
+          log.add({ events: usageEvents(turnId, usage), ...(typeof cost === "number" ? { costMillicents: millicentsOf(cost) } : {}) });
         });
       }),
     );
+    const short = cutShort(ended, log);
+    if (short) return yield* short;
     const text = log.answer();
-    return text ? { ...log.facts(), text } : yield* failed("The model answered with no text");
+    return text ? { ...log.facts(), text } : yield* turnFailure("failed", "The model answered with no text", log.facts());
   });
 
 const models = modelsPerInstance(({ setup }) => listModels(setup));

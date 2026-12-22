@@ -8,6 +8,7 @@ import {
   type OptionDescriptor,
   type ProviderModel,
   reasoningOption,
+  type SignInStatus,
   usageEvents,
 } from "@tx-agent-kit/provider-core";
 import { type CliAgent, cliProvider, makeIsolatedHome, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
@@ -16,6 +17,10 @@ import { codexInfo } from "./info";
 
 const EFFORT = "reasoning_effort";
 const SERVICE_TIER = "service_tier";
+
+const decodeAuth = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+/** What `auth.json` holds for a sign-in with an account. */
+const ACCOUNT = ["tokens", "personal_access_token", "agent_identity"];
 
 const decodeCatalog = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -101,14 +106,17 @@ export const codexAgent: CliAgent = {
   chosenModel: (model) => chosenModel(model, /^codex:/, "gpt-5.4-codex"),
   listModels: { start: { args: ["debug", "models"] }, read: readModels },
   // No fallbackOptions: which levels there are depends on the model.
-  turn: ({ model, settings, prompt, nativeSessionId, fork }) => {
+  turn: ({ model, settings, prompt, nativeSessionId, fork, baseUrl }) => {
     const override = (key: string, value: string | boolean | undefined) => (value === undefined ? [] : ["-c", `${key}=${JSON.stringify(value)}`]);
     const modelArgs = [
       ...(model === undefined ? [] : ["--model", model]),
       ...override("model_reasoning_effort", settings[EFFORT]),
       ...override("service_tier", settings[SERVICE_TIER]),
+      ...override("openai_base_url", baseUrl),
     ];
     return {
+      // "-" has it read the prompt from its input: an argument could be taken for a flag, and has a maximum length.
+      stdinText: prompt,
       args: nativeSessionId
         ? [
             "exec",
@@ -121,12 +129,13 @@ export const codexAgent: CliAgent = {
             "-c",
             'sandbox_mode="read-only"',
             ...modelArgs,
-            prompt,
+            "-",
           ]
-        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...modelArgs, prompt],
+        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...modelArgs, "-"],
     };
   },
-  apiKeyEnv: (apiKey, baseUrl) => ({ OPENAI_API_KEY: apiKey, ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}) }),
+  // Unlike OPENAI_API_KEY, this one goes before a ChatGPT sign-in.
+  apiKeyEnv: (apiKey) => ({ CODEX_API_KEY: apiKey }),
   readLine: (line, turnId, seq) =>
     line.type === "item.completed" || line.type === "item.started"
       ? readItem(line, turnId, seq)
@@ -144,11 +153,13 @@ export const codexAgent: CliAgent = {
     hosts: ["auth.openai.com", "chatgpt.com", "openai.com"],
     command: "codex login",
     status: ({ home }) =>
-      statusFromFile(join(home, ".codex", "auth.json"), (text) =>
-        text.includes("token")
-          ? { oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" }
-          : { oauthStatus: "unauthenticated", oauthAccount: null },
-      ),
+      statusFromFile(join(home, ".codex", "auth.json"), (text): SignInStatus => {
+        const auth = Option.getOrElse(decodeAuth(text), (): Schema.JsonObject => ({}));
+        if (ACCOUNT.some((name) => auth[name])) return { oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" };
+        return auth["OPENAI_API_KEY"]
+          ? { oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" }
+          : { oauthStatus: "unauthenticated", oauthAccount: null };
+      }),
   },
 };
 
