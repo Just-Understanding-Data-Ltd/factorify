@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -60,6 +60,25 @@ describe("a provider's sign-in", () => {
 });
 
 describe("worker OAuth manager", () => {
+  it("leaves no login program behind when the worker stops, though it ignores SIGTERM", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "factorify-login-"));
+    vi.stubEnv("PATH", "/usr/bin:/bin");
+    vi.stubEnv("HOME", dir);
+    const pidFile = join(dir, "pid");
+    try {
+      const binaryPath = fakeProgram(dir, "login", ["trap '' TERM", `echo $$ > '${pidFile}'`, "for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; done"]);
+      const { manager } = drive({ protocol: "cursor-acp", binaryPath });
+      await Effect.runPromise(manager.pollAndDrive());
+      await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()).toBeTruthy(), { timeout: 4_000 });
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      manager.stopAll();
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2_000 });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   // spawn throws synchronously for an invalid binary path, which escaped pollAndDrive as a
   // defect: the interval's `void runPromise(...)` rejected unhandled and the worker exited, and
   // the flow stayed pending, so the restarted worker crashed again on its next poll.

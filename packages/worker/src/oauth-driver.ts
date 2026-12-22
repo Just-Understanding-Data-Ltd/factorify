@@ -90,7 +90,7 @@ const spawnLogin = (
 ): Effect.Effect<ChildProcessWithoutNullStreams, string> =>
   Effect.try({
     try: () => {
-      const child = spawn(bin, [...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin, [...args], { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
       // Listen from the first moment: an "error" event nobody hears would crash the worker.
       child.on("error", () => undefined);
       return child;
@@ -113,12 +113,13 @@ export const createWorkerOAuthManager = (
     if (!entry) return;
     clearTimeout(entry.timer);
     active.delete(flowId);
-    if (!entry.child.killed) {
-      try {
-        entry.child.kill("SIGTERM");
-      } catch {
-        // ignore
-      }
+    const { pid, exitCode, signalCode } = entry.child;
+    if (pid === undefined || exitCode !== null || signalCode !== null) return;
+    try {
+      // With everything it started. It has nothing to tidy, and the worker may be about to exit.
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // It has just ended.
     }
   };
 
