@@ -126,8 +126,8 @@ describe("control-plane maintenance", () => {
     expect(status("workflow_journal", "run_id", "run-asleep")).toBe("woken");
     expect(status("provider_oauth_flows", "flow_id", flow.flowId)).toBe("failed");
     expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(["worker_reclaimed", "worker.reclaimed"]));
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "run.status", payload: expect.objectContaining({ runId: "run-asleep", status: "queued" }) }),
+    expect(events.filter((e) => e.type === "run.status").map((e) => e.payload)).toContainEqual(
+      expect.objectContaining({ runId: "run-asleep", status: "queued" }),
     );
     await Effect.runPromise(db.close());
   });

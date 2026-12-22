@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { agent, command, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { agent, ArtifactSchema, command, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";
@@ -20,7 +20,7 @@ describe("a typed workflow, end to end", () => {
         const verdict = yield* judge("check", command(node("console.log(JSON.stringify({score:91}))")));
         const clip = yield* step(
           "shoot",
-          { needs: ["gpu"] },
+          { needs: ["gpu"], success: ArtifactSchema },
           Effect.gen(function* () {
             yield* command(node("fs.writeFileSync('clip.md',process.argv[1]);console.log(JSON.stringify({costMillicents:25,providerId:'camera'}))", draft));
             return yield* publishFile("clip.md");

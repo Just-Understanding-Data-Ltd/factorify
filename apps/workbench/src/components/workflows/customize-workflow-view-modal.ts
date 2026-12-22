@@ -69,7 +69,7 @@ export const parseMetaFieldsDraft = (
     })
     .filter((f) => f.label.length > 0 && f.jsonPath.length > 0);
 
-const isJsonArray = (value: Schema.JsonArray | Schema.JsonObject): value is Schema.JsonArray => Array.isArray(value);
+const isJsonArray = Schema.is(Schema.Array(Schema.Json));
 
 export const resolveDotPathFromJson = (jsonText: string, dotPath: string): string | null => {
   let cur: Schema.Json | undefined = parseJsonSafe(Schema.Json, jsonText || "{}", null);

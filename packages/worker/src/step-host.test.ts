@@ -202,7 +202,7 @@ describe("running a command", () => {
         stdin: "hello",
       }),
     );
-    expect(JSON.parse(output)).toMatchObject({ run: runId, stage: "voice/1", attempt: "2", heard: "hello" });
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(output)).toMatchObject({ run: runId, stage: "voice/1", attempt: "2", heard: "hello" });
     expect(costs).toEqual([["voice/1", 250, "voice"]]);
     expect(ledger.total()).toBe(250);
   });

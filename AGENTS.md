@@ -22,9 +22,10 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 ## Rules
 
 - **Database access is Drizzle, in the owning domain.** No SQLite driver, hand-written SQL or hand-decoded rows elsewhere (`agent-kit/no-raw-sql`).
-- **No `any`, `as` (except `as const`), `!` or `unknown`**, in tests too. Prove a type with a schema decode, a narrowing check or a type guard.
+- **No `any`, `as` (except `as const`), `!` or `unknown`**, in tests too. Prove a type with a schema decode or a narrowing check.
+- **Fix a type or lint error, never hide it.** These are errors as well: comments that disable a rule or a diagnostic, `JSON.parse` and `.json()` (decode the text with `Schema.fromJsonString`), written `x is T` guards (let TypeScript infer them, or use `Schema.is`), overloads, `declare`, `.d.ts` files, type parameters that only the answer mentions, and skipped tests. [docs/EFFECT.md](docs/EFFECT.md#no-way-round-the-type-checker) says what to write instead.
 - **Expected failures are typed Effect failures.** No `throw`, `async` functions or `new Promise` in domains or the application layer, and Effects run only in apps and tests.
-- The lists of exempt files in `.oxlintrc.json` may only shrink.
+- The exceptions listed in `.oxlintrc.json` and `packages/tooling/lint/pinned.ts` may only shrink. Never add to them or loosen a setting yourself: say what is in the way, and a person decides.
 - **Workflows live in verticals**, as code: `verticals/<name>/`. Outside a step, a workflow only decides: no clock, no randomness, no side effects, because that code runs again on every replay. Changing one that has runs under way means a new version.
 - **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a step gains a setting that isn't secret.
 - **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent steps use each CLI's own login.

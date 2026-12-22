@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
-import type { WorkflowRef } from "@tx-agent-kit/sdk";
+import { ArtifactSchema, type WorkflowRef } from "@tx-agent-kit/sdk";
 import { Effect, Fiber, Schedule, Schema } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { createWorker, type WorkerOptions } from "./create-worker";
@@ -34,6 +34,7 @@ const Entries = Schema.Struct({
       costMillicents: Schema.NullOr(Schema.Number),
       startedAt: Schema.String,
       finishedAt: Schema.NullOr(Schema.String),
+      artifact: Schema.NullOr(ArtifactSchema),
       outcome: Schema.NullOr(Schema.Struct({ ok: Schema.Boolean, value: Schema.optional(Schema.Json) })),
     }),
   ),

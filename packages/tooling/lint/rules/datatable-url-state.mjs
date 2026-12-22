@@ -34,7 +34,7 @@ const rule = {
     }
 
     let hasUrlNavImport = false;
-    /** @type {Array<any>} */
+    /** @type {Array<import('../types.ts').AstNode>} */
     const dataTableCalls = [];
 
     return {
@@ -83,9 +83,10 @@ const rule = {
         }
       },
       "Program:exit"() {
-        if (dataTableCalls.length > 0 && !hasUrlNavImport) {
+        const first = dataTableCalls[0];
+        if (first && !hasUrlNavImport) {
           context.report({
-            node: dataTableCalls[0],
+            node: first,
             messageId: "missingUrlNavigation",
             data: { path },
           });

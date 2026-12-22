@@ -354,7 +354,7 @@ export const parseFactorifyConfigToml = (
     typeof v === "number" ? v : v === null ? null : fallback;
   const bool = (v: TomlVal, fallback: boolean): boolean => (typeof v === "boolean" ? v : fallback);
   const strArr = (v: TomlVal, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : fallback;
+    Array.isArray(v) ? v.filter((x) => typeof x === "string") : fallback;
 
   // 0 s makes a requeued run claimable at once.
   const retryInitialSec = clampNum(num(ry["initial_interval_sec"], base.retry.initialIntervalSec), 0, 86_400);

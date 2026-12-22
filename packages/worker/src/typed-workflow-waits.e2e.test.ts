@@ -62,9 +62,9 @@ describe("a run that waits", () => {
   it("sleeps without a worker, for no less than it was asked to", async () => {
     const nap = workflow("nap", { version: 1, input: Nothing }, () =>
       Effect.gen(function* () {
-        yield* step("before", Effect.succeed(1));
+        yield* step("before", Effect.succeed("early"));
         yield* sleep("rest", "2 seconds");
-        return yield* step("after", Effect.succeed(2));
+        return yield* step("after", Effect.succeed("late"));
       }),
     );
     const lab = await openLab(pluginOf({ id: "naps", workflow: nap }));
@@ -85,7 +85,7 @@ describe("a run that waits", () => {
       Effect.gen(function* () {
         const first = yield* waitForSignal("order", Order);
         const second = yield* waitForSignal("refill", Order);
-        return yield* step("total", Effect.succeed(first.cups + second.cups));
+        return yield* step("total", { success: Schema.Number }, Effect.succeed(first.cups + second.cups));
       }),
     );
     const lab = await openLab(pluginOf({ id: "cafes", workflow: cafe }));

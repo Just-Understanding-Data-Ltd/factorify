@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
@@ -7,29 +7,11 @@ import { Effect, Schema } from "effect";
 import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
 import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
 import { entry, stageRunData, worker, workflowRunData } from "./testing/fixtures";
-import { openWorkbench } from "./testing/views";
-
-type Workbench = Awaited<ReturnType<typeof openWorkbench>>;
-let workbench: Workbench;
-let WorkflowDetailPage: typeof import("./pages/workflow-detail-page").WorkflowDetailPage;
-let AnnotateDetailPanel: typeof import("./pages/annotate-page").AnnotateDetailPanel;
-let FactoriesCard: typeof import("./components/shared/factories-card").FactoriesCard;
-let FactoryShape: typeof import("./components/shared/factories-card").FactoryShape;
-let ResumeRunCommand: typeof import("./queries").ResumeRunCommand;
-let SendWorkflowSignalCommand: typeof import("./queries").SendWorkflowSignalCommand;
-
-let client: typeof import("./lib/api-client");
-
-beforeAll(async () => {
-  workbench = await openWorkbench();
-  ({ WorkflowDetailPage } = await workbench.ssrLoadModule("/src/pages/workflow-detail-page.ts"));
-  ({ AnnotateDetailPanel } = await workbench.ssrLoadModule("/src/pages/annotate-page.ts"));
-  ({ FactoriesCard, FactoryShape } = await workbench.ssrLoadModule("/src/components/shared/factories-card.ts"));
-  ({ ResumeRunCommand, SendWorkflowSignalCommand } = await workbench.ssrLoadModule("/src/queries/index.ts"));
-  const { ControlPlaneClient, ControlPlaneClientLive } = await workbench.ssrLoadModule("/src/lib/api-client.ts");
-  client = { ControlPlaneClient, ControlPlaneClientLive };
-}, 60_000);
-afterAll(() => workbench.close());
+import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
+import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
+import { ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
+import { WorkflowDetailPage } from "./pages/workflow-detail-page";
+import { AnnotateDetailPanel } from "./pages/annotate-page";
 
 const { attr, inside, text } = Locator;
 const { role } = HtmlLocator;
@@ -243,7 +225,7 @@ describe("the control plane client", () => {
     return asked;
   };
   const read = <A, E>(use: (api: import("./lib/api-client").ControlPlaneClientShape) => Effect.Effect<A, E>) =>
-    Effect.runPromise(client.ControlPlaneClient.use(use).pipe(Effect.provide(client.ControlPlaneClientLive)));
+    Effect.runPromise(ControlPlaneClient.use(use).pipe(Effect.provide(ControlPlaneClientLive)));
 
   it("reads a typed workflow's entries, and the workers that could run it, with the run", async () => {
     const asked = serve(waiting);

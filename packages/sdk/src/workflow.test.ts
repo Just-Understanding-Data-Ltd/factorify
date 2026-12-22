@@ -1,6 +1,6 @@
 import { Effect, Exit, Schema } from "effect";
-import { describe, expect, it } from "vitest";
-import { agent, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow } from "./index";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { agent, ArtifactSchema, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow, type WorkflowRun } from "./index";
 import { testWorkflow } from "./testing";
 
 const run = Effect.runPromise;
@@ -181,7 +181,7 @@ describe("an author's workflow", () => {
     run(
       Effect.gen(function* () {
         const render = workflow("render", { version: 1, input: Topic }, (topic) =>
-          step("render", { needs: ["gpu"] }, Effect.andThen(command(["render", topic.title], { stdin: "scene" }), publishFile("out.mp4"))),
+          step("render", { needs: ["gpu"], success: ArtifactSchema }, Effect.andThen(command(["render", topic.title], { stdin: "scene" }), publishFile("out.mp4"))),
         );
         const ran: Array<string> = [];
         const test = yield* testWorkflow(render, {
@@ -199,9 +199,10 @@ describe("an author's workflow", () => {
   it("tells a handler which step and attempt it is", () =>
     run(
       Effect.gen(function* () {
+        const Who = Schema.Struct({ runId: Schema.String, name: Schema.String, attempt: Schema.Number, idempotencyKey: Schema.String, back: Schema.Boolean });
         const facts = workflow("facts", { version: 1, input: Topic }, (_, info) =>
           Effect.map(
-            step("who", StepContext.use(({ runId, step: name, attempt, idempotencyKey, feedback }) => Effect.succeed({ runId, name, attempt, idempotencyKey, back: feedback !== undefined }))),
+            step("who", { success: Who }, StepContext.use(({ runId, step: name, attempt, idempotencyKey, feedback }) => Effect.succeed({ runId, name, attempt, idempotencyKey, back: feedback !== undefined }))),
             (who) => ({ ...who, title: info.title, passMark: info.passMark, rubric: info.rubric ?? null }),
           ),
         );
@@ -217,7 +218,10 @@ describe("an author's workflow", () => {
     run(
       Effect.gen(function* () {
         const test = yield* testWorkflow(article, { input });
-        expect(test.state()).toMatchObject({ status: "failed", error: { signature: "not_in_test", message: expect.stringContaining('"research"') } });
+        const state = test.state();
+        if (state.status !== "failed") return expect(state.status).toBe("failed");
+        expect(state.error.signature).toBe("not_in_test");
+        expect(state.error.message).toContain('"research"');
       }),
     ));
 
@@ -236,42 +240,68 @@ describe("an author's workflow", () => {
     expect(isWorkflow(article)).toBe(true);
     expect(isWorkflow({ name: "article", version: 1 })).toBe(false);
     expect(isWorkflow(undefined)).toBe(false);
-    expect(JSON.parse(JSON.stringify(article))).toMatchObject({ name: "article", version: 1 });
+    const asJson = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ name: Schema.String, version: Schema.Number })));
+    expect(asJson(JSON.stringify(article))).toEqual({ name: "article", version: 1 });
   });
 });
 
+/**
+ * Whether a function can be called with these arguments. TypeScript compares a generic signature loosely
+ * here, so where a schema decides a type parameter the test names it.
+ */
+type Takes<F, Arguments extends ReadonlyArray<object | string>> = F extends (...given: Arguments) => object ? true : false;
+
 describe("types", () => {
-  it("refuses, at compile time, a value the journal cannot keep", () => {
-    const refused = () => [
-      // @ts-expect-error a Date is not JSON
-      step("date", Effect.succeed(new Date(0))),
-      // @ts-expect-error neither is an optional value
-      step("maybe", {}, Effect.succeed<string | undefined>(undefined)),
-      // @ts-expect-error nor a function inside an object
-      step("function", Effect.succeed({ run: () => 1 })),
-      // @ts-expect-error a schema must describe the value
-      step("schema", { success: Schema.Number }, Effect.succeed("one")),
-      // @ts-expect-error a judge answers with a verdict or text
-      judge("judge", Effect.succeed(5)),
-      // @ts-expect-error steps do not go inside steps
-      step("outer", step("inner", Effect.succeed(1))),
-      // @ts-expect-error a workflow's value is JSON too, unless it has an output schema
-      workflow("dated", { version: 1, input: Topic }, () => Effect.succeed(new Date(0))),
-    ];
-    expect(refused).toBeTypeOf("function");
+  type Step = typeof step;
+  type Workflow = typeof workflow;
+  type Input = { readonly version: 1; readonly input: typeof Topic };
+
+  it("takes a step that answers with text, or with what its schema says, and no other", () => {
+    expectTypeOf<Takes<Step, [string, Effect.Effect<string>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<Step, [string, { needs: Array<string> }, Effect.Effect<string>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<Step, [string, { success: typeof Schema.Number }, Effect.Effect<number>]>>().toEqualTypeOf<true>();
+
+    expectTypeOf<Takes<Step, [string, Effect.Effect<Date>]>>().toEqualTypeOf<false>();
+    expectTypeOf<Takes<Step, [string, Effect.Effect<number>]>>().toEqualTypeOf<false>();
+    expectTypeOf<Takes<Step, [string, { needs: Array<string> }, Effect.Effect<string | undefined>]>>().toEqualTypeOf<false>();
+    type StepOfNumber = typeof step<number, number, never>;
+    expectTypeOf<Takes<StepOfNumber, [string, { success: typeof Schema.Number }, Effect.Effect<number>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<StepOfNumber, [string, { success: typeof Schema.Number }, Effect.Effect<string>]>>().toEqualTypeOf<false>();
   });
 
-  it("infers values and failures", () => {
-    const typed = Effect.gen(function* () {
-      const count: number = yield* step("count", Effect.succeed(3));
-      const day: Date = yield* step("day", { success: Schema.Date }, Effect.succeed(new Date(0)));
-      const list: ReadonlyArray<string> = yield* step("list", { needs: [] }, Effect.fail(new StepError({ signature: "s", message: "m" })));
-      return [count, day, list] as const;
-    });
-    const caught: Effect.Effect<string, never, Effect.Services<typeof typed>> = typed.pipe(
-      Effect.as("done"),
-      Effect.catchTag("StepFailed", (failed: StepFailed) => Effect.succeed(failed.step)),
-    );
-    expect(Effect.isEffect(caught)).toBe(true);
+  it("does not take a step inside a step", () => {
+    expectTypeOf<Takes<Step, [string, Effect.Effect<string, never, StepContext>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<Step, [string, ReturnType<typeof humanReview>]>>().toEqualTypeOf<false>();
+    expectTypeOf<Takes<Step, [string, Effect.Effect<string, never, WorkflowRun>]>>().toEqualTypeOf<false>();
+  });
+
+  it("takes a judge that answers with a verdict or text", () => {
+    expectTypeOf<Takes<typeof judge, [string, Effect.Effect<string>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<typeof judge, [string, Effect.Effect<{ score: number }>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<typeof judge, [string, Effect.Effect<number>]>>().toEqualTypeOf<false>();
+  });
+
+  it("takes a workflow that returns JSON, or what its output schema says", () => {
+    expectTypeOf<Takes<Workflow, [string, Input, () => Effect.Effect<{ words: number }>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<Workflow, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<Date>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<Workflow, [string, Input, () => Effect.Effect<Date>]>>().toEqualTypeOf<false>();
+    expectTypeOf<Takes<Workflow, [string, Input, () => Effect.Effect<{ run: () => number }>]>>().toEqualTypeOf<false>();
+    type WorkflowToDate = typeof workflow<typeof input, typeof input, Date, Date, never>;
+    expectTypeOf<Takes<WorkflowToDate, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<Date>]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<WorkflowToDate, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<string>]>>().toEqualTypeOf<false>();
+  });
+
+  it("knows what steps answer with, what a child run is known to return, and how a step fails", () => {
+    const text = step("facts", agent({ prompt: "Facts" }));
+    expectTypeOf(text).toEqualTypeOf<Effect.Effect<string, StepFailed, WorkflowRun>>();
+    expectTypeOf(step("day", { success: Schema.Date }, Effect.succeed(new Date(0)))).toEqualTypeOf<Effect.Effect<Date, StepFailed, WorkflowRun>>();
+    expectTypeOf(step("never", { needs: [] }, new StepError({ signature: "s", message: "m" }))).toEqualTypeOf<Effect.Effect<string, StepFailed, WorkflowRun>>();
+    const caught = text.pipe(Effect.catchTag("StepFailed", (failed) => Effect.succeed(failed.step)));
+    expectTypeOf(caught).toEqualTypeOf<Effect.Effect<string, never, WorkflowRun>>();
+
+    const child = { factoryId: "f", title: "t", input };
+    expectTypeOf(runChild("loose", article, child)).toEqualTypeOf<Effect.Effect<Schema.Json, StepFailed, WorkflowRun>>();
+    const dated = workflow("dated", { version: 1, input: Topic, output: Schema.Date }, () => Effect.succeed(new Date(0)));
+    expectTypeOf(runChild("dated", dated, child)).toEqualTypeOf<Effect.Effect<Date, StepFailed, WorkflowRun>>();
   });
 });

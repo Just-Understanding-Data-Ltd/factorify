@@ -99,12 +99,14 @@ const attemptRecords = (t: UseCaseTestDeps, runId: string) =>
       .all(runId),
   );
 
+const decodePayload = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject));
+
 const attemptEvents = (t: UseCaseTestDeps, runId: string) =>
   Schema.decodeUnknownSync(Schema.Array(AttemptEvent))(
     t.db.raw
       .prepare(`SELECT worker_id, payload_json FROM factory_events WHERE run_id = ? AND event_type = 'run_attempt_closed' ORDER BY rowid`)
       .all(runId),
-  ).map((event) => ({ workerId: event.worker_id, ...JSON.parse(event.payload_json) }));
+  ).map((event) => ({ workerId: event.worker_id, ...decodePayload(event.payload_json) }));
 
 const reclaim = (t: UseCaseTestDeps, now: Date) =>
   run(t.deps.execRepo.reclaimStaleWorkers({ ttlSec: 3600, retry, now }));
@@ -381,8 +383,8 @@ const releaseEvents = (t: UseCaseTestDeps, runId: string) =>
       )
       .all(runId),
   ).map((event) => {
-    const payload = JSON.parse(event.payload_json);
-    return { type: event.event_type, actor: event.actor, toStatus: payload.toStatus, kind: payload.kind, reason: payload.reason };
+    const { toStatus, kind, reason } = decodePayload(event.payload_json);
+    return { type: event.event_type, actor: event.actor, toStatus, kind, reason };
   });
 
 const cancelSignals = (t: UseCaseTestDeps, runId: string) =>

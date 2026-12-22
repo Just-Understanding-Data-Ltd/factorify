@@ -3,9 +3,10 @@ import { symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { afterEach } from "vitest";
 
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 const RUNS_THE_SCRIPT_BESIDE_IT = fileURLToPath(new URL("./fake-program.sh", import.meta.url));
 
 /**
@@ -47,7 +48,7 @@ export const fakeControlPlanes = () => {
       req.on("end", () => {
         const text = Buffer.concat(chunks).toString();
         const path = (req.url ?? "").split("?")[0] ?? "";
-        const body: Schema.Json = text ? JSON.parse(text) : null;
+        const body = text ? parseJson(text) : null;
         calls.push({ path, auth: req.headers.authorization, body });
         const operation = path.split("/").at(-1) ?? "";
         const answer = answers(operation, body) ?? {};

@@ -55,7 +55,9 @@ describe("a step that fails", () => {
     await lab.push("uploads", "run_upload");
     await lab.work("one", { workflows: [upload], lanes });
     await lab.until("run_upload", "failed");
-    expect(await lab.view("run_upload")).toMatchObject({ attempts: 3, last_error: expect.stringContaining("busy") });
+    const { attempts, last_error } = await lab.view("run_upload");
+    expect(attempts).toBe(3);
+    expect(last_error).toContain("busy");
     expect(linesOf(did)).toHaveLength(3);
   }, 60_000);
 
@@ -64,7 +66,7 @@ describe("a step that fails", () => {
     const Facts = Schema.Struct({ facts: Schema.NonEmptyArray(Schema.String), sure: Schema.Boolean });
     const essay = workflow("essay", { version: 1, input: Nothing }, () =>
       Effect.gen(function* () {
-        const found = yield* step("research", agentJson(Facts, { prompt: "List the facts" }));
+        const found = yield* step("research", { success: Facts }, agentJson(Facts, { prompt: "List the facts" }));
         return yield* step("write", Effect.succeed(`${found.facts[0]}${found.sure ? "." : "?"}`));
       }),
     );

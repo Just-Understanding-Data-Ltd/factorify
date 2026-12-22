@@ -28,20 +28,13 @@ const openDb = async (): Promise<SqliteDb> => {
  * another ticker or an operator does between this ticker reading the due schedules and firing one.
  */
 const interleaved = (orm: ControlPlaneSqlite, beforeFirstTx: () => void): ControlPlaneSqlite => {
-  let pending = true;
-  return new Proxy(orm, {
-    get: (target, prop) => {
-      if (prop !== "transaction") return Reflect.get(target, prop, target);
-      const transaction: ControlPlaneSqlite["transaction"] = (body, config) => {
-        if (pending) {
-          pending = false;
-          beforeFirstTx();
-        }
-        return target.transaction(body, config);
-      };
-      return transaction;
-    },
-  });
+  const transaction = orm.transaction.bind(orm);
+  orm.transaction = (body, config) => {
+    orm.transaction = transaction;
+    beforeFirstTx();
+    return orm.transaction(body, config);
+  };
+  return orm;
 };
 
 const scheduleRow = (db: SqliteDb, id: string) =>

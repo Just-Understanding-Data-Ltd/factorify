@@ -235,7 +235,7 @@ describe("rewinding a run", () => {
           .prepare(`SELECT payload_json FROM factory_events WHERE run_id = 'r1' ORDER BY rowid DESC LIMIT 1`)
           .all(),
       );
-      expect(JSON.parse(event?.payload_json ?? "{}"), via).toMatchObject({
+      expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(event?.payload_json ?? "{}"), via).toMatchObject({
         fromStatus: "waiting-human-review",
         toStatus: "queued",
         invalidatedJournalKeys: JSON.stringify(["r1:eval", "r1:publish"]),

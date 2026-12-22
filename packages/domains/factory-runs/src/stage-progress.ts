@@ -159,7 +159,7 @@ export const attemptsUsed = (
 ): number => {
   if (!run.planned) return run.attempts;
   const lastDone = db
-    .select({ at: max(sql<string>`COALESCE(${workflowJournal.finished_at}, ${workflowJournal.created_at})`) })
+    .select({ at: max(sql`COALESCE(${workflowJournal.finished_at}, ${workflowJournal.created_at})`.mapWith(String)) })
     .from(workflowJournal)
     .where(
       and(

@@ -95,6 +95,8 @@ describe("factorify worker start, as a process", () => {
     const article = "# Second go\n";
     const sha256 = createHash("sha256").update(article).digest("hex");
     expect(await lab.download("run_article", sha256)).toBe(article);
-    expect((await lab.entry("run_article", "publish")).outcome).toMatchObject({ ok: true, value: { uri: expect.stringMatching(/\/publish-article-\w+\.md$/), sha256 } });
+    const { artifact } = await lab.entry("run_article", "publish");
+    expect(artifact?.sha256).toBe(sha256);
+    expect(artifact?.uri).toMatch(/\/publish-article-\w+\.md$/);
   }, 90_000);
 });

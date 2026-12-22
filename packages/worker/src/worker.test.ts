@@ -12,6 +12,10 @@ import { startStudioWorker } from "./worker-loop";
 import { verifyStagedAssets } from "./stage-assets";
 import { fakeProgram } from "./test-support";
 
+const decodeChat = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),
+);
+
 const requestUrl = (input: string | URL | Request): string =>
   typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 
@@ -700,13 +704,13 @@ describe("agent turns by provider", () => {
 
       expect(await attempt()).toMatchObject({ ok: true });
       expect(chats[0]?.url).toBe("http://gateway.test/v1/chat/completions");
-      const { messages } = JSON.parse(chats[0]?.body ?? "");
+      const { messages } = decodeChat(chats[0]?.body ?? "");
       expect(messages.slice(0, 2)).toEqual([
         { role: "user", content: "First question" },
         { role: "assistant", content: "First answer" },
       ]);
       expect(messages).toHaveLength(3);
-      expect(messages[2].content).toContain("Follow up");
+      expect(messages[2]?.content).toContain("Follow up");
       expect(t.posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
     } finally {
       t.cleanup();

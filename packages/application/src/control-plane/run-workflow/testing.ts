@@ -49,7 +49,7 @@ export const failed = (signature: string, message = signature): EntryOutcome => 
 
 const missing = (message: string) => new ControlPlaneError({ code: "not_found", message });
 
-export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath = ":memory:") {
+export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath: string = ":memory:") {
   const artifactsRoot = mkdtempSync(join(tmpdir(), "factorify-workflow-"));
   const db = yield* openSqliteDb(dbPath);
   yield* runMigrations(db);

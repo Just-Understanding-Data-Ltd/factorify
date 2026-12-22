@@ -4,7 +4,7 @@ import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/conf
 import { decodeUseCaseInput } from "../use-case";
 import { createBanditArm, evaluateFunnel, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
 import { listProviderQuotas, upsertProviderQuota } from "./quotas";
-import { fixedConfigStore, openUseCaseTestDeps } from "./testing";
+import { fixedConfigStore, openUseCaseTestDeps, parseJson } from "./testing";
 
 // The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async (config: FactorifyConfig = defaultFactorifyConfig) => {
@@ -28,7 +28,7 @@ describe("bandit use cases", () => {
     const first = await run(createBanditArm.run(deps, arm("f1", "a", '{"tone":"warm","length":30}')));
     const second = await run(createBanditArm.run(deps, arm("f1", "b", '{"length":30,"tone":"warm"}')));
     expect(first.configHash).toBe(second.configHash);
-    expect(JSON.parse(first.arm.config_json)).toEqual({
+    expect(parseJson(first.arm.config_json)).toEqual({
       length: 30,
       tone: "warm",
       role: "explore",

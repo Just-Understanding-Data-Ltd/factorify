@@ -8,7 +8,7 @@ const Facts = Schema.Struct({ facts: Schema.Array(Schema.String), sources: Schem
 type Facts = typeof Facts.Type;
 
 // Stages are functions: what one needs from another is in its parameters.
-const research = (title: string) => step("research", agentJson(Facts, { prompt: `Facts about ${title}` }));
+const research = (title: string) => step("research", { success: Facts }, agentJson(Facts, { prompt: `Facts about ${title}` }));
 const draft = (from: Facts) => step("draft", agent({ prompt: `Write from: ${from.facts.join("; ")}` }));
 
 const article = workflow("article", { version: 1, input: Topic }, ({ title }) =>

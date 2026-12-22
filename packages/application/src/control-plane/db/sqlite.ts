@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { describeSqliteFailure } from "@tx-agent-kit/runtime";
 import { ControlPlaneError } from "../schemas";
 
@@ -16,14 +16,17 @@ export interface SqliteDb {
     sql: string,
     params?: ReadonlyArray<SQLInputValue>,
   ) => Effect.Effect<{ readonly changes: number }, ControlPlaneError>;
-  readonly get: <T extends object>(
+  /** The first row, decoded with `row`: only the columns it names come back. */
+  readonly get: <A>(
+    row: Schema.Decoder<A>,
     sql: string,
     params?: ReadonlyArray<SQLInputValue>,
-  ) => Effect.Effect<T | undefined, ControlPlaneError>;
-  readonly all: <T extends object>(
+  ) => Effect.Effect<A | undefined, ControlPlaneError>;
+  readonly all: <A>(
+    row: Schema.Decoder<A>,
     sql: string,
     params?: ReadonlyArray<SQLInputValue>,
-  ) => Effect.Effect<ReadonlyArray<T>, ControlPlaneError>;
+  ) => Effect.Effect<ReadonlyArray<A>, ControlPlaneError>;
   readonly withImmediateTx: <A>(body: () => A) => Effect.Effect<A, ControlPlaneError>;
   readonly vacuumBackup: (
     destPath: string,
@@ -65,14 +68,17 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
             },
             catch: (err) => toDbError("run", err instanceof Error ? err : String(err)),
           }),
-        get: <T extends object>(sql: string, params: ReadonlyArray<SQLInputValue> = []) =>
+        get: (row, sql, params = []) =>
           Effect.try({
-            try: () => raw.prepare(sql).get(...params) as object as T | undefined,
+            try: () => {
+              const found = raw.prepare(sql).get(...params);
+              return found === undefined ? undefined : Schema.decodeUnknownSync(row)(found);
+            },
             catch: (err) => toDbError("get", err instanceof Error ? err : String(err)),
           }),
-        all: <T extends object>(sql: string, params: ReadonlyArray<SQLInputValue> = []) =>
+        all: (row, sql, params = []) =>
           Effect.try({
-            try: () => raw.prepare(sql).all(...params) as ReadonlyArray<object> as ReadonlyArray<T>,
+            try: () => Schema.decodeUnknownSync(Schema.Array(row))(raw.prepare(sql).all(...params)),
             catch: (err) => toDbError("all", err instanceof Error ? err : String(err)),
           }),
         withImmediateTx: <A>(body: () => A) =>
@@ -106,10 +112,7 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
               raw.prepare("VACUUM INTO ?").run(destPath);
               const checkDb = new DatabaseSync(destPath, { readOnly: true });
               try {
-                const row = checkDb.prepare("PRAGMA integrity_check").get() as
-                  | { readonly integrity_check?: string }
-                  | undefined;
-                return { destPath, integrityOk: row?.integrity_check === "ok" };
+                return { destPath, integrityOk: checkDb.prepare("PRAGMA integrity_check").get()?.["integrity_check"] === "ok" };
               } finally {
                 checkDb.close();
               }

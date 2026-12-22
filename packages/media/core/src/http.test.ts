@@ -16,7 +16,7 @@ describe("calling a provider", () => {
   });
 
   it("tells a call that was never sent from one whose answer was lost", async () => {
-    const refused = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
     expect(await failure(() => Promise.reject(refused))).toMatchObject({ retryable: true, charged: "no" });
     expect(await failure(() => Promise.reject(new TypeError("fetch failed")))).toMatchObject({ retryable: true, charged: "maybe" });
   });

@@ -8,7 +8,7 @@ import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index
 
 /** Decodes a JSON response body with a schema naming just the fields the test reads. */
 export const readJson = async <A, I>(response: Response | Promise<Response>, schema: Schema.Codec<A, I>): Promise<A> =>
-  Schema.decodeUnknownPromise(schema)(await (await response).json());
+  Schema.decodePromise(Schema.fromJsonString(schema))(await (await response).text());
 
 /** The value, or a test failure that says what was missing. */
 export const must = <A>(value: A | null | undefined, what: string): A => {

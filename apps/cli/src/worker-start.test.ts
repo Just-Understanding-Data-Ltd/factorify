@@ -82,7 +82,8 @@ describe("factorify worker start", () => {
     ]);
     // It answers only once the control plane knows the worker is gone.
     expect(cp.paths.at(-1)).toMatch(/\/deregister$/);
-    expect(cp.registered).toEqual([{ auth: "Bearer from-env", body: expect.stringContaining("article") }]);
+    expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-env"]);
+    expect(cp.registered[0]?.body).toContain("article");
   });
 
   it("takes the token from the flag, then the environment, then the file the settings name", async () => {
@@ -149,14 +150,21 @@ describe("factorify worker start", () => {
     const { env } = project();
     const cp = await controlPlane();
     expect((await run(["--lanes", "gpu"], env, cp.url)).stderr).toContain("Lanes:");
-    expect(await run(["--tokn", "x"], env)).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("Unknown option: --tokn") });
-    expect(await run(["--name"], env)).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("--name needs a value") });
+    for (const [args, problem] of [
+      [["--tokn", "x"], "Unknown option: --tokn"],
+      [["--name"], "--name needs a value"],
+    ] as const) {
+      const { exitCode, stderr } = await run(args, env);
+      expect(exitCode).toBe(2);
+      expect(stderr).toContain(problem);
+    }
   });
 
   it("is part of the CLI, whose help prefers the token from the environment", async () => {
     expect((await runFactorifyCli(["help"])).stdout).toContain("factorify worker start");
     const help = await runFactorifyCli(["worker", "start", "--help"]);
-    expect(help).toMatchObject({ exitCode: 0, stdout: expect.stringContaining("Set the worker token as FACTORIFY_WORKER_TOKEN") });
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout).toContain("Set the worker token as FACTORIFY_WORKER_TOKEN");
     expect((await runFactorifyCli(["worker", "begin"])).stderr).toContain("Unknown worker command: begin");
     const { env } = project();
     vi.stubEnv("FACTORIFY_CONFIG_PATH", env.FACTORIFY_CONFIG_PATH);

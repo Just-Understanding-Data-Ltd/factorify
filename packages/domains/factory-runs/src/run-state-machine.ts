@@ -58,8 +58,7 @@ export const TERMINAL_RUN_STATUSES = [
 ] as const satisfies ReadonlyArray<RunStatus>;
 export type TerminalRunStatus = (typeof TERMINAL_RUN_STATUSES)[number];
 
-export const isTerminalRunStatus = (status: string): status is TerminalRunStatus =>
-  TERMINAL_RUN_STATUSES.some((terminal) => terminal === status);
+export const isTerminalRunStatus = Schema.is(Schema.Literals(TERMINAL_RUN_STATUSES));
 
 /** Every status that is not terminal: a run in one of these is still open. */
 export const OPEN_RUN_STATUSES: ReadonlyArray<RunStatus> = RUN_STATUSES.filter((status) => !isTerminalRunStatus(status));
@@ -78,8 +77,7 @@ const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((statu
 const PARENT_CLOSE_POLICIES = ["terminate", "request_cancel", "abandon"] as const;
 export type ParentClosePolicy = (typeof PARENT_CLOSE_POLICIES)[number];
 
-const isParentClosePolicy = (value: string): value is ParentClosePolicy =>
-  PARENT_CLOSE_POLICIES.some((policy) => policy === value);
+const isParentClosePolicy = Schema.is(Schema.Literals(PARENT_CLOSE_POLICIES));
 
 /** The reason a run closes because the run above it did. */
 const PARENT_CLOSED = "parent_closed";
@@ -121,7 +119,7 @@ export type RunTransitionKind =
   | "timeout"
   | "reset";
 
-export const isRunStatus = (status: string): status is RunStatus => RUN_STATUSES.some((known) => known === status);
+export const isRunStatus = Schema.is(Schema.Literals(RUN_STATUSES));
 
 /** Whether the table allows `from` to `to` for this kind of transition. */
 export const isLegalRunTransition = (from: RunStatus, to: RunStatus, kind: RunTransitionKind): boolean =>

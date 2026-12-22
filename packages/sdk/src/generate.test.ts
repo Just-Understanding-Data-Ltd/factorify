@@ -8,7 +8,7 @@ import { fakeMedia, fakeTalkingHead, fakeVideo } from "@tx-agent-kit/media-core/
 import { Effect, Fiber, Schema } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { agent, generate, humanReview, JournalError, step, StepError, type StepHost, workflow } from "./index";
+import { agent, generate, GeneratedMediaSchema, humanReview, JournalError, step, StepError, type StepHost, workflow } from "./index";
 import { noteName } from "./protocol";
 import { memoryRun, testHost, testWorkflow } from "./testing";
 
@@ -17,13 +17,14 @@ const options = { version: 1, input: Schema.Null };
 const folder = mkdtempSync(join(tmpdir(), "generate-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
+const made = { success: GeneratedMediaSchema };
 const clip = (prompt: string) => generate({ kind: "video", model: fakeVideo, prompt, durationSec: 4, options: { camera: "still" } });
 
 describe("generate", () => {
   const film = workflow("film", options, () =>
     Effect.gen(function* () {
-      const first = yield* step("first", clip("Low tide"));
-      return yield* step("second", generate({ kind: "video", model: fakeVideo, prompt: "High tide", durationSec: 8, continueFrom: [first] }));
+      const first = yield* step("first", made, clip("Low tide"));
+      return yield* step("second", made, generate({ kind: "video", model: fakeVideo, prompt: "High tide", durationSec: 8, continueFrom: [first] }));
     }),
   );
 
@@ -46,7 +47,7 @@ describe("generate", () => {
     run(
       Effect.gen(function* () {
         let asked = 0;
-        const flow = workflow("w", options, () => step("head", generate({ kind: "video", model: fakeTalkingHead, prompt: "Hello" })));
+        const flow = workflow("w", options, () => step("head", made, generate({ kind: "video", model: fakeTalkingHead, prompt: "Hello" })));
         const test = yield* testWorkflow(flow, { input: null, media: () => ((asked += 1), {}) });
         expect(test.state()).toMatchObject({ status: "failed", error: { signature: "media_refused" } });
         expect(asked).toBe(0);
@@ -95,9 +96,9 @@ describe("a run that pays for a job", () => {
   const flow = workflow("w", options, () =>
     Effect.gen(function* () {
       const line = yield* step("line", agent({ prompt: "Low tide" }));
-      const made = yield* step("clip", clip(line));
+      const film = yield* step("clip", made, clip(line));
       yield* humanReview("approve");
-      return yield* step("title", agent({ prompt: made.requestId ?? "" }));
+      return yield* step("title", agent({ prompt: film.requestId ?? "" }));
     }),
   );
   const makeRun = () => memoryRun({ workflow: flow, input: null });
@@ -183,7 +184,7 @@ describe("a run that pays for a job", () => {
   it("keeps the names of notes to itself", () =>
     run(
       Effect.gen(function* () {
-        const taken = workflow("w", options, () => step("clip##job", Effect.succeed(1)));
+        const taken = workflow("w", options, () => step("clip##job", Effect.succeed("1")));
         const test = yield* testWorkflow(taken, { input: null });
         expect(test.state()).toMatchObject({ status: "failed", error: { signature: "workflow_mistake" } });
       }),
