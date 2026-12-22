@@ -18,8 +18,10 @@
     "build": "pnpm -r build",
     "check": "pnpm type-check && pnpm lint && pnpm test && pnpm build",
     "docs:sync": "tsx apps/control-plane/src/sync-docs.ts",
-    "factorify": "tsx apps/cli/src/factorify-cli.ts",
-    "factorify:local": "FACTORIFY_BIND_HOST=127.0.0.1 FACTORIFY_PORT=4310 FACTORIFY_SQLITE_PATH=.factorify/local.db tsx apps/control-plane/src/index.ts"
+    "factorify": "tsx --import ./packages/tooling/worktree/dev-env.mjs apps/cli/src/factorify-cli.ts",
+    "factorify:local": "FACTORIFY_BIND_HOST=127.0.0.1 FACTORIFY_SQLITE_PATH=.factorify/local.db tsx --import ./packages/tooling/worktree/dev-env.mjs apps/control-plane/src/index.ts",
+    "factorify:worker": "FACTORIFY_ARTIFACTS_ROOT=\"${FACTORIFY_ARTIFACTS_ROOT:-$PWD/.factorify/artifacts}\" tsx --import ./packages/tooling/worktree/dev-env.mjs apps/studio-worker/src/index.ts",
+    "worktree": "tsx packages/tooling/worktree/cli.ts"
   },
   "devDependencies": {
     "@effect/language-service": "catalog:",

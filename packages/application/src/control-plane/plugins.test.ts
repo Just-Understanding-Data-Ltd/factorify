@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
@@ -56,6 +56,18 @@ const VERTICAL = `export const plugin = {
 `;
 
 describe("vertical plugin loading", () => {
+  it("loads a vertical through a link, as a linked worktree has them", async () => {
+    const [root, elsewhere] = ["factorify-verticals-", "factorify-shared-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
+    if (root === undefined || elsewhere === undefined) throw new Error("no temp folder");
+    dirs.push(root, elsewhere);
+    writeFileSync(join(elsewhere, "index.ts"), VERTICAL);
+    symlinkSync(elsewhere, join(root, "linked"), "dir");
+    const db = await Effect.runPromise(openSqliteDb(":memory:"));
+    await Effect.runPromise(runMigrations(db));
+    expect((await Effect.runPromise(loadVerticalPluginsFromDir(db, root))).map((entry) => entry.pluginId)).toEqual(["broken-vertical"]);
+    await Effect.runPromise(db.close());
+  });
+
   it("loads the valid parts of a vertical and warns about the broken ones", async () => {
     const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
     dirs.push(root);
