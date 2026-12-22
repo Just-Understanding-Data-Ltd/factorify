@@ -1,8 +1,11 @@
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
 import type { ProviderInstance, ProviderSetup } from "@tx-agent-kit/provider-core";
-import type { AcpPlan, Setting } from "./acp-plan";
+import type { AcpPlan, WrittenPlan } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
+
+export type { SessionConfigOption, SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk";
 
 /** What the agent does with a turn. */
 export type Scene =
@@ -96,8 +99,8 @@ export const cliStandIn =
     });
   };
 
-const say = (text: string) => ({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text } });
-const ANSWERING = [
+const say = (text: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text } });
+const ANSWERING: ReadonlyArray<SessionUpdate> = [
   { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking it over" } },
   { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read notes.md", kind: "read", status: "pending" },
   { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" },
@@ -105,7 +108,7 @@ const ANSWERING = [
   say("there"),
   { sessionUpdate: "usage_update", used: 1200, size: 200_000, cost: { amount: 0.02, currency: "USD" } },
 ];
-const select = (id: string, category: string | undefined, ...values: ReadonlyArray<string>): Setting => ({
+const select = (id: string, category: string | undefined, ...values: ReadonlyArray<string>): SessionConfigOption => ({
   id,
   name: id,
   type: "select",
@@ -114,7 +117,7 @@ const select = (id: string, category: string | undefined, ...values: ReadonlyArr
   options: values.map((value) => ({ value, name: value })),
 });
 /** Settings that no turn may ever be offered, though the agent has them. */
-export const FORBIDDEN_SETTINGS: ReadonlyArray<Setting> = [
+export const FORBIDDEN_SETTINGS: ReadonlyArray<SessionConfigOption> = [
   select("access", "mode", "ask", "full"),
   select("environment", undefined, "none", "all"),
   { id: "auto_approve", name: "Auto-approve", category: "model_config", type: "boolean", currentValue: false },
@@ -138,13 +141,16 @@ const PROMPT_ENDS: Readonly<Record<Scene, Partial<AcpPlan>>> = {
   hangs: { ends: "when cancelled" },
 };
 
-/** Stand in for a program that speaks the Agent Client Protocol. `plan` is what is particular to it, or to one test. */
+/**
+ * Stand in for a program that speaks the Agent Client Protocol. `plan` is what is particular to it, or
+ * to one test, and `odd` replaces parts of it with what the protocol does not have.
+ */
 export const acpStandIn =
-  (plan: Partial<AcpPlan> = {}) =>
+  (plan: Partial<AcpPlan> = {}, odd: Partial<WrittenPlan> = {}) =>
   (scene: Scene, dir: string): StandIn =>
     program(dir, "fake-acp.ts", {
       ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
-      plan: JSON.stringify({
+      plan: JSON.stringify({ ...({
         protocolVersion: 1,
         capabilities: { loadSession: true, promptCapabilities: { image: true } },
         session: {},
@@ -153,11 +159,12 @@ export const acpStandIn =
         terse: false,
         stubborn: false,
         wantsAuthentication: false,
+        firstUpdates: [],
         updates: ANSWERING,
         asks: [],
         garbled: false,
         ends: { stopReason: "end_turn" },
         ...PROMPT_ENDS[scene],
         ...plan,
-      } satisfies AcpPlan),
+      } satisfies AcpPlan), ...odd }),
     });

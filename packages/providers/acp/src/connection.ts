@@ -1,4 +1,5 @@
-import { lineReader, type TurnFailure, turnFailure } from "@tx-agent-kit/provider-core";
+import type * as acp from "@agentclientprotocol/sdk";
+import { lineReader, type TurnFailure } from "@tx-agent-kit/provider-core";
 import type { ProcessInput } from "@tx-agent-kit/provider-core/node";
 import { Data, Effect, Option, type Schema } from "effect";
 import { decodeMessage, METHOD_NOT_FOUND, type RpcError, type RpcId } from "./wire";
@@ -9,8 +10,9 @@ export class AgentRefusal extends Data.TaggedError("AgentRefusal")<{ readonly me
 type Answer = Effect.Effect<Schema.Json, AgentRefusal | TurnFailure>;
 
 export interface Connection {
-  readonly request: (method: string, params: Schema.JsonObject) => Answer;
-  readonly notify: (method: string, params: Schema.JsonObject) => void;
+  /** What an agent answers is whatever it sent: its types are only a promise, so each answer is still to be read. */
+  readonly request: <M extends acp.AgentRequestMethod>(method: M, params: acp.AgentRequestParamsByMethod[M]) => Answer;
+  readonly notify: <M extends acp.AgentNotificationMethod>(method: M, params: acp.AgentNotificationParamsByMethod[M]) => void;
   /** Hand over the program's input. What was sent before goes out first. */
   readonly open: (input: ProcessInput) => void;
   readonly receive: (text: string) => void;
@@ -20,20 +22,26 @@ export interface Connection {
   readonly lost: (failure: TurnFailure) => void;
 }
 
+/** What a client does with the messages an agent sends unasked. A request with no answer here is one the agent was never offered. */
+export interface Listener {
+  readonly onUpdate?: (params: Schema.Json | undefined) => void;
+  readonly onPermission?: (params: Schema.Json | undefined) => acp.RequestPermissionResponse;
+}
+
+const UPDATE = "session/update" satisfies acp.ClientNotificationMethod;
+const PERMISSION = "session/request_permission" satisfies acp.ClientRequestMethod;
+const jsonrpc = "2.0";
+
 /** JSON-RPC over a program's standard input and output, one message a line. */
-export const makeConnection = (agent: {
-  readonly onNotice: (method: string, params: Schema.Json | undefined) => void;
-  /** Answers a request the agent makes; undefined for one it was never offered. */
-  readonly onRequest: (method: string, params: Schema.Json | undefined) => Schema.JsonObject | undefined;
-}): Connection => {
+export const makeConnection = (listener: Listener): Connection => {
   const waiting = new Map<RpcId, { readonly method: string; readonly resume: (answer: Answer) => void }>();
   const unsent: Array<string> = [];
   let input: ProcessInput | undefined;
   let gone: TurnFailure | undefined;
   let lastId = 0;
 
-  const send = (message: Schema.JsonObject) => {
-    const line = `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`;
+  const send = (message: acp.AnyMessage) => {
+    const line = `${JSON.stringify(message)}\n`;
     if (input === undefined) unsent.push(line);
     else input.write(line);
   };
@@ -43,13 +51,13 @@ export const makeConnection = (agent: {
     const message = Option.getOrUndefined(decodeMessage(line));
     if (message === undefined) return;
     const { id, method, params } = message;
-    if (method !== undefined && id === undefined) return agent.onNotice(method, params);
-    if (method !== undefined && id !== undefined) {
-      const result = agent.onRequest(method, params);
-      return send(result === undefined ? { id, error: { code: METHOD_NOT_FOUND, message: `${method} is not supported` } } : { id, result });
+    if (id === undefined) return method === UPDATE ? listener.onUpdate?.(params) : undefined;
+    if (method !== undefined) {
+      const result = method === PERMISSION ? listener.onPermission?.(params) : undefined;
+      return send(result === undefined ? { jsonrpc, id, error: { code: METHOD_NOT_FOUND, message: `${method} is not supported` } } : { jsonrpc, id, result });
     }
-    const asked = id === undefined ? undefined : waiting.get(id);
-    if (id === undefined || asked === undefined) return;
+    const asked = waiting.get(id);
+    if (asked === undefined) return;
     waiting.delete(id);
     asked.resume(message.error ? Effect.fail(new AgentRefusal({ method: asked.method, error: message.error })) : Effect.succeed(message.result ?? null));
   };
@@ -65,10 +73,10 @@ export const makeConnection = (agent: {
         lastId += 1;
         const id = lastId;
         waiting.set(id, { method, resume });
-        send({ id, method, params });
+        send({ jsonrpc, id, method, params });
         return Effect.sync(() => waiting.delete(id));
       }),
-    notify: (method, params) => send({ method, params }),
+    notify: (method, params) => send({ jsonrpc, method, params }),
     open: (opened) => {
       input = opened;
       for (const line of unsent.splice(0)) opened.write(line);
@@ -89,6 +97,3 @@ const MAX_DETAIL_CHARS = 500;
 /** What an agent's error says, with the detail most agents put beside a bare "Internal error". */
 export const errorText = ({ message, data }: RpcError): string =>
   data === undefined || data === null ? message : `${message}: ${(typeof data === "string" ? data : JSON.stringify(data)).slice(0, MAX_DETAIL_CHARS)}`;
-
-export const noAnswer = (displayName: string, method: string): TurnFailure =>
-  turnFailure("crashed", `${displayName} did not answer ${method}`);
