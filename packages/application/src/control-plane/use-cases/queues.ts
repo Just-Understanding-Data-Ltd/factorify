@@ -78,7 +78,7 @@ export const pushCsvToQueue = useCase({
     deps.queueAndon
       .pushBatch(queueId, {
         factoryId: factoryId ?? "example-editorial",
-        armId: armId ?? "default",
+        ...(armId ? { armId } : {}),
         items: parseCsvToItems(csv),
       })
       .pipe(Effect.map((out) => ({ ok: true as const, ...out }))),

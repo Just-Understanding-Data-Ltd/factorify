@@ -196,7 +196,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             }
             const runId = item.runId ?? `run_${randomUUID().slice(0, 12)}`;
             // The arm's config travels with the run so the worker applies the arm's treatment.
-            const { armId, config: armConfig } = resolveRunArm(deps.db.orm, body.factoryId, body.armId ?? "default");
+            const { armId, config: armConfig } = resolveRunArm(deps.db.orm, body.factoryId, body.armId ?? "auto");
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
               ...safeParsePayload(item.payloadJson),

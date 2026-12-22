@@ -268,7 +268,7 @@ export const spawnChildRun = (
   // A child of another factory does not inherit the parent's arm: arms belong to one factory.
   const { armId, config } = context.resolveArm(
     spawn.factoryId,
-    spawn.armId ?? (spawn.factoryId === parent.factory_id ? parent.arm_id : "default"),
+    spawn.armId ?? (spawn.factoryId === parent.factory_id ? parent.arm_id : "auto"),
   );
   const childRunId = spawn.runId ?? `run_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 

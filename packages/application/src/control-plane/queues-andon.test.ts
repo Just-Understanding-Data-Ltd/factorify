@@ -312,6 +312,22 @@ describe("runs created from a push or a topic proposal", () => {
       expect(JSON.parse(String(created["manifest_json"]))).toMatchObject({ armId: "arm_1", config: { tone: "bold" } });
     }
   });
+
+  it("are shared out between the factory's active arms when they name none", async () => {
+    const { deps, db } = await setup();
+    for (const slug of ["bold", "calm"]) {
+      db.raw
+        .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`)
+        .run(slug, FACTORY, slug);
+    }
+    const titles = Array.from({ length: 6 }, (_, index) => ({ title: `item ${index}`, payloadJson: "{}" }));
+    await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: titles }));
+    await run(deps.enterpriseRepo.proposeUniqueTopics("default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] }));
+
+    const arms = db.raw.prepare(`SELECT arm_id FROM factory_runs`).all().map((created) => created["arm_id"]);
+    expect(arms).toHaveLength(7);
+    expect(new Set(arms)).toEqual(new Set(["bold", "calm"]));
+  });
 });
 
 describe("completeWorkerRun lease expiry", () => {
