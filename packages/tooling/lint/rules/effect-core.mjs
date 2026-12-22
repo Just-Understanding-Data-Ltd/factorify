@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, memberName, staticString } from "../context.mjs";
+import { fileContext, importedName, isTestFile, memberName, staticString } from "../context.mjs";
 
 /** @type {import('../types.ts').Rule} */
 const rule = {
@@ -21,7 +21,7 @@ const rule = {
   create(context) {
     const { path } = fileContext(context);
     if (
-      /\.test\.[cm]?tsx?$/.test(path) ||
+      isTestFile(path) ||
       !(
         /^packages\/domains\/[^/]+\/src\//.test(path) ||
         path.startsWith("packages/application/src/")
@@ -35,18 +35,13 @@ const rule = {
       if (node.type !== "ImportDeclaration") continue;
       const source = staticString(node.source);
       for (const binding of node.specifiers) {
-        const importedName =
-          binding.type === "ImportSpecifier"
-            ? binding.imported.type === "Identifier"
-              ? binding.imported.name
-              : binding.imported.value
-            : undefined;
-        if (source === "effect" && importedName === "Effect")
+        const name = importedName(binding);
+        if (source === "effect" && name === "Effect")
           effectNames.add(binding.local.name);
         if (source === "effect/Effect") {
           if (binding.type === "ImportNamespaceSpecifier")
             effectNames.add(binding.local.name);
-          if (importedName?.startsWith("run")) runners.add(binding.local.name);
+          if (name?.startsWith("run")) runners.add(binding.local.name);
         }
       }
     }

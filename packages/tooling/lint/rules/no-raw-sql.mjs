@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, staticString } from "../context.mjs";
+import { exceptions, fileContext, importVisitors, isTestFile } from "../context.mjs";
 
 const SQLITE_DRIVERS = new Set(["node:sqlite", "better-sqlite3", "bun:sqlite"]);
 
@@ -11,7 +11,7 @@ export const SQL_STATEMENT =
  * Database access goes through Drizzle tables and services owned by a domain. Outside
  * packages/domains/<owner>/src there is no SQLite driver and no hand-written SQL, so there are no
  * hand-decoded rows either. Modules still on hand-written SQL are listed in the rule's `legacy`
- * option until they move to Drizzle; no-raw-sql-legacy.test.ts keeps that list shrinking.
+ * option until they move to Drizzle; exceptions.test.ts keeps that list shrinking.
  * @type {import('../types.ts').Rule}
  */
 const rule = {
@@ -34,35 +34,24 @@ const rule = {
   },
   create(context) {
     const { path, owner } = fileContext(context);
-    const option = context.options[0];
-    const listed = typeof option === "object" && option !== null && !Array.isArray(option) ? option.legacy : undefined;
-    const legacy = new Set(Array.isArray(listed) ? listed.filter((entry) => typeof entry === "string") : []);
     if (
       owner !== undefined ||
-      legacy.has(path) ||
-      /\.test\.[cm]?tsx?$/.test(path) ||
+      exceptions(context, "legacy").has(path) ||
+      isTestFile(path) ||
       path.endsWith("/testing.ts") ||
       path.startsWith("packages/tooling/")
     )
       return {};
 
-    /** @param {import('../types.ts').AstNode | null | undefined} node */
-    const checkDriver = (node) => {
-      const specifier = staticString(node);
-      if (specifier !== undefined && node != null && SQLITE_DRIVERS.has(specifier))
-        context.report({ node, messageId: "driver", data: { specifier } });
-    };
     /** @param {import('../types.ts').AstNode} node @param {string} text */
     const checkText = (node, text) => {
       if (SQL_STATEMENT.test(text)) context.report({ node, messageId: "sql" });
     };
 
     return {
-      ImportDeclaration: (node) => checkDriver(node.source),
-      ImportExpression: (node) => checkDriver(node.source),
-      CallExpression(node) {
-        if (node.callee.type === "Identifier" && node.callee.name === "require") checkDriver(node.arguments[0]);
-      },
+      ...importVisitors((specifier, node) => {
+        if (SQLITE_DRIVERS.has(specifier)) context.report({ node, messageId: "driver", data: { specifier } });
+      }),
       Literal(node) {
         if (typeof node.value === "string") checkText(node, node.value);
       },
