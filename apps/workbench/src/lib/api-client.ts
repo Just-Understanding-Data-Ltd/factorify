@@ -185,7 +185,7 @@ const makeClient = () => {
         ...(unannotatedOnly ? { unannotatedOnly: "true" } : {}),
         limit: String(limit),
       }),
-    /** A run with everything its page shows; a typed workflow's also has its entries and the workers. */
+    /** A run with everything its page shows; a workflow's run also has its entries and the workers. */
     getWorkflowHierarchy: (p: Input<typeof cp.runs.getRunHierarchy>) =>
       Effect.gen(function* () {
         const data: WorkflowHierarchyData = yield* call(RunHierarchyResponseSchema, cp.runs.getRunHierarchy, p);
@@ -194,7 +194,7 @@ const makeClient = () => {
         const read = yield* Effect.all({ entries: listRunEntries(p.runId), workers: listWorkers() }, { concurrency: "unbounded" });
         return { ...data, workflowRun: { workflow, ...read } };
       }),
-    /** The newest run of a factory with its entries, or null when it has none of a typed workflow. */
+    /** The newest run of a factory with its entries, or null when that one is from before workflows were code. */
     getLatestWorkflowRun: (factoryId: string) =>
       Effect.gen(function* () {
         const { runs } = yield* call(RunsPageDataSchema, cp.runTelemetry.listRuns, { factoryId, limit: "1" });
@@ -229,7 +229,6 @@ const makeClient = () => {
       }),
     sendWorkflowSignal: (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p),
     compactSession: (p: Input<typeof cp.runTranscripts.compactRunSession>) => call(ApiAckResponseSchema, cp.runTranscripts.compactRunSession, p),
-    spawnChildWorkflow: (p: Input<typeof cp.runs.spawnChildRun>) => call(ApiAckResponseSchema, cp.runs.spawnChildRun, p),
 
     createQueue: (p: Input<typeof cp.queues.createQueue>) => call(ApiAckResponseSchema, cp.queues.createQueue, p),
     queueAction: (queueId: string, action: keyof typeof QUEUE_ACTIONS) => call(ApiAckResponseSchema, QUEUE_ACTIONS[action], { queueId }),

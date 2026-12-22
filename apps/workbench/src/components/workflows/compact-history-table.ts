@@ -7,17 +7,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { CompactActivityGroup } from "@wb/domain/workflow-history";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { BotIcon, ChevronDownIcon, ChevronRightIcon, GitBranchIcon, RotateCcwIcon } from "@wb/lib/icons";
+import { BotIcon, ChevronDownIcon, ChevronRightIcon, GitBranchIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
 
 const CATEGORIES: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
   { id: "all", label: "All" },
   { id: "agent", label: "Agent" },
   { id: "activity", label: "Activity" },
-  { id: "child_workflow", label: "Sub-Workflow" },
+  { id: "child_workflow", label: "Child run" },
   { id: "approval", label: "Approval" },
 ];
 
+/** What a run from before workflows were code did. It is over, so there is nothing to do with it but read. */
 export const CompactHistoryTable = <Msg>(
   h: Html.H<Msg>,
   opts: {
@@ -32,8 +33,6 @@ export const CompactHistoryTable = <Msg>(
     readonly onToggleRow: (id: string) => Msg;
     readonly onOpenAgent: (stageId: string, sessionId: string | null) => Msg;
     readonly onOpenChildWorkflow: (runId: string) => Msg;
-    readonly resuming: boolean;
-    readonly onQuickResumeStage: (stageId: string) => Msg;
   },
 ) => {
   const filtered = opts.groups.filter((g) => {
@@ -75,7 +74,7 @@ export const CompactHistoryTable = <Msg>(
           TableHeader(h).children(
             TableRow(h).children(
               TableHead(h, { class: "w-8" }).children(""),
-              TableHead(h).children("Activity / Stage"),
+              TableHead(h).children("Activity"),
               TableHead(h).children("Type"),
               TableHead(h).children("Status"),
               TableHead(h).children("Attempts"),
@@ -101,7 +100,7 @@ export const CompactHistoryTable = <Msg>(
                     h.div.class("flex flex-col").children(
                       h.span.class("font-mono text-xs font-medium text-foreground").children(g.name),
                       h.span.class("font-mono text-[10px] text-muted-foreground").children(
-                        `stage: ${g.stageId}${g.workerId ? ` · ${g.workerId}` : ""}`,
+                        `${g.stageId}${g.workerId ? ` · ${g.workerId}` : ""}`,
                       ),
                     ),
                   ),
@@ -124,10 +123,7 @@ export const CompactHistoryTable = <Msg>(
                           ? Button(h, { variant: "secondary", size: "xs" })
                               .on("click", () => opts.onOpenAgent(g.stageId, g.sessionId))
                               .children(Icon(h, BotIcon, { class: "size-3" }), "Agent Thread")
-                          : Button(h, { variant: "ghost", size: "xs" })
-                              .disabled(opts.resuming)
-                              .on("click", () => opts.onQuickResumeStage(g.stageId))
-                              .children(Icon(h, RotateCcwIcon, { class: "size-3" }), "Resume"),
+                          : null,
                       ),
                     ),
                 );
@@ -141,18 +137,9 @@ export const CompactHistoryTable = <Msg>(
                     h.div.class("space-y-3").children(
                       h.div.class("flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground").children(
                         h.div.class("flex flex-wrap items-center gap-3 font-mono text-[11px]").children(
-                          h.span.children(`Stage: ${g.stageId}`),
+                          h.span.children(`Step: ${g.stageId}`),
                           h.span.children(`Cost: ${fmtUsd(g.costMillicents)}`),
                           g.sessionId ? h.span.class("text-sky-300").children(`Session: ${g.sessionId}`) : null,
-                        ),
-                        h.div.class("flex items-center gap-2").children(
-                          Button(h, { variant: "outline", size: "xs" })
-                            .on("click", () => opts.onOpenAgent(g.stageId, g.sessionId))
-                            .children(Icon(h, BotIcon, { class: "size-3" }), "Open Multimodal Agent Drawer"),
-                          Button(h, { variant: "outline", size: "xs" })
-                            .disabled(opts.resuming)
-                            .on("click", () => opts.onQuickResumeStage(g.stageId))
-                            .children(Icon(h, RotateCcwIcon, { class: "size-3" }), "Reset / Resume from Stage"),
                         ),
                       ),
                       h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-3").children(

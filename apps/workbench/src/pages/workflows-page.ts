@@ -1,5 +1,5 @@
 import { Schedule, Schema, Stream } from "effect";
-import { RUN_STATUSES } from "@wb/domain/run-status";
+import { currentStep, RUN_STATUSES } from "@wb/domain/run-status";
 import { Command, Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
@@ -186,7 +186,7 @@ export const WorkflowsPage = Html.component({
             "Workflows",
           ),
           h.p.class("text-xs text-muted-foreground").children(
-            "Temporal-style workflow execution list. Open any run to inspect Sub-Workflows, Activities, Timeline, Event History, DAG Graph, and Agent Threads.",
+            "Every run. Open one to see its steps, what it waits for, its events and what its agents said.",
           ),
         ),
         h.div.class("flex items-center gap-1.5").children(
@@ -205,7 +205,7 @@ export const WorkflowsPage = Html.component({
             class: "h-8 flex-1 min-w-[180px] text-xs",
             props: { value: h.props.q ?? "" },
             onUpdate: ({ value }) => WorkflowsMsg.SearchInput({ value }),
-          }).attr("placeholder", "Search Run ID, title, or stage..."),
+          }).attr("placeholder", "Search Run ID, title, or step..."),
           NativeSelect(h, {
             size: "sm",
             class: "w-44 text-xs",
@@ -228,7 +228,7 @@ export const WorkflowsPage = Html.component({
           ),
           Button(h, { variant: rootsOnly ? "default" : "outline", size: "xs" })
             .on("click", () => WorkflowsMsg.ToggleRootsOnly())
-            .children(rootsOnly ? "Root Workflows Only" : "Show All (Incl. Sub-Workflows)"),
+            .children(rootsOnly ? "Without Child Runs" : "With Child Runs"),
         ),
       ),
 
@@ -281,10 +281,10 @@ export const WorkflowsPage = Html.component({
             },
             {
               id: "stage",
-              header: "Stage",
-              sortValue: (r) => r.current_stage,
+              header: "Step",
+              sortValue: (r) => currentStep(r) ?? "",
               cellClass: "font-mono text-xs",
-              render: (r) => r.current_stage,
+              render: (r) => currentStep(r) ?? "-",
             },
             {
               id: "started",

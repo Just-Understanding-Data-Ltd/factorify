@@ -10,7 +10,6 @@ import appSource from "./app.ts?raw";
 import annotatePageSource from "./pages/annotate-page.ts?raw";
 import { resolveApprovalBody } from "./domain/approval";
 import * as QueryTags from "./queries/tags";
-import { stageResumeRequest } from "./domain/stage-resume";
 import { banditTargetFactory } from "./domain/bandit-target";
 import { scheduleTriggerToast, webhookTestToast } from "./domain/action-outcome";
 import { turnProtocolField } from "./domain/agent-turn";
@@ -22,14 +21,12 @@ import apiClientSource from "./lib/api-client.ts?raw";
 import providersPageSource from "./pages/providers-page.ts?raw";
 import banditsPageSource from "./pages/bandits-page.ts?raw";
 import workflowDetailPageSource from "./pages/workflow-detail-page.ts?raw";
-import compactHistoryTableSource from "./components/workflows/compact-history-table.ts?raw";
-import { buildDagLayout } from "./domain/dag-layout";
 import { buildCompactGroups, buildTimelineBars, flattenChildWorkflows } from "./domain/workflow-history";
 import { resolvePrimaryMedia } from "./domain/media";
 import { computeContextUsage } from "./domain/context-usage";
 import { paginateOffsetRows, sortDataTableRows } from "./domain/data-table-utils";
 import { AnnotationViewConfigSchema, type WorkflowHierarchyData } from "./domain/types";
-import { floorCounts, RUN_STATUSES, spanStageStatus } from "./domain/run-status";
+import { floorCounts, RUN_STATUSES, spanStatus } from "./domain/run-status";
 import workflowsPageSource from "./pages/workflows-page.ts?raw";
 import factoryFloorSource from "./components/shared/factory-floor-grid.ts?raw";
 
@@ -85,12 +82,6 @@ const sampleHierarchy: WorkflowHierarchyData = {
       children: [],
     },
   ],
-  stagesJson: JSON.stringify([
-    { id: "research", kind: "research", dependsOn: [] },
-    { id: "generate", kind: "code-agent", dependsOn: ["research"] },
-    { id: "render", kind: "render", dependsOn: ["generate"] },
-  ]),
-  journal: [],
   activities: [
     {
       id: "act_1",
@@ -139,7 +130,6 @@ const sampleHierarchy: WorkflowHierarchyData = {
       updated_at: "2026-12-21T07:00:15Z",
     },
   ],
-  activitiesByStage: {},
   spans: [],
   events: [],
   sessions: [],
@@ -149,7 +139,7 @@ const sampleHierarchy: WorkflowHierarchyData = {
 };
 
 describe("Factorify Effect UI Workbench domain logic", () => {
-  it("groups multi-attempt activities and includes child sub-workflows in Temporal Compact & Timeline views", () => {
+  it("groups multi-attempt activities and includes child runs in the activities and timeline of a run from before workflows", () => {
     const groups = buildCompactGroups(sampleHierarchy);
     expect(groups.length).toBe(2);
     const gen = groups.find((g) => g.stageId === "generate" && g.category === "agent");
@@ -160,22 +150,6 @@ describe("Factorify Effect UI Workbench domain logic", () => {
     const bars = buildTimelineBars(groups, true);
     expect(bars.length).toBe(2);
     expect(flattenChildWorkflows(sampleHierarchy.childrenTree).length).toBe(1);
-  });
-
-  it("computes topological DAG layout with agent stage session mapping", () => {
-    const dag = buildDagLayout({
-      run: sampleHierarchy.run,
-      stagesJson: sampleHierarchy.stagesJson,
-      activities: sampleHierarchy.activities,
-      spans: [],
-      journal: [],
-      sessions: [],
-    });
-    expect(dag.nodes.length).toBe(3);
-    expect(dag.edges.length).toBe(2);
-    const genNode = dag.nodes.find((n) => n.id === "generate");
-    expect(genNode?.sessionId).toBe("ses_1");
-    expect(genNode?.isAgentStage).toBe(true);
   });
 
   it("resolves multi-slide image carousels from core-media-probe arrays", () => {
@@ -204,28 +178,6 @@ describe("Factorify Effect UI Workbench domain logic", () => {
     expect(media.slides.length).toBe(2);
     expect(media.url).toBe("/v1/artifacts/run_root_1/slide-1.png");
     expect(media.probeSummary).toMatchObject({ sizeBytes: 2048, aspectRatioCategory: "4:5" });
-  });
-
-  it("lays out a 7-stage linear DAG compactly so it fits on a desktop page", () => {
-    const sevenStages = JSON.stringify([
-      { id: "script", kind: "agent", dependsOn: [] },
-      { id: "voice", kind: "audio", dependsOn: ["script"] },
-      { id: "lipsync", kind: "gpu", dependsOn: ["voice"] },
-      { id: "build", kind: "code-agent", dependsOn: ["lipsync"] },
-      { id: "render", kind: "render", dependsOn: ["build"] },
-      { id: "eval", kind: "eval", dependsOn: ["render"] },
-      { id: "publish", kind: "publish", dependsOn: ["eval"] },
-    ]);
-    const dag = buildDagLayout({
-      run: sampleHierarchy.run,
-      stagesJson: sevenStages,
-      activities: [],
-      spans: [],
-      journal: [],
-      sessions: [],
-    });
-    expect(dag.nodes.length).toBe(7);
-    expect(dag.width).toBeLessThanOrEqual(1120);
   });
 
   it("computes T3 context window usage, tool counts, streaming state, and compactions", () => {
@@ -385,41 +337,6 @@ describe("refresh scopes", () => {
     for (const [name, tag] of tags) {
       expect(all, name).toContain(tag);
     }
-  });
-});
-
-describe("stage resume from the run page", () => {
-  const draft = { resuming: false, resumeNote: " retry with the new voice ", nodeInputsJson: '{"voiceId":"v2"}' };
-
-  it("sends the DAG tab's note and node inputs from the DAG tab", () => {
-    expect(stageResumeRequest({ runId: "run_1", stageId: "voice", draft, source: "dag" })).toEqual({
-      runId: "run_1",
-      fromStage: "voice",
-      invalidateDownstream: true,
-      note: "retry with the new voice",
-      nodeInputsJson: '{"voiceId":"v2"}',
-    });
-  });
-
-  // A Compact-tab Resume sent whatever note and node inputs were left typed on the DAG tab.
-  it("leaves the DAG tab's draft out of a quick resume", () => {
-    expect(stageResumeRequest({ runId: "run_1", stageId: "voice", draft, source: "quick" })).toEqual({
-      runId: "run_1",
-      fromStage: "voice",
-      invalidateDownstream: true,
-    });
-  });
-
-  // A double click on a Compact-tab Resume sent two destructive resumes.
-  it("sends nothing while a resume is already pending", () => {
-    expect(stageResumeRequest({ runId: "run_1", stageId: "voice", draft: { ...draft, resuming: true }, source: "quick" })).toBeNull();
-    expect(stageResumeRequest({ runId: "run_1", stageId: "voice", draft: { ...draft, resuming: true }, source: "dag" })).toBeNull();
-  });
-
-  it("disables both Compact-tab resume buttons while a resume is pending", () => {
-    const resumeButtons = compactHistoryTableSource.match(/Button\(h, \{[^}]*\}\)[\s.]*(?:disabled\([^)]*\)[\s.]*)?on\("click", \(\) => opts\.onQuickResumeStage/g) ?? [];
-    expect(resumeButtons.length).toBe(2);
-    for (const button of resumeButtons) expect(button).toContain(".disabled(opts.resuming)");
   });
 });
 
@@ -618,9 +535,9 @@ describe("typed payload draft", () => {
   });
 });
 
-describe("a stage's state from its span", () => {
-  it("reads the control plane's ok and error, and never shows a failed stage as running", () => {
-    expect(["ok", "passed", "error", "failed", "started"].map(spanStageStatus)).toEqual([
+describe("a step's state from its span", () => {
+  it("reads the control plane's ok and error, and never shows a failed step as running", () => {
+    expect(["ok", "passed", "error", "failed", "started"].map(spanStatus)).toEqual([
       "completed",
       "completed",
       "failed",

@@ -29,7 +29,7 @@ export const TimelineWaterfall = <Msg>(
   return h.div.class("space-y-3").children(
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
       h.div.class("text-xs text-muted-foreground").children(
-        "Execution waterfall across activities & sub-workflows. Click any bar to inspect or steer.",
+        "When each part of the run started and how long it took. Click one to look at it.",
       ),
       Button(h, { variant: opts.collapseIdle ? "default" : "outline", size: "xs" })
         .on("click", () => opts.onToggleCollapseIdle)
@@ -37,7 +37,7 @@ export const TimelineWaterfall = <Msg>(
     ),
     bars.length === 0
       ? h.div.class("rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground").children(
-          "No timed activities recorded yet.",
+          "Nothing has run yet.",
         )
       : h.div.class("rounded-xl border border-border/70 bg-zinc-950/80 divide-y divide-border/50 overflow-hidden").children(
           bars.map((bar) =>
