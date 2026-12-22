@@ -10,13 +10,15 @@ One control plane keeps the state. Workers connect out to it, so they can sit on
 
 ```text
 packages/domains/<name>   Tables (schema.ts), rules and queries for one part of the product
+packages/sdk              Writing workflows, and the engine that runs them
+packages/worker           Claims runs and carries out their workflows; it speaks HTTP to the control plane
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults
 packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true
 apps/control-plane        HTTP routes, MCP and the workbench's files
-apps/studio-worker        Claims runs and does their stages
+apps/studio-worker        Starts a worker from the environment, as a service
 apps/workbench            The web interface, written with effect/ui
 apps/cli                  The factorify command
 verticals/<name>          Your own factories, git-ignored apart from the example
@@ -24,7 +26,7 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 
 | Domain | Owns |
 | --- | --- |
-| `factories` | What a factory is: stages, transitions, schedules, webhooks, benchmarks, saved views |
+| `factories` | What a factory is: its workflow, schedules, webhooks, benchmarks, saved views |
 | `factory-runs` | Runs and everything recorded about one: status, attempts, journal, signals, approvals, artifacts, events, spans |
 | `queues` | Where runs wait, and how many run at once |
 | `hosts` | Workers, their heartbeats and their lanes |
@@ -46,15 +48,37 @@ SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control pl
 
 A few older modules still use hand-written SQL. They are listed in `.oxlintrc.json`, and that list may only shrink. The tables they own (`factory_runs`, `queues`, `factories`, `rubrics`, `annotations`, `bandit_arms`, `spend_entries`, `audit_log`) get a Drizzle definition when they move.
 
+## Workflows
+
+A factory's work is a function written with `packages/sdk`, on `effect/workflow`. [Writing workflows](WORKFLOWS.md) shows how. The control plane and the workers load the same verticals, but need different things from them: the control plane reads each factory's settings and its workflow's name and version, and never calls the workflow. Only a worker does.
+
+The engine in `packages/sdk` knows nothing about HTTP, SQLite or machines. It needs two things from whoever runs it (`journal.ts`):
+
+- **A journal** (`RunJournal`): what the run has done so far. The worker's speaks to the control plane, and the one for tests keeps it in memory.
+- **A host** (`StepHost`): room to do a step, and the tools for it: agents, commands and publishing files.
+
+What a worker and the control plane say to each other is in `protocol.ts`, as schemas both sides import.
+
 ## A run
 
-1. Something queues a run: a person, an agent, a schedule, a webhook or a parent run. It keeps the factory's version and settings as they were, with a hash of both.
-2. A worker with a free lane claims it under a lease and renews the lease while it works. A worker that has lost its lease can no longer change the run.
-3. The worker does the stages in order and records each result, so a retry starts from the first stage that isn't done.
-4. A check can send work back a stage with its notes. A person can approve, reject or send back.
-5. The run ends once. Finished files are kept with their hash, and working files are deleted.
+A worker is a process that connects out to the control plane and asks for work. Runs are started through the control plane, never by calling a worker.
 
-Status changes go through one state machine (`run-state-machine.ts`). The rules it keeps, modelled on Temporal's, are in [docs/tx](tx/index.md).
+1. Something queues a run: a person, an agent, a schedule, a webhook or a parent run. It keeps its factory's workflow name, version and settings as they were, with a hash of the settings.
+2. A worker that has that version of the workflow, and room for it, claims the run under a lease and renews the lease while it works. A worker that has lost its lease can no longer change the run.
+3. The worker reads what the run has finished and calls the workflow from the top. Each finished step answers at once with its saved result. Each new one is done, and its result, cost, score and file are saved in one transaction.
+4. When every branch waits (for a person, a time, a signal or a child run), the worker lets the run go and takes other work. The answer puts the run back in its queue, and any worker with the workflow carries on from the journal.
+5. When the next step needs something this worker does not have, the whole run goes back to the queue for a worker that does.
+6. The run ends once, with what the workflow returned or why it failed. Finished files are kept with their hash, and working files are deleted once nothing has touched them for a week.
+
+A crash repeats at most the steps that were under way. To spread one run's work over several machines at once, a workflow starts child runs.
+
+Status changes go through one state machine (`run-state-machine.ts`). The rules for runs, leases and signals, modelled on Temporal's, and the [rules for workflows](tx/design/typed-workflow-invariants.md) are in [docs/tx](tx/index.md).
+
+## The journal
+
+`workflow_journal` holds one row for each named thing a workflow did: a step, an eval, a review, a timer, a signal or a child run. Only the control plane writes it, and the first result saved for a name is the one that counts.
+
+Starts and finishes share one counter per run. Going back to a step forgets it and everything that started after it finished, because only those can have used its result. Forgotten rows are kept for history.
 
 ## Files
 

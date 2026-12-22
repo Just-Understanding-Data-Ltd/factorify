@@ -1,19 +1,24 @@
-# Factorify Vertical Plugins
+# Verticals
 
-Keep Factorify core 100% modality- and domain-agnostic.
-- `verticals/example/` is tracked in Git as the reference implementation of `FactorifyVerticalPlugin`.
-- Any other directory under `verticals/<your-vertical>/` is gitignored so private prompts, avatars, voices, topics, and rubrics never leak into the core repository.
+A vertical is a plugin with your own factories: their workflows, prompts, rubrics and arms. Factorify's core knows nothing about any of them.
 
-`pnpm type-check` and `pnpm lint:effect` cover every vertical in your checkout, private ones too. CI only has the example, so run `pnpm check` before you rely on a change to your own. Give the plugin its type, or its fields are not checked:
+- `verticals/example/` is in git. It is the one to copy.
+- Every other folder here is git-ignored, so your prompts and settings never reach the repository.
+
+Each vertical is a folder with an `index.ts` (or `index.mjs`) that exports its plugin:
 
 ```ts
-import type { FactorifyVerticalPlugin } from "../../packages/application/src/control-plane/schemas";
+import { defineFactory, definePlugin } from "@tx-agent-kit/sdk";
 
-export const plugin: FactorifyVerticalPlugin = { /* ... */ };
+export default definePlugin({
+  id: "my-work",
+  name: "My work",
+  factories: [defineFactory({ id: "reports", name: "Report", outputType: "text/markdown", workflow: report, rubric, arms })],
+});
 ```
 
-In an `index.mjs`, put this above `export const plugin` instead:
+`definePlugin` checks the types of everything in it. The control plane reads the factories, rubrics and arms, and workers carry out the workflows, so both must have your vertical and both must be restarted after you change it. Set `FACTORIFY_VERTICALS_DIR` to keep verticals in another folder.
 
-```js
-/** @type {import("../../packages/application/src/control-plane/schemas").FactorifyVerticalPlugin} */
-```
+[Writing workflows](../docs/WORKFLOWS.md) explains how to write and test one.
+
+`pnpm type-check`, `pnpm lint:effect` and `pnpm test` cover every vertical in your checkout, private ones too. CI only has the example, so run `pnpm check` before you rely on a change to your own.

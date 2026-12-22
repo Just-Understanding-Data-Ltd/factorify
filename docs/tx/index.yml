@@ -10,3 +10,6 @@ design_docs:
   - name: task-dispatch-invariants
     title: Task dispatch invariants
     status: changing
+  - name: typed-workflow-invariants
+    title: Typed workflow invariants
+    status: changing
