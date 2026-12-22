@@ -149,7 +149,7 @@ export const BanditsPage = Html.component({
         $.evolve({ busy: true }).run(
           TriggerGepaCommand.make({ factoryId }).pipe(
             Command.match({
-              onSuccess: ({ runId, agent }) => BanditsMsg.ActionSucceeded({ message: `Run ${runId} works on the instructions of ${agent}` }),
+              onSuccess: ({ runId, agent, notice }) => BanditsMsg.ActionSucceeded({ message: notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}` }),
               onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
             }),
           ),
@@ -428,6 +428,7 @@ export const BanditsPage = Html.component({
 
           GepaPanel(h, {
             gepa: data.gepa,
+            onlyFactory: h.props.factory,
             arms: data.arms,
             busy: model.busy,
             onPropose: (factoryId) => BanditsMsg.ProposeInstructions({ factoryId }),

@@ -69,6 +69,11 @@ The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-from-r
 
 Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
 
+- **One at a time.** A factory gets its next proposal once the last one has ended. With `every_runs`, it also needs a run that ended or was remarked on since the last one, so nobody pays twice for the same lesson.
+- **Never resumed.** A proposal that failed or was cancelled stays as it is. Ask for a new one, which counts towards `max_per_day`.
+- **Waiting.** When no online worker can ask the provider, the proposal is queued, and the page says why it waits. A provider that is turned off is refused.
+- **Out of the way.** Proposals show under Workflows and on the Bandits page. They are not in the factory list, the review queue or the dashboard's figures.
+
 ## Where finished files go
 
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).

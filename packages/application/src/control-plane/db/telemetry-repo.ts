@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Effect, Schema } from "effect";
+import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
 import { type AnnotationCreateInput, ControlPlaneError } from "../schemas";
 import { AnnotationRow, BanditArmRow, FactoryRow, RubricRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -22,7 +23,8 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
 
   return {
-    listFactories: () => db.all(FactoryRow, `SELECT * FROM factories ORDER BY id`),
+    /** The factories people work with: not the built-in one that carries out GEPA proposals. */
+    listFactories: () => db.all(FactoryRow, `SELECT * FROM factories WHERE id <> ? ORDER BY id`, [PROPOSAL_FACTORY_ID]),
 
     getFactory: (id: string) => db.get(FactoryRow, `SELECT * FROM factories WHERE id = ?`, [id]),
 

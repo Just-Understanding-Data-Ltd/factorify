@@ -169,7 +169,9 @@ defineFactory({
 });
 ```
 
-This does nothing until [GEPA is switched on](SETTINGS.md#better-instructions-gepa). Then an agent can be asked to read recent runs of an arm that were judged below the pass mark, sent back, marked bad by a person, or that failed with a `StepError` of yours. It sees the verdicts, the notes and what the agent wrote, next to a few runs that did well. Crashes, rate limits and spend caps are left out, since no instructions prevent them. The rubric's criteria always stay, so `keep` is for the rest.
+This does nothing until [GEPA is switched on](SETTINGS.md#better-instructions-gepa). Then an agent can be asked to read recent runs of an arm that were judged below the pass mark or stopped by a hard blocker, sent back or rejected by a reviewer, or marked bad by a person. It sees the verdicts, the notes and what the agent wrote, next to a few runs that did well.
+
+Why a run failed teaches nothing by itself. A crash, a rate limit and a `StepError` of your own look the same afterwards, so none of them is read. If your workflow checks the work with code, such as a limit on words, give the result as a verdict: `judge` takes a [handler](#judging-and-doing-it-again) that answers with a score. The rubric's criteria always stay, so `keep` is for the rest.
 
 The answer is a new candidate arm: the same settings, with new `instructions` for that one agent. With more than one agent in the list, they take turns.
 

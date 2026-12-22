@@ -19,6 +19,7 @@ import {
   type SignalAwaiter,
   type SignalLimits,
 } from "@tx-agent-kit/factory-runs";
+import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
 import { type ApprovalResolveInput, ControlPlaneError } from "./schemas";
 import type { SqliteDb } from "./db/sqlite";
 
@@ -77,6 +78,10 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
           const planned = planRunReset(db.orm, { runId: params.runId, toStage: params.fromStage, invalidateDownstream });
           if (!planned.ok) return { kind: planned.code, message: planned.message };
           const { toStage } = planned.plan;
+          // It would pay again outside the limits on proposals, and its answer is looked at only once.
+          if (planned.plan.factoryId === PROPOSAL_FACTORY_ID) {
+            return { kind: "conflict" as const, message: `Run "${params.runId}" is a GEPA proposal, which is never resumed: that would pay for it again outside the daily limit. Ask for a new one` };
+          }
 
           const resolved = resolveRunAttachments(db.orm, params.runId, params.attachmentIds ?? [], "resume");
           if (!resolved.ok) return { kind: "bad_request" as const, message: resolved.message };

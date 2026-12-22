@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { hashRunConfig } from "@tx-agent-kit/factories";
 import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@tx-agent-kit/factory-runs";
+import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
 import { ControlPlaneError, type TopicProposalInput } from "../schemas";
 import { AuditLogRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -35,6 +36,9 @@ const BUCKET_SQL: ReadonlyMap<string, string> = new Map([
   ["paused", "status IN ('paused', 'failed', 'rejected', 'cancelled', 'terminated', 'timed_out')"],
   ["passed", "status = 'passed'"],
 ]);
+
+/** GEPA proposals are Factorify's own runs: nobody reviews them, and they say nothing of how the factories do. */
+const NOT_A_PROPOSAL = `factory_id <> '${PROPOSAL_FACTORY_ID}'`;
 
 export const makeEnterpriseRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
@@ -69,6 +73,9 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
         if (params.factoryId) {
           baseClauses.push("factory_id = ?");
           baseParams.push(params.factoryId);
+        } else if (params.bucket || params.unannotatedOnly || params.onlyDisagreements) {
+          // What the review queue and the annotation pages ask for.
+          baseClauses.push(NOT_A_PROPOSAL);
         }
         if (params.status) {
           baseClauses.push("status = ?");
@@ -294,11 +301,11 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
       Effect.gen(function* () {
         const statusCounts = yield* db.all(
           Schema.Struct({ status: Schema.String, cnt: Schema.Number }),
-          `SELECT status, COUNT(*) as cnt FROM factory_runs GROUP BY status`,
+          `SELECT status, COUNT(*) as cnt FROM factory_runs WHERE ${NOT_A_PROPOSAL} GROUP BY status`,
         );
         const stageCounts = yield* db.all(
           Schema.Struct({ current_stage: Schema.String, cnt: Schema.Number }),
-          `SELECT current_stage, COUNT(*) as cnt FROM factory_runs GROUP BY current_stage ORDER BY cnt DESC`,
+          `SELECT current_stage, COUNT(*) as cnt FROM factory_runs WHERE ${NOT_A_PROPOSAL} GROUP BY current_stage ORDER BY cnt DESC`,
         );
         const scoreBuckets = yield* db.all(
           Schema.Struct({ bucket: Schema.String, cnt: Schema.Number }),
@@ -311,7 +318,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
              END as bucket,
              COUNT(*) as cnt
            FROM factory_runs
-           WHERE rubric_score IS NOT NULL
+           WHERE rubric_score IS NOT NULL AND ${NOT_A_PROPOSAL}
            GROUP BY bucket
            ORDER BY bucket DESC`,
         );
@@ -323,6 +330,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
              SUM(CASE WHEN status IN ('failed', 'rejected') THEN 1 ELSE 0 END) as failed,
              COUNT(*) as total
            FROM factory_runs
+           WHERE ${NOT_A_PROPOSAL}
            GROUP BY hour
            ORDER BY hour DESC
            LIMIT 24`,
@@ -331,7 +339,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
           Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
           `SELECT ${[...BUCKET_SQL].map(([bucket, predicate]) => `SUM(CASE WHEN ${predicate} THEN 1 ELSE 0 END) AS "${bucket}"`).join(", ")},
              COUNT(*) AS "all"
-           FROM factory_runs`,
+           FROM factory_runs WHERE ${NOT_A_PROPOSAL}`,
         );
         return {
           statusCounts,
