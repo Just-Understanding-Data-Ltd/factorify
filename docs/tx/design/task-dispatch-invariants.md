@@ -59,7 +59,7 @@ the only app edits are wiring (the maintenance sweep call and the worker consumi
   in its BEGIN IMMEDIATE transaction; releaseRuns sets not_before from the retry policy, ends a run
   with a pending cancel request as cancelled, closes the attempt record and writes one event per run;
   renewLease moves here from enterprise-repo.ts (INV-DISPATCH-002..009).
-- packages/domains/queues/src/control-plane-queues.ts: queueAdmitsClaim(db, queueId, dayStartIso):
+- packages/domains/queues/src/control-plane-queues.ts: queueAdmitsClaim(db, queueId, { dayStartIso, perRunCapMillicents }):
   active, running runs below max_concurrency, today's billed spend below spend_cap_millicents
   (INV-DISPATCH-008).
 - packages/domains/hosts/src/worker-registry.ts: workerClaimProfile(db, workerId): status, registered
@@ -186,6 +186,7 @@ is dropped, renamed or made NOT NULL.
 | INV-DISPATCH-028 | Every slot of an active schedule shall be fired or accounted for: the next slot after a fire shall be the first one after that moment, however close it is; saving a schedule with the timing it already has shall keep its due slot; and a schedule that cannot be fired shall stay due without holding back the others. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-029 | A webhook delivery whose signature covers only its body shall be taken once per trigger, whatever delivery id its headers claim, so that a captured delivery cannot be replayed; one whose signature covers `<delivery id>.<body>` shall be taken once per delivery id. An operator's test shall not use up a real delivery. (webhooks) | integration_test | packages/application/src/control-plane/db/webhook-triggers.test.ts |
 | INV-DISPATCH-030 | If a caller sends an event that records what the control plane itself did (a run's transitions, resets, cancel requests and attempts, or a retention pass), then the control plane shall refuse it: retry limits, execution timeouts and retention are decided by those events. (events) | integration_test | packages/application/src/control-plane/use-cases/operations.test.ts |
+| INV-DISPATCH-031 | While a per-run spend cap is enforced, the control plane shall count what the running runs may still spend under it against the daily cap and against their queue's cap when a worker claims, so that runs claimed together cannot pass those caps together; at most the last run claimed can pass one. (workers) | integration_test | packages/application/src/control-plane/run-workflow/spend-caps.test.ts |
 
 ## Failure Modes
 

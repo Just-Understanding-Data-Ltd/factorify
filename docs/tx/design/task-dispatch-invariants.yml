@@ -56,7 +56,7 @@ architecture: |
     in its BEGIN IMMEDIATE transaction; releaseRuns sets not_before from the retry policy, ends a run
     with a pending cancel request as cancelled, closes the attempt record and writes one event per run;
     renewLease moves here from enterprise-repo.ts (INV-DISPATCH-002..009).
-  - packages/domains/queues/src/control-plane-queues.ts: queueAdmitsClaim(db, queueId, dayStartIso):
+  - packages/domains/queues/src/control-plane-queues.ts: queueAdmitsClaim(db, queueId, { dayStartIso, perRunCapMillicents }):
     active, running runs below max_concurrency, today's billed spend below spend_cap_millicents
     (INV-DISPATCH-008).
   - packages/domains/hosts/src/worker-registry.ts: workerClaimProfile(db, workerId): status, registered
@@ -299,6 +299,11 @@ invariants:
     enforcement: integration_test
     subsystem: events
     test_ref: packages/application/src/control-plane/use-cases/operations.test.ts
+  - id: INV-DISPATCH-031
+    rule: "While a per-run spend cap is enforced, the control plane shall count what the running runs may still spend under it against the daily cap and against their queue's cap when a worker claims, so that runs claimed together cannot pass those caps together; at most the last run claimed can pass one."
+    enforcement: integration_test
+    subsystem: workers
+    test_ref: packages/application/src/control-plane/run-workflow/spend-caps.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."

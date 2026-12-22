@@ -154,13 +154,16 @@ export const makeExecutionRepo = (db: SqliteDb) => {
    * put down for no capability it lacks (INV-DISPATCH-006). Runs that fail a check are skipped for the
    * next one. A run without a workflow is never claimed.
    */
-  const nextClaimable = (capabilities: ReadonlyArray<string>, workflows: ReadonlyArray<string>, at: string) => {
-    const dayStart = utcDayStart(at);
+  const nextClaimable = (
+    capabilities: ReadonlyArray<string>,
+    workflows: ReadonlyArray<string>,
+    { at, perRunCapMillicents }: { readonly at: string; readonly perRunCapMillicents: number | null },
+  ) => {
     const admitted = new Map<string, boolean>();
     const queueAdmits = (queueId: string): boolean => {
       const known = admitted.get(queueId);
       if (known !== undefined) return known;
-      const admits = queueAdmitsClaim(db.orm, queueId, dayStart);
+      const admits = queueAdmitsClaim(db.orm, queueId, { dayStartIso: utcDayStart(at), perRunCapMillicents });
       admitted.set(queueId, admits);
       return admits;
     };
@@ -283,30 +286,41 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     /**
      * Lease the next run this worker may take, or null when there is none. Nothing is leased to a
      * worker that is not online or already holds as many running leases as its registered
-     * max_concurrency (INV-DISPATCH-007), nor once an enforced daily spend cap is spent. The claim
+     * max_concurrency (INV-DISPATCH-007), nor once an enforced daily spend cap is spent, or may be by
+     * the runs under way (INV-DISPATCH-031). The claim
      * goes through the run state machine and opens the attempt's record in the same transaction
      * (INV-DISPATCH-003); `attempts` is the fencing token renew, complete and activity writes name.
      */
     claimNextRun: (
       workerId: string,
-      params: { readonly leaseTtlSec: number; readonly dailySpendCapMillicents: number | null; readonly available?: ReadonlyArray<string> | undefined; readonly now: Date },
+      params: {
+        readonly leaseTtlSec: number;
+        readonly dailySpendCapMillicents: number | null;
+        /** What one run may spend in all, when that is enforced. */
+        readonly perRunCapMillicents?: number | null;
+        readonly available?: ReadonlyArray<string> | undefined;
+        readonly now: Date;
+      },
     ): Effect.Effect<ClaimedRun | null, ControlPlaneError> =>
       db
         .withImmediateTx(() => {
           const worker = workerClaimProfile(db.orm, workerId);
           if (worker?.status !== "online" || worker.runningLeases >= worker.maxConcurrency) return null;
           const at = params.now.toISOString();
+          const perRunCapMillicents = params.perRunCapMillicents ?? null;
 
           // An enforced daily cap that is already spent starts no new work (paid calls happen in runs).
           if (params.dailySpendCapMillicents !== null) {
             const [spent] = Schema.decodeUnknownSync(SpendTotal)(
-              db.orm.all(sql`SELECT SUM(millicents) AS total FROM spend_entries
-                WHERE cost_kind = 'billed' AND created_at >= ${utcDayStart(at)}`),
+              db.orm.all(sql`SELECT (SELECT COALESCE(SUM(millicents), 0) FROM spend_entries
+                  WHERE cost_kind = 'billed' AND created_at >= ${utcDayStart(at)})
+                + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - cost_millicents)), 0) FROM factory_runs
+                  WHERE status = 'running') AS total`),
             );
             if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return null;
           }
 
-          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, at);
+          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, { at, perRunCapMillicents });
           if (!candidate) return null;
           const attempt = candidate.attempts + 1;
           const claimed = transitionRun(db.orm, {
