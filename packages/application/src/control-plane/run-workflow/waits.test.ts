@@ -106,6 +106,19 @@ describe("reviews", () => {
     expect((yield* t.entries("r1")).at(-1)?.outcome).toEqual(failed("rejected", "off topic"));
   })));
 
+  it("never goes back to what a step only noted while it is under way", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.step("write");
+    yield* run.startStep("clip");
+    yield* run.step("clip##job-1");
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("ok");
+    expect(yield* t.code(decide("r1", "ok", "rewind", { rewindToStage: "clip##job-1" }))).toBe("bad_request");
+    yield* decide("r1", "ok", "rewind", { note: "again" });
+    expect((yield* (yield* t.take("r1")).open()).feedback).toMatchObject({ step: "write", note: "again" });
+  })));
+
   // @spec INV-WF-022
   it("goes back to the named step, else the workflow's rewindTo, else the step before the review", () => Effect.runPromise(Effect.gen(function* () {
     for (const [runId, wait, named, target] of [

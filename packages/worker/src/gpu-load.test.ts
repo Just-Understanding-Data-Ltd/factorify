@@ -1,0 +1,63 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
+import { parseSwapUsedMb } from "./telemetry";
+
+describe("the GPU's load on macOS", () => {
+  it("is read from ioreg, and unknown when ioreg does not say", () => {
+    expect(parseGpuBusy('"PerformanceStatistics" = {"Device Utilization %"=97,"Renderer Utilization %"=96}')).toBe(0.97);
+    expect(parseGpuBusy("")).toBeUndefined();
+  });
+});
+
+describe("the load of an NVIDIA GPU", () => {
+  it("is that of the busiest one", () => {
+    expect(parseNvidiaSmi("12, 1024, 24576\n97, 12288, 24576\n")).toEqual({ gpuBusy: 0.97, gpuMemoryFull: 0.5 });
+  });
+
+  it("is unknown where the GPU cannot say, or answers with something else", () => {
+    expect(parseNvidiaSmi("[N/A], 6144, 24576\n")).toEqual({ gpuBusy: undefined, gpuMemoryFull: 0.25 });
+    expect(parseNvidiaSmi("No devices were found")).toEqual({ gpuBusy: undefined, gpuMemoryFull: undefined });
+    expect(parseNvidiaSmi("")).toEqual({ gpuBusy: undefined, gpuMemoryFull: undefined });
+  });
+});
+
+describe("the load of an AMD GPU on Linux", () => {
+  let drm = "";
+  beforeEach(() => {
+    drm = mkdtempSync(join(tmpdir(), "factorify-drm-"));
+  });
+  afterEach(() => rmSync(drm, { recursive: true, force: true }));
+  const card = (name: string, files: Readonly<Record<string, string>>) => {
+    mkdirSync(join(drm, name, "device"), { recursive: true });
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(drm, name, "device", file), `${text}\n`);
+  };
+
+  it("ignores the small memory of a GPU that shares the host's", () => {
+    card("card0", { gpu_busy_percent: "42", mem_info_vram_used: "2000000000", mem_info_vram_total: String(2 * 1024 ** 3) });
+    card("card0-DP-1", {});
+    expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.42, gpuMemoryFull: undefined });
+  });
+
+  it("counts the memory of a GPU that has its own, and takes the busiest", () => {
+    card("card0", { gpu_busy_percent: "3" });
+    card("card1", { gpu_busy_percent: "88", mem_info_vram_used: String(6 * 1024 ** 3), mem_info_vram_total: String(24 * 1024 ** 3) });
+    expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.88, gpuMemoryFull: 0.25 });
+  });
+
+  it("is unknown for another driver, and without one", () => {
+    card("card0", {});
+    expect(readAmdGpus(drm).gpuBusy).toBeUndefined();
+    expect(readAmdGpus(join(drm, "absent")).gpuBusy).toBeUndefined();
+  });
+});
+
+describe("swap in use", () => {
+  it("is read from macOS and from Linux", () => {
+    expect(parseSwapUsedMb("vm.swapusage: total = 8192.00M  used = 6596.25M  free = 1595.75M")).toBe(6596.25);
+    expect(parseSwapUsedMb("MemTotal: 62358012 kB\nSwapTotal:       8388608 kB\nSwapFree:        4194304 kB\n")).toBe(4096);
+    expect(parseSwapUsedMb("")).toBe(0);
+  });
+});

@@ -1,12 +1,13 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
 import { mkdirSync } from "node:fs";
 import { type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
-import { StepError, type StepHost, type StepReport, type StepTools } from "@tx-agent-kit/sdk";
+import { StepError, type StepHost, type StepTools } from "@tx-agent-kit/sdk";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { WorkerRuntimeConfig } from "./executors";
 import type { LaneKeeper } from "./lane-keeper";
+import { mediaTool } from "./media";
 import type { SpendLedger } from "./spend-ledger";
 import { askAgent, publishFile, runCommand, type Spend, type Work, type WorkSite } from "./step-work";
 
@@ -27,9 +28,10 @@ export const makeStepHost = (job: {
   /** Operator messages that a step of this attempt is answering or has answered. */
   const answering = new Set<string>();
 
-  const toolsFor = (name: string, folder: string, arm: WorkSite["arm"], report: StepReport): StepTools => {
+  const toolsFor = ({ name, run: { arm }, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): StepTools => {
     const site: WorkSite = { run, stageId: name, arm, folder, client, runtime, signal };
     let asked = 0;
+    const onRateLimit = () => lanes.rateLimited(holding.flat());
     const record = (spend: Spend): Effect.Effect<void> => {
       const { costMillicents, providerId } = spend;
       if (costMillicents === undefined && providerId === undefined) return Effect.void;
@@ -40,7 +42,7 @@ export const makeStepHost = (job: {
     const settle = <A>(work: Work<A>): Effect.Effect<A, StepError> => {
       if (work.ok) return Effect.as(record(work.spend), work.value);
       const { errorSignature, errorMessage, retryable } = work.failure;
-      if (errorSignature.startsWith("provider_rate_limit_")) lanes.rateLimited(holding.flat());
+      if (errorSignature.startsWith("provider_rate_limit_")) onRateLimit();
       return Effect.andThen(
         record(work.failure),
         new StepError({ signature: errorSignature, message: errorMessage, ...(retryable ? { retryable } : {}) }),
@@ -74,6 +76,7 @@ export const makeStepHost = (job: {
         ),
       runCommand: ({ command, stdin, timeoutSec }) =>
         Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), settle),
+      generateMedia: mediaTool({ runtime, runId: run.id, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
       publishFile: (path) => Effect.flatMap(publishFile(site, path, { markContent: true }), settle),
     };
   };
@@ -92,15 +95,15 @@ export const makeStepHost = (job: {
           );
         }),
       ),
-    tools: ({ name, run: { arm }, runSpentMillicents, report }) =>
+    tools: (step) =>
       Effect.suspend(() => {
-        ledger.known(runSpentMillicents);
+        ledger.known(step.runSpentMillicents);
         const folder = stageFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, run.id);
         if (folder === undefined) return new StepError({ signature: "invalid_run_id", message: "Rejected unsafe run id on worker" });
         return Effect.try({
           try: () => mkdirSync(folder, { recursive: true }),
           catch: (err) => new StepError({ signature: "no_folder", message: `Could not make the run's folder: ${String(err)}`, retryable: true }),
-        }).pipe(Effect.as(toolsFor(name, folder, arm, report)));
+        }).pipe(Effect.as(toolsFor(step, folder)));
       }),
   };
 };

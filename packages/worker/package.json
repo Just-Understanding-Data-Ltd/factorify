@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/media-core": "workspace:*",
+    "@tx-agent-kit/media-elevenlabs": "workspace:*",
     "@tx-agent-kit/sdk": "workspace:*",
     "effect": "catalog:"
   },

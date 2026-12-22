@@ -2,7 +2,8 @@
  * What the engine needs from whoever runs it: the run's journal, and a machine to do steps on. The
  * worker's journal speaks HTTP to the control plane; the one in ./testing.ts keeps it in memory.
  */
-import { type Effect, Schema, type Scope } from "effect";
+import type { MediaRequest } from "@tx-agent-kit/media-core";
+import { type Effect, type Option, Schema, type Scope } from "effect";
 import type {
   Artifact,
   AskWaitReply,
@@ -47,11 +48,15 @@ export interface RunJournal {
   }) => Effect.Effect<FinishRunReply, JournalError>;
 }
 
-/** A step's own failure. `retryable` when the same step may succeed later. */
+/**
+ * A step's own failure. `retryable` when the same step may succeed later. `needs` when it takes a
+ * capability this worker lacks: the run then goes to a worker that has it, and the step starts again there.
+ */
 export class StepError extends Schema.TaggedError<StepError>()("StepError", {
   signature: Schema.String,
   message: Schema.String,
   retryable: Schema.optional(Schema.Boolean),
+  needs: Schema.optional(Schema.Array(Schema.String)),
 }) {}
 
 export interface AgentAsk {
@@ -69,12 +74,24 @@ export interface CommandRun {
   readonly timeoutSec?: number | undefined;
 }
 
+/** A file a model made, still in the folder. */
+export interface MadeMedia {
+  readonly path: string;
+  /** `<provider>/<model id>`. */
+  readonly model: string;
+  /** The provider's id of the request, for carrying on from it. */
+  readonly requestId?: string;
+  readonly costMillicents: number;
+}
+
 /** What a machine can do for the step it is running. Costs are recorded as they are incurred. */
 export interface StepTools {
   /** A folder all of the run's steps share on this machine. Another machine starts with it empty. */
   readonly folder: string;
   readonly askAgent: (ask: AgentAsk) => Effect.Effect<string, StepError>;
   readonly runCommand: (run: CommandRun) => Effect.Effect<string, StepError>;
+  /** Have a model make a file. Repeated after a crash, it collects the job that was paid for. */
+  readonly generateMedia: (request: MediaRequest, options?: { readonly timeoutSec?: number | undefined }) => Effect.Effect<MadeMedia, StepError>;
   /** Publish a file from the folder, so later steps, reviewers and other machines can reach it. */
   readonly publishFile: (path: string) => Effect.Effect<Artifact, StepError>;
 }
@@ -82,6 +99,19 @@ export interface StepTools {
 export interface StepReport {
   readonly addCost: (cost: { readonly millicents: number; readonly providerId?: string | undefined }) => Effect.Effect<void>;
   readonly setSession: (sessionId: string) => Effect.Effect<void>;
+}
+
+/**
+ * What a tool keeps in the run's journal while its step is still under way, so that the step repeated
+ * after a crash knows what was started, and paid for, before. The cost goes on the note, not on the step.
+ */
+export interface StepNotes {
+  readonly read: (key: string) => Effect.Effect<Option.Option<Schema.Json>>;
+  /** The note, or what the work answers with now. The work is not interrupted, and nothing is kept when it fails. */
+  readonly once: <E>(
+    key: string,
+    work: Effect.Effect<{ readonly value: Schema.Json; readonly cost?: Parameters<StepReport["addCost"]>[0] }, E>,
+  ) => Effect.Effect<Schema.Json, E | StepError>;
 }
 
 /** The machine steps run on. */
@@ -100,5 +130,6 @@ export interface StepHost {
     readonly runSpentMillicents: number;
     readonly feedback: Feedback | undefined;
     readonly report: StepReport;
+    readonly notes: StepNotes;
   }) => Effect.Effect<StepTools, StepError>;
 }

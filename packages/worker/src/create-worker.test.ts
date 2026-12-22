@@ -2,6 +2,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fakeMedia, memoryNotes } from "@tx-agent-kit/media-core/testing";
 import { workflow } from "@tx-agent-kit/sdk";
 import type { runWorkflow } from "@tx-agent-kit/sdk/engine";
 import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
@@ -87,7 +88,7 @@ const paidStep = (after: Effect.Effect<never>, name = "voice", command?: readonl
     const run = yield* journal.open;
     yield* journal.startStep({ name, kind: "step" });
     const { runCommand } = yield* host
-      .tools({ name, run, runSpentMillicents: 0, feedback: undefined, report: { addCost: () => Effect.void, setSession: () => Effect.void } })
+      .tools({ name, run, runSpentMillicents: 0, feedback: undefined, notes: memoryNotes(), report: { addCost: () => Effect.void, setSession: () => Effect.void } })
       .pipe(Effect.orDie);
     yield* runCommand({ command: command ?? ["/bin/echo", '{"costMillicents":40,"providerId":"voice"}'] }).pipe(Effect.orDie);
     return yield* after;
@@ -109,6 +110,17 @@ describe("createWorker", () => {
     const claims = cp.sent("claim").length;
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(cp.sent("claim")).toHaveLength(claims);
+  });
+
+  it("registers the providers of media it has a key for, and no others", async () => {
+    const { cp, started, stop } = await shift({ options: { elevenLabsApiKey: "sk-secret", media: [fakeMedia()] } });
+    expect(started?.capabilities).toEqual(["media:elevenlabs", "media:fake"]);
+    expect(cp.sent("register")).toMatchObject([{ capabilities: ["agent", "gpu", "media:elevenlabs", "media:fake"] }]);
+    expect(JSON.stringify(cp.calls)).not.toContain("sk-secret");
+    await stop();
+    const without = await shift({});
+    expect(without.started?.capabilities).toEqual([]);
+    await without.stop();
   });
 
   // @spec INV-WF-025

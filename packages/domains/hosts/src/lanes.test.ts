@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type HostLoad, initialLaneState, lane, LANE_HOLD_MS, memoryPressure, nextLaneState, parseLanes } from "./lanes";
 
-const idle: HostLoad = { ramFreeGb: 80, swapUsedMb: 0, cpuBusy: 0.1, gpuBusy: 0 };
+const idle: HostLoad = { ramFreeGb: 80, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0.1, gpuBusy: 0 };
 const look = (over: Partial<Parameters<typeof nextLaneState>[2]> = {}) => ({ inFlight: 0, load: idle, rateLimited: false, atMs: 1_000, ...over });
 
 describe("lanes written as text", () => {
@@ -23,10 +23,20 @@ describe("lanes written as text", () => {
 
 describe("memory pressure", () => {
   it("ignores old swap while plenty of memory is free, and counts it when it is not", () => {
-    expect(memoryPressure({ ramFreeGb: 61.6, swapUsedMb: 6596 })).toBe("healthy");
-    expect(memoryPressure({ ramFreeGb: 24, swapUsedMb: 6596 })).toBe("congested");
-    expect(memoryPressure({ ramFreeGb: 24, swapUsedMb: 0 })).toBe("warm");
-    expect(memoryPressure({ ramFreeGb: 12, swapUsedMb: 0 })).toBe("congested");
+    expect(memoryPressure({ ramFreeGb: 61.6, ramTotalGb: 128, swapUsedMb: 6596 })).toBe("healthy");
+    expect(memoryPressure({ ramFreeGb: 24, ramTotalGb: 128, swapUsedMb: 6596 })).toBe("congested");
+    expect(memoryPressure({ ramFreeGb: 24, ramTotalGb: 128, swapUsedMb: 0 })).toBe("warm");
+    expect(memoryPressure({ ramFreeGb: 12, ramTotalGb: 128, swapUsedMb: 0 })).toBe("congested");
+  });
+});
+
+describe("memory pressure on a smaller host", () => {
+  it.each([
+    [20, "healthy"],
+    [6, "warm"],
+    [3, "congested"],
+  ])("with %d of 30 GB free is %s", (ramFreeGb, pressure) => {
+    expect(memoryPressure({ ramFreeGb, ramTotalGb: 30, swapUsedMb: 0 })).toBe(pressure);
   });
 });
 
@@ -68,6 +78,15 @@ describe("a lane's limit", () => {
     expect(nextLaneState(gpu, one, look({ inFlight: 1, load: { ...idle, gpuBusy: 0.99 } })).limit).toBe(1);
     expect(nextLaneState(gpu, one, look({ inFlight: 1, load: { ...idle, gpuBusy: 0.4 } })).limit).toBe(2);
     expect(nextLaneState(gpu, one, look({ inFlight: 1, load: { ...idle, gpuBusy: undefined } })).limit).toBe(1);
+  });
+
+  // @spec INV-STAGE-008
+  it("follows the GPU's own memory: no second job without room for it, and half as many when it is full", () => {
+    const two = { limit: 2, holdUntilMs: 0 };
+    const roomy = lane("gpu", 4);
+    expect(nextLaneState(roomy, two, look({ inFlight: 2, load: { ...idle, gpuMemoryFull: 0.5 } })).limit).toBe(3);
+    expect(nextLaneState(roomy, two, look({ inFlight: 2, load: { ...idle, gpuMemoryFull: 0.7 } })).limit).toBe(2);
+    expect(nextLaneState(roomy, two, look({ inFlight: 2, load: { ...idle, gpuMemoryFull: 0.97 } })).limit).toBe(1);
   });
 
   // @spec INV-STAGE-008

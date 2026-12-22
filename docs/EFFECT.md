@@ -10,7 +10,7 @@ Effects run in apps, at the edge of the process: an HTTP handler, a CLI command,
 
 A domain service is a function that takes what it needs and returns its methods, for example `makeQueueAndon(...)`. The control plane builds them all once, in `deps.ts`. Rules that only calculate stay ordinary functions.
 
-Use a `Context.Service` and a `Layer` when there is more than one real implementation to choose between, as with the media providers in `packages/domains/agents/src/media-ports.ts`.
+Use a `Context.Service` where code deep inside needs something only its caller can know, as a workflow's steps need the run under way (`packages/sdk/src/runtime.ts`). Where there are several real implementations, pass them in as values of one interface, like the media providers (`packages/media/core/src/provider.ts`).
 
 ## Data from outside
 

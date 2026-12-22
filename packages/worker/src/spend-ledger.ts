@@ -19,7 +19,7 @@ export const makeSpendLedger = () => {
     },
     /** The control plane could not be told what the step cost in all, so that is what is owed. */
     owe: (step: string, { costMillicents = 0, providerId }: Spend): void => {
-      if (costMillicents > 0) owed.set(step, { costMillicents, providerId });
+      if (costMillicents !== 0) owed.set(step, { costMillicents, providerId });
     },
     /** The control plane has been told that the step cost this. */
     settle: (step: string, costMillicents = 0): void => {
@@ -28,7 +28,7 @@ export const makeSpendLedger = () => {
     },
     total: (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, reported),
     owed: (): ReadonlyArray<{ readonly step: string; readonly costMillicents: number; readonly providerId?: string | undefined }> =>
-      [...owed].flatMap(([step, spend]) => (spend.costMillicents > 0 ? [{ step, ...spend }] : [])),
+      [...owed].flatMap(([step, spend]) => (spend.costMillicents !== 0 ? [{ step, ...spend }] : [])),
   };
 };
 

@@ -38,6 +38,9 @@ importers:
       '@effect/language-service':
         specifier: 'catalog:'
         version: 0.87.5
+      '@tx-agent-kit/media-elevenlabs':
+        specifier: workspace:*
+        version: link:packages/media/elevenlabs
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:packages/sdk
@@ -224,9 +227,6 @@ importers:
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../runtime
-      '@tx-agent-kit/spend':
-        specifier: workspace:*
-        version: link:../spend
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(zod@4.6.6)
@@ -234,6 +234,9 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@tx-agent-kit/spend':
+        specifier: workspace:*
+        version: link:../spend
       '@tx-agent-kit/testing':
         specifier: workspace:*
         version: link:../../testing
@@ -387,6 +390,21 @@ importers:
 
   packages/domains/spend: {}
 
+  packages/media/core:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/media/elevenlabs:
+    dependencies:
+      '@tx-agent-kit/media-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   packages/runtime:
     dependencies:
       drizzle-orm:
@@ -395,6 +413,9 @@ importers:
 
   packages/sdk:
     dependencies:
+      '@tx-agent-kit/media-core':
+        specifier: workspace:*
+        version: link:../media/core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -431,6 +452,12 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../application
+      '@tx-agent-kit/media-core':
+        specifier: workspace:*
+        version: link:../media/core
+      '@tx-agent-kit/media-elevenlabs':
+        specifier: workspace:*
+        version: link:../media/elevenlabs
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:../sdk

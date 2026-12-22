@@ -12,6 +12,7 @@ const useCase = resolve(root, "packages/application/src/control-plane/use-cases/
 const app = resolve(root, "apps/control-plane/src/index.ts");
 const appTest = resolve(root, "apps/control-plane/src/index.test.ts");
 const worker = resolve(root, "packages/worker/src/worker-loop.ts");
+const media = resolve(root, "packages/media/elevenlabs/src/provider.ts");
 const browser = resolve(root, "apps/workbench/src/domain/types.ts");
 
 const reported = (messageId: string, filename: string, imports: ReadonlyArray<string>) =>
@@ -29,6 +30,8 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: app, code: "import { controlPlaneCatalog } from '@tx-agent-kit/application/control-plane/catalog'; import { config } from '@tx-agent-kit/config';" },
     { filename: app, code: "import { createWorker } from '@tx-agent-kit/worker';" },
     { filename: worker, code: "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker'; import { StepError } from '@tx-agent-kit/sdk'; import { runWorkflow } from '@tx-agent-kit/sdk/engine'; import { runProcess } from './subprocess';" },
+    { filename: worker, code: "import { mediaCapability } from '@tx-agent-kit/media-core'; import { makeMedia } from '@tx-agent-kit/media-core/node'; import { elevenLabs } from '@tx-agent-kit/media-elevenlabs';" },
+    { filename: media, code: "import { callProvider } from '@tx-agent-kit/media-core'; import { elevenLabsModels } from './models';" },
     { filename: appTest, code: "import { signWebhookPayload } from '@tx-agent-kit/factories/testing';" },
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@tx-agent-kit/application/control-plane/schemas'; import { makeControlPlaneClient } from '@tx-agent-kit/application/control-plane/catalog';" },
     { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
@@ -62,6 +65,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { eq } from 'drizzle-orm';",
       "const db = import('drizzle-orm/node-sqlite');",
     ]),
+    ...reported("testing", media, ["import { fakeMedia } from '@tx-agent-kit/media-core/testing';"]),
     ...reported("testing", domain, [
       "import { seed } from './testing';",
       "import { rowBuilder } from '@tx-agent-kit/testing';",

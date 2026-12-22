@@ -8,6 +8,7 @@
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { isNote } from "@tx-agent-kit/sdk/protocol";
 import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
 import { entriesFrom, forgetEntries, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { forgetStageResults, supersedePendingApprovals } from "./stale-run-work";
@@ -64,6 +65,8 @@ const planWorkflowReset = (
   params: { readonly toStage: string | undefined; readonly invalidateDownstream: boolean },
 ): { readonly toStage: string; readonly entries: ReadonlyArray<RunEntryRow>; readonly sentBackTo: string | undefined } | undefined => {
   const { toStage } = params;
+  // A note belongs to its step, and is no place to go back to.
+  if (toStage !== undefined && isNote(toStage)) return undefined;
   const live = liveEntries(db, run.runId);
   const target = live.find((entry) => entry.activity_name === toStage);
   // A step the run was already sent back past, and has not done again yet, may be named once more.
