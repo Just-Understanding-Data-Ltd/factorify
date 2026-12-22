@@ -3,8 +3,8 @@
  * An operator creates, edits and removes triggers; a sender delivers to the ingest path, which
  * checks the HMAC signature over the exact body bytes, deduplicates and filters before enqueueing.
  */
-import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
+import { newId } from "@tx-agent-kit/runtime";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/webhooks";
@@ -71,7 +71,7 @@ export const testWebhook = useCase({
       const body =
         rawBody.trim() ||
         JSON.stringify({ event: "webhook.test", title: `Webhook test ${new Date().toISOString().slice(11, 19)}` });
-      const result = yield* deliver(deps, { triggerId, rawBody: body, headers: {}, testKey: `test_${randomUUID().slice(0, 12)}` });
+      const result = yield* deliver(deps, { triggerId, rawBody: body, headers: {}, testKey: newId("test") });
       if (result.status === "not_found") return yield* triggerNotFound();
       return { ok: true as const, ...result };
     }),

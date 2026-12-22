@@ -4,8 +4,19 @@ import { StepFailed } from "./failure";
 import { StepError } from "./journal";
 import { type AgentThread, AgentThreadSchema } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
-import { type Agent, agentCapability, choose, type Whom } from "./settings";
+import { agentCapability, choose, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import type { StepOptions } from "./step";
+import { lendTools, type Tool } from "./tool";
+
+/** An agent with a name, which any step can ask and an arm can set differently. */
+export interface Agent<Name extends string = string> extends NamedAgent<Name> {
+  /** Functions it may call, whatever an arm sets. */
+  readonly tools?: ReadonlyArray<Tool>;
+}
+export const Agent = <const Name extends string>(
+  name: Name,
+  { tools, ...settings }: WrittenSettings & { readonly tools?: ReadonlyArray<Tool> } = {},
+): Agent<Name> => ({ ...settled(settings), ...(tools ? { tools } : {}), name });
 
 /** A schema for an agent's answer. */
 export type AnswerSchema = Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never };
@@ -20,7 +31,12 @@ export type AgentAnswer<A> = {
   readonly thread: AgentThread;
 };
 
-export type AgentQuestion = Whom & { readonly prompt: string; readonly timeoutSec?: number | undefined };
+export type AgentQuestion = Whom<Agent> & {
+  readonly prompt: string;
+  readonly timeoutSec?: number | undefined;
+  /** Functions the agent may call for this question, besides its own. A `thread` carried on has only these. */
+  readonly tools?: ReadonlyArray<Tool> | undefined;
+};
 
 export type AgentOptions<S extends AnswerSchema> = AgentQuestion & {
   /** The shape of the answer. The agent is told it, and what comes back is checked against it. */
@@ -63,6 +79,7 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
     Effect.gen(function* () {
       const { returns, prompt, thread, timeoutSec } = options;
       const { choice, instructions } = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
+      const lent = yield* lendTools([...(options.agent?.tools ?? []), ...(options.tools ?? [])]);
       const previous = feedback?.previous == null ? undefined : Option.match(savedAnswer(feedback.previous), { onNone: () => feedback.previous, onSome: ({ value }) => value });
       const reply = yield* tools.askAgent({
         ...choice,
@@ -75,6 +92,7 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
         ].join("\n\n"),
         ...(thread ? { thread } : {}),
         ...(timeoutSec === undefined ? {} : { timeoutSec }),
+        ...(lent.length > 0 ? { tools: lent } : {}),
       });
       const misfit = (why: string) =>
         new StepError({ signature: "answer_does_not_fit", message: `The agent's answer does not fit its schema: ${why}`, retryable: true });

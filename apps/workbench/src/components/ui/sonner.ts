@@ -1,6 +1,6 @@
 import type { Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { type ToastData, type ToastItem, ToastProvider } from "effect/ui/kit"
+import { type ToastData, ToastProvider } from "effect/ui/kit"
 import { Icon } from "@wb/lib/icon"
 import { cn } from "@wb/lib/utils"
 import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@wb/lib/icons"
@@ -8,34 +8,29 @@ import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon
 /**
  * The root: keeps the toasts, their timers and the stack. Render it once near
  * the root of the app, with the app's body and a `Toaster` in its `view`.
- * Any `update` below it posts with `$.send(ToastProvider, toast(...))`.
+ * Any `update` below it posts with `$.send(ToastProvider, toast.success(...))`.
  */
 export { ToastProvider }
 
-export type ToasterParts = Component.Headless.Parts<typeof ToastProvider>
+type ToasterParts = Component.Headless.Parts<typeof ToastProvider>
 
 /** The content of a toast without its `type`, which the shorthands set. */
-export type ToastContent = Omit<ToastData, "type">
+type ToastContent = Omit<ToastData, "type">
 
-const add = (data: ToastData) => ({ _tag: "RequestedAdd" as const, toast: data })
+const add = (type: string) => (toast: ToastContent) => ({ _tag: "RequestedAdd" as const, toast: { ...toast, type } })
 
 /**
- * Builds the request that shows a toast, for `$.send(ToastProvider, ...)`.
- * The sender picks the `id`, so it can update or close the toast later.
+ * Builds the request that shows a toast: `$.send(ToastProvider, toast.success({ id: "event", title: "Event has been created" }))`.
  *
- * ```ts
- * $.send(ToastProvider, toast({ id: `saved-${note.id}`, title: "Note saved" }))
- * $.send(ToastProvider, toast.success({ id: "event", title: "Event has been created" }))
- * ```
- *
- * `toast.loading` never times out: finish it with `updateToast` and the same `id`.
+ * `toast.loading` never times out: finish it with another toast of the same `id`.
  */
-export const toast = (data: ToastData) => add(data)
-toast.success = (data: ToastContent) => add({ ...data, type: "success" })
-toast.info = (data: ToastContent) => add({ ...data, type: "info" })
-toast.warning = (data: ToastContent) => add({ ...data, type: "warning" })
-toast.error = (data: ToastContent) => add({ ...data, type: "error" })
-toast.loading = (data: ToastContent) => add({ ...data, type: "loading" })
+export const toast = {
+  success: add("success"),
+  info: add("info"),
+  warning: add("warning"),
+  error: add("error"),
+  loading: add("loading")
+}
 
 const icons: Readonly<Record<string, <Msg>(h: Html.H<Msg>) => ReturnType<typeof Icon<Msg>>>> = {
   success: (h) => Icon(h, CircleCheckIcon),
@@ -43,24 +38,6 @@ const icons: Readonly<Record<string, <Msg>(h: Html.H<Msg>) => ReturnType<typeof 
   warning: (h) => Icon(h, TriangleAlertIcon),
   error: (h) => Icon(h, OctagonXIcon),
   loading: (h) => Icon(h, Loader2Icon, { class: "animate-spin" })
-}
-
-/** An action button on a toast: its label, and the message a press sends. */
-export interface ToastAction<Msg> {
-  readonly label: string
-  readonly onPress: Msg
-}
-
-export interface ToasterOptions<Msg> {
-  /** Extra classes for the viewport, merged by `cn`. */
-  readonly class?: string | undefined
-  /** Draws a close button on each toast's corner. */
-  readonly closeButton?: boolean | undefined
-  /**
-   * The action button of a toast, if it has one. Its message goes to the
-   * component that draws the `Toaster`, and pressing it closes the toast.
-   */
-  readonly action?: ((toast: ToastItem) => ToastAction<Msg> | undefined) | undefined
 }
 
 const viewportClass =
@@ -84,7 +61,7 @@ const toastClass = cn(
 /**
  * Draws the toasts of a `ToastProvider` as shadcn/ui's Sonner: stacked at the
  * bottom right, with an icon for each `type` (`success`, `info`, `warning`,
- * `error`, `loading`), the title, the description and an optional action.
+ * `error`, `loading`), the title, the description and a close button.
  *
  * ```ts
  * ToastProvider(h, {
@@ -92,18 +69,13 @@ const toastClass = cn(
  * })
  * ```
  */
-export const Toaster = <Msg>(
-  h: Html.H<Msg>,
-  toastProvider: ToasterParts,
-  options: ToasterOptions<NoInfer<Msg>> = {}
-) =>
+export const Toaster = <Msg>(h: Html.H<Msg>, toastProvider: ToasterParts) =>
   toastProvider
-    .viewport(h.div.class(cn(viewportClass, options.class)))
+    .viewport(h.div.class(viewportClass))
     .attr("data-slot", "sonner")
     .children(
       toastProvider.toasts.map((item) => {
         const icon = item.type === undefined ? undefined : icons[item.type]
-        const action = options.action?.(item)
         return toastProvider.root({ element: h.div.class(toastClass), toast: item }).attr("data-slot", "toast").children(
           toastProvider
             .content({
@@ -113,17 +85,15 @@ export const Toaster = <Msg>(
               toast: item
             })
             .children(
-              options.closeButton === true
-                ? toastProvider
-                  .close({
-                    element: h.button.class(
-                      "bg-popover text-popover-foreground border-border hover:bg-muted absolute top-0 left-0 z-10 flex size-5 -translate-x-[35%] -translate-y-[35%] cursor-pointer items-center justify-center rounded-full border p-0 transition-[opacity,background-color,border-color] outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                    ),
-                    toast: item
-                  })
-                  .attr("aria-label", "Close toast")
-                  .children(Icon(h, XIcon, { class: "size-3" }))
-                : undefined,
+              toastProvider
+                .close({
+                  element: h.button.class(
+                    "bg-popover text-popover-foreground border-border hover:bg-muted absolute top-0 left-0 z-10 flex size-5 -translate-x-[35%] -translate-y-[35%] cursor-pointer items-center justify-center rounded-full border p-0 transition-[opacity,background-color,border-color] outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  ),
+                  toast: item
+                })
+                .attr("aria-label", "Close toast")
+                .children(Icon(h, XIcon, { class: "size-3" })),
               icon === undefined
                 ? undefined
                 : h.span.class("-ml-[3px] mr-1 flex size-4 shrink-0 items-center").attr("data-icon", "").children(
@@ -140,21 +110,7 @@ export const Toaster = <Msg>(
                   : toastProvider
                     .description({ element: h.div.class("text-muted-foreground leading-[1.4]"), toast: item })
                     .children(item.description)
-              ),
-              action === undefined
-                ? undefined
-                : toastProvider
-                  .action({
-                    element: toastProvider.close({
-                      element: h.button.class(
-                        "bg-popover-foreground text-popover ml-auto flex h-6 shrink-0 cursor-pointer items-center rounded-[4px] px-2 text-xs font-medium transition-[opacity,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      ),
-                      toast: item
-                    }),
-                    toast: item
-                  })
-                  .on("click", action.onPress)
-                  .children(action.label)
+              )
             )
         )
       })

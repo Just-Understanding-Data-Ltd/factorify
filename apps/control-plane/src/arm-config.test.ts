@@ -1,7 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { signWebhookPayload } from "@tx-agent-kit/factories/testing";
-import { Enqueued, must, postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { must } from "@tx-agent-kit/testing/testing";
+import { Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const ManifestConfig = Schema.fromJsonString(
   Schema.Struct({ config: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]))) }),

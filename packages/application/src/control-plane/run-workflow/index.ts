@@ -4,7 +4,6 @@
  * asks for whatever it waits on, and lets go of the run or finishes it. Every call is one
  * transaction that first checks the lease, so an attempt that lost it can change nothing.
  */
-import { randomUUID } from "node:crypto";
 import { Effect, Option, Schema } from "effect";
 import type { FactorifyConfig } from "@tx-agent-kit/config";
 import { evaluateApprovalGate } from "@tx-agent-kit/factories";
@@ -75,7 +74,7 @@ import { storeRunText } from "../artifacts";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../db/sqlite";
 import type { Instrumentation } from "../instrumentation";
-import { decodeJson, isJsonObject } from "../json";
+import { decodeJson, isJsonObject, newHexId } from "@tx-agent-kit/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
@@ -352,7 +351,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       }
       case "child": {
         // A child of its own for each start, so a step that is done again does not get the old child back.
-        const childRunId = `run_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+        const childRunId = newHexId("run");
         const row = startEntry(orm, { ...entry, childRunId });
         const refused = (message: string) => {
           finishEntry(orm, row, { outcome: { ok: false, error: { signature: "child_refused", message } }, at });

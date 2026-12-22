@@ -1,7 +1,8 @@
 import { Result, type Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { ArmConfig } from "./plugin";
-import { Agent, type AgentSettings, choicesSetBy, choose, type Whom, type WrittenSettings } from "./settings";
+import { Agent } from "./agent";
+import { type AgentSettings, choicesSetBy, choose, type Whom, type WrittenSettings } from "./settings";
 
 const agents = [Agent("writer", { model: "opus", reasoning: "high" }), Agent("critic", { instanceId: "codex-main" })];
 const set = (arm: Schema.JsonObject, among: ReadonlyArray<Agent> = agents) => Result.merge(choicesSetBy(arm, among));

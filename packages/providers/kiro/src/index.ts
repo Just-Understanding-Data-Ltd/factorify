@@ -25,6 +25,7 @@ const kiroAgent: AcpAgent = {
   // Only the v3 engine has the "autopilot" setting. With "cli", Kiro keeps its access tokens to itself.
   args: ["acp", "--agent-engine=v3", "--auth-method=cli"],
   images: true,
+  tools: false,
   homeVariable: "KIRO_HOME",
   keyVariable: "KIRO_API_KEY",
   // A Kiro session starts on autopilot, which asks nobody.

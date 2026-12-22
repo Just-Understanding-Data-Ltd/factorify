@@ -84,6 +84,7 @@ const Item = Schema.Union([
     aggregatedOutput: orNull(Schema.String),
     exitCode: orNull(Schema.Number),
   }),
+  reading<ItemOf<"mcpToolCall">>()({ type: Schema.Literal("mcpToolCall"), id: Schema.String, tool: text, status: text, arguments: lenient(Schema.Json) }),
   // Any other kind, which is not shown.
   reading<ThreadItem>()({}),
 ]);

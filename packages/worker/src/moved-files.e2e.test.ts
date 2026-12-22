@@ -62,7 +62,6 @@ it.each(["sends its files", "shares the folder"])("does a step again with a pict
   expect(read.map((bytes) => Buffer.from(bytes))).toEqual([picture, picture]);
   expect((await after.entry("run_film", "still")).artifact?.uri).toBe(still?.uri);
   expect(existsSync(join(artifactsRoot, "run_film", "attempt-1"))).toBe(false);
-  await r2.close();
 }, 60_000);
 
 const Finished = Schema.fromJsonString(
@@ -103,5 +102,4 @@ it("ends again with a file that has moved, and records it once, where it is", as
   await lab.work("two", worker);
   await lab.until("run_poster", "passed");
   expect(await finished()).toEqual(moved);
-  await r2.close();
 }, 60_000);

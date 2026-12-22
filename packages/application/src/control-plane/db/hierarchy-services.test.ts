@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { makeAgentTranscripts } from "@tx-agent-kit/agents";
 import { makeRunHierarchy } from "@tx-agent-kit/factory-runs";
-import { failureOf, run } from "@tx-agent-kit/testing/testing";
-import { openTestDb, parseJson } from "../use-cases/testing";
+import { failureOf, parseJson, run } from "@tx-agent-kit/testing/testing";
+import { openTestDb } from "../use-cases/testing";
 import type { SqliteDb } from "./sqlite";
 
 // The run hierarchy and transcript services against the control plane's real DDL, including the

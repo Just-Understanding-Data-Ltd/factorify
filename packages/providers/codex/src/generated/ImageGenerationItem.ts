@@ -18,4 +18,4 @@ generationId: string | null,
 /**
  * Per-image metadata selected by the backend for the receiving surface.
  */
-imageMetadata?: { [key in string]?: JsonValue }, } & ({ fileId: string, } | { result: string, });
+imageMetadata?: { [key in string]: JsonValue }, } & ({ fileId: string, } | { result: string, });

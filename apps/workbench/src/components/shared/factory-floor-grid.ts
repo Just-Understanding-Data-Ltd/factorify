@@ -13,10 +13,7 @@ const TILE_STYLE: Readonly<Record<string, string>> = {
   failed: "bg-rose-500/35 border-rose-500/60 hover:bg-rose-500/50",
 };
 
-/**
- * Compact Warp-inspired "Factory Floor" live run tile grid for the Dashboard.
- * Every tile represents a workflow run colored by live state; clicking jumps straight to /workflows/:runId.
- */
+/** The latest runs as small tiles, coloured by their state. A tile opens its run. */
 export const FactoryFloorGrid = <Msg>(
   h: Html.H<Msg>,
   opts: {
@@ -28,6 +25,8 @@ export const FactoryFloorGrid = <Msg>(
 ) => {
   const tiles = opts.runs.slice(0, 64);
   const counts = floorCounts(opts.runs);
+  const tally = (dot: string, text: string) =>
+    h.span.class("inline-flex items-center gap-1").children(h.span.class(`size-2 rounded-xs ${dot}`), text);
 
   return Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70" }).children(
     CardContent(h, { class: "space-y-2.5" }).children(
@@ -36,28 +35,11 @@ export const FactoryFloorGrid = <Msg>(
           h.span.class("text-xs font-semibold tracking-tight text-foreground").children("Factory Floor"),
           Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`${opts.totalRuns} runs`),
           h.div.class("flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-muted-foreground ml-1").children(
-            h.span.class("inline-flex items-center gap-1").children(
-              h.span.class("size-2 rounded-xs bg-sky-400"),
-              `${counts.queued} queued`,
-            ),
-            h.span.class("inline-flex items-center gap-1").children(
-              h.span.class("size-2 rounded-xs bg-indigo-400"),
-              `${counts.running} working`,
-            ),
-            h.span.class("inline-flex items-center gap-1").children(
-              h.span.class("size-2 rounded-xs bg-amber-400"),
-              `${counts.waiting} waiting`,
-            ),
-            h.span.class("inline-flex items-center gap-1").children(
-              h.span.class("size-2 rounded-xs bg-emerald-400"),
-              `${counts.shipped} shipped`,
-            ),
-            counts.failed > 0
-              ? h.span.class("inline-flex items-center gap-1 text-rose-300").children(
-                  h.span.class("size-2 rounded-xs bg-rose-400"),
-                  `${counts.failed} failed`,
-                )
-              : null,
+            tally("bg-sky-400", `${counts.queued} queued`),
+            tally("bg-indigo-400", `${counts.running} working`),
+            tally("bg-amber-400", `${counts.waiting} waiting`),
+            tally("bg-emerald-400", `${counts.shipped} shipped`),
+            counts.failed > 0 ? tally("bg-rose-400", `${counts.failed} failed`).class("text-rose-300") : null,
           ),
         ),
         h.button

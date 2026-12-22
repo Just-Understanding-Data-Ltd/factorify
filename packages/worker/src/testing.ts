@@ -1,13 +1,14 @@
 /** Typed workflows from the queue to the finished file: a real control plane, real workers, and small programs for the rest. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { must, readJson, testServers } from "@factorify/control-plane/test-http";
+import { readJson, testServers } from "@factorify/control-plane/test-http";
 import { type Agent, ArtifactSchema, type Improve, type RubricCriterion, type WorkflowRef } from "@tx-agent-kit/sdk";
+import { fakeClaude as putClaude } from "@tx-agent-kit/provider-testing";
 import type { fakeR2Config } from "@tx-agent-kit/testing/testing";
 import { Effect, Fiber, Schedule, Schema } from "effect";
+import { must } from "@tx-agent-kit/testing/testing";
 import { afterEach, expect, vi } from "vitest";
 import { createWorker, type WorkerOptions } from "./create-worker";
-import { fakeProgram } from "./test-support";
 
 export const WORKER_TOKEN = "worker-token";
 
@@ -37,6 +38,7 @@ const Entries = Schema.Struct({
       startedAt: Schema.String,
       finishedAt: Schema.NullOr(Schema.String),
       artifact: Schema.NullOr(ArtifactSchema),
+      agents: Schema.optional(Schema.Json),
       outcome: Schema.NullOr(Schema.Struct({ ok: Schema.Boolean, value: Schema.optional(Schema.Json) })),
     }),
   ),
@@ -176,17 +178,15 @@ export const e2e = () => {
     const asked = join(bin, "asked");
     const program = `
 const fs = require("node:fs");
-// It is not signed in and lists no models. Neither is a question.
-if (process.argv[2] === "auth" || process.argv.includes("--input-format")) process.exit(1);
 const asked = fs.readFileSync(0, "utf8");
 const file = ${JSON.stringify(asked)};
 const n = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\\n").length : 0;
 fs.appendFileSync(file, JSON.stringify(asked) + "\\n");
-const answer = (asked, n) => { ${answer} };
-console.log(JSON.stringify({ type: "result", session_id: "native-" + process.pid, result: answer(asked, n) }));
+const answer = async (asked, n) => { ${answer} };
+answer(asked, n).then((result) => console.log(JSON.stringify({ type: "result", session_id: "native-" + process.pid, result })));
 `;
-    writeFileSync(join(bin, "claude.cjs"), program);
-    fakeProgram(bin, "claude", [`exec '${process.execPath}' '${join(bin, "claude.cjs")}' "$@"`]);
+    writeFileSync(join(bin, "answer.cjs"), program);
+    putClaude(bin, [`exec '${process.execPath}' '${join(bin, "answer.cjs")}'`]);
     vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
     return asked;
   };

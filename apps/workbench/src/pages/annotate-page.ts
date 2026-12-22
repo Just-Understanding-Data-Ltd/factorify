@@ -1,24 +1,25 @@
 import { Effect, Queue, Schema, Stream } from "effect";
-import { Command, Head, Subscription, UiSchema } from "effect/ui";
+import { Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
+import { PageTitle } from "@wb/components/shared/page-title";
+import { runColumns } from "@wb/components/shared/run-columns";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange } from "@wb/domain/table-url-state";
 import { Input } from "@wb/components/ui/input";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
-import { formatWorkbenchError } from "@wb/domain/errors";
 import { resolvePrimaryMedia } from "@wb/domain/media";
 import { annotateQueueSearch } from "@wb/domain/annotate-queue";
 import { annotateHotkey } from "@wb/domain/hotkeys";
 import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
-import type { AnnotationViewConfig, RunRow } from "@wb/domain/types";
-import { fmtBytes, fmtShortTime } from "@wb/lib/format";
+import type { RunRow } from "@wb/domain/types";
+import { fmtBytes } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
   ArrowRightIcon,
@@ -30,15 +31,17 @@ import {
   XIcon,
 } from "@wb/lib/icons";
 import {
+  answeredBy,
   ApprovalsQuery,
-  RefreshTagsCommand,
+  loadedOr,
+  refresh,
   ResetAnnotationViewCommand,
   RunDetailQuery,
   RunsListQuery,
   SaveAnnotationViewCommand,
   SubmitVerdictCommand,
 } from "@wb/queries";
-import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/routes";
+import { navigatePush, navigateTable, openRun, WorkbenchRoute } from "@wb/routes";
 
 const DetailMsg = UiSchema.TaggedEnum({
   InspectWorkflow: {},
@@ -59,6 +62,14 @@ const DetailMsg = UiSchema.TaggedEnum({
   ViewSaved: { message: Schema.String },
   ViewFailed: { message: Schema.String },
 });
+
+const verdictEnds = answeredBy((message) => DetailMsg.VerdictFailed({ message }));
+const viewEnds = answeredBy((message) => DetailMsg.ViewFailed({ message }));
+
+/** What the page has of a verdict that is not sent yet. */
+const NO_VERDICT = { selectedTags: [], noteDraft: "", slideIdx: 0 };
+/** What is changed of the view and not saved yet; a null follows the saved view. */
+const NO_CUSTOM_VIEW = { customAutoPlay: null, customAutoAdvance: null, customTagsDraft: null };
 
 const keyboardStream: Stream.Stream<string> = Stream.callback<string>((queue) =>
   Effect.acquireRelease(
@@ -118,14 +129,10 @@ export const AnnotateDetailPanel = Html.component({
   },
 }).make({
   init: () => ({
-    selectedTags: [],
-    noteDraft: "",
-    slideIdx: 0,
+    ...NO_VERDICT,
+    ...NO_CUSTOM_VIEW,
     submitting: false,
     customizeOpen: false,
-    customAutoPlay: null,
-    customAutoAdvance: null,
-    customTagsDraft: null,
   }),
   subscriptions: () => [
     Subscription.make(
@@ -134,6 +141,7 @@ export const AnnotateDetailPanel = Html.component({
     ),
   ],
   update: ($, message) => {
+    const detail = loadedOr($.queries.detail, null);
     /** Moves to the next run while keeping the queue's filters; null when there is none. */
     const nextRunNavigation = () =>
       $.props.nextRunId
@@ -145,17 +153,22 @@ export const AnnotateDetailPanel = Html.component({
           )
         : null;
 
+    const skip = () => {
+      const nav = nextRunNavigation();
+      return nav ? $.evolve(NO_VERDICT).run(nav) : $.model;
+    };
+
     const submitVerdict = (decision: "approve" | "reject", verdict: "good" | "bad") => {
-      if ($.queries.detail._tag !== "Success" || $.model.submitting) return $.model;
-      const cur = $.queries.detail.value.run;
-      const approvals = $.queries.approvals._tag === "Success" ? $.queries.approvals.value : undefined;
+      if (!detail || $.model.submitting) return $.model;
+      const cur = detail.run;
+      const approvals = loadedOr($.queries.approvals, undefined);
       const pending = approvals?.find((a) => a.run_id === cur.id && a.status === "pending");
       // A verdict without its approval is only written down, and the run would wait on.
       if (!approvals || (cur.status === RUN_WAITING_FOR_HUMAN && !pending)) {
         const waits = toast.error({ id: "ann-err", title: "Not sent yet", description: "The approval this run waits for has not loaded. Try again in a moment." });
-        return $.send(ToastProvider, waits).run(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
+        return $.send(ToastProvider, waits).run(refresh("all"));
       }
-      const autoAdv = $.model.customAutoAdvance ?? $.queries.detail.value.viewConfig.autoAdvance;
+      const autoAdv = $.model.customAutoAdvance ?? detail.viewConfig.autoAdvance;
       return $.evolve({ submitting: true }).run(
         SubmitVerdictCommand.make({
           runId: cur.id,
@@ -166,22 +179,13 @@ export const AnnotateDetailPanel = Html.component({
           reviewer: "operator",
           ...($.model.noteDraft.trim() ? { note: $.model.noteDraft.trim() } : {}),
           tags: [...$.model.selectedTags],
-        }).pipe(
-          Command.match({
-            onSuccess: () => DetailMsg.VerdictSent({ message: `Recorded "${verdict}" for ${cur.id}`, advance: autoAdv }),
-            onFailure: (e) => DetailMsg.VerdictFailed({ message: formatWorkbenchError(e) }),
-          }),
-        ),
+        }).pipe(verdictEnds(() => DetailMsg.VerdictSent({ message: `Recorded "${verdict}" for ${cur.id}`, advance: autoAdv }))),
       );
     };
 
     return DetailMsg.match(message, {
-      InspectWorkflow: () =>
-        $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: $.props.runId }, search: {} }))),
-      NextRun: () => {
-        const nav = nextRunNavigation();
-        return nav ? $.evolve({ selectedTags: [], noteDraft: "", slideIdx: 0 }).run(nav) : $.model;
-      },
+      InspectWorkflow: () => $.run(openRun($.props.runId)),
+      NextRun: skip,
       ToggleTag: ({ tag }) =>
         $.evolve({
           selectedTags: $.model.selectedTags.includes(tag)
@@ -194,64 +198,37 @@ export const AnnotateDetailPanel = Html.component({
       HotkeyPressed: ({ key }) => {
         if (key === "g") return submitVerdict("approve", "good");
         if (key === "b") return submitVerdict("reject", "bad");
-        const nav = key === "n" ? nextRunNavigation() : null;
-        if (nav) return $.evolve({ selectedTags: [], noteDraft: "", slideIdx: 0 }).run(nav);
-        return $.model;
+        return key === "n" ? skip() : $.model;
       },
       ToggleCustomize: () => $.evolve({ customizeOpen: !$.model.customizeOpen }),
-      ToggleAutoPlay: () => {
-        const cur =
-          $.model.customAutoPlay ??
-          ($.queries.detail._tag === "Success" ? $.queries.detail.value.viewConfig.autoPlay : true);
-        return $.evolve({ customAutoPlay: !cur });
-      },
-      ToggleAutoAdvance: () => {
-        const cur =
-          $.model.customAutoAdvance ??
-          ($.queries.detail._tag === "Success" ? $.queries.detail.value.viewConfig.autoAdvance : true);
-        return $.evolve({ customAutoAdvance: !cur });
-      },
+      ToggleAutoPlay: () => $.evolve({ customAutoPlay: !($.model.customAutoPlay ?? detail?.viewConfig.autoPlay ?? true) }),
+      ToggleAutoAdvance: () => $.evolve({ customAutoAdvance: !($.model.customAutoAdvance ?? detail?.viewConfig.autoAdvance ?? true) }),
       QuickTagsChanged: ({ value }) => $.evolve({ customTagsDraft: value }),
       SaveCustomize: () => {
-        if ($.queries.detail._tag !== "Success") return $.model;
-        const baseCfg: AnnotationViewConfig = $.queries.detail.value.viewConfig;
+        if (!detail) return $.model;
+        const baseCfg = detail.viewConfig;
         const tags =
           $.model.customTagsDraft !== null
             ? $.model.customTagsDraft.split(",").map((s) => s.trim()).filter(Boolean)
             : baseCfg.quickTags;
-        const nextCfg: AnnotationViewConfig = {
+        const nextCfg = {
           ...baseCfg,
           autoPlay: $.model.customAutoPlay ?? baseCfg.autoPlay,
           autoAdvance: $.model.customAutoAdvance ?? baseCfg.autoAdvance,
           quickTags: tags,
         };
         return $.run(
-          SaveAnnotationViewCommand.make({ factoryId: baseCfg.factoryId, config: nextCfg }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ViewSaved({ message: "Annotation dashboard preferences saved" }),
-              onFailure: (e) => DetailMsg.ViewFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          SaveAnnotationViewCommand.make({ factoryId: baseCfg.factoryId, config: nextCfg }).pipe(viewEnds(() => DetailMsg.ViewSaved({ message: "Annotation dashboard preferences saved" }))),
         );
       },
       ResetCustomize: () => {
-        if ($.queries.detail._tag !== "Success") return $.model;
-        return $.evolve({ customAutoPlay: null, customAutoAdvance: null, customTagsDraft: null }).run(
-          ResetAnnotationViewCommand.make({ factoryId: $.queries.detail.value.viewConfig.factoryId }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ViewSaved({ message: "Reset annotation view to factory defaults" }),
-              onFailure: (e) => DetailMsg.ViewFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+        if (!detail) return $.model;
+        return $.evolve(NO_CUSTOM_VIEW).run(
+          ResetAnnotationViewCommand.make({ factoryId: detail.viewConfig.factoryId }).pipe(viewEnds(() => DetailMsg.ViewSaved({ message: "Reset annotation view to factory defaults" }))),
         );
       },
       VerdictSent: ({ message: text, advance }) => {
-        const next = $.send(ToastProvider, toast.success({ id: `ann-${text}`, title: text })).evolve({
-          submitting: false,
-          selectedTags: [],
-          noteDraft: "",
-          slideIdx: 0,
-        });
+        const next = $.send(ToastProvider, toast.success({ id: `ann-${text}`, title: text })).evolve({ ...NO_VERDICT, submitting: false });
         const nav = advance ? nextRunNavigation() : null;
         return nav ? next.run(nav) : next;
       },
@@ -270,6 +247,7 @@ export const AnnotateDetailPanel = Html.component({
         const { run, artifacts, enrichments, viewConfig } = detail;
         const media = resolvePrimaryMedia(run, artifacts, enrichments);
         const autoPlay = model.customAutoPlay ?? viewConfig.autoPlay;
+        const autoAdvance = model.customAutoAdvance ?? viewConfig.autoAdvance;
         const quickTags =
           viewConfig.quickTags.length > 0
             ? viewConfig.quickTags
@@ -429,12 +407,9 @@ export const AnnotateDetailPanel = Html.component({
                     ),
                     h.div.class("flex items-center justify-between").children(
                       h.span.children("Auto-advance after verdict"),
-                      Button(h, {
-                        variant: (model.customAutoAdvance ?? viewConfig.autoAdvance) ? "default" : "outline",
-                        size: "xs",
-                      })
+                      Button(h, { variant: autoAdvance ? "default" : "outline", size: "xs" })
                         .on("click", () => DetailMsg.ToggleAutoAdvance())
-                        .children((model.customAutoAdvance ?? viewConfig.autoAdvance) ? "ON" : "OFF"),
+                        .children(autoAdvance ? "ON" : "OFF"),
                     ),
                     h.div.class("space-y-1").children(
                       h.label.class("text-[11px] text-muted-foreground").children("Quick Tags (comma separated)"),
@@ -464,10 +439,7 @@ export const AnnotateDetailPanel = Html.component({
 const AnnotatePageMsg = UiSchema.TaggedEnum({
   ToggleUnannotatedOnly: {},
   SetViewMode: { mode: Schema.Literals(["queue", "table"]) },
-  TableSearchChanged: { value: Schema.String },
-  TableSortChanged: { key: Schema.String, dir: Schema.Literals(["asc", "desc"]) },
-  TablePageChanged: { page: Schema.Number },
-  TablePageSizeChanged: { pageSize: Schema.Number },
+  TableChanged: { change: TableChange },
   OpenRunInQueue: { runId: Schema.String },
   OpenWorkflow: { runId: Schema.String },
 });
@@ -496,86 +468,30 @@ export const AnnotatePage = Html.component({
 }).make({
   init: () => ({}),
   head: () => [Head.title("Annotate · Factorify")],
-  update: ($, msg) =>
-    AnnotatePageMsg.match(msg, {
-      ToggleUnannotatedOnly: () =>
-        $.run(
-          navigatePush(
-            WorkbenchRoute.Annotate({
-              search: mergeUrlSearch($.props, {
-                unannotatedOnly: $.props.unannotatedOnly === "false" ? "true" : "false",
-                page: null,
-              }),
-            }),
-          ),
-        ),
-      SetViewMode: ({ mode }) =>
-        $.run(
-          navigatePush(
-            WorkbenchRoute.Annotate({
-              search: mergeUrlSearch($.props, { view: mode }),
-            }),
-          ),
-        ),
-      TableSearchChanged: ({ value }) =>
-        $.run(
-          navigateReplace(
-            WorkbenchRoute.Annotate({
-              search: mergeUrlSearch($.props, { view: "table", q: value, page: null }),
-            }),
-          ),
-        ),
-      TableSortChanged: ({ key, dir }) =>
-        $.run(
-          navigateReplace(
-            WorkbenchRoute.Annotate({
-              search: mergeUrlSearch($.props, { view: "table", sort: key, dir, page: null }),
-            }),
-          ),
-        ),
-      TablePageChanged: ({ page }) =>
-        $.run(
-          navigatePush(
-            WorkbenchRoute.Annotate({
-              search: mergeUrlSearch($.props, { view: "table", page }),
-            }),
-          ),
-        ),
-      TablePageSizeChanged: ({ pageSize }) =>
-        $.run(
-          navigateReplace(
-            WorkbenchRoute.Annotate({
-              search: mergeUrlSearch($.props, { view: "table", pageSize, page: null }),
-            }),
-          ),
-        ),
+  update: ($, msg) => {
+    const list = (change: { readonly [key: string]: string | null }) => WorkbenchRoute.Annotate({ search: mergeUrlSearch($.props, change) });
+    return AnnotatePageMsg.match(msg, {
+      ToggleUnannotatedOnly: () => $.run(navigatePush(list({ unannotatedOnly: $.props.unannotatedOnly === "false" ? "true" : "false", page: null }))),
+      SetViewMode: ({ mode }) => $.run(navigatePush(list({ view: mode }))),
+      TableChanged: ({ change }) => $.run(navigateTable(change, list({ view: "table", ...change.search }))),
       OpenRunInQueue: ({ runId }) =>
-        $.run(
-          navigatePush(
-            WorkbenchRoute.AnnotateRun({
-              params: { runId },
-              search: mergeUrlSearch($.props, { view: "queue" }),
-            }),
-          ),
-        ),
-      OpenWorkflow: ({ runId }) =>
-        $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
-    }),
+        $.run(navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: mergeUrlSearch($.props, { view: "queue" }) }))),
+      OpenWorkflow: ({ runId }) => $.run(openRun(runId)),
+    });
+  },
   view: (h) => {
     const unannotatedOnly = h.props.unannotatedOnly !== "false";
     const viewMode: "queue" | "table" = h.props.view === "table" && !h.props.runId ? "table" : "queue";
-    const tableUrl = readTableUrlState(h.props, { sortKey: "updated", sortDir: "desc", pageSize: 25 });
 
     return h.div.class("space-y-4").children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-        h.div.class("space-y-0.5").children(
-          h.h1.class("text-xl font-semibold tracking-tight").children("Annotate"),
-          h.p.class("text-xs text-muted-foreground").children(
+        PageTitle(h, {
+          title: "Annotate",
+          text:
             viewMode === "queue"
               ? "Fast 1-tap quality review. Hotkeys: [G] Good · [B] Bad · [N] Next."
               : "Browse, filter, and sort runs for annotation. Click any row to open it in the 1-tap player.",
-          ),
-        ),
+        }),
         h.div.class("flex flex-wrap items-center gap-2").children(
           h.div.class("inline-flex items-center rounded-md border border-border/70 bg-zinc-900 p-0.5").children(
             Button(h, { variant: viewMode === "queue" ? "default" : "ghost", size: "xs", class: "h-6" })
@@ -597,24 +513,9 @@ export const AnnotatePage = Html.component({
         isEmpty: (p) => p.runs.length === 0 && !h.props.runId,
         render: (runsPage) => {
           if (viewMode === "table") {
-            const q = tableUrl.q.trim().toLowerCase();
-            const filtered = q
-              ? runsPage.runs.filter(
-                  (r) =>
-                    r.title.toLowerCase().includes(q) ||
-                    r.id.toLowerCase().includes(q) ||
-                    r.factory_id.toLowerCase().includes(q) ||
-                    (r.human_verdict ?? "").toLowerCase().includes(q),
-                )
-              : runsPage.runs;
-
+            const { status, factory, rubric, updated } = runColumns<typeof AnnotatePageMsg.Type>(h);
             const columns: ReadonlyArray<DataTableColumn<RunRow, typeof AnnotatePageMsg.Type>> = [
-              {
-                id: "status",
-                header: "Status",
-                sortValue: (r) => r.status,
-                render: (r) => StatusBadge(h, r.status),
-              },
+              status,
               {
                 id: "run",
                 header: "Run / Title",
@@ -625,19 +526,8 @@ export const AnnotatePage = Html.component({
                     h.span.class("font-mono text-[10px] text-muted-foreground truncate").children(r.id),
                   ),
               },
-              {
-                id: "factory",
-                header: "Factory",
-                sortValue: (r) => r.factory_id,
-                render: (r) => Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(r.factory_id),
-              },
-              {
-                id: "rubric",
-                header: "Rubric Score",
-                sortValue: (r) => r.rubric_score ?? -1,
-                cellClass: "font-mono text-xs",
-                render: (r) => (r.rubric_score !== null ? `${r.rubric_score}/100` : "-"),
-              },
+              factory,
+              { ...rubric, header: "Rubric Score" },
               {
                 id: "verdict",
                 header: "Human Verdict",
@@ -655,13 +545,7 @@ export const AnnotatePage = Html.component({
                       }).children(r.human_verdict)
                     : h.span.class("text-xs text-muted-foreground").children("unannotated"),
               },
-              {
-                id: "updated",
-                header: "Updated",
-                sortValue: (r) => r.updated_at,
-                cellClass: "font-mono text-xs text-muted-foreground",
-                render: (r) => fmtShortTime(r.updated_at),
-              },
+              updated,
               {
                 id: "actions",
                 header: "Actions",
@@ -679,31 +563,17 @@ export const AnnotatePage = Html.component({
             ];
 
             return DataTable(h, {
-              rows: filtered,
+              rows: runsPage.runs,
               rowKey: (r) => r.id,
               columns,
               onRowClick: (r) => AnnotatePageMsg.OpenRunInQueue({ runId: r.id }),
               search: {
-                value: tableUrl.q,
                 placeholder: "Filter annotation queue by title, run ID, factory, verdict...",
-                onInput: (value) => AnnotatePageMsg.TableSearchChanged({ value }),
+                words: (r) => [r.title, r.id, r.factory_id, r.human_verdict],
               },
-              toolbarRight: Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
-                `${filtered.length} runs`,
-              ),
-              sort: {
-                sortKey: tableUrl.sortKey,
-                sortDir: tableUrl.sortDir,
-                onSort: (key, dir) => AnnotatePageMsg.TableSortChanged({ key, dir }),
-              },
-              pagination: {
-                mode: "offset",
-                page: tableUrl.page,
-                pageSize: tableUrl.pageSize,
-                totalCount: filtered.length,
-                onPageChange: (page) => AnnotatePageMsg.TablePageChanged({ page }),
-                onPageSizeChange: (pageSize) => AnnotatePageMsg.TablePageSizeChanged({ pageSize }),
-              },
+              toolbarRight: (found) => Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`${found.length} runs`),
+              url: readTableUrlState(h.props, "updated"),
+              onChange: (change) => AnnotatePageMsg.TableChanged({ change }),
             });
           }
 

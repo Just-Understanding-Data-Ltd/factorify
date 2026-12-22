@@ -19,7 +19,7 @@ export interface ProcessEnd {
 /** The input of a program that is talked to while it runs. */
 export interface ProcessInput {
   readonly write: (text: string) => void;
-  /** Close its input, which tells it that nothing more will come. */
+  /** Close its input, which tells it that nothing more will come. It is stopped if it stays. */
   readonly end: () => void;
 }
 
@@ -87,6 +87,7 @@ export const runProcess = (run: {
 
     // A child that exits before reading its input raises EPIPE here; its exit status reports the failure.
     child.stdin.on("error", () => undefined);
+    let leaving: ReturnType<typeof setTimeout> | undefined;
     if (run.process.stdinText !== undefined) child.stdin.write(run.process.stdinText);
     if (run.onStart === undefined) child.stdin.end();
     else {
@@ -94,7 +95,10 @@ export const runProcess = (run: {
         write: (text) => {
           if (child.stdin.writable) child.stdin.write(text);
         },
-        end: () => child.stdin.end(),
+        end: () => {
+          child.stdin.end();
+          leaving ??= setTimeout(() => stopChild(child), AGENT_KILL_GRACE_MS);
+        },
       });
     }
 
@@ -120,6 +124,7 @@ export const runProcess = (run: {
     const end = (exitCode: number | null, message: string) => {
       clearTimeout(timer);
       clearTimeout(leftBehind);
+      clearTimeout(leaving);
       // Something it started may have outlived it, by ignoring SIGTERM or because the program just left it there.
       signalGroup(child, "SIGKILL");
       clearTimeout(killTimer);

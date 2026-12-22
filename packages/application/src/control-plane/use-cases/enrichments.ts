@@ -4,7 +4,7 @@
  */
 import { Effect, Option } from "effect";
 import { isEmbeddingVector, MAX_EMBEDDING_DIMENSIONS } from "@tx-agent-kit/factory-runs";
-import { decodeJson, isJsonObject } from "../json";
+import { decodeJson, isJsonObject } from "@tx-agent-kit/runtime";
 import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/enrichments";
 import { requireRun } from "./runs";

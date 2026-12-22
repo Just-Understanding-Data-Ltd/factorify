@@ -10,12 +10,6 @@ import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index
 export const readJson = async <A, I>(response: Response | Promise<Response>, schema: Schema.Codec<A, I>): Promise<A> =>
   Schema.decodePromise(Schema.fromJsonString(schema))(await (await response).text());
 
-/** The value, or a test failure that says what was missing. */
-export const must = <A>(value: A | null | undefined, what: string): A => {
-  if (value === null || value === undefined) throw new Error(`Expected ${what}`);
-  return value;
-};
-
 /** POST a JSON body, with `headers` beside its content type. */
 export const postJson = (url: string, body: object, headers: Readonly<Record<string, string>> = {}) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });

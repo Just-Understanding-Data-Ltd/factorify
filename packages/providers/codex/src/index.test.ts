@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ANSWER, describeProvider, failureOf, type RequestChanges, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
-import { Effect, Fiber, Result } from "effect";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { Effect, Fiber, Result, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { modelSettings } from "./home";
@@ -40,6 +40,28 @@ describe("Codex's conversation", { timeout: 30_000 }, () => {
       expect(prompt).toContain('"method":"turn/start"');
       expect(nativeSessionId).toBe(method === "thread/resume" ? "th_1" : "conv-new");
     }
+  });
+
+  it("is lent the turn's tools and nothing more, without their token in an argument", async () => {
+    const call = () => Effect.succeed({ text: "It costs 12 euros", isError: false });
+    const tool = { ...GIVEN_TOOL, description: "The price of a product", inputSchema: { type: "object" }, call };
+    const decodeStart = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ args: Schema.Array(Schema.String) })));
+    const settingsOf = (seen: string) => decodeStart(seen.split("\n")[0] ?? "").args.filter((arg) => arg.startsWith("mcp_servers"));
+    for (const conversation of [undefined, { nativeSessionId: "th_1" }]) {
+      const trial = await tryTurn(codexProvider, codexStandIn(), "uses a tool", { conversation, tools: [tool] });
+      expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
+      expect(settingsOf(trial.seen()).map((setting) => setting.replace(/:\d+\//, ":PORT/"))).toEqual([
+        'mcp_servers.factorify.url="http://127.0.0.1:PORT/mcp"',
+        'mcp_servers.factorify.bearer_token_env_var="FACTORIFY_TOOLS_TOKEN"',
+        'mcp_servers.factorify.enabled_tools=["look_up_price"]',
+        'mcp_servers.factorify.default_tools_approval_mode="approve"',
+        "mcp_servers.factorify.required=true",
+        "mcp_servers.factorify.tool_timeout_sec=86400",
+      ]);
+    }
+    const without = await attempt();
+    await without.run();
+    expect(settingsOf(without.seen())).toEqual([]);
   });
 
   it("does not begin when Codex says it is not read-only", async () => {

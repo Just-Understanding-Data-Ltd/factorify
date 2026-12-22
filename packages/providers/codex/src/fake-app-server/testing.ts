@@ -1,6 +1,6 @@
 /** Stands in for `codex app-server`: it speaks the same protocol and answers what a test planned. */
 import { createInterface } from "node:readline";
-import { note, noteStart, startStubbornHelper, written } from "@tx-agent-kit/provider-testing/testing";
+import { answerOfTool, note, noteStart, startStubbornHelper, written } from "@tx-agent-kit/provider-testing/testing";
 import type { RequestId } from "../generated/RequestId.ts";
 import type { ServerNotification } from "../generated/ServerNotification.ts";
 import type { ThreadStartResponse } from "../generated/v2/ThreadStartResponse.ts";
@@ -37,8 +37,13 @@ const turnThat = (id: string, status: Turn["status"]): Turn => ({
   durationMs: null,
 });
 
-const finish = () => {
-  for (const { method, params } of plan.notices) write({ method, params: { ...params, threadId, turnId: TURN } });
+const finish = (told?: string) => {
+  for (const { method, params } of plan.notices) {
+    const { item } = params;
+    // It says what the tool told it, when it has called one.
+    const said = told !== undefined && typeof item === "object" && item !== null && "text" in item ? { item: { ...item, text: told } } : {};
+    write({ method, params: { ...params, ...said, threadId, turnId: TURN } });
+  }
   const { ends } = plan;
   if (ends === "with nonsense") write({ method: "turn/completed", params: { turn: 7 } });
   if (typeof ends === "string") return;
@@ -107,7 +112,8 @@ const startTurn = (id: RequestId) => {
   tellOfOthers();
   if (plan.litters) startStubbornHelper();
   for (const [index, method] of plan.asks.entries()) write({ id: `ask-${index}`, method, params: { threadId, turnId: TURN } });
-  if (plan.asks.length === 0) finish();
+  if (written("tool") !== undefined) void answerOfTool().then(finish);
+  else if (plan.asks.length === 0) finish();
   if (plan.hasty) answer();
 };
 

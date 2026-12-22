@@ -18,7 +18,7 @@ import {
   type TurnResult,
   type TurnSettings,
 } from "@tx-agent-kit/provider-core";
-import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile } from "@tx-agent-kit/provider-core/node";
+import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile, type ToolServer, withTools } from "@tx-agent-kit/provider-core/node";
 import { Deferred, Effect, type Option, type Schema } from "effect";
 import type { Connection, ParamsOf } from "./connection";
 import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";
@@ -92,14 +92,14 @@ const outcomeOf = ({ status, error }: TurnEnd, log: TurnLog): TurnResult | TurnF
   return turnFailure(failure.reason, failure.message, { said: text || failure.message });
 };
 
-const runTurn = (request: TurnRequest, settings: TurnSettings): Effect.Effect<TurnResult, TurnFailure> =>
+const runTurn = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
   Effect.gen(function* () {
     const log = makeTurnLog(request.onOutput);
     const ended = yield* Deferred.make<TurnEnd, TurnFailure>();
     const reader: TurnReader = makeTurnReader(request.turnId, { onOutput: log.add, onEnd: (end) => Deferred.doneUnsafe(ended, Effect.succeed(end)) });
     return yield* withCodex(
       request,
-      { cwd: () => request.workspacePath, log, onNotice: reader.receive, onLost: (failure) => Deferred.doneUnsafe(ended, Effect.fail(failure)) },
+      { cwd: () => request.workspacePath, log, tools, onNotice: reader.receive, onLost: (failure) => Deferred.doneUnsafe(ended, Effect.fail(failure)) },
       (link) =>
         Effect.gen(function* () {
           const turn = yield* inTime(begin(link, request, settings, log), SETUP_TIMEOUT);
@@ -137,7 +137,7 @@ const models = modelsPerInstance(listModels);
 
 export const codexProvider: AgentProvider = {
   info: codexInfo,
-  capabilities: { resume: true, fork: true, images: false, models: true },
+  capabilities: { resume: true, fork: true, images: false, models: true, tools: true },
   models,
   missingSetup: () => undefined,
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
@@ -146,7 +146,8 @@ export const codexProvider: AgentProvider = {
     Effect.gen(function* () {
       const refused = imagesRefused(displayName, request.images);
       if (refused) return yield* refused;
-      return yield* runTurn(request, yield* settingsFor({ displayName, models: models(request) }, chosenCodexModel(request.model), request));
+      const settings = yield* settingsFor({ displayName, models: models(request) }, chosenCodexModel(request.model), request);
+      return yield* withTools(displayName, request.tools, (tools) => runTurn(request, settings, tools));
     }),
   signIn: programSignIn(BIN, HOME_VARIABLE, {
     loginArgs: ["login", "--device-auth"],

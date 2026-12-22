@@ -54,6 +54,19 @@ const readItem = (item: Item, itemId: (id: string) => string, turnId: string, st
       ? undefined
       : { events: [{ itemId: itemId(item.id), itemType: "reasoning", status, title: thought.slice(0, 80).replace(/\s+/g, " "), detailText: thought }] };
   }
+  if (item.type === "mcpToolCall") {
+    return {
+      events: [
+        {
+          itemId: itemId(item.id),
+          itemType: "mcp_tool_call",
+          status: item.status === "failed" ? "failed" : status,
+          title: item.tool || "Tool",
+          detailText: JSON.stringify(item.arguments ?? {}, null, 2),
+        },
+      ],
+    };
+  }
   return {
     events: [
       {

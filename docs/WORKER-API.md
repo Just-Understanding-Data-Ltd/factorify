@@ -115,7 +115,7 @@ Response (200): `{"job":{"id":"run_abc123","factory_id":"example-editorial","cur
 
 **Lease-fenced end of an attempt: artifact record, rubric score, spend, W3C span & events** (Workers, auth: `worker-bearer`)
 
-Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). Triggers Andon Cord after 3 consecutive identical failures.
+Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). After 3 identical failures in a row an alert is raised and the queue runs one at a time until a run passes; it never stops by itself.
 
 - **Request Schema:** `WorkerCompleteInput`
 
@@ -153,7 +153,7 @@ Response (200): `{"ok":true,"deregistered":"worker-01","releasedRuns":0,"deadLet
 
 ### `GET /v1/queues`
 
-**List all queues with how much runs now, how much may, and Andon failure counters** (Queues, auth: `tailscale-operator`)
+**List all queues with how much runs now, how much may, and identical failures in a row** (Queues, auth: `tailscale-operator`)
 
 `running` runs of at most `limit` may run at once. With `[adaptive_queues]` on, `adapting` is true, `limit` moves between `min_concurrency` and `max_concurrency`, and `last_signal` says why it last came down. Otherwise `limit` is `max_concurrency`.
 
@@ -841,7 +841,7 @@ Response (200): `{"todayMillicents":0,"entries":[]}`
 
 ### `GET /v1/alerts`
 
-**List Andon Cord and operational alerts** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
+**List operational alerts** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
 
 Returns active and acknowledged alerts triggered by consecutive failures or health checks.
 
@@ -5554,6 +5554,12 @@ Response: 200
                       "type": "boolean"
                     }
                   ]
+                }
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               }
             },

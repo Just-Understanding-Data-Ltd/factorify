@@ -1,13 +1,15 @@
 import type { Html } from "effect/ui/html";
+import { Chevron } from "@wb/components/shared/chevron";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
 import { AttemptBadge, StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
+import { EmptyNote } from "@wb/components/ui/empty";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import type { CompactActivityGroup } from "@wb/domain/workflow-history";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { BotIcon, ChevronDownIcon, ChevronRightIcon, GitBranchIcon } from "@wb/lib/icons";
+import { BotIcon, GitBranchIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
 
 const CATEGORIES: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
@@ -43,7 +45,6 @@ export const CompactHistoryTable = <Msg>(
   const ordered = opts.sortDesc ? [...filtered].reverse() : filtered;
 
   return h.div.class("space-y-3").children(
-    // Temporal-style sticky compact toolbar
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
       h.div.class("flex flex-wrap items-center gap-1.5").children(
         CATEGORIES.map((cat) =>
@@ -67,9 +68,7 @@ export const CompactHistoryTable = <Msg>(
     ),
 
     ordered.length === 0
-      ? h.div.class("rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground").children(
-          "No activities match the current filter.",
-        )
+      ? EmptyNote(h, "No activities match the current filter.")
       : Table(h).children(
           TableHeader(h).children(
             TableRow(h).children(
@@ -94,7 +93,7 @@ export const CompactHistoryTable = <Msg>(
                 .key(g.id)
                 .children(
                   TableCell(h, { class: "cursor-pointer" }).on("click", () => opts.onToggleRow(g.id)).children(
-                    Icon(h, isOpen ? ChevronDownIcon : ChevronRightIcon, { class: "size-3.5 text-muted-foreground" }),
+                    Chevron(h, isOpen),
                   ),
                   TableCell(h, { class: "cursor-pointer" }).on("click", () => opts.onToggleRow(g.id)).children(
                     h.div.class("flex flex-col").children(

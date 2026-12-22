@@ -1,0 +1,234 @@
+/** The pages that change something: what each form and button asks of the control plane, and what the page says after. */
+import { describe, expect, it } from "vitest";
+import { Command, Head } from "effect/ui";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
+import { toast, ToastProvider } from "./components/ui/sonner";
+import { WorkbenchApiError } from "./domain/errors";
+import type { BanditsPageData, DashboardSnapshotData, WebhookTriggerView, WorkflowScheduleRow } from "./domain/types";
+import { BenchmarksPage } from "./pages/benchmarks-page";
+import { DashboardPage } from "./pages/dashboard-page";
+import { SchedulesPage } from "./pages/schedules-page";
+import { WebhooksSection } from "./pages/webhooks-section";
+import {
+  AckAlertCommand,
+  BackupDbCommand,
+  CreateBanditArmCommand,
+  CreateBenchmarkSuiteCommand,
+  CreateQueueCommand,
+  CreateScheduleCommand,
+  CreateWebhookCommand,
+  DeleteScheduleCommand,
+  DeleteWebhookCommand,
+  DrainWorkerCommand,
+  PromoteBenchmarkArmCommand,
+  QueueActionCommand,
+  RefreshTagsCommand,
+  RemoveBenchmarkCaseCommand,
+  RunBenchmarkSuiteCommand,
+  TestWebhookCommand,
+  ToggleWebhookCommand,
+  TriggerScheduleCommand,
+  UpdateScheduleCommand,
+} from "./queries";
+import { navigatePush, WorkbenchRoute } from "./routes";
+import { anyAnswer, button, choice } from "./testing";
+import { armRow, factoryRow, runRow, worker } from "./testing/fixtures";
+
+const { text } = Locator;
+const { placeholder } = HtmlLocator;
+const at = "2026-12-21T07:00:00Z";
+const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
+
+const factories = [
+  factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }] }),
+  factoryRow("clips", { name: "Clips" }),
+];
+const bandits: BanditsPageData = {
+  arms: [armRow(), armRow({ id: "arm-2", slug: "warm" })],
+  gepa: { enabled: false, howToEnable: null, factories: [] },
+  factories,
+  providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
+  alignment: {},
+};
+
+describe("the schedules", () => {
+  const schedule: WorkflowScheduleRow = {
+    id: "sch-1", name: "Daily", factory_id: "articles", queue_id: "default", arm_id: "arm-2", cron_expr: "0 7 * * *", timezone: "UTC", status: "active",
+    overlap_policy: "skip", batch_size: 1, priority: "normal", payload_json: "{}", next_run_at: at, last_run_at: at, last_run_id: "run_1", total_runs: 4,
+    skipped_runs: 1, buffered_pending: 0, last_error: null, created_at: at, updated_at: at, upcomingRuns: [at],
+  };
+  const open = () =>
+    HtmlScene.start(SchedulesPage, {})
+      .loaded("schedules", { schedules: [schedule, { ...schedule, id: "sch-2", name: "Weekly", status: "paused" }], presets: [{ id: "h", label: "Hourly", cronExpr: "0 * * * *", description: "" }] })
+      .loaded("factories", factories)
+      .loaded("bandits", bandits);
+
+  it("are triggered, paused, resumed and deleted by name, and link to their last run", () => {
+    const triggered = TriggerScheduleCommand.make({ scheduleId: "sch-1" }).pipe(anyAnswer);
+    const first = (name: string) => Locator.make(`the first ${name}`, (root) => Locator.all(root, button(name)).slice(0, 1));
+    const skipped = '"Daily" skipped: its previous runs are still active';
+    open().expect(text("arm: warm")).toExist().click(first("Trigger Now")).expectHas(triggered)
+      .resolve(TriggerScheduleCommand, { outcome: "skipped", createdRunIds: [] })
+      .sent(ToastProvider, toast.warning({ id: `sched-${skipped}`, title: skipped }));
+    open().click(button("Pause")).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-1", status: "paused" }).pipe(anyAnswer));
+    open().click(button("Resume")).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-2", status: "active" }).pipe(anyAnswer));
+    open().click(button("Delete Weekly")).expectHas(DeleteScheduleCommand.make({ scheduleId: "sch-2" }).pipe(anyAnswer));
+    open().click(first("last: run_1")).expectHas(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_1" }, search: {} })));
+  });
+
+  it("are made from the form, which stays open with its words when the control plane refuses", () => {
+    const form = () => open().click(button("New Schedule")).type(placeholder("e.g. Daily Morning Batch"), " Nightly ");
+    const asked = { name: "Nightly", factoryId: "clips", queueId: "default", armId: "auto", cronExpr: "0 * * * *", timezone: "UTC", overlapPolicy: "buffer_one", batchSize: 50, payloadJson: "{}" } as const;
+    form()
+      .click(button("Hourly (0 * * * *)"))
+      .change(choice("clips"), "clips")
+      .change(choice("UTC"), "UTC")
+      .change(choice("buffer_one"), "buffer_one")
+      .type(placeholder("1"), "70")
+      .click(button("Create Schedule"))
+      .expectHas(CreateScheduleCommand.make(asked).pipe(anyAnswer))
+      .fail(CreateScheduleCommand, busy)
+      .sent(ToastProvider, toast.error({ id: "sched-err", title: "Schedule action failed", description: "Busy" }))
+      .expect(placeholder("e.g. Daily Morning Batch")).toHaveValue(" Nightly ");
+    form().type(placeholder('{"topicSource": "generator"}'), "{").expect(text("Invalid JSON")).toExist().expect(button("Create Schedule")).toBeDisabled();
+  });
+
+  it("can have an arm made for them, with the values typed for the factory's fields", () => {
+    open()
+      .click(button("New Schedule"))
+      .click(button("New Arm from Typed Payload"))
+      .type(placeholder("e.g. claude-bold-v2"), "sea")
+      .type(placeholder("topic"), "Tides")
+      .change(choice("mipro"), "mipro")
+      .click(button("Create Arm & Select"))
+      .expectHas(CreateBanditArmCommand.make({ factoryId: "articles", slug: "sea", role: "mipro", status: "active", configJson: '{"topic":"Tides","count":3}' }).pipe(anyAnswer));
+  });
+});
+
+describe("the signed webhooks", () => {
+  const webhook: WebhookTriggerView = {
+    id: "wh-1", name: "CMS", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "..ab", signatureHeader: "X-Signature", idempotencyHeader: "X-Id",
+    filterRules: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: null, ingestPath: "/v1/hooks/wh-1", createdAt: at, updatedAt: at,
+  };
+  const open = () => HtmlScene.start(WebhooksSection, {}).loaded("webhooks", [webhook]).loaded("factories", factories);
+
+  it("are tested, paused and deleted", () => {
+    open().expect(text("deliveries: 2/4")).toExist().click(button("Test")).expectHas(TestWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
+    open().click(button("Pause")).expectHas(ToggleWebhookCommand.make({ id: "wh-1", enabled: false }).pipe(anyAnswer));
+    open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
+  });
+
+  it("are made from the form, and show their secret once", () => {
+    open()
+      .click(button("New Webhook"))
+      .expect(button("Create Webhook")).toBeDisabled()
+      .type(placeholder("e.g. CMS Publish or Sentry Fatal"), "Alerts")
+      .change(choice("clips"), "clips")
+      .type(placeholder("default"), "")
+      .type(placeholder("e.g. event or data.severity"), "event")
+      .type(placeholder("e.g. post.published"), "post.published")
+      .click(button("Create Webhook"))
+      .expectHas(CreateWebhookCommand.make({ name: "Alerts", factoryId: "clips", queueId: "default", armId: "auto", filterPath: "event", filterValue: "post.published" }).pipe(anyAnswer))
+      .resolve(CreateWebhookCommand, { trigger: webhook, signingSecretOnce: "the-secret" })
+      .sent(ToastProvider, toast.success({ id: "wh-ok-CMS", title: 'Created signed webhook "CMS"' }))
+      .expect(text("the-secret")).toExist()
+      .click(button("Dismiss"))
+      .expect(text("the-secret")).toBeAbsent();
+  });
+});
+
+describe("the offline benchmarks", () => {
+  const suite = { id: "suite-1", name: "Golden", factory_id: "articles", description: "", baseline_arm_id: "arm-1", created_at: at, updated_at: at };
+  const summary = { armId: "arm-1", armSlug: "dry", caseCount: 1, avgScore: 70, deltaVsBaseline: 0, passRate: 0.5, totalCostMillicents: 300, avgDurationMs: 4000, isBaseline: true, isWinner: false };
+  const matrix = { baselineArmId: "arm-1", winnerArmId: "arm-2", cells: [], armSummaries: [summary, { ...summary, armId: "arm-2", armSlug: "warm", avgScore: 75, deltaVsBaseline: 5, isBaseline: false, isWinner: true }] };
+  const frozen = { id: "case-1", suite_id: "suite-1", source_run_id: "run_1", title: "Tides", input_payload_json: "{}", input_sha256: "0123456789abcdef", expected_verdict: null, baseline_score: 71, created_at: at };
+  const summaries = ["suite-1", "suite-2"].map((id) => ({ ...suite, id, name: id, caseCount: 1, runCount: 1, lastWinnerArmId: null }));
+  const listed = () => HtmlScene.start(BenchmarksPage, {}).loaded("suites", summaries).loaded("bandits", bandits).loaded("factories", factories);
+  const open = () =>
+    listed()
+      .loaded("detail", { suite, cases: [frozen], runs: [{ id: "replay-1", status: "done", armIds: ["arm-1", "arm-2"], winnerArmId: "arm-2", startedAt: at, completedAt: at, matrix }] });
+
+  it("replay the arms that are picked, and promote the one that won", () => {
+    open().click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
+    open().click(button("warm (active)")).click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1", armIds: ["arm-2"] }).pipe(anyAnswer));
+    open().expect(text("+5.0")).toExist().click(button("Promote Winner to Live Bandit")).expectHas(PromoteBenchmarkArmCommand.make({ suiteId: "suite-1", armId: "arm-2" }).pipe(anyAnswer));
+    open().click(button("Remove case")).expectHas(RemoveBenchmarkCaseCommand.make({ suiteId: "suite-1", caseId: "case-1" }).pipe(anyAnswer));
+  });
+
+  it("open on the first suite, and show no other suite's cases while the next one loads", () => {
+    expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks | Factorify")]);
+    // Picking the suite that is shown already asks for nothing new.
+    open().click(button(/^suite-1/)).click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
+    open().expect(text("Tides")).toExist().click(button(/^suite-2/)).expect(text("Tides")).toBeAbsent();
+  });
+
+  it("say why a suite could not be read, and offer to try again", () => {
+    listed()
+      .loadFailed("detail", busy)
+      .expect(text("Busy")).toExist()
+      .expect(button(/^suite-2/)).toExist()
+      .click(button("Retry"))
+      .expectHas(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
+  });
+
+  it("are made from the form", () => {
+    open()
+      .click(button("New Suite"))
+      .type(placeholder("e.g. Golden 20 Production Runs"), "Silver")
+      .change(choice("clips"), "clips")
+      .click(button("Create Suite"))
+      .expectHas(CreateBenchmarkSuiteCommand.make({ name: "Silver", factoryId: "clips", description: "" }).pipe(anyAnswer));
+  });
+});
+
+describe("the dashboard", () => {
+  const queue = {
+    id: "default", kind: "intake", status: "active", priority_policy: "priority", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3, rtt_ewma_ms: null,
+    consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, updated_at: at, running: 1, limit: 4, adapting: false, last_signal: null,
+  };
+  const snapshot: DashboardSnapshotData = {
+    queues: [queue, { ...queue, id: "gpu", status: "paused" }],
+    workers: [worker("studio-1"), worker("studio-2", { status: "draining" })],
+    factories: [],
+    alerts: [{ id: "alert-1", kind: "budget", severity: "high", title: "Over budget", detail: "Stop", from_address: "", acknowledged: 0, created_at: at }],
+    approvals: [],
+    recentRuns: [runRow({ title: "Tides" })],
+    totalRuns: 42,
+    analytics: { scoreBuckets: [{ bucket: "0-50", count: 1 }, { bucket: "50-100", cnt: 4 }], hourlyThroughput: [] },
+    runtime: null,
+    config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
+    spendTodayMillicents: 100_000,
+  };
+  const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
+
+  it("counts runs, workers and spend", () => {
+    for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON", "Provider Pacing: Optional"]) open().expect(text(words)).toExist();
+  });
+
+  it("says why a queue runs one at a time, until an operator pauses it", () => {
+    const failing = { ...queue, consecutive_failures: 3, last_failure_sig: "render_timeout", limit: 1 };
+    const why = text("Slowed to one run at a time: 3 identical failures in a row (render_timeout)");
+    const show = (row: typeof queue | typeof failing) => HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, queues: [row] });
+    show(failing).expect(why).toExist().expect(text("active")).toExist();
+    show({ ...failing, status: "paused" }).expect(why).toBeAbsent().expect(text("paused")).toExist();
+    show(queue).expect(why).toBeAbsent();
+  });
+
+  it("acts on a queue, a worker, an alert and the database", () => {
+    open().click(button("Pause")).expectHas(QueueActionCommand.make({ queueId: "default", action: "pause" }).pipe(anyAnswer));
+    open().click(button("Resume")).expectHas(QueueActionCommand.make({ queueId: "gpu", action: "resume" }).pipe(anyAnswer));
+    open().click(button("Drain")).expectHas(DrainWorkerCommand.make({ workerId: "studio-1" }).pipe(anyAnswer));
+    open().click(button("Acknowledge")).expectHas(AckAlertCommand.make({ alertId: "alert-1" }).pipe(anyAnswer));
+    open().click(button("Backup DB")).fail(BackupDbCommand, busy).sent(ToastProvider, toast.error({ id: "dash-err", title: "Action failed", description: "Busy" }));
+  });
+
+  it("makes a queue", () => {
+    open()
+      .click(button("New Queue"))
+      .type(placeholder("queue-id (e.g. gpu-render)"), "renders")
+      .change(choice("resource"), "resource")
+      .click(button("Create"))
+      .expectHas(CreateQueueCommand.make({ id: "renders", kind: "resource", maxConcurrency: 3, priorityPolicy: "priority" }).pipe(anyAnswer));
+  });
+});

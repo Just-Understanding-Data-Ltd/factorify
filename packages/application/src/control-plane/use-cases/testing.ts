@@ -1,7 +1,7 @@
 /** Helpers for running control-plane use cases straight against an in-memory database in tests. */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { makeEventBus } from "../adapters";
 import type { ConfigStore } from "../config-store";
@@ -35,9 +35,6 @@ export const openUseCaseTestDb = Effect.fnUntraced(function* (dbPath?: string) {
       .map((row) => String(row["action"]));
   return { db, bus, events, auditFor };
 });
-
-/** The value of a JSON column or body, to compare with. */
-export const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
 /** A config store over fixed settings, for tests that never write config.toml. */
 export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfig): ConfigStore => ({

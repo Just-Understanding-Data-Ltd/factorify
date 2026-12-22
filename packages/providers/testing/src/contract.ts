@@ -12,11 +12,12 @@ import {
   type TurnOutput,
   type TurnRequest,
   type TurnResult,
+  type TurnTool,
   type WantedSettings,
 } from "@tx-agent-kit/provider-core";
 import { Effect, Fiber, Result } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { ANSWER, FORBIDDEN_SETTINGS, type Scene, SOMETHING_BROKE, type StandIn } from "./stand-in";
+import { ANSWER, FORBIDDEN_SETTINGS, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn } from "./stand-in";
 
 const SECRET = "a-secret-of-the-host";
 /** Never passed to an agent, whatever agent it is. */
@@ -247,6 +248,68 @@ export const describeProvider = (
       expect(ended._tag).toBe(capabilities.images ? "Success" : "Failure");
       expect(trial.seen().includes(Buffer.from("pixels").toString("base64"))).toBe(capabilities.images);
       if (!capabilities.images) expect(trial.seen()).toBe("");
+    });
+
+    const toolThat = (call: TurnTool["call"]): TurnTool => ({
+      name: GIVEN_TOOL.name,
+      description: "The price of a product",
+      inputSchema: { type: "object", properties: { sku: { type: "string" } }, required: ["sku"] },
+      call,
+    });
+    /** Where the program found the server of its turn, and what it showed there. A service is given none. */
+    const serverOf = (trial: TurnTrial) => {
+      const variable = (name: string) => new RegExp(`"${name}":"([^"]+)"`).exec(trial.seen())?.[1];
+      const [url, token] = [variable("FACTORIFY_TOOLS_URL"), variable("FACTORIFY_TOOLS_TOKEN")];
+      return url !== undefined && token !== undefined ? { url, token } : undefined;
+    };
+    const isGone = async (trial: TurnTrial) => {
+      const server = serverOf(trial);
+      expect(server === undefined).toBe(provider.signIn === undefined);
+      if (server) await expect(fetch(server.url)).rejects.toThrow("fetch failed");
+    };
+
+    // @spec INV-WF-057
+    it.runIf(capabilities.tools)("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
+      const given: Array<string> = [];
+      const tool = toolThat((input) => Effect.sync(() => (given.push(JSON.stringify(input)), { text: "It costs 12 euros", isError: false })));
+      const trial = await attempt("uses a tool", { tools: [tool] });
+      expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
+      expect(given).toEqual([JSON.stringify(GIVEN_TOOL.input)]);
+      const events = trial.outputs.flatMap((output) => output.events);
+      expect(events.some(({ itemType, title, status }) => itemType === "mcp_tool_call" && title?.includes(tool.name) && status !== "failed")).toBe(true);
+      // Others on the machine can read a program's arguments, but not its environment.
+      const token = serverOf(trial)?.token;
+      if (token !== undefined) expect(trial.seen().split(token)).toHaveLength(2);
+      await goneBy(trial);
+      await isGone(trial);
+    });
+
+    it.runIf(capabilities.tools)("stops a call under way when the turn is stopped", async () => {
+      let calls = 0;
+      let stopped = 0;
+      const tool = toolThat(() => Effect.andThen(Effect.sync(() => void (calls += 1)), Effect.onInterrupt(Effect.never, () => Effect.sync(() => void (stopped += 1)))));
+      const trial = await attempt("uses a tool", { tools: [tool] });
+      const running = Effect.runFork(trial.turn);
+      await vi.waitFor(() => expect(calls).toBe(1), { timeout: 15_000 });
+      await Effect.runPromise(Fiber.interrupt(running));
+      expect(stopped).toBe(1);
+      await goneBy(trial);
+      await isGone(trial);
+    });
+
+    it.runIf(capabilities.tools && provider.signIn !== undefined)("fails a turn whose agent never saw its tools", async () => {
+      const { failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
+      expect(failure).toMatchObject({ reason: "failed", retryable: true });
+      expect(failure.message).toContain("without connecting to its tools");
+    });
+
+    // @spec INV-WF-056
+    it.runIf(!capabilities.tools)("refuses a turn with tools, which it cannot give its agent", async () => {
+      const { trial, failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
+      expect(failure).toMatchObject({ reason: "unsupported", retryable: false });
+      expect(failure.message).toContain(info.displayName);
+      expect(failure.message).toContain(GIVEN_TOOL.name);
+      expect(trial.seen()).toBe("");
     });
 
     it.runIf(provider.signIn !== undefined)("reports a program that is not there as a failure no retry will mend", async () => {

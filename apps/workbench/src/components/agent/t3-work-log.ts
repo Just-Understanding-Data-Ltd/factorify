@@ -1,16 +1,16 @@
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
+import { Chevron } from "@wb/components/shared/chevron";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
+import { isToolUse } from "@wb/domain/context-usage";
 import type { AgentStreamItemRow, ApprovalRow } from "@wb/domain/types";
 import { fmtDuration, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
   AlertCircleIcon,
   CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
   FileTextIcon,
   GlobeIcon,
   ImageIcon,
@@ -23,18 +23,7 @@ import {
 } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
 
-const TOOL_TYPES = new Set([
-  "reasoning",
-  "command_execution",
-  "file_change",
-  "mcp_tool_call",
-  "dynamic_tool_call",
-  "collab_agent_tool_call",
-  "web_search",
-  "image_view",
-]);
-
-export const isWorkLogItem = (item: AgentStreamItemRow): boolean => TOOL_TYPES.has(item.item_type);
+export const isWorkLogItem = (item: AgentStreamItemRow): boolean => item.item_type === "reasoning" || isToolUse(item);
 
 const iconForItem = (item: AgentStreamItemRow) => {
   if (item.status === "inProgress") return { icon: LoaderIcon, cls: "size-3.5 text-sky-400 animate-spin" };
@@ -76,7 +65,7 @@ const WorkLogPayloadSchema = Schema.Struct({
   command: Schema.optionalKey(Schema.String),
 });
 
-export const T3WorkLogEntry = <Msg>(
+const T3WorkLogEntry = <Msg>(
   h: Html.H<Msg>,
   item: AgentStreamItemRow,
   expanded: boolean,
@@ -110,7 +99,7 @@ export const T3WorkLogEntry = <Msg>(
         ),
         h.div.class("flex items-center gap-1.5 shrink-0 text-[10px] font-mono text-muted-foreground").children(
           item.duration_ms !== null ? h.span.children(fmtDuration(item.duration_ms)) : null,
-          Icon(h, expanded ? ChevronDownIcon : ChevronRightIcon, { class: "size-3 opacity-60" }),
+          Chevron(h, expanded, "size-3 opacity-60"),
         ),
       ),
     expanded
@@ -195,7 +184,7 @@ export const T3WorkGroupBlock = <Msg>(
             ),
             totalMs > 0 ? h.span.class("font-mono text-[10px]").children(`· ${fmtDuration(totalMs)}`) : null,
           ),
-          Icon(h, opts.groupExpanded ? ChevronDownIcon : ChevronRightIcon, { class: "size-3.5 opacity-60" }),
+          Chevron(h, opts.groupExpanded, "size-3.5 opacity-60"),
         ),
       opts.groupExpanded
         ? h.div.class("pl-3 border-l border-border/60 space-y-0.5 pt-1").children(

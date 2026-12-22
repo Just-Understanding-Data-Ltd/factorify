@@ -37,9 +37,14 @@ export {
 } from "@tx-agent-kit/annotations/api";
 
 export {
+  BenchmarkComparisonMatrix,
+  defaultWorkflowDetailViewConfig,
+  FactoryPayloadFieldSchema,
+  WebhookFilterRuleSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
+  type FactoryPayloadField,
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,

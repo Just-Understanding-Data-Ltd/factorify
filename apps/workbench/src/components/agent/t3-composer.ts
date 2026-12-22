@@ -1,7 +1,7 @@
 import { AGENT_PROTOCOLS } from "@tx-agent-kit/provider-registry/catalog";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
 import type { AttachmentRef } from "@wb/domain/types";
 import { fmtBytes } from "@wb/lib/format";
@@ -35,7 +35,6 @@ export const T3Composer = <Msg>(
     .on("dragleave", () => opts.onSetDragActive(false))
     .on("drop", ({ files }) => opts.onPickFiles(files), { preventDefault: true })
     .children(
-      // Elevated T3 ComposerSurface shell
       h.div
         .class(
           cn(
@@ -66,7 +65,6 @@ export const T3Composer = <Msg>(
               )
             : null,
 
-          // T3 ComposerAttachmentStrip (visual image thumbnails + video cards)
           opts.attachments.length > 0
             ? h.div.class("px-3 pt-2.5 flex flex-wrap gap-2").children(
                 opts.attachments.map((att) =>
@@ -96,7 +94,6 @@ export const T3Composer = <Msg>(
               )
             : null,
 
-          // Prompt Input
           h.div.class("px-2 pt-2").children(
             Textarea(h, {
               class: "border-0 bg-transparent dark:bg-transparent focus-visible:ring-0 min-h-[72px] text-xs resize-none px-1.5 py-1",
@@ -110,7 +107,6 @@ export const T3Composer = <Msg>(
             ),
           ),
 
-          // T3 ComposerFooterControls
           h.div.class("px-2.5 py-2 border-t border-border/50 flex flex-wrap items-center justify-between gap-2 bg-zinc-950/40").children(
             h.div.class("flex items-center gap-1.5").children(
               h.label.class("inline-flex items-center gap-1 cursor-pointer rounded-md border border-border/70 bg-zinc-900 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-zinc-800 transition-colors").children(
@@ -131,7 +127,7 @@ export const T3Composer = <Msg>(
                 value: opts.protocol,
                 onChange: ({ value }) => opts.onProtocolChange(value),
               }).children(
-                AGENT_PROTOCOLS.map((p) => NativeSelectOption(h).key(p).attr("value", p).children(p)),
+                nativeSelectOptions(h, AGENT_PROTOCOLS),
               ),
             ),
 

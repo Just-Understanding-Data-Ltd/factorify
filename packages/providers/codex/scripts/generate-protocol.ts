@@ -51,7 +51,8 @@ try {
     if (kept.has(name)) return;
     // Some lists of names end in "or anything else", which hides the names from TypeScript. What reads them expects others too.
     const named = text.replaceAll(" | string | { [key: string]: unknown }", "");
-    kept.set(name, named.replaceAll("| null | null", "| null").replaceAll(/[ \t]+$/gm, ""));
+    // JSON has no undefined, which the "?" would let in.
+    kept.set(name, named.replaceAll("[key in string]?:", "[key in string]:").replaceAll("| null | null", "| null").replaceAll(/[ \t]+$/gm, ""));
     for (const [, , path] of named.matchAll(IMPORT)) {
       const next = normalize(join(dirname(name), path ?? ""));
       keep(next, readFileSync(join(all, `${next}.ts`), "utf8"));

@@ -149,7 +149,7 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     method: "GET",
     path: "/v1/alerts",
     tag: "Sessions, Bandits & Admin",
-    summary: "List Andon Cord and operational alerts",
+    summary: "List operational alerts",
     description: "Returns active and acknowledged alerts triggered by consecutive failures or health checks.",
     auth: "tailscale-operator",
     curlExample: "curl $FACTORIFY_URL/v1/alerts",

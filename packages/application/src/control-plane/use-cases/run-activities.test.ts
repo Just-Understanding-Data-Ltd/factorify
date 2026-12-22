@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { run } from "@tx-agent-kit/testing/testing";
+import { queueRules } from "../queue-limit";
 import { recordRunActivity } from "./runs";
 import { claimForW1, openQueuedRunTestDeps, registerArticleWorker } from "../run-workflow/testing";
 import { failureCode, type UseCaseTestDeps } from "./testing";
@@ -55,7 +56,7 @@ describe("worker activity writes", () => {
     const { db, deps } = await setup();
     await run(deps.execRepo.deregisterWorker("w1", { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, new Date()));
     const second = await run(
-      deps.execRepo.claimNextRun("w2", { leaseTtlSec: 90, dailySpendCapMillicents: null, now: new Date() }),
+      deps.execRepo.claimNextRun("w2", { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now: new Date() }),
     );
     expect(second?.job).toMatchObject({ id: "run_a", attempts: 2 });
 

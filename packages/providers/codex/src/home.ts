@@ -1,8 +1,7 @@
 /** Codex's home for background use: the user's sign-in, and of their settings only which model answers. */
-import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readlinkSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { type IsolatedHome, makeIsolatedHome, safeCopyIfNotDesktop } from "@tx-agent-kit/provider-core/node";
+import { type IsolatedHome, makeIsolatedHome, safeCopyIfNotDesktop, writeKept } from "@tx-agent-kit/provider-core/node";
 
 const KEPT_SETTING = /^\s*(?:model|model_reasoning_effort|service_tier|model_provider|openai_base_url)\s*=/;
 /** Where a service other than OpenAI's own is described. */
@@ -26,19 +25,11 @@ export const modelSettings = (toml: string): string => {
 const readSettings = (file: string): string =>
   !existsSync(file) || (lstatSync(file).isSymbolicLink() && readlinkSync(file).includes("/Desktop/")) ? "" : readFileSync(file, "utf8");
 
-/** Turns running at the same time share the file, so none may read half of it. */
-const writeWhole = (file: string, text: string): void => {
-  if ((existsSync(file) ? readFileSync(file, "utf8") : "") === text) return;
-  const draft = `${file}.${randomUUID()}`;
-  writeFileSync(draft, text);
-  renameSync(draft, file);
-};
-
 export const isolateHome = (realHome: string, isolatedHome: string): IsolatedHome => {
   makeIsolatedHome(realHome, isolatedHome, [".codex"]);
   const codexHome = join(isolatedHome, ".codex");
   safeCopyIfNotDesktop(join(realHome, ".codex", "auth.json"), join(codexHome, "auth.json"));
   // Also when the user has no such file: an earlier version copied it whole.
-  writeWhole(join(codexHome, "config.toml"), modelSettings(readSettings(join(realHome, ".codex", "config.toml"))));
+  writeKept(join(codexHome, "config.toml"), modelSettings(readSettings(join(realHome, ".codex", "config.toml"))));
   return { env: { HOME: isolatedHome, CODEX_HOME: codexHome } };
 };

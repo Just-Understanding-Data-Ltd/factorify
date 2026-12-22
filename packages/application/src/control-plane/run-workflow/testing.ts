@@ -1,10 +1,7 @@
 /** A control plane with a factory of a typed workflow, and workers that call it, for tests. */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { run } from "@tx-agent-kit/testing/testing";
+import { run, tempDir } from "@tx-agent-kit/testing/testing";
 import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, Wait } from "@tx-agent-kit/sdk/protocol";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { ConfigStore } from "../config-store";
@@ -83,7 +80,7 @@ export const failed = (signature: string, message = signature): EntryOutcome => 
 const missing = (message: string) => new ControlPlaneError({ code: "not_found", message });
 
 export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath?: string) {
-  const artifactsRoot = mkdtempSync(join(tmpdir(), "factorify-workflow-"));
+  const artifactsRoot = tempDir();
   const { db, deps } = yield* openUseCaseTestDeps(fixedConfigStore(config), { artifactsRoot, ...(dbPath === undefined ? {} : { dbPath }) });
   yield* deps.execRepo.ensureQueue("default", 8);
   yield* registerVerticalPlugin(db, {
@@ -200,10 +197,7 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
   ) => gate(runId, name).pipe(Effect.flatMap((approvalId) => resolveApproval.run(deps, { approvalId, decision, reviewer: "alice", ...more })));
   /** What the arm of the factory "fac" has earned. */
   const arm = () => ({ ...db.raw.prepare(`SELECT trials, successes, reward_sum FROM bandit_arms WHERE id = 'arm-1'`).get() });
-  const close = () => {
-    db.raw.close();
-    rmSync(artifactsRoot, { recursive: true, force: true });
-  };
+  const close = () => db.raw.close();
   return { db, deps, code: failureCode, register, push, claim, take, begin, attemptOf, resume, send, decide, runRow, entries, journal, eventsOf, spendOf, gate, arm, close };
 });
 
@@ -236,7 +230,7 @@ export const useWorkflowTest = (config?: () => FactorifyConfig): void => {
   });
 };
 
-/** Settings under which repeated failures do not pause the queue. */
-export const NEVER_PAUSES = mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } });
+/** Settings under which repeated failures do not slow the queue. */
+export const NEVER_SLOWS = mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } });
 
 export const later = (ms: number) => vi.setSystemTime(Date.now() + ms);

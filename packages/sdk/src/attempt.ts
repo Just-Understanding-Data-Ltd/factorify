@@ -25,7 +25,7 @@ import {
 import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type AgentChoice, type Artifact, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
+import { type Artifact, type AskedAgent, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -330,7 +330,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let providerId: string | undefined;
       let sessionId: string | undefined;
       let artifact: Artifact | undefined;
-      const agents: Array<AgentChoice> = [];
+      const agents: Array<AskedAgent> = [];
       const report: StepReport = {
         addCost: (cost) =>
           Effect.sync(() => {
@@ -357,10 +357,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
               folder: tools.folder,
               askAgent: (ask) =>
                 Effect.suspend(() => {
-                  const place = agents.push(choiceOf(ask)) - 1;
+                  const lent = ask.tools ? { tools: ask.tools.map(({ name }) => name) } : {};
+                  const place = agents.push({ ...choiceOf(ask), ...lent }) - 1;
                   return Effect.tap(tools.askAgent(ask), ({ thread }) =>
                     Effect.sync(() => {
-                      agents[place] = choiceOf(thread);
+                      agents[place] = { ...choiceOf(thread), ...lent };
                     }),
                   );
                 }),

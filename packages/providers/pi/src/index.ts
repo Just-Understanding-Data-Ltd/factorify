@@ -1,50 +1,41 @@
-/** Pi: `pi --print --mode json`. */
+/** Pi: `pi --mode rpc`. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { chosenModel, type ProviderModel, reasoningOption, type SignInStatus } from "@tx-agent-kit/provider-core";
 import {
-  type AgentLine,
-  chosenModel,
-  failureLine,
-  type LineEvents,
-  messageEvent,
-  millicentsOf,
-  type NormalizedStreamEvent,
-  type ProviderModel,
-  reasoningOption,
-  type SignInStatus,
-  usageEvents,
-} from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider, makeIsolatedHome, readAuthFile, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
-import { Option, Schema } from "effect";
+  cliProvider,
+  makeIsolatedHome,
+  readAuthFile,
+  safeCopyIfNotDesktop,
+  statusFromFile,
+  type TalkingAgent,
+  TOOL_PATIENCE_SEC,
+  TOOL_SERVER,
+  TOOLS_TOKEN,
+  TOOLS_URL,
+  writeKept,
+} from "@tx-agent-kit/provider-core/node";
 import { piInfo } from "./info";
+import { commands, hear, type PiModel, readRecord } from "./rpc";
 
 const THINKING = "thinking";
 const ALWAYS_OFFERED = ["off", "minimal", "low", "medium", "high"];
 /** Offered only for a model that says how its vendor names them. */
 const WHEN_NAMED = ["xhigh", "max"];
 
-const PiModel = Schema.Struct({
-  id: Schema.String,
-  name: Schema.optional(Schema.String),
-  provider: Schema.String,
-  reasoning: Schema.optional(Schema.Boolean),
-  thinkingLevelMap: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
-});
-const decodeState = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ command: Schema.Literal("get_state"), data: Schema.Struct({ model: PiModel }) })),
-);
-const decodeModels = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ command: Schema.Literal("get_available_models"), data: Schema.Struct({ models: Schema.Array(PiModel) }) })),
-);
-
-const thinkingLevels = ({ reasoning, thinkingLevelMap: named = {} }: typeof PiModel.Type): ReadonlyArray<string> =>
+const thinkingLevels = ({ reasoning, thinkingLevelMap: named = {} }: PiModel): ReadonlyArray<string> =>
   reasoning ? [...ALWAYS_OFFERED.filter((level) => named[level] !== null), ...WHEN_NAMED.filter((level) => typeof named[level] === "string")] : [];
 
 /** The models of the vendors pi is signed in to. */
 const readModels = (stdout: string): ReadonlyArray<ProviderModel> | undefined => {
-  const lines = stdout.split("\n");
-  const listed = lines.flatMap((line) => Option.toArray(decodeModels(line)))[0]?.data.models;
-  const current = lines.flatMap((line) => Option.toArray(decodeState(line)))[0]?.data.model;
+  let listed: ReadonlyArray<PiModel> | undefined;
+  let current: PiModel | undefined;
+  for (const line of stdout.split("\n")) {
+    const record = readRecord(line);
+    if (record?.type !== "response" || !record.success) continue;
+    if (record.command === "get_available_models") listed = record.data.models;
+    if (record.command === "get_state") current = record.data.model;
+  }
   return listed?.map((model) => {
     const { id, name, provider } = model;
     const levels = thinkingLevels(model);
@@ -59,85 +50,70 @@ const readModels = (stdout: string): ReadonlyArray<ProviderModel> | undefined =>
   });
 };
 
-const thinkingEvent = (turnId: string, text: string, append: boolean): NormalizedStreamEvent => ({
-  itemId: `${turnId}_think`,
-  itemType: "reasoning",
-  status: append ? "inProgress" : "completed",
-  title: append ? "Reasoning" : text.slice(0, 80).replace(/\s+/g, " "),
-  detailText: text,
-  appendDelta: append,
+const NOTHING_OF_THE_USERS = [
+  "--no-skills",
+  "--no-context-files",
+  "--no-prompt-templates",
+  // The user's settings are copied, and may say to trust every project.
+  "--no-approve",
+  // Or pi installs the packages those settings name, and asks for new lists of models during a turn.
+  "--offline",
+];
+/** Without tools, or anything of the user's or the project's. `--no-extensions` leaves out MCP servers too. */
+const BARE = ["--no-extensions", "--no-tools", ...NOTHING_OF_THE_USERS];
+
+/** pi fills in only headers and not the address of a server in its settings, so an extension of ours registers the turn's own. */
+const TOOL_EXTENSION = `export default (pi) => pi.registerMcpServer(${JSON.stringify(TOOL_SERVER)}, {
+  url: process.env.${TOOLS_URL},
+  headers: { Authorization: "Bearer " + process.env.${TOOLS_TOKEN} },
+  exposure: "direct",
+  timeout: ${TOOL_PATIENCE_SEC},
 });
+`;
+/** With the turn's tools and no other: a list that names one of a server's tools leaves out the rest of them all. */
+const withOnly = (names: ReadonlyArray<string>, extension: string): ReadonlyArray<string> => [
+  "--no-extensions",
+  "--extension",
+  "builtin:mcp",
+  "--extension",
+  extension,
+  "--tools",
+  names.map((name) => `mcp__${TOOL_SERVER}__${name}`).join(","),
+  ...NOTHING_OF_THE_USERS,
+];
 
-const readUpdate = ({ assistantMessageEvent: update, usage }: AgentLine, turnId: string): LineEvents | undefined => {
-  if (!update) return undefined;
-  const used = usageEvents(turnId, usage);
-  if (update.type === "thinking_delta" && update.delta) return { events: [thinkingEvent(turnId, update.delta, true), ...used] };
-  if (update.type === "text_delta" && update.delta) {
-    return { assistantDelta: update.delta, events: [messageEvent(turnId, update.delta, { append: true }), ...used] };
-  }
-  return { events: used };
-};
-
-/** A message in full. pi exits 0 whatever became of it, so only this says that it failed or was cut off. */
-const readEnd = ({ message }: AgentLine, turnId: string, seq: number): LineEvents | undefined => {
-  if (typeof message !== "object" || message.role !== "assistant") return undefined;
-  const { content, usage, stopReason = "stop", errorMessage } = message;
-  const blocks = typeof content === "object" ? content : [];
-  const text = blocks
-    .flatMap((block) => (block.type === "text" && block.text ? [block.text] : []))
-    .join("")
-    .trim();
-  const failure = ["error", "aborted", "length"].includes(stopReason)
-    ? { ...failureLine(turnId, seq, errorMessage ?? `pi stopped before it was done (${stopReason})`), turnFailed: true }
-    : undefined;
-  return {
-    ...(text ? { finalAssistantText: text } : {}),
-    ...failure,
-    ...(usage?.cost?.total === undefined ? {} : { addedCostMillicents: millicentsOf(usage.cost.total) }),
-    events: [
-      ...blocks.flatMap((block) => (block.type === "thinking" && block.thinking ? [thinkingEvent(turnId, block.thinking, false)] : [])),
-      ...(text ? [messageEvent(turnId, text, { done: true })] : []),
-      ...(failure?.events ?? []),
-      ...usageEvents(turnId, usage),
-    ],
-  };
-};
-
-/** Without tools, or anything of the user's or the project's. */
-const BARE = ["--no-extensions", "--no-tools", "--no-skills", "--no-context-files", "--no-prompt-templates"];
-
-export const piAgent: CliAgent = {
+export const piAgent: TalkingAgent = {
   info: piInfo,
-  capabilities: { resume: true, fork: true, models: true },
+  capabilities: { resume: true, fork: true, models: true, tools: true },
   bin: "pi",
   homeVariable: "PI_CODING_AGENT_DIR",
   chosenModel: (model) => chosenModel(model, /^pi:/, "pi-default"),
   listModels: {
     start: {
       args: ["--mode", "rpc", "--no-session", ...BARE],
-      stdinText: `${["get_state", "get_available_models"].map((type) => JSON.stringify({ id: type, type })).join("\n")}\n`,
+      stdinText: commands({ type: "get_state" }, { type: "get_available_models" }),
     },
     read: readModels,
   },
   // No fallbackOptions: pi quietly changes a level that its model does not have.
-  turn: ({ model, settings, prompt, nativeSessionId, fork, apiKey, sessionDir }) => ({
-    // As an argument it could be taken for a flag or a file, and has a maximum length.
-    stdinText: prompt,
+  turn: ({ model, settings, prompt, nativeSessionId, fork, apiKey, sessionDir, tools, toolConfig }) => ({
+    // The state is what tells the id of the conversation.
+    stdinText: commands({ type: "get_state" }, { type: "prompt", message: prompt }),
     args: [
-      "--print",
       "--mode",
-      "json",
-      ...BARE,
+      "rpc",
+      ...(tools && toolConfig ? withOnly(tools.names, toolConfig) : BARE),
       ...(sessionDir ? ["--session-dir", sessionDir] : []),
       ...(model === undefined ? [] : ["--model", model]),
       ...(settings[THINKING] === undefined ? [] : ["--thinking", String(settings[THINKING])]),
-      // pi names a different variable per model vendor, so the key can only be an argument.
+      // An argument, which others on the machine can see until pi renames itself as it starts. A variable has another
+      // name for each model vendor, and pi would use the user's own sign-in with that vendor instead.
       ...(apiKey ? ["--api-key", apiKey] : []),
       ...(nativeSessionId ? [fork ? "--fork" : "--session", nativeSessionId] : []),
     ],
   }),
   apiKeyEnv: () => ({}),
-  readLine: (line, turnId, seq) => (line.type === "message_update" ? readUpdate(line, turnId) : line.type === "message_end" ? readEnd(line, turnId, seq) : undefined),
+  hear,
   isolateHome: (realHome, isolatedHome) => {
     makeIsolatedHome(realHome, isolatedHome, [".pi/agent", ".pi/sessions"]);
     const agentDir = join(isolatedHome, ".pi", "agent");
@@ -145,7 +121,9 @@ export const piAgent: CliAgent = {
     // Prefer the models.json staged outside ~/Desktop when the worker was deployed.
     const staged = join(realHome, ".local", "opt", "factorify", "pi-models.json");
     safeCopyIfNotDesktop(existsSync(staged) ? staged : join(realHome, ".pi", "agent", "models.json"), join(agentDir, "models.json"));
-    return { env: { HOME: isolatedHome, PI_CODING_AGENT_DIR: agentDir }, sessionDir: join(isolatedHome, ".pi", "sessions") };
+    const toolConfig = join(isolatedHome, ".pi", "factorify-tools.js");
+    writeKept(toolConfig, TOOL_EXTENSION);
+    return { env: { HOME: isolatedHome, PI_CODING_AGENT_DIR: agentDir }, sessionDir: join(isolatedHome, ".pi", "sessions"), toolConfig };
   },
   signIn: {
     loginArgs: ["auth", "login"],

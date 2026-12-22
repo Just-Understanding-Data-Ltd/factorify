@@ -8,7 +8,8 @@ import {
   openSqliteDb,
   runMigrations,
 } from "@tx-agent-kit/application/control-plane";
-import { articleWorker, Claimed, must, postJson, readJson, testServers } from "./test-http";
+import { must } from "@tx-agent-kit/testing/testing";
+import { articleWorker, Claimed, postJson, readJson, testServers } from "./test-http";
 
 const PNG_1X1 = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",

@@ -6,13 +6,13 @@ import { Alert, AlertDescription, AlertTitle } from "@wb/components/ui/alert";
 import { Button } from "@wb/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@wb/components/ui/empty";
 import { Skeleton } from "@wb/components/ui/skeleton";
-import { formatWorkbenchError, type WorkbenchApiError } from "@wb/domain/errors";
+import type { WorkbenchApiError } from "@wb/domain/errors";
 import { Icon } from "@wb/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@wb/lib/icons";
 
-export function QueryView<A, E extends WorkbenchApiError | Error | { readonly message?: string } | string, Msg, R = never>(
+export function QueryView<A, Msg, R = never>(
   h: Html.H<Msg>,
-  result: AsyncResult.AsyncResult<A, E> | undefined,
+  result: AsyncResult.AsyncResult<A, WorkbenchApiError>,
   opts: {
     readonly isEmpty?: (value: A) => boolean;
     readonly emptyTitle?: string;
@@ -22,7 +22,7 @@ export function QueryView<A, E extends WorkbenchApiError | Error | { readonly me
     readonly render: (value: A, waiting: boolean) => View.Content<Msg, R>;
   },
 ): View.Content<Msg, R> {
-  if (!result || AsyncResult.isInitial(result)) {
+  if (AsyncResult.isInitial(result)) {
     return h.div.class("space-y-3 py-3").children(
       Skeleton(h, { class: "h-7 w-52" }),
       Skeleton(h, { class: "h-24 w-full rounded-xl" }),
@@ -32,7 +32,7 @@ export function QueryView<A, E extends WorkbenchApiError | Error | { readonly me
   if (AsyncResult.isFailure(result)) {
     const { onRetry } = opts;
     const errOpt = Cause.findErrorOption(result.cause);
-    const msg = errOpt._tag === "Some" ? formatWorkbenchError(errOpt.value) : Cause.pretty(result.cause);
+    const msg = errOpt._tag === "Some" ? errOpt.value.message : Cause.pretty(result.cause);
     return Alert(h, { variant: "destructive" }).children(
       Icon(h, AlertCircleIcon),
       AlertTitle(h).children(opts.errorTitle ?? "Failed to load data"),

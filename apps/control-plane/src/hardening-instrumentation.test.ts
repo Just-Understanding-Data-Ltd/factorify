@@ -1,7 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@tx-agent-kit/application/control-plane/worker";
-import { Claimed, Enqueued, must, postJson, readJson, testServers } from "./test-http";
+import { must } from "@tx-agent-kit/testing/testing";
+import { Claimed, Enqueued, postJson, readJson, testServers } from "./test-http";
 
 describe("Hardening and instrumentation", () => {
   const { boot } = testServers();

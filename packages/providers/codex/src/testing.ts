@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { ANSWER, program, type Scene, SOMETHING_BROKE, type StandIn } from "@tx-agent-kit/provider-testing";
+import { ANSWER, GIVEN_TOOL, program, type Scene, SOMETHING_BROKE, type StandIn } from "@tx-agent-kit/provider-testing";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import type { Model } from "./generated/v2/Model";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
@@ -87,9 +87,28 @@ export const ANSWERING: CodexPlan["notices"] = [
   tokens(24_763, 24_448, 122),
 ];
 
+const calling = (status: "inProgress" | "completed" | "failed"): ThreadItem => ({
+  type: "mcpToolCall",
+  id: "call_2",
+  server: "factorify",
+  environmentId: null,
+  tool: GIVEN_TOOL.name,
+  status,
+  arguments: GIVEN_TOOL.input,
+  appContext: null,
+  mcpAppUi: null,
+  pluginId: null,
+  readOnlyHint: null,
+  result: null,
+  error: null,
+  durationMs: null,
+});
+
 const SCENES: Readonly<Record<Scene, Partial<CodexPlan>>> = {
   answers: {},
   "answers among garbage": { garbled: true },
+  // The fake calls the tool, and puts what it is told in the place of ANSWER.
+  "uses a tool": { notices: [started(calling("inProgress")), completed(calling("completed")), completed(message(ANSWER)), tokens(10, 0, 2)] },
   fails: failsWith(errorOf(SOMETHING_BROKE)),
   "is rate limited": failsWith(errorOf("You have reached the end of your plan.", "usageLimitExceeded")),
   "is signed out": failsWith(errorOf("Your session has ended.", "unauthorized")),
@@ -102,6 +121,7 @@ export const codexStandIn =
   (plan: Partial<CodexPlan> = {}) =>
   (scene: Scene, dir: string): StandIn =>
     program(dir, join(import.meta.dirname, "fake-app-server/testing.ts"), {
+      ...(scene === "uses a tool" ? { tool: JSON.stringify(GIVEN_TOOL) } : {}),
       plan: JSON.stringify({
         models: [
           model("gpt-a", {

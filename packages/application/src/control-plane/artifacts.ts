@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { dirname, join, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, mimeTypeOf, publishedFileAt, publishedPath, publishedR2Key, type RunArtifact, sha256Hex } from "@tx-agent-kit/factory-runs";
+import { type Artifact } from "@tx-agent-kit/sdk/protocol";
 import { putR2Buffer, type R2S3Config } from "./adapters";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
@@ -132,19 +133,11 @@ export const locateRunArtifact = (
     return { mimeType, source: { kind: "record", artifact } };
   });
 
-/** A file kept for a run. */
-export interface StoredRunFile {
-  readonly uri: string;
-  readonly sha256: string;
-  readonly mimeType: string;
-  readonly bytes: number;
-}
-
 /** Keep a run's text as a file: in R2 when it is configured, else under the artifacts root. */
 export const storeRunText = (
   deps: Pick<ControlPlaneDeps, "artifactsRoot"> & { readonly r2Config?: R2S3Config | undefined },
   file: { readonly runId: string; readonly attempt: number; readonly name: string; readonly text: string; readonly json: boolean },
-): Effect.Effect<StoredRunFile, ControlPlaneError> =>
+): Effect.Effect<Artifact, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!isSafeRunId(file.runId)) return yield* new ControlPlaneError({ code: "bad_request", message: "Unsafe run id" });
     const body = Buffer.from(file.text);

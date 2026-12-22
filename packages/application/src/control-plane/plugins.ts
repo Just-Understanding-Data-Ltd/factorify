@@ -1,10 +1,9 @@
 import { Effect, Option, Result, Schema } from "effect";
 import type { PublicProviderView } from "@tx-agent-kit/agents";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
-import { parseJsonObject } from "@tx-agent-kit/bandit-arms";
 import { type Improve, ImproveSchema, RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
-import { isJsonObject } from "./json";
+import { isJsonObject, parseJsonObject } from "@tx-agent-kit/runtime";
 import {
   AnnotationViewConfigSchema,
   ControlPlaneError,

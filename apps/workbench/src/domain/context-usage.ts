@@ -21,6 +21,8 @@ const TOOL_ITEM_TYPES = new Set([
   "image_view",
 ]);
 
+export const isToolUse = ({ item_type }: AgentStreamItemRow): boolean => TOOL_ITEM_TYPES.has(item_type);
+
 export const computeContextUsage = (
   items: ReadonlyArray<AgentStreamItemRow>,
   messageCount: number,
@@ -40,7 +42,7 @@ export const computeContextUsage = (
     if (it.reasoning_tokens !== null && it.reasoning_tokens > 0) reasoningTokens = it.reasoning_tokens;
     if (it.status === "inProgress") streamingCount += 1;
     if (it.item_type === "context_compaction") compactionCount += 1;
-    if (TOOL_ITEM_TYPES.has(it.item_type)) toolUses += 1;
+    if (isToolUse(it)) toolUses += 1;
   }
   if (usedTokens === 0 && messageCount > 0) {
     usedTokens = messageCount * 1400;

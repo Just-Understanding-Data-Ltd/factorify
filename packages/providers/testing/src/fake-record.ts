@@ -19,7 +19,14 @@ export type FakeFile =
   | "listing"
   | "listingArgument"
   /** What a test wrote for a fake that speaks a protocol. */
-  | "plan";
+  | "plan"
+  // What a test wrote for fake-claude.ts, which also takes the lines of fake-cli.ts.
+  /** Its answer to the first thing it is asked: what it has. Without one it never answers. */
+  | "introduction"
+  /** Lines of sh that answer a prompt, instead of recorded lines. */
+  | "script"
+  /** The tool that the agent calls, with its input. */
+  | "tool";
 
 export const [, , folder = "", ...args] = process.argv;
 

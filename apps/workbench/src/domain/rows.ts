@@ -1,18 +1,10 @@
 /** The rows of a run, a factory, a queue and a worker, as the control plane's lists answer them. */
+import { FactoryPayloadFieldSchema, type FactoryPayloadField } from "@tx-agent-kit/application/control-plane/schemas";
 import { AgentSchema } from "@tx-agent-kit/sdk/settings";
 import { Schema } from "effect";
 import { NullableNumber, NullableString } from "./field-schemas";
 
-const FactoryPayloadFieldSchema = Schema.Struct({
-  key: Schema.String,
-  label: Schema.String,
-  type: Schema.Literals(["string", "number", "boolean", "enum"]),
-  options: Schema.optionalKey(Schema.Array(Schema.String)),
-  defaultValue: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
-  description: Schema.optionalKey(Schema.String),
-  required: Schema.optionalKey(Schema.Boolean),
-});
-export type FactoryPayloadField = typeof FactoryPayloadFieldSchema.Type;
+export type { FactoryPayloadField };
 
 export const QueueRowSchema = Schema.Struct({
   id: Schema.String,
@@ -30,7 +22,7 @@ export const QueueRowSchema = Schema.Struct({
   updated_at: Schema.String,
   payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
   running: Schema.Number,
-  /** How many may run at once now: `max_concurrency`, or less while the limit adapts. */
+  /** How many may run at once now: `max_concurrency`, or less while the limit adapts or the same failure keeps coming back. */
   limit: Schema.Number,
   adapting: Schema.Boolean,
   last_signal: NullableString,

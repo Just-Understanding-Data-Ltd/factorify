@@ -1,7 +1,7 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
 import { Duration, Effect, type Schema } from "effect";
 import { JournalError, type RunJournal } from "./journal";
-import type { AgentChoice, EntryKind, EntryOutcome, Feedback, OpenRun, Wait, WorkflowRef } from "./protocol";
+import type { AskedAgent, EntryKind, EntryOutcome, Feedback, OpenRun, Wait, WorkflowRef } from "./protocol";
 
 export interface MemoryEntry {
   readonly name: string;
@@ -15,7 +15,7 @@ export interface MemoryEntry {
   score?: number | undefined;
   blockers?: number | undefined;
   /** Who the step asked, with the settings they were given. */
-  agents?: ReadonlyArray<AgentChoice> | undefined;
+  agents?: ReadonlyArray<AskedAgent> | undefined;
   /** What a wait asked for. */
   readonly wait?: Wait;
   readonly wakeAt?: number;

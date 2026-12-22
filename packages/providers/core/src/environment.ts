@@ -41,6 +41,8 @@ export const buildSanitizedOAuthEnv = (
 export interface IsolatedHome {
   readonly env: Readonly<Record<string, string>>;
   readonly sessionDir?: string;
+  /** The file that connects the agent to the tools of a turn, when it needs one. */
+  readonly toolConfig?: string;
 }
 
 /** What decides the environment an agent's program gets. */

@@ -41,6 +41,8 @@ export const LOOKS: Readonly<Record<Scene, ReadonlyArray<FakeLook>>> = {
   "is signed out": [],
   "says nothing": [{ status: "completed" }],
   hangs: [{ status: "running", items: [thought] }],
+  // T3 cannot be given any.
+  "uses a tool": [],
 };
 
 export interface FakeT3Options {
