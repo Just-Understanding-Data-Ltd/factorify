@@ -72,6 +72,18 @@ describe("a program that leaves a helper behind", () => {
   }, 20_000);
 });
 
+describe("a program that leaves a helper behind that holds nothing of it", () => {
+  // Nothing told of it, so it ran on for good.
+  it("takes the helper with it", async () => {
+    const program = `const helper=require("child_process").spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore"});helper.unref();console.log(helper.pid)`;
+    let stdout = "";
+    const end = await Effect.runPromise(runProcess({ process: { bin: process.execPath, args: ["-e", program], env: {} }, cwd: tmpdir(), onStdout: (text) => (stdout += text) }));
+    expect(end).toMatchObject({ exitCode: 0 });
+    expect(Number(stdout)).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(() => process.kill(Number(stdout), 0)).toThrow());
+  });
+});
+
 describe("quickCommand", () => {
   /** A program that hangs, started by another as a wrapper script does. */
   const hanging = (dir: string) => {
