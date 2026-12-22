@@ -1,59 +1,120 @@
-import { readStreamLine } from "@tx-agent-kit/provider-core";
+import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { turnProcess } from "@tx-agent-kit/provider-core/node";
-import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { ANSWER, describeProvider, type RequestChanges, SOMETHING_BROKE, type Talk, talkingStandIn, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { piAgent, piProvider } from "./index";
+import { type AssistantMessage, hear, type PiRecord } from "./rpc";
 
-const session = { type: "session", version: 3, id: "pi-sess-77" };
-const end = {
-  type: "message_end",
-  message: {
-    role: "assistant",
-    content: [
-      { type: "thinking", thinking: "Keep it brief." },
-      { type: "text", text: ANSWER },
-    ],
-    usage: { input: 500, output: 18, totalTokens: 518 },
-  },
-};
+type Model = NonNullable<RpcSessionState["model"]>;
+const SESSION = "pi-sess-77";
+const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
-const thinker = { id: "deep", name: "Deep", provider: "one", reasoning: true, thinkingLevelMap: { off: null, minimal: null, max: "max" } };
-const MODELS = {
-  argument: "rpc",
-  lines: [
-    { id: "get_state", type: "response", command: "get_state", success: true, data: { model: thinker } },
-    {
-      id: "get_available_models",
-      type: "response",
-      command: "get_available_models",
-      success: true,
-      data: {
-        models: [
-          thinker,
-          { id: "plain", name: "Plain", provider: "one", reasoning: true },
-          { id: "shared", provider: "one", reasoning: false },
-          { id: "shared", provider: "two", reasoning: true },
-        ],
+const model = (id: string, provider: string, more: Partial<Model> = {}): Model => ({
+  id,
+  name: id,
+  provider,
+  api: "openai-completions",
+  baseUrl: "http://127.0.0.1:9",
+  reasoning: false,
+  input: ["text"],
+  cost: NO_COST,
+  contextWindow: 1000,
+  maxTokens: 100,
+  ...more,
+});
+const thinker = model("deep", "one", { name: "Deep", reasoning: true, thinkingLevelMap: { off: null, minimal: null, max: "max" } });
+
+const usage = (totalTokens: number, cost: number): AssistantMessage["usage"] => ({ ...NO_COST, input: 500, output: 18, totalTokens, cost: { ...NO_COST, total: cost } });
+const message = (more: Partial<AssistantMessage>): AssistantMessage => ({
+  role: "assistant",
+  content: [],
+  api: "openai-completions",
+  provider: "one",
+  model: "deep",
+  usage: usage(0, 0),
+  stopReason: "stop",
+  timestamp: 1,
+  ...more,
+});
+const ended = (more: Partial<AssistantMessage>): ReadonlyArray<PiRecord> => [
+  { type: "message_end", message: message(more) },
+  { type: "turn_end", message: message(more), toolResults: [] },
+];
+const said = (text: string, cost = 0) => ended({ content: [{ type: "text", text }], usage: usage(518, cost) });
+const failed = (errorMessage: string, cost = 0) => ended({ stopReason: "error", errorMessage, usage: usage(0, cost) });
+const delta = (type: "text_delta" | "thinking_delta", text: string): PiRecord => ({
+  type: "message_update",
+  usage: usage(0, 0),
+  assistantMessageEvent: { type, contentIndex: 0, delta: text },
+});
+const settled: PiRecord = { type: "agent_settled", aborted: false };
+
+/** pi, saying this once it has taken the prompt. */
+const talk = (...records: ReadonlyArray<PiRecord>): Talk => {
+  const answers = {
+    get_state: [
+      {
+        type: "response",
+        command: "get_state",
+        success: true,
+        data: {
+          model: thinker,
+          thinkingLevel: "medium",
+          isStreaming: false,
+          isCompacting: false,
+          steeringMode: "all",
+          followUpMode: "all",
+          sessionId: SESSION,
+          autoCompactionEnabled: true,
+          messageCount: 0,
+          pendingMessageCount: 0,
+        },
       },
-    },
+    ],
+    get_available_models: [
+      {
+        type: "response",
+        command: "get_available_models",
+        success: true,
+        data: { models: [thinker, model("plain", "one", { name: "Plain", reasoning: true }), model("shared", "one"), model("shared", "two", { reasoning: true })] },
+      },
+    ],
+    prompt: [{ type: "response", command: "prompt", success: true, data: { disposition: "started" } }, { type: "agent_start" }, ...records],
+  } satisfies Readonly<Record<string, ReadonlyArray<PiRecord>>>;
+  return { answers };
+};
+const refused = (error: string): Talk => ({ answers: { ...talk().answers, prompt: [{ type: "response", command: "prompt", success: false, error } satisfies PiRecord] } });
+
+const streamed = [delta("thinking_delta", "Keep it "), delta("thinking_delta", "brief."), delta("text_delta", "Hello "), delta("text_delta", "there")];
+const answer = ended({
+  content: [
+    { type: "thinking", thinking: "Keep it brief." },
+    { type: "text", text: ANSWER },
   ],
+  usage: usage(518, 0.02),
+});
+const talks = {
+  answers: talk(...streamed, ...answer, settled),
+  fails: talk(...failed(SOMETHING_BROKE), settled),
+  "is rate limited": talk(...failed("429 rate_limit_error"), settled),
+  "is signed out": refused("No API key found for anthropic. Use /login to sign in."),
+  "says nothing": talk(settled),
+  hangs: { ...talk(...streamed), stays: true },
 };
 
-describeProvider(
-  piProvider,
-  cliStandIn({
-    answers: { lines: [session, { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: ANSWER } }, end] },
-    fails: { lines: [session, { type: "error", error: { message: SOMETHING_BROKE } }] },
-    "is rate limited": { lines: [session, { type: "error", error: { message: "429 rate_limit_error" } }] },
-    "is signed out": { lines: [], stderr: "No API key found for anthropic. Use /login to sign in.\n", exitCode: 1 },
-  }, MODELS),
-  (_id, value) => `"--thinking","${String(value)}"`,
-);
+describeProvider(piProvider, talkingStandIn(talks), (_id, value) => `"--thinking","${String(value)}"`);
+
+/** A turn in which pi talks like this. */
+const turnOf = async (answers: Talk) => {
+  const trial = await tryTurn(piProvider, talkingStandIn({ ...talks, answers }), "answers");
+  return { trial, result: await trial.run() };
+};
+const resultOf = async (...records: ReadonlyArray<PiRecord>) => (await turnOf(talk(...records, settled))).result;
 
 describe("Pi's models", { timeout: 30_000 }, () => {
   it("have the levels pi says, and a short name when it is only theirs", async () => {
-    const trial = await tryTurn(piProvider, cliStandIn({ answers: { lines: [] }, fails: { lines: [] }, "is rate limited": { lines: [] }, "is signed out": { lines: [] } }, MODELS), "answers");
+    const trial = await tryTurn(piProvider, talkingStandIn(talks), "answers");
     const models = await Effect.runPromise(piProvider.models(trial.instance));
     const levels = models.map(({ options = [] }) => options.flatMap((option) => (option.type === "select" ? option.options.map(({ id }) => id) : [])).join(" "));
     expect(levels).toEqual(["low medium high max", "off minimal low medium high", "", "off minimal low medium high"]);
@@ -76,16 +137,19 @@ describe("Pi's command", () => {
     expect(start()).toMatch(/--session-dir \S+\/isolated\/\.pi\/sessions$/);
   });
 
-  it("is as it always was for a turn without settings", () => {
-    expect(start().replace(/--session-dir \S+/, "--session-dir X")).toBe(
-      "--print --mode json --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --session-dir X",
-    );
+  // Without the last two, settings copied from the user could have pi trust the project's own, and install the
+  // user's packages into the isolated home.
+  it("leaves out everything of the user's and the project's, for a turn and for the list of models", () => {
+    const bare = "--mode rpc --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --no-approve --offline";
+    expect(start().replace(/--session-dir \S+/, "--session-dir X")).toBe(`${bare} --session-dir X`);
+    expect(piAgent.listModels?.start.args.join(" ")).toBe(bare.replace("rpc", "rpc --no-session"));
   });
 
-  it("takes a prompt that looks like a flag or a file, or is longer than an argument may be", () => {
-    for (const prompt of ["--- A list", "@handle is my name", "--help"]) {
-      expect(turn({ prompt }).stdinText).toBe(prompt);
+  it("takes a prompt that looks like a flag or a file, has lines, or is longer than an argument may be", () => {
+    for (const prompt of ["--- A list", "@handle is my name", "--help", "One\nTwo\u2028Three"]) {
       expect(turn({ prompt }).args).not.toContain(prompt);
+      const sent = turn({ prompt }).stdinText?.split("\n") ?? [];
+      expect(sent).toEqual([JSON.stringify({ type: "get_state" }), JSON.stringify({ type: "prompt", message: prompt }), ""]);
     }
   });
 
@@ -95,37 +159,94 @@ describe("Pi's command", () => {
   });
 });
 
-describe("Pi's output", () => {
-  /** What becomes of a turn in which pi ends these messages. Pi exits 0 even when the last one failed. */
-  const turnOf = async (...messages: ReadonlyArray<object>) => {
-    const nothing = { lines: [] };
-    const lines = messages.flatMap((message) => ["message_end", "turn_end"].map((type) => ({ type, message: { role: "assistant", content: [], ...message } })));
-    const trial = await tryTurn(piProvider, cliStandIn({ answers: { lines }, fails: nothing, "is rate limited": nothing, "is signed out": nothing }), "answers");
-    return trial.run();
-  };
-  const said = (text: string, cost: number) => ({ content: [{ type: "text", text }], stopReason: "stop", usage: { totalTokens: 9, cost: { total: cost } } });
-  const failed = (errorMessage: string, cost = 0) => ({ stopReason: "error", errorMessage, usage: { cost: { total: cost } } });
-
-  it("reads why a message failed, which nothing else says", async () => {
-    expect(await turnOf(failed("429 Too many requests"))).toMatchObject({ failure: { reason: "rate_limited", retryable: true } });
-    expect(await turnOf(failed("401 Unauthorized"))).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
+describe("Pi's turn", { timeout: 30_000 }, () => {
+  it("hands on each piece of the answer and of the thinking as it comes, and the answer once", async () => {
+    const { trial, result } = await turnOf(talks.answers);
+    expect(result).toMatchObject({ success: { text: ANSWER, nativeSessionId: SESSION, costMillicents: 2000, usage: { usedTokens: 518 } } });
+    const events = trial.outputs.flatMap((output) => output.events).map(({ itemId, detailText, appendDelta }) => [itemId, detailText, appendDelta]);
+    expect(events).toEqual([
+      ["turn_1_think", "Keep it ", true],
+      ["turn_1_think", "brief.", true],
+      ["turn_1_msg", "Hello ", true],
+      ["turn_1_msg", "there", true],
+      ["turn_1_think", "Keep it brief.", false],
+      ["turn_1_msg", ANSWER, false],
+      ["turn_1_usage", "", undefined],
+    ]);
   });
 
-  it("adds up what each message cost, those that failed before pi tried again too", async () => {
-    expect(await turnOf(failed("429 Too many requests", 0.01), said(ANSWER, 0.02))).toMatchObject({ success: { text: ANSWER, costMillicents: 3000 } });
+  it("reads why a message failed, which nothing else says", async () => {
+    expect(await resultOf(...failed("429 Too many requests"))).toMatchObject({ failure: { reason: "rate_limited", retryable: true } });
+    expect(await resultOf(...failed("401 Unauthorized"))).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
+  });
+
+  it("goes on while pi tries again, and adds up what each try cost", async () => {
+    const result = await resultOf(
+      ...failed("429 Too many requests", 0.01),
+      { type: "agent_end", messages: [], willRetry: true },
+      { type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 1, errorMessage: "429 Too many requests" },
+      ...said(ANSWER, 0.02),
+      { type: "auto_retry_end", success: true, attempt: 1 },
+      { type: "agent_end", messages: [], willRetry: false },
+    );
+    expect(result).toMatchObject({ success: { text: ANSWER, costMillicents: 3000 } });
+  });
+
+  it("goes on while pi makes its conversation shorter, and counts what that cost", async () => {
+    const summed = { summary: "Short", firstKeptEntryId: "e1", tokensBefore: 900, usage: usage(40, 0.005) };
+    const result = await resultOf(
+      ...failed("prompt is too long", 0),
+      { type: "agent_end", messages: [], willRetry: false },
+      { type: "compaction_start", reason: "overflow" },
+      { type: "compaction_end", reason: "overflow", result: summed, aborted: false, willRetry: true },
+      ...said(ANSWER, 0.02),
+    );
+    expect(result).toMatchObject({ success: { text: ANSWER, costMillicents: 2500 } });
   });
 
   it("does not take an answer that was cut off for a whole one", async () => {
-    const cut = await turnOf({ ...said("Hello th", 0.02), stopReason: "length" });
+    const cut = await resultOf(...ended({ content: [{ type: "text", text: "Hello th" }], stopReason: "length", usage: usage(9, 0.02) }));
     expect(cut).toMatchObject({ failure: { reason: "failed", said: "Hello th", costMillicents: 2000 } });
   });
 
-  it("reads the session, each delta and the message", () => {
-    const readLine = (line: object) => readStreamLine(piAgent.readLine, JSON.stringify(line), "turn_1", 1);
-    expect(readLine(session).nativeSessionId).toBe("pi-sess-77");
-    const ended = readLine(end);
-    expect(ended.finalAssistantText).toBe(ANSWER);
-    expect(ended.events.map((e) => e.itemType)).toEqual(["reasoning", "message_delta", "token_usage"]);
-    expect(ended.events[2]?.usedTokens).toBe(518);
+  it("fails when pi dies half way, however it exits, with what was said, spent and known", async () => {
+    const half = talk(...failed("500 Try again", 0.01), delta("text_delta", "Hello th"));
+    const died = (exitCode: number, stderr: string) => turnOf({ ...half, dies: { after: "prompt", exitCode, stderr } });
+    const known = { said: "Hello th", nativeSessionId: SESSION, costMillicents: 1000 };
+    expect((await died(1, "Out of memory")).result).toMatchObject({ failure: { ...known, reason: "crashed", exitCode: 1, message: "Out of memory" } });
+    expect((await died(0, "")).result).toMatchObject({ failure: { ...known, reason: "failed" } });
+    const silent = { ...talk(delta("text_delta", "Hello th")), dies: { after: "prompt", exitCode: 0, stderr: "" } };
+    expect((await turnOf(silent)).result).toMatchObject({ failure: { reason: "failed", said: "Hello th" } });
+  });
+
+  it("fails when pi stops before it listens, as it does for a conversation it does not have", async () => {
+    const { result } = await turnOf({ ...talk(), dies: { after: "start", exitCode: 1, stderr: "No session found matching 'n-1'" } });
+    expect(result).toMatchObject({ failure: { reason: "crashed", exitCode: 1, message: "No session found matching 'n-1'" } });
+  });
+
+  it("ends when no run starts: the prompt was refused, or something else dealt with it", async () => {
+    expect((await turnOf(refused("Cannot submit a prompt now"))).result).toMatchObject({ failure: { reason: "failed", message: "Cannot submit a prompt now", nativeSessionId: SESSION } });
+    const handled: PiRecord = { type: "response", command: "prompt", success: true, data: { disposition: "handled" } };
+    expect((await turnOf({ answers: { ...talk().answers, prompt: [handled] } })).result).toMatchObject({ failure: { reason: "failed" } });
+  });
+
+  it("answers an extension that asks something with a cancel", async () => {
+    const asked: PiRecord = { type: "extension_ui_request", id: "ask-1", method: "confirm", title: "Go on?", message: "Really?" };
+    const waiting = { answers: { ...talk(asked).answers, extension_ui_response: [...said(ANSWER), settled] } };
+    const { trial, result } = await turnOf(waiting);
+    expect(result).toMatchObject({ success: { text: ANSWER } });
+    expect(trial.seen()).toContain(JSON.stringify({ type: "extension_ui_response", id: "ask-1", cancelled: true }));
+  });
+
+  it("keeps the answer of a pi that does not leave when it is done, and stops it", async () => {
+    const { trial, result } = await turnOf({ ...talks.answers, stays: true });
+    expect(result).toMatchObject({ success: { text: ANSWER } });
+    await vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
+  });
+
+  it("reads a message in which some things are odd or new", () => {
+    const content = [{ type: "text", text: 7 }, { type: "from tomorrow" }, { type: "text", text: ANSWER }];
+    const odd = { type: "message_end", message: { role: "assistant", content, usage: { totalTokens: "many", cost: 3 }, stopReason: null, extra: {} } };
+    expect(hear(JSON.stringify(odd), "turn_1", 1)).toMatchObject({ finalAssistantText: ANSWER });
   });
 });
