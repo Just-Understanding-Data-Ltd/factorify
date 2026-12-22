@@ -5,9 +5,10 @@
  * view, log line or error carries a key or its ciphertext.
  */
 import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
+import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
+import { currentProtocol, PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { AGENT_PROVIDERS } from "./providers";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
@@ -43,6 +44,21 @@ export interface PublicOAuthFlowView {
   readonly updatedAt: string;
 }
 
+/** The models an instance offers, each with its own settings. */
+const ReportedModels = Schema.Struct({
+  models: Schema.Array(ProviderModelSchema),
+  /** What a model that is not listed, or does not name its settings, takes. */
+  fallbackOptions: Schema.Array(OptionDescriptorSchema),
+});
+const decodeReportedModels = Schema.decodeUnknownOption(Schema.fromJsonString(ReportedModels));
+
+export interface PublicProviderModels {
+  readonly models: ReadonlyArray<ProviderModel>;
+  readonly fallbackOptions: ReadonlyArray<OptionDescriptor>;
+  readonly reportedAt: string;
+  readonly workerId: string | null;
+}
+
 export interface PublicProviderView {
   readonly providerId: string;
   readonly displayName: string;
@@ -60,6 +76,8 @@ export interface PublicProviderView {
   readonly oauthAccount: string | null;
   readonly updatedAt: string;
   readonly activeOAuthFlow: PublicOAuthFlowView | null;
+  /** As last reported by a worker that has the agent; null until one has. */
+  readonly offered: PublicProviderModels | null;
 }
 
 export interface CreateProviderInput {
@@ -88,6 +106,8 @@ export interface UpdateProviderInput {
 
 export interface WorkerCredentials {
   readonly providerId: string;
+  /** Which agent it is an instance of; absent for a provider nobody added. */
+  readonly protocol?: string;
   readonly authMode: ProviderAuthMode;
   readonly apiKey?: string;
   readonly baseUrl?: string;
@@ -107,6 +127,8 @@ export interface WorkerOAuthPoll {
   }>;
   readonly submittedCodes: ReadonlyArray<{ readonly flowId: string; readonly code: string }>;
   readonly cancelledFlowIds: ReadonlyArray<string>;
+  /** Every enabled provider, for the worker to say which models it finds for it. `revision` changes with its settings. */
+  readonly instances: ReadonlyArray<{ readonly providerId: string; readonly protocol: string; readonly revision: string }>;
 }
 
 export interface WorkerOAuthReport {
@@ -120,10 +142,16 @@ export interface WorkerOAuthReport {
     readonly oauthStatus: ProviderOAuthStatus;
     readonly oauthAccount?: string | null;
   }>;
+  readonly workerId?: string;
+  readonly providerModels?: ReadonlyArray<{
+    readonly providerId: string;
+    readonly models: ReadonlyArray<ProviderModel>;
+    readonly fallbackOptions: ReadonlyArray<OptionDescriptor>;
+  }>;
 }
 
-const DEFAULT_PROVIDERS = AGENT_PROVIDERS.map((provider) => ({
-  provider_id: provider.providerId,
+const DEFAULT_PROVIDERS = PROVIDER_CATALOG.map((provider) => ({
+  provider_id: provider.id,
   display_name: provider.displayName,
   protocol: provider.protocol,
   default_model: provider.defaultModel,
@@ -152,6 +180,11 @@ const toFlowView = (row: ProviderOAuthFlowRow): PublicOAuthFlowView => ({
   updatedAt: row.updated_at,
 });
 
+const toModels = (row: ProviderCredentialRow): PublicProviderModels | null => {
+  const reported = Option.getOrUndefined(decodeReportedModels(row.models_json));
+  return reported && row.models_reported_at ? { ...reported, reportedAt: row.models_reported_at, workerId: row.models_worker_id } : null;
+};
+
 const toPublicView = (
   row: ProviderCredentialRow,
   activeFlow: ProviderOAuthFlowRow | undefined,
@@ -172,6 +205,7 @@ const toPublicView = (
   oauthAccount: row.oauth_account,
   updatedAt: row.updated_at,
   activeOAuthFlow: activeFlow ? toFlowView(activeFlow) : null,
+  offered: toModels(row),
 });
 
 /** A trimmed optional text field: absent keeps `current`, blank or null clears it. */
@@ -355,7 +389,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
                 .values({
                   provider_id: input.providerId,
                   display_name: input.displayName,
-                  protocol: input.protocol,
+                  protocol: currentProtocol(input.protocol),
                   enabled: true,
                   auth_mode: input.authMode ?? (encrypted ? "api_key" : "oauth"),
                   encrypted_api_key: encrypted,
@@ -459,6 +493,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
                 row.auth_mode === "api_key" && row.encrypted_api_key ? cipher.decrypt(row.encrypted_api_key) : null;
               return {
                 providerId: row.provider_id,
+                protocol: row.protocol,
                 authMode: decrypted ? "api_key" : "oauth",
                 ...(decrypted ? { apiKey: decrypted } : {}),
                 ...(row.base_url ? { baseUrl: row.base_url } : {}),
@@ -625,11 +660,18 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
             .all()
             .map(({ flowId }) => flowId);
 
-          return { pendingFlows: pending, submittedCodes, cancelledFlowIds };
+          const instances = tx
+            .select({ providerId: providerCredentials.provider_id, protocol: providerCredentials.protocol, revision: providerCredentials.updated_at })
+            .from(providerCredentials)
+            .where(eq(providerCredentials.enabled, true))
+            .orderBy(asc(providerCredentials.provider_id))
+            .all();
+
+          return { pendingFlows: pending, submittedCodes, cancelledFlowIds, instances };
         }, IMMEDIATE),
       ),
 
-    /** Record a worker's progress on a flow and the sign-in state it probed for each provider. */
+    /** Record a worker's progress on a flow, and the sign-in state and the models it found for each provider. */
     updateOAuthFlowFromWorker: (input: WorkerOAuthReport): Effect.Effect<void, ProviderCredentialsError> =>
       attempt(() =>
         db.transaction((tx) => {
@@ -650,6 +692,13 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
                   st.oauthStatus === "unknown" ? ne(providerCredentials.oauth_status, "authenticated") : undefined,
                 ),
               )
+              .run();
+          }
+          for (const { providerId, models, fallbackOptions } of input.providerModels ?? []) {
+            // Not a change of its settings, so updated_at stays: it is the revision that workers go by.
+            tx.update(providerCredentials)
+              .set({ models_json: JSON.stringify({ models, fallbackOptions }), models_reported_at: ts, models_worker_id: input.workerId ?? null })
+              .where(eq(providerCredentials.provider_id, providerId))
               .run();
           }
         }, IMMEDIATE),

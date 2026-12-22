@@ -23,27 +23,34 @@ export interface LaneState {
 
 export interface HostLoad {
   readonly ramFreeGb: number;
+  readonly ramTotalGb: number;
   readonly swapUsedMb: number;
   /** Busy share of the processor, 0 to 1. */
   readonly cpuBusy: number;
   /** Busy share of the GPU, 0 to 1; absent on a host that cannot say. */
   readonly gpuBusy?: number | undefined;
+  /** Used share of the GPU's own memory, 0 to 1; absent when it shares the host's. */
+  readonly gpuMemoryFull?: number | undefined;
 }
 
 export type MemoryPressure = "healthy" | "warm" | "congested";
 
-const COMFORTABLE_RAM_GB = 32;
-const CRITICAL_RAM_GB = 18;
+/** Free memory a large host should keep. A smaller one keeps the same share of what it has. */
+const COMFORTABLE_RAM = { gb: 32, share: 0.25 };
+const CRITICAL_RAM = { gb: 18, share: 0.14 };
 const OLD_SWAP_MB = 4096;
 const CPU_FULL = 0.92;
 const CPU_ROOM = 0.75;
 const GPU_ROOM = 0.8;
+const GPU_MEMORY_FULL = 0.95;
+const GPU_MEMORY_ROOM = 0.6;
 export const LANE_HOLD_MS = 60_000;
 
 /** macOS leaves pages in swap long after pressure passes, so swap counts only while free memory is also low. */
-export const memoryPressure = ({ ramFreeGb, swapUsedMb }: Pick<HostLoad, "ramFreeGb" | "swapUsedMb">): MemoryPressure => {
-  const tight = ramFreeGb < COMFORTABLE_RAM_GB;
-  if (ramFreeGb < CRITICAL_RAM_GB || (tight && swapUsedMb > OLD_SWAP_MB)) return "congested";
+export const memoryPressure = ({ ramFreeGb, ramTotalGb, swapUsedMb }: Pick<HostLoad, "ramFreeGb" | "ramTotalGb" | "swapUsedMb">): MemoryPressure => {
+  const below = ({ gb, share }: typeof COMFORTABLE_RAM) => ramFreeGb < Math.min(gb, ramTotalGb * share);
+  const tight = below(COMFORTABLE_RAM);
+  if (below(CRITICAL_RAM) || (tight && swapUsedMb > OLD_SWAP_MB)) return "congested";
   return tight ? "warm" : "healthy";
 };
 
@@ -81,12 +88,17 @@ export const nextLaneState = (
 ): LaneState => {
   const { load } = now;
   const memory = memoryPressure(load);
-  const saturated = memory === "congested" || (bound === "cpu" && load.cpuBusy > CPU_FULL) || (bound === "quota" && now.rateLimited);
+  const gpuMemoryFull = load.gpuMemoryFull ?? 0;
+  const saturated =
+    memory === "congested" ||
+    (bound === "cpu" && load.cpuBusy > CPU_FULL) ||
+    (bound === "gpu" && gpuMemoryFull > GPU_MEMORY_FULL) ||
+    (bound === "quota" && now.rateLimited);
   const held = now.atMs < state.holdUntilMs;
   if (saturated) {
     return held ? state : { limit: Math.max(1, Math.floor(state.limit / 2)), holdUntilMs: now.atMs + LANE_HOLD_MS };
   }
-  const room = bound === "cpu" ? load.cpuBusy < CPU_ROOM : bound === "gpu" ? (load.gpuBusy ?? 1) < GPU_ROOM : true;
+  const room = bound === "cpu" ? load.cpuBusy < CPU_ROOM : bound === "gpu" ? (load.gpuBusy ?? 1) < GPU_ROOM && gpuMemoryFull < GPU_MEMORY_ROOM : true;
   const wanted = now.inFlight >= state.limit;
   return held || memory !== "healthy" || !room || !wanted || state.limit >= max ? state : { ...state, limit: state.limit + 1 };
 };

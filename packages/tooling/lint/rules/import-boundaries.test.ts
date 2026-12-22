@@ -12,6 +12,9 @@ const useCase = resolve(root, "packages/application/src/control-plane/use-cases/
 const app = resolve(root, "apps/control-plane/src/index.ts");
 const appTest = resolve(root, "apps/control-plane/src/index.test.ts");
 const worker = resolve(root, "packages/worker/src/worker-loop.ts");
+const claude = resolve(root, "packages/providers/claude/src/index.ts");
+const provider = (file: string) => resolve(root, "packages/providers", file);
+const media = resolve(root, "packages/media/elevenlabs/src/provider.ts");
 const browser = resolve(root, "apps/workbench/src/domain/types.ts");
 
 const reported = (messageId: string, filename: string, imports: ReadonlyArray<string>) =>
@@ -28,7 +31,17 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: app, code: "import { makeEventBus } from '@tx-agent-kit/application/control-plane'; import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';" },
     { filename: app, code: "import { controlPlaneCatalog } from '@tx-agent-kit/application/control-plane/catalog'; import { config } from '@tx-agent-kit/config';" },
     { filename: app, code: "import { createWorker } from '@tx-agent-kit/worker';" },
-    { filename: worker, code: "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker'; import { StepError } from '@tx-agent-kit/sdk'; import { runWorkflow } from '@tx-agent-kit/sdk/engine'; import { runProcess } from './subprocess';" },
+    { filename: worker, code: "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker'; import { StepError } from '@tx-agent-kit/sdk'; import { runWorkflow } from '@tx-agent-kit/sdk/engine'; import { boundedTurn } from '@tx-agent-kit/provider-core'; import { runProcess } from '@tx-agent-kit/provider-core/node'; import { AGENT_PROVIDERS } from '@tx-agent-kit/provider-registry';" },
+    { filename: domain, code: "import { PROVIDER_CATALOG } from '@tx-agent-kit/provider-registry/catalog'; import { ProviderModelSchema } from '@tx-agent-kit/provider-core/model';" },
+    { filename: browser, code: "import { AGENT_PROTOCOLS } from '@tx-agent-kit/provider-registry/catalog'; import { ProviderModelSchema } from '@tx-agent-kit/provider-core/model';" },
+    { filename: claude, code: "import { spawn } from 'node:child_process'; import { chosenModel } from '@tx-agent-kit/provider-core'; import { cliProvider } from '@tx-agent-kit/provider-core/node'; import { claudeInfo } from './info';" },
+    { filename: provider("claude/src/index.test.ts"), code: "import { describeProvider } from '@tx-agent-kit/provider-testing';" },
+    { filename: provider("cursor/src/index.ts"), code: "import { acpProvider } from '@tx-agent-kit/provider-acp';" },
+    { filename: provider("testing/src/contract.ts"), code: "import { boundedTurn } from '@tx-agent-kit/provider-core';" },
+    { filename: provider("registry/src/index.ts"), code: "import { claudeProvider } from '@tx-agent-kit/provider-claude';" },
+    { filename: provider("registry/src/catalog.ts"), code: "import { claudeInfo } from '@tx-agent-kit/provider-claude/info';" },
+    { filename: worker, code: "import { mediaCapability } from '@tx-agent-kit/media-core'; import { makeMedia } from '@tx-agent-kit/media-core/node'; import { elevenLabs } from '@tx-agent-kit/media-elevenlabs';" },
+    { filename: media, code: "import { callProvider } from '@tx-agent-kit/media-core'; import { elevenLabsModels } from './models';" },
     { filename: appTest, code: "import { signWebhookPayload } from '@tx-agent-kit/factories/testing';" },
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@tx-agent-kit/application/control-plane/schemas'; import { makeControlPlaneClient } from '@tx-agent-kit/application/control-plane/catalog';" },
     { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
@@ -53,7 +66,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { eq } from 'drizzle-orm';",
       "const sqlite = import('node:sqlite');",
     ]),
-    ...reported("private", app, ["import { runProcess } from '@tx-agent-kit/worker/src/subprocess';"]),
+    ...reported("private", app, ["import { runProcess } from '@tx-agent-kit/worker/src/client';"]),
     ...reported("client", browser, [
       "import { createWorker } from '@tx-agent-kit/worker';",
       "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';",
@@ -62,6 +75,38 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { eq } from 'drizzle-orm';",
       "const db = import('drizzle-orm/node-sqlite');",
     ]),
+    ...reported("provider", claude, [
+      "import { codexProvider } from '@tx-agent-kit/provider-codex';",
+      "import { codexInfo } from '@tx-agent-kit/provider-codex/info';",
+      "import { AGENT_PROVIDERS } from '@tx-agent-kit/provider-registry';",
+      "import { PROVIDER_CATALOG } from '@tx-agent-kit/provider-registry/catalog';",
+      "import type { AgentSession } from '@tx-agent-kit/agents';",
+      "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';",
+      "import { describeSqliteFailure } from '@tx-agent-kit/runtime';",
+      "import { runProcess } from '@tx-agent-kit/provider-core/src/process';",
+    ]),
+    ...reported("provider", provider("core/src/cli.ts"), [
+      "import { claudeProvider } from '@tx-agent-kit/provider-claude';",
+      "import { acpProvider } from '@tx-agent-kit/provider-acp';",
+      "import { StepError } from '@tx-agent-kit/sdk';",
+    ]),
+    ...reported("provider", provider("acp/src/index.ts"), ["import { cursorProvider } from '@tx-agent-kit/provider-cursor';"]),
+    ...reported("provider", provider("testing/src/contract.ts"), ["import { acpProvider } from '@tx-agent-kit/provider-acp';"]),
+    // The names must reach a browser without the programs behind them.
+    ...reported("provider", provider("registry/src/catalog.ts"), ["import { claudeProvider } from '@tx-agent-kit/provider-claude';"]),
+    ...reported("testing", claude, ["import { describeProvider } from '@tx-agent-kit/provider-testing';"]),
+    ...[domain, useCase, app, appTest].flatMap((filename) =>
+      reported("runner", filename, [
+        "import { AGENT_PROVIDERS } from '@tx-agent-kit/provider-registry';",
+        "import { runProcess } from '@tx-agent-kit/provider-core/node';",
+      ]),
+    ),
+    ...reported("private", worker, [
+      "import { claudeProvider } from '@tx-agent-kit/provider-claude';",
+      "import { claudeInfo } from '@tx-agent-kit/provider-claude/info';",
+    ]),
+    ...reported("client", browser, ["import { boundedTurn } from '@tx-agent-kit/provider-core';"]),
+    ...reported("testing", media, ["import { fakeMedia } from '@tx-agent-kit/media-core/testing';"]),
     ...reported("testing", domain, [
       "import { seed } from './testing';",
       "import { rowBuilder } from '@tx-agent-kit/testing';",

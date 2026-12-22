@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeAgentTranscripts } from "@tx-agent-kit/agents";
 import { makeRunHierarchy } from "@tx-agent-kit/factory-runs";
+import { parseJson } from "../use-cases/testing";
 import { runMigrations } from "./migrations";
 import { openSqliteDb, type SqliteDb } from "./sqlite";
 
@@ -89,7 +90,7 @@ describe("agent transcript service", () => {
 
     const first = await run(transcripts.recordMessage("run_a", { ...turn, attachmentIds: ["art_png"] }));
     expect(first.turn_index).toBe(0);
-    expect(JSON.parse(first.attachments_json)).toEqual([
+    expect(parseJson(first.attachments_json)).toEqual([
       {
         artifactId: "art_png",
         mimeType: "image/png",

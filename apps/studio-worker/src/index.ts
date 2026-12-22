@@ -41,7 +41,7 @@ const main = (env: Readonly<Record<string, string | undefined>>): Effect.Effect<
         process.stdout.write(`Factorify Studio Worker ${workerId} connected outbound to ${url} (workflows: ${registered.join(", ") || "none"})\n`),
     });
     const running = yield* Effect.forkDetach(worker.run());
-    const shutdown = () => void Effect.runFork(Fiber.interrupt(running));
+    const shutdown = () => running.interruptUnsafe();
     process.on("SIGTERM", shutdown);
     process.on("SIGINT", shutdown);
     const error = Exit.findErrorOption(yield* Fiber.await(running));

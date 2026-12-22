@@ -1,0 +1,124 @@
+import { Effect } from "effect";
+import type { AgentProcess, ProviderHost, ProviderSetup, ProviderSignIn, SignInStatus } from "./contract";
+import { quickCommand } from "./process";
+
+/** Variables an agent or login CLI must never inherit. */
+const HOST_VARIABLES_TO_STRIP = new Set([
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "CLAUDECODE",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_HOST_SESSION_ID",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_SESSION_ATTENDED",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CLAUDE_CODE_EXECPATH",
+  "CLAUDE_CODE_DESKTOP_APP_VERSION",
+  "CLAUDE_EFFORT",
+  "CLAUDE_PID",
+  "CLAUDE_AGENT_SDK_VERSION",
+  "ELECTRON_RUN_AS_NODE",
+  // The worker's and control plane's own credentials: an agent must never see or reuse them.
+  "FACTORIFY_WORKER_TOKEN",
+  "FACTORIFY_OPERATOR_TOKEN",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "ELEVENLABS_API_KEY",
+  "RESEND_API_KEY",
+]);
+
+/** The host's environment without its Anthropic keys, nested session variables and Factorify's own secrets. */
+export const buildSanitizedOAuthEnv = (
+  baseEnv: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(baseEnv).flatMap(([name, value]) => (value === undefined || HOST_VARIABLES_TO_STRIP.has(name) ? [] : [[name, value]])),
+  );
+
+/** The environment and folders of an agent that must not touch the user's own home. */
+export interface IsolatedHome {
+  readonly env: Readonly<Record<string, string>>;
+  readonly sessionDir?: string;
+}
+
+/** What decides the environment an agent's program gets. */
+export interface AgentVariables {
+  /** The variable that points the program at another settings folder (a provider's homePath). */
+  readonly homeVariable: string | undefined;
+  readonly apiKeyEnv: (apiKey: string, baseUrl: string | undefined) => Readonly<Record<string, string>>;
+}
+
+/** The key the operator configured, or undefined when it is blank. */
+export const configuredKey = ({ apiKey }: ProviderSetup): string | undefined => apiKey?.trim() || undefined;
+
+const settingsFolder = ({ homeVariable }: Pick<AgentVariables, "homeVariable">, { homePath }: ProviderSetup) =>
+  homePath && homeVariable ? { [homeVariable]: homePath } : {};
+
+/**
+ * The environment one turn runs in. A provider's key is passed only when the operator configured
+ * one, and never an Anthropic one found in the host's environment.
+ */
+export const agentEnvironment = (
+  variables: AgentVariables,
+  setup: ProviderSetup,
+  hostEnv: ProviderHost["env"],
+  isolated: IsolatedHome | undefined,
+): Readonly<Record<string, string>> => {
+  const apiKey = configuredKey(setup);
+  return {
+    ...buildSanitizedOAuthEnv(hostEnv),
+    ...isolated?.env,
+    ...settingsFolder(variables, setup),
+    ...(apiKey ? variables.apiKeyEnv(apiKey, setup.baseUrl) : {}),
+  };
+};
+
+/** Run one of the agent's own commands briefly and return its exit code and output. */
+export type QuickCommand = (args: ReadonlyArray<string>) => Effect.Effect<{ readonly code: number; readonly stdout: string }>;
+
+/** How an agent's own program signs in. */
+export interface ProgramSignIn {
+  /** Absent when signing in asks questions that only a person at the machine can answer. */
+  readonly loginArgs?: ReadonlyArray<string>;
+  readonly hosts: ReadonlyArray<string>;
+  readonly command: string;
+  readonly status: (host: ProviderHost, run: QuickCommand) => Effect.Effect<SignInStatus>;
+}
+
+export const programSignIn = (bin: string, homeVariable: string | undefined, signIn: ProgramSignIn): ProviderSignIn => {
+  const { loginArgs, hosts, command, status } = signIn;
+  return {
+    hosts,
+    command,
+    status: (host) => status(host, (args) => quickCommand(bin, args, buildSanitizedOAuthEnv(host.env))),
+    ...(loginArgs === undefined
+      ? {}
+      : {
+          login: (setup, host): AgentProcess => ({
+            bin: setup.binaryPath || bin,
+            args: loginArgs,
+            env: {
+              ...buildSanitizedOAuthEnv(host.env),
+              // The sign-in page is opened by the operator's browser, not on the worker.
+              BROWSER: "echo",
+              NO_OPEN_BROWSER: "1",
+              ...settingsFolder({ homeVariable }, setup),
+            },
+          }),
+        }),
+  };
+};
+
+/** For a program with no harmless way to ask whether it is signed in: a working one is installed, no more. */
+export const installedStatus =
+  (bin: string): ProgramSignIn["status"] =>
+  (_host, run) =>
+    run(["--version"]).pipe(
+      Effect.map(
+        ({ code, stdout }): SignInStatus =>
+          code === 0
+            ? { oauthStatus: "unknown", oauthAccount: `${bin} ${stdout.trim()} installed (sign-in not checked)` }
+            : { oauthStatus: "unauthenticated", oauthAccount: null },
+      ),
+    );

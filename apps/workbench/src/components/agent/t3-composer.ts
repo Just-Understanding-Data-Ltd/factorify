@@ -1,3 +1,4 @@
+import { AGENT_PROTOCOLS } from "@tx-agent-kit/provider-registry/catalog";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
@@ -7,14 +8,6 @@ import { fmtBytes } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, PaperclipIcon, SendIcon, VideoIcon, XIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
-
-const PROTOCOLS = [
-  "claude-agent-rpc",
-  "codex-app-server",
-  "acp",
-  "pi-rpc",
-  "openai-compat",
-] as const;
 
 export const T3Composer = <Msg>(
   h: Html.H<Msg>,
@@ -138,7 +131,7 @@ export const T3Composer = <Msg>(
                 value: opts.protocol,
                 onChange: ({ value }) => opts.onProtocolChange(value),
               }).children(
-                PROTOCOLS.map((p) => NativeSelectOption(h).key(p).attr("value", p).children(p)),
+                AGENT_PROTOCOLS.map((p) => NativeSelectOption(h).key(p).attr("value", p).children(p)),
               ),
             ),
 

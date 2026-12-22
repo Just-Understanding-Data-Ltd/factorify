@@ -1,0 +1,178 @@
+/**
+ * What an agent provider is. A caller runs turns and reads how they went; whether a provider starts a
+ * program for each turn, talks to one over a protocol or calls an HTTP API is its own business.
+ */
+import { Data, type Effect } from "effect";
+import type { OptionDescriptor, ProviderModel, WantedSettings } from "./model";
+import type { TurnOutput } from "./stream-line";
+
+/** What a provider is called. Plain data: the control plane and a browser may load it. */
+export interface ProviderInfo {
+  /** The id a factory's arm, a step and the stored credentials name it by. Never changes. */
+  readonly id: string;
+  readonly displayName: string;
+  /** The value stored with its sessions. Never changes, and no two providers share one. */
+  readonly protocol: string;
+  readonly defaultModel: string;
+}
+
+/** What a provider can do. A caller checks these, never the provider's id. */
+export interface ProviderCapabilities {
+  /** Continues a conversation by its native id. One that cannot is sent the conversation as `history`. */
+  readonly resume: boolean;
+  /** Continues a copy and leaves the original alone. One that cannot starts a new conversation instead. */
+  readonly fork: boolean;
+  /** Takes images with the prompt. One that cannot fails a turn that has some. */
+  readonly images: boolean;
+  /** Runs the model a turn names. */
+  readonly models: boolean;
+}
+
+/** What the operator set for a provider. */
+export interface ProviderSetup {
+  /** Absent to use the agent's own sign-in. */
+  readonly apiKey?: string | undefined;
+  readonly baseUrl?: string | undefined;
+  /** Another settings folder for the agent. */
+  readonly homePath?: string | undefined;
+  readonly binaryPath?: string | undefined;
+}
+
+/** The machine a turn runs on. */
+export interface ProviderHost {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** The user's own home, which agents may read their sign-in from. */
+  readonly home: string;
+  /** Where agents keep settings and sessions that must not mix with the user's own. */
+  readonly isolatedHome: string;
+}
+
+/** One configured agent: its sign-in or key, address and home, on one machine. */
+export interface ProviderInstance {
+  readonly setup: ProviderSetup;
+  readonly host: ProviderHost;
+}
+
+export interface ChatMessage {
+  readonly role: "user" | "assistant";
+  readonly content: string;
+}
+
+export interface TurnImage {
+  readonly path: string;
+  readonly mimeType: string;
+}
+
+/** A turn, with the `reasoning` and `options` its model is to use. Absent ones leave the agent as it is. */
+export interface TurnRequest extends ProviderInstance, WantedSettings {
+  /** Names the turn's events. */
+  readonly turnId: string;
+  readonly model: string;
+  readonly prompt: string;
+  /** The conversation to carry on; absent to start one. */
+  readonly conversation?: { readonly nativeSessionId: string; readonly fork?: boolean | undefined } | undefined;
+  /** What was said before, oldest first, for a provider that keeps no conversation itself. */
+  readonly history?: ReadonlyArray<ChatMessage> | undefined;
+  readonly images?: ReadonlyArray<TurnImage> | undefined;
+  /** The folder the agent works in. It must exist. */
+  readonly workspacePath: string;
+  /** Told of each piece of output as it arrives, in order. */
+  readonly onOutput: (output: TurnOutput) => void;
+}
+
+export interface TokenUsage {
+  readonly usedTokens: number;
+  readonly maxTokens?: number | undefined;
+  readonly cachedTokens?: number | undefined;
+  readonly reasoningTokens?: number | undefined;
+}
+
+export interface TurnResult {
+  /** Never empty: an agent that says nothing has failed. */
+  readonly text: string;
+  /** The agent's own id for the conversation, to carry it on with. */
+  readonly nativeSessionId?: string | undefined;
+  readonly usage?: TokenUsage | undefined;
+  /** What the agent says the turn cost at list price. Owed only when a key paid for it. */
+  readonly costMillicents?: number | undefined;
+}
+
+export type TurnFailureReason =
+  | "rate_limited"
+  | "signed_out"
+  /** The model or its service would not do what was asked. */
+  | "refused"
+  /** The model does not take a setting the turn asked for. The message names what it takes. */
+  | "unsupported"
+  /** The program ended early, or could not be started. */
+  | "crashed"
+  /** The agent says its turn failed, or gave no answer. */
+  | "failed"
+  | "timed_out"
+  | "interrupted";
+
+export class TurnFailure extends Data.TaggedError("TurnFailure")<{
+  readonly reason: TurnFailureReason;
+  /** The same turn may work later, with nothing changed. */
+  readonly retryable: boolean;
+  readonly message: string;
+  /** What the agent had said, when it said anything. */
+  readonly said?: string | undefined;
+  readonly exitCode?: number | undefined;
+  readonly nativeSessionId?: string | undefined;
+  readonly costMillicents?: number | undefined;
+}> {}
+
+export interface SignInStatus {
+  readonly oauthStatus: "authenticated" | "unauthenticated" | "unknown";
+  readonly oauthAccount: string | null;
+}
+
+/** A program to run, with exactly the environment it gets. */
+export interface AgentProcess {
+  readonly bin: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: Readonly<Record<string, string>>;
+  readonly stdinText?: string;
+}
+
+/** An agent's own account, as opposed to a key the operator pays with. */
+export interface ProviderSignIn {
+  readonly status: (host: ProviderHost) => Effect.Effect<SignInStatus>;
+  /** The program that signs in, printing a link to open; absent when it needs a person at the machine. */
+  readonly login?: ((setup: ProviderSetup, host: ProviderHost) => AgentProcess) | undefined;
+  /** The sites its sign-in link may be on. No other link is shown to an operator. */
+  readonly hosts: ReadonlyArray<string>;
+  /** What a person types to sign in at the machine. */
+  readonly command: string;
+}
+
+export interface AgentProvider {
+  readonly info: ProviderInfo;
+  readonly capabilities: ProviderCapabilities;
+  /** Absent for a provider that is only ever paid for by use. */
+  readonly signIn?: ProviderSignIn | undefined;
+  /** What is missing before it can run with this setup; undefined when nothing is. */
+  readonly missingSetup: (setup: ProviderSetup) => string | undefined;
+  /** Whether its program is on this machine. Looked up, never started. */
+  readonly isPresent: (instance: ProviderInstance) => Effect.Effect<boolean>;
+  /**
+   * The models it offers, each with its settings, as the program or service itself says. Never a
+   * turn. Empty when it cannot say. Kept for ten minutes.
+   */
+  readonly models: (instance: ProviderInstance) => Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure>;
+  /** For a model that is not listed, or whose settings are not known. Absent: such a model takes no settings. */
+  readonly fallbackOptions?: ReadonlyArray<OptionDescriptor> | undefined;
+  /**
+   * Run one turn. A setting its model does not take fails the turn before the prompt is sent.
+   * Interrupting it is how to stop it: the interruption ends once the agent and every
+   * program it started have gone.
+   */
+  readonly runTurn: (request: TurnRequest) => Effect.Effect<TurnResult, TurnFailure>;
+}
+
+/** The model argument without its provider prefix, or undefined to let the agent choose. */
+export const chosenModel = (model: string, prefix: RegExp, alsoDefault?: string): string | undefined => {
+  const name = model.replace(prefix, "").trim();
+  return name === "" || /^(?:auto|default)$/i.test(name) || name === alsoDefault ? undefined : name;
+};

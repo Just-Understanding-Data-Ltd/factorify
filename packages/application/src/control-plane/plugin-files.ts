@@ -5,7 +5,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
+
+/** A module namespace is always an object; what it exports is checked where it is used. */
+const asModule = Schema.decodeUnknownPromise(Schema.ObjectKeyword);
 
 export interface PluginFile {
   /** Where it came from, for messages: `verticals/<name>`. */
@@ -33,8 +36,7 @@ export const importPluginFiles = (verticalsDir: string): Effect.Effect<ReadonlyA
       const source = `verticals/${name}`;
       files.push(
         yield* Effect.tryPromise({
-          // A module namespace is always an object; its exports are checked below.
-          try: (): Promise<object> => import(pathToFileURL(entryFile).href),
+          try: () => import(pathToFileURL(entryFile).href).then(asModule),
           catch: (err) => `Failed to load vertical plugin ${name}: ${err instanceof Error ? err.message : String(err)}`,
         }).pipe(
           Effect.match({

@@ -5,6 +5,58 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
 
+const drive = (flow: { readonly protocol: string; readonly binaryPath: string | null }) => {
+  const updates: Array<{ readonly flowId?: string; readonly status?: string; readonly signInUrl?: string | null; readonly detailMessage?: string | null }> = [];
+  let polls = 0;
+  const manager = createWorkerOAuthManager(
+    {
+      pollOAuthFlows: () => {
+        polls += 1;
+        const pendingFlows = polls === 1 ? [{ flowId: "flow-1", providerId: "p", authMethod: "oauth", homePath: null, ...flow }] : [];
+        return Effect.succeed({ pendingFlows, submittedCodes: [], cancelledFlowIds: [] });
+      },
+      resolveProviderCredential: (providerId) => Effect.succeed({ providerId, authMode: "oauth" }),
+      updateOAuthFlow: (update) => Effect.sync(() => void updates.push(update)),
+    },
+    "w1",
+    (effect) => void Effect.runPromise(effect),
+  );
+  return { manager, updates };
+};
+
+describe("a provider's sign-in", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("names the command to run when it needs somebody at the worker", async () => {
+    const { manager, updates } = drive({ protocol: "opencode-acp", binaryPath: null });
+    await Effect.runPromise(manager.pollAndDrive());
+    await vi.waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]).toMatchObject({ status: "failed" });
+    expect(updates[0]?.detailMessage).toContain("opencode auth login");
+  });
+
+  // One list of sites served every provider, so a program could show an operator a link to another vendor's.
+  it("shows only links on the provider's own sites", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "factorify-login-"));
+    vi.stubEnv("PATH", "/usr/bin:/bin");
+    vi.stubEnv("HOME", dir);
+    try {
+      const binaryPath = join(dir, "login");
+      writeFileSync(binaryPath, "#!/bin/sh\necho 'https://claude.ai/x https://evil-cursor.com/x https://cursor.com.evil.example/x https://www.cursor.com/loginDeepControl?a=1'\nsleep 1\n");
+      chmodSync(binaryPath, 0o755);
+      const { manager, updates } = drive({ protocol: "cursor-acp", binaryPath });
+      await Effect.runPromise(manager.pollAndDrive());
+      await vi.waitFor(() => expect(updates).toContainEqual(expect.objectContaining({ status: "awaiting_code" })), { timeout: 10_000 });
+      manager.stopAll();
+      expect(updates.flatMap(({ signInUrl }) => (signInUrl ? [signInUrl] : []))).toEqual(["https://www.cursor.com/loginDeepControl?a=1"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+});
+
 describe("worker OAuth manager", () => {
   // spawn throws synchronously for an invalid binary path, which escaped pollAndDrive as a
   // defect: the interval's `void runPromise(...)` rejected unhandled and the worker exited, and
@@ -27,6 +79,7 @@ describe("worker OAuth manager", () => {
           submittedCodes: [],
           cancelledFlowIds: [],
         }),
+      resolveProviderCredential: (providerId: string) => Effect.succeed({ providerId, authMode: "oauth" as const }),
       updateOAuthFlow: (payload: { readonly flowId?: string; readonly status?: string }) =>
         Effect.sync(() => {
           updates.push(payload);

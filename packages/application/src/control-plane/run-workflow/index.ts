@@ -65,6 +65,7 @@ import {
   type OpenRunInput,
   type StartStepInput,
   type StartStepReply,
+  stepOfEntry,
   type Wait,
   type WorkflowRef,
 } from "@tx-agent-kit/sdk/protocol";
@@ -191,7 +192,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (outcome) return { reply: { next: "finished", outcome } };
           if (row) restartEntry(orm, row, { attempt, workerId, at });
           else startEntry(orm, { runId, name, kind, attempt, workerId, at });
-          enterStage(orm, { runId, stageId: name, at });
+          enterStage(orm, { runId, stageId: stepOfEntry(name), at });
           const reply = { next: "run", runSpentMillicents: run.cost_millicents } as const;
           // A call the worker sent again starts nothing new.
           return row?.attempt === attempt ? { reply } : { reply, started: run };

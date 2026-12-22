@@ -1,8 +1,9 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
+import { type ReasoningLevel, ReasoningLevelSchema, TurnSettingsSchema, type TurnSettings } from "@tx-agent-kit/provider-core/model";
 import { Effect, Option, Result, Schema } from "effect";
 import { StepFailed } from "./failure";
 import { StepError } from "./journal";
-import { type AgentChoice, type AgentThread, AgentThreadSchema, type ModelOptions, ModelOptionsSchema, type Reasoning, ReasoningSchema } from "./protocol";
+import { type AgentChoice, type AgentThread, AgentThreadSchema } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
 import type { StepOptions } from "./step";
 
@@ -15,9 +16,9 @@ export const AgentSettings = Schema.Struct({
   instanceId: Schema.optionalKey(Schema.NonEmptyString),
   model: Schema.optionalKey(Schema.NonEmptyString),
   /** How much it thinks, on a scale that all providers share. */
-  reasoning: Schema.optionalKey(ReasoningSchema),
+  reasoning: Schema.optionalKey(ReasoningLevelSchema),
   /** Settings the model declares, by their ids. */
-  options: Schema.optionalKey(ModelOptionsSchema),
+  options: Schema.optionalKey(TurnSettingsSchema),
   /** Said at the start of every conversation with the agent. */
   instructions: Schema.optionalKey(Schema.String),
 });
@@ -57,8 +58,8 @@ type Whom =
       readonly agent?: Agent | undefined;
       readonly instanceId?: string | undefined;
       readonly model?: string | undefined;
-      readonly reasoning?: Reasoning | undefined;
-      readonly options?: ModelOptions | undefined;
+      readonly reasoning?: ReasoningLevel | undefined;
+      readonly options?: TurnSettings | undefined;
     };
 
 export type AgentQuestion = Whom & { readonly prompt: string; readonly timeoutSec?: number | undefined };
@@ -94,7 +95,7 @@ const decodeArm = Schema.decodeUnknownResult(
   Schema.Struct({
     provider: Schema.optional(Schema.String),
     model: Schema.optional(Schema.String),
-    reasoning: Schema.optional(ReasoningSchema),
+    reasoning: Schema.optional(ReasoningLevelSchema),
     agents: Schema.optional(Schema.Record(Schema.String, AgentSettings)),
   }),
   { onExcessProperty: "error" },

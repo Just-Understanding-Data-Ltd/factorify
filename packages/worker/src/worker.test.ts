@@ -10,17 +10,13 @@ import { type ClaimSpendLimits, lane } from "@tx-agent-kit/application/control-p
 import { executeClaimedRun, failRunOnDefect, jobWorkDirName, outputKind, parseManifestPayload } from "./executors";
 import { startStudioWorker } from "./worker-loop";
 import { verifyStagedAssets } from "./stage-assets";
-import { parseGpuBusy } from "./telemetry";
+
+const decodeChat = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),
+);
 
 const requestUrl = (input: string | URL | Request): string =>
   typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-
-describe("the GPU's load", () => {
-  it("is read from ioreg, and unknown when ioreg does not say", () => {
-    expect(parseGpuBusy('"PerformanceStatistics" = {"Device Utilization %"=97,"Renderer Utilization %"=96}')).toBe(0.97);
-    expect(parseGpuBusy("")).toBeUndefined();
-  });
-});
 
 describe("publishing a rendered run", () => {
   it("preserves local intermediates when R2 upload fails (zero silent data loss)", async () => {
@@ -673,6 +669,35 @@ describe("agent turns by provider", () => {
     }
   });
 
+  // Claude prices every turn, also one its own subscription pays for.
+  it("cost what the agent says only when a key paid for it", async () => {
+    const t = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
+    const controlPlane = globalThis.fetch;
+    let credential: object = { providerId: "claude", authMode: "oauth" };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init),
+    );
+    const attempt = () => Effect.runPromise(tryExecutePendingAgentTurn(t.run, t.client, { workspacePath: t.workDir }));
+    try {
+      expect(await attempt()).toMatchObject({ ok: true, costMillicents: 0 });
+      credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+      expect(await attempt()).toMatchObject({ ok: true, costMillicents: 2_000 });
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it("tell a signed-out agent from one that failed", async () => {
+    const t = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","is_error":true,"result":"Not logged in. Please run /login"}'`, "exit 1"]);
+    try {
+      const outcome = await Effect.runPromise(tryExecutePendingAgentTurn(t.run, t.client, { workspacePath: t.workDir }));
+      expect(outcome).toMatchObject({ ok: false, errorSignature: "agent_signed_out" });
+      expect(outcome?.errorMessage).toContain("Not logged in");
+    } finally {
+      t.cleanup();
+    }
+  });
+
   it("send an OpenAI-compatible service the whole conversation at its own address, and nothing when it has none", async () => {
     const t = fakeClaudeTurn([], {
       sessions: [session("s0", "openai-compat"), session("s1", "openai-compat", { parent_session_id: "s0", forked_from_turn: 1 })],
@@ -709,13 +734,13 @@ describe("agent turns by provider", () => {
 
       expect(await attempt()).toMatchObject({ ok: true });
       expect(chats[0]?.url).toBe("http://gateway.test/v1/chat/completions");
-      const { messages } = JSON.parse(chats[0]?.body ?? "");
+      const { messages } = decodeChat(chats[0]?.body ?? "");
       expect(messages.slice(0, 2)).toEqual([
         { role: "user", content: "First question" },
         { role: "assistant", content: "First answer" },
       ]);
       expect(messages).toHaveLength(3);
-      expect(messages[2].content).toContain("Follow up");
+      expect(messages[2]?.content).toContain("Follow up");
       expect(t.posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
     } finally {
       t.cleanup();

@@ -26,8 +26,7 @@ const FREEZE_WINDOW_POSTS = 20;
 
 const badRequest = (message: string) => new ControlPlaneError({ code: "bad_request", message });
 
-const isJsonObject = (value: Schema.Json): value is Schema.JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isJsonObject = Schema.is(Schema.JsonObject);
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 

@@ -8,7 +8,8 @@ export const isJson = Schema.is(Schema.Json);
 
 /** How a value gets into the journal, and back out of it. */
 export interface SavedAs<A> {
-  readonly encode: (value: A) => Effect.Effect<Schema.Json, StepError>;
+  /** Checks the value as well, so it takes any: one that does not fit fails here. */
+  readonly encode: <V>(value: V) => Effect.Effect<Schema.Json, StepError>;
   readonly decode: (saved: Schema.Json, name: string) => Effect.Effect<A, StepFailed>;
 }
 
@@ -16,7 +17,7 @@ const notJson = (message: string) => new StepError({ signature: "value_not_json"
 
 export const savedWith = <A, I>(schema: Schema.Codec<A, I>): SavedAs<A> => {
   const codec = Schema.toCodecJson(schema);
-  const encode = Schema.encodeEffect(codec);
+  const encode = Schema.encodeUnknownEffect(codec);
   const decode = Schema.decodeEffect(codec);
   return {
     encode: (value) => Effect.mapError(encode(value), (error) => notJson(`The value does not fit its schema: ${error.message}`)),
@@ -28,15 +29,14 @@ export const savedWith = <A, I>(schema: Schema.Codec<A, I>): SavedAs<A> => {
   };
 };
 
-/** What came back is what was saved, and that was an `A` that is JSON. */
-const isUnchanged = <A>(_saved: A | Schema.Json): _saved is A => true;
+/** What most steps answer with, such as an agent's text. */
+export const savedText = savedWith(Schema.String);
 
-/** For a value that is JSON already. The compiler has checked its type; what a type cannot show, such as NaN, is checked here. */
-export const savedAsIs = <A>(): SavedAs<A> => ({
-  encode: (value) =>
-    isJson(value) ? Effect.succeed(value) : notJson("The value is not JSON. Give the step a `success` schema, or return plain data"),
-  decode: (saved) => (isUnchanged<A>(saved) ? Effect.succeed(saved) : Effect.die("unreachable")),
-});
+/** For a value that is kept and given back as the JSON it is. What its type cannot show, such as NaN, is checked here. */
+export const savedJson: SavedAs<Schema.Json> = {
+  encode: (value) => (isJson(value) ? Effect.succeed(value) : notJson("The value is not JSON. Give the workflow an `output` schema, or return plain data")),
+  decode: (saved) => Effect.succeed(saved),
+};
 
 /** Why a value cannot be kept, if it cannot. */
 const tooLarge = (value: Schema.Json): EntryError | undefined => {

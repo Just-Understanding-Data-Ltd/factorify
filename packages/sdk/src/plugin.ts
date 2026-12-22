@@ -1,7 +1,7 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
+import type { ReasoningLevel } from "@tx-agent-kit/provider-core/model";
 import type { Schema } from "effect";
 import type { Agent, AgentSettings } from "./agent";
-import type { Reasoning } from "./protocol";
 import type { AnyWorkflow } from "./workflow";
 
 export type OutputType =
@@ -58,7 +58,7 @@ export interface ArmConfig<Name extends string = string> {
   /** The provider instance for agents that name none, "claude" by default, and its model and reasoning. */
   readonly provider?: string;
   readonly model?: string;
-  readonly reasoning?: Reasoning;
+  readonly reasoning?: ReasoningLevel;
   /** Changes what these agents are set to: `{ writer: { reasoning: "low" } }`. */
   readonly agents?: ReplacedAgents<Name>;
   readonly [setting: string]: Schema.Json | ReplacedAgents<Name>;

@@ -71,15 +71,13 @@ export const deriveControlPlaneMcpTools = (
     };
   });
 
-const isObject = <T>(value: T): value is T & object => typeof value === "object" && value !== null;
-
 /** Whether decoded tool arguments hold NaN or an infinity anywhere. */
 const holdsNonFiniteNumber = <T>(value: T): boolean =>
   typeof value === "number"
     ? !Number.isFinite(value)
     : Array.isArray(value)
       ? value.some(holdsNonFiniteNumber)
-      : isObject(value) && Object.values(value).some(holdsNonFiniteNumber);
+      : typeof value === "object" && value !== null && Object.values(value).some(holdsNonFiniteNumber);
 
 /**
  * Tool arguments in the form the use case decodes. They arrive as the JSON the tool's schema
@@ -98,5 +96,5 @@ export const decodeMcpArguments = (
       (encoded) => !holdsNonFiniteNumber(encoded),
       () => new ControlPlaneError({ code: "bad_request", message: `${entry.id}: numbers must be finite` }),
     ),
-    Effect.map((encoded) => (isObject(encoded) ? encoded : args)),
+    Effect.map((encoded) => (typeof encoded === "object" && encoded !== null ? encoded : args)),
   );

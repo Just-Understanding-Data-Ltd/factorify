@@ -5,9 +5,8 @@
     "exactOptionalPropertyTypes": true,
     "verbatimModuleSyntax": true,
     "types": ["vite/client"],
-    "baseUrl": ".",
     "paths": {
-      "@wb/*": ["src/*"]
+      "@wb/*": ["./src/*"]
     }
   },
   "include": ["src/**/*.ts"],

@@ -21,6 +21,9 @@ catalogs:
     oxlint:
       specifier: 1.86.0
       version: 1.86.0
+    oxlint-tsgolint:
+      specifier: 7.1.2000
+      version: 7.1.2000
     tsx:
       specifier: ^4.21.0
       version: 4.23.15
@@ -38,6 +41,9 @@ importers:
       '@effect/language-service':
         specifier: 'catalog:'
         version: 0.87.5
+      '@tx-agent-kit/media-elevenlabs':
+        specifier: workspace:*
+        version: link:packages/media/elevenlabs
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:packages/sdk
@@ -49,7 +55,10 @@ importers:
         version: 4.2.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.86.0
+        version: 1.86.0(oxlint-tsgolint@7.1.2000)
+      oxlint-tsgolint:
+        specifier: 'catalog:'
+        version: 7.1.2000
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -121,6 +130,12 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../../packages/application
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../../packages/providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../../packages/providers/registry
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -179,6 +194,12 @@ importers:
       '@tx-agent-kit/hosts':
         specifier: workspace:*
         version: link:../domains/hosts
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../providers/registry
       '@tx-agent-kit/queues':
         specifier: workspace:*
         version: link:../domains/queues
@@ -211,12 +232,15 @@ importers:
       '@tx-agent-kit/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../../providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../../providers/registry
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../runtime
-      '@tx-agent-kit/spend':
-        specifier: workspace:*
-        version: link:../spend
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(zod@4.6.6)
@@ -224,6 +248,9 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@tx-agent-kit/spend':
+        specifier: workspace:*
+        version: link:../spend
       '@tx-agent-kit/testing':
         specifier: workspace:*
         version: link:../../testing
@@ -377,6 +404,195 @@ importers:
 
   packages/domains/spend: {}
 
+  packages/media/core:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/media/elevenlabs:
+    dependencies:
+      '@tx-agent-kit/media-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/providers/acp:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/antigravity:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/claude:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/codex:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/core:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/providers/cursor:
+    dependencies:
+      '@tx-agent-kit/provider-acp':
+        specifier: workspace:*
+        version: link:../acp
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/kiro:
+    dependencies:
+      '@tx-agent-kit/provider-acp':
+        specifier: workspace:*
+        version: link:../acp
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/openai-compat:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/opencode:
+    dependencies:
+      '@tx-agent-kit/provider-acp':
+        specifier: workspace:*
+        version: link:../acp
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/pi:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/registry:
+    dependencies:
+      '@tx-agent-kit/provider-antigravity':
+        specifier: workspace:*
+        version: link:../antigravity
+      '@tx-agent-kit/provider-claude':
+        specifier: workspace:*
+        version: link:../claude
+      '@tx-agent-kit/provider-codex':
+        specifier: workspace:*
+        version: link:../codex
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      '@tx-agent-kit/provider-cursor':
+        specifier: workspace:*
+        version: link:../cursor
+      '@tx-agent-kit/provider-kiro':
+        specifier: workspace:*
+        version: link:../kiro
+      '@tx-agent-kit/provider-openai-compat':
+        specifier: workspace:*
+        version: link:../openai-compat
+      '@tx-agent-kit/provider-opencode':
+        specifier: workspace:*
+        version: link:../opencode
+      '@tx-agent-kit/provider-pi':
+        specifier: workspace:*
+        version: link:../pi
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/providers/testing:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   packages/runtime:
     dependencies:
       drizzle-orm:
@@ -385,6 +601,12 @@ importers:
 
   packages/sdk:
     dependencies:
+      '@tx-agent-kit/media-core':
+        specifier: workspace:*
+        version: link:../media/core
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../providers/core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -406,7 +628,7 @@ importers:
     devDependencies:
       oxlint:
         specifier: 'catalog:'
-        version: 1.86.0
+        version: 1.86.0(oxlint-tsgolint@7.1.2000)
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -421,6 +643,18 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../application
+      '@tx-agent-kit/media-core':
+        specifier: workspace:*
+        version: link:../media/core
+      '@tx-agent-kit/media-elevenlabs':
+        specifier: workspace:*
+        version: link:../media/elevenlabs
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../providers/registry
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -1009,6 +1243,36 @@ packages:
 
   '@oxc-project/types@0.152.0':
     resolution: {integrity: sha512-oM/5rLBm2tPkg0iBgkH/FOeR3PCDpY19GTgAZjMFM8h9WI9VW7cLgzp6nwtarYKmovavIQZ+Fe/RKX/8C8O/Rw==}
+
+  '@oxlint-tsgolint/darwin-arm64@7.1.2000':
+    resolution: {integrity: sha512-9HsBJhnfuM/om/Dv6Slh1YQI0zNQ5JWEMqyD3/FhhefyCJRgY6UM1mYy1yRU27nE14ZGtkEN3dA8aRSRjYcikw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@oxlint-tsgolint/darwin-x64@7.1.2000':
+    resolution: {integrity: sha512-58476Lr32QKcKsp1RfkpGaph+O0j71U6N4eyyzc+KaaZmIE5sXIoxbXvSPAACwzbGCiTop8BMWB0rLGUNruQZQ==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@oxlint-tsgolint/linux-arm64@7.1.2000':
+    resolution: {integrity: sha512-JD1BQfmd3ENjR941i+C++xlpESnqh8XbIG1xODNrFapvuoH7ve4RR0xd07S5msWEiVZ9Y+mFtpGqxDhxWlky5A==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@oxlint-tsgolint/linux-x64@7.1.2000':
+    resolution: {integrity: sha512-9UkgNpSSmm4QxRWagynzpqqpsECyG7o2JzyR6185rXmaOZgDIRr4/TIM9s2K1mcmWut4YWJso/fnQibK1XHQKw==}
+    cpu: [x64]
+    os: [linux]
+
+  '@oxlint-tsgolint/win32-arm64@7.1.2000':
+    resolution: {integrity: sha512-H/lFX0I2LQCD1iZpiaInQb6PYwKa/Lk3S5BooIsKXPoSPXKMrFR1C5skVmkuuM9IHRTpQQoFuYFaUzhW2a/2RQ==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@oxlint-tsgolint/win32-x64@7.1.2000':
+    resolution: {integrity: sha512-r2LT/VkIZfahOqWRxQUg1/Lfx0qtGDE4Ea05GaXSIcNuBOBgTVNeRd7c1agiUOLE5ej3sVMdL6jbbaIu503CLw==}
+    cpu: [x64]
+    os: [win32]
 
   '@oxlint/binding-android-arm-eabi@1.86.0':
     resolution: {integrity: sha512-63Ozq6yQn79B2UxjSZ9huJmI+3/ZPI7hxAe6TyFh9oQL447KnIMoffOdtog+h4KILbQr61ZRvFPW5gYbAUgpgQ==}
@@ -2399,6 +2663,10 @@ packages:
   outvariant@1.4.3:
     resolution: {integrity: sha512-+Sl2UErvtsoajRDKCE5/dBz4DIvHXQQnAxtQTF04OJxY0+DyZXSo5P5Bb7XYWOh81syohlYL24hbDwxedPUJCA==}
 
+  oxlint-tsgolint@7.1.2000:
+    resolution: {integrity: sha512-68l34ESlIXFn0JtCinOxbQbGQLBUW26FNXMzyNFjNdpRdHcKGuWF9hbalDC5qaZyc9X1O4Uo3pIQj76GUJIHaA==}
+    hasBin: true
+
   oxlint@1.86.0:
     resolution: {integrity: sha512-og0lhgvZfgGF//gOOmZXvtr+GmBbAGEnbEhv/QUg7UW2Wi4wHMnJbnMD+zuHgPdJxdklfgpPupdlAaAySyxrZg==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -3504,6 +3772,24 @@ snapshots:
     optional: true
 
   '@oxc-project/types@0.152.0': {}
+
+  '@oxlint-tsgolint/darwin-arm64@7.1.2000':
+    optional: true
+
+  '@oxlint-tsgolint/darwin-x64@7.1.2000':
+    optional: true
+
+  '@oxlint-tsgolint/linux-arm64@7.1.2000':
+    optional: true
+
+  '@oxlint-tsgolint/linux-x64@7.1.2000':
+    optional: true
+
+  '@oxlint-tsgolint/win32-arm64@7.1.2000':
+    optional: true
+
+  '@oxlint-tsgolint/win32-x64@7.1.2000':
+    optional: true
 
   '@oxlint/binding-android-arm-eabi@1.86.0':
     optional: true
@@ -4675,7 +4961,16 @@ snapshots:
   outvariant@1.4.3:
     optional: true
 
-  oxlint@1.86.0:
+  oxlint-tsgolint@7.1.2000:
+    optionalDependencies:
+      '@oxlint-tsgolint/darwin-arm64': 7.1.2000
+      '@oxlint-tsgolint/darwin-x64': 7.1.2000
+      '@oxlint-tsgolint/linux-arm64': 7.1.2000
+      '@oxlint-tsgolint/linux-x64': 7.1.2000
+      '@oxlint-tsgolint/win32-arm64': 7.1.2000
+      '@oxlint-tsgolint/win32-x64': 7.1.2000
+
+  oxlint@1.86.0(oxlint-tsgolint@7.1.2000):
     optionalDependencies:
       '@oxlint/binding-android-arm-eabi': 1.86.0
       '@oxlint/binding-android-arm64': 1.86.0
@@ -4696,6 +4991,7 @@ snapshots:
       '@oxlint/binding-win32-arm64-msvc': 1.86.0
       '@oxlint/binding-win32-ia32-msvc': 1.86.0
       '@oxlint/binding-win32-x64-msvc': 1.86.0
+      oxlint-tsgolint: 7.1.2000
 
   parse5@8.0.1:
     dependencies:

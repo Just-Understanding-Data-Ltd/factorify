@@ -1069,11 +1069,15 @@
               {
                 "type": "string",
                 "enum": [
-                  "acp",
                   "claude-agent-rpc",
                   "codex-app-server",
+                  "agy-stream-json",
                   "pi-rpc",
-                  "openai-compat"
+                  "cursor-acp",
+                  "kiro-acp",
+                  "opencode-acp",
+                  "openai-compat",
+                  "acp"
                 ]
               },
               {
@@ -1553,11 +1557,15 @@
               {
                 "type": "string",
                 "enum": [
-                  "acp",
                   "claude-agent-rpc",
                   "codex-app-server",
+                  "agy-stream-json",
                   "pi-rpc",
-                  "openai-compat"
+                  "cursor-acp",
+                  "kiro-acp",
+                  "opencode-acp",
+                  "openai-compat",
+                  "acp"
                 ]
               },
               {
@@ -1934,11 +1942,15 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "acp",
               "claude-agent-rpc",
               "codex-app-server",
+              "agy-stream-json",
               "pi-rpc",
-              "openai-compat"
+              "cursor-acp",
+              "kiro-acp",
+              "opencode-acp",
+              "openai-compat",
+              "acp"
             ]
           },
           "providerId": {
@@ -4342,6 +4354,242 @@
               "required": [
                 "providerId",
                 "oauthStatus"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "workerId": {
+            "type": "string"
+          },
+          "providerModels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerId": {
+                  "type": "string"
+                },
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "isDefault": {
+                        "type": "boolean"
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "select"
+                                  ]
+                                },
+                                "options": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "description": {
+                                        "type": "string"
+                                      },
+                                      "isDefault": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ],
+                                    "additionalProperties": true
+                                  }
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "enum": [
+                                    "reasoning"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label",
+                                "type",
+                                "options"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "boolean"
+                                  ]
+                                },
+                                "currentValue": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label",
+                                "type"
+                              ],
+                              "additionalProperties": true
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "fallbackOptions": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "select"
+                            ]
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "isDefault": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ],
+                              "additionalProperties": true
+                            }
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "reasoning"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "type",
+                          "options"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "boolean"
+                            ]
+                          },
+                          "currentValue": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "type"
+                        ],
+                        "additionalProperties": true
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "providerId",
+                "models",
+                "fallbackOptions"
               ],
               "additionalProperties": true
             }
@@ -7878,7 +8126,7 @@
           "Runs & DAG"
         ],
         "summary": "List normalized T3-style client-to-agent streaming work-log, reasoning, tool-call, and compaction items",
-        "description": "Returns chronological protocol-agnostic agent stream items across acp, claude-agent-rpc, codex-app-server, pi-rpc, and openai-compat.",
+        "description": "Returns chronological protocol-agnostic agent stream items, the same for every provider.",
         "security": [
           {
             "operatorBearer": []
@@ -9073,7 +9321,7 @@
         "tags": [
           "Providers"
         ],
-        "summary": "Hand a worker the sign-in flows waiting for it and the codes operators have submitted.",
+        "summary": "Hand a worker the sign-in flows waiting for it, the codes operators have submitted, and the enabled providers.",
         "description": "Needs the worker Bearer token.",
         "security": [
           {
@@ -9111,7 +9359,7 @@
         "tags": [
           "Providers"
         ],
-        "summary": "Record a worker's progress on a sign-in flow and the sign-in state it found for each provider.",
+        "summary": "Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider.",
         "description": "Needs the worker Bearer token.",
         "security": [
           {
@@ -9149,7 +9397,7 @@
         "tags": [
           "Providers"
         ],
-        "summary": "List every provider with its sign-in state. Keys appear only as a masked hint.",
+        "summary": "List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {

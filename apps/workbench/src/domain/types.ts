@@ -11,6 +11,7 @@ import {
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@tx-agent-kit/application/control-plane/schemas";
+import { OptionDescriptorSchema, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
 import { RunEntrySchema, WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
 
@@ -580,6 +581,17 @@ export const ProviderCredentialViewSchema = Schema.Struct({
   oauthAccount: NullableString,
   updatedAt: Schema.String,
   activeOAuthFlow: Schema.NullOr(ProviderOAuthFlowViewSchema),
+  /** The models a worker last found, each with the settings it takes. Absent from an older control plane. */
+  offered: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        models: Schema.Array(ProviderModelSchema),
+        fallbackOptions: Schema.Array(OptionDescriptorSchema),
+        reportedAt: Schema.String,
+        workerId: NullableString,
+      }),
+    ),
+  ),
 });
 export type ProviderCredentialView = typeof ProviderCredentialViewSchema.Type;
 

@@ -9,6 +9,7 @@
  *
  * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on.
  */
+import type { MediaKind, MediaRequest } from "@tx-agent-kit/media-core";
 import { type Duration, Effect, type Schema } from "effect";
 import { choiceOf } from "./agent";
 import { runWorkflow } from "./engine";
@@ -23,15 +24,25 @@ type Answer<A> = A | Effect.Effect<A, StepError>;
 
 /** Plays an agent: what it says, or the data it answers with. `ask` tells whom the step asked, with which settings. */
 export type TestAgent = (ask: AgentAsk, step: string) => Answer<Schema.Json>;
+export interface TestMedia {
+  /** Its path in the run's folder; one is made up by default. */
+  readonly path?: string;
+  readonly requestId?: string;
+  readonly costMillicents?: number;
+}
+
+const EXTENSION: Readonly<Record<MediaKind, string>> = { image: "png", video: "mp4", audio: "mp3" };
 
 export interface TestHostOptions {
   /** Plays every agent, or answers by the name of a step or else of an agent: `{ research: { facts: [] }, writer: "A draft" }`. */
   readonly agent?: TestAgent | { readonly [stepOrAgent: string]: Schema.Json | TestAgent };
   /** What a command prints. */
   readonly command?: (run: CommandRun, step: string) => Answer<string>;
+  /** What a model makes for `generate`. A model given as a value has checked the request already. */
+  readonly media?: (request: MediaRequest, step: string) => Answer<TestMedia>;
   /** The file published from a path; one is made up by default. */
   readonly file?: (path: string, step: string) => Answer<Artifact>;
-  /** What each agent call or command costs. */
+  /** What each agent call, command or generated file costs. */
   readonly costMillicents?: number;
   /** Whether there is room for a step. There always is by default. */
   readonly takeRoom?: StepHost["takeRoom"];
@@ -72,9 +83,8 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
   const tools: StepHost["tools"] = ({ name, report }) => {
     const missing = (what: string) =>
       new StepError({ signature: "not_in_test", message: `Step "${name}" used ${what}, which this test does not provide` });
-    const paid = Effect.suspend(() =>
-      options.costMillicents === undefined ? Effect.void : report.addCost({ millicents: options.costMillicents, providerId: "test" }),
-    );
+    const pay = (millicents = options.costMillicents) => (millicents === undefined ? Effect.void : report.addCost({ millicents, providerId: "test" }));
+    const paid = Effect.suspend(() => pay());
     const tools: StepTools = {
       folder: "/test-run",
       askAgent: (ask) => {
@@ -83,6 +93,15 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
       },
       runCommand: (run) =>
         options.command ? Effect.andThen(paid, Effect.suspend(() => answered(options.command?.(run, name) ?? ""))) : missing("a command"),
+      generateMedia: (request) => {
+        const { media } = options;
+        if (!media) return missing("a media model");
+        return Effect.gen(function* () {
+          const { path = `${name}.${EXTENSION[request.kind]}`, requestId, costMillicents } = yield* answered(media(request, name));
+          yield* pay(costMillicents);
+          return { path, model: request.model, ...(requestId === undefined ? {} : { requestId }), costMillicents: costMillicents ?? options.costMillicents ?? 0 };
+        });
+      },
       publishFile: (path) => Effect.suspend(() => answered(options.file ? options.file(path, name) : madeUpFile(path))),
     };
     return Effect.succeed(tools);

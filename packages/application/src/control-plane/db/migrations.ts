@@ -662,6 +662,12 @@ const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> =
 /** plugin_config_json: the view the vertical last supplied (what a reload follows and Reset restores). */
 const ANNOTATION_VIEWS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["plugin_config_json", "TEXT"]];
 
+const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["models_json", "TEXT"],
+  ["models_reported_at", "TEXT"],
+  ["models_worker_id", "TEXT"],
+];
+
 /** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
 const WORKFLOW_SIGNALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["request_id", "TEXT"]];
 
@@ -712,6 +718,9 @@ const ensureColumns = (
  */
 const DATA_REPAIRS = `
 UPDATE spend_entries SET cost_kind = 'billed' WHERE cost_kind = 'cash';
+-- Antigravity was stored as "acp" before Factorify spoke the Agent Client Protocol.
+UPDATE agent_sessions SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
+UPDATE provider_credentials SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
 `;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
@@ -725,6 +734,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
     yield* db.exec(POST_MIGRATION_INDEXES);
     yield* db.exec(DATA_REPAIRS);
   });

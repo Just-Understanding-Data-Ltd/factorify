@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, isNotNull, lte, max } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { resolveRunAttachments } from "@tx-agent-kit/factory-runs";
+import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { findRunSession } from "./agent-sessions";
 import { agentMessages, agentStreamItems } from "./schema";
@@ -242,7 +243,7 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
               run_id: runId,
               session_id: input.sessionId,
               stage_id: input.stageId,
-              protocol: input.protocol ?? "claude-agent-rpc",
+              protocol: currentProtocol(input.protocol ?? "claude-agent-rpc"),
               turn_index: input.turnIndex ?? 0,
               item_type: input.itemType,
               status: input.status ?? "completed",

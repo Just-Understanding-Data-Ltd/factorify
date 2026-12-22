@@ -8,6 +8,7 @@
  * Every call names the worker, the run and the attempt it claimed. The control plane refuses a call
  * whose lease has moved on with a conflict, and the worker then drops the attempt.
  */
+import { ReasoningLevelSchema, TurnSettingsSchema } from "@tx-agent-kit/provider-core/model";
 import { Schema } from "effect";
 
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
@@ -17,6 +18,17 @@ export const MAX_ENTRY_VALUE_CHARS = 262_144;
 export const EntryNameSchema = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._\-/#]{0,119}$/)),
 );
+
+/** Parts a step's name from the key of its note. */
+export const NOTE_MARK = "##";
+/**
+ * What a step keeps while it is still under way, such as the id of a job it paid for, is an entry of its
+ * own, finished before the step is. The workflow's own names cannot have the mark.
+ */
+export const noteName = (step: string, key: string): string => `${step}${NOTE_MARK}${key}`;
+export const isNote = (name: string): boolean => name.includes(NOTE_MARK);
+/** The step an entry is, or is a note of. */
+export const stepOfEntry = (name: string): string => name.split(NOTE_MARK)[0] ?? name;
 
 export const EntryKindSchema = Schema.Literals(["step", "eval", "review", "timer", "signal", "child"]);
 export type EntryKind = typeof EntryKindSchema.Type;
@@ -109,14 +121,6 @@ export const StartStepReplySchema = Schema.Union([
 ]);
 export type StartStepReply = typeof StartStepReplySchema.Type;
 
-/** How much a model thinks before it answers. Which levels there are depends on the model. */
-export const ReasoningSchema = Schema.Literals(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
-export type Reasoning = typeof ReasoningSchema.Type;
-
-/** Settings of one model, by the ids it declares for them. */
-export const ModelOptionsSchema = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]));
-export type ModelOptions = typeof ModelOptionsSchema.Type;
-
 /** Who answers a question, with every setting decided. */
 export const AgentChoiceSchema = Schema.Struct({
   /** The name of the agent, when the question was for one that has a name. */
@@ -126,8 +130,8 @@ export const AgentChoiceSchema = Schema.Struct({
   /** The instance's default model when absent. */
   model: Schema.optionalKey(Schema.String),
   /** The model's own level when absent. */
-  reasoning: Schema.optionalKey(ReasoningSchema),
-  options: Schema.optionalKey(ModelOptionsSchema),
+  reasoning: Schema.optionalKey(ReasoningLevelSchema),
+  options: Schema.optionalKey(TurnSettingsSchema),
 });
 export type AgentChoice = typeof AgentChoiceSchema.Type;
 

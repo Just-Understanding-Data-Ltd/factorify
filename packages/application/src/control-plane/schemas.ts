@@ -2,6 +2,7 @@ import { Data, Effect, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
 import { StageResultSchema } from "@tx-agent-kit/factories/api";
 import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+import { AgentProtocolSchema } from "./schemas-execution";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
   readonly code:
@@ -202,13 +203,7 @@ export const SessionUpsertInputSchema = Schema.Struct({
   sessionId: Schema.String,
   runId: Schema.optional(Schema.String),
   stageId: Schema.optional(Schema.String),
-  protocol: Schema.Literals([
-    "acp",
-    "claude-agent-rpc",
-    "codex-app-server",
-    "pi-rpc",
-    "openai-compat",
-  ]),
+  protocol: AgentProtocolSchema,
   providerId: Schema.String,
   nativeSessionId: Schema.String,
   workspacePath: Schema.optional(Schema.String),

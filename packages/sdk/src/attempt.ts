@@ -24,8 +24,8 @@ import {
 } from "effect";
 import { choiceOf } from "./agent";
 import { describeFailure, WorkflowMistake } from "./failure";
-import type { JournalError, RunJournal, StepHost, StepReport } from "./journal";
-import { type AgentChoice, type Artifact, EntryNameSchema, type EntryOutcome, type LeaveRunInput, type OpenRun, type Wait } from "./protocol";
+import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
+import { type AgentChoice, type Artifact, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -91,6 +91,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       if (!isEntryName(name)) {
         return yield* mistake(`"${name}" cannot be a name: use up to 120 letters, digits and . _ - / #, starting with a letter or digit`);
       }
+      if (isNote(name)) return yield* mistake(`"${name}" cannot be a name: "##" is for what a step keeps while it is under way`);
       if (names.has(name)) return yield* mistake(`Two things in this run are named "${name}". Number the ones in a loop, like "${name}-1"`);
       names.add(name);
     });
@@ -102,14 +103,15 @@ export const makeAttempt = Effect.fnUntraced(function* (
     if (!kept.has(name)) kept.set(name, { position: -1, outcome });
   };
   /** Positions in the order of finishing, lowest first, that nothing has asked for yet. */
-  const unasked = new Set(open.finished.map((_, position) => position));
+  // The workflow never asks for a step's notes.
+  const unasked = new Set(open.finished.flatMap(({ name }, position) => (isNote(name) ? [] : [position])));
   const held = new Map<number, Deferred.Deferred<void>>();
   /**
    * Opened when the workflow's code is back where it was. Nothing new starts before that, or a step that
    * lost a race, or was stopped by a sibling's failure, would start again only to be stopped again.
    */
-  const caughtUp = yield* Latch.make(open.finished.length === 0);
-  let replaying = open.finished.length > 0;
+  const caughtUp = yield* Latch.make(unasked.size === 0);
+  let replaying = unasked.size > 0;
 
   /** Answer what is held, up to the first position that nothing has asked for. */
   const answerHeld = Effect.gen(function* () {
@@ -222,14 +224,53 @@ export const makeAttempt = Effect.fnUntraced(function* (
       }),
     );
 
-  const start = (
-    { name, kind }: Pick<NamedStep, "name" | "kind">,
-    work: (runSpentMillicents: number) => Effect.Effect<Next, JournalError>,
-  ): Effect.Effect<Next, JournalError> =>
-    Effect.flatMap(journal.startStep({ name, kind }), (reply): Effect.Effect<Next, JournalError> => {
-      if (reply.next === "cancel") return Effect.andThen(Deferred.succeed(over, { stop: "cancelled" }), Effect.never);
-      return reply.next === "finished" ? Effect.succeed({ outcome: reply.outcome }) : work(reply.runSpentMillicents);
+  type Entry = Pick<NamedStep, "name" | "kind">;
+  const begin = ({ name, kind }: Entry): Effect.Effect<{ readonly outcome: EntryOutcome } | { readonly runSpentMillicents: number }, JournalError> =>
+    Effect.flatMap(journal.startStep({ name, kind }), (reply) => {
+      if (reply.next === "cancel") return Effect.andThen(Deferred.succeed(over, { stop: "cancelled" }), Effect.interruptible(Effect.never));
+      return Effect.succeed(reply.next === "finished" ? { outcome: reply.outcome } : { runSpentMillicents: reply.runSpentMillicents });
     });
+  const start = (entry: Entry, work: (runSpentMillicents: number) => Effect.Effect<Next, JournalError>): Effect.Effect<Next, JournalError> =>
+    Effect.flatMap(begin(entry), (begun) => ("outcome" in begun ? Effect.succeed(begun) : work(begun.runSpentMillicents)));
+
+  /** A tool must not go on without the journal: what it starts and pays for would be forgotten. */
+  const journalled = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<A, StepError> =>
+    Effect.catch(call, (error) => {
+      if (error.reason === "lease_lost") return Effect.andThen(Deferred.fail(over, error), Effect.interruptible(Effect.never));
+      broken ??= error;
+      return new StepError({ signature: "journal_unavailable", message: error.message, retryable: true });
+    });
+
+  const notesOf = (step: string): StepNotes => {
+    const read = (key: string): Option.Option<Schema.Json> => {
+      const outcome = kept.get(noteName(step, key))?.outcome;
+      return outcome?.ok ? Option.some(outcome.value) : Option.none();
+    };
+    return {
+      read: (key) => Effect.sync(() => read(key)),
+      once: (key, work) =>
+        Effect.gen(function* () {
+          const before = read(key);
+          if (Option.isSome(before)) return before.value;
+          const name = noteName(step, key);
+          if (!isEntryName(name)) return yield* new StepError({ signature: "name_too_long", message: `The name of step "${step}" leaves no room to keep "${key}" with it` });
+          const begun = yield* journalled(broken ? Effect.fail(broken) : begin({ name, kind: "step" }));
+          if ("outcome" in begun) return yield* keepNote(name, begun.outcome);
+          const startedAt = yield* Clock.currentTimeMillis;
+          const { value, cost } = yield* work;
+          const durationMs = (yield* Clock.currentTimeMillis) - startedAt;
+          const outcome: EntryOutcome = { ok: true, value };
+          const saved = yield* journalled(
+            save({ name, kind: "step", outcome, durationMs, costMillicents: cost?.millicents, providerId: cost?.providerId }),
+          );
+          return yield* keepNote(name, "outcome" in saved ? saved.outcome : outcome);
+        }).pipe(Effect.uninterruptible),
+    };
+  };
+  const keepNote = (name: string, outcome: EntryOutcome): Effect.Effect<Schema.Json, StepError> => {
+    keep(name, outcome);
+    return outcome.ok ? Effect.succeed(outcome.value) : new StepError(outcome.error);
+  };
 
   const asking = yield* Semaphore.make(1);
   let roomsTaken = 0;
@@ -279,7 +320,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           }),
       };
       const feedback = open.feedback?.step === name ? open.feedback : undefined;
-      const exit = yield* host.tools({ name, run: open, runSpentMillicents, feedback, report }).pipe(
+      const exit = yield* host.tools({ name, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
           Effect.provideService(step.perform, StepContext, {
             runId,
@@ -301,6 +342,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
                   );
                 }),
               runCommand: tools.runCommand,
+              generateMedia: tools.generateMedia,
               publishFile: (path) =>
                 Effect.tap(tools.publishFile(path), (published) =>
                   Effect.sync(() => {
@@ -320,6 +362,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
         // step. Otherwise the handler interrupted itself, which is a failure like any other.
         yield* Effect.interruptible(Effect.void);
       }
+      const needs = Exit.isFailure(exit) ? exit.cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? (reason.error.needs ?? []) : [])) : [];
+      // Nothing is saved, so the step starts again where it can be done.
+      if (needs.length > 0) return { blocked: { reason: "elsewhere", step: name, needs } } satisfies Next;
       const outcome: EntryOutcome = Exit.isSuccess(exit) ? outcomeOf(exit.value.value) : { ok: false, error: describeFailure(exit.cause) };
       const verdict = Exit.isSuccess(exit) ? exit.value : undefined;
       return yield* save({

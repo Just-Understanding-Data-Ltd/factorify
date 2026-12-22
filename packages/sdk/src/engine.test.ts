@@ -1,11 +1,12 @@
 import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { type AttemptEnd, runWorkflow, workflowRegistry } from "./engine";
-import { type AnyWorkflow, humanReview, JournalError, judge, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
+import { type AnyWorkflow, ArtifactSchema, humanReview, JournalError, judge, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
 import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
 import { memoryRun, type MemoryRun, testHost } from "./testing";
 
 const run = Effect.runPromise;
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 const options = { version: 1, input: Schema.Null };
 
 /** Records what steps did, so a test can tell what ran, ended, or was stopped. */
@@ -89,13 +90,13 @@ describe("branches that cannot go on", () => {
           },
         });
         const host = testHost({ takeRoom: (needs) => Effect.succeed(needs.includes("gpu") ? "elsewhere" : "taken") });
-        const render = step("render", { needs: ["gpu"] }, Effect.succeed(1));
+        const render = step("render", { needs: ["gpu"] }, Effect.succeed("clip"));
         const branches = [humanReview("approve"), sleep("nap", "1 hour"), render, failing("flaky", true)];
         for (const count of [2, 3, 4]) {
           const flow = workflow("w", options, () => Effect.as(Effect.all(branches.slice(0, count), { concurrency: "unbounded" }), 1));
           yield* runWorkflow(flow, { journal: watched(makeRun(flow).claim()), host });
         }
-        expect(left.map((line) => JSON.parse(line))).toEqual([
+        expect(left.map((line) => parseJson(line))).toEqual([
           { reason: "waiting", names: ["approve", "nap"] },
           { reason: "elsewhere", step: "render", needs: ["gpu"] },
           { reason: "retry", step: "flaky", error: { signature: "broke", message: "flaky broke" } },
@@ -124,8 +125,8 @@ describe("branches that cannot go on", () => {
         });
         const flow = workflow("w", options, () =>
           Effect.gen(function* () {
-            yield* Effect.forEach(["a", "b", "c"], (name) => step(name, { needs: [name] }, Effect.delay(Effect.succeed(1), 5)), { concurrency: "unbounded" });
-            return yield* step("d", { needs: ["d"] }, Effect.succeed(1));
+            yield* Effect.forEach(["a", "b", "c"], (name) => step(name, { needs: [name] }, Effect.delay(Effect.succeed("done"), 5)), { concurrency: "unbounded" });
+            return yield* step("d", { needs: ["d"] }, Effect.succeed("done"));
           }),
         );
         expect(yield* attemptOf(flow, makeRun(flow), host)).toMatchObject({ end: "finished" });
@@ -306,7 +307,7 @@ describe("failures", () => {
       const memory = makeRun(flow);
       yield* attemptOf(flow, memory);
       const outcome = memory.outcome();
-      return outcome?.ok === false ? outcome.error : outcome;
+      return outcome?.ok === false ? outcome.error : undefined;
     });
 
   it("ends the run with a useful message for every kind of mistake", () =>
@@ -317,10 +318,12 @@ describe("failures", () => {
           const { deep } = broken;
           return (deep ?? Schema.decodeUnknownSync(Schema.Struct({ er: Schema.String }))(null)).er;
         };
-        const twice = Effect.andThen(step("draft", Effect.succeed(1)), step("draft", Effect.succeed(2)));
+        const twice = Effect.andThen(step("draft", Effect.succeed("one")), step("draft", Effect.succeed("two")));
         class NoFunds extends Schema.TaggedError<NoFunds>()("NoFunds", { message: Schema.String }) {}
 
-        expect(yield* failureOf(workflow("w", options, () => Effect.sync(boom)))).toMatchObject({ signature: "defect", message: expect.stringContaining("Expected") });
+        const defect = yield* failureOf(workflow("w", options, () => Effect.sync(boom)));
+        expect(defect?.signature).toBe("defect");
+        expect(defect?.message).toContain("Expected");
         expect(yield* failureOf(workflow("w", options, () => Effect.succeed(boom())))).toMatchObject({ signature: "defect" });
         expect(yield* failureOf(workflow("w", options, () => step("s", Effect.sync(boom))))).toMatchObject({ signature: "defect" });
         expect(yield* failureOf(workflow("w", options, () => new NoFunds({ message: "empty" })))).toEqual({ signature: "NoFunds", message: "empty" });
@@ -329,13 +332,15 @@ describe("failures", () => {
           signature: "workflow_mistake",
           message: 'Two things in this run are named "draft". Number the ones in a loop, like "draft-1"',
         });
-        expect(yield* failureOf(workflow("w", options, () => step("my draft", Effect.succeed(1))))).toMatchObject({ message: expect.stringContaining('"my draft" cannot be a name') });
-        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.succeed(Number.NaN))))).toMatchObject({ signature: "value_not_json" });
+        expect((yield* failureOf(workflow("w", options, () => step("my draft", Effect.succeed("text")))))?.message).toContain('"my draft" cannot be a name');
+        expect(yield* failureOf(workflow("w", options, () => Effect.succeed(Number.NaN)))).toMatchObject({ signature: "value_not_json" });
         expect(yield* failureOf(workflow("w", options, () => step("s", Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS)))))).toMatchObject({ signature: "value_too_large" });
         expect(yield* failureOf(workflow("w", options, () => Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS))))).toMatchObject({ signature: "value_too_large" });
         expect(yield* failureOf(workflow("w", options, () => step("s", Effect.interrupt)))).toMatchObject({ signature: "interrupted" });
         expect(yield* failureOf(workflow("w", options, () => Effect.interrupt))).toMatchObject({ signature: "interrupted" });
-        expect(yield* failureOf(workflow("w", { version: 1, input: Schema.String }, () => Effect.succeed(1)))).toMatchObject({ signature: "value_unreadable", message: expect.stringContaining('"input"') });
+        const unreadable = yield* failureOf(workflow("w", { version: 1, input: Schema.String }, () => Effect.succeed(1)));
+        expect(unreadable?.signature).toBe("value_unreadable");
+        expect(unreadable?.message).toContain('"input"');
       }),
     ));
 
@@ -343,7 +348,7 @@ describe("failures", () => {
     run(
       Effect.gen(function* () {
         const flow = workflow("w", options, () =>
-          step("s", Effect.andThen(StepContext.use(({ addCost }) => addCost({ millicents: 3 })), Effect.succeed(Number.NaN))).pipe(
+          step("s", { success: Schema.Int }, Effect.andThen(StepContext.use(({ addCost }) => addCost({ millicents: 3 })), Effect.succeed(1.5))).pipe(
             Effect.catchTag("StepFailed", (failed) => Effect.succeed(failed.signature)),
           ),
         );
@@ -524,7 +529,7 @@ describe("the ends of a run", () => {
   it("hands on the file a workflow answers with", () =>
     run(
       Effect.gen(function* () {
-        const flow = workflow("w", options, () => step("film", publishFile("film.mp4")));
+        const flow = workflow("w", options, () => step("film", { success: ArtifactSchema }, publishFile("film.mp4")));
         const journal = makeRun(flow).claim();
         const results: Array<string | undefined> = [];
         const watched: RunJournal = {

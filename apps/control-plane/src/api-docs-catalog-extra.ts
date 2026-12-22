@@ -325,7 +325,7 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     path: "/v1/runs/{runId}/stream-events",
     tag: "Runs & DAG",
     summary: "List normalized T3-style client-to-agent streaming work-log, reasoning, tool-call, and compaction items",
-    description: "Returns chronological protocol-agnostic agent stream items across acp, claude-agent-rpc, codex-app-server, pi-rpc, and openai-compat.",
+    description: "Returns chronological protocol-agnostic agent stream items, the same for every provider.",
     auth: "tailscale-operator",
     queryParams: [
       { name: "sessionId", description: "Optional canonical session ID filter" },

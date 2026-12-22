@@ -1,11 +1,12 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
+import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@tx-agent-kit/media-core";
 import { Cause, Effect, Option, Schema, type Scope } from "effect";
 import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
 import type { Artifact } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
-import { type SavedAs, savedAsIs, savedWith } from "./values";
+import { type SavedAs, savedText, savedWith } from "./values";
 
 /** What does a step's work. It may use `StepContext`, and resources that are released when the step ends. */
 export type StepHandler<A, E> = Effect.Effect<A, E, StepContext | Scope.Scope>;
@@ -16,39 +17,35 @@ export interface StepOptions {
 }
 
 const isRetryable = Schema.is(Schema.Struct({ retryable: Schema.Literal(true) }));
+const isNeedy = Schema.is(Schema.Struct({ needs: Schema.Array(Schema.String) }));
 
 /** Any failure of a handler, as the one kind the engine knows. A bare interrupt stays one. */
 const asStepError = <E>(cause: Cause.Cause<E>): Effect.Effect<never, StepError> => {
   if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
   const retryable = cause.reasons.some((reason) => Cause.isFailReason(reason) && isRetryable(reason.error));
-  return new StepError({ ...describeFailure(cause), retryable });
+  const needs = cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) && isNeedy(reason.error) ? reason.error.needs : []));
+  return new StepError({ ...describeFailure(cause), retryable, ...(needs.length > 0 ? { needs } : {}) });
 };
+
+type StepAnswer<A> = Effect.Effect<A, StepFailed, WorkflowRun>;
 
 /**
  * Do something once. A finished step answers with what it produced instead of running again, however
- * often the workflow is called. The value must be JSON unless a `success` schema says how to keep it.
- * (Name its shape with `type`: TypeScript does not take an `interface` for JSON.)
+ * often the workflow is called. It answers with text, as an agent and a command do. For anything else
+ * give a `success` schema: what a replay reads back from the journal is checked against it.
  *
  * A handler that fails with `StepError { retryable: true }` is tried again later. Any other failure,
  * and the last retryable one, is a `StepFailed`. A crash can repeat the step that was under way.
  */
+export function step<E>(name: string, handler: StepHandler<string, E>): StepAnswer<string>;
+export function step<E>(name: string, options: StepOptions & { readonly success?: undefined }, handler: StepHandler<string, E>): StepAnswer<string>;
+export function step<A, I, E>(name: string, options: StepOptions & { readonly success: Schema.Codec<A, I> }, handler: StepHandler<A, E>): StepAnswer<A>;
 export function step<A, I, E>(
   name: string,
-  options: StepOptions & { readonly success: Schema.Codec<A, I> },
-  handler: StepHandler<A, E>,
-): Effect.Effect<A, StepFailed, WorkflowRun>;
-export function step<A extends Schema.Json, E>(
-  name: string,
-  options: StepOptions,
-  handler: StepHandler<A, E>,
-): Effect.Effect<A, StepFailed, WorkflowRun>;
-export function step<A extends Schema.Json, E>(name: string, handler: StepHandler<A, E>): Effect.Effect<A, StepFailed, WorkflowRun>;
-export function step<A, I, E>(
-  name: string,
-  ...rest: [StepHandler<A, E>] | [StepOptions & { readonly success?: Schema.Codec<A, I> }, StepHandler<A, E>]
-): Effect.Effect<A, StepFailed, WorkflowRun> {
+  ...rest: [StepHandler<string, E>] | [StepOptions & { readonly success?: Schema.Codec<A, I> | undefined }, StepHandler<A | string, E>]
+): StepAnswer<A | string> {
   const [options, handler] = rest.length === 1 ? [{}, rest[0]] : rest;
-  const saved: SavedAs<A> = options.success ? savedWith(options.success) : savedAsIs();
+  const saved: SavedAs<A | string> = options.success ? savedWith(options.success) : savedText;
   return WorkflowRun.use((run) =>
     run.step({
       name,
@@ -103,7 +100,7 @@ export type JudgeOptions<E> = StepOptions &
  * what to look at. The score and the blockers are recorded on the run. An answer without a verdict is
  * tried again.
  */
-export const judge = <E = never>(name: string, options: JudgeOptions<E>): Effect.Effect<Verdict, StepFailed, WorkflowRun> => {
+export const judge = <E = never>(name: string, options: JudgeOptions<E>): StepAnswer<Verdict> => {
   const given: StepHandler<string | GivenVerdict, E | StepError> =
     options.handler ?? Effect.map(askAgent({ ...options, returns: GivenVerdict }), ({ value }) => value);
   return WorkflowRun.use((run) =>
@@ -141,6 +138,35 @@ export const command = (
   program: CommandRun["command"],
   options: Omit<CommandRun, "command"> = {},
 ): Effect.Effect<string, StepError, StepContext> => StepContext.use(({ tools }) => tools.runCommand({ ...options, command: program }));
+
+/**
+ * Have a model make a file from inside a step that also does other work. A step that only does this is
+ * `generate`. The step's `success` is then up to you; `GeneratedMediaSchema` is what this answers with.
+ */
+export const generateMedia = <const K extends MediaKind, O = NoOptions>(ask: MediaAsk<K, O>): Effect.Effect<GeneratedMedia, StepError, StepContext> =>
+  StepContext.use(({ tools }) =>
+    Effect.gen(function* () {
+      const request = yield* Effect.mapError(mediaRequest(ask), ({ signature, message }) => new StepError({ signature, message }));
+      const { path, ...made } = yield* tools.generateMedia(request, { timeoutSec: ask.timeoutSec });
+      const { uri, sha256, mimeType, bytes } = yield* tools.publishFile(path);
+      return { uri, sha256, mimeType, bytes, ...made };
+    }),
+  );
+
+/**
+ * A step that has a model make an image, a video or sound, publishes it, and answers with the file.
+ *
+ *     const intro = yield* generate("intro", { kind: "audio", model: elevenV4, prompt: text, options: { voiceId } });
+ *     const outro = yield* generate("outro", { kind: "audio", model: elevenV4, prompt: end, continueFrom: [intro], options: { voiceId } });
+ *
+ * What the model does not take is refused before anything is spent. A step repeated after a crash
+ * collects the job it paid for. A note from a reviewer starts a new job, but is not added to the prompt:
+ * a voice would read it out. Use `generateMedia` and `StepContext`'s feedback for that.
+ */
+export const generate = <const K extends MediaKind, O = NoOptions>(name: string, ask: MediaAsk<K, O> & StepOptions): StepAnswer<GeneratedMedia> => {
+  const provider = providerOf(typeof ask.model === "string" ? ask.model : ask.model.name);
+  return step(name, { needs: [...(provider ? [mediaCapability(provider)] : []), ...(ask.needs ?? [])], success: GeneratedMediaSchema }, generateMedia(ask));
+};
 
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */
 export const publishFile = (path: string): Effect.Effect<Artifact, StepError, StepContext> =>

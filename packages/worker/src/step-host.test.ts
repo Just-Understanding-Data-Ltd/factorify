@@ -2,6 +2,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { memoryNotes } from "@tx-agent-kit/media-core/testing";
 import type { StepTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Fiber, Schema } from "effect";
@@ -11,6 +12,7 @@ import { makeControlPlaneClient } from "./client";
 import { makeLaneKeeper } from "./lane-keeper";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
+import { askAgent as askAgentOf } from "./step-work";
 
 const { boot, tempDir } = testServers();
 const folders: Array<string> = [];
@@ -60,6 +62,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
         run: open,
         runSpentMillicents: 0,
         feedback: undefined,
+        notes: memoryNotes(),
         report: {
           addCost: ({ millicents, providerId }) => Effect.sync(() => void costs.push([name, millicents, providerId])),
           setSession: (id) => Effect.sync(() => void sessions.set(name, id)),
@@ -161,6 +164,50 @@ describe("asking an agent", () => {
     expect(await failure(askAgent({ prompt: "three", provider: "nobody" }))).toMatchObject({ signature: "unknown_agent_provider" });
   });
 
+  // A step names one of several sign-ins to the same agent, each a provider of its own.
+  it("asks the instance a step names, with that instance's own home, and no other when it cannot be read", async () => {
+    const calls = fakeClaude();
+    const home = tempDir();
+    writeFileSync(calls.replace(/calls$/, "claude"), `#!/bin/sh\nq=$(cat)\nprintf '{"type":"result","result":"%s"}\\n' "$CLAUDE_CONFIG_DIR"\n`);
+    const { step, base, costs } = await claimed();
+    const added = await fetch(`${base}/v1/providers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc", homePath: home }),
+    });
+    expect(added.status).toBe(201);
+    expect(await run((await step("draft")).askAgent({ prompt: "one", provider: "claude-b" }))).toBe(home);
+    expect(costs).toEqual([["draft", 0, "claude-b"]]);
+  });
+
+  it("hands the agent the settings a question asks for, and does not start it with one its model has not", async () => {
+    const list = { type: "control_response", response: { response: { models: [{ value: "sonnet", supportedEffortLevels: ["low", "high"] }] } } };
+    const calls = fakeClaude(`case "$*" in *--input-format*) echo '${JSON.stringify(list)}';; *) echo '{"type":"result","result":"Done"}';; esac`);
+    const { client, runId } = await claimed();
+    const folder = tempDir();
+    const ask = (sessionId: string, reasoning: "high" | "max") =>
+      run(
+        askAgentOf(
+          {
+            run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 2 },
+            stageId: "draft",
+            arm: {},
+            folder,
+            client,
+            runtime: { remotionCacheDir: folder, scratchDir: folder },
+            signal: new AbortController().signal,
+          },
+          { prompt: "one", sessionId, reasoning, spendLimits: undefined, takeWaiting: () => false },
+        ),
+      );
+    expect(await ask("s-1", "high")).toMatchObject({ ok: true, value: { text: "Done" } });
+    expect(readFileSync(calls, "utf8")).toContain("--effort high");
+    const refused = await ask("s-2", "max");
+    expect(refused).toMatchObject({ ok: false, failure: { errorSignature: "agent_setting_unsupported" } });
+    expect(refused.ok ? "" : refused.failure.errorMessage).toContain("It takes: low, high");
+    expect(readFileSync(calls, "utf8")).not.toContain("--effort max");
+  });
+
   it("says when a provider has no room, so that the step can be tried again", async () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
     const { step } = await claimed();
@@ -203,7 +250,7 @@ describe("running a command", () => {
         stdin: "hello",
       }),
     );
-    expect(JSON.parse(output)).toMatchObject({ run: runId, stage: "voice/1", attempt: "2", heard: "hello" });
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(output)).toMatchObject({ run: runId, stage: "voice/1", attempt: "2", heard: "hello" });
     expect(costs).toEqual([["voice/1", 250, "voice"]]);
     expect(ledger.total()).toBe(250);
   });

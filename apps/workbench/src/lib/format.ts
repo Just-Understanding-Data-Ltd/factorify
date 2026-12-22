@@ -42,9 +42,6 @@ export const parseJsonSafe = <A>(schema: Schema.Decoder<A>, raw: string | null |
 
 export const prettyJson = (raw: string | null | undefined): string => {
   if (!raw) return "{}";
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
-  }
+  const value = parseJsonSafe(Schema.UndefinedOr(Schema.Json), raw, undefined);
+  return value === undefined ? raw : JSON.stringify(value, null, 2);
 };

@@ -5,7 +5,7 @@ import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/conf
 import { requestRunCancel } from "@tx-agent-kit/factory-runs";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type ControlPlaneError, type WorkerCompleteInput } from "./schemas";
-import { fixedConfigStore, openUseCaseTestDeps } from "./use-cases/testing";
+import { fixedConfigStore, openUseCaseTestDeps, parseJson } from "./use-cases/testing";
 import { claimRun, registerWorker } from "./use-cases/workers";
 
 describe("parseCsvToItems", () => {
@@ -17,14 +17,14 @@ describe("parseCsvToItems", () => {
 
   it("keeps a comma inside a quoted field as part of that field", () => {
     const items = parseCsvToItems('title,notes\n"Volcanoes, explained","say ""hello"", then go"\n');
-    expect(items.map((item) => ({ title: item.title, payload: JSON.parse(item.payloadJson) }))).toEqual([
+    expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Volcanoes, explained", payload: { title: "Volcanoes, explained", notes: 'say "hello", then go' } },
     ]);
   });
 
   it("reads a quoted field that spans a line break as one row", () => {
     const items = parseCsvToItems('title,notes\r\nRivers,"line one\nline two"\r\nLakes,short\r\n');
-    expect(items.map((item) => ({ title: item.title, payload: JSON.parse(item.payloadJson) }))).toEqual([
+    expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Rivers", payload: { title: "Rivers", notes: "line one\nline two" } },
       { title: "Lakes", payload: { title: "Lakes", notes: "short" } },
     ]);
@@ -32,7 +32,7 @@ describe("parseCsvToItems", () => {
 
   it("drops prototype-named headers, falls back to topic or name for the title, then to the row number", () => {
     const items = parseCsvToItems("__proto__,constructor,topic,name\nx,y,Rivers,\nx,y,,Lakes\nx,y,,\n");
-    expect(items.map((item) => ({ title: item.title, payload: JSON.parse(item.payloadJson) }))).toEqual([
+    expect(items.map((item) => ({ title: item.title, payload: parseJson(item.payloadJson) }))).toEqual([
       { title: "Rivers", payload: { topic: "Rivers", name: "" } },
       { title: "Lakes", payload: { topic: "", name: "Lakes" } },
       { title: "Item 3", payload: { topic: "", name: "" } },
@@ -91,7 +91,7 @@ const setup = async (config = defaultFactorifyConfig) => {
     db.raw
       .prepare(`SELECT payload_json FROM factory_events WHERE run_id = ? AND event_type = ? ORDER BY rowid`)
       .all(runId, eventType)
-      .map((event) => JSON.parse(String(event["payload_json"])));
+      .map((event) => parseJson(String(event["payload_json"])));
   const attemptRecord = (runId: string, attempt: number) =>
     db.raw
       .prepare(
@@ -309,7 +309,7 @@ describe("runs created from a push or a topic proposal", () => {
     expect(runs).toHaveLength(3);
     for (const created of runs) {
       expect(created).toMatchObject({ arm_id: "arm_1", root_run_id: created["id"], current_stage: "queued" });
-      expect(JSON.parse(String(created["manifest_json"]))).toMatchObject({ armId: "arm_1", config: { tone: "bold" } });
+      expect(parseJson(String(created["manifest_json"]))).toMatchObject({ armId: "arm_1", config: { tone: "bold" } });
     }
   });
 

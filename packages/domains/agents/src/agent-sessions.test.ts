@@ -48,6 +48,14 @@ const upsert = {
 };
 
 describe("agent sessions", () => {
+  // An older worker or script still says "acp" for Antigravity.
+  it("stores a session under its protocol's present name", async () => {
+    const { db, sessions } = setup();
+    await run(sessions.upsert({ ...upsert, protocol: "acp" }));
+    openRunSession(db, { sessionId: "ses_2", runId: "run_1", stageId: "generate", protocol: "acp", providerId: "agy", nativeSessionId: "", at: "2026-01-01T00:00:00Z" });
+    for (const id of ["ses_1", "ses_2"]) expect(await run(sessions.get(id))).toMatchObject({ protocol: "agy-stream-json" });
+  });
+
   it("a repeat upsert refreshes the native id and status, keeping the workspace unless one is named", async () => {
     const { sessions } = setup();
     await run(sessions.upsert(upsert));

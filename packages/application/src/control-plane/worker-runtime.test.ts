@@ -1,15 +1,14 @@
 import { join, sep } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { AGENT_KILL_GRACE_MS } from "@tx-agent-kit/provider-core";
+import { describe, expect, it } from "vitest";
 import {
   abortedAttemptReport,
-  AGENT_KILL_GRACE_MS,
   agentWorkspacePath,
   isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,
   pendingOperatorTurn,
   shutdownBudget,
-  spawnUnlessAborted,
 } from "./worker-runtime";
 
 const message = (role: string, contentText: string, attachmentsJson = "[]") => ({
@@ -32,39 +31,6 @@ describe("pendingOperatorTurn", () => {
     expect(pendingOperatorTurn([message("user", "Do it"), message("assistant", "Done")])).toBeUndefined();
     expect(pendingOperatorTurn([message("user", " ", "[]")])).toBeUndefined();
     expect(pendingOperatorTurn([message("user", "", "")])).toBeUndefined();
-  });
-});
-
-describe("spawnUnlessAborted", () => {
-  // @spec INV-DISPATCH-015
-  it("never spawns once the attempt's abort signal has fired", () => {
-    const ctrl = new AbortController();
-    ctrl.abort();
-    const spawn = vi.fn(() => ({ pid: 1 }));
-    expect(spawnUnlessAborted(ctrl.signal, spawn, () => undefined)).toBeUndefined();
-    expect(spawn).not.toHaveBeenCalled();
-  });
-
-  // @spec INV-DISPATCH-015
-  it("stops the spawned process on a later abort, and not after release", () => {
-    const ctrl = new AbortController();
-    const stop = vi.fn();
-    const spawned = spawnUnlessAborted(ctrl.signal, () => ({ pid: 7 }), stop);
-    expect(spawned?.process).toEqual({ pid: 7 });
-    ctrl.abort();
-    ctrl.abort();
-    expect(stop).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledWith({ pid: 7 });
-
-    const later = new AbortController();
-    const stopLater = vi.fn();
-    spawnUnlessAborted(later.signal, () => ({ pid: 8 }), stopLater)?.release();
-    later.abort();
-    expect(stopLater).not.toHaveBeenCalled();
-  });
-
-  it("spawns without a signal", () => {
-    expect(spawnUnlessAborted(undefined, () => ({ pid: 9 }), () => undefined)?.process).toEqual({ pid: 9 });
   });
 });
 
