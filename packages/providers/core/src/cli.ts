@@ -88,8 +88,8 @@ export const crashOf = (displayName: string, bin: string, end: ProcessEnd | null
 };
 
 /** How a turn whose program has ended went. A program can report a usage limit or an error and still exit 0. */
-const turnOutcome = (agent: CliAgent, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure | TurnResult => {
-  if (end === null || end.exitCode !== 0) return crashOf(agent.info.displayName, bin, end, log);
+export const turnOutcome = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure | TurnResult => {
+  if (end === null || end.exitCode !== 0) return crashOf(displayName, bin, end, log);
   const { message, rateLimited, turnFailed } = log.error();
   const facts = log.facts();
   const text = log.answer();
@@ -99,7 +99,7 @@ const turnOutcome = (agent: CliAgent, bin: string, end: ProcessEnd | null, log: 
   }
   if (text) return { ...facts, text };
   const complaint = message || end.stderr.trim();
-  return turnFailure(reasonOf(complaint) ?? "failed", complaint || `${agent.info.displayName} ended without an answer`, { ...facts, exitCode: 0 });
+  return turnFailure(reasonOf(complaint) ?? "failed", complaint || `${displayName} ended without an answer`, { ...facts, exitCode: 0 });
 };
 
 const LISTING_TIMEOUT_MS = 20_000;
@@ -144,7 +144,7 @@ export const cliProvider = (agent: CliAgent): AgentProvider => {
       });
       const end = yield* runProcess({ process, cwd: request.workspacePath, onStdout: lines.push });
       lines.end();
-      const outcome = turnOutcome(agent, process.bin, end, log);
+      const outcome = turnOutcome(info.displayName, process.bin, end, log);
       return outcome instanceof TurnFailure ? yield* outcome : outcome;
     });
   return {
