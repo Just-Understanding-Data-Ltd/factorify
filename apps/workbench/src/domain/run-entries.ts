@@ -1,6 +1,6 @@
 /** Reading a typed workflow's run: its journal's entries, in the order they started. */
-import { Schema } from "effect";
-import { isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@tx-agent-kit/sdk/protocol";
+import { Option, Schema } from "effect";
+import { type CriterionResult, CriterionResultSchema, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@tx-agent-kit/sdk/protocol";
 import { parseJsonSafe } from "../lib/format";
 import type { TimelineItem } from "./workflow-history";
 
@@ -54,6 +54,12 @@ export const shownForReview = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<
   currentEntries(entries).flatMap(({ name, status, show }) =>
     status === "waiting" && show !== undefined ? [{ name, text: valueText(show) }] : [],
   );
+
+const decodeCriteria = Schema.decodeUnknownOption(Schema.Struct({ criteria: Schema.Array(CriterionResultSchema) }));
+
+/** How each criterion of the rubric did, when an eval was judged by criterion. */
+export const criteriaOf = ({ kind, outcome }: RunEntry): ReadonlyArray<CriterionResult> =>
+  kind === "eval" && outcome?.ok ? Option.match(decodeCriteria(outcome.value), { onNone: () => [], onSome: ({ criteria }) => criteria }) : [];
 
 /** An entry's output or error as text, or null while it has neither. */
 export const outcomeText = ({ outcome }: RunEntry): string | null => {

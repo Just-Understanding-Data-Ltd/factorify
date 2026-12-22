@@ -204,7 +204,7 @@ Rework is a loop:
 
 ```ts
 const Critic = Agent("critic", { instanceId: "claude-work" });
-const check = (n: number, text: string) => judge(`judge-${n}`, { agent: Critic, prompt: `${criteria}\n\n${text}` });
+const check = (n: number, text: string) => judge(`judge-${n}`, { agent: Critic, prompt: `Is this clear and true?\n\n${text}` });
 
 let draft = yield* agent("draft-1", { agent: Writer, prompt: brief });
 let verdict = yield* check(1, draft.value);
@@ -221,6 +221,19 @@ yield* judge("links", { handler: command(["check-links", "article.md"]) });
 ```
 
 If the last verdict turned the work down and nobody approved it since, the run ends as failed, whatever the workflow returns. The work is kept, so you can still read it.
+
+### By criterion
+
+Models are poor at arithmetic. With `by: "criterion"` the judge gives no total. It gives each criterion of the factory's rubric a score, says whether the work passed it, and names what decided that:
+
+```ts
+const verdict = yield* judge("eval", { agent: Critic, prompt: draft.value, by: "criterion" });
+// verdict.criteria: [{ id: "true", score: 40, passed: false, evidence: "The date is wrong" }]
+```
+
+The rest is calculated: `score` is the mean by the criteria's `weight`, to one decimal, and `blockers` counts the failed ones that are a `hardBlocker`. `note` holds the label and the evidence of each that failed. The agent is told the criteria, so leave them out of the prompt. A run's page lists the results under the step.
+
+An answer that leaves out a criterion, or makes one up, is tried again. A rubric without criteria fails the step before anything is asked. A `handler` answers with `{ criteria: [...] }`.
 
 ## Asking a person
 
@@ -243,6 +256,30 @@ To score a run after it finished, record the metric `score`:
 ```sh
 pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"score","value":82,"unit":"score","source":"manual"}'
 ```
+
+## Rewarding what happened afterwards
+
+A run that passed earns its arm its score, and the bandit prefers the arms that earn most. To count how the work did in the world too, give the factory a `reward`. It is off without one:
+
+```ts
+defineFactory({
+  // ...
+  reward: {
+    scoreWeight: 1,
+    metrics: [
+      { metric: "read_to_end", weight: 2, afterHours: { from: 20, to: 30 } }, // in percent: 100 earns everything
+      { metric: "signups", weight: 1, hitAt: 5 }, // everything from 5 on, nothing below
+      { metric: "views", weight: 1, fullMarkAt: 10_000 }, // half of it earns half
+    ],
+  },
+});
+```
+
+The reward is the weighted mean, from 0 to 1. Record each metric as above, under its name, with `observedAt` when it was measured earlier. Of several measurements the latest `observedAt` counts. `afterHours` keeps young and old runs comparable: it goes by the measurement's `lagHours`, or else by the hours since the run passed.
+
+A metric that is not in yet is left out of the mean, and while nothing the formula counts is known the run earns what it would without one. Each time a metric comes in, the run's reward is calculated again and its arm corrected by the difference. The formula is the one the factory has at that moment. Runs from before a change keep what they earned until something new is recorded. A failed run earns 0 whatever its metrics say.
+
+A formula that makes no sense is left out with a warning when the control plane starts.
 
 ## Waiting
 

@@ -1,5 +1,4 @@
 export * from "./api";
-export * from "./metrics";
 export * from "./disk-janitor";
 export * from "./r2-s3";
 export * from "./r2-retention";
@@ -24,6 +23,7 @@ export * from "./run-spans";
 export * from "./run-state-machine";
 export * from "./run-spend";
 export * from "./run-progress";
+export * from "./run-reward";
 export * from "./run-version-pin";
 export * from "./run-reset";
 export * from "./stage-run-retirement";

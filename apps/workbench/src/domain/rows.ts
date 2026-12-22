@@ -82,6 +82,8 @@ export const RunRowSchema = Schema.Struct({
   /** The pass mark of the run's factory; only a single run's detail carries it. */
   pass_threshold: Schema.optionalKey(Schema.Number),
   blocker_count: NullableNumber,
+  /** What the run earned its arm, from 0 to 1; null while it is no trial of it. Absent from an older control plane. */
+  arm_reward: Schema.optionalKey(NullableNumber),
   human_verdict: NullableString,
   final_artifact_uri: NullableString,
   final_artifact_sha256: NullableString,

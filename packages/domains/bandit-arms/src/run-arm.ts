@@ -135,13 +135,7 @@ export const findArmFactoryId = (db: ControlPlaneSqlite, armId: string): string 
 export const activateArm = (db: ControlPlaneSqlite, armId: string, at: string): boolean =>
   Number(db.run(sql`UPDATE bandit_arms SET status = 'active', updated_at = ${at} WHERE id = ${armId}`).changes) > 0;
 
-/**
- * What a run that passed earns its arm, from 0 to 1: its score, or everything when nothing scored it,
- * since passing is all that is known of it. A Beta reward lives in [0, 1], whatever the score.
- */
-export const scoreReward = (score: number | null): number => Math.min(1, Math.max(0, (score ?? 100) / 100));
-
-/** Put right the reward an arm (by id or slug) was given for a run that is scored after it passed. */
+/** Put right the reward an arm (by id or slug) was given for a run that more is known of since it passed. */
 export const correctArmReward = (
   db: ControlPlaneSqlite,
   run: { readonly factoryId: string; readonly armId: string; readonly change: number; readonly at: string },

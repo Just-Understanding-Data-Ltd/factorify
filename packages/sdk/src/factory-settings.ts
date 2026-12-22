@@ -3,6 +3,9 @@ import { Schema } from "effect";
 
 const Share = Schema.Number.pipe(Schema.check(Schema.isGreaterThan(0)));
 
+/** The metric that is the run's own score, 0 to 100: recording it scores the run, whether or not a step did. */
+export const SCORE_METRIC = "score";
+
 /** How one metric counts: a part of `fullMarkAt`, or everything from `hitAt` on and nothing below it. */
 export const RewardTermSchema = Schema.Struct({
   /** The `metricKey` it is recorded under. */
@@ -14,7 +17,16 @@ export const RewardTermSchema = Schema.Struct({
   hitAt: Schema.optionalKey(Schema.Number),
   /** Only measurements taken this many hours after the run, so that young and old runs compare. */
   afterHours: Schema.optionalKey(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
-});
+}).pipe(
+  Schema.check(
+    Schema.makeFilter(({ metric, hitAt, fullMarkAt, afterHours }) => {
+      if (metric === SCORE_METRIC) return "The run's own score counts by scoreWeight, not as a metric";
+      if (hitAt !== undefined && fullMarkAt !== undefined) return `"${metric}" has both hitAt and fullMarkAt; give one`;
+      if (afterHours && afterHours.from > afterHours.to) return `"${metric}" counts afterHours from ${afterHours.from} to ${afterHours.to}, which is never`;
+      return undefined;
+    }),
+  ),
+);
 export type RewardTerm = typeof RewardTermSchema.Type;
 
 /**
@@ -25,7 +37,11 @@ export const RewardFormulaSchema = Schema.Struct({
   /** How much the run's own score counts. 0 leaves it out. */
   scoreWeight: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
   metrics: Schema.Array(RewardTermSchema),
-});
+}).pipe(
+  Schema.check(
+    Schema.makeFilter(({ scoreWeight, metrics }) => (scoreWeight === 0 && metrics.length === 0 ? "Nothing counts: give scoreWeight or a metric a weight" : undefined)),
+  ),
+);
 export type RewardFormula = typeof RewardFormulaSchema.Type;
 
 export const ImproveSchema = Schema.Struct({

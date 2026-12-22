@@ -134,6 +134,30 @@ describe("vertical plugin loading", () => {
     expect(warnings).toEqual([expect.stringContaining("factory old has no workflow, so nothing could carry out its runs, and was skipped")]);
   });
 
+  // @spec INV-WF-045
+  it("keeps a factory whose reward makes no sense, without it, and says why", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const checked = (reward: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, reward }] });
+    const term = { metric: "views", weight: 1 };
+    const sound = { scoreWeight: 0, metrics: [{ ...term, hitAt: 100, afterHours: { from: 24, to: 24 } }] };
+    expect(checked(sound).plugin?.factories).toEqual([{ ...factory, reward: sound }]);
+    expect(checked(sound).warnings).toEqual([]);
+    for (const [reward, why] of [
+      [{ scoreWeight: 0, metrics: [] }, "Nothing counts"],
+      [{ scoreWeight: -1, metrics: [term] }, "scoreWeight"],
+      [{ scoreWeight: 1, metrics: [{ ...term, weight: 0 }] }, "weight"],
+      [{ scoreWeight: 1, metrics: [{ ...term, hitAt: Infinity }] }, "hitAt"],
+      [{ scoreWeight: 1, metrics: [{ ...term, hitAt: 5, fullMarkAt: 5 }] }, "both hitAt and fullMarkAt"],
+      [{ scoreWeight: 1, metrics: [{ ...term, afterHours: { from: 48, to: 24 } }] }, "from 48 to 24"],
+      [{ scoreWeight: 1, metrics: [{ ...term, metric: "score" }] }, "scoreWeight, not as a metric"],
+    ] as const) {
+      const { plugin, warnings } = checked(reward);
+      expect(plugin?.factories).toEqual([factory]);
+      expect(warnings).toEqual([expect.stringMatching(/^news: factory news has an invalid reward \(.*; its arms earn by score alone$/s)]);
+      expect(warnings[0]).toContain(why);
+    }
+  });
+
   it("a vertical that fails to import is skipped, and the others still load", async () => {
     const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
     dirs.push(root);

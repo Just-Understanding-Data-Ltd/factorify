@@ -1,10 +1,13 @@
 import { testWorkflow } from "@tx-agent-kit/sdk/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { article } from "./index";
+import { article, articleV1, plugin } from "./index";
 
 const run = Effect.runPromise;
-const verdict = (score: number, ...problems: ReadonlyArray<string>) => ({ score, blockers: 0, problems });
+/** What the critic says of each criterion: this score, and a problem when there is one. */
+const verdict = (score: number, problem = "") => ({
+  criteria: ["fact_accuracy", "reader_clarity", "zero_slop"].map((id) => ({ id, score, passed: problem === "" || id !== "reader_clarity", evidence: problem })),
+});
 
 /** A writer that numbers its drafts, and a critic that gives these verdicts in turn. */
 const start = (...verdicts: ReadonlyArray<ReturnType<typeof verdict>>) => {
@@ -16,6 +19,7 @@ const start = (...verdicts: ReadonlyArray<ReturnType<typeof verdict>>) => {
       title: "Why rivers bend",
       arm: { tone: "dry" },
       passMark: 85,
+      rubric: plugin.rubrics[0]?.criteriaJson ?? "",
       agent: {
         researcher: { facts: ["Water is lazy", "Banks wear away"] },
         writer: (_ask, step) => `The ${step} text`,
@@ -46,13 +50,27 @@ describe("the example article workflow", () => {
     run(
       Effect.gen(function* () {
         const { test, lastAsked } = yield* start(verdict(40, "too long"), verdict(60, "no dates"), verdict(70, "still no dates"));
-        expect(lastAsked("draft-2")?.prompt).toContain("changed:\ntoo long");
-        expect(lastAsked("draft-3")?.prompt).toContain("changed:\nno dates");
+        expect(lastAsked("draft-2")?.prompt).toContain("changed:\nClear reader-first explanation: too long");
+        expect(lastAsked("draft-3")?.prompt).toContain("changed:\nClear reader-first explanation: no dates");
         // One conversation: each draft carries on from the one before.
         expect([lastAsked("draft-2"), lastAsked("draft-3")]).toMatchObject([{ agent: "writer", thread: { turn: 1 } }, { agent: "writer", thread: { turn: 2 } }]);
         // No review and no file: the control plane fails a run whose last verdict turns the work down.
         expect(test.state()).toEqual({ status: "finished", value: "The draft-3 text" });
         expect(test.entries().map(({ name }) => name)).toEqual(["research", "draft-1", "eval-1", "draft-2", "eval-2", "draft-3", "eval-3"]);
+      }),
+    ));
+
+  it("finishes a run of version 1 with one score from the critic", () =>
+    run(
+      Effect.gen(function* () {
+        const test = yield* testWorkflow(articleV1, {
+          input: {},
+          passMark: 85,
+          rubric: "the criteria",
+          agent: { researcher: { facts: [] }, writer: "The text", critic: { score: 90 } },
+        });
+        expect(test.state()).toEqual({ status: "waiting", waitingFor: ["human-review"] });
+        expect(test.asked().at(-1)?.prompt).toContain("against these criteria: the criteria");
       }),
     ));
 
