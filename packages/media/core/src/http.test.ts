@@ -16,8 +16,9 @@ describe("calling a provider", () => {
   });
 
   it("tells a call that was never sent from one whose answer was lost", async () => {
-    const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
-    expect(await failure(() => Promise.reject(refused))).toMatchObject({ retryable: true, charged: "no" });
+    for (const code of ["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT", "ENETUNREACH", "EHOSTUNREACH"]) {
+      expect(await failure(() => Promise.reject(new TypeError("fetch failed", { cause: { code } }))), code).toMatchObject({ retryable: true, charged: "no" });
+    }
     expect(await failure(() => Promise.reject(new TypeError("fetch failed")))).toMatchObject({ retryable: true, charged: "maybe" });
   });
 
@@ -26,6 +27,7 @@ describe("calling a provider", () => {
     [429, { signature: "provider_rate_limit_acme", retryable: true, charged: "no" }],
     [500, { signature: "acme_http_500", retryable: true, charged: "no" }],
     [504, { signature: "acme_http_504", retryable: true, charged: "maybe" }],
+    [524, { signature: "acme_http_524", retryable: true, charged: "maybe" }],
   ])("reads status %i", async (status, expected) => {
     const error = await failure(() => Promise.resolve(new Response("you sent k-123", { status })));
     expect(error).toMatchObject(expected);
