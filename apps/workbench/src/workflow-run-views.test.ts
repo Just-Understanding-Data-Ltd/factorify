@@ -9,8 +9,9 @@ import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/
 import { entry, olderRunData, worker, workflowRunData } from "./testing/fixtures";
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
+import { WorkbenchApiError } from "./domain/errors";
 import { currentStep } from "./domain/run-status";
-import { ResumeRunCommand, SendWorkflowSignalCommand, SubmitVerdictCommand } from "./queries";
+import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveAnnotationViewCommand, SendWorkflowSignalCommand, SubmitVerdictCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { AnnotateDetailPanel } from "./pages/annotate-page";
 
@@ -183,6 +184,20 @@ describe("a run's page", () => {
       .expectExact(rewind("draft-1"));
   });
 
+  // Any action that ended made the button ready again, and a second press sent the turn twice.
+  it("does not offer to send a turn again while it is being sent, whatever else ends", () => {
+    const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
+    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
+      .loaded("hierarchy", waiting)
+      .click(button("Benchmark"))
+      .keepPending(AddRunToBenchmarkCommand)
+      .type(prompt, "Shorter")
+      .click(button("Resume"))
+      .keepPending(ResumeRunCommand)
+      .fail(AddRunToBenchmarkCommand, new WorkbenchApiError({ status: 500, message: "No such suite", path: "/" }))
+      .expect(button("Sending...")).toBeDisabled();
+  });
+
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
     for (const tab of ["compact", "timeline", "history", "dag"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
@@ -211,6 +226,18 @@ describe("a run's page", () => {
     expect(sent(annotate().keepPending("approvals"))).toBe(false);
     expect(sent(annotate().loaded("approvals", []))).toBe(false);
     expect(sent(annotate().loaded("approvals", [approval]))).toBe(true);
+  });
+
+  it("keeps the note a reviewer is writing when they save how the page looks", () => {
+    const note = HtmlLocator.placeholder("Optional feedback for rubric calibration & GEPA...");
+    HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
+      .loaded("detail", { ...reviewed, toReview: [] })
+      .loaded("approvals", [approval])
+      .type(note, "Too long")
+      .click(button("Customize"))
+      .click(button("Save Layout"))
+      .resolve(SaveAnnotationViewCommand, { ok: true })
+      .expect(note).toHaveValue("Too long");
   });
 
   it("does not offer the next run when there is none", () => {
