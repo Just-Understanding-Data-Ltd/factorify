@@ -28,13 +28,3 @@ export const stageCapabilities = (stagesJson: string, stageId: string): Readonly
   if (factoryStagePlan(stagesJson).kind === "plan") return stages[0]?.capabilities ?? [];
   return [...new Set(stages.flatMap((stage) => stage.capabilities ?? []))];
 };
-
-/** Whether a worker with these registered capabilities may run a stage that requires `required`. */
-export const workerCanRunStage = (workerCapabilities: ReadonlyArray<string>, required: ReadonlyArray<string>): boolean =>
-  required.every((capability) => workerCapabilities.includes(capability));
-
-/** The registered capabilities a worker has room for now. A worker cannot claim room for one it never registered. */
-export const capabilitiesWithRoom = (
-  registered: ReadonlyArray<string>,
-  available: ReadonlyArray<string> | undefined,
-): ReadonlyArray<string> => (available === undefined ? registered : registered.filter((capability) => available.includes(capability)));

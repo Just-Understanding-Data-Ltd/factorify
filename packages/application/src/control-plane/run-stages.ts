@@ -8,7 +8,6 @@
  */
 import { Effect, Option, Schema } from "effect";
 import {
-  capabilitiesWithRoom,
   evaluateApprovalGate,
   isReviewStage,
   type PlannedStage,
@@ -16,7 +15,6 @@ import {
   type StageInput,
   type StageResult,
   StageResultSchema,
-  workerCanRunStage,
   type WorkStage,
 } from "@tx-agent-kit/factories";
 import {
@@ -38,13 +36,13 @@ import {
   recordRunScore,
   recordRunSpend,
   recordStageDone,
-  recordStageOutput,
+  recordStepOutput,
   reworksUsed,
   suspendForReview,
   transitionEvents,
   transitionRun,
 } from "@tx-agent-kit/factory-runs";
-import { workerClaimProfile } from "@tx-agent-kit/hosts";
+import { capabilitiesWithRoom, hasCapabilities, workerClaimProfile } from "@tx-agent-kit/hosts";
 import { storeRunText } from "./artifacts";
 import type { R2S3Config } from "./adapters";
 import type { SqliteDb } from "./db/sqlite";
@@ -154,7 +152,7 @@ export const makeRunStages = (deps: RunStagesDeps) => {
     const resultJson = JSON.stringify({ stageId, output, artifact, score, blockers } satisfies StageResultFields);
     if (!recordStageDone(orm, { runId, stageId, resultJson, at })) return false;
     recordRunSpend(orm, { ...run, runId, attempt, stageId, costMillicents: finished.costMillicents, providerId: finished.providerId }, at);
-    if (artifact) recordStageOutput(orm, { runId, ...artifact }, at);
+    if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
     if (score !== undefined) {
       recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
     }
@@ -240,7 +238,7 @@ export const makeRunStages = (deps: RunStagesDeps) => {
         return step({ next: "released", reason: "review", stageId: stage.id }, [...held.events, release(stage.id, "suspended")]);
       }
       const capabilities = capabilitiesWithRoom(workerClaimProfile(orm, workerId)?.capabilities ?? [], available);
-      if (!workerCanRunStage(capabilities, stage.capabilities ?? [])) {
+      if (!hasCapabilities(capabilities, stage.capabilities ?? [])) {
         return handOn(stage.id, "capabilities", "stage_needs_another_worker");
       }
       enterStage(orm, { runId, stageId: stage.id, at });

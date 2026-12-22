@@ -25,8 +25,8 @@ export interface RunArtifactInput {
   readonly retentionClass: string;
 }
 
-/** A stage's output as a worker reports it: where it was stored, and what it holds. */
-export interface StageOutput {
+/** A file a step made, as a worker reports it: where it was stored, and what it holds. */
+export interface StepOutput {
   readonly runId: string;
   readonly uri: string;
   readonly sha256: string;
@@ -83,11 +83,11 @@ export const recordArtifact = (db: ControlPlaneSqlite, input: RunArtifactInput, 
     .get();
 
 /**
- * Record a stage's final output, in the caller's transaction. An `r2://bucket/key` URI is stored
+ * Record a file a step made, in the caller's transaction. An `r2://bucket/key` URI is stored
  * in R2 under its key; any other URI is a local file, keyed by its filename. A file the run already
  * recorded is returned as it is.
  */
-export const recordStageOutput = (db: ControlPlaneSqlite, output: StageOutput, at: string): RunArtifact => {
+export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at: string): RunArtifact => {
   const recorded = db
     .select()
     .from(artifacts)

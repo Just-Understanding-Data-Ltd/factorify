@@ -224,9 +224,15 @@ export const agentWorkspacePath = (root: string, runId: string, attempt: number)
   isSafeRunId(runId) ? join(root, runId, `attempt-${attempt}`) : undefined;
 
 /**
+ * The folder a run's steps work in on this host: <root>/<runId>/stages. Every step and attempt of the
+ * run shares it, so a later step finds the files an earlier one wrote. An unsafe run id gets no folder.
+ */
+export const runFolderPath = (root: string, runId: string): string | undefined =>
+  isSafeRunId(runId) ? join(root, runId, "stages") : undefined;
+
+/**
  * The folder a planned run's stages work in on this host: <root>/<runId>/stages. Every stage and
  * attempt of the run shares it, so a later stage finds the files an earlier one wrote and a retried
  * stage can pick up what it had finished. An unsafe run id gets no folder.
  */
-export const stageFolderPath = (root: string, runId: string): string | undefined =>
-  isSafeRunId(runId) ? join(root, runId, "stages") : undefined;
+export const stageFolderPath = runFolderPath;

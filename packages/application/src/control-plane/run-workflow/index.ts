@@ -37,7 +37,7 @@ import {
   recordAutoApproval,
   recordRunScore,
   recordRunSpend,
-  recordStageOutput,
+  recordStepOutput,
   registerSignalWaiter,
   restartEntry,
   type RunEntryRow,
@@ -244,7 +244,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, reported: run };
           }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact });
-          if (artifact) recordStageOutput(orm, { runId, ...artifact }, at);
+          if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
           return { reply: { next: "continue", outcome }, reported: run };
         },

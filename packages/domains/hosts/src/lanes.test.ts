@@ -45,7 +45,7 @@ describe("a lane's limit", () => {
   const agent = lane("agent", 8);
   const gpu = lane("gpu", 2);
 
-  // @spec INV-STAGE-008
+  // @spec INV-WF-032
   // @spec INV-WF-032
   it("rises one at a time, only while every slot is in use, up to its ceiling", () => {
     expect(nextLaneState(render, { limit: 2, holdUntilMs: 0 }, look({ inFlight: 1 })).limit).toBe(2);
@@ -53,7 +53,7 @@ describe("a lane's limit", () => {
     expect(nextLaneState(render, { limit: 4, holdUntilMs: 0 }, look({ inFlight: 4 })).limit).toBe(4);
   });
 
-  // @spec INV-STAGE-008
+  // @spec INV-WF-032
   // @spec INV-WF-032
   it("halves a processor lane on a full processor, and leaves the other lanes alone", () => {
     const load = { ...idle, cpuBusy: 0.97 };
@@ -61,7 +61,7 @@ describe("a lane's limit", () => {
     expect(nextLaneState(agent, { limit: 4, holdUntilMs: 0 }, look({ inFlight: 4, load })).limit).toBe(5);
   });
 
-  // @spec INV-STAGE-008
+  // @spec INV-WF-032
   // @spec INV-WF-032
   it("halves an agent lane when its provider refuses work, then holds before it climbs again", () => {
     const backedOff = nextLaneState(agent, { limit: 8, holdUntilMs: 0 }, look({ inFlight: 8, rateLimited: true }));
@@ -71,7 +71,7 @@ describe("a lane's limit", () => {
     expect(nextLaneState(agent, backedOff, look({ inFlight: 4, atMs: 1_000 + LANE_HOLD_MS })).limit).toBe(5);
   });
 
-  // @spec INV-STAGE-008
+  // @spec INV-WF-032
   // @spec INV-WF-032
   it("adds a second GPU job only while the first leaves the GPU room", () => {
     const one = { limit: 1, holdUntilMs: 0 };
@@ -80,7 +80,7 @@ describe("a lane's limit", () => {
     expect(nextLaneState(gpu, one, look({ inFlight: 1, load: { ...idle, gpuBusy: undefined } })).limit).toBe(1);
   });
 
-  // @spec INV-STAGE-008
+  // @spec INV-WF-032
   it("follows the GPU's own memory: no second job without room for it, and half as many when it is full", () => {
     const two = { limit: 2, holdUntilMs: 0 };
     const roomy = lane("gpu", 4);
@@ -89,7 +89,7 @@ describe("a lane's limit", () => {
     expect(nextLaneState(roomy, two, look({ inFlight: 2, load: { ...idle, gpuMemoryFull: 0.97 } })).limit).toBe(1);
   });
 
-  // @spec INV-STAGE-008
+  // @spec INV-WF-032
   // @spec INV-WF-032
   it("falls in every lane when memory runs out, but never below one", () => {
     const load = { ...idle, ramFreeGb: 10 };

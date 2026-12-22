@@ -465,6 +465,27 @@ describe("control of a run", () => {
     expect(t.runRow("r1").status).toBe("passed");
   })));
 
+  it("closes an operator's message that no step was left to answer, once its workflow has finished", () => Effect.runPromise(Effect.gen(function* () {
+    const say = (sessionId: string, role: string, contentText: string, metadataJson?: string) =>
+      t.deps.agentTranscripts.recordMessage("r1", { sessionId, stageId: sessionId, role, contentText, metadataJson });
+    const lastSaid = (sessionId: string) =>
+      t.deps.agentTranscripts.listMessages("r1", { sessionId }).pipe(Effect.map((messages) => messages.at(-1)));
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* say("draft", "user", "Shorter, please");
+    yield* say("chat", "user", "Hello?");
+    yield* say("chat", "assistant", "Hello.");
+    yield* say("plan", "user", "Plan it", '{"askedBy":"factory"}');
+    // A run that failed can be resumed, and its step then answers.
+    yield* run.finish(failed("bad_key"));
+    expect(yield* lastSaid("draft")).toMatchObject({ role: "user" });
+    yield* resumeRun.run(t.deps, { runId: "r1" });
+    expect(yield* (yield* t.take("r1")).finish()).toBe("passed");
+    expect(yield* lastSaid("draft")).toMatchObject({ role: "system", turn_index: 1, content_text: expect.stringContaining("no step was left to answer") });
+    expect(yield* lastSaid("chat")).toMatchObject({ role: "assistant" });
+    expect(yield* lastSaid("plan")).toMatchObject({ role: "user" });
+  })));
+
   it("lists a run's entries for the workbench, and answers not_found for no run", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).step("write", "text");

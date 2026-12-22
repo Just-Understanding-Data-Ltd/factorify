@@ -7,7 +7,7 @@ import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { Effect, Stream } from "effect";
-import { holdsRunLease, isSafeRunId, recordStageOutput } from "@tx-agent-kit/factory-runs";
+import { holdsRunLease, isSafeRunId, recordStepOutput } from "@tx-agent-kit/factory-runs";
 import { putR2File } from "./adapters";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
@@ -129,7 +129,7 @@ export const receiveRunFile = (
           const kept = yield* deps.db.withImmediateTx(() => {
             if (!holdsLease()) return false;
             if (!r2Config) renameSync(partial, target);
-            recordStageOutput(deps.db.orm, { runId, ...stored }, new Date().toISOString());
+            recordStepOutput(deps.db.orm, { runId, ...stored }, new Date().toISOString());
             return true;
           });
           return kept ? stored : yield* lost();

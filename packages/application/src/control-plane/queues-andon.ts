@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
+import { closeWaitingMessages } from "@tx-agent-kit/agents";
 import { makeAlerts } from "@tx-agent-kit/audit";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
@@ -17,7 +18,7 @@ import {
   isSafeRunId,
   pendingCancelRequest,
   NEW_RUN_STAGE,
-  recordStageOutput,
+  recordStepOutput,
   nextNotBefore,
   SAFE_RUN_ID_RULE,
   spawnChildRun,
@@ -403,7 +404,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           }
 
           if (input.artifactUri && input.artifactSha256) {
-            recordStageOutput(
+            recordStepOutput(
               deps.db.orm,
               {
                 runId: input.runId,
@@ -432,6 +433,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             actor: `worker:${workerId}`,
             at: ts,
           });
+          // The workflow ran to its end, so no step will read what an operator wrote. One that failed may still, when it is resumed.
+          if (options?.value !== undefined) closeWaitingMessages(deps.db.orm, input.runId, ts);
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
           if (cancelRequest !== undefined) finishCancelRequest(deps.db.orm, input.runId, ts);
 

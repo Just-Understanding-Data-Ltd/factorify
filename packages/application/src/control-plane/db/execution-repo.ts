@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { queueAdmitsClaim } from "@tx-agent-kit/queues";
-import { capabilitiesWithRoom, stageCapabilities, workerCanRunStage } from "@tx-agent-kit/factories";
+import { stageCapabilities } from "@tx-agent-kit/factories";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
@@ -17,7 +17,7 @@ import {
   RUN_PASS_THRESHOLD_SQL,
 } from "@tx-agent-kit/factory-runs";
 import { workflowKey } from "@tx-agent-kit/sdk/protocol";
-import { markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
 import type { ControlPlaneError } from "../schemas";
 import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -196,7 +196,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         workflow === undefined
           ? stageCapabilities(candidate.stages_json ?? "[]", candidate.current_stage)
           : Option.getOrElse(decodeNeeds(candidate.required_capabilities), () => []);
-      if (queueAdmits(candidate.queue_id) && workerCanRunStage(capabilities, required)) return candidate;
+      if (queueAdmits(candidate.queue_id) && hasCapabilities(capabilities, required)) return candidate;
     }
     return undefined;
   };
