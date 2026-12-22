@@ -173,22 +173,17 @@ describe("stopping a worker", () => {
     expect(operations().slice(operations().lastIndexOf("deregister"))).not.toContain("register");
   }, 30_000);
 
-  it("asks for one run at a time", async () => {
-    let asking = 0;
-    let most = 0;
+  it("claims no other run before the first has taken its lanes", async () => {
     const { cp } = await shift({
-      jobs: [],
-      engine: finished,
-      answers: (operation) => {
-        if (operation !== "claim") return undefined;
-        most = Math.max(most, (asking += 1));
-        return new Promise((resolve) => setTimeout(() => ((asking -= 1), resolve({ body: { job: null } })), 60));
-      },
+      jobs: [claimedRun("run_a"), claimedRun("run_b"), claimedRun("run_c")],
+      // It takes none for now, so how much room it leaves is not known yet.
+      engine: () => Effect.never,
       options: { lanes: [lane("agent", 3)], pollIntervalMs: 10 },
     });
-    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(3));
-    expect(most).toBe(1);
-  });
+    await until(() => expect(cp.sent("claim")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(cp.sent("claim")).toHaveLength(1);
+  }, 30_000);
 
   // stop() awaited drain() (a 15 s request timeout) before the grace period and the abort, and
   // deregister had the same timeout, so with the control plane unreachable the abort landed at

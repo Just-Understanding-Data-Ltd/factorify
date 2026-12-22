@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WorkerClientError } from "./client";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
 import { fakeProgram } from "./test-support";
 
@@ -125,18 +126,24 @@ describe("provider sign-in status probe", () => {
   it.each([
     ["a home of its own", { homePath: "/second-account" }],
     ["a program of its own", { binaryPath: "/opt/second/claude" }],
-  ])("does not give the default account's state to a provider with %s", async (_, own) => {
+    ["settings that could not be read", "unreadable"],
+  ] as const)("does not give the default account's state to a provider with %s", async (_, own) => {
     const dir = mkdtempSync(join(tmpdir(), "factorify-probe-"));
     fakeProgram(dir, "claude", [`echo '{"loggedIn":true,"email":"first@example.com"}'`]);
     vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
     vi.stubEnv("HOME", dir);
     try {
-      const reportOf = async (settings: { readonly homePath?: string; readonly binaryPath?: string }) => {
+      const reportOf = async (settings: { readonly homePath?: string; readonly binaryPath?: string } | "unreadable") => {
         const told: Array<{ readonly providerId: string; readonly oauthAccount?: string | null }> = [];
         const manager = createWorkerOAuthManager(
           {
             pollOAuthFlows: () => Effect.succeed({ pendingFlows: [], submittedCodes: [], cancelledFlowIds: [] }),
-            resolveProviderCredential: (providerId) => Effect.succeed({ providerId, authMode: "oauth", ...(providerId === "claude" ? settings : {}) }),
+            resolveProviderCredential: (providerId) =>
+              providerId !== "claude"
+                ? Effect.succeed({ providerId, authMode: "oauth" })
+                : settings === "unreadable"
+                  ? new WorkerClientError({ endpoint: "resolve", status: 503, message: "Busy" })
+                  : Effect.succeed({ providerId, authMode: "oauth", ...settings }),
             updateOAuthFlow: ({ providerStatuses = [] }) => Effect.sync(() => void told.push(...providerStatuses)),
           },
           "w1",
