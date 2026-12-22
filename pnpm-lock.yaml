@@ -390,6 +390,8 @@ importers:
         specifier: 'catalog:'
         version: 5.9.3
 
+  packages/tooling/worktree: {}
+
 packages:
 
   '@asamuzakjp/css-color@7.1.2':

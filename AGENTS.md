@@ -38,3 +38,18 @@ How runs, leases, retries, signals and stages must behave is written down in [do
 - `pnpm check` runs everything CI runs: types, lint, tests and builds. While iterating, run `pnpm exec vitest run <file>`.
 - `pnpm docs:sync` rewrites the API reference after a change to a schema, a use case or an event. `docs-sync.test.ts` fails when it is out of date.
 - `CLAUDE.md` links to this file. Edit this one.
+
+## Working in parallel
+
+Use one git worktree per task. Each has its own ports, database, settings and finished files, so several can run at once.
+
+```sh
+pnpm worktree create feat/example   # from HEAD, in .worktrees/, installed and set up
+pnpm worktree list                  # every checkout and its port
+pnpm worktree remove feat/example   # refuses while it is running or has uncommitted work
+```
+
+- In a worktree another tool made, run `pnpm install --frozen-lockfile && pnpm worktree setup`.
+- `pnpm factorify`, `factorify:local`, `factorify:worker` and the workbench's dev server read that checkout's ports from `.factorify/dev.env`. Variables already set in your shell win, so unset `FACTORIFY_URL` first.
+- Private verticals are links to the main checkout: an edit to one shows up everywhere, and the code it imports by relative path is the main checkout's.
+- Remove a worktree with the command above. Plain `git worktree remove` also deletes ignored files, without the checks.

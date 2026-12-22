@@ -198,7 +198,8 @@ export const loadVerticalPluginsFromDir = (
   Effect.gen(function* () {
     const absDir = resolve(verticalsDir);
     if (!existsSync(absDir)) return [];
-    const entries = readdirSync(absDir, { withFileTypes: true }).filter((e) => e.isDirectory());
+    // A linked worktree links to the main checkout's private verticals instead of copying them.
+    const entries = readdirSync(absDir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink());
     const loaded: Array<LoadedVerticalPlugin> = [];
     for (const entry of entries) {
       const candidates = [join(absDir, entry.name, "index.ts"), join(absDir, entry.name, "index.mjs")];

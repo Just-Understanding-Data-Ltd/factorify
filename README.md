@@ -35,15 +35,13 @@ The run waits in its queue until a worker claims it. The example asks Claude Cod
 
 ### Start a worker
 
-A worker connects out to the control plane, so it can sit on any machine that can reach it. On the same machine, give it the folder where the control plane keeps finished files:
+A worker connects out to the control plane, so it can sit on any machine that can reach it. On the same machine:
 
 ```sh
-export FACTORIFY_CONTROL_PLANE_URL=http://127.0.0.1:4310
-export FACTORIFY_ARTIFACTS_ROOT="$PWD/.factorify/artifacts"   # where factorify:local keeps them
-pnpm exec tsx apps/studio-worker/src/index.ts
+pnpm factorify:worker   # finished files go to .factorify/artifacts, where factorify:local keeps them
 ```
 
-On another machine, give it a Cloudflare R2 bucket instead: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+On another machine, set `FACTORIFY_CONTROL_PLANE_URL` and give it a Cloudflare R2 bucket: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
 
 A worker does several things at once, in *lanes*. `FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders. Each number is a ceiling: the worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 
