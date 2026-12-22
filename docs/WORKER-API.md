@@ -101,7 +101,7 @@ Response (200): `{"ok":true,"renewed":true,"leaseTtlSec":120,"leaseExpiresAt":"2
 
 **Atomically claim the next queued run via BEGIN IMMEDIATE lease** (Workers, auth: `worker-bearer`)
 
-At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {"job":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.
+At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {"job":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call. passedOver is what the first run in line needs that this worker registered but left out of `available`: a worker that hears it for long should keep room for that run.
 
 - **Request Schema:** `WorkerClaimInput`
 
@@ -5554,6 +5554,12 @@ Response: 200
                       "type": "boolean"
                     }
                   ]
+                }
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               }
             },

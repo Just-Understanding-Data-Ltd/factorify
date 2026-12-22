@@ -1,9 +1,6 @@
 /**
- * How much work of each kind a worker takes on. A worker queue is one capability with a ceiling, such as one
- * GPU job, four agents and three renders. Its limit moves between one and the ceiling with the load
- * that queue is bound by: free memory for all of them, then the GPU, the processor, or a provider
- * that answers "too many requests". It rises by one while every slot is in use and there is room,
- * and halves when the queue is saturated.
+ * A worker queue is how much of one kind of work a worker does at once, such as one GPU job, four agents
+ * and three renders, and what that work uses up. When a task may start is decided in ./resource-plan.
  */
 
 const RESOURCES = ["gpu", "general", "provider"] as const;
@@ -22,45 +19,6 @@ export interface WorkerQueue {
 
 /** Worker queues as a script writes them: `{ film: { slots: 2, resource: "gpu", memoryGb: 20 }, agent: 4 }`. A number is its slots. */
 export type WorkerQueueSettings = Readonly<Record<string, number | (Pick<WorkerQueue, "slots" | "memoryGb"> & { readonly resource?: WorkerResource | undefined })>>;
-
-export interface WorkerQueueState {
-  readonly limit: number;
-  /** The limit does not rise before this time, so a queue that backed off does not climb straight back. */
-  readonly holdUntilMs: number;
-}
-
-export interface HostLoad {
-  readonly ramFreeGb: number;
-  readonly ramTotalGb: number;
-  readonly swapUsedMb: number;
-  /** Busy share of the processor, 0 to 1. */
-  readonly cpuBusy: number;
-  /** Busy share of the GPU, 0 to 1; absent on a host that cannot say. */
-  readonly gpuBusy?: number | undefined;
-  /** Used share of the GPU's own memory, 0 to 1; absent when it shares the host's. */
-  readonly gpuMemoryFull?: number | undefined;
-}
-
-export type MemoryPressure = "healthy" | "warm" | "congested";
-
-/** Free memory a large host should keep. A smaller one keeps the same share of what it has. */
-const COMFORTABLE_RAM = { gb: 32, share: 0.25 };
-const CRITICAL_RAM = { gb: 18, share: 0.14 };
-const OLD_SWAP_MB = 4096;
-const CPU_FULL = 0.92;
-const CPU_ROOM = 0.75;
-const GPU_ROOM = 0.8;
-const GPU_MEMORY_FULL = 0.95;
-const GPU_MEMORY_ROOM = 0.6;
-export const QUEUE_HOLD_MS = 60_000;
-
-/** macOS leaves pages in swap long after pressure passes, so swap counts only while free memory is also low. */
-export const memoryPressure = ({ ramFreeGb, ramTotalGb, swapUsedMb }: Pick<HostLoad, "ramFreeGb" | "ramTotalGb" | "swapUsedMb">): MemoryPressure => {
-  const below = ({ gb, share }: typeof COMFORTABLE_RAM) => ramFreeGb < Math.min(gb, ramTotalGb * share);
-  const tight = below(COMFORTABLE_RAM);
-  if (below(CRITICAL_RAM) || (tight && swapUsedMb > OLD_SWAP_MB)) return "congested";
-  return tight ? "warm" : "healthy";
-};
 
 /** What a queue uses up when nobody says, by its name. */
 const resourceOf = (name: string): WorkerResource =>
@@ -104,29 +62,3 @@ export const parseWorkerQueues = (text: string): Read<{ readonly settings: Worke
 /** A queue as that text says it, with its resource always. */
 export const workerQueueText = ({ name, slots, resource, memoryGb }: WorkerQueue): string =>
   `${name}=${slots}@${resource}${memoryGb === undefined ? "" : `:${memoryGb}gb`}`;
-
-/** Start low where memory or the processor decides, and full where only a provider's answer can. */
-export const initialQueueState = ({ slots, resource }: WorkerQueue): WorkerQueueState => ({ limit: resource === "provider" ? slots : Math.min(2, slots), holdUntilMs: 0 });
-
-/** The queue's limit after a look at the host. `rateLimited` says a provider refused this queue's work since the last look. */
-export const nextQueueState = (
-  { slots, resource }: WorkerQueue,
-  state: WorkerQueueState,
-  now: { readonly inFlight: number; readonly load: HostLoad; readonly rateLimited: boolean; readonly atMs: number },
-): WorkerQueueState => {
-  const { load } = now;
-  const memory = memoryPressure(load);
-  const gpuMemoryFull = load.gpuMemoryFull ?? 0;
-  const saturated =
-    memory === "congested" ||
-    (resource === "general" && load.cpuBusy > CPU_FULL) ||
-    (resource === "gpu" && gpuMemoryFull > GPU_MEMORY_FULL) ||
-    (resource === "provider" && now.rateLimited);
-  const held = now.atMs < state.holdUntilMs;
-  if (saturated) {
-    return held ? state : { limit: Math.max(1, Math.floor(state.limit / 2)), holdUntilMs: now.atMs + QUEUE_HOLD_MS };
-  }
-  const room = resource === "general" ? load.cpuBusy < CPU_ROOM : resource === "gpu" ? (load.gpuBusy ?? 1) < GPU_ROOM && gpuMemoryFull < GPU_MEMORY_ROOM : true;
-  const wanted = now.inFlight >= state.limit;
-  return held || memory !== "healthy" || !room || !wanted || state.limit >= slots ? state : { ...state, limit: state.limit + 1 };
-};

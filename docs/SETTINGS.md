@@ -46,6 +46,18 @@ In a script that is `queues: { "gpu:heavy": { slots: 1, resource: "gpu", memoryG
 
 Without `FACTORIFY_QUEUES` a worker has `gpu:heavy=1`, `gpu:light=2`, `render=3` and `agent-bridge=4`, which is another name for `agent`.
 
+### How a worker fills the machine
+
+Every 15 seconds the worker looks at the machine, and decides for each resource, not for each queue, whether one more task fits. All queues that use the GPU share it, as all `general` ones share the processor. Each provider's rate limit is one queue's own.
+
+- **It starts low**: one task on the GPU, two for the processor. While a reading shows room, one more may start, so that the next reading shows what that one did. On the GPU that counts anew from what runs now. An agent or media queue starts with all its slots.
+- **The longest wait goes first.** When that task does not fit, a smaller one behind it may go. After five minutes no other takes its room any more, so its turn comes. This also holds for a run that waits on the control plane, when it is the first in line there.
+- **Memory is counted** where tasks say what they take: together they stay within 95% of the GPU's own memory, or within the machine's memory less what it keeps free (a quarter, at most 32 GB). Where a task on the GPU does not say, another joins only while less than 60% of the GPU's memory is used. A task that is larger than all there is runs alone.
+- **When a resource is full**, half as many tasks may run on it for the next minute, over all its queues together. What runs is never stopped.
+- **A queue never stops.** One task may always run when its resource runs nothing else, whatever was read.
+
+The GPU's load is read on macOS, from an NVIDIA GPU, and from an AMD GPU on Linux. Where it cannot be read, as for an Intel GPU on Linux, the GPU's tasks run one after the other. A machine with several GPUs is planned for as if it had one, with the load of the busiest and the memory of the smallest.
+
 ## Run queues that find their own limit
 
 A run queue is where runs wait on the control plane. Without this, a queue takes up to its `max_concurrency` runs at once. Turned on, each queue finds how many it can take, as TCP finds how fast it can send:

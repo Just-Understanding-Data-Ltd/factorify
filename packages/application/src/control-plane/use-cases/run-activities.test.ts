@@ -58,7 +58,7 @@ describe("worker activity writes", () => {
     const second = await run(
       deps.execRepo.claimNextRun("w2", { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now: new Date() }),
     );
-    expect(second?.job).toMatchObject({ id: "run_a", attempts: 2 });
+    expect(second.claimed?.job).toMatchObject({ id: "run_a", attempts: 2 });
 
     expect(await run(failureCode(record(deps, { workerId: "w1", attempt: 1 })))).toBe("conflict");
     expect(await run(failureCode(record(deps, { workerId: "w2", attempt: 1 })))).toBe("conflict");

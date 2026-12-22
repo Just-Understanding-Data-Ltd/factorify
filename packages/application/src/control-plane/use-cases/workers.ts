@@ -140,7 +140,7 @@ export const claimRun = useCase({
     Effect.gen(function* () {
       const config = deps.configStore.getConfig();
       const { spend, workers } = config;
-      const claimed = yield* deps.execRepo.claimNextRun(workerId, {
+      const { claimed, passedOver } = yield* deps.execRepo.claimNextRun(workerId, {
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
         dailySpendCapMillicents: spend.enforced ? spend.dailyUtcMaxMillicents : null,
         perRunCapMillicents: spend.enforced ? spend.perRunMaxMillicents : null,
@@ -148,17 +148,19 @@ export const claimRun = useCase({
         available,
         now: new Date(),
       });
-      if (!claimed) return { job: null };
+      // The worker keeps room for a run that it has let others pass for long.
+      const waits = passedOver ? { passedOver } : {};
+      if (!claimed) return { job: null, ...waits };
       // The run_claimed event (attempt and lease TTL) committed with the claim.
       deps.instrumentation.announce(claimed.event);
-      if (!spend.enforced) return { job: claimed.job };
+      if (!spend.enforced) return { job: claimed.job, ...waits };
       // The worker checks these before each paid call; only it knows what a call will cost.
       const spendLimits: ClaimSpendLimits = {
         perRunMaxMillicents: spend.perRunMaxMillicents,
         allowedBilledProviders: spend.allowedBilledProviders,
         runSpentMillicents: claimed.job.cost_millicents,
       };
-      return { job: claimed.job, spendLimits };
+      return { job: claimed.job, ...waits, spendLimits };
     }),
 });
 

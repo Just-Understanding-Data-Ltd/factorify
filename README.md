@@ -78,7 +78,7 @@ createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent:
 
 `run()` is an Effect that works until it is interrupted. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly.
 
-A *worker queue* says how much of one kind of work the worker may do at once. Each number is a ceiling: the worker does less when memory, the processor, the GPU or a provider's rate limit is full.
+A *worker queue* says how much of one kind of work the worker may do at once, and what it uses up: the GPU, the processor and memory, or a provider's rate limit. Each number is a ceiling. Within it the worker [fills the machine](docs/SETTINGS.md#how-a-worker-fills-the-machine), and does less when something is full.
 
 On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`.
 
@@ -106,7 +106,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |
 | Judges, rework and human review | Working. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#asking-a-person) |
 | Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Agent turns are not metered before they run |
-| Worker queues that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its GPU queues do not grow |
+| Worker queues that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |
 
 ## Switched off until you want it

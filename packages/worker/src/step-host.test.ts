@@ -49,7 +49,8 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const { attempts = 2 } = options;
   const read = readWorkerQueues(options.queues ?? { agent: 2 });
   if (!read.ok) throw new Error(read.message);
-  const queues = makeQueueKeeper(read.queues, () => undefined, options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"]);
+  const clock = { atMs: 0 };
+  const queues = makeQueueKeeper(read.queues, { unlimited: options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"], clock: () => clock.atMs });
   const ledger = makeSpendLedger();
   const abort = new AbortController();
   const host = makeStepHost({
@@ -82,7 +83,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     folders.push(tools.folder);
     return tools;
   };
-  return { srv, base, dir, runId, client, ledger, abort, host, queues, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
+  return { srv, base, dir, runId, client, ledger, abort, host, queues, clock, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
 const node = (body: string) => [process.execPath, "-e", `const fs=require("node:fs");${body}`] as const;
@@ -241,7 +242,7 @@ describe("asking an agent", () => {
   // @spec INV-WF-036
   it("gives the queues in use less when a provider has no room, and no others", async () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
-    const { step, host, queues } = await claimed({ queues: { agent: 4, editor: 4 } });
+    const { step, host, queues, clock } = await claimed({ queues: { agent: 4, editor: 4 } });
     const { askAgent } = await step("draft");
     await run(
       Effect.gen(function* () {
@@ -250,8 +251,8 @@ describe("asking an agent", () => {
         yield* Effect.flip(askAgent({ instanceId: "claude", prompt: "one" }));
       }).pipe(Effect.scoped),
     );
-    queues.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 0);
-    expect(queues.totals().limit).toBe(4);
+    queues.look({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 });
+    expect(queues.limit()).toBe(4);
     await run(
       Effect.gen(function* () {
         const editor = yield* Scope.make();
@@ -261,9 +262,10 @@ describe("asking an agent", () => {
         yield* Effect.flip(askAgent({ instanceId: "claude", prompt: "two" }));
       }).pipe(Effect.scoped),
     );
-    queues.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 24 * 3600 * 1000);
+    clock.atMs = 24 * 3600 * 1000;
+    queues.look({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 });
     // The queue for agents went from 4 to 2 and then to 1, and the other is as it was.
-    expect(queues.totals().limit).toBe(3);
+    expect(queues.limit()).toBe(3);
   });
 
   it("refuses a paid agent when the run had spent its limit before this step", async () => {

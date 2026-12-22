@@ -306,7 +306,7 @@ describe("workflow schedules on the control-plane database", () => {
       deps.workerRegistry.register({ workerId: "w1", hostSlug: "studio", name: "w1", capabilities: [], workflows: ["article@1"], maxConcurrency: 4 }),
     );
     const job = must(
-      await Effect.runPromise(deps.execRepo.claimNextRun("w1", { leaseTtlSec: 3600, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now: new Date() })),
+      (await Effect.runPromise(deps.execRepo.claimNextRun("w1", { leaseTtlSec: 3600, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now: new Date() }))).claimed,
       "a claimed run",
     ).job;
     const [sleeping, queued] = earlier.filter((id) => id !== job.id);

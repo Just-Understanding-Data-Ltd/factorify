@@ -1,2 +1,3 @@
 /** The parts of this domain that are safe in a browser. */
 export * from "./worker-queues";
+export * from "./resource-plan";

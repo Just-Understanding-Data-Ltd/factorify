@@ -73,7 +73,7 @@ const addRun = (
 };
 
 const claim = async (t: UseCaseTestDeps, workerId: string, now: Date = T0) =>
-  (await run(t.deps.execRepo.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now })))?.job ??
+  (await run(t.deps.execRepo.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now }))).claimed?.job ??
   null;
 
 const lease = (t: UseCaseTestDeps, runId: string) =>

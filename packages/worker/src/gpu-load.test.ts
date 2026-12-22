@@ -13,14 +13,15 @@ describe("the GPU's load on macOS", () => {
 });
 
 describe("the load of an NVIDIA GPU", () => {
-  it("is that of the busiest one", () => {
-    expect(parseNvidiaSmi("12, 1024, 24576\n97, 12288, 24576\n")).toEqual({ gpuBusy: 0.97, gpuMemoryFull: 0.5 });
+  it("is that of the busiest one, with the memory of the smallest", () => {
+    expect(parseNvidiaSmi("0, 0, 24576\n0, 0, 12288\n").gpuMemoryTotalGb).toBe(12);
+    expect(parseNvidiaSmi("12, 1024, 24576\n97, 12288, 24576\n")).toEqual({ gpuBusy: 0.97, gpuMemoryFull: 0.5, gpuMemoryTotalGb: 24 });
   });
 
   it("is unknown where the GPU cannot say, or answers with something else", () => {
-    expect(parseNvidiaSmi("[N/A], 6144, 24576\n")).toEqual({ gpuBusy: undefined, gpuMemoryFull: 0.25 });
-    expect(parseNvidiaSmi("No devices were found")).toEqual({ gpuBusy: undefined, gpuMemoryFull: undefined });
-    expect(parseNvidiaSmi("")).toEqual({ gpuBusy: undefined, gpuMemoryFull: undefined });
+    expect(parseNvidiaSmi("[N/A], 6144, 24576\n")).toEqual({ gpuBusy: undefined, gpuMemoryFull: 0.25, gpuMemoryTotalGb: 24 });
+    expect(parseNvidiaSmi("No devices were found")).toEqual({ gpuBusy: undefined, gpuMemoryFull: undefined, gpuMemoryTotalGb: undefined });
+    expect(parseNvidiaSmi("")).toEqual({ gpuBusy: undefined, gpuMemoryFull: undefined, gpuMemoryTotalGb: undefined });
   });
 });
 
@@ -37,13 +38,13 @@ describe("the load of an AMD GPU on Linux", () => {
   it("ignores the small memory of a GPU that shares the host's", () => {
     card("card0", { gpu_busy_percent: "42", mem_info_vram_used: "2000000000", mem_info_vram_total: String(2 * 1024 ** 3) });
     card("card0-DP-1", {});
-    expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.42, gpuMemoryFull: undefined });
+    expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.42, gpuMemoryFull: undefined, gpuMemoryTotalGb: undefined });
   });
 
   it("counts the memory of a GPU that has its own, and takes the busiest", () => {
     card("card0", { gpu_busy_percent: "3" });
     card("card1", { gpu_busy_percent: "88", mem_info_vram_used: String(6 * 1024 ** 3), mem_info_vram_total: String(24 * 1024 ** 3) });
-    expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.88, gpuMemoryFull: 0.25 });
+    expect(readAmdGpus(drm)).toEqual({ gpuBusy: 0.88, gpuMemoryFull: 0.25, gpuMemoryTotalGb: 24 });
   });
 
   it("is unknown for another driver, and without one", () => {

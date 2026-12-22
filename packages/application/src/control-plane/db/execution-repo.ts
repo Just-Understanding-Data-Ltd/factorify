@@ -44,10 +44,19 @@ interface LeaseRenewal {
 }
 
 /** A run that was just leased to a worker, and its run_claimed event to announce. */
-export interface ClaimedRun {
+interface ClaimedRun {
   readonly job: RunRow;
   readonly event: FactoryEventEnvelope;
 }
+
+/** The answer to a claim. */
+export interface RunClaim {
+  readonly claimed: ClaimedRun | undefined;
+  /** What the first run in line needs that this worker could take but for the room; absent when there is none. */
+  readonly passedOver: ReadonlyArray<string> | undefined;
+}
+
+const NOTHING_TO_CLAIM = { leased: undefined, passedOver: undefined };
 
 const RunningLeases = Schema.Array(
   Schema.Struct({
@@ -151,14 +160,15 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   /**
    * The highest-priority queued run this worker may take now: claimable (no retry backoff left),
    * on a queue that admits one more run (INV-DISPATCH-008), of a workflow the worker registered, and
-   * put down for no capability it lacks (INV-DISPATCH-006). Runs that fail a check are skipped for the
-   * next one. A run without a workflow is never claimed.
+   * put down for no capability it lacks or has no room for (INV-DISPATCH-006). Runs that fail a check are
+   * skipped for the next one, and `passedOver` is what the first needs that only lacks the room. A run
+   * without a workflow is never claimed.
    */
   const nextClaimable = (
-    capabilities: ReadonlyArray<string>,
-    workflows: ReadonlyArray<string>,
+    { capabilities, workflows, withRoom }: { readonly capabilities: ReadonlyArray<string>; readonly workflows: ReadonlyArray<string>; readonly withRoom: ReadonlyArray<string> },
     { at, perRunCapMillicents, rules }: { readonly at: string; readonly perRunCapMillicents: number | null; readonly rules: QueueRules },
   ) => {
+    let passedOver: ReadonlyArray<string> | undefined;
     const admitted = new Map<string, boolean>();
     const queueAdmits = (queueId: string): boolean => {
       const known = admitted.get(queueId);
@@ -186,9 +196,11 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       const candidate = decodeClaimCandidate(row);
       if (!workflows.includes(workflowKey({ name: candidate.workflow_name, version: candidate.workflow_version }))) continue;
       const required = Option.getOrElse(decodeStrings(candidate.required_capabilities), () => []);
-      if (queueAdmits(candidate.queue_id) && hasCapabilities(capabilities, required)) return candidate;
+      if (!hasCapabilities(capabilities, required) || !queueAdmits(candidate.queue_id)) continue;
+      if (hasCapabilities(withRoom, required)) return { candidate, passedOver };
+      passedOver ??= required;
     }
-    return undefined;
+    return { candidate: undefined, passedOver };
   };
 
   return {
@@ -297,11 +309,11 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         readonly available?: ReadonlyArray<string> | undefined;
         readonly now: Date;
       },
-    ): Effect.Effect<ClaimedRun | null, ControlPlaneError> =>
+    ): Effect.Effect<RunClaim, ControlPlaneError> =>
       db
         .withImmediateTx(() => {
           const worker = workerClaimProfile(db.orm, workerId);
-          if (worker?.status !== "online" || worker.runningLeases >= worker.maxConcurrency) return null;
+          if (worker?.status !== "online" || worker.runningLeases >= worker.maxConcurrency) return NOTHING_TO_CLAIM;
           const at = params.now.toISOString();
           const perRunCapMillicents = params.perRunCapMillicents ?? null;
 
@@ -313,15 +325,14 @@ export const makeExecutionRepo = (db: SqliteDb) => {
                 + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - cost_millicents)), 0) FROM factory_runs
                   WHERE status = 'running') AS total`),
             );
-            if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return null;
+            if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return NOTHING_TO_CLAIM;
           }
 
-          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, {
-            at,
-            perRunCapMillicents,
-            rules: params.queueRules,
-          });
-          if (!candidate) return null;
+          const { candidate, passedOver } = nextClaimable(
+            { ...worker, withRoom: capabilitiesWithRoom(worker.capabilities, params.available) },
+            { at, perRunCapMillicents, rules: params.queueRules },
+          );
+          if (!candidate) return { leased: undefined, passedOver };
           const attempt = candidate.attempts + 1;
           const claimed = transitionRun(db.orm, {
             runId: candidate.id,
@@ -339,17 +350,17 @@ export const makeExecutionRepo = (db: SqliteDb) => {
             at,
             event: { stageId: candidate.current_stage, workerId, detail: { leaseTtlSec: params.leaseTtlSec } },
           });
-          if (!claimed.ok) return null;
+          if (!claimed.ok) return NOTHING_TO_CLAIM;
           openAttempt(db.orm, { runId: candidate.id, attempt, workerId, stageId: candidate.current_stage, at });
-          return { runId: candidate.id, event: claimed.event };
+          return { leased: { runId: candidate.id, event: claimed.event }, passedOver };
         })
         .pipe(
-          Effect.flatMap((claimed) =>
-            claimed
+          Effect.flatMap(({ leased, passedOver }) =>
+            leased
               ? db
-                  .get(RunRow, `SELECT * FROM factory_runs WHERE id = ?`, [claimed.runId])
-                  .pipe(Effect.map((job) => (job ? { job, event: claimed.event } : null)))
-              : Effect.succeed(null),
+                  .get(RunRow, `SELECT * FROM factory_runs WHERE id = ?`, [leased.runId])
+                  .pipe(Effect.map((job) => ({ claimed: job && { job, event: leased.event }, passedOver })))
+              : Effect.succeed({ claimed: undefined, passedOver }),
           ),
         ),
 

@@ -11,11 +11,11 @@
 
 ## Invariant Summary
 
-**Total invariants**: 124
+**Total invariants**: 130
 
 **By enforcement type**:
 
-- integration_test: 123
+- integration_test: 129
 - linter: 1
 
 **By subsystem**:
@@ -35,7 +35,7 @@
 - journal: 8
 - child-runs: 5
 - activities: 2
-- worker-queues: 3
+- worker-queues: 8
 - leaving: 3
 - waits: 5
 - rewind: 4
@@ -51,7 +51,7 @@
 - answers: 2
 - webhooks: 1
 - events: 1
-- queues: 5
+- queues: 6
 - agents: 2
 - checks: 5
 - engine: 1

@@ -40,7 +40,7 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
     // Without a control plane a file has no labels, and nothing else is missing.
     client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
     runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
-    queues: makeQueueKeeper([], undefined, mediaCapabilities(media)),
+    queues: makeQueueKeeper([], { unlimited: mediaCapabilities(media) }),
     signal: new AbortController().signal,
     spendLimits: options.spendLimits,
     ledger,

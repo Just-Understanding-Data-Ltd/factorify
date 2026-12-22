@@ -5,14 +5,18 @@
  */
 export {
   type HostLoad,
-  initialQueueState,
-  nextQueueState,
+  initialResourceState,
+  mayStart,
+  nextResourceState,
+  nextToStart,
   parseWorkerQueues,
   readWorkerQueues,
+  resourceKey,
+  type ResourceState,
+  type WaitingTask,
   type WorkerQueue,
   workerQueue,
   type WorkerQueueSettings,
-  type WorkerQueueState,
   workerQueueText,
   type WorkerResource,
 } from "@tx-agent-kit/hosts/api";

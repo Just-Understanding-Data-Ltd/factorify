@@ -65,13 +65,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     let inFlight = 0;
     let claiming = false;
     const maxConcurrency = opts.queues.reduce((sum, { slots }) => sum + slots, 0);
-    const queues = makeQueueKeeper(
-      opts.queues,
-      ({ name }, from, to) => {
-        process.stdout.write(`Worker queue ${name}: ${from} -> ${to}\n`);
-      },
+    const queues = makeQueueKeeper(opts.queues, {
       unlimited,
-    );
+      onBackOff: (resource, from, to) => {
+        process.stdout.write(`No room (${resource}): ${from} -> ${to} tasks at once\n`);
+      },
+    });
     const readHostLoad = makeHostLoadReader();
     const activeAborts = new Set<(reason: AttemptAbortReason) => void>();
     // A job stopped by shutdown still holds its lease, so it reports its spend once deregister
@@ -110,11 +109,11 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       if (heartbeatRunning) return Effect.void;
       heartbeatRunning = true;
       const load = readHostLoad();
-      queues.adjust(load, Date.now());
+      queues.look(load);
       return client
         .heartbeat({
           inFlight,
-          cwnd: queues.totals().limit,
+          cwnd: queues.limit(),
           ramFreeGb: load.ramFreeGb,
           swapUsedMb: load.swapUsedMb,
           diskFreeGb: load.diskFreeGb,
@@ -161,7 +160,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
 
     const pollOnce = (): Effect.Effect<void> => {
       // One claim at a time: the next one asks with the room this one leaves.
-      if (draining || claiming || inFlight >= maxConcurrency) return Effect.void;
+      if (draining || claiming) return Effect.void;
+      if (inFlight >= maxConcurrency) return Effect.sync(queues.takeNoRuns);
       claiming = true;
       // Counted before the claim, so stop() waits for a job whose claim is still being answered.
       inFlight += 1;
@@ -185,8 +185,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
       return Effect.gen(function* () {
         // The run itself holds no room: its steps take their own.
-        const claimed = yield* queues.askWithRoom((available) =>
-          client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null, spendLimits: undefined }))),
+        const claimed = yield* queues.claimWithRoom((available) =>
+          client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null }))),
         );
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
@@ -344,6 +344,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           stopAside.abort();
           oauthManager.stopAll();
           clearInterval(heartbeatTimer);
+          queues.takeNoRuns();
           // Every step is bounded so the whole stop fits the service manager's stop timeout.
           const budget = shutdownBudget(opts.shutdownGraceMs);
           yield* client.drain(budget.drainTimeoutMs).pipe(Effect.ignore);

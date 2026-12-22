@@ -6,7 +6,7 @@ import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
-import { listWorkers } from "../use-cases/workers";
+import { claimRun, listWorkers } from "../use-cases/workers";
 
 useWorkflowTest();
 
@@ -351,6 +351,23 @@ describe("claiming", () => {
     expect(yield* t.claim("gpu")).toBeNull();
     expect(yield* t.claim("both", ["gpu"])).toBeNull();
     expect((yield* t.claim("both", ["gpu", "render"]))?.id).toBe("r1");
+  })));
+
+  // @spec INV-WF-062
+  it("tells a worker what the first run in line needs that it had no room for, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.register("gpu", { capabilities: ["film", "thumb"] });
+    const ask = (workerId: string, available: ReadonlyArray<string>) => claimRun.run(t.deps, { workerId, available });
+    for (const [id, needs] of [["r1", "film"], ["r2", "thumb"], ["r3", "render"]] as const) {
+      yield* t.push(id);
+      yield* (yield* t.take(id)).elsewhere("next", [needs]);
+      later(1000);
+    }
+    expect(yield* ask("gpu", ["thumb"])).toMatchObject({ job: { id: "r2" }, passedOver: ["film"] });
+    expect(yield* ask("gpu", [])).toEqual({ job: null, passedOver: ["film"] });
+    // Not what this worker never registered.
+    expect(yield* ask("w1", [])).toEqual({ job: null });
+    expect((yield* ask("gpu", ["film"])).job?.id).toBe("r1");
+    expect(yield* ask("gpu", ["film", "thumb"])).toEqual({ job: null });
   })));
 
   it("gives one run to one of two workers that ask at once", () => Effect.runPromise(Effect.gen(function* () {
