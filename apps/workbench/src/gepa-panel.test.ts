@@ -1,32 +1,20 @@
 import { describe, it } from "vitest";
-import { Command, UiSchema } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import type { BanditArmRow, BanditsPageData, GepaState } from "./domain/types";
 import { SetBanditArmStatusCommand, TriggerGepaCommand } from "./queries";
 import { BanditsPage } from "./pages/bandits-page";
 import { navigatePush, WorkbenchRoute } from "./routes";
+import { anyAnswer, button } from "./testing";
+import { armRow } from "./testing/fixtures";
 
 const { text } = Locator;
-const { label, role } = HtmlLocator;
-const button = (name: string) => role("button", { name });
+const { label } = HtmlLocator;
 
-const arm = (over: Partial<BanditArmRow>): BanditArmRow => ({
-  id: "arm-1",
-  factory_id: "articles",
-  slug: "dry",
-  status: "active",
-  optimizer: null,
-  config_json: "{}",
-  trials: 3,
-  successes: 1,
-  reward_sum: 1,
-  ...over,
-});
 const proposal = { runId: "run_gepa_1", agent: "writer", diagnosis: "The point comes late", before: "Write in Markdown.", after: "Lead with the point." };
-const candidate = arm({ id: "arm-2", slug: "dry-gepa-1", status: "candidate", optimizer: "gepa", proposal });
+const candidate = armRow({ id: "arm-2", slug: "dry-gepa-1", status: "candidate", optimizer: "gepa", proposal });
 
-const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [arm({ onFrontier: true })], factory?: string) => {
+const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [armRow({ onFrontier: true })], factory?: string) => {
   const data: BanditsPageData = {
     arms,
     gepa: { enabled: true, howToEnable: null, factories: [{ factoryId: "articles", agents: ["writer"], proposal: null }], ...gepa },
@@ -36,10 +24,6 @@ const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [arm
   };
   return HtmlScene.start(BanditsPage, factory === undefined ? {} : { factory }).loaded("data", data).loaded("providers", []);
 };
-
-const Answered = UiSchema.TaggedEnum({ Answered: {} });
-const answered = () => Answered.Answered();
-const ends = Command.match({ onSuccess: answered, onFailure: answered });
 
 describe("GEPA in the workbench", () => {
   it("says how to switch it on while it is off, and offers nothing", () => {
@@ -54,7 +38,7 @@ describe("GEPA in the workbench", () => {
   });
 
   it("asks for a proposal for a factory that opted in", () => {
-    page({}).expect(text("frontier")).toExist().click(button("Propose for articles")).expectHas(TriggerGepaCommand.make({ factoryId: "articles" }).pipe(ends));
+    page({}).expect(text("frontier")).toExist().click(button("Propose for articles")).expectHas(TriggerGepaCommand.make({ factoryId: "articles" }).pipe(anyAnswer));
   });
 
   it("links to the last proposal, and says when no worker can carry it out", () => {
@@ -66,15 +50,15 @@ describe("GEPA in the workbench", () => {
   });
 
   it("shows why and what a candidate changes, and lets a person activate or retire it", () => {
-    const open = () => page({}, [arm({}), candidate]);
+    const open = () => page({}, [armRow(), candidate]);
     open()
       .expect(text("The point comes late")).toExist()
       .expect(label("Instructions now")).toHaveText("Write in Markdown.")
       .expect(label("Proposed instructions")).toHaveText("Lead with the point.")
       .click(button("Activate dry-gepa-1"))
-      .expectHas(SetBanditArmStatusCommand.make({ armId: "arm-2", status: "active" }).pipe(ends));
+      .expectHas(SetBanditArmStatusCommand.make({ armId: "arm-2", status: "active" }).pipe(anyAnswer));
     open().click(button("From run run_gepa_1")).expectHas(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_gepa_1" }, search: {} })));
-    open().click(button("Retire dry-gepa-1")).expectHas(SetBanditArmStatusCommand.make({ armId: "arm-2", status: "retired" }).pipe(ends));
+    open().click(button("Retire dry-gepa-1")).expectHas(SetBanditArmStatusCommand.make({ armId: "arm-2", status: "retired" }).pipe(anyAnswer));
     page({}, [{ ...candidate, status: "retired" }]).expect(button("Activate dry-gepa-1")).toBeAbsent();
   });
 });

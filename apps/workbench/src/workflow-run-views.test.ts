@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
 import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
 import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
-import { entry, olderRunData, worker, workflowRunData } from "./testing/fixtures";
+import { Answered, anyAnswer, button } from "./testing";
+import { entry, factoryRow, olderRunData, worker, workflowRunData } from "./testing/fixtures";
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { WorkbenchApiError } from "./domain/errors";
@@ -16,9 +16,7 @@ import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { AnnotateDetailPanel } from "./pages/annotate-page";
 
 const { attr, inside, text } = Locator;
-const { role } = HtmlLocator;
 const row = (key: string) => attr("data-entry", key);
-const button = (name: string | RegExp) => role("button", { name });
 
 const open = (data: WorkflowHierarchyData, props: { readonly tab?: string; readonly stage?: string } = {}) =>
   HtmlScene.start(WorkflowDetailPage, { runId: data.run.id, ...props }).loaded("hierarchy", data);
@@ -37,13 +35,9 @@ const machinery = Locator.make("the words of the machinery", (root) =>
   ),
 );
 
-/** What a command's answer turns into; a scene compares only what was asked. */
-const Answered = UiSchema.TaggedEnum({ Answered: {} });
-const answered = () => Answered.Answered();
-
 /** The request to go back to an entry of run_1, with or without a note. */
 const rewind = (fromStage: string, note?: string) =>
-  ResumeRunCommand.make({ runId: "run_1", fromStage, invalidateDownstream: true, ...(note ? { note } : {}) }).pipe(Command.match({ onSuccess: answered, onFailure: answered }));
+  ResumeRunCommand.make({ runId: "run_1", fromStage, invalidateDownstream: true, ...(note ? { note } : {}) }).pipe(anyAnswer);
 
 /** The answer to a review that sends run_1 back to an entry. */
 const reviewRewind = (rewindToStage: string) =>
@@ -52,7 +46,7 @@ const reviewRewind = (rewindToStage: string) =>
     signalName: "human_approval",
     payloadJson: JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage }, null, 2),
     wakeRun: true,
-  }).pipe(Command.match({ onSuccess: answered, onFailure: answered }));
+  }).pipe(anyAnswer);
 
 const article: ReadonlyArray<RunEntry> = [
   entry("facts", 1, 2, { costMillicents: 12_000 }),
@@ -354,7 +348,6 @@ describe("where a run is, in a list", () => {
 });
 
 describe("the factories card", () => {
-  const factory = (id: string, over: Partial<FactoryRow>): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", ...over });
   const card = (rows: ReadonlyArray<FactoryRow>) =>
     HtmlScene.start(
       Html.component({ name: "Card", model: Schema.Struct({}), message: Answered }).make({
@@ -367,8 +360,8 @@ describe("the factories card", () => {
 
   it("names a factory's workflow and version, or says that it has none", () => {
     card([
-      factory("articles", { workflow_name: "article", workflow_version: 2 }),
-      factory("clips", { workflow_name: null, workflow_version: null }),
+      factoryRow("articles", { workflow_name: "article", workflow_version: 2 }),
+      factoryRow("clips", { workflow_name: null, workflow_version: null }),
     ])
       .expect(attr("data-factory", "articles")).toHaveText(/workflow article@2/)
       .expect(attr("data-factory", "clips")).toHaveText(/No workflow, so it can take no runs/);
