@@ -17,6 +17,7 @@ import { type Command, type CommandResult, printed, runCommand } from "./command
 import { diagnose } from "./commands/diagnose";
 import { approve, reject, review, sendBack } from "./commands/review";
 import { status } from "./commands/status";
+import { update } from "./commands/update";
 import { verticals } from "./commands/verticals";
 import { watch } from "./commands/watch";
 import { makeControlPlane } from "./control-plane";
@@ -35,6 +36,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["cancel", cancel],
   ["watch", watch],
   ["verticals", verticals],
+  ["update", update],
 ]);
 
 interface FactorifyCliOptions {
