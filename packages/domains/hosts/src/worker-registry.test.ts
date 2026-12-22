@@ -107,10 +107,22 @@ describe("worker registry", () => {
     expect(await loadOf()).toBeNull();
   });
 
+  it("lets a drained worker take runs again, but brings no worker back that is gone", async () => {
+    const { db, registry, statusOf } = setup();
+    await run(registry.register(register));
+    await run(registry.drain("w1"));
+    expect(await run(registry.resume("w1"))).toBe("online");
+    expect(statusOf("w1")).toBe("online");
+    markWorkerOffline(db, "w1");
+    expect(await run(registry.resume("w1"))).toBe("offline");
+    expect(statusOf("w1")).toBe("offline");
+  });
+
   it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {
     const { db, registry, statusOf } = setup();
     expect(await run(registry.heartbeat("ghost", { inFlight: 0 }))).toBe(false);
     expect(await run(registry.drain("ghost"))).toBe(false);
+    expect(await run(registry.resume("ghost"))).toBeUndefined();
     expect(db.select().from(workerHeartbeats).all()).toEqual([]);
     expect(statusOf("ghost")).toBeUndefined();
   });

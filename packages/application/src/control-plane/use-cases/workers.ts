@@ -11,8 +11,15 @@ import type { ClaimSpendLimits } from "../worker-runtime";
 
 export const listWorkers = useCase({
   ...contract.listWorkers,
-  deps: ["workerRegistry"],
-  run: (deps) => deps.workerRegistry.list().pipe(Effect.map((workers) => ({ workers })), Effect.mapError(fromDomainError)),
+  deps: ["workerRegistry", "enterpriseRepo"],
+  run: (deps) =>
+    Effect.gen(function* () {
+      const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
+      const { runs } = yield* deps.enterpriseRepo.listRunsKeyset({ status: "running", limit: 200 });
+      const heldBy = (workerId: string) =>
+        runs.filter((run) => run.leased_by_worker === workerId).map(({ id, title, current_stage }) => ({ runId: id, title, step: current_stage }));
+      return { workers: workers.map((worker) => ({ ...worker, holds: heldBy(worker.worker_id) })) };
+    }),
 });
 
 export const registerWorker = useCase({
@@ -81,10 +88,14 @@ export const renewWorkerLease = useCase({
     }),
 });
 
+/**
+ * The worker token is shared by every worker and the operator CLI, so a drain through it is recorded
+ * as the token's, never as the drained worker's own; without it, as the operator's.
+ */
+const actorOf = (caller: typeof CallerSchema.Type) => (caller === "worker" ? "worker-token" : "operator");
+
 export const drainWorker = useCase({
   ...contract.drainWorker,
-  // The worker token is shared by every worker and the operator CLI, so a drain through it is
-  // recorded as the token's, never as the drained worker's own; without it, as the operator's.
   input: Schema.Struct({ ...contract.drainWorker.input.fields, caller: CallerSchema }),
   deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus"],
   run: (deps, { workerId, caller }) =>
@@ -93,11 +104,29 @@ export const drainWorker = useCase({
       if (!drained) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
       }
-      const actor = caller === "worker" ? "worker-token" : "operator";
+      const actor = actorOf(caller);
       yield* deps.enterpriseRepo.recordAudit({ actor, action: "worker.drained", resourceType: "worker", resourceId: workerId });
       yield* deps.instrumentation.emit({ eventType: "worker_drained", actor, workerId });
       deps.bus.emit("worker.draining", { workerId });
       return { ok: true as const, status: "draining" as const };
+    }),
+});
+
+export const resumeWorker = useCase({
+  ...contract.resumeWorker,
+  input: Schema.Struct({ ...contract.resumeWorker.input.fields, caller: CallerSchema }),
+  deps: ["workerRegistry", "enterpriseRepo", "instrumentation", "bus"],
+  run: (deps, { workerId, caller }) =>
+    Effect.gen(function* () {
+      const status = yield* deps.workerRegistry.resume(workerId).pipe(Effect.mapError(fromDomainError));
+      if (status === undefined) {
+        return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
+      }
+      const actor = actorOf(caller);
+      yield* deps.enterpriseRepo.recordAudit({ actor, action: "worker.resumed", resourceType: "worker", resourceId: workerId });
+      yield* deps.instrumentation.emit({ eventType: "worker_resumed", actor, workerId });
+      deps.bus.emit("worker.resumed", { workerId });
+      return { ok: true as const, status };
     }),
 });
 
@@ -237,6 +266,7 @@ export const workerUseCases = [
   heartbeatWorker,
   renewWorkerLease,
   drainWorker,
+  resumeWorker,
   deregisterWorker,
   claimRun,
   completeStage,

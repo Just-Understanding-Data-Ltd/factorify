@@ -137,6 +137,7 @@ const OF_THE_REST: Readonly<Record<string, Line>> = {
   queue_draining: ({ queueId }) => `The queue "${queueId}" takes nothing new.`,
   worker_registered: (event) => `The worker ${event.workerId} (${textIn(event, "hostSlug")}) is online.`,
   worker_drained: ({ workerId }) => `The worker ${workerId} takes nothing new.`,
+  worker_resumed: ({ workerId }) => `The worker ${workerId} takes runs again.`,
   worker_deregistered: (event) => {
     const runs = numberIn(event, "releasedRuns");
     return `The worker ${event.workerId} stopped${runs > 0 ? ` and let go of ${counted(runs, "run")}` : ""}.`;

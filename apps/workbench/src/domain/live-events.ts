@@ -20,6 +20,7 @@ export const LIVE_EVENT_NAMES = [
   "worker.registered",
   "worker.heartbeat",
   "worker.draining",
+  "worker.resumed",
   "worker.deregistered",
   "worker.reclaimed",
   "approval.resolved",

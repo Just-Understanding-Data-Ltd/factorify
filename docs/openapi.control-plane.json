@@ -2717,6 +2717,7 @@
               "worker_lease_renewed",
               "worker_lease_lost",
               "worker_drained",
+              "worker_resumed",
               "worker_deregistered",
               "worker_reclaimed",
               "worker_complete_retried",
@@ -9086,6 +9087,45 @@
             "operatorBasic": []
           },
           {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/resume": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline. Callable by the worker or an operator.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {

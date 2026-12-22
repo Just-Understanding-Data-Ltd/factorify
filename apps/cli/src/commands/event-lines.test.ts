@@ -78,6 +78,7 @@ it.each<[string, PlaneEvent["payload"], string | undefined]>([
   ["andon_triggered", { signature: "timeout", failures: 5 }, 'The queue "default" runs one at a time until one passes: 5 runs in a row failed with timeout.'],
   ["worker_registered", { hostSlug: "studio" }, "The worker w1 (studio) is online."],
   ["worker_drained", {}, "The worker w1 takes nothing new."],
+  ["worker_resumed", {}, "The worker w1 takes runs again."],
   ["worker_deregistered", { releasedRuns: 0 }, "The worker w1 stopped."],
   ["worker_deregistered", { releasedRuns: 2 }, "The worker w1 stopped and let go of 2 runs."],
   ["worker_reclaimed", { offlineCount: 1, reclaimedRuns: 2 }, "1 worker went away."],

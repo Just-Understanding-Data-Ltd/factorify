@@ -18,6 +18,7 @@ import {
   listWorkers,
   registerWorker,
   renewWorkerLease,
+  resumeWorker,
 } from "./workers";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
 import { sendRunSignal } from "./workflow-signals";
@@ -108,10 +109,42 @@ describe("worker use cases", () => {
     close();
   });
 
-  it("asks an unknown worker to re-register and cannot drain it", async () => {
+  it("lists the runs each worker holds, and where they are", async () => {
+    const { deps, close } = await setup();
+    await run(registerWorker.run(deps, register));
+    await run(registerWorker.run(deps, { ...register, workerId: "w2" }));
+    const items = ["r1", "r2"].map((runId) => ({ runId, title: `Film ${runId}`, payloadJson: "{}" }));
+    await run(deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items }));
+    const held = async () => new Map((await run(listWorkers.run(deps, {}))).workers.map(({ worker_id, holds }) => [worker_id, holds]));
+    expect(await held()).toEqual(new Map([["w1", []], ["w2", []]]));
+
+    const job = (await run(claimRun.run(deps, { workerId: "w1" }))).job;
+    await run(deps.runWorkflow.startStep("w1", { runId: job?.id ?? "", attempt: job?.attempts ?? 0, name: "render", kind: "step" }));
+    expect(await held()).toEqual(new Map([["w1", [{ runId: job?.id, title: job?.title, step: "render" }]], ["w2", []]]));
+    close();
+  });
+
+  it("lets a drained worker take runs again, and leaves any other as it is", async () => {
+    const { deps, events, close } = await setup();
+    const statusOf = async () => (await run(listWorkers.run(deps, {}))).workers[0]?.status;
+    await run(registerWorker.run(deps, register));
+    await run(drainWorker.run(deps, { workerId: "w1", caller: "worker" }));
+    expect(await run(resumeWorker.run(deps, { workerId: "w1", caller: "worker" }))).toEqual({ ok: true, status: "online" });
+    expect(await statusOf()).toBe("online");
+    expect(await auditOf(deps, "w1")).toEqual(["worker-token worker.drained", "worker-token worker.resumed", "worker:w1 worker.registered"]);
+    expect(events.map(({ type }) => type).slice(-2)).toEqual(["worker_resumed", "worker.resumed"]);
+
+    const { retry } = deps.configStore.getConfig();
+    await run(deps.execRepo.reclaimStaleWorkers({ ttlSec: 60, retry, now: new Date(Date.now() + 3_600_000) }));
+    expect(await run(resumeWorker.run(deps, { workerId: "w1", caller: "operator" }))).toEqual({ ok: true, status: "offline" });
+    close();
+  });
+
+  it("asks an unknown worker to re-register, and can neither drain nor resume it", async () => {
     const { deps, close } = await setup();
     expect(await run(failureCode(heartbeatWorker.run(deps, { workerId: "ghost", inFlight: 0 })))).toBe("not_found");
     expect(await run(failureCode(drainWorker.run(deps, { workerId: "ghost", caller: "operator" })))).toBe("not_found");
+    expect(await run(failureCode(resumeWorker.run(deps, { workerId: "ghost", caller: "operator" })))).toBe("not_found");
     close();
   });
 });
