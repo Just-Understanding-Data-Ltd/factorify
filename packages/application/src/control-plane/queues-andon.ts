@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { makeAlerts } from "@tx-agent-kit/audit";
-import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
+import { resolveRunArm, scoreReward } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
@@ -51,6 +51,7 @@ const CompletingRunRows = Schema.Array(
     arm_id: Schema.String,
     attempts: Schema.Number,
     manifest_json: Schema.String,
+    rubric_score: Schema.NullOr(Schema.Number),
   }),
 );
 /** A queue's andon counter. */
@@ -364,7 +365,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const outcome = yield* deps.db.withImmediateTx(() => {
           const [run] = Schema.decodeUnknownSync(CompletingRunRows)(
-            deps.db.orm.all(sql`SELECT factory_id, queue_id, arm_id, attempts, manifest_json FROM factory_runs WHERE id = ${input.runId}`),
+            deps.db.orm.all(sql`SELECT factory_id, queue_id, arm_id, attempts, manifest_json, rubric_score FROM factory_runs WHERE id = ${input.runId}`),
           );
           if (!run) return { kind: "not_found" as const };
           // A run asked to cancel while this attempt ran ends cancelled, whatever it reports (INV-DUR-007).
@@ -477,13 +478,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
           if (cancelRequest !== undefined) finishCancelRequest(deps.db.orm, input.runId, ts);
 
-          // A Beta reward lives in [0, 1]: an out-of-range score must not drive reward_sum negative.
           // Only a run that passed or failed is a trial of its arm. A requeued run has not finished,
           // and a cancelled one was stopped from outside, as was one whose worker stopped or whose
           // spend was refused: each records the attempt's cost only.
           const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
           const trial = nextStatus === "passed" || (nextStatus === "failed" && failureKind === "stage");
-          const reward = trial && input.ok ? Math.min(1, Math.max(0, (input.rubricScore0to100 ?? 85) / 100)) : 0;
+          const reward = trial && input.ok ? scoreReward(input.rubricScore0to100 ?? run.rubric_score) : 0;
           deps.db.raw
             .prepare(
               `UPDATE bandit_arms

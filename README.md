@@ -74,7 +74,7 @@ Code depends in one direction: `packages/domains` → `packages/application` →
 | Agent turns in a run, through Claude Code, Codex, pi and other CLIs | Working, using each CLI's own login |
 | Spend limits | A daily cap per queue (`spend_cap_millicents`). An overall daily cap, a per-run cap and an allowed-provider list apply once `[spend] enforced = true`. Agent turns are not metered before they run |
 | Running a factory's stages | Working, for stages that say what does their work: an agent's prompt or a command. A factory without any gets a placeholder file |
-| Checks that score the work, and send it back with their notes | Working. The bandit still gives every unscored success the same value |
+| Checks that score the work, and send it back with their notes | Working. A score is optional, and can be recorded after the run |
 | Pausing for a person, who can approve, reject or send back | Working |
 | Worker lanes that follow the host's load | Working on macOS and Linux; the GPU's load is read on macOS only |
 | Benchmarks | Estimates from each arm's past results. No arm is actually re-run |
@@ -100,7 +100,15 @@ Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>
 { id: "film", kind: "render", capabilities: ["gpu:heavy"], run: { command: ["./film.sh"], artifact: "film.mp4" } }
 ```
 
-A command reads the run so far as JSON on stdin, works in a folder that all of the run's stages share, and prints its result. Exit code 75 means "try again later". An `eval` stage answers with JSON holding a `score` from 0 to 100. [How stages run](docs/tx/design/stage-execution-invariants.md) has the exact rules.
+A command reads the run so far as JSON on stdin, works in a folder that all of the run's stages share, and prints its result. Exit code 75 means "try again later". An `eval` stage may answer with JSON holding a `score` from 0 to 100, which must reach the rubric's pass mark.
+
+A score is optional. By default a stage succeeds when it ends without an error, and so does the run. Three settings ask for one: `requireScore` or `rework` on an `eval` stage, and `autoApproveMinScore` on the factory. To score a run later, record the metric `score`:
+
+```sh
+pnpm factorify cp runs.recordMetric --runId run_abc123 --metricKey score --value 82 --unit score --source manual
+```
+
+[How stages run](docs/tx/design/stage-execution-invariants.md) has the exact rules.
 
 Everything in `verticals/` except the example is git-ignored, so private prompts and settings stay out of the repository. See [verticals](verticals/README.md).
 

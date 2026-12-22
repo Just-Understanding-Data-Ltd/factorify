@@ -113,6 +113,7 @@ describe("completeWorkerRun retries", () => {
       .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
       .run(FACTORY);
     const arm = () => db.raw.prepare(`SELECT trials, successes, total_cost_millicents FROM bandit_arms WHERE id = 'default'`).get();
+    const reward = () => db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'default'`).get();
     await push("r1");
     const job = await claim();
     expect(job.attempts).toBe(1);
@@ -161,6 +162,8 @@ describe("completeWorkerRun retries", () => {
     expect((await claim()).attempts).toBe(2);
     expect((await run(complete({ runId: "r1", attempt: 2, ok: true, costMillicents: 100 }))).status).toBe("passed");
     expect(arm()).toEqual({ trials: 1, successes: 1, total_cost_millicents: 300 });
+    // Nothing scored it, so passing is all that is known: the whole reward until a score says otherwise.
+    expect(reward()).toEqual({ reward_sum: 1 });
     expect(spendOf("r1")).toBe(300);
   });
 

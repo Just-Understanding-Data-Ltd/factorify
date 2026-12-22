@@ -224,10 +224,11 @@ export const makeRunStages = (deps: RunStagesDeps) => {
         const gate = evaluateApprovalGate(
           {
             mode: run.approval_mode === "auto_approve" ? "auto_approve" : "needs_human_approve",
-            autoApproveIf: { minRubricScore: run.auto_approve_min_score ?? passMark, maxBlockers: 0, requireDeterministicPass: true },
+            // The factory's own minimum always counts; the pass mark only for work that something scored.
+            autoApproveIf: { minRubricScore: run.auto_approve_min_score ?? (verdict ? passMark : undefined), maxBlockers: 0 },
           },
-          // Nothing has judged this work, so no rule can approve it.
-          { rubricScore0to100: verdict?.score ?? 0, blockerCount: verdict?.blockers ?? 0, deterministicPassed: verdict !== undefined },
+          // Every stage before this one ended without an error, or the run would not be here.
+          { rubricScore0to100: verdict?.score, blockerCount: verdict?.blockers ?? 0, deterministicPassed: true },
         );
         const review = { runId, factoryId: run.factory_id, gateId: stage.id, reason: gate.reason, at };
         if (gate.action === "auto_approved") {

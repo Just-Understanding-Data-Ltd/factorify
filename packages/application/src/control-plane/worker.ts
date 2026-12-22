@@ -21,6 +21,7 @@ export {
 } from "@tx-agent-kit/agents";
 export {
   fillPrompt,
+  needsScore,
   MAX_STAGE_OUTPUT_CHARS,
   readVerdict,
   type StageInput,
