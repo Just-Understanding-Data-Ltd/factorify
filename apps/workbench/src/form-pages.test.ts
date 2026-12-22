@@ -200,6 +200,7 @@ describe("the dashboard", () => {
     runtime: null,
     config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
     configWarnings: [],
+    version: "0.1.0+154221e",
     spendTodayMillicents: 100_000,
   };
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
@@ -220,6 +221,11 @@ describe("the dashboard", () => {
       .expect(text(`Line 7: ${gone.message}`)).toExist()
       .expect(text(`Line 12: ${wrong.message}`)).toExist()
       .expect(role("alert")).toBeAbsent();
+  });
+
+  it("says which version the control plane runs, unless it is too old to know", () => {
+    open().expect(text("Version 0.1.0+154221e")).toExist();
+    HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, version: null }).expect(text("Version")).toBeAbsent();
   });
 
   it("says why a queue runs one at a time, until an operator pauses it", () => {
@@ -255,6 +261,15 @@ describe("the dashboard", () => {
     const show = (over: Partial<WorkerRow>) => HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, workers: [worker("studio-1", over)] });
     const meter = (name: string) => role("meter", { name });
     const queuesOf = (resource: string) => Locator.tag("li").pipe(Locator.inside(role("list", { name: `${resource} queues` })));
+
+    it("says which version it runs, and when that is not the control plane's", () => {
+      const differs = text("Not the control plane's version (0.1.0+154221e). Update this machine, or start the worker again.");
+      show({ version: "0.1.0+154221e" }).expect(text("studio-1 · 0.1.0+154221e")).toExist().expect(differs).toBeAbsent();
+      show({ version: "0.1.0+5319519" }).expect(text("studio-1 · 0.1.0+5319519")).toExist().expect(differs).toExist();
+      show({ version: null }).expect(text("studio-1 · unknown version")).toExist().expect(differs).toExist();
+      show({ version: "0.1.0+5319519", status: "offline" }).expect(differs).toBeAbsent();
+      HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, version: null }).expect(text("control plane's version")).toBeAbsent();
+    });
 
     it("shows how busy its processor and GPU are, as a bar and as a number", () => {
       show({ load })

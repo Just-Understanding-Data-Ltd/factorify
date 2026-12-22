@@ -3,7 +3,7 @@ import { contract } from "./contract";
 
 export const checkHealth = contract({
   id: "admin.health",
-  summary: "Report liveness with online workers, queue count and live event subscribers.",
+  summary: "Report liveness with the version, whether the workbench is built, online workers, queue count and live event subscribers.",
   auth: "tailscale-operator",
   alsoFor: "anyone",
   http: { method: "GET", path: "/health" },

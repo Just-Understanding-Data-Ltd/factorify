@@ -99,10 +99,12 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     path: "/health",
     tag: "Sessions, Bandits & Admin",
     summary: "Whether the control plane is up, and how many workers are online",
-    description: "Returns live service readiness and active worker/queue/SSE counts.",
+    description:
+      "Returns live service readiness and active worker/queue/SSE counts. version is the code that is running: the package's version and the git commit, with .changed after it when tracked files were changed. pageBuilt says whether the workbench's page is there to serve.",
     auth: "tailscale-operator",
     curlExample: "curl $FACTORIFY_URL/health",
-    responseExample: '{"ok":true,"service":"factorify-control-plane","onlineWorkers":1,"queues":3,"sseSubscribers":1}',
+    responseExample:
+      '{"ok":true,"service":"factorify-control-plane","version":"0.1.0+154221e","pageBuilt":true,"onlineWorkers":1,"queues":3,"sseSubscribers":1}',
   },
   {
     method: "GET",

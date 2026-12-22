@@ -57,6 +57,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
       workerId: "w1",
       hostSlug: "studio",
       name: "Studio",
+      version: "1.4.0",
       queues: [workerQueue("agent", 1)],
       capabilities: ["agent:claude"],
       workflows: await Effect.runPromise(workflowRegistry([tea])),

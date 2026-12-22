@@ -1,6 +1,7 @@
 /** A worker as a value: what a script and `factorify worker start` both start. */
 import { hostname } from "node:os";
 import { type R2S3Config, readWorkerQueues, type WorkerQueueSettings, workerQueueText } from "@factorify/application/control-plane/worker";
+import { codeVersion } from "@factorify/config";
 import type { MediaProvider } from "@factorify/media-core";
 import { improveInstructions } from "@factorify/optimizer";
 import type { AnyWorkflow } from "@factorify/sdk";
@@ -48,6 +49,8 @@ export interface WorkerOptions {
   /** Replaces the id made from the host and the name. It must stay the same across restarts. */
   readonly id?: string | undefined;
   readonly hostSlug?: string | undefined;
+  /** Which code it runs, shown beside it; read from Factorify's checkout by default. */
+  readonly version?: string | undefined;
   readonly pollIntervalMs?: number | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
   /** How often a held run's lease is renewed, which is also how soon a cancellation is noticed; 30 seconds by default. */
@@ -106,6 +109,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !queues.some((queue) => queue.name === capability));
       const host = options.hostSlug ?? hostname();
       const workerId = options.id ?? `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
+      const version = options.version ?? codeVersion();
       const runtime = runtimeOf(options);
       const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
 
@@ -121,7 +125,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
             name: name ?? "Worker",
             capabilities: [...queues.map(({ name }) => name), ...capabilities],
             maxConcurrency: queues.reduce((sum, { slots }) => sum + slots, 0),
-            version: "1.0.0",
+            version,
             workflows: registry.keys,
             refresh: true,
           }),
@@ -136,6 +140,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
               workerId,
               hostSlug: host,
               name: name ?? "Worker",
+              version,
               queues,
               capabilities: offer.capabilities,
               workflows: registry,

@@ -6,7 +6,7 @@ import * as contract from "../catalog/admin";
 
 export const checkHealth = useCase({
   ...contract.checkHealth,
-  deps: ["execRepo", "configStore", "workerRegistry", "bus"],
+  deps: ["execRepo", "configStore", "workerRegistry", "bus", "build"],
   run: (deps) =>
     Effect.gen(function* () {
       const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
@@ -14,6 +14,8 @@ export const checkHealth = useCase({
       return {
         ok: true as const,
         service: "factorify-control-plane",
+        version: deps.build.version,
+        pageBuilt: deps.build.pageBuilt(),
         onlineWorkers: workers.filter((w) => w.status === "online").length,
         queues: queues.length,
         sseSubscribers: deps.bus.subscriberCount(),

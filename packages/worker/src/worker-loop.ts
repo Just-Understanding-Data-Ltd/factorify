@@ -32,6 +32,8 @@ export interface WorkerLoopOptions {
   readonly workerId: string;
   readonly hostSlug: string;
   readonly name: string;
+  /** Which code it runs. */
+  readonly version: string;
   /** What this worker can do, and how much of each at once. */
   readonly queues: ReadonlyArray<WorkerQueue>;
   /** What else it can do, without a limit of its own. */
@@ -85,7 +87,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         name: opts.name,
         capabilities: [...opts.queues.map(({ name }) => name), ...unlimited],
         maxConcurrency,
-        version: "1.0.0",
+        version: opts.version,
         ...(workflows.keys.length > 0 ? { workflows: workflows.keys } : {}),
       });
 

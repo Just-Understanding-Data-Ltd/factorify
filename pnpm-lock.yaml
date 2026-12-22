@@ -247,7 +247,15 @@ importers:
         specifier: workspace:*
         version: link:../testing
 
-  packages/config: {}
+  packages/config:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@factorify/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/domains/agents:
     dependencies:
@@ -710,6 +718,9 @@ importers:
       '@factorify/application':
         specifier: workspace:*
         version: link:../application
+      '@factorify/config':
+        specifier: workspace:*
+        version: link:../config
       '@factorify/media-core':
         specifier: workspace:*
         version: link:../media/core

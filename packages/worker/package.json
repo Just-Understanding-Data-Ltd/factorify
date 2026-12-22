@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@factorify/application": "workspace:*",
+    "@factorify/config": "workspace:*",
     "@factorify/optimizer": "workspace:*",
     "@factorify/provider-core": "workspace:*",
     "@factorify/provider-registry": "workspace:*",

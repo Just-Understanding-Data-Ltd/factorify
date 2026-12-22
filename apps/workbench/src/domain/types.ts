@@ -383,6 +383,8 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
   runtime: Schema.NullOr(RuntimeMetricsSchema),
   config: Schema.NullOr(ControlPlaneConfigSnapshotSchema),
   configWarnings: Schema.Array(ConfigWarningSchema),
+  /** The version of the control plane; null when it is too old to say. */
+  version: NullableString,
   spendTodayMillicents: Schema.Number,
 });
 export type DashboardSnapshotData = typeof DashboardSnapshotDataSchema.Type;

@@ -23,7 +23,7 @@ import { makeInstrumentation } from "./instrumentation";
 import { makeQueueAndonService } from "./queues-andon";
 import { makeRunWorkflow } from "./run-workflow";
 import { makeRuntimeMetricsTracker } from "./runtime-metrics";
-import type { ControlPlaneDeps } from "./use-case";
+import type { ControlPlaneBuild, ControlPlaneDeps } from "./use-case";
 import { makeSqliteWorkflowOrchestrator } from "./workflow-engine";
 
 /** What the host supplies: open resources and configuration. Everything else is built from them. */
@@ -44,6 +44,7 @@ interface ControlPlaneResources {
   readonly r2Config?: R2S3Config;
   /** Where backups are kept when R2 is not configured. */
   readonly localBackupsDir?: string;
+  readonly build: ControlPlaneBuild;
 }
 
 /** Every service the control plane's use cases and adapters run on, built over one database. */
@@ -108,5 +109,6 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     alerts: makeAlerts(db.orm),
     runArtifacts: makeRunArtifacts(db.orm),
     runSpans,
+    build: resources.build,
   };
 };

@@ -1,6 +1,7 @@
 /** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { codeVersion } from "@factorify/config";
 import { fakeMedia, memoryNotes } from "@factorify/media-core/testing";
 import { step, StepContext, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
@@ -102,6 +103,23 @@ describe("createWorker", () => {
     expect(cp.sent("claim")).toHaveLength(claims);
   });
 
+  it("registers the version of the code it runs, also when it registers again", async () => {
+    let forgotten = false;
+    const { cp, stop, until } = await shift({
+      options: { version: "1.4.0+0a1b2c3", heartbeatIntervalMs: 30 },
+      answers: (operation) => {
+        if (operation !== "heartbeat" || forgotten) return undefined;
+        forgotten = true;
+        return { status: 404, body: { error: "Worker not registered" } };
+      },
+    });
+    await until(() => expect(cp.sent("register")).toMatchObject([{ version: "1.4.0+0a1b2c3" }, { version: "1.4.0+0a1b2c3" }]));
+    await stop();
+    const itself = await shift();
+    expect(itself.cp.sent("register")).toMatchObject([{ version: codeVersion() }]);
+    await itself.stop();
+  });
+
   it("registers the providers of media it has a key for, and no others", async () => {
     const { cp, started, stop } = await shift({ options: { media: [...mediaFromEnv({ ELEVENLABS_API_KEY: "sk-secret" }), fakeMedia()] } });
     expect(started?.capabilities).toEqual(["media:elevenlabs", "media:fake"]);
@@ -128,7 +146,7 @@ describe("createWorker", () => {
     await until(() => expect(cp.sent("register")).toHaveLength(2));
     const [first, second] = cp.sent("register");
     expect(first).not.toHaveProperty("refresh");
-    expect(second).toMatchObject({ capabilities: ["agent", "gpu", "agent:router"], refresh: true });
+    expect(second).toMatchObject({ capabilities: ["agent", "gpu", "agent:router"], refresh: true, version: codeVersion() });
     await stop();
   });
 

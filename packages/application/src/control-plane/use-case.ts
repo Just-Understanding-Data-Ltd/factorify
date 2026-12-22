@@ -28,6 +28,14 @@ import {
   useCaseEffects,
 } from "./catalog/contract";
 
+/** What the host knows of itself. */
+export interface ControlPlaneBuild {
+  /** The version of the code that is running, which the checkout it came from may be past. */
+  readonly version: string;
+  /** Whether the workbench's page is there to serve. It can be built while the control plane runs, so this looks each time. */
+  readonly pageBuilt: () => boolean;
+}
+
 /**
  * Everything a control-plane use case may depend on. A use case names the part it needs with
  * `Pick<ControlPlaneDeps, ...>`, so a test hands it just those services (real ones on an in-memory
@@ -65,6 +73,7 @@ export interface ControlPlaneDeps {
   readonly alerts: Alerts;
   readonly runArtifacts: RunArtifacts;
   readonly runSpans: RunSpans;
+  readonly build: ControlPlaneBuild;
 }
 
 /**
