@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
-import type { StepTools } from "@tx-agent-kit/sdk";
+import type { HostTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,7 +64,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const open: OpenRun = { workflow: { name: "tea", version: 1 }, title: "Tea", input: {}, arm: options.arm ?? {}, passMark: 80, finished: [] };
   const costs: Array<readonly [string, number, string | undefined]> = [];
   const sessions = new Map<string, string>();
-  const step = async (name: string): Promise<StepTools> => {
+  const step = async (name: string): Promise<HostTools> => {
     const tools = await Effect.runPromise(
       host.tools({
         name,
@@ -258,11 +258,12 @@ describe("asking an agent", () => {
   });
 
   it("refuses a paid agent once the run's steps have spent its limit, reported or not", async () => {
-    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 250, allowedBilledProviders: [], runSpentMillicents: 0 } });
-    const { runCommand } = await step("voice");
+    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
+    const { runCommand, addCost } = await step("voice");
     const spend = (millicents: number) => run(runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:${millicents}}))`) }));
     const ask = async () => failure((await step("draft")).askAgent({ instanceId: "openai-compat", prompt: "one" }));
     await spend(100);
+    await run(addCost({ millicents: 50 }));
     expect(await ask()).toMatchObject({ signature: "agent_not_configured" });
     await spend(150);
     expect((await ask()).signature).toMatch(/^spend_refused:/);

@@ -13,7 +13,7 @@ import type { MediaKind, MediaRequest } from "@tx-agent-kit/media-core";
 import { type Duration, Effect, type Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
-import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type StepTools } from "./journal";
+import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
 import type { Artifact, EntryError, EntryOutcome } from "./protocol";
 import type { Workflow } from "./workflow";
@@ -85,7 +85,8 @@ export const testHost = (options: TestHostOptions = {}): StepHost => {
       new StepError({ signature: "not_in_test", message: `Step "${name}" used ${what}, which this test does not provide` });
     const pay = (millicents = options.costMillicents) => (millicents === undefined ? Effect.void : report.addCost({ millicents, providerId: "test" }));
     const paid = Effect.suspend(() => pay());
-    const tools: StepTools = {
+    const tools: HostTools = {
+      addCost: report.addCost,
       folder: "/test-run",
       askAgent: (ask) => {
         const reply = askAgent(ask, name);

@@ -355,7 +355,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
             arm: open.arm,
             idempotencyKey: `${runId}/${name}`,
             feedback,
-            addCost: report.addCost,
+            addCost: tools.addCost,
             tools: {
               folder: tools.folder,
               askAgent: (ask) =>

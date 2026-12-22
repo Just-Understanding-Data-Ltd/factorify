@@ -115,6 +115,9 @@ export interface StepReport {
   readonly setSession: (sessionId: string) => Effect.Effect<void>;
 }
 
+/** What the machine gives a step: it must also hear what the step's own code says it spent. */
+export type HostTools = StepTools & Pick<StepReport, "addCost">;
+
 /**
  * What a tool keeps in the run's journal while its step is still under way, so that the step repeated
  * after a crash knows what was started, and paid for, before. The cost goes on the note, not on the step.
@@ -145,5 +148,5 @@ export interface StepHost {
     readonly feedback: Feedback | undefined;
     readonly report: StepReport;
     readonly notes: StepNotes;
-  }) => Effect.Effect<StepTools, StepError>;
+  }) => Effect.Effect<HostTools, StepError>;
 }
