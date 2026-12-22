@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { closeWaitingMessages } from "@tx-agent-kit/agents";
 import { makeAlerts } from "@tx-agent-kit/audit";
-import { resolveRunArm, scoreReward } from "@tx-agent-kit/bandit-arms";
+import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
 import {
@@ -18,6 +18,7 @@ import {
   isSafeRunId,
   pendingCancelRequest,
   recordStepOutput,
+  rewardForPassing,
   nextNotBefore,
   SAFE_RUN_ID_RULE,
   spawnChildRun,
@@ -340,7 +341,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
           const score = input.rubricScore0to100 ?? run.rubric_score;
           const armReward =
-            nextStatus === "passed" ? scoreReward(score) : nextStatus === "failed" && failureKind === "stage" ? 0 : null;
+            nextStatus === "passed"
+              ? rewardForPassing(deps.db.orm, { runId: input.runId, factoryId: run.factory_id, score, endedAt: ts })
+              : nextStatus === "failed" && failureKind === "stage"
+                ? 0
+                : null;
           const transition = transitionRun(deps.db.orm, {
             runId: input.runId,
             from: ["running"],

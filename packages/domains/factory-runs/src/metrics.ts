@@ -1,74 +1,58 @@
-export type MetricSourceKind =
-  | "manual"
-  | "export"
-  | "webhook"
-  | "api"
-  | "website"
-  | "connector";
+/** What a run that passed earns its arm, from 0 to 1: the pure rules. run-reward.ts applies them to the database. */
+import type { RewardFormula, RewardTerm } from "@tx-agent-kit/sdk/factory-settings";
+import type { RunMetric } from "./run-metrics";
 
-export type MetricUnit = "count" | "ratio" | "percent" | "seconds" | "currency" | "score";
+export type Measurement = Pick<RunMetric, "metric_key" | "value" | "unit" | "observed_at" | "lag_hours">;
 
-export interface RunMetricObservation {
-  readonly id: string;
-  readonly runId: string;
-  readonly factoryId: string;
-  readonly armId: string;
-  readonly metricKey: string;
-  readonly value: number;
-  readonly unit: MetricUnit;
-  readonly source: MetricSourceKind;
-  readonly observedAt: string;
-  readonly lagHours: number | null;
-  readonly tagsJson: string;
+/** What is known of a run. */
+interface Known {
+  /** Null when nothing scored it. */
+  readonly score: number | null;
+  /** In the order they were recorded. */
+  readonly metrics: ReadonlyArray<Measurement>;
+  /** When it passed. */
+  readonly endedAt: string;
 }
 
-export interface RewardTerm {
-  readonly metricKey: string;
-  readonly weight: number;
-  readonly normalizeDivisor?: number; // e.g. 100 for percent -> [0, 1]
-}
+const HOUR_MS = 3_600_000;
 
-export const sliceMetricsByLagWindow = (
-  observations: ReadonlyArray<RunMetricObservation>,
-  minLagHours: number,
-  maxLagHours: number,
-): ReadonlyArray<RunMetricObservation> =>
-  observations.filter(
-    (o) => o.lagHours !== null && o.lagHours >= minLagHours && o.lagHours <= maxLagHours,
-  );
+const share = (part: number): number => Math.min(1, Math.max(0, part));
 
-export const latestMetricsByKey = (
-  observations: ReadonlyArray<RunMetricObservation>,
-): ReadonlyMap<string, RunMetricObservation> => {
-  const byKey = new Map<string, RunMetricObservation>();
-  for (const obs of observations) {
-    const prev = byKey.get(obs.metricKey);
-    if (!prev || obs.observedAt >= prev.observedAt) {
-      byKey.set(obs.metricKey, obs);
-    }
-  }
-  return byKey;
+/** A time as a number. One that cannot be read counts as before any other. */
+const instant = (at: string): number => {
+  const ms = Date.parse(at);
+  return Number.isNaN(ms) ? -Infinity : ms;
 };
 
-export const evaluateRewardFormula = (params: {
-  readonly internalReward0to1: number;
-  readonly internalWeight: number;
-  readonly terms: ReadonlyArray<RewardTerm>;
-  readonly observations: ReadonlyArray<RunMetricObservation>;
-}): number => {
-  const latest = latestMetricsByKey(params.observations);
-  let weightedSum = params.internalReward0to1 * params.internalWeight;
-  let totalWeight = params.internalWeight;
+const isInWindow = ({ afterHours }: RewardTerm, { lag_hours, observed_at }: Measurement, endedAt: string): boolean => {
+  if (!afterHours) return true;
+  const hours = lag_hours ?? (instant(observed_at) - instant(endedAt)) / HOUR_MS;
+  return hours >= afterHours.from && hours <= afterHours.to;
+};
 
-  for (const term of params.terms) {
-    const obs = latest.get(term.metricKey);
-    if (!obs) continue;
-    const divisor = term.normalizeDivisor ?? (obs.unit === "percent" ? 100 : 1);
-    const normalized = Math.max(0, Math.min(1, obs.value / divisor));
-    weightedSum += normalized * term.weight;
-    totalWeight += term.weight;
-  }
+/** The measurement a term goes by: the latest, and of two at once the one recorded last. */
+const latestFor = (term: RewardTerm, { metrics, endedAt }: Known): Measurement | undefined =>
+  metrics
+    .filter((each) => each.metric_key === term.metric && Number.isFinite(each.value) && isInWindow(term, each, endedAt))
+    .reduce<Measurement | undefined>((latest, each) => (latest && instant(latest.observed_at) > instant(each.observed_at) ? latest : each), undefined);
 
-  if (totalWeight <= 0) return 0;
-  return Number(Math.max(0, Math.min(1, weightedSum / totalWeight)).toFixed(4));
+const metricShare = ({ hitAt, fullMarkAt }: RewardTerm, { value, unit }: Measurement): number =>
+  hitAt === undefined ? share(value / (fullMarkAt ?? (unit === "percent" ? 100 : 1))) : value >= hitAt ? 1 : 0;
+
+/**
+ * Without a formula, the run's score, or everything when nothing scored it, since passing is all that is
+ * known of it. With one, the weighted mean of what it counts and is known; when none of that is known yet,
+ * the same as without one, so a run whose metrics come later is not taken for a bad one meanwhile.
+ */
+export const rewardOf = (formula: RewardFormula | undefined, known: Known): number => {
+  const score = known.score === null || Number.isNaN(known.score) ? null : share(known.score / 100);
+  const counted = [
+    ...(formula && score !== null ? [{ weight: formula.scoreWeight, earned: score }] : []),
+    ...(formula?.metrics ?? []).flatMap((term) => {
+      const latest = latestFor(term, known);
+      return latest ? [{ weight: term.weight, earned: metricShare(term, latest) }] : [];
+    }),
+  ];
+  const total = counted.reduce((sum, { weight }) => sum + weight, 0);
+  return total > 0 ? share(counted.reduce((sum, { weight, earned }) => sum + earned * (weight / total), 0)) : (score ?? 1);
 };

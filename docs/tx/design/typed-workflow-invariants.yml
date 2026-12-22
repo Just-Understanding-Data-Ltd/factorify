@@ -266,6 +266,16 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/control-plane/artifacts.test.ts
+  - id: INV-WF-044
+    rule: "When a judge goes by criterion, the engine, not the judge, shall calculate the score, as the mean of the criteria's scores by weight, and count the failed hard blockers. An answer that leaves a criterion out, makes one up or gives one twice shall be tried again and never counted as 0, and a rubric whose criteria cannot be read shall fail the step for good before anything is asked. A judge that gives one score shall be as it is without this."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/sdk/src/rubric.test.ts
+  - id: INV-WF-045
+    rule: "An arm's reward shall equal the sum of what its runs have earned, but for decay. When a run passes, and when the metric `score` or one its factory's reward formula names is recorded for a passed run, the control plane shall calculate the run's reward from everything known and change the arm by the difference in the same transaction, whatever the order the metrics come in, how often one comes, and whether the formula changed since. A number that is not finite shall never reach the arm, and a factory without a formula shall earn by its score alone."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/control-plane/run-workflow/reward-formula.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

@@ -4,20 +4,13 @@ import {
   computeFunnelAttribution,
   formatStageAttributionForGepa,
   FUNNEL_TEMPLATES,
-  evaluateFixedHit,
   evaluateKillAndSpawn,
-  lockRewardDefinition,
   selectOuterLoopArm,
   type TwoLevelArmState,
 } from "./evaluation-design";
 
 describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + Kill-and-Spawn)", () => {
-  it("enforces fixed upfront reward definition and 10% allocation floor", () => {
-    const reward = lockRewardDefinition({ id: "rew-v1", metricKey: "rubric_score", hitThreshold: 85 });
-    expect(reward.definitionSha256).toHaveLength(64);
-    expect(evaluateFixedHit(reward, 85)).toBe(true);
-    expect(evaluateFixedHit(reward, 84.9)).toBe(false);
-
+  it("enforces the 10% allocation floor", () => {
     const arms: ReadonlyArray<TwoLevelArmState> = [
       { id: "a-base", slug: "baseline", role: "baseline", version: 1, status: "active", alpha: 18, beta: 4, windowPosts: 20 },
       { id: "a-exp", slug: "explore", role: "explore", version: 1, status: "active", alpha: 2, beta: 2, windowPosts: 1 },

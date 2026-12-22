@@ -1,46 +1,6 @@
-import { createHash } from "node:crypto";
 import { argMax, makePrng, sampleBeta } from "./allocator";
 
 export type ArmRole = "baseline" | "mipro" | "gepa" | "explore";
-
-/** Fixed upfront reward definition locked before evaluation begins. */
-export interface FixedRewardDefinition {
-  readonly id: string;
-  readonly metricKey: string;
-  readonly hitThreshold: number;
-  readonly comparison: ">=" | ">";
-  readonly lockedAt: string;
-  readonly definitionSha256: string;
-}
-
-export const lockRewardDefinition = (params: {
-  readonly id: string;
-  readonly metricKey: string;
-  readonly hitThreshold: number;
-  readonly comparison?: ">=" | ">";
-  readonly lockedAt?: string;
-}): FixedRewardDefinition => {
-  const comparison = params.comparison ?? ">=";
-  const lockedAt = params.lockedAt ?? new Date().toISOString();
-  const canonical = JSON.stringify({
-    id: params.id,
-    metricKey: params.metricKey,
-    hitThreshold: params.hitThreshold,
-    comparison,
-  });
-  const definitionSha256 = createHash("sha256").update(canonical).digest("hex");
-  return {
-    id: params.id,
-    metricKey: params.metricKey,
-    hitThreshold: params.hitThreshold,
-    comparison,
-    lockedAt,
-    definitionSha256,
-  };
-};
-
-export const evaluateFixedHit = (def: FixedRewardDefinition, value: number): boolean =>
-  def.comparison === ">=" ? value >= def.hitThreshold : value > def.hitThreshold;
 
 export interface TwoLevelArmState {
   readonly id: string;

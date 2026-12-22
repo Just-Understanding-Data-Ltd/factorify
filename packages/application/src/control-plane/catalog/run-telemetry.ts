@@ -39,9 +39,6 @@ export const listRunMetrics = contract({
   input: RunIdInput,
 });
 
-/** The metric that is the run's own score, 0 to 100: recording it scores the run, whether or not a stage did. */
-export const SCORE_METRIC = "score";
-
 export const recordRunMetric = contract({
   id: "runs.recordMetric",
   summary: "Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself.",

@@ -257,6 +257,30 @@ To score a run after it finished, record the metric `score`:
 pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"score","value":82,"unit":"score","source":"manual"}'
 ```
 
+## Rewarding what happened afterwards
+
+A run that passed earns its arm its score, and the bandit prefers the arms that earn most. To count how the work did in the world too, give the factory a `reward`. It is off without one:
+
+```ts
+defineFactory({
+  // ...
+  reward: {
+    scoreWeight: 1,
+    metrics: [
+      { metric: "read_to_end", weight: 2, afterHours: { from: 20, to: 30 } }, // in percent: 100 earns everything
+      { metric: "signups", weight: 1, hitAt: 5 }, // everything from 5 on, nothing below
+      { metric: "views", weight: 1, fullMarkAt: 10_000 }, // half of it earns half
+    ],
+  },
+});
+```
+
+The reward is the weighted mean, from 0 to 1. Record each metric as above, under its name, with `observedAt` when it was measured earlier. Of several measurements the latest `observedAt` counts. `afterHours` keeps young and old runs comparable: it goes by the measurement's `lagHours`, or else by the hours since the run passed.
+
+A metric that is not in yet is left out of the mean, and while nothing the formula counts is known the run earns what it would without one. Each time a metric comes in, the run's reward is calculated again and its arm corrected by the difference. The formula is the one the factory has at that moment. Runs from before a change keep what they earned until something new is recorded. A failed run earns 0 whatever its metrics say.
+
+A formula that makes no sense is left out with a warning when the control plane starts.
+
 ## Waiting
 
 ```ts

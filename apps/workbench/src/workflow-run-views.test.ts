@@ -107,6 +107,11 @@ describe("a run's page", () => {
       .expect(attr("href", /draft\.md/)).toHaveText(/draft\.md · text\/markdown · 2/);
   });
 
+  it("shows what the run earned its arm, once it has", () => {
+    open(workflowRunData(article, { run: { status: "passed", rubric_score: 80, arm_reward: 0.625 } })).expect(text("Arm Reward")).toExist().expect(text("0.63")).toExist();
+    open(waiting).expect(text("Arm Reward")).toBeAbsent();
+  });
+
   it("shows whom a step asked, on which instance and with which model and settings", () => {
     const agents = [
       { agent: "writer", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true, contextWindow: "1m" } },

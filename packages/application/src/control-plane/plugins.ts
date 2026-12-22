@@ -1,6 +1,7 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import type { PublicProviderView } from "@tx-agent-kit/agents";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
+import { RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
 import {
   AnnotationViewConfigSchema,
@@ -27,6 +28,7 @@ const PluginHeaderSchema = Schema.fromJsonString(
 const decodeHeader = Schema.decodeUnknownOption(PluginHeaderSchema);
 const decodeFactory = Schema.decodeUnknownOption(VerticalFactoryCoreSchema);
 const decodeView = Schema.decodeUnknownOption(AnnotationViewConfigSchema);
+const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
 const decodeRubric = Schema.decodeUnknownOption(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownOption(VerticalArmSpecSchema);
 
@@ -69,8 +71,8 @@ const workflowAsRef = (key: string, value: object | string | number | boolean | 
 /**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
- * it, and a malformed annotation view falls back to the default view, so one typo never hides a
- * whole vertical or stores a view the UI cannot use.
+ * it, a malformed annotation view falls back to the default view, and a reward that makes no sense to
+ * the run's score, so one typo never hides a whole vertical or stores what cannot be used.
  */
 export const checkVerticalPlugin = (
   source: string,
@@ -88,7 +90,18 @@ export const checkVerticalPlugin = (
   const checkedFactories = decodeItems(
     factories,
     (item) =>
-      Option.map(decodeFactory(item), (factory): VerticalFactorySpec => {
+      Option.map(decodeFactory(item), (core): VerticalFactorySpec => {
+        const reward = jsonField(item, "reward");
+        const factory =
+          reward === undefined
+            ? core
+            : Result.match(decodeReward(reward), {
+                onFailure: ({ message }) => {
+                  warnings.push(`${source}: factory ${core.id} has an invalid reward (${message}); its arms earn by score alone`);
+                  return core;
+                },
+                onSuccess: (reward) => ({ ...core, reward }),
+              });
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
         return Option.match(decodeView(view), {

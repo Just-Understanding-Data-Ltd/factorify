@@ -3,8 +3,9 @@
  * workflow DAG with journal and sessions, and the outcome metrics recorded against it.
  */
 import { Effect } from "effect";
-import { correctArmReward, scoreReward } from "@tx-agent-kit/bandit-arms";
-import { insertRunMetric, rescoreRun, toOtlpExport } from "@tx-agent-kit/factory-runs";
+import { correctArmReward } from "@tx-agent-kit/bandit-arms";
+import { insertRunMetric, rescoreRun, settleRunReward, toOtlpExport } from "@tx-agent-kit/factory-runs";
+import { SCORE_METRIC } from "@tx-agent-kit/sdk/factory-settings";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/run-telemetry";
@@ -57,19 +58,19 @@ export const recordRunMetric = useCase({
     Effect.gen(function* () {
       const run = yield* deps.execRepo.getRun(runId);
       if (!run) return yield* runNotFound(runId);
-      const isScore = input.metricKey === contract.SCORE_METRIC;
+      const isScore = input.metricKey === SCORE_METRIC;
       if (isScore && !(input.value >= 0 && input.value <= 100)) {
         return yield* new ControlPlaneError({ code: "bad_request", message: "A run's score is a number from 0 to 100" });
       }
       const { orm } = deps.db;
       const id = yield* deps.db.withImmediateTx(() => {
         const of = { factoryId: run.factory_id, armId: run.arm_id };
-        if (isScore) {
-          const at = new Date().toISOString();
-          const change = rescoreRun(orm, { runId, score: input.value, reward: scoreReward(input.value), at });
-          if (change !== 0) correctArmReward(orm, { ...of, change, at });
-        }
-        return insertRunMetric(orm, { runId, ...of, input });
+        const at = new Date().toISOString();
+        const recorded = insertRunMetric(orm, { runId, ...of, input });
+        if (isScore) rescoreRun(orm, { runId, score: input.value, at });
+        const change = settleRunReward(orm, { runId, factoryId: run.factory_id, metricKey: input.metricKey });
+        if (change !== 0) correctArmReward(orm, { ...of, change, at });
+        return recorded;
       });
       yield* deps.instrumentation.emit({
         eventType: "metric_recorded",
