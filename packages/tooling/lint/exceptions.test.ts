@@ -41,7 +41,7 @@ it("allows no more exceptions than were reviewed", () => {
   expect([...EXCEPTIONS]).toEqual([
     ["agent-kit/no-raw-sql", 7],
     ["agent-kit/no-overloads", 2],
-    ["agent-kit/no-type-predicate", 2],
+    ["agent-kit/no-type-predicate", 1],
   ]);
   expect(OFF_LINT_RULES).toHaveLength(4);
   expect(OFF_EFFECT_DIAGNOSTICS).toHaveLength(5);

@@ -42,7 +42,7 @@ export const EXCEPTIONS: ReadonlyMap<string, number> = new Map([
   // `step` and `workflow`: whether a schema is given decides the type of the answer.
   ["agent-kit/no-overloads", 2],
   // `isWorkflow` finds the SDK's brand, which only `workflow` can put there.
-  ["agent-kit/no-type-predicate", 2],
+  ["agent-kit/no-type-predicate", 1],
 ]);
 
 /** Effect's diagnostics that are about version 3, or about style. */
