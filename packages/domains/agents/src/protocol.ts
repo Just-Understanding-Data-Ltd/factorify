@@ -1,11 +1,7 @@
+import type { AgentProtocolKind } from "@tx-agent-kit/provider-registry/catalog";
 import { Cause, Effect, Ref } from "effect";
 
-export type AgentProtocolKind =
-  | "acp"
-  | "claude-agent-rpc"
-  | "codex-app-server"
-  | "pi-rpc"
-  | "openai-compat";
+export type { AgentProtocolKind };
 
 export interface RegisteredAgentProvider {
   readonly slug: string;
@@ -103,7 +99,8 @@ export class AgentProtocolError {
   readonly _tag = "AgentProtocolError";
   constructor(
     readonly providerSlug: string,
-    readonly protocol: AgentProtocolKind,
+    /** Undefined when the provider is not a registered one. */
+    readonly protocol: AgentProtocolKind | undefined,
     readonly retryable: boolean,
     readonly rateLimited: boolean,
     readonly message: string,
@@ -206,7 +203,7 @@ export const makeStandardizedAgentClient = (params: {
             return yield* Effect.fail(
               new AgentProtocolError(
                 primarySlug,
-                "acp",
+                undefined,
                 false,
                 false,
                 `Unknown agent provider "${primarySlug}"`,

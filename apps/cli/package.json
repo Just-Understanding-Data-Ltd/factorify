@@ -9,6 +9,12 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/config": "workspace:*",
+    "@tx-agent-kit/worker": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@factorify/control-plane": "workspace:*",
+    "@tx-agent-kit/sdk": "workspace:*"
   }
 }

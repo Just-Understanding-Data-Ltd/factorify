@@ -1,6 +1,6 @@
 /**
  * The durable workflow state of runs on the control-plane SQLite database: named signals, approval
- * gates and the activity journal.
+ * gates and the journal.
  *
  * - A signal sent before anyone waits is buffered as `delivered` and consumed by the next await; an
  *   await before the signal registers a `waiting` row that the send fulfils.
@@ -15,77 +15,36 @@
  *   conflict, and the run's waiting signals timed out when it finished (`transitionRun`).
  * - Awaiting consumes a signal, so only the worker holding the run's lease for its current attempt
  *   may await; any other caller is refused before any signal is read or written.
- * - The journal memoises completed activities by idempotency key (the first completed result wins),
- *   holds a resumed stage's override input, and wakes sleeping runs whose durable clock is due.
- *   Invalidated results and retired clocks stay in the journal; only retention deletes rows.
+ * - The clock sweep finishes the timers of typed workflows that are due and wakes the runs that sleep on
+ *   them. Forgotten entries and retired clocks stay in the journal; only retention deletes rows.
  *
  * Writes to factory_runs and annotations go through their domains' interim functions, inside the
  * same BEGIN IMMEDIATE transaction.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, ne, or, sql, type SQL } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
-import { insertRunVerdictAnnotation } from "@tx-agent-kit/annotations";
+import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 import {
-  holdRunForReview,
-  markRunPassed,
-  runAiPassed,
-  runStatus,
-  settleRunVerdict,
-  wakeHeldRun,
-  wakeSleepingRun,
-} from "./control-plane-runs";
-import {
-  HUMAN_APPROVAL_SIGNAL,
-  humanApprovalSignalName,
-  isHumanApprovalSignal,
-  parseHumanApprovalSignalPayload,
-} from "./human-approval";
+  applyApprovalDecision,
+  type ApprovalDecision,
+  type ApprovalGate,
+  checkDecision,
+  withRewindTarget,
+} from "./approval-gates";
+import { runStatus, wakeHeldRun, wakeSleepingRun } from "./control-plane-runs";
+import { DurableWorkflowError } from "./durable-workflow-error";
+import { HUMAN_APPROVAL_SIGNAL, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { holdsRunLease } from "./run-attempts";
-import { planRunReset } from "./run-reset";
-import { isPlannedRun, reviewRewindTarget } from "./run-version-pin";
-import { neighbourStages, recordStageDone } from "./stage-progress";
 import { TERMINAL_RUN_STATUSES, transitionEvents } from "./run-state-machine";
+import { listRunEntries } from "./run-entries";
+import { answerWait, answerWithSignal, dueTimers } from "./run-waits";
 import { approvalGates, workflowJournal, workflowSignals } from "./schema";
-import { forgetStageResults, supersedeApprovalGate } from "./stale-run-work";
 
 export type WorkflowSignal = typeof workflowSignals.$inferSelect;
-export type ApprovalGate = typeof approvalGates.$inferSelect;
 export type JournalEntry = typeof workflowJournal.$inferSelect;
-
-export class DurableWorkflowError extends Data.TaggedError("DurableWorkflowError")<{
-  readonly code: "bad_request" | "not_found" | "conflict" | "payload_too_large" | "db_error";
-  readonly message: string;
-}> {}
-
-export interface ApprovalDecision {
-  readonly decision: "approved" | "rejected" | "rewind";
-  readonly reviewer: string;
-  readonly note?: string | undefined;
-  readonly rewindToStage?: string | undefined;
-  readonly tags?: ReadonlyArray<string> | undefined;
-  readonly criterionOverridesJson?: string | undefined;
-}
-
-/** What an approval decision does to its run. */
-export const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
-  decision === "approved"
-    ? ({ nextStatus: "passed", humanVerdict: "good" } as const)
-    : decision === "rejected"
-      ? ({ nextStatus: "rejected", humanVerdict: "bad" } as const)
-      : ({ nextStatus: "queued", humanVerdict: "rewind" } as const);
-
-/** How a factory's gate rule judged the run's metrics; anything but an auto-approval waits for a reviewer. */
-export interface GateVerdict {
-  readonly action: "auto_approved" | "needs_human_approve" | "rejected" | "rewind";
-  readonly reason: string;
-}
-
-export type GateEntry =
-  | { readonly status: "approved"; readonly modeApplied: "auto_approve"; readonly reason: string }
-  | { readonly status: "suspended"; readonly approvalId: string; readonly deferredToken: string; readonly reason: string };
 
 /** How much signal state one run may hold (config [runs]). */
 export interface SignalLimits {
@@ -139,7 +98,7 @@ const IMMEDIATE = { behavior: "immediate" } as const;
 
 const nowIso = () => new Date().toISOString();
 
-const newId = (prefix: "sig" | "apr" | "wfj") => `${prefix}_${randomUUID().slice(0, 12)}`;
+const newId = (prefix: "sig" | "wfj") => `${prefix}_${randomUUID().slice(0, 12)}`;
 
 const attempt = <A>(op: string, body: () => A): Effect.Effect<A, DurableWorkflowError> =>
   Effect.try({
@@ -190,15 +149,6 @@ const awaitRefusal = (
         message: `Worker "${awaiter.workerId}" does not hold run "${runId}" for attempt ${awaiter.attempt}`,
       }));
 
-/** Why a run cannot enter an approval gate: only a running run reaches one (INV-DUR-016). */
-const gateEntryRefusal = (runId: string, currentStatus: string | null): DurableWorkflowError =>
-  currentStatus === null
-    ? new DurableWorkflowError({ code: "not_found", message: `Run "${runId}" not found` })
-    : new DurableWorkflowError({
-        code: "conflict",
-        message: `Run "${runId}" is ${currentStatus}: only a running run can enter an approval gate`,
-      });
-
 /** A plain "human_approval" signal answers any gate's waiter; every other name matches only itself. */
 const signalNameMatches = (signalName: string): SQL | undefined =>
   signalName === HUMAN_APPROVAL_SIGNAL
@@ -226,117 +176,6 @@ const openSignalCount = (db: ControlPlaneSqlite, runId: string): number =>
     .from(workflowSignals)
     .where(and(eq(workflowSignals.run_id, runId), inArray(workflowSignals.status, ["waiting", "delivered"])))
     .get()?.n ?? 0;
-
-/**
- * Resolve a pending approval gate inside the caller's open transaction: mark the gate resolved,
- * move its run on, forget the journal results of `forgetStages` with the move (a rewind's target
- * and later stages), and record the human verdict next to the AI's (the run's rubric score against
- * its rubric's pass mark).
- */
-const applyApprovalDecision = (
-  db: ControlPlaneSqlite,
-  gate: Pick<ApprovalGate, "id" | "run_id" | "factory_id" | "gate_id">,
-  input: ApprovalDecision,
-  forgetStages: ReadonlyArray<string>,
-  at: string,
-): { readonly events: ReadonlyArray<FactoryEventEnvelope>; readonly nextStatus: string } => {
-  db.update(approvalGates)
-    .set({
-      status: "resolved",
-      decision: input.decision,
-      reviewer: input.reviewer,
-      note: input.note ?? null,
-      rewind_to_stage: input.rewindToStage ?? null,
-      resolved_at: at,
-    })
-    .where(eq(approvalGates.id, gate.id))
-    .run();
-
-  // An approved review of a planned run is one more finished stage: the run goes back to its queue
-  // for the stages after it, or, after the last one, for a worker to publish and complete it.
-  const { humanVerdict, nextStatus: verdictStatus } = approvalOutcome(input.decision);
-  const around = neighbourStages(db, gate.run_id, gate.gate_id);
-  const continues = input.decision === "approved" && around !== undefined && isPlannedRun(around.manifestJson);
-  const nextStatus = continues ? "queued" : verdictStatus;
-  if (continues) {
-    recordStageDone(db, {
-      runId: gate.run_id,
-      stageId: gate.gate_id,
-      resultJson: JSON.stringify({ stageId: gate.gate_id, output: input.note ?? "Approved" }),
-      at,
-    });
-  }
-  const aiPassed = runAiPassed(db, gate.run_id);
-  const settled = settleRunVerdict(
-    db,
-    {
-      id: gate.run_id,
-      status: nextStatus,
-      humanVerdict,
-      currentStage: input.decision === "rewind" ? (input.rewindToStage ?? null) : continues ? (around.next ?? null) : null,
-      reviewer: input.reviewer,
-    },
-    at,
-    forgetStages.length > 0
-      ? () => ({ invalidatedJournalKeys: JSON.stringify(forgetStageResults(db, gate.run_id, forgetStages, at)) })
-      : undefined,
-  );
-  insertRunVerdictAnnotation(db, {
-    runId: gate.run_id,
-    factoryId: gate.factory_id,
-    verdict: humanVerdict,
-    reviewer: input.reviewer,
-    note: input.note ?? null,
-    tags: input.tags ?? [],
-    criterionOverridesJson: input.criterionOverridesJson ?? "{}",
-    aiPassed,
-    createdAt: at,
-  });
-  return { events: transitionEvents(settled), nextStatus };
-};
-
-/** A planned run's rewind that names no stage goes where the review stage says, else to the stage before it. */
-const withRewindTarget = <D extends Pick<ApprovalDecision, "decision" | "rewindToStage">>(
-  db: ControlPlaneSqlite,
-  gate: Pick<ApprovalGate, "run_id" | "gate_id">,
-  input: D,
-): D => {
-  if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
-  const around = neighbourStages(db, gate.run_id, gate.gate_id);
-  if (!around || !isPlannedRun(around.manifestJson)) return input;
-  const target = reviewRewindTarget(around.manifestJson, gate.gate_id) ?? around.previous;
-  return target === undefined ? input : { ...input, rewindToStage: target };
-};
-
-/**
- * Check a reviewer's decision on a pending gate before anything else is written, returning the
- * stages whose journal results it forgets.
- * - A gate whose run is no longer waiting for review is superseded, timing out its waiter, and the
- *   decision is refused with conflict, leaving the run and its annotations as they are (INV-DUR-017).
- * - A rewind to a stage is planned as a resume plans its reset (INV-DUR-018): a stage outside the
- *   run's pinned stage list is bad_request; otherwise it forgets that stage and every later one. A
- *   rewind naming no stage keeps the run's stage and forgets nothing.
- */
-const checkDecision = (
-  db: ControlPlaneSqlite,
-  gate: Pick<ApprovalGate, "id" | "run_id">,
-  input: Pick<ApprovalDecision, "decision" | "rewindToStage">,
-  at: string,
-): ReadonlyArray<string> | DurableWorkflowError => {
-  const status = runStatus(db, gate.run_id);
-  if (status !== "waiting-human-review") {
-    supersedeApprovalGate(db, gate.id, at);
-    return new DurableWorkflowError({
-      code: "conflict",
-      message: `Run "${gate.run_id}" is ${status ?? "gone"}, not waiting for review: approval gate "${gate.id}" is superseded`,
-    });
-  }
-  if (input.decision !== "rewind" || input.rewindToStage === undefined) return [];
-  const planned = planRunReset(db, { runId: gate.run_id, toStage: input.rewindToStage, invalidateDownstream: true });
-  return planned.ok
-    ? planned.plan.invalidateStages
-    : new DurableWorkflowError({ code: planned.code, message: planned.message });
-};
 
 /** Deliver a signal: fulfil the oldest matching waiter, or buffer a new delivered row. */
 const deliverSignal = (
@@ -427,111 +266,6 @@ const pendingGateForSignal = (
     .orderBy(asc(approvalGates.created_at))
     .limit(1)
     .get();
-};
-
-/** Record the input a resumed stage uses instead of its usual one: one override per run and stage, the latest wins. */
-export const recordStageOverride = (
-  db: ControlPlaneSqlite,
-  override: { readonly runId: string; readonly stageId: string; readonly inputJson: string },
-  at: string,
-): void => {
-  db.insert(workflowJournal)
-    .values({
-      id: newId("wfj"),
-      run_id: override.runId,
-      activity_name: override.stageId,
-      idempotency_key: `${override.runId}:${override.stageId}:override`,
-      status: "override-input",
-      result_json: override.inputJson,
-      created_at: at,
-      updated_at: at,
-    })
-    .onConflictDoUpdate({
-      target: workflowJournal.idempotency_key,
-      set: { result_json: override.inputJson, updated_at: at },
-    })
-    .run();
-};
-
-interface ReviewGate {
-  readonly runId: string;
-  readonly factoryId: string;
-  readonly gateId: string;
-  readonly reason: string;
-  readonly at: string;
-}
-
-/** Record a gate that approved itself. Joins the caller's transaction. */
-export const recordAutoApproval = (db: ControlPlaneSqlite, { runId, factoryId, gateId, reason, at }: ReviewGate): void => {
-  const id = newId("apr");
-  db.insert(approvalGates)
-    .values({
-      id,
-      run_id: runId,
-      factory_id: factoryId,
-      gate_id: gateId,
-      mode: "auto_approve",
-      status: "resolved",
-      deferred_token: `deferred:${runId}:${gateId}:${id}`,
-      decision: "approved",
-      reviewer: "system:auto_approve",
-      note: reason,
-      created_at: at,
-      resolved_at: at,
-    })
-    .run();
-};
-
-/**
- * Hold a running run at a review: off its worker, with a pending gate and the approval waiter
- * ("human_approval:<gateId>") a reviewer's decision fulfils. Joins the caller's transaction.
- */
-export const suspendForReview = (
-  db: ControlPlaneSqlite,
-  gate: ReviewGate,
-):
-  | { readonly ok: true; readonly entry: GateEntry & { readonly status: "suspended" }; readonly events: ReadonlyArray<FactoryEventEnvelope> }
-  | { readonly ok: false; readonly currentStatus: string | null } => {
-  const { runId, factoryId, gateId, reason, at } = gate;
-  const held = holdRunForReview(db, runId, gateId, at);
-  if (!held.ok) return held;
-  // A run woken while it was held comes back to its review with a new gate; the old one is spent.
-  const spent = db
-    .select({ id: approvalGates.id })
-    .from(approvalGates)
-    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.gate_id, gateId), eq(approvalGates.status, "pending")))
-    .all();
-  for (const { id } of spent) supersedeApprovalGate(db, id, at);
-  const approvalId = newId("apr");
-  const deferredToken = `deferred:${runId}:${gateId}:${approvalId}`;
-  db.insert(approvalGates)
-    .values({
-      id: approvalId,
-      run_id: runId,
-      factory_id: factoryId,
-      gate_id: gateId,
-      mode: "needs_human_approve",
-      status: "pending",
-      deferred_token: deferredToken,
-      created_at: at,
-    })
-    .run();
-  db.insert(workflowSignals)
-    .values({
-      id: newId("sig"),
-      run_id: runId,
-      stage_id: gateId,
-      signal_name: humanApprovalSignalName(gateId),
-      deferred_token: deferredToken,
-      status: "waiting",
-      payload_json: "{}",
-      sender: "workflow",
-      note: reason,
-      approval_id: approvalId,
-      created_at: at,
-    })
-    .run();
-  return { ok: true, entry: { status: "suspended", approvalId, deferredToken, reason }, events: transitionEvents(held) };
 };
 
 /** The durable workflow service on the control-plane database. */
@@ -675,8 +409,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
               : null;
           const gate = given ? pendingGateForSignal(tx, params.runId, signalName, linkedApprovalId) : undefined;
           const decision = given && gate ? withRewindTarget(tx, gate, given) : given;
-          const forgetStages = decision && gate ? checkDecision(tx, gate, decision, at) : [];
-          if (forgetStages instanceof DurableWorkflowError) return forgetStages;
+          const rewind = decision && gate ? checkDecision(tx, gate, decision, at) : undefined;
+          if (rewind instanceof DurableWorkflowError) return rewind;
 
           const signal = deliverSignal(
             tx,
@@ -685,7 +419,7 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
             at,
           );
           if (decision && gate) {
-            const { events, nextStatus } = applyApprovalDecision(tx, gate, decision, forgetStages, at);
+            const { events, nextStatus } = applyApprovalDecision(tx, gate, decision, rewind, at);
             tx.update(workflowSignals).set({ approval_id: gate.id }).where(eq(workflowSignals.id, signal.id)).run();
             return {
               signal: { ...signal, approval_id: gate.id },
@@ -694,6 +428,18 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
               nextRunStatus: nextStatus,
               duplicate: false,
               events,
+            };
+          }
+
+          const answered = answerWithSignal(tx, signal, at);
+          if (answered) {
+            return {
+              signal: answered.signal,
+              matchedWaiter: true,
+              resolvedApprovalId: null,
+              nextRunStatus: answered.events.length > 0 ? "queued" : null,
+              duplicate: false,
+              events: answered.events,
             };
           }
 
@@ -709,39 +455,6 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
         }, IMMEDIATE),
       ).pipe(Effect.flatMap(failOnRefusal));
     }),
-
-  /**
-   * Enter a running run's approval gate. An auto-approval resolves the gate and passes the run at
-   * once; any other verdict suspends the run for a reviewer, with a pending gate and an approval
-   * waiter ("human_approval:<gateId>") that a reviewer's signal or the approvals route resolves.
-   * A run in any other status is a conflict (a missing one not_found) that creates nothing.
-   */
-  enterApprovalGate: (params: {
-    readonly runId: string;
-    readonly factoryId: string;
-    readonly gateId: string;
-    readonly verdict: GateVerdict;
-  }): Effect.Effect<GateEntry, DurableWorkflowError> => {
-    const at = nowIso();
-    const { runId, factoryId, gateId, verdict } = params;
-    if (verdict.action === "auto_approved") {
-      return attempt("tx", () =>
-        db.transaction((tx): GateEntry | DurableWorkflowError => {
-          const passed = markRunPassed(tx, runId, at);
-          if (!passed.ok) return gateEntryRefusal(runId, passed.currentStatus);
-          recordAutoApproval(tx, { runId, factoryId, gateId, reason: verdict.reason, at });
-          return { status: "approved", modeApplied: "auto_approve", reason: verdict.reason };
-        }, IMMEDIATE),
-      ).pipe(Effect.flatMap(failOnRefusal));
-    }
-
-    return attempt("tx", () =>
-      db.transaction((tx): GateEntry | DurableWorkflowError => {
-        const held = suspendForReview(tx, { runId, factoryId, gateId, reason: verdict.reason, at });
-        return held.ok ? held.entry : gateEntryRefusal(runId, held.currentStatus);
-      }, IMMEDIATE),
-    ).pipe(Effect.flatMap(failOnRefusal));
-  },
 
   /** Gates waiting for a reviewer, oldest first. */
   listPendingApprovals: (): Effect.Effect<ReadonlyArray<ApprovalGate>, DurableWorkflowError> =>
@@ -787,8 +500,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           });
         }
         const decision = withRewindTarget(tx, gate, input);
-        const forgetStages = checkDecision(tx, gate, decision, at);
-        if (forgetStages instanceof DurableWorkflowError) return forgetStages;
+        const rewind = checkDecision(tx, gate, decision, at);
+        if (rewind instanceof DurableWorkflowError) return rewind;
         // The waiter takes the decision before the run moves: a run the decision ends times out
         // whatever it still waits on.
         tx.update(workflowSignals)
@@ -806,87 +519,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           })
           .where(and(eq(workflowSignals.approval_id, approvalId), eq(workflowSignals.status, "waiting")))
           .run();
-        return { approvalId, runId: gate.run_id, ...applyApprovalDecision(tx, gate, decision, forgetStages, at) };
+        return { approvalId, runId: gate.run_id, ...applyApprovalDecision(tx, gate, decision, rewind, at) };
       }, IMMEDIATE),
     ).pipe(Effect.flatMap(failOnRefusal)),
-
-  /**
-   * Run an activity at most once per idempotency key. A completed result in the journal is decoded
-   * with `result` and replayed without executing again (a crash after paid work does not pay twice);
-   * otherwise `execute` runs and its encoded result is journalled. The first completed result wins:
-   * when another execution of the key completed meanwhile, its stored result is kept and returned.
-   */
-  runDurableActivity: <A, I, E>(params: {
-    readonly runId: string;
-    readonly activityName: string;
-    readonly idempotencyKey: string;
-    readonly result: Schema.Codec<A, I>;
-    readonly execute: Effect.Effect<A, E>;
-  }): Effect.Effect<{ readonly value: A; readonly replayed: boolean }, E | DurableWorkflowError> =>
-    Effect.gen(function* () {
-      const resultJson = Schema.fromJsonString(params.result);
-      const replay = (stored: string | null) =>
-        Schema.decodeUnknownEffect(resultJson)(stored).pipe(
-          Effect.map((value) => ({ value, replayed: true })),
-          Effect.mapError(
-            (issue) =>
-              new DurableWorkflowError({
-                code: "db_error",
-                message: `Journal entry "${params.idempotencyKey}" does not hold a valid result: ${issue.message}`,
-              }),
-          ),
-        );
-      const existing = yield* attempt("get", () =>
-        db.select().from(workflowJournal).where(eq(workflowJournal.idempotency_key, params.idempotencyKey)).get(),
-      );
-      if (existing && existing.status === "completed" && existing.result_json !== null) {
-        return yield* replay(existing.result_json);
-      }
-
-      const value = yield* params.execute;
-      const encoded = yield* Schema.encodeEffect(resultJson)(value).pipe(
-        Effect.mapError(
-          (issue) =>
-            new DurableWorkflowError({
-              code: "bad_request",
-              message: `Activity "${params.activityName}" returned a result its schema cannot encode: ${issue.message}`,
-            }),
-        ),
-      );
-      const at = nowIso();
-      // undefined when this execution's result was journalled, else the result that completed first.
-      const earlier = yield* attempt("tx", () =>
-        db.transaction((tx): string | null | undefined => {
-          const written = tx
-            .insert(workflowJournal)
-            .values({
-              id: newId("wfj"),
-              run_id: params.runId,
-              activity_name: params.activityName,
-              idempotency_key: params.idempotencyKey,
-              status: "completed",
-              result_json: encoded,
-              created_at: at,
-              updated_at: at,
-            })
-            .onConflictDoUpdate({
-              target: workflowJournal.idempotency_key,
-              set: { status: "completed", result_json: encoded, updated_at: at },
-              setWhere: ne(workflowJournal.status, "completed"),
-            })
-            .run();
-          if (Number(written.changes) > 0) return undefined;
-          return (
-            tx
-              .select({ result_json: workflowJournal.result_json })
-              .from(workflowJournal)
-              .where(eq(workflowJournal.idempotency_key, params.idempotencyKey))
-              .get()?.result_json ?? null
-          );
-        }, IMMEDIATE),
-      );
-      return earlier === undefined ? { value, replayed: false } : yield* replay(earlier);
-    }),
 
   /** A run's journal, oldest first. */
   listJournalForRun: (runId: string): Effect.Effect<ReadonlyArray<JournalEntry>, DurableWorkflowError> =>
@@ -899,9 +534,14 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
         .all(),
     ),
 
+  /** Every entry of a run's typed workflow, forgotten ones included, in the order they started. */
+  listEntriesForRun: (runId: string): Effect.Effect<ReadonlyArray<RunEntry>, DurableWorkflowError> =>
+    attempt("all", () => listRunEntries(db, runId)),
+
   /**
    * Re-queue every sleeping run whose durable clock is due at `now`, marking each clock woken. A due
    * clock whose run is no longer sleeping is marked retired, so later sweeps do not scan it again.
+   * A typed workflow's timer finishes instead, whatever its run is doing, and wakes a run put down for it.
    */
   wakeDueClocks: ({
     now,
@@ -918,6 +558,13 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
   > =>
     attempt("tx", () =>
       db.transaction((tx) => {
+        let wokenCount = 0;
+        const events: Array<FactoryEventEnvelope> = [];
+        for (const timer of dueTimers(tx, now)) {
+          const woke = answerWait(tx, timer, { outcome: { ok: true, value: null }, actor: "clock", reason: "timer_due", at: now });
+          if (woke.length > 0) wokenCount += 1;
+          events.push(...woke);
+        }
         const due = tx
           .select({ id: workflowJournal.id, run_id: workflowJournal.run_id })
           .from(workflowJournal)
@@ -929,8 +576,7 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
             ),
           )
           .all();
-        let wokenCount = 0;
-        const events: Array<FactoryEventEnvelope> = [];
+        let retiredCount = 0;
         for (const clock of due) {
           const woke = wakeSleepingRun(tx, clock.run_id, now);
           tx.update(workflowJournal)
@@ -938,9 +584,10 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
             .where(eq(workflowJournal.id, clock.id))
             .run();
           if (woke.ok) wokenCount += 1;
+          else retiredCount += 1;
           events.push(...transitionEvents(woke));
         }
-        return { wokenCount, retiredCount: due.length - wokenCount, events };
+        return { wokenCount, retiredCount, events };
       }, IMMEDIATE),
     ),
 });

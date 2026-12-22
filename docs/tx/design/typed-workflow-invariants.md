@@ -1,0 +1,136 @@
+# Typed workflow invariants
+
+**Kind**: design
+**Status**: changing
+**Version**: 1
+
+## Problem Definition
+
+A factory's work is a workflow: a program that asks agents, runs commands, has the result judged,
+waits for people and starts other runs. Workers on machines that come and go carry it out. A run has
+to survive a crash, a retry or a move to another machine without paying for a finished step again,
+put itself down while it waits, carry on when the answer comes, and go back to an earlier step with a
+person's note. The program itself is not saved, so each of these rests on the run's journal.
+
+## Goals
+
+- The journal alone says what a run has done. Any worker that has the workflow can carry on from it.
+- A finished step is never done again, unless a person sends the run back past it.
+- A run that waits holds no worker, and no answer is ever missed.
+- A worker takes on as much of each kind of work as its host has room for, and no more.
+
+## Architecture
+
+Related design docs: durable-execution-invariants (the run state machine, signals, reviews, child runs)
+and task-dispatch-invariants (claims, leases, retry backoff).
+
+- packages/sdk/src/protocol.ts: what a worker and the control plane say to each other.
+- packages/sdk/src/journal.ts: what the engine needs from whoever runs it.
+- packages/sdk (`/engine`): calls the workflow from the top, answers finished entries from the
+  journal, runs the others and decides when to let go of the run.
+- packages/application/src/control-plane/run-workflow: the only writer of the journal. Each call
+  from a worker is one transaction.
+- packages/domains/hosts/src/lanes.ts: lanes, and how a lane's limit follows the host's load.
+- packages/worker/src: claims runs, speaks to the control plane, and does the steps.
+
+## One attempt
+1. A worker claims a run and opens it, which returns every finished entry.
+2. The engine calls the workflow. A finished entry answers at once. A new step is started, done and
+   finished. A review, timer, signal or child run is asked for.
+3. When no branch can go on, the worker leaves the run: to retry a step, to hand it to a worker with
+   other capabilities, or to wait. When the workflow ends, the worker finishes the run.
+
+## Terms
+An entry is one named thing a workflow does: a step, an eval, a review, a timer, a signal or a child
+run. It is finished once its outcome, a value or an error, is in the journal. An attempt is one claim of
+the run by one worker.
+
+## Data Model
+
+- factories.workflow_name and workflow_version: the workflow new runs of the factory carry out.
+- factory_runs.manifest_json keeps `workflow: { name, version }`, as it was when the run was created.
+- factory_runs.required_capabilities: what the next step needs, while the run is between workers.
+- workflow_journal holds one live row per entry, keyed `step:<runId>:<name>`. started_seq and
+  finished_seq come from one counter per run, so the order of what ran side by side is known.
+- The worker's row lists the workflows it can carry out, as `name@version`.
+
+## Invariants
+
+| ID | Rule | Enforcement | Reference |
+|-----|------|-------------|-----------|
+| INV-WF-001 | The control plane shall save at most one outcome for each live entry of a run: when an entry that has finished is finished again, it shall keep the first outcome, change nothing, and answer with the first. (journal) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-002 | When a workflow reaches an entry the journal holds as finished, the engine shall answer with the saved outcome, a failure included, and shall not run its handler or ask for it again. (journal) | integration_test | packages/sdk/src/engine.test.ts |
+| INV-WF-003 | When an attempt ends without reporting (a crash or a lost lease), the next attempt shall repeat only the steps that had started and not finished, and shall give each the idempotency key it had before, `<runId>/<step>`. (journal) | integration_test | packages/sdk/src/engine.test.ts |
+| INV-WF-004 | If a workflow uses one name for two entries in the same attempt, then the engine shall end the run as failed with a message that gives the name, and shall not run the second. (journal) | integration_test | packages/sdk/src/engine.test.ts |
+| INV-WF-005 | When a step finishes, the control plane shall save its outcome, cost, score, blockers and file in one transaction, and shall refuse a value of more than 262,144 characters of JSON. (journal) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-006 | The control plane shall accept open, start, finish, ask, leave and finish-run only from the worker holding the run's unexpired lease for the attempt it names, and shall answer any other caller with conflict, changing nothing but the cost ledger; on a conflict the engine shall start nothing more in that attempt. (leases) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-007 | The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, was stopped before it ended, or was reported after the lease was lost. (leases) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-008 | When a step fails with a retryable failure and the run has attempts left, the control plane shall save no outcome for it and queue the run again after the retry backoff; the next attempt shall do that step again and keep every finished entry. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-009 | When a step fails and its failure is not retryable, or no attempts are left, the control plane shall save the failure as the step's outcome, and the engine shall give the workflow a StepFailed with the step's name, signature and message, which the workflow may catch. (retries) | integration_test | packages/sdk/src/engine.test.ts |
+| INV-WF-010 | The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting or by moving to another worker shall not count. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-011 | The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended and been reported; it shall leave at most once in an attempt and make no other call for the run after it. (leaving) | integration_test | packages/sdk/src/engine.test.ts |
+| INV-WF-012 | When branches stop for different reasons, the engine shall leave for the first of these that applies: a retry, a worker with other capabilities, a wait. (leaving) | integration_test | packages/sdk/src/engine.test.ts |
+| INV-WF-013 | When a worker leaves a run to wait, the control plane shall check the waits it names in the transaction that takes the run off the worker, and shall queue the run at once if any is ready; an answer that comes later shall queue the run once. No order of answer and leave may leave the run waiting for something it already has. (leaving) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-014 | When a wait is asked for the first time, the control plane shall start it: set the timer, open the review, listen for the signal or create the child run. Asking again, in any attempt, shall start nothing and shall not move a timer's end. (waits) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-015 | A review shall finish only by an approval, of a person or of the factory's rule, and its value shall say which; when a person rejects the work, the control plane shall end the run as rejected and never call the workflow again. (waits) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-016 | A timer shall be ready once its duration has passed since it was first asked for, never earlier, whatever restarts in between. (waits) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-017 | When a workflow waits for a signal, the control plane shall give it the oldest signal of that name the run has not used, one sent before the workflow asked included, and shall give each signal to one entry only. (waits) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-018 | A child entry shall have exactly one child run, which carries on without its parent's worker. When the child ends, the entry shall finish with the child's value if it passed and with a failure if it did not, whichever way it ended. (waits) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-019 | When a person sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and keep every other finished entry; if X is not a finished entry of the run, it shall refuse with bad_request and change nothing. (rewind) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-020 | When a failed run is run again, the control plane shall also forget its failed entries. Forgotten rows shall be kept for history under another key, and shall not be answers to a replay. (rewind) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-021 | When a run is sent back to a step, the control plane shall give that step alone the note and the value it had before, on every attempt until it finishes. (rewind) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-022 | When a reviewer sends a run back without naming a step, the control plane shall use the review's `rewindTo`, and otherwise the step that finished last before the review began. (rewind) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
+| INV-WF-023 | When a run is created, the control plane shall pin its factory's workflow name and version in the run's manifest, and a later change to the factory shall not change which workflow the run carries out, a retry, a rewind or a rerun included. (versions) | integration_test | packages/application/src/control-plane/run-workflow/creation.test.ts |
+| INV-WF-024 | When a worker claims, the control plane shall never lease it a run whose pinned workflow is not in the worker's list, and shall go on to the next run it can take. (versions) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-025 | If two different workflows a worker is given have the same name and version, then the registry shall refuse them, naming both, before the worker claims anything. (versions) | integration_test | packages/sdk/src/engine.test.ts |
+| INV-WF-026 | When a run leaves because its next step needs other capabilities, the control plane shall record them on the run and queue it without a backoff, shall lease it only to a worker that registered all of them and has room in each, and shall clear them when it is claimed. (capabilities) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-027 | When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished turned the work down (a score below the pass mark, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. (ending) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-028 | When the workflow fails, the control plane shall end the run as failed with the error's signature and message and shall not retry it. (ending) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-029 | When a run's cancellation was requested, the engine shall start no other step and shall stop the ones under way, and the control plane shall end the run as cancelled whatever the attempt reports. (ending) | integration_test | packages/worker/src/create-worker.test.ts |
+| INV-WF-030 | A worker shall never run more steps of one capability at once than that lane's limit. A step shall hold room in its lanes only while its handler runs, so a run that waits holds none. (lanes) | integration_test | packages/worker/src/lane-keeper.test.ts |
+| INV-WF-031 | A step that needs several capabilities shall take room in all of its lanes at once or in none, so two runs can never each hold what the other needs. (lanes) | integration_test | packages/worker/src/lane-keeper.test.ts |
+| INV-WF-032 | A lane's limit shall stay between one and its ceiling, rise by one only while all its slots are in use and the host has room, and halve when what it is bound by is full: memory for every lane, then the GPU, the processor or a provider's rate limit. (lanes) | integration_test | packages/domains/hosts/src/lanes.test.ts |
+| INV-WF-033 | A published file shall be stored under its run, attempt and step, so neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the bytes that were stored. (files) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-034 | A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable. (files) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-035 | A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change. (agents) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-036 | A worker shall register `agent:<instanceId>` for an instance only while it has a lane for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one lane, unless the instance has its own. (agents) | integration_test | packages/worker/src/agent-instances.test.ts |
+| INV-WF-037 | A score shall be optional: a run whose workflow finishes without a verdict passes, and a review of an `auto_approve` factory approves it, unless the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status. (checks) | integration_test | packages/application/src/control-plane/use-cases/run-telemetry.test.ts |
+
+## Failure Modes
+
+| ID | Description | Mitigation |
+|-----|-------------|------------|
+| - | The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key. | - |
+| - | A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013). | - |
+| - | A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024). | - |
+| - | A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020). | - |
+| - | Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it. | - |
+
+## Edge Cases
+
+| ID | Description |
+|-----|-------------|
+| - | A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it. |
+| - | An entry that started before X finished cannot have used X's value, so going back to X keeps it, even if it finished later. |
+| - | A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created. |
+| - | A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it. |
+| - | An approval by the factory's rule answers an earlier verdict just as a person's does. |
+| - | A step without needs takes no lane. |
+| - | A step may keep notes, named `<step>##<key>`, while it is under way, such as the id of a job it paid for. They survive a crash, but are no progress for the retry limit, and a run cannot be sent back to one. |
+
+## Retention
+
+Entries follow the journal's retention in task-dispatch-invariants (INV-DISPATCH-024).
+
+## Testing Strategy
+
+## Traceability
+Every test that proves an invariant carries a `// @spec INV-WF-NNN` comment on the line above its
+`it(...)`.
+
+The engine is tested against the in-memory journal, with no server. The control plane's half is tested
+through its use cases on a real SQLite database. The worker's tests run its real loop against the real
+control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
+script. The lane rules are pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
+carry whole runs from the queue to their end, the latter with `factorify worker start` as a process that is
+killed.

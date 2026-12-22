@@ -5,7 +5,7 @@ import { findSimilarRuns, upsertRunEnrichment } from "./enrichments";
 import { listRunSpans, listRuns, recordRunMetric } from "./run-telemetry";
 import { createSchedule, triggerSchedule } from "./schedules";
 import { listAudit } from "./studio";
-import { openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
@@ -17,7 +17,7 @@ const failureOf = async <A, E>(effect: Effect.Effect<A, E>): Promise<string> => 
 
 // The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async () => {
-  const { db, deps } = await run(openUseCaseTestDeps());
+  const { db, deps } = await run(openFactoryTestDeps());
   const schedule = await run(
     createSchedule.run(deps, { name: "Once", factoryId: "example-editorial", cronExpr: "0 3 * * *" }),
   );
@@ -40,8 +40,8 @@ describe("a run's pass mark", () => {
       .run();
     db.raw
       .prepare(
-        `INSERT OR REPLACE INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('example-editorial', 'F', '1', 'text/markdown', '[]', 'rb72', 'now')`,
+        `INSERT OR REPLACE INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+         VALUES ('example-editorial', 'F', '1', 'text/markdown', 'article', 1, 'rb72', 'now')`,
       )
       .run();
     expect(await markOf()).toBe(72);
@@ -97,7 +97,7 @@ describe("run telemetry use cases", () => {
     db.raw.close();
   });
 
-  // @spec INV-STAGE-009
+  // @spec INV-WF-037
   it("scores a passed run after the fact, and moves its arm's reward by the difference", async () => {
     const { db, deps, runId } = await setup();
     db.raw

@@ -36,18 +36,17 @@ export const DEFAULT_WORKFLOW_VIEW: WorkflowDetailViewConfig = {
 };
 
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [
-  { id: "compact", label: "Compact" },
+  { id: "compact", label: "Entries" },
   { id: "timeline", label: "Timeline" },
   { id: "history", label: "Event History" },
-  { id: "dag", label: "DAG Graph" },
+  { id: "dag", label: "Graph" },
 ];
 
 const TOGGLE_SECTIONS: ReadonlyArray<{ readonly id: WorkflowViewSectionId; readonly label: string }> = [
   { id: "input_results", label: "Input and Results" },
-  { id: "relationships", label: "Relationships & Sub-Workflows" },
-  { id: "pending_activities", label: "Pending Activities" },
+  { id: "relationships", label: "Parent & Child Runs" },
   { id: "custom_panels", label: "Custom Panels" },
-  { id: "history_tabs", label: "History & DAG Tabs" },
+  { id: "history_tabs", label: "History & Graph Tabs" },
 ];
 
 export const formatMetaFieldsDraft = (
@@ -69,7 +68,7 @@ export const parseMetaFieldsDraft = (
     })
     .filter((f) => f.label.length > 0 && f.jsonPath.length > 0);
 
-const isJsonArray = (value: Schema.JsonArray | Schema.JsonObject): value is Schema.JsonArray => Array.isArray(value);
+const isJsonArray = Schema.is(Schema.Array(Schema.Json));
 
 export const resolveDotPathFromJson = (jsonText: string, dotPath: string): string | null => {
   let cur: Schema.Json | undefined = parseJsonSafe(Schema.Json, jsonText || "{}", null);
@@ -184,15 +183,13 @@ export const CustomizeWorkflowViewModal = <Msg>(
       ),
 
       h.div.class("space-y-1.5").children(
-        h.div.class("text-[11px] font-medium text-muted-foreground").children("Header & Stage Actions"),
+        h.div.class("text-[11px] font-medium text-muted-foreground").children("Header Actions"),
         h.div.class("grid grid-cols-2 sm:grid-cols-3 gap-2").children(
           (
             [
               ["sendSignal", "Send Signal"],
               ["agentThread", "Agent Thread"],
               ["annotate", "Annotate"],
-              ["spawnSubWorkflow", "Spawn Sub-WF"],
-              ["resumeFromStage", "Resume Stage"],
             ] as const
           ).map(([key, label]) =>
             h.label
@@ -222,16 +219,14 @@ export const CustomizeWorkflowViewModal = <Msg>(
       ),
     ),
     footer: h.div.class("w-full flex items-center justify-between gap-2").children(
-      Button(h, { variant: "ghost", size: "sm" })
-        .disabled(opts.state.saving)
+      Button(h, { variant: "ghost", size: "sm", props: { disabled: opts.state.saving } })
         .on("click", () => opts.onReset)
         .children("Reset Default"),
       h.div.class("flex items-center gap-2").children(
         Button(h, { variant: "outline", size: "sm" })
           .on("click", () => opts.onClose)
           .children("Cancel"),
-        Button(h, { size: "sm" })
-          .disabled(opts.state.saving)
+        Button(h, { size: "sm", props: { disabled: opts.state.saving } })
           .on("click", () => opts.onSave)
           .children(opts.state.saving ? "Saving..." : "Save View"),
       ),

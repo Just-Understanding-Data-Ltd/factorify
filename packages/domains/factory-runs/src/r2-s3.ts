@@ -1,4 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
+import { openAsBlob } from "node:fs";
 import { Data, Effect } from "effect";
 
 export interface R2S3Config {
@@ -45,6 +46,8 @@ export const buildR2SignedRequest = (params: {
   readonly key: string;
   readonly query?: Readonly<Record<string, string>>;
   readonly payload?: Buffer;
+  /** The body's hash when the caller has it already, so a large file need not be in memory. */
+  readonly payloadSha256?: string;
   readonly contentType?: string;
   readonly rangeHeader?: string;
   readonly now?: Date;
@@ -68,7 +71,7 @@ export const buildR2SignedRequest = (params: {
         .join("&")
     : "";
 
-  const payloadHash = sha256Hex(params.payload ?? Buffer.alloc(0));
+  const payloadHash = params.payloadSha256 ?? sha256Hex(params.payload ?? Buffer.alloc(0));
   const canonicalHeaders =
     `host:${host}\n` + `x-amz-content-sha256:${payloadHash}\n` + `x-amz-date:${amzDate}\n`;
   const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
@@ -146,6 +149,47 @@ export const putR2Buffer = (params: {
       return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
     }
     return { key: params.key, uri: `r2://${params.cfg.bucket}/${params.key}`, sha256, bytes: params.body.byteLength };
+  });
+
+/** The slowest upload worth waiting for, on top of the usual timeout. */
+const MIN_UPLOAD_BYTES_PER_MS = 500;
+
+/**
+ * Upload a file without reading it into memory. `sha256` and `bytes` are what the caller measured;
+ * R2 refuses a body that does not match the hash.
+ */
+export const putR2File = (params: {
+  readonly cfg: R2S3Config;
+  readonly key: string;
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly contentType: string;
+}): Effect.Effect<{ readonly key: string; readonly uri: string }, R2S3Error> =>
+  Effect.gen(function* () {
+    const req = buildR2SignedRequest({
+      cfg: params.cfg,
+      method: "PUT",
+      key: params.key,
+      payloadSha256: params.sha256,
+      contentType: params.contentType,
+    });
+    const res = yield* Effect.tryPromise({
+      // A blob of a file knows its length, which R2 needs, and is read as it is sent.
+      try: (interrupted) =>
+        openAsBlob(params.path).then((body) =>
+          fetch(req.url, {
+            method: "PUT",
+            headers: req.headers,
+            body,
+            signal: AbortSignal.any([interrupted, AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS + Math.ceil(params.bytes / MIN_UPLOAD_BYTES_PER_MS))]),
+          }),
+        ),
+      catch: (err) => new R2S3Error({ operation: "PUT", message: err instanceof Error ? err.message : String(err) }),
+    });
+    void res.body?.cancel().catch(() => undefined);
+    if (!res.ok) return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
+    return { key: params.key, uri: `r2://${params.cfg.bucket}/${params.key}` };
   });
 
 /** Stream R2 GET or HEAD response without buffering full MP4s into RAM (headers-only timeout so long video streams never cut off). */

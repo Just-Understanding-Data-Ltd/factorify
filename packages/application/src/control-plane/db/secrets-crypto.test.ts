@@ -2,11 +2,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSecretsCipher } from "./secrets-crypto";
 
 const dirs: Array<string> = [];
+// A key in the environment would be used instead of the keyfile.
+beforeEach(() => void vi.stubEnv("FACTORIFY_SECRETS_KEY", ""));
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 

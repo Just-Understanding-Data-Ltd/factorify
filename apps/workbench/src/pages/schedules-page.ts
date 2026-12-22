@@ -479,8 +479,7 @@ export const SchedulesPage = Html.component({
               Button(h, { variant: "outline", size: "sm" })
                 .on("click", () => SchedMsg.ToggleCreateForm())
                 .children("Cancel"),
-              Button(h, { size: "sm" })
-                .disabled(model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid)
+              Button(h, { size: "sm", props: { disabled: model.busy || !model.name.trim() || !model.cronExpr.trim() || !payloadValid } })
                 .on("click", () => SchedMsg.SubmitCreate())
                 .children(model.busy ? "Saving..." : "Create Schedule"),
             ),
@@ -545,12 +544,10 @@ export const SchedulesPage = Html.component({
                           ),
                         ),
                         h.div.class("flex flex-wrap items-center gap-1.5 shrink-0").children(
-                          Button(h, { variant: "outline", size: "xs" })
-                            .disabled(model.busy)
+                          Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
                             .on("click", () => SchedMsg.TriggerNow({ scheduleId: sched.id, name: sched.name }))
                             .children(Icon(h, SendIcon, { class: "size-3" }), "Trigger Now"),
-                          Button(h, { variant: "outline", size: "xs" })
-                            .disabled(model.busy)
+                          Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
                             .on("click", () =>
                               SchedMsg.ToggleStatus({
                                 scheduleId: sched.id,
@@ -558,9 +555,8 @@ export const SchedulesPage = Html.component({
                               }),
                             )
                             .children(sched.status === "active" ? "Pause" : "Resume"),
-                          Button(h, { variant: "ghost", size: "icon-xs", class: "text-rose-400 hover:text-rose-300" })
+                          Button(h, { variant: "ghost", size: "icon-xs", class: "text-rose-400 hover:text-rose-300", props: { disabled: model.busy } })
                             .attr("aria-label", `Delete ${sched.name}`)
-                            .disabled(model.busy)
                             .on("click", () => SchedMsg.DeleteSchedule({ scheduleId: sched.id, name: sched.name }))
                             .children(Icon(h, Trash2Icon, { class: "size-3.5" })),
                         ),

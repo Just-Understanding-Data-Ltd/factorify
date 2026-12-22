@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/provider-core": "workspace:*",
+    "@tx-agent-kit/provider-registry": "workspace:*",
+    "@tx-agent-kit/sdk": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "effect": "catalog:",

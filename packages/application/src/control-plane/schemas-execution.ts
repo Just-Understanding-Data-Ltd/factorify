@@ -1,12 +1,8 @@
+import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@tx-agent-kit/provider-registry/catalog";
 import { Schema } from "effect";
 
-export const AgentProtocolSchema = Schema.Literals([
-  "acp",
-  "claude-agent-rpc",
-  "codex-app-server",
-  "pi-rpc",
-  "openai-compat",
-]);
+/** The protocols of the built-in providers. "acp" is still taken from callers older than agy-stream-json, and stored as that. */
+export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL]);
 
 export const AttachmentRefSchema = Schema.Struct({
   artifactId: Schema.String,
@@ -92,10 +88,10 @@ export const AgentMessageCreateInputSchema = Schema.Struct({
 export type AgentMessageCreateInput = typeof AgentMessageCreateInputSchema.Type;
 
 export const RunResumeInputSchema = Schema.Struct({
-  fromStage: Schema.String,
+  /** The step to go back to. Without one the run carries on where it failed. */
+  fromStage: Schema.optional(Schema.String),
   invalidateDownstream: Schema.optional(Schema.Boolean),
   note: Schema.optional(Schema.String),
-  nodeInputsJson: Schema.optional(Schema.String),
   mode: Schema.optional(Schema.Literals(["resume", "fork"])),
   prompt: Schema.optional(Schema.String),
   attachmentIds: Schema.optional(Schema.Array(Schema.String)),

@@ -1,12 +1,13 @@
 /**
  * The studio worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
- * apps/studio-worker calls. The worker keeps no policy of its own: which control-plane failures it
- * retries, when it renews a lease, how long it may take to stop, when it may spawn an agent, what it
- * reports for an aborted attempt, where an attempt's agent workspace lives and which operator turn
+ * packages/worker calls. The worker keeps no policy of its own: which control-plane failures it
+ * retries, when it renews a lease, how long it may take to stop, what it
+ * reports for an aborted attempt, which folder a run's steps work in and which operator turn
  * is pending are all decided here.
  */
 import { join } from "node:path";
 import { isSafeRunId } from "@tx-agent-kit/factory-runs";
+import { AGENT_KILL_GRACE_MS } from "@tx-agent-kit/provider-core";
 import { checkAiSpendPreflight } from "@tx-agent-kit/spend";
 import { Option, Schema } from "effect";
 
@@ -17,8 +18,7 @@ const hasAttachments = (attachmentsJson: string): boolean =>
 
 /**
  * The operator turn a claimed run is waiting on: its latest message, when that is a user turn
- * with text or attachments. An attachment-only turn is pending too, so the worker executes it
- * instead of running the render pipeline and reporting the stage passed.
+ * with text or attachments. An attachment-only turn is pending too, so it is answered.
  */
 export const pendingOperatorTurn = <M extends { readonly role: string; readonly content_text: string; readonly attachments_json: string }>(
   agentThread: ReadonlyArray<M>,
@@ -26,25 +26,6 @@ export const pendingOperatorTurn = <M extends { readonly role: string; readonly 
   const latest = agentThread.at(-1);
   if (latest === undefined || latest.role !== "user") return undefined;
   return latest.content_text.trim().length > 0 || hasAttachments(latest.attachments_json) ? latest : undefined;
-};
-
-/**
- * Spawns an attempt's agent process only if its abort signal has not fired, and ties a later
- * abort to stopping it. The check, the spawn and the listener run in one synchronous step, so no
- * abort can land between them: an abort before the spawn means nothing starts (the caller reports
- * the attempt as lease lost), and an abort after it always reaches the process. Call release once
- * the process has ended.
- */
-export const spawnUnlessAborted = <P>(
-  signal: AbortSignal | undefined,
-  spawn: () => P,
-  stop: (process: P) => void,
-): { readonly process: P; readonly release: () => void } | undefined => {
-  if (signal?.aborted) return undefined;
-  const process = spawn();
-  const onAbort = () => stop(process);
-  signal?.addEventListener("abort", onAbort, { once: true });
-  return { process, release: () => signal?.removeEventListener("abort", onAbort) };
 };
 
 /**
@@ -63,9 +44,6 @@ export const nextRenewDelayMs = (configuredIntervalMs: number, grantedTtlSec: nu
 
 /** launchd sends SIGKILL this long after SIGTERM unless the plist sets ExitTimeOut. */
 export const LAUNCHD_STOP_TIMEOUT_MS = 20_000;
-
-/** An aborted agent CLI gets SIGTERM, then SIGKILL this long after if it is still running. */
-export const AGENT_KILL_GRACE_MS = 5_000;
 
 const STOP_MARGIN_MS = 1_000;
 const STOP_CALL_TIMEOUT_MS = 2_000;
@@ -107,7 +85,7 @@ export type AttemptAbortReason = "lease_lost" | "cancel_requested" | "shutdown";
 
 /**
  * Whether a renew reply ends the attempt: a refused renewal means the lease is lost, and
- * cancelRequested means the run's cancellation was requested, so the stage stops and the worker
+ * cancelRequested means the run's cancellation was requested, so the work stops and the worker
  * reports the cancellation.
  */
 export const leaseRenewalAbort = (reply: {
@@ -148,9 +126,8 @@ export interface AbortedAttemptReport {
   readonly runId: string;
   readonly attempt: number;
   readonly stageId: string;
-  readonly stageKind?: string;
   readonly ok: false;
-  /** Set for a lost lease or a shutdown: the stage did not fail, so the run must not be failed. */
+  /** Set for a lost lease or a shutdown: the work did not fail, so the run must not be failed. */
   readonly retryable?: true;
   readonly durationMs: number;
   readonly costMillicents?: number;
@@ -163,28 +140,26 @@ export interface AbortedAttemptReport {
  * What an aborted attempt still owes the control plane: one completion carrying the spend it
  * incurred and its attempt number, so the lost-lease conflict records that spend once. The worker
  * treats the conflict it expects as final. A cancelled attempt always reports, so the control
- * plane learns the stage stopped. Otherwise nothing is reported for an attempt that spent
- * nothing. A lost lease or a shutdown is not a stage failure, so its report is retryable: should
+ * plane learns the work stopped. Otherwise nothing is reported for an attempt that spent
+ * nothing. A lost lease or a shutdown is not a failure of the work, so its report is retryable: should
  * the control plane still hold the lease (a deregister that failed), the run is requeued, not failed.
  */
 export const abortedAttemptReport = (
   attempt: { readonly runId: string; readonly attempt: number },
   outcome: {
     readonly stageId: string;
-    readonly stageKind?: string;
     readonly durationMs: number;
     readonly costMillicents?: number;
     readonly providerId?: string;
   },
   reason: AttemptAbortReason,
 ): AbortedAttemptReport | undefined => {
-  const spent = outcome.costMillicents !== undefined && outcome.costMillicents > 0;
+  const spent = outcome.costMillicents !== undefined && outcome.costMillicents !== 0;
   if (!spent && reason !== "cancel_requested") return undefined;
   return {
     runId: attempt.runId,
     attempt: attempt.attempt,
     stageId: outcome.stageId,
-    ...(outcome.stageKind !== undefined ? { stageKind: outcome.stageKind } : {}),
     ok: false,
     ...(reason === "cancel_requested" ? {} : { retryable: true }),
     durationMs: outcome.durationMs,
@@ -237,17 +212,11 @@ export const paidCallRefusal = (
 };
 
 /**
- * The agent workspace for one attempt of a run: <root>/<runId>/attempt-<n>. Two attempts of a run
- * never share a folder, so an attempt that lost its lease cannot write into its replacement's.
- * An unsafe run id ("..", a path separator) gets no workspace.
+ * The folder a run's steps work in on this host: <root>/<runId>/stages. Every step and attempt of the
+ * run shares it, so a later step finds the files an earlier one wrote. An unsafe run id gets no folder.
  */
-export const agentWorkspacePath = (root: string, runId: string, attempt: number): string | undefined =>
-  isSafeRunId(runId) ? join(root, runId, `attempt-${attempt}`) : undefined;
-
-/**
- * The folder a planned run's stages work in on this host: <root>/<runId>/stages. Every stage and
- * attempt of the run shares it, so a later stage finds the files an earlier one wrote and a retried
- * stage can pick up what it had finished. An unsafe run id gets no folder.
- */
-export const stageFolderPath = (root: string, runId: string): string | undefined =>
+export const runFolderPath = (root: string, runId: string): string | undefined =>
   isSafeRunId(runId) ? join(root, runId, "stages") : undefined;
+
+/** The name step-host.ts in packages/worker still calls `runFolderPath` by. */
+export const stageFolderPath = runFolderPath;

@@ -59,7 +59,7 @@ Response (200): `{"workers":[{"worker_id":"worker-01","status":"online","cwnd":3
 
 **Register or refresh an outbound worker node** (Workers, auth: `worker-bearer`)
 
-Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404.
+Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404. A worker that carries out typed workflows lists them in workflows, each as name@version; it is only offered runs of those.
 
 - **Request Schema:** `WorkerRegisterInput`
 
@@ -101,7 +101,7 @@ Response (200): `{"ok":true,"renewed":true,"leaseTtlSec":120,"leaseExpiresAt":"2
 
 **Atomically claim the next queued run via BEGIN IMMEDIATE lease** (Workers, auth: `worker-bearer`)
 
-At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Matches stages against the capabilities the worker registered (the body carries none) and skips runs that are still backing off. Returns {"job":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.
+At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {"job":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.
 
 - **Request Schema:** `WorkerClaimInput`
 
@@ -109,18 +109,18 @@ At-most-one winner across concurrent workers. Emits run_claimed instrumentation 
 curl -X POST $FACTORIFY_URL/v1/workers/worker-01/claim -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{}'
 ```
 
-Response (200): `{"job":{"id":"run_abc123","factory_id":"example-editorial","current_stage":"script"}}`
+Response (200): `{"job":{"id":"run_abc123","factory_id":"example-editorial","current_stage":"draft"}}`
 
 ### `POST /v1/workers/{workerId}/complete`
 
-**Lease-fenced stage completion, artifact record, rubric score, spend, W3C span & events** (Workers, auth: `worker-bearer`)
+**Lease-fenced end of an attempt: artifact record, rubric score, spend, W3C span & events** (Workers, auth: `worker-bearer`)
 
 Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). Triggers Andon Cord after 3 consecutive identical failures.
 
 - **Request Schema:** `WorkerCompleteInput`
 
 ```bash
-curl -X POST $FACTORIFY_URL/v1/workers/worker-01/complete -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"runId":"run_abc123","attempt":1,"stageId":"publish","stageKind":"publish","ok":true,"durationMs":18400,"costMillicents":1100,"providerId":"elevenlabs","rubricScore0to100":91}'
+curl -X POST $FACTORIFY_URL/v1/workers/worker-01/complete -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"runId":"run_abc123","attempt":1,"stageId":"publish","ok":true,"durationMs":18400,"costMillicents":1100,"providerId":"elevenlabs","rubricScore0to100":91}'
 ```
 
 Response (200): `{"ok":true,"status":"passed","andonTriggered":false}`
@@ -232,10 +232,10 @@ Uses SQLite row-value keyset seek (created_at, id) < (?, ?). Returns 400 on malf
   - `factoryId`: Filter by factory ID
   - `status`: Filter by status (queued, running, waiting-human-review, sleeping, passed, failed, rejected)
   - `bucket`: Server-side queue bucket (human-approval, in-flight, queued, paused, passed, all)
-  - `stage`: Filter by current stage ID
+  - `stage`: Filter by the step a run is at
   - `unannotatedOnly`: true to return only unannotated runs
   - `onlyDisagreements`: true to return AI-vs-human disagreements
-  - `search`: Escaped substring search on title, id, or stage
+  - `search`: Escaped substring search on title, id, or step
   - `cursor`: Opaque base64url keyset cursor from previous page
   - `limit`: Page size (1..200, default 50)
 
@@ -258,19 +258,6 @@ curl $FACTORIFY_URL/v1/runs/run_abc123
 
 Response (200): `{"run":{},"artifacts":[],"metrics":[],"sessions":[],"spans":[],"events":[]}`
 
-### `GET /v1/runs/{runId}/dag`
-
-**Fetch DAG stage definitions, workflow journal checkpoints, sessions, and spans** (Runs & DAG, auth: `tailscale-operator`)
-
-Powers the interactive Flow DAG canvas and Trace Tree waterfall.
-
-
-```bash
-curl $FACTORIFY_URL/v1/runs/run_abc123/dag
-```
-
-Response (200): `{"run":{},"stagesJson":"[]","journal":[],"sessions":[],"spans":[]}`
-
 ### `GET /v1/runs/{runId}/spans`
 
 **Fetch W3C trace spans for a run (flat waterfall or OTLP/JSON export)** (Runs & DAG, auth: `tailscale-operator`)
@@ -288,14 +275,14 @@ Response (200): `{"runId":"run_abc123","spans":[]}`
 
 ### `POST /v1/runs/{runId}/resume`
 
-**Rewind or resume a run from any DAG node with stage-kind-specific inputs** (Runs & DAG, auth: `tailscale-operator`)
+**Resume a run, or send it back to one of its steps** (Runs & DAG, auth: `tailscale-operator`)
 
-fromStage must be in the run's pinned stage list (400 otherwise; 409 while a worker holds the run). Invalidates fromStage + downstream journal checkpoints by default, supersedes pending approvals, and records a run_reset event in the same transaction.
+fromStage names a step of the run (400 otherwise, and for a run without a workflow; 409 while a worker holds the run). The run forgets that step and everything that started after it finished; without fromStage it forgets only what failed and carries on. Supersedes pending approvals and records a run_reset event in the same transaction.
 
 - **Request Schema:** `RunResumeInput`
 
 ```bash
-curl -X POST $FACTORIFY_URL/v1/runs/run_abc123/resume -H "Content-Type: application/json" -d '{"fromStage":"render","invalidateDownstream":true,"note":"Retry render","nodeInputsJson":"{}"}'
+curl -X POST $FACTORIFY_URL/v1/runs/run_abc123/resume -H "Content-Type: application/json" -d '{"fromStage":"render","invalidateDownstream":true,"note":"Retry render"}'
 ```
 
 Response (200): `{"ok":true,"runId":"run_abc123","fromStage":"render","status":"queued"}`
@@ -694,7 +681,7 @@ Response (200): `{"config":{"spend":{"maxRunCents":25},"optimizer":{"autoTrigger
 
 **List all loaded factory definitions from core and vertical plugins** (Runs & DAG, auth: `tailscale-operator`)
 
-Returns registered factories, stage DAG definitions, output types, and approval modes.
+Returns registered factories, their workflows, output types, and approval modes.
 
 
 ```bash
@@ -936,7 +923,7 @@ Response (200): `{"run":{},"breadcrumb":[],"childrenTree":[],"activities":[],"ac
 
 ### `POST /v1/runs/{parentRunId}/children`
 
-**Spawn a first-class child sub-workflow linked to a parent run and stage** (Runs & DAG, auth: `tailscale-operator`)
+**Spawn a first-class child sub-workflow linked to a parent run and step** (Runs & DAG, auth: `tailscale-operator`)
 
 Creates a nested child run (up to depth 8) and records a linked child_workflow activity row on the parent run.
 
@@ -952,10 +939,10 @@ Response (201): `{"ok":true,"childRunId":"run_child_1","parentRunId":"run_123","
 
 **List durable Temporal-style activities and attempt history for a run** (Runs & DAG, auth: `tailscale-operator`)
 
-Preserves every scheduled/running/failed/completed attempt even after downstream stage rewinds.
+Preserves every scheduled/running/failed/completed attempt even after the run is sent back.
 
 - **Query Parameters:**
-  - `stageId`: Optional stage ID filter
+  - `stageId`: Only those of this step
 
 ```bash
 curl $FACTORIFY_URL/v1/runs/run_123/activities
@@ -1003,6 +990,21 @@ curl -X POST "$FACTORIFY_URL/v1/runs/run_123/attachments?filename=frame.png" -H 
 
 Response (200): `{"ok":true,"attachment":{"artifactId":"art_123","mimeType":"image/png","mediaUrl":"/v1/artifacts/run_123/att_123-frame.png"}}`
 
+### `PUT /v1/workers/{workerId}/runs/{runId}/files/{name}`
+
+**Send a finished file of a run the worker holds** (Workers, auth: `worker-bearer`)
+
+For workers with neither R2 nor the shared artifacts folder. The worker must hold the run's attempt, the bytes must match x-artifact-sha256, and [storage] worker_upload_max_mb limits the size. Stored in R2 when the control plane has it, else under the artifacts root, and served by /v1/artifacts at once.
+
+- **Query Parameters:**
+  - `attempt`: The attempt the worker claimed (required)
+
+```bash
+curl -X PUT "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/files/clip.mp4?attempt=1" -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: video/mp4" -H "x-artifact-sha256: $(shasum -a 256 clip.mp4 | cut -d' ' -f1)" --data-binary @clip.mp4
+```
+
+Response (200): `{"uri":"file:///artifacts/run_123/attempt-1/clip.mp4","sha256":"9f86d081...","mimeType":"video/mp4","bytes":1048576}`
+
 ### `GET /v1/runs/{runId}/messages`
 
 **List T3-style agent conversation turns for a run or forked session lineage** (Runs & DAG, auth: `tailscale-operator`)
@@ -1011,7 +1013,7 @@ When sessionId is supplied, reconstructs parent session history up to forked_fro
 
 - **Query Parameters:**
   - `sessionId`: Optional canonical session ID
-  - `stageId`: Optional stage ID filter
+  - `stageId`: Only those of this step
 
 ```bash
 curl $FACTORIFY_URL/v1/runs/run_123/messages
@@ -1064,11 +1066,11 @@ Response (200): `{"ok":true,"quota":{"provider_id":"claude","weekly_remaining_pc
 
 **List normalized T3-style client-to-agent streaming work-log, reasoning, tool-call, and compaction items** (Runs & DAG, auth: `tailscale-operator`)
 
-Returns chronological protocol-agnostic agent stream items across acp, claude-agent-rpc, codex-app-server, pi-rpc, and openai-compat.
+Returns chronological protocol-agnostic agent stream items, the same for every provider.
 
 - **Query Parameters:**
   - `sessionId`: Optional canonical session ID filter
-  - `stageId`: Optional stage ID filter
+  - `stageId`: Only those of this step
 
 ```bash
 curl $FACTORIFY_URL/v1/runs/run_123/stream-events
@@ -1279,6 +1281,19 @@ curl $FACTORIFY_URL/v1/schedules/{scheduleId}
 
 Response: 200
 
+### `GET /v1/runs/{runId}/entries`
+
+**List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past.** (Runs & DAG, auth: `tailscale-operator`)
+
+For operators: needs the operator token when the control plane has one.
+
+
+```bash
+curl $FACTORIFY_URL/v1/runs/{runId}/entries
+```
+
+Response: 200
+
 ### `GET /v1/service-accounts`
 
 **List the service accounts with their role and when each was last used or revoked; tokens are never shown.** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
@@ -1319,16 +1334,100 @@ curl -X DELETE $FACTORIFY_URL/v1/service-accounts/{accountId}
 
 Response: 200
 
-### `POST /v1/workers/{workerId}/advance`
+### `POST /v1/workers/{workerId}/open-run`
 
-**Save the stage a worker finished, if any, and answer what it does next with the run: run a stage, let go of it (a review, or a stage for another worker), or stop because it is done.** (Workers, auth: `worker-bearer`)
+**Read what a worker needs to carry out the typed workflow of a run it claimed: its input, and every entry already finished.** (Workers, auth: `worker-bearer`)
 
 Needs the worker Bearer token.
 
-- **Request Schema:** `WorkersAdvanceInput`
+- **Request Schema:** `WorkersOpenRunInput`
 
 ```bash
-curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/advance -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/open-run -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
+### `POST /v1/workers/{workerId}/start-step`
+
+**Start a step of a typed workflow: do the work, take the outcome it already has, or stop because the run is being cancelled.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersStartStepInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/start-step -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
+### `POST /v1/workers/{workerId}/finish-step`
+
+**Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersFinishStepInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/finish-step -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
+### `POST /v1/workers/{workerId}/stop-step`
+
+**Record what a step of a typed workflow had cost when it was stopped before it ended; it keeps no outcome.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersStopStepInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/stop-step -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
+### `POST /v1/workers/{workerId}/ask-wait`
+
+**Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersAskWaitInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/ask-wait -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
+### `POST /v1/workers/{workerId}/leave-run`
+
+**Let go of a run whose workflow waits, needs another worker, or must retry a step.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersLeaveRunInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/leave-run -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
+### `POST /v1/workers/{workerId}/finish-run`
+
+**End a run with what its typed workflow returned, or failed with.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersFinishRunInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/finish-run -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
 ```
 
 Response: 200
@@ -1349,7 +1448,7 @@ Response: 200
 
 ### `POST /v1/workers/oauth/poll`
 
-**Hand a worker the sign-in flows waiting for it and the codes operators have submitted.** (Providers, auth: `worker-bearer`)
+**Hand a worker the sign-in flows waiting for it, the codes operators have submitted, and the enabled providers.** (Providers, auth: `worker-bearer`)
 
 Needs the worker Bearer token.
 
@@ -1363,7 +1462,7 @@ Response: 200
 
 ### `POST /v1/workers/oauth/update`
 
-**Record a worker's progress on a sign-in flow and the sign-in state it found for each provider.** (Providers, auth: `worker-bearer`)
+**Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider.** (Providers, auth: `worker-bearer`)
 
 Needs the worker Bearer token.
 
@@ -1377,7 +1476,7 @@ Response: 200
 
 ### `GET /v1/providers`
 
-**List every provider with its sign-in state. Keys appear only as a masked hint.** (Providers, auth: `tailscale-operator`)
+**List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint.** (Providers, auth: `tailscale-operator`)
 
 For operators: needs the operator token when the control plane has one.
 
@@ -1747,6 +1846,29 @@ Response: 200
           "type": "null"
         }
       ]
+    },
+    "workflows": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "refresh": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
@@ -1942,16 +2064,6 @@ Response: 200
           "items": {
             "type": "string"
           }
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "plannedOnly": {
-      "anyOf": [
-        {
-          "type": "boolean"
         },
         {
           "type": "null"
@@ -2161,16 +2273,6 @@ Response: 200
       ]
     },
     "sessionId": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "stageKind": {
       "anyOf": [
         {
           "type": "string"
@@ -2778,11 +2880,15 @@ Response: 200
         {
           "type": "string",
           "enum": [
-            "acp",
             "claude-agent-rpc",
             "codex-app-server",
+            "agy-stream-json",
             "pi-rpc",
-            "openai-compat"
+            "cursor-acp",
+            "kiro-acp",
+            "opencode-acp",
+            "openai-compat",
+            "acp"
           ]
         },
         {
@@ -3173,7 +3279,14 @@ Response: 200
   "type": "object",
   "properties": {
     "fromStage": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "invalidateDownstream": {
       "anyOf": [
@@ -3186,16 +3299,6 @@ Response: 200
       ]
     },
     "note": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "nodeInputsJson": {
       "anyOf": [
         {
           "type": "string"
@@ -3275,11 +3378,15 @@ Response: 200
         {
           "type": "string",
           "enum": [
-            "acp",
             "claude-agent-rpc",
             "codex-app-server",
+            "agy-stream-json",
             "pi-rpc",
-            "openai-compat"
+            "cursor-acp",
+            "kiro-acp",
+            "opencode-acp",
+            "openai-compat",
+            "acp"
           ]
         },
         {
@@ -3298,9 +3405,6 @@ Response: 200
       ]
     }
   },
-  "required": [
-    "fromStage"
-  ],
   "additionalProperties": true
 }
 ```
@@ -3684,11 +3788,15 @@ Response: 200
     "protocol": {
       "type": "string",
       "enum": [
-        "acp",
         "claude-agent-rpc",
         "codex-app-server",
+        "agy-stream-json",
         "pi-rpc",
-        "openai-compat"
+        "cursor-acp",
+        "kiro-acp",
+        "opencode-acp",
+        "openai-compat",
+        "acp"
       ]
     },
     "providerId": {
@@ -5186,7 +5294,7 @@ Response: 200
 }
 ```
 
-### `WorkersAdvanceInput`
+### `WorkersOpenRunInput`
 
 ```json
 {
@@ -5196,6 +5304,140 @@ Response: 200
       "type": "string"
     },
     "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "runId",
+    "attempt"
+  ]
+}
+```
+
+### `WorkersStartStepInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "step",
+        "eval"
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "attempt",
+    "name",
+    "kind"
+  ]
+}
+```
+
+### `WorkersFinishStepInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "step",
+        "eval"
+      ]
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "value": {}
+          },
+          "required": [
+            "ok",
+            "value"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "enum": [
+                false
+              ]
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "signature": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "signature",
+                "message"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "ok",
+            "error"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "retryable": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "durationMs": {
       "anyOf": [
         {
           "type": "number"
@@ -5210,12 +5452,90 @@ Response: 200
         }
       ]
     },
-    "available": {
+    "costMillicents": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "Infinity",
+            "-Infinity",
+            "NaN"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "providerId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sessionId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "agents": {
       "anyOf": [
         {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "object",
+            "properties": {
+              "agent": {
+                "type": "string"
+              },
+              "instanceId": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "reasoning": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ]
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "instanceId"
+            ],
+            "additionalProperties": true
           }
         },
         {
@@ -5223,62 +5543,21 @@ Response: 200
         }
       ]
     },
-    "finished": {
+    "artifact": {
       "anyOf": [
         {
           "type": "object",
           "properties": {
-            "stageId": {
+            "uri": {
               "type": "string"
             },
-            "output": {
-              "type": "string",
-              "maxLength": 262144
+            "sha256": {
+              "type": "string"
             },
-            "artifact": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "uri": {
-                      "type": "string"
-                    },
-                    "sha256": {
-                      "type": "string"
-                    },
-                    "mimeType": {
-                      "type": "string"
-                    },
-                    "bytes": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "Infinity",
-                            "-Infinity",
-                            "NaN"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "uri",
-                    "sha256",
-                    "mimeType",
-                    "bytes"
-                  ],
-                  "additionalProperties": true
-                },
-                {
-                  "type": "null"
-                }
-              ]
+            "mimeType": {
+              "type": "string"
             },
-            "score": {
+            "bytes": {
               "anyOf": [
                 {
                   "type": "number"
@@ -5290,23 +5569,187 @@ Response: 200
                     "-Infinity",
                     "NaN"
                   ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "uri",
+            "sha256",
+            "mimeType",
+            "bytes"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "Infinity",
+            "-Infinity",
+            "NaN"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "blockers": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "Infinity",
+            "-Infinity",
+            "NaN"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "attempt",
+    "name",
+    "kind",
+    "outcome",
+    "durationMs"
+  ]
+}
+```
+
+### `WorkersStopStepInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "name": {
+      "type": "string"
+    },
+    "costMillicents": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "Infinity",
+            "-Infinity",
+            "NaN"
+          ]
+        }
+      ]
+    },
+    "providerId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "attempt",
+    "name",
+    "costMillicents"
+  ]
+}
+```
+
+### `WorkersAskWaitInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "wait": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "review"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "rewindTo": {
+              "anyOf": [
+                {
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ]
             },
-            "blockers": {
+            "show": {
               "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
+                {},
                 {
                   "type": "null"
                 }
               ]
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "timer"
+              ]
+            },
+            "name": {
+              "type": "string"
             },
             "durationMs": {
               "anyOf": [
@@ -5322,36 +5765,54 @@ Response: 200
                   ]
                 }
               ]
-            },
-            "costMillicents": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "Infinity",
-                    "-Infinity",
-                    "NaN"
-                  ]
-                },
-                {
-                  "type": "null"
-                }
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "durationMs"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "signal"
               ]
             },
-            "providerId": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "child"
               ]
             },
-            "sessionId": {
+            "name": {
+              "type": "string"
+            },
+            "factoryId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "input": {},
+            "armId": {
               "anyOf": [
                 {
                   "type": "string"
@@ -5363,9 +5824,238 @@ Response: 200
             }
           },
           "required": [
-            "stageId",
-            "output",
-            "durationMs"
+            "kind",
+            "name",
+            "factoryId",
+            "title",
+            "input"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "attempt",
+    "wait"
+  ]
+}
+```
+
+### `WorkersLeaveRunInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "because": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "enum": [
+                "waiting"
+              ]
+            },
+            "names": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "reason",
+            "names"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "enum": [
+                "elsewhere"
+              ]
+            },
+            "step": {
+              "type": "string"
+            },
+            "needs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "reason",
+            "step",
+            "needs"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "enum": [
+                "retry"
+              ]
+            },
+            "step": {
+              "type": "string"
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "signature": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "signature",
+                "message"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "reason",
+            "step",
+            "error"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "attempt",
+    "because"
+  ]
+}
+```
+
+### `WorkersFinishRunInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "value": {}
+          },
+          "required": [
+            "ok",
+            "value"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "enum": [
+                false
+              ]
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "signature": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "signature",
+                "message"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "ok",
+            "error"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "artifact": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "mimeType": {
+              "type": "string"
+            },
+            "bytes": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "uri",
+            "sha256",
+            "mimeType",
+            "bytes"
           ],
           "additionalProperties": true
         },
@@ -5377,7 +6067,8 @@ Response: 200
   },
   "required": [
     "runId",
-    "attempt"
+    "attempt",
+    "outcome"
   ]
 }
 ```
@@ -5495,6 +6186,242 @@ Response: 200
         "required": [
           "providerId",
           "oauthStatus"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "workerId": {
+      "type": "string"
+    },
+    "providerModels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "aliases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "isDefault": {
+                  "type": "boolean"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "select"
+                            ]
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "isDefault": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ],
+                              "additionalProperties": true
+                            }
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "reasoning"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "type",
+                          "options"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "boolean"
+                            ]
+                          },
+                          "currentValue": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "type"
+                        ],
+                        "additionalProperties": true
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "fallbackOptions": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "select"
+                      ]
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "isDefault": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "reasoning"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "type",
+                    "options"
+                  ],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "boolean"
+                      ]
+                    },
+                    "currentValue": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "type"
+                  ],
+                  "additionalProperties": true
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "providerId",
+          "models",
+          "fallbackOptions"
         ],
         "additionalProperties": true
       }

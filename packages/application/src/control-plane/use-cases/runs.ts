@@ -1,12 +1,13 @@
 /**
  * Runs: one run's detail and hierarchy, its sub-workflows, Temporal-style activities and
- * attachments, and resuming or forking it from a stage. Studio workers record activities; an
+ * attachments, and resuming or forking it from a step. Studio workers record activities; an
  * operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
 import type { AgentTranscriptError } from "@tx-agent-kit/agents";
 import type { RunActivity, RunHierarchyError } from "@tx-agent-kit/factory-runs";
-import type { ExecutionRepo, RunRow } from "../db/execution-repo";
+import type { ExecutionRepo } from "../db/execution-repo";
+import type { RunRow } from "../db/rows";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, useCase } from "../use-case";
@@ -94,7 +95,6 @@ export const getRunHierarchy = useCase({
   ...contract.getRunHierarchy,
   deps: [
     "execRepo",
-    "telRepo",
     "agentSessions",
     "workflowViews",
     "runSpans",
@@ -108,7 +108,6 @@ export const getRunHierarchy = useCase({
       const run = yield* requireRun(deps.execRepo, runId);
       const limit = Math.max(10, Math.min(1000, positiveWholeNumber(eventLimit, 500)));
       const filter = transcriptFilter({ sessionId });
-      const factory = yield* deps.telRepo.getFactory(run.factory_id);
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId).pipe(Effect.mapError(fromHierarchyError));
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId).pipe(Effect.mapError(fromHierarchyError));
       const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromHierarchyError));
@@ -126,7 +125,6 @@ export const getRunHierarchy = useCase({
         run,
         breadcrumb,
         childrenTree,
-        stagesJson: factory?.stages_json ?? "[]",
         journal,
         activities,
         activitiesByStage: groupActivitiesByStage(activities),
@@ -141,6 +139,16 @@ export const getRunHierarchy = useCase({
         pendingApprovals: pending.filter((approval) => approval.run_id === runId),
       };
     }),
+});
+
+export const listRunEntries = useCase({
+  ...contract.listRunEntries,
+  deps: ["execRepo", "workflow"],
+  run: (deps, { runId }) =>
+    requireRun(deps.execRepo, runId).pipe(
+      Effect.andThen(deps.workflow.listEntriesForRun(runId)),
+      Effect.map((entries) => ({ entries })),
+    ),
 });
 
 export const spawnChildRun = useCase({
@@ -275,12 +283,11 @@ export const resumeRun = useCase({
   run: (deps, { runId, ...body }) =>
     Effect.gen(function* () {
       const invalidateDownstream = body.invalidateDownstream ?? true;
-      const { resetEvent, ...out } = yield* deps.workflow.resumeRunFromStage({
+      const { resetEvents, ...out } = yield* deps.workflow.resumeRunFromStage({
         runId,
-        fromStage: body.fromStage,
+        ...(body.fromStage === undefined ? {} : { fromStage: body.fromStage }),
         invalidateDownstream,
         ...(body.note ? { note: body.note } : {}),
-        ...(body.nodeInputsJson ? { nodeInputsJson: body.nodeInputsJson } : {}),
         ...(body.mode ? { mode: body.mode } : {}),
         ...(body.prompt ? { prompt: body.prompt } : {}),
         ...(body.attachmentIds ? { attachmentIds: body.attachmentIds } : {}),
@@ -289,15 +296,15 @@ export const resumeRun = useCase({
         ...(body.protocol ? { protocol: body.protocol } : {}),
         ...(body.providerId ? { providerId: body.providerId } : {}),
       });
-      // The reset's run_reset event committed with it; announce it to live subscribers.
-      deps.instrumentation.announce(resetEvent);
+      // The reset's run_reset event, and any child run it cancelled, committed with it; announce them to live subscribers.
+      for (const event of resetEvents) deps.instrumentation.announce(event);
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: out.mode === "fork" ? "run.session_forked_and_resumed" : "run.resumed",
         resourceType: "run",
         resourceId: runId,
         detail: {
-          fromStage: body.fromStage,
+          fromStage: out.fromStage,
           mode: out.mode,
           sessionId: out.sessionId,
           attachmentCount: out.attachmentCount,
@@ -309,7 +316,7 @@ export const resumeRun = useCase({
           eventType: "session_forked",
           actor: "operator",
           runId,
-          stageId: body.fromStage,
+          stageId: out.fromStage,
           sessionId: out.sessionId,
           payload: { parentSessionId: out.parentSessionId, attachmentCount: out.attachmentCount },
         });
@@ -323,7 +330,7 @@ export const resumeRun = useCase({
           role: "user",
         });
       }
-      deps.bus.emit("run.resumed", { runId, fromStage: body.fromStage, mode: out.mode, sessionId: out.sessionId });
+      deps.bus.emit("run.resumed", { runId, fromStage: out.fromStage, mode: out.mode, sessionId: out.sessionId });
       return { ok: true as const, ...out };
     }),
 });
@@ -331,6 +338,7 @@ export const resumeRun = useCase({
 export const runUseCases = [
   getRun,
   getRunHierarchy,
+  listRunEntries,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

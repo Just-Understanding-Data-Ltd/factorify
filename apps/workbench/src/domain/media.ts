@@ -21,6 +21,13 @@ const ProbedMediaItemSchema = Schema.Struct({
 
 export type ProbedMediaItem = typeof ProbedMediaItemSchema.Type & { readonly mediaUrl: string };
 
+/** Where the control plane serves a run's file. */
+export const artifactUrl = (runId: string, filename: string): string =>
+  `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(filename)}`;
+
+/** The name a file was stored under: the end of its storage URI. */
+export const storedFilename = (uri: string): string => uri.slice(uri.lastIndexOf("/") + 1);
+
 export const extractProbedItems = (
   runId: string,
   enrichments: ReadonlyArray<RunEnrichmentRow>,
@@ -29,7 +36,7 @@ export const extractProbedItems = (
   if (!probe) return [];
   return parseJsonSafe(Schema.Array(ProbedMediaItemSchema), probe.items_json, []).map((it) => ({
     ...it,
-    mediaUrl: `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(it.filename)}`,
+    mediaUrl: artifactUrl(runId, it.filename),
   }));
 };
 
@@ -56,9 +63,9 @@ export const resolvePrimaryMedia = (
     null;
 
   const fallbackUrl = finalArt
-    ? `/v1/artifacts/${encodeURIComponent(run.id)}/${encodeURIComponent(finalArt.filename)}`
+    ? artifactUrl(run.id, finalArt.filename)
     : run.final_artifact_uri
-      ? `/v1/artifacts/${encodeURIComponent(run.id)}/${encodeURIComponent(run.final_artifact_uri.split("/").pop() ?? "output.mp4")}`
+      ? artifactUrl(run.id, storedFilename(run.final_artifact_uri))
       : null;
 
   const mime = finalArt?.mime_type ?? probed[0]?.mimeType ?? "";

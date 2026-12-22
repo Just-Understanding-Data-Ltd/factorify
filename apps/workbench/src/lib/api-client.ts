@@ -6,8 +6,11 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@tx-agent-kit/application/control-plane/catalog";
+import { RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
 import { resolveApprovalBody } from "@wb/domain/approval";
 import { WorkbenchApiError } from "@wb/domain/errors";
+import { pinnedWorkflow, shownForReview } from "@wb/domain/run-entries";
+import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
   AlertRowSchema,
@@ -36,6 +39,7 @@ import {
   ResumeRunResponseSchema,
   RunDetailResponseSchema,
   RunEnrichmentRowSchema,
+  RunHierarchyResponseSchema,
   RunsPageDataSchema,
   RuntimeMetricsSchema,
   ScheduleTriggerResponseSchema,
@@ -46,17 +50,20 @@ import {
   WebhookTestResultSchema,
   WebhookTriggerViewSchema,
   WorkerRowSchema,
-  WorkflowHierarchyDataSchema,
   type AnnotationViewConfig,
   type AttachmentUploaded,
   type BanditsPageData,
   type DashboardSnapshotData,
+  type LatestWorkflowRun,
   type RunDetailData,
   type WorkflowDetailViewConfig,
+  type WorkflowHierarchyData,
 } from "@wb/domain/types";
 
 const FactoriesResponse = Schema.Struct({ factories: Schema.Array(FactoryRowSchema) });
 const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
+const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) });
+const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
 const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
 
 type Input<C extends UseCaseContract> = C["input"]["Encoded"];
@@ -136,12 +143,15 @@ const makeClient = () => {
   const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
   const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
+  const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
+  const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
+
   return {
     loadDashboard: () =>
       Effect.all(
         {
           queues: call(Schema.Struct({ queues: Schema.Array(QueueRowSchema) }), cp.queues.listQueues, {}),
-          workers: call(Schema.Struct({ workers: Schema.Array(WorkerRowSchema) }), cp.workers.listWorkers, {}),
+          workers: listWorkers(),
           factories: listFactories(),
           alerts: call(Schema.Struct({ alerts: Schema.Array(AlertRowSchema) }), cp.studio.listAlerts, {}),
           approvals: listApprovals(),
@@ -155,7 +165,7 @@ const makeClient = () => {
       ).pipe(
         Effect.map((r): DashboardSnapshotData => ({
           queues: r.queues.queues,
-          workers: r.workers.workers,
+          workers: r.workers,
           factories: r.factories,
           alerts: r.alerts.alerts,
           approvals: r.approvals,
@@ -175,15 +185,38 @@ const makeClient = () => {
         ...(unannotatedOnly ? { unannotatedOnly: "true" } : {}),
         limit: String(limit),
       }),
-    getWorkflowHierarchy: (p: Input<typeof cp.runs.getRunHierarchy>) => call(WorkflowHierarchyDataSchema, cp.runs.getRunHierarchy, p),
+    /** A run with everything its page shows; a workflow's run also has its entries and the workers. */
+    getWorkflowHierarchy: (p: Input<typeof cp.runs.getRunHierarchy>) =>
+      Effect.gen(function* () {
+        const data: WorkflowHierarchyData = yield* call(RunHierarchyResponseSchema, cp.runs.getRunHierarchy, p);
+        const workflow = pinnedWorkflow(data.run.manifest_json);
+        if (workflow === null) return data;
+        const read = yield* Effect.all({ entries: listRunEntries(p.runId), workers: listWorkers() }, { concurrency: "unbounded" });
+        return { ...data, workflowRun: { workflow, ...read } };
+      }),
+    /** The newest run of a factory with its entries, or null when that one is from before workflows were code. */
+    getLatestWorkflowRun: (factoryId: string) =>
+      Effect.gen(function* () {
+        const { runs } = yield* call(RunsPageDataSchema, cp.runTelemetry.listRuns, { factoryId, limit: "1" });
+        const [run] = runs;
+        if (run === undefined || pinnedWorkflow(run.manifest_json) === null) return { latest: null };
+        const latest: LatestWorkflowRun = { run, entries: yield* listRunEntries(run.id) };
+        return { latest };
+      }),
     getRunDetail: (runId: string) =>
-      Effect.all(
-        {
-          detail: call(RunDetailResponseSchema, cp.runs.getRun, { runId }),
-          enrich: call(Schema.Struct({ enrichments: Schema.Array(RunEnrichmentRowSchema) }), cp.enrichments.listRunEnrichments, { runId }),
-        },
-        { concurrency: "unbounded" },
-      ).pipe(Effect.map(({ detail, enrich }): RunDetailData => ({ ...detail, enrichments: enrich.enrichments }))),
+      Effect.gen(function* () {
+        const { detail, enrich } = yield* Effect.all(
+          {
+            detail: call(RunDetailResponseSchema, cp.runs.getRun, { runId }),
+            enrich: call(Schema.Struct({ enrichments: Schema.Array(RunEnrichmentRowSchema) }), cp.enrichments.listRunEnrichments, { runId }),
+          },
+          { concurrency: "unbounded" },
+        );
+        const inReview = detail.run.status === RUN_WAITING_FOR_HUMAN && pinnedWorkflow(detail.run.manifest_json) !== null;
+        const toReview = inReview ? shownForReview(yield* listRunEntries(runId)) : [];
+        const data: RunDetailData = { ...detail, enrichments: enrich.enrichments, toReview };
+        return data;
+      }),
     uploadAttachment,
     saveWorkflowView: (factoryId: string, config: WorkflowDetailViewConfig) =>
       call(ApiAckResponseSchema, cp.factories.saveWorkflowView, { ...config, factoryId }),
@@ -196,7 +229,6 @@ const makeClient = () => {
       }),
     sendWorkflowSignal: (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p),
     compactSession: (p: Input<typeof cp.runTranscripts.compactRunSession>) => call(ApiAckResponseSchema, cp.runTranscripts.compactRunSession, p),
-    spawnChildWorkflow: (p: Input<typeof cp.runs.spawnChildRun>) => call(ApiAckResponseSchema, cp.runs.spawnChildRun, p),
 
     createQueue: (p: Input<typeof cp.queues.createQueue>) => call(ApiAckResponseSchema, cp.queues.createQueue, p),
     queueAction: (queueId: string, action: keyof typeof QUEUE_ACTIONS) => call(ApiAckResponseSchema, QUEUE_ACTIONS[action], { queueId }),

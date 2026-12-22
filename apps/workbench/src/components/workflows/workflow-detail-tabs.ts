@@ -9,7 +9,7 @@ export interface WorkflowTabItem {
 }
 
 /**
- * Temporal-style underline tab bar with right-aligned collapsible panel toggles (Relationships & Pending Activities).
+ * Temporal-style underline tab bar with right-aligned toggle for its parent and child runs.
  */
 export const WorkflowDetailTabBar = <Msg>(
   h: Html.H<Msg>,
@@ -19,12 +19,8 @@ export const WorkflowDetailTabBar = <Msg>(
     readonly showRelationshipsToggle: boolean;
     readonly relationshipsExpanded: boolean;
     readonly childCount: number;
-    readonly showPendingToggle: boolean;
-    readonly pendingExpanded: boolean;
-    readonly pendingCount: number;
     readonly onSelectTab: (tab: WorkflowViewTabId) => Msg;
     readonly onToggleRelationships: Msg;
-    readonly onTogglePending: Msg;
   },
 ) =>
   h.div.class("flex flex-wrap items-center justify-between gap-2 border-b border-border/60").children(
@@ -63,27 +59,10 @@ export const WorkflowDetailTabBar = <Msg>(
             )
             .on("click", () => opts.onToggleRelationships)
             .children(
-              "Relationships",
+              "Parent & Child Runs",
               Badge(h, { variant: "secondary", class: "h-4 px-1 font-mono text-[10px]" }).children(
                 String(opts.childCount),
               ),
-            )
-        : null,
-      opts.showPendingToggle && opts.pendingCount > 0
-        ? h.button
-            .attr("type", "button")
-            .class(
-              opts.pendingExpanded
-                ? "inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300"
-                : "inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1 text-[11px] text-amber-300",
-            )
-            .on("click", () => opts.onTogglePending)
-            .children(
-              "Pending",
-              Badge(h, {
-                variant: "secondary",
-                class: "h-4 px-1 font-mono text-[10px] bg-amber-500/20 text-amber-200",
-              }).children(String(opts.pendingCount)),
             )
         : null,
     ),

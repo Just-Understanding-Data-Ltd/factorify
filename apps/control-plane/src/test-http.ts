@@ -1,13 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sweepControlPlane } from "@tx-agent-kit/application/control-plane";
 import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";
 
 /** Decodes a JSON response body with a schema naming just the fields the test reads. */
 export const readJson = async <A, I>(response: Response | Promise<Response>, schema: Schema.Codec<A, I>): Promise<A> =>
-  Schema.decodeUnknownPromise(schema)(await (await response).json());
+  Schema.decodePromise(Schema.fromJsonString(schema))(await (await response).text());
 
 /** The value, or a test failure that says what was missing. */
 export const must = <A>(value: A | null | undefined, what: string): A => {
@@ -29,6 +30,43 @@ export const WebhookCreated = Schema.Struct({
   signingSecretOnce: Schema.String,
 });
 
+/** A factory whose article is drafted, reviewed by a person and published. */
+const EXAMPLE_PLUGIN = {
+  id: "example",
+  name: "Example",
+  version: "1.0.0",
+  rubrics: [{ id: "article-rubric", name: "Article rubric", version: "1.0.0", passThreshold: 85, criteriaJson: "[]" }],
+  factories: [
+    {
+      id: "example-editorial",
+      name: "Article",
+      version: "1.0.0",
+      outputType: "text/markdown",
+      workflow: { name: "article", version: 1 },
+      defaultRubricId: "article-rubric",
+      approvalMode: "needs_human_approve",
+    },
+  ],
+  arms: [],
+};
+
+/** A worker that can carry out `article@1`, as it calls a control plane over HTTP. */
+export const articleWorker = (base: string, workerId: string, token = "") => {
+  const post = (path: string, body: object) =>
+    fetch(`${base}/v1/workers/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+  const register = (capabilities: ReadonlyArray<string> = []) =>
+    post("register", { workerId, hostSlug: workerId, name: workerId, capabilities, workflows: ["article@1"], maxConcurrency: 3 });
+  const claim = async () => (await readJson(post(`${workerId}/claim`, {}), Claimed)).job;
+  /** One of the calls about a run this worker claimed, such as `start-step`. */
+  const call = (path: string, runId: string, attempt: number, body: object = {}) =>
+    readJson(post(`${workerId}/${path}`, { runId, attempt, ...body }), Schema.Json);
+  return { register, claim, call };
+};
+
 /**
  * Control planes on loopback and a fresh temp folder each, closed and removed after every test
  * of the calling suite.
@@ -45,11 +83,26 @@ export const testServers = () => {
     return dir;
   };
 
-  /** Starts a control plane whose database (and config.toml) live in `dir`, a new temp folder by default. */
+  /** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`. */
+  const exampleVerticals = (): string => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "example"));
+    writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(EXAMPLE_PLUGIN)};`);
+    return dir;
+  };
+
+  /** Starts a control plane with `example-editorial` whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
   const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
     const { dir = tempDir(), ...overrides } = options;
     const srv = await Effect.runPromise(
-      startControlPlaneServer({ host: "127.0.0.1", port: 0, dbPath: join(dir, "control-plane.db"), ...overrides }),
+      startControlPlaneServer({
+        host: "127.0.0.1",
+        port: 0,
+        dbPath: join(dir, "control-plane.db"),
+        secretsKeyPath: join(dir, "secrets.key"),
+        verticalsDir: exampleVerticals(),
+        ...overrides,
+      }),
     );
     let open = true;
     const close = async () => {
@@ -58,7 +111,9 @@ export const testServers = () => {
       await Effect.runPromise(srv.close());
     };
     cleanups.push(close);
-    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close };
+    /** What the server does by itself every few seconds. */
+    const sweep = Effect.suspend(() => sweepControlPlane(srv, new Date()));
+    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close, sweep };
   };
 
   return { boot, tempDir };

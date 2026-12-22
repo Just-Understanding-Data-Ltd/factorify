@@ -4,12 +4,11 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeHostPool } from "@tx-agent-kit/hosts";
-import { buildRunManifest, validateAndPlanDag } from "@tx-agent-kit/factories";
 import { computeJudgeAlignment, evaluateRubric } from "@tx-agent-kit/rubrics";
 import { computeCompositeReward, selectBanditArm } from "@tx-agent-kit/bandit-arms";
 import { backupAndPruneRun, makeLocalFsStorageAdapter, makeR2StorageAdapter } from "./storage";
 
-describe("Factorify Core Engine (HostPool, DAG, Rubrics, Bandits, R2 Storage)", () => {
+describe("Factorify Core Engine (HostPool, Rubrics, Bandits, R2 Storage)", () => {
   it("HostPool fails over automatically from offline host to the GPU worker", async () => {
     const out = await Effect.runPromise(
       Effect.gen(function* () {
@@ -65,54 +64,6 @@ describe("Factorify Core Engine (HostPool, DAG, Rubrics, Bandits, R2 Storage)", 
     expect(dyn.afterDrain._tag).toBe("Failure");
     expect(dyn.removed).toBe(true);
     expect(dyn.remaining).toHaveLength(0);
-  });
-
-  it("StageDAG plans waves topologically, rejects cycles, and builds deterministic RunManifest", () => {
-    const ok = validateAndPlanDag([
-      { id: "research", kind: "research", dependsOn: [], resourceQueue: "agent:code", timeoutSec: 120, maxAttempts: 2 },
-      { id: "generate", kind: "generate", dependsOn: ["research"], resourceQueue: "agent:code", timeoutSec: 180, maxAttempts: 2 },
-      { id: "lipsync", kind: "local-model", dependsOn: ["generate"], resourceQueue: "gpu:heavy", timeoutSec: 600, maxAttempts: 2 },
-      { id: "build", kind: "code-agent", dependsOn: ["generate"], resourceQueue: "agent:code", timeoutSec: 600, maxAttempts: 2 },
-      { id: "render", kind: "render", dependsOn: ["lipsync", "build"], resourceQueue: "render", timeoutSec: 180, maxAttempts: 2 },
-      { id: "eval", kind: "eval", dependsOn: ["render"], resourceQueue: "agent:critic", timeoutSec: 300, maxAttempts: 1, rewindTo: "build", maxRewinds: 2 },
-    ]);
-    expect(ok.ok).toBe(true);
-    expect(ok.waves.map((w) => w.map((s) => s.id))).toEqual([
-      ["research"],
-      ["generate"],
-      ["lipsync", "build"],
-      ["render"],
-      ["eval"],
-    ]);
-
-    const cyclic = validateAndPlanDag([
-      { id: "a", kind: "generate", dependsOn: ["b"], resourceQueue: "agent:code", timeoutSec: 60, maxAttempts: 1 },
-      { id: "b", kind: "eval", dependsOn: ["a"], resourceQueue: "agent:critic", timeoutSec: 60, maxAttempts: 1 },
-    ]);
-    expect(cyclic.ok).toBe(false);
-
-    const m1 = buildRunManifest({
-      runId: "r1",
-      factorySlug: "example-video-short",
-      factoryVersion: "1.0.0",
-      createdAt: "2026-12-20T20:00:00Z",
-      inputPayload: { b: 2, a: "nvr" },
-      armId: "arm-claude",
-      armVector: {
-        promptHashes: { script: "abc" },
-        codeModel: "claude-cli:sonnet",
-        criticModel: "gemini-4-neon-high",
-        lipsyncModel: "local-ltx23-mlx-a2v",
-        ttsVoice: "elevenlabs:Nadia",
-        avatarId: "outfit-cream-mic-left",
-        hookCategory: "subject",
-        templateFamily: "quick-v2",
-        seed: 1,
-      },
-      banditDecision: { policy: "thompson", explored: false, candidateArms: ["arm-claude", "arm-gemini"] },
-    });
-    const m2 = buildRunManifest({ ...m1, inputPayload: { a: "nvr", b: 2 } });
-    expect(m1.inputSha256).toBe(m2.inputSha256);
   });
 
   it("Rubric evaluator weights criteria, enforces hard blockers, and computes Cohen's kappa alignment", () => {

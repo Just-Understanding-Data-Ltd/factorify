@@ -40,39 +40,33 @@ const setup = async () => {
   await run(deps.execRepo.ensureQueue("default", "intake", 64));
   db.raw
     .prepare(
-      `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-       VALUES ('f1', 'Factory', '1', 'video', ?, 'rb', '2026-12-01T00:00:00.000Z')`,
+      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+       VALUES ('f1', 'Factory', '1', 'video', 'film', 1, 'rb', '2026-12-01T00:00:00.000Z')`,
     )
-    .run(
-      JSON.stringify([
-        { id: "script" },
-        { id: "render", capabilities: ["gpu"] },
-        { id: "publish", capabilities: [] },
-      ]),
-    );
+    .run();
   return testDeps;
 };
 
 const register = (t: UseCaseTestDeps, workerId: string, capabilities: ReadonlyArray<string> = [], maxConcurrency = 4) =>
-  run(t.deps.workerRegistry.register({ workerId, hostSlug: "studio", name: workerId, capabilities, maxConcurrency }));
+  run(t.deps.workerRegistry.register({ workerId, hostSlug: "studio", name: workerId, capabilities, workflows: ["film@1"], maxConcurrency }));
 
 const addRun = (
   t: UseCaseTestDeps,
   id: string,
-  options: { readonly queue?: string; readonly stage?: string; readonly createdAt?: string } = {},
+  options: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string } = {},
 ): void => {
   t.db.raw
     .prepare(
       `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         created_at, updated_at)
-       VALUES (?, 'f1', ?, ?, ?, '{}', 'queued', ?, ?, ?)`,
+         required_capabilities, created_at, updated_at)
+       VALUES (?, 'f1', ?, ?, ?, '{"workflow":{"name":"film","version":1}}', 'queued', '', ?, ?, ?)`,
     )
     .run(
       id,
       options.queue ?? "default",
       id,
       `sha_${id}`,
-      options.stage ?? "script",
+      options.needs ? JSON.stringify(options.needs) : null,
       options.createdAt ?? "2026-12-21T09:00:00.000Z",
       options.createdAt ?? "2026-12-21T09:00:00.000Z",
     );
@@ -99,15 +93,25 @@ const attemptRecords = (t: UseCaseTestDeps, runId: string) =>
       .all(runId),
   );
 
+const decodePayload = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject));
+
 const attemptEvents = (t: UseCaseTestDeps, runId: string) =>
   Schema.decodeUnknownSync(Schema.Array(AttemptEvent))(
     t.db.raw
       .prepare(`SELECT worker_id, payload_json FROM factory_events WHERE run_id = ? AND event_type = 'run_attempt_closed' ORDER BY rowid`)
       .all(runId),
-  ).map((event) => ({ workerId: event.worker_id, ...JSON.parse(event.payload_json) }));
+  ).map((event) => ({ workerId: event.worker_id, ...decodePayload(event.payload_json) }));
 
 const reclaim = (t: UseCaseTestDeps, now: Date) =>
   run(t.deps.execRepo.reclaimStaleWorkers({ ttlSec: 3600, retry, now }));
+
+/** Worker w1 claims the next run and loses its lease, `times` times over, each well after the backoff. */
+const loseLeases = async (t: UseCaseTestDeps, times: number) => {
+  for (let i = 1; i <= times; i += 1) {
+    await claim(t, "w1", at(i * 1000));
+    await reclaim(t, at(i * 1000 + 91));
+  }
+};
 
 const addSpend = (t: UseCaseTestDeps, queueId: string, millicents: number, createdAt: string): void => {
   t.db.raw
@@ -144,12 +148,12 @@ describe("lease renewal", () => {
 
 describe("claim filters", () => {
   // @spec INV-DISPATCH-006
-  it("never leases a stage that needs a capability the worker did not register, and takes the next run", async () => {
+  it("never leases a run that needs a capability the worker did not register, and takes the next run", async () => {
     const t = await setup();
     await register(t, "w-cpu", ["cpu"]);
     await register(t, "w-gpu", ["gpu", "cpu"]);
-    addRun(t, "run_render", { stage: "render", createdAt: "2026-12-21T08:00:00.000Z" });
-    addRun(t, "run_script", { stage: "script", createdAt: "2026-12-21T09:00:00.000Z" });
+    addRun(t, "run_render", { needs: ["gpu"], createdAt: "2026-12-21T08:00:00.000Z" });
+    addRun(t, "run_script", { createdAt: "2026-12-21T09:00:00.000Z" });
 
     expect((await claim(t, "w-cpu"))?.id).toBe("run_script");
     expect(await claim(t, "w-cpu")).toBeNull();
@@ -159,32 +163,29 @@ describe("claim filters", () => {
   });
 
   // @spec INV-DISPATCH-006
-  it("lets a worker with no registered capabilities take only stages that declare none or an empty list", async () => {
+  it("lets a worker with no registered capabilities take only runs that need none", async () => {
     const t = await setup();
     await register(t, "w-bare");
-    addRun(t, "run_render", { stage: "render", createdAt: "2026-12-21T07:00:00.000Z" });
-    addRun(t, "run_publish", { stage: "publish", createdAt: "2026-12-21T08:00:00.000Z" });
-    addRun(t, "run_unknown_factory", { createdAt: "2026-12-21T09:00:00.000Z" });
-    t.db.raw.prepare(`UPDATE factory_runs SET factory_id = 'gone' WHERE id = 'run_unknown_factory'`).run();
+    addRun(t, "run_render", { needs: ["gpu"], createdAt: "2026-12-21T07:00:00.000Z" });
+    addRun(t, "run_publish", { needs: [], createdAt: "2026-12-21T08:00:00.000Z" });
+    addRun(t, "run_script", { createdAt: "2026-12-21T09:00:00.000Z" });
 
     expect((await claim(t, "w-bare"))?.id).toBe("run_publish");
-    expect((await claim(t, "w-bare"))?.id).toBe("run_unknown_factory");
+    expect((await claim(t, "w-bare"))?.id).toBe("run_script");
     expect(await claim(t, "w-bare")).toBeNull();
     t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-006
-  it("requires every stage's capabilities of a run whose current stage names none of its factory's stages", async () => {
-    // Schedules and child spawns create runs at the placeholder stage "queued"; such a run starts
-    // from the beginning and may reach any stage, so a GPU stage must not go to a CPU worker.
+  it("wants a worker with every capability a run was put down for", async () => {
     const t = await setup();
-    await register(t, "w-cpu", ["cpu"]);
     await register(t, "w-gpu", ["gpu"]);
-    addRun(t, "run_spawned", { stage: "queued" });
+    await register(t, "w-both", ["gpu", "cpu"]);
+    addRun(t, "run_mixed", { needs: ["cpu", "gpu"] });
 
-    expect(await claim(t, "w-cpu")).toBeNull();
-    expect(lease(t, "run_spawned")).toMatchObject({ status: "queued", attempts: 0 });
-    expect((await claim(t, "w-gpu"))?.id).toBe("run_spawned");
+    expect(await claim(t, "w-gpu")).toBeNull();
+    expect(lease(t, "run_mixed")).toMatchObject({ status: "queued", attempts: 0 });
+    expect((await claim(t, "w-both"))?.id).toBe("run_mixed");
     t.db.raw.close();
   });
 
@@ -192,7 +193,7 @@ describe("claim filters", () => {
   it("trusts the registered capabilities, not the ones a claim request names", async () => {
     const t = await setup();
     await register(t, "w-cpu", ["cpu"]);
-    addRun(t, "run_render", { stage: "render" });
+    addRun(t, "run_render", { needs: ["gpu"] });
     const out = await run(claimRun.execute(t.deps, { workerId: "w-cpu", capabilities: ["gpu"] }));
     expect(out.output).toEqual({ job: null });
     expect(lease(t, "run_render").status).toBe("queued");
@@ -291,9 +292,10 @@ describe("retry backoff", () => {
     const t = await setup();
     await register(t, "w1");
     addRun(t, "run_a");
-    t.db.raw.prepare(`UPDATE factory_runs SET attempts = 4 WHERE id = 'run_a'`).run();
-    expect((await claim(t, "w1"))?.attempts).toBe(5);
-    await reclaim(t, at(91));
+    await loseLeases(t, retry.maxAttempts - 1);
+    expect(lease(t, "run_a")).toMatchObject({ status: "queued", attempts: retry.maxAttempts - 1 });
+    await claim(t, "w1", at(9000));
+    await reclaim(t, at(9091));
     expect(lease(t, "run_a")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded", leased_by_worker: null, not_before: null });
     t.db.raw.close();
   });
@@ -351,14 +353,12 @@ describe("attempt records", () => {
     await register(t, "w1");
     addRun(t, "run_dead");
     addRun(t, "run_failed", { createdAt: "2026-12-21T09:30:00.000Z" });
-    t.db.raw.prepare(`UPDATE factory_runs SET attempts = 4 WHERE id = 'run_dead'`).run();
 
-    await claim(t, "w1");
-    await reclaim(t, at(91));
-    expect(attemptRecords(t, "run_dead")).toMatchObject([{ attempt: 5, status: "timed_out", output_json: '{"outcome":"dead_lettered"}' }]);
-    expect(attemptEvents(t, "run_dead")).toEqual([{ workerId: "w1", attempt: 5, previousWorkerId: "w1", outcome: "dead_lettered" }]);
+    await loseLeases(t, retry.maxAttempts);
+    expect(attemptRecords(t, "run_dead").at(-1)).toMatchObject({ attempt: 5, status: "timed_out", output_json: '{"outcome":"dead_lettered"}' });
+    expect(attemptEvents(t, "run_dead").at(-1)).toEqual({ workerId: "w1", attempt: 5, previousWorkerId: "w1", outcome: "dead_lettered" });
 
-    await claim(t, "w1", at(100));
+    await claim(t, "w1", at(6000));
     extendLease(t, "run_failed");
     await run(
       t.deps.queueAndon.completeWorkerRun("w1", { runId: "run_failed", attempt: 1, stageId: "script", ok: false, durationMs: 10 }),
@@ -381,8 +381,8 @@ const releaseEvents = (t: UseCaseTestDeps, runId: string) =>
       )
       .all(runId),
   ).map((event) => {
-    const payload = JSON.parse(event.payload_json);
-    return { type: event.event_type, actor: event.actor, toStatus: payload.toStatus, kind: payload.kind, reason: payload.reason };
+    const { toStatus, kind, reason } = decodePayload(event.payload_json);
+    return { type: event.event_type, actor: event.actor, toStatus, kind, reason };
   });
 
 const cancelSignals = (t: UseCaseTestDeps, runId: string) =>

@@ -15,6 +15,7 @@ import {
   DashboardSnapshotDataSchema,
   EventsPageSchema,
   FactoryRowSchema,
+  FactoryShapeSchema,
   RunDetailDataSchema,
   RunsPageDataSchema,
   SchedulesListDataSchema,
@@ -82,6 +83,23 @@ export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/F
     Effect.gen(function* () {
       const api = yield* ControlPlaneClient;
       return () => api.listFactories();
+    }),
+  );
+}
+
+
+/** The latest run of a factory whose runs are a typed workflow's, to show what the workflow does. */
+export class FactoryShapeQuery extends Query.Service<FactoryShapeQuery>()("workbench/FactoryShape", {
+  args: { factoryId: Schema.String },
+  success: FactoryShapeSchema,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [DashboardTag, WorkflowsTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ControlPlaneClient;
+      return ({ factoryId }) => api.getLatestWorkflowRun(factoryId);
     }),
   );
 }

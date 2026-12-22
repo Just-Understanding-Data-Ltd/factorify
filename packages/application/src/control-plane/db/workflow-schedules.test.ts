@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { makeWorkflowSchedules } from "@tx-agent-kit/factories";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { tickSchedules } from "../maintenance";
-import { openUseCaseTestDeps } from "../use-cases/testing";
+import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
 import { runMigrations } from "./migrations";
 import { openSqliteDb, type SqliteDb } from "./sqlite";
 
@@ -20,6 +20,7 @@ const CATCH_UP_WINDOW_SEC = 3600;
 const openDb = async (): Promise<SqliteDb> => {
   const db = await Effect.runPromise(openSqliteDb(":memory:"));
   await Effect.runPromise(runMigrations(db));
+  await Effect.runPromise(addFactories(db, "example-editorial"));
   return db;
 };
 
@@ -28,20 +29,13 @@ const openDb = async (): Promise<SqliteDb> => {
  * another ticker or an operator does between this ticker reading the due schedules and firing one.
  */
 const interleaved = (orm: ControlPlaneSqlite, beforeFirstTx: () => void): ControlPlaneSqlite => {
-  let pending = true;
-  return new Proxy(orm, {
-    get: (target, prop) => {
-      if (prop !== "transaction") return Reflect.get(target, prop, target);
-      const transaction: ControlPlaneSqlite["transaction"] = (body, config) => {
-        if (pending) {
-          pending = false;
-          beforeFirstTx();
-        }
-        return target.transaction(body, config);
-      };
-      return transaction;
-    },
-  });
+  const transaction = orm.transaction.bind(orm);
+  orm.transaction = (body, config) => {
+    orm.transaction = transaction;
+    beforeFirstTx();
+    return orm.transaction(body, config);
+  };
+  return orm;
 };
 
 const scheduleRow = (db: SqliteDb, id: string) =>
@@ -166,7 +160,7 @@ describe("workflow schedules on the control-plane database", () => {
 
   // @spec INV-DISPATCH-020
   it("records a missed slot as a schedule_missed event, using the configured catch-up window", async () => {
-    const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps());
+    const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
     await Effect.runPromise(
       deps.schedules.createSchedule({ id: "sch_weekend", name: "Weekend", factoryId: "example-editorial", cronExpr: "0 9 * * *" }),
     );
@@ -191,8 +185,7 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   it("enforces overlap policies (skip, buffer_one, cancel_other) and idempotent tick firing", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);
 
     const sSkip = await Effect.runPromise(
@@ -254,8 +247,7 @@ describe("workflow schedules on the control-plane database", () => {
   it("treats a batch as still running while any of its runs is active", async () => {
     // Only the batch's last run id was checked. If it finished first, the next tick fired a
     // new batch on top of runs still in flight, and cancel_other left them running.
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);
     for (const policy of ["skip", "cancel_other"] as const) {
       const sch = await Effect.runPromise(
@@ -297,7 +289,7 @@ describe("workflow schedules on the control-plane database", () => {
 
   // @spec INV-DISPATCH-021
   it("cancels a cancel_other schedule's open runs through run cancellation: queued and sleeping at once, running by request", async () => {
-    const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps());
+    const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
     await Effect.runPromise(
       deps.schedules.createSchedule({
         id: "sch_cancel",
@@ -315,7 +307,7 @@ describe("workflow schedules on the control-plane database", () => {
 
     // One earlier run is running on a worker, one sleeps, one is still queued.
     await Effect.runPromise(
-      deps.workerRegistry.register({ workerId: "w1", hostSlug: "studio", name: "w1", capabilities: [], maxConcurrency: 4 }),
+      deps.workerRegistry.register({ workerId: "w1", hostSlug: "studio", name: "w1", capabilities: [], workflows: ["article@1"], maxConcurrency: 4 }),
     );
     const job = must(
       await Effect.runPromise(deps.execRepo.claimNextRun("w1", { leaseTtlSec: 3600, dailySpendCapMillicents: null, now: new Date() })),

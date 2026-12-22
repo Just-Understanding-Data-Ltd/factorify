@@ -1,38 +1,41 @@
 ---
 name: durable-run-config
-description: Enforce embedding all non-secret durable workflow config variables inside a typed RunConfig object imprinted into the canonical run hash so the harness, Multi-Arm Bandits, and GEPA have complete provenance and deterministic replay. Use whenever authoring, reviewing, or mutating any Factorify workflow, stage activity, factory definition, or vertical plugin.
+description: Keep every setting that changes what a Factorify run does inside the run itself, in its input or its arm, so it is hashed, replays the same way and can be compared. Use when writing, reviewing or changing a Factorify workflow, a step, a factory definition or a vertical plugin.
 ---
 
-# Durable RunConfig & Hash-Imprinting Best Practices
+# Settings belong to the run
 
-When writing or reviewing any Factorify durable workflow (`effect/workflow`), stage activity, factory definition, or vertical plugin, **every behavioral configuration knob must be embedded inside the run's typed `runConfig` object and imprinted into `runConfigSha256` before Stage 1 begins.**
+A workflow takes what decides its behaviour from its run, and from nowhere else. The run is fixed when it is queued, so these settings are too.
 
-## Why This Invariant Exists
+| Where | What belongs there | Who sets it |
+| --- | --- | --- |
+| `input` | What this one item is about: a topic, a length, a seed | Whoever queues the run, checked against the workflow's `input` schema |
+| `run.arm` | How the work is done, and what you want to compare: model, tone, temperature, voice, number of drafts | The arm the bandit, or the person who queued the run, chose |
+| `run.rubric`, `run.passMark` | What the work is judged by | The factory |
 
-1. **GEPA Code + Trace Comprehension:** We intentionally allow GEPA to read our factory source code alongside execution traces. When every tunable knob (model, temperature, prompt/skill hashes, stitch window, seed, voice ID, rubric version, approval thresholds, retry counts) is declared explicitly in a typed `runConfig` schema, GEPA can see the exact search space in code and attribute wins/losses accurately to specific fields.
-2. **Imprinted Into the Run Hash:** Computing `runConfigSha256 = sha256(canonicalJson(runConfig))` and imprinting it into `RunManifest` (and stage `Activity` idempotency keys) guarantees that changing any knob produces a distinct hash. Multi-Arm Bandits and GEPA Pareto frontiers never conflate runs that secretly differed by an untracked flag.
-3. **Deterministic Durable Replay:** An `effect/workflow` run suspended on a `DurableDeferred` or restarted after a crash replays against its frozen `runConfig` rather than drifting if global defaults change mid-flight.
+## Why
 
-## Rules (Always Enforce)
+1. **Results can be trusted.** The control plane keeps `runConfig` (the input, the factory, the arm and the priority) and its `runConfigSha256` in the run's manifest, next to the arm's settings. A setting read from anywhere else is in none of them, so two runs that differed look the same to the bandit.
+2. **A replay takes the same path.** The worker calls the workflow from the top after every wait, retry, crash or move. A setting that changed meanwhile would ask for other steps than the run already did.
+3. **An optimizer can see what it may change.** With every setting named in one place, a change in score can be put down to a setting.
 
-1. **Declare a typed `RunConfig` Schema per factory:**
-   - Include: `models` (code/critic/judge), `promptHashes`, `temperature`, `seed`, `media` (`voiceId`, `stitchWindow`, `lipsyncMode`), `rubric` (`rubricId`, `passThreshold`, `samples`), `approval` (`mode: "needs_human_approve" | "auto_approve"`, `minRubricScore`), and any domain-specific knobs.
-   - Pass `runConfig` explicitly in the `Workflow` payload and freeze it into `RunManifest` before Stage 1.
-2. **Imprint `runConfigSha256` into `RunManifest` and Activity keys:**
-   - Always hash via canonical key-sorted JSON (`hashRunConfig(runConfig)` from `@tx-agent-kit/factories`) so property order never causes false hash churn.
-   - Include `runConfigSha256.slice(0, 12)` in `Activity` idempotency keys when a config mutation should force re-execution instead of replaying stale output.
-3. **Keep Secrets Strictly Out of `RunConfig`:**
-   - Never embed API keys, OAuth tokens, R2 credentials, or `runtime.env` secrets inside `runConfig` or `RunManifest`. Inject secrets strictly through Effect service Layers (`AudioGenerationPort`, `StoragePort`, `AgentClient`).
-4. **Ban Hidden Ambient Knobs Inside Workflow/Activity Code:**
-   - Reject reading `process.env.*` for behavioral tuning (e.g. `process.env.MODEL`, `process.env.TEMP`, `process.env.RETRY_MAX`) inside workflow/activity bodies. Resolve defaults at submission time into `runConfig` once, freeze it, and read only `payload.runConfig.*` inside stages.
-   - Reject unseeded `Math.random()` or wall-clock `Date.now()` branches inside workflow decisions; pass `runConfig.seed` and use `DurableClock`.
-5. **GEPA Mutation Discipline:**
-   - GEPA may mutate only explicit fields inside `runConfig` (and mutable prompt files referenced by `runConfig.promptHashes`), minting a new `candidate` `BanditArm` with a fresh `runConfigSha256`. Never mutate immutable invariants or hardcode ad-hoc branches inside stage code.
+## Rules
 
-## Review Checklist
+1. **Name every setting.** A number or a model name in a handler that someone may want to change is a setting: put it in `input` or in the arm, with a default in the workflow.
+2. **Check what you read.** `input` has a schema. `run.arm` is plain JSON, so narrow each value and fall back to the default:
+   ```ts
+   const tone = typeof run.arm["tone"] === "string" ? run.arm["tone"] : "direct";
+   ```
+3. **Read no setting from the machine.** No `process.env`, file or global default in a workflow or a step. Workers differ, and the run would not say which value it got.
+4. **No clock and no randomness between steps.** Pass a seed in `input`, wait with `sleep`, and read the time in a step that returns it.
+5. **No secrets.** `input`, the arm and every step's result are stored and shown in the workbench. Keys and tokens stay with the worker.
+6. **A new value is a new arm.** Never change the settings of an arm that has results. They belong to the settings it had.
+7. **A step's `idempotencyKey` is `<runId>/<step>`.** Pass it to any service that charges money or that others see. It stays the same on every try, so never build a key of your own from settings. To do a step again, send the run back to it. For other settings, queue another run.
 
-Before approving any workflow or stage PR:
-- [ ] Are all behavioral knobs typed in `runConfig` (zero hidden `process.env` or magic hardcoded tuning constants)?
-- [ ] Is `runConfigSha256` computed via canonical JSON and stored in `RunManifest`?
-- [ ] Are all secrets excluded from `runConfig` and `RunManifest`?
-- [ ] Does changing any single knob deterministically change `runConfigSha256`?
+## Before you approve a change
+
+- [ ] Does every setting come from `input`, `run.arm`, `run.rubric` or `run.passMark`?
+- [ ] Is each value from the arm checked, with a default?
+- [ ] Is there no `process.env`, clock or randomness in the code between steps, and no `process.env` for settings inside them?
+- [ ] Are secrets absent from the input, the arm and what the steps return?
+- [ ] Does each paid call pass the step's `idempotencyKey`?

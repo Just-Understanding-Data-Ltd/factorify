@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { retireStageRuns } from "@tx-agent-kit/factory-runs";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 
@@ -41,7 +42,6 @@ CREATE TABLE IF NOT EXISTS factories (
   name TEXT NOT NULL,
   version TEXT NOT NULL,
   output_type TEXT NOT NULL,
-  stages_json TEXT NOT NULL,
   default_rubric_id TEXT NOT NULL,
   approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve',
   auto_approve_min_score REAL DEFAULT 88,
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS factory_runs (
   arm_id TEXT NOT NULL DEFAULT 'default',
   title TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued',
-  current_stage TEXT NOT NULL DEFAULT 'script',
+  current_stage TEXT NOT NULL DEFAULT '',
   priority TEXT NOT NULL DEFAULT 'normal',
   input_sha256 TEXT NOT NULL,
   manifest_json TEXT NOT NULL,
@@ -625,6 +625,7 @@ const FACTORY_RUNS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["not_before", "TEXT"],
   ["parent_close_policy", "TEXT"],
   ["execution_timeout_sec", "INTEGER"],
+  ["required_capabilities", "TEXT"],
 ];
 
 const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -633,10 +634,41 @@ const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["payload_schema_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["workflow_name", "TEXT"],
+  ["workflow_version", "INTEGER"],
+  ["agents_json", "TEXT NOT NULL DEFAULT '[]'"],
+];
+
+const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["workflows_json", "TEXT NOT NULL DEFAULT '[]'"]];
+
+/** What a row says when it is one named entry of a typed workflow; all null on every other row. */
+const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["kind", "TEXT"],
+  ["started_seq", "INTEGER"],
+  ["finished_seq", "INTEGER"],
+  ["started_at", "TEXT"],
+  ["finished_at", "TEXT"],
+  ["attempt", "INTEGER"],
+  ["worker_id", "TEXT"],
+  ["duration_ms", "REAL"],
+  ["cost_millicents", "INTEGER"],
+  ["score", "REAL"],
+  ["blockers", "INTEGER"],
+  ["artifact_json", "TEXT"],
+  ["agents_json", "TEXT"],
+  ["child_run_id", "TEXT"],
+  ["wait_json", "TEXT"],
+  ["awaited", "INTEGER"],
 ];
 
 /** plugin_config_json: the view the vertical last supplied (what a reload follows and Reset restores). */
 const ANNOTATION_VIEWS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["plugin_config_json", "TEXT"]];
+
+const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["models_json", "TEXT"],
+  ["models_reported_at", "TEXT"],
+  ["models_worker_id", "TEXT"],
+];
 
 /** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
 const WORKFLOW_SIGNALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["request_id", "TEXT"]];
@@ -666,15 +698,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
 
 const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
+const columnsOf = (db: SqliteDb, tableName: string): ReadonlySet<string> =>
+  new Set(decodeTableColumns(db.raw.prepare(`PRAGMA table_info(${tableName})`).all()).map((c) => c.name));
+
 const ensureColumns = (
   db: SqliteDb,
   tableName: string,
   columns: ReadonlyArray<readonly [string, string]>,
 ): Effect.Effect<void, ControlPlaneError> =>
   db.withImmediateTx(() => {
-    const existing = new Set(
-      decodeTableColumns(db.raw.prepare(`PRAGMA table_info(${tableName})`).all()).map((c) => c.name),
-    );
+    const existing = columnsOf(db, tableName);
     for (const [col, def] of columns) {
       if (!existing.has(col)) {
         db.raw.exec(`ALTER TABLE ${tableName} ADD COLUMN ${col} ${def}`);
@@ -683,11 +716,26 @@ const ensureColumns = (
   });
 
 /**
+ * Factories were once lists of JSON stages, in the column stages_json. Their open runs end, for
+ * nothing carries them out, and the column goes in the same transaction: whether it is there says
+ * whether this has been done.
+ */
+const removeStages = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+  db.withImmediateTx(() => {
+    if (!columnsOf(db, "factories").has("stages_json")) return;
+    retireStageRuns(db.orm, new Date().toISOString());
+    db.raw.exec(`ALTER TABLE factories DROP COLUMN stages_json`);
+  });
+
+/**
  * Idempotent data repairs. Worker completions once recorded paid provider cost as 'cash',
  * a kind the spend summary never counted; it is 'billed' spend.
  */
 const DATA_REPAIRS = `
 UPDATE spend_entries SET cost_kind = 'billed' WHERE cost_kind = 'cash';
+-- Antigravity was stored as "acp" before Factorify spoke the Agent Client Protocol.
+UPDATE agent_sessions SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
+UPDATE provider_credentials SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
 `;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
@@ -696,9 +744,13 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* db.exec(SERVICE_ACCOUNTS_DDL);
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
     yield* db.exec(POST_MIGRATION_INDEXES);
     yield* db.exec(DATA_REPAIRS);
+    yield* removeStages(db);
   });

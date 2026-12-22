@@ -63,7 +63,8 @@ describe("control-plane catalog", () => {
       const match = /^@tx-agent-kit\/([^/]+)(?:\/(.+))?$/.exec(specifier);
       if (!match?.[1]) throw new Error(`unexpected import ${specifier}`);
       const [, name, subpath] = match;
-      for (const dir of [`packages/domains/${name}`, `packages/${name}`]) {
+      const provider = /^provider-(.+)$/.exec(name ?? "")?.[1];
+      for (const dir of provider ? [`packages/providers/${provider}`] : [`packages/domains/${name}`, `packages/${name}`]) {
         const manifestPath = resolve(repoRoot, dir, "package.json");
         let manifest: string;
         try {

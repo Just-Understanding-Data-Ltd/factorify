@@ -1,15 +1,14 @@
 import { join, sep } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { AGENT_KILL_GRACE_MS } from "@tx-agent-kit/provider-core";
+import { describe, expect, it } from "vitest";
 import {
   abortedAttemptReport,
-  AGENT_KILL_GRACE_MS,
-  agentWorkspacePath,
   isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,
   pendingOperatorTurn,
+  runFolderPath,
   shutdownBudget,
-  spawnUnlessAborted,
 } from "./worker-runtime";
 
 const message = (role: string, contentText: string, attachmentsJson = "[]") => ({
@@ -32,39 +31,6 @@ describe("pendingOperatorTurn", () => {
     expect(pendingOperatorTurn([message("user", "Do it"), message("assistant", "Done")])).toBeUndefined();
     expect(pendingOperatorTurn([message("user", " ", "[]")])).toBeUndefined();
     expect(pendingOperatorTurn([message("user", "", "")])).toBeUndefined();
-  });
-});
-
-describe("spawnUnlessAborted", () => {
-  // @spec INV-DISPATCH-015
-  it("never spawns once the attempt's abort signal has fired", () => {
-    const ctrl = new AbortController();
-    ctrl.abort();
-    const spawn = vi.fn(() => ({ pid: 1 }));
-    expect(spawnUnlessAborted(ctrl.signal, spawn, () => undefined)).toBeUndefined();
-    expect(spawn).not.toHaveBeenCalled();
-  });
-
-  // @spec INV-DISPATCH-015
-  it("stops the spawned process on a later abort, and not after release", () => {
-    const ctrl = new AbortController();
-    const stop = vi.fn();
-    const spawned = spawnUnlessAborted(ctrl.signal, () => ({ pid: 7 }), stop);
-    expect(spawned?.process).toEqual({ pid: 7 });
-    ctrl.abort();
-    ctrl.abort();
-    expect(stop).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledWith({ pid: 7 });
-
-    const later = new AbortController();
-    const stopLater = vi.fn();
-    spawnUnlessAborted(later.signal, () => ({ pid: 8 }), stopLater)?.release();
-    later.abort();
-    expect(stopLater).not.toHaveBeenCalled();
-  });
-
-  it("spawns without a signal", () => {
-    expect(spawnUnlessAborted(undefined, () => ({ pid: 9 }), () => undefined)?.process).toEqual({ pid: 9 });
   });
 });
 
@@ -129,7 +95,7 @@ describe("shutdownBudget", () => {
 });
 
 describe("abortedAttemptReport", () => {
-  const outcome = { stageId: "render", stageKind: "render", durationMs: 1_500, costMillicents: 1_200, providerId: "elevenlabs" };
+  const outcome = { stageId: "render", durationMs: 1_500, costMillicents: 1_200, providerId: "elevenlabs" };
 
   // @spec INV-DISPATCH-016
   it("reports one completion carrying the attempt's spend and attempt number", () => {
@@ -137,7 +103,6 @@ describe("abortedAttemptReport", () => {
       runId: "run_1",
       attempt: 2,
       stageId: "render",
-      stageKind: "render",
       ok: false,
       retryable: true,
       durationMs: 1_500,
@@ -172,12 +137,11 @@ describe("cancellation requested on renewal", () => {
 
   it("reports a cancelled attempt even when it spent nothing", () => {
     expect(
-      abortedAttemptReport({ runId: "run_1", attempt: 3 }, { stageId: "build", stageKind: "agent", durationMs: 40 }, "cancel_requested"),
+      abortedAttemptReport({ runId: "run_1", attempt: 3 }, { stageId: "build", durationMs: 40 }, "cancel_requested"),
     ).toEqual({
       runId: "run_1",
       attempt: 3,
       stageId: "build",
-      stageKind: "agent",
       ok: false,
       durationMs: 40,
       errorSignature: "cancel_requested",
@@ -186,24 +150,19 @@ describe("cancellation requested on renewal", () => {
   });
 });
 
-describe("agentWorkspacePath", () => {
+describe("runFolderPath", () => {
   const root = join("/tmp", "factorify-agent-workspaces");
 
   // @spec INV-DISPATCH-017
-  it("gives each attempt of a run its own workspace under the root", () => {
-    const first = agentWorkspacePath(root, "run_abc", 1);
-    const second = agentWorkspacePath(root, "run_abc", 2);
-    expect(first).toBe(join(root, "run_abc", "attempt-1"));
-    expect(second).toBe(join(root, "run_abc", "attempt-2"));
-    expect(first).not.toBe(second);
-    expect(agentWorkspacePath(root, "run_other", 1)).not.toBe(first);
-    expect(second?.startsWith(`${root}${sep}`)).toBe(true);
+  it("gives a run one folder under the root, which no other run shares", () => {
+    const folder = runFolderPath(root, "run_abc");
+    expect(folder?.startsWith(`${root}${sep}run_abc${sep}`)).toBe(true);
+    expect(runFolderPath(root, "run_abc")).toBe(folder);
+    expect(runFolderPath(root, "run_other")).not.toBe(folder);
   });
 
   // @spec INV-DISPATCH-017
   it("refuses an unsafe run id", () => {
-    for (const runId of [".", "..", "a/b", "../escape", "", ".hidden"]) {
-      expect(agentWorkspacePath(root, runId, 1), runId).toBeUndefined();
-    }
+    for (const runId of [".", "..", "a/b", "../escape", "", ".hidden"]) expect(runFolderPath(root, runId), runId).toBeUndefined();
   });
 });

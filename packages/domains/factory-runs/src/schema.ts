@@ -66,8 +66,8 @@ export const runEnrichments = sqliteTable(
 );
 
 /**
- * The durable activity journal of a workflow run: one row per idempotency key, holding a completed
- * activity's result, a stage's override input on resume, or a durable clock's wake time.
+ * The durable activity journal of a workflow run: one row per idempotency key, holding one
+ * named entry of a typed workflow, a durable clock's wake time, or what a run of stages once kept.
  */
 export const workflowJournal = sqliteTable(
   "workflow_journal",
@@ -81,6 +81,27 @@ export const workflowJournal = sqliteTable(
     wake_at: text("wake_at"),
     created_at: text("created_at").notNull(),
     updated_at: text("updated_at").notNull(),
+    /** Set only on a named entry of a typed workflow (run-entries.ts), as is everything below. */
+    kind: text("kind", { enum: ["step", "eval", "review", "timer", "signal", "child"] }),
+    /** Starts and finishes share one counter per run. */
+    started_seq: integer("started_seq"),
+    finished_seq: integer("finished_seq"),
+    started_at: text("started_at"),
+    finished_at: text("finished_at"),
+    attempt: integer("attempt"),
+    worker_id: text("worker_id"),
+    duration_ms: real("duration_ms"),
+    cost_millicents: integer("cost_millicents"),
+    score: real("score"),
+    blockers: integer("blockers"),
+    artifact_json: text("artifact_json"),
+    /** Who the step asked, with the settings they were given: one for each question. */
+    agents_json: text("agents_json"),
+    child_run_id: text("child_run_id"),
+    /** What a wait was asked with, for the reviewer and for a rewind. */
+    wait_json: text("wait_json"),
+    /** 1 while the run is put down until this wait is answered. */
+    awaited: integer("awaited"),
   },
   (t) => [
     index("idx_journal_due_clocks").on(t.status, t.wake_at),

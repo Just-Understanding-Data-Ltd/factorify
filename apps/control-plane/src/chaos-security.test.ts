@@ -1,18 +1,17 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { Claimed, must, readJson, testServers } from "./test-http";
+import { articleWorker, must, readJson, testServers } from "./test-http";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
   const { boot, tempDir } = testServers();
 
-  it("survives full server crash/restart preserving approval gates, durable activity journal, SessionStore, and custom AnnotationView", async () => {
+  it("survives full server crash/restart preserving the step journal, a pending review, SessionStore, and custom AnnotationView", async () => {
     const dir = tempDir();
-    const verticalsDir = resolve(process.cwd(), "verticals");
 
-    const { srv: srv1, base: base1, close: close1 } = await boot({ dir, verticalsDir, workerBearerToken: "tok" });
+    const { base: base1, close: close1 } = await boot({ dir, workerBearerToken: "tok" });
     const pushed = await readJson(
       fetch(`${base1}/v1/queues/q1/push`, {
         method: "POST",
@@ -25,43 +24,26 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     );
     expect(pushed.ok).toBe(true);
     expect(pushed.enqueued).toEqual(["crash-run-1"]);
-    // Only a running run reaches an approval gate (INV-DUR-001): a worker claims it first.
-    const auth = { Authorization: "Bearer tok" };
-    await fetch(`${base1}/v1/workers/register`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ workerId: "w-crash", hostSlug: "w-crash", name: "w-crash", capabilities: ["agent-bridge"] }),
-    });
-    const claimed = await readJson(
-      fetch(`${base1}/v1/workers/w-crash/claim`, { method: "POST", headers: auth, body: "{}" }),
-      Claimed,
-    );
-    expect(claimed.job?.id).toBe("crash-run-1");
+    const worker1 = articleWorker(base1, "w-crash", "tok");
+    await worker1.register();
+    expect(await worker1.claim()).toMatchObject({ id: "crash-run-1", attempts: 1 });
+    // The payload was not JSON: the workflow starts with an empty input.
+    expect(await worker1.call("open-run", "crash-run-1", 1)).toMatchObject({ input: {}, finished: [] });
 
-    // Journal a paid activity + suspend on needs_human_approve + save SessionStore + custom AnnotationView
-    let sideEffects = 0;
-    await Effect.runPromise(
-      srv1.workflow.runDurableActivity({
-        runId: "crash-run-1",
-        activityName: "elevenlabs-tts",
-        idempotencyKey: "crash-run-1:tts",
-        result: Schema.Struct({ cost: Schema.Number }),
-        execute: Effect.sync(() => {
-          sideEffects += 1;
-          return { cost: 1500 };
-        }),
-      }),
-    );
-    const suspended = await Effect.runPromise(
-      srv1.workflow.enterApprovalGate({
-        runId: "crash-run-1",
-        factoryId: "example-editorial",
-        gateId: "human-review",
-        gate: { mode: "needs_human_approve" },
-        metrics: { rubricScore0to100: 82, blockerCount: 0, deterministicPassed: true },
-      }),
-    );
-    expect(suspended.status).toBe("suspended");
+    // A paid step, then a review that puts the run down; then a SessionStore entry and a custom AnnotationView
+    expect(await worker1.call("start-step", "crash-run-1", 1, { name: "draft", kind: "step" })).toMatchObject({ next: "run" });
+    await worker1.call("finish-step", "crash-run-1", 1, {
+      name: "draft",
+      kind: "step",
+      outcome: { ok: true, value: { audio: "take-1" } },
+      durationMs: 5,
+      costMillicents: 1500,
+      providerId: "elevenlabs",
+    });
+    expect(await worker1.call("ask-wait", "crash-run-1", 1, { wait: { kind: "review", name: "human-review" } })).toEqual({ state: "waiting" });
+    expect(await worker1.call("leave-run", "crash-run-1", 1, { because: { reason: "waiting", names: ["human-review"] } })).toEqual({
+      status: "waiting-human-review",
+    });
 
     await fetch(`${base1}/v1/sessions`, {
       method: "POST",
@@ -95,23 +77,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
 
     // Stop the server, then boot a second one on the same SQLite file
     await close1();
-    const { srv: srv2, base: base2 } = await boot({ dir, verticalsDir, workerBearerToken: "tok" });
-    // Paid activity MUST replay from journal (zero double-execution!)
-    const replayed = await Effect.runPromise(
-      srv2.workflow.runDurableActivity({
-        runId: "crash-run-1",
-        activityName: "elevenlabs-tts",
-        idempotencyKey: "crash-run-1:tts",
-        result: Schema.Struct({ cost: Schema.Number }),
-        execute: Effect.sync(() => {
-          sideEffects += 1;
-          return { cost: 9999 };
-        }),
-      }),
-    );
-    expect(replayed.replayed).toBe(true);
-    expect(sideEffects).toBe(1);
-    expect(replayed.value.cost).toBe(1500);
+    const { base: base2 } = await boot({ dir, workerBearerToken: "tok" });
 
     // Pending approval survived restart and supports surgical rewind!
     const aprs = await readJson(
@@ -132,8 +98,15 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       Schema.Struct({ nextStatus: Schema.String }),
     );
     expect(rewind.nextStatus).toBe("queued");
-    const runAfter = await Effect.runPromise(srv2.execRepo.getRun("crash-run-1"));
-    expect(runAfter?.current_stage).toBe("draft");
+    // The next attempt starts at the draft again, and is told why and what it was. The money spent stays spent.
+    const worker2 = articleWorker(base2, "w-crash", "tok");
+    await worker2.register();
+    expect(await worker2.claim()).toMatchObject({ id: "crash-run-1", attempts: 2 });
+    expect(await worker2.call("open-run", "crash-run-1", 2)).toMatchObject({
+      finished: [],
+      feedback: { step: "draft", note: "Tighten hook", previous: { audio: "take-1" } },
+    });
+    expect(await worker2.call("start-step", "crash-run-1", 2, { name: "draft", kind: "step" })).toEqual({ next: "run", runSpentMillicents: 1500 });
 
     // SessionStore & custom AnnotationView survived restart
     const sess = await readJson(
@@ -149,18 +122,49 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     expect(view.config.presetName).toBe("crash-survivor");
   });
 
+  it("takes a paid step's outcome from the journal after a crash, and does not pay for it again", async () => {
+    const dir = tempDir();
+    const first = await boot({ dir, workerBearerToken: "tok" });
+    await fetch(`${first.base}/v1/queues/q1/push`, {
+      method: "POST",
+      body: JSON.stringify({ factoryId: "example-editorial", items: [{ runId: "paid", title: "Paid", payloadJson: "{}" }] }),
+    });
+    const worker1 = articleWorker(first.base, "w1", "tok");
+    await worker1.register();
+    await worker1.claim();
+    await worker1.call("start-step", "paid", 1, { name: "voice", kind: "step" });
+    const outcome = { ok: true, value: { seconds: 12 } };
+    await worker1.call("finish-step", "paid", 1, { name: "voice", kind: "step", outcome, durationMs: 5, costMillicents: 1500, providerId: "elevenlabs" });
+
+    // The server stops with the run still leased, and the worker is not heard from again.
+    await first.close();
+    const { srv, base } = await boot({ dir, workerBearerToken: "tok" });
+    const longAgo = new Date(Date.now() - 120_000).toISOString();
+    await Effect.runPromise(srv.db.run(`UPDATE workers SET last_heartbeat_at = ?`, [longAgo]));
+    await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, now: new Date() }));
+
+    const worker2 = articleWorker(base, "w2", "tok");
+    await worker2.register();
+    expect(await worker2.claim()).toMatchObject({ id: "paid", attempts: 2 });
+    expect(await worker2.call("open-run", "paid", 2)).toMatchObject({ finished: [{ name: "voice", kind: "step", outcome }] });
+    expect(await worker2.call("start-step", "paid", 2, { name: "voice", kind: "step" })).toEqual({ next: "finished", outcome });
+    // The worker that crashed cannot write to the run any more.
+    const late = await fetch(`${base}/v1/workers/w1/start-step`, {
+      method: "POST",
+      headers: { Authorization: "Bearer tok" },
+      body: JSON.stringify({ runId: "paid", attempt: 1, name: "cut", kind: "step" }),
+    });
+    expect(late.status).toBe(409);
+    expect((await Effect.runPromise(srv.execRepo.getRun("paid")))?.cost_millicents).toBe(1500);
+  });
+
   it("enforces atomic single-winner concurrent claim, stale worker 90s reclaim, draining guard, path traversal 400, and Range 206/416", async () => {
     const { srv, base, dir } = await boot({ workerBearerToken: "secret" });
     const auth = { Authorization: "Bearer secret" };
 
     // Register 2 workers
-    for (const id of ["w-alpha", "w-beta"]) {
-      await fetch(`${base}/v1/workers/register`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({ workerId: id, hostSlug: id, name: id, capabilities: ["render"] }),
-      });
-    }
+    const workers = ["w-alpha", "w-beta"].map((id) => articleWorker(base, id, "secret"));
+    for (const worker of workers) await worker.register();
 
     // Push exactly 1 run; race both workers concurrently to claim it
     await fetch(`${base}/v1/queues/race-q/push`, {
@@ -170,13 +174,8 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
         items: [{ runId: "race-1", title: "Single Job", payloadJson: "{}" }],
       }),
     });
-    const claims = await Promise.all(
-      ["w-alpha", "w-beta"].map((id) =>
-        readJson(fetch(`${base}/v1/workers/${id}/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed),
-      ),
-    );
-    const winners = claims.filter((c) => c.job !== null);
-    expect(winners).toHaveLength(1);
+    const claims = await Promise.all(workers.map((worker) => worker.claim()));
+    expect(claims.filter((job) => job !== null)).toHaveLength(1);
 
     // Force winning worker stale (>90s ago) and trigger reclaim -> run returns to queued!
     const staleTs = new Date(Date.now() - 120_000).toISOString();
@@ -186,17 +185,11 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     expect(reclaimed.offlineWorkers).toHaveLength(2);
 
     // Re-register w-beta, drain it, and prove draining worker cannot claim new jobs
-    await fetch(`${base}/v1/workers/register`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ workerId: "w-beta", hostSlug: "b", name: "b", capabilities: ["render"] }),
-    });
+    const beta = articleWorker(base, "w-beta", "secret");
+    await beta.register();
+    await Effect.runPromise(srv.db.run(`UPDATE factory_runs SET not_before = NULL WHERE id = 'race-1'`));
     await fetch(`${base}/v1/workers/w-beta/drain`, { method: "POST", headers: auth, body: "{}" });
-    const drainClaim = await readJson(
-      fetch(`${base}/v1/workers/w-beta/claim`, { method: "POST", headers: auth, body: "{}" }),
-      Claimed,
-    );
-    expect(drainClaim.job).toBeNull();
+    expect(await beta.claim()).toBeNull();
 
     // Security: path traversal must return 400
     const trav = await fetch(`${base}/v1/artifacts/race-1/..%2Fetc%2Fpasswd`);

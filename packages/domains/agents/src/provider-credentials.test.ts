@@ -49,7 +49,7 @@ describe("provider credentials service", () => {
     await run(service.updateProvider("codex", { displayName: "My Codex", enabled: false }));
     await run(service.ensureDefaults());
     const providers = await run(service.listProviders());
-    expect(providers.map((p) => p.providerId).sort()).toEqual(["agy", "claude", "codex", "openai-compat", "pi"]);
+    expect(providers.map((p) => p.providerId).sort()).toEqual(["agy", "claude", "codex", "cursor", "kiro", "openai-compat", "opencode", "pi"]);
     expect(providers.find((p) => p.providerId === "codex")).toMatchObject({
       displayName: "My Codex",
       enabled: false,
@@ -71,12 +71,36 @@ describe("provider credentials service", () => {
 
     expect(await run(service.resolveForWorker("router"))).toEqual({
       providerId: "router",
+      protocol: "openai-compat",
       authMode: "api_key",
       apiKey,
     });
     await run(service.updateProvider("router", { authMode: "oauth" }));
-    expect(await run(service.resolveForWorker("router"))).toEqual({ providerId: "router", authMode: "oauth" });
+    expect(await run(service.resolveForWorker("router"))).toEqual({ providerId: "router", protocol: "openai-compat", authMode: "oauth" });
     expect(await run(service.resolveForWorker("nobody"))).toEqual({ providerId: "nobody", authMode: "oauth" });
+  });
+
+  it("serves the models a worker last found for each instance, and tells workers which instances there are", async () => {
+    const { db, service } = setup();
+    await run(service.createProvider({ providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc", homePath: "/srv/b" }));
+    await run(service.updateProvider("pi", { enabled: false }));
+    const instances = () => run(service.pollOAuthFlowsForWorker("w1")).then((poll) => poll.instances);
+    const before = await instances();
+    expect(before.find(({ providerId }) => providerId === "claude-b")?.protocol).toBe("claude-agent-rpc");
+    expect(before.map(({ providerId }) => providerId)).not.toContain("pi");
+
+    const offeredBy = async (providerId: string) => (await run(service.listProviders())).find((view) => view.providerId === providerId)?.offered;
+    expect(await offeredBy("claude-b")).toBeNull();
+    const effort = { id: "effort", label: "Effort", type: "select" as const, role: "reasoning" as const, options: [{ id: "low", label: "low" }] };
+    const models = [{ id: "opus", label: "Opus", options: [effort] }, { id: "haiku", label: "Haiku", options: [] }];
+    await run(service.updateOAuthFlowFromWorker({ workerId: "w1", providerModels: [{ providerId: "claude-b", models, fallbackOptions: [effort] }] }));
+    expect(await offeredBy("claude-b")).toMatchObject({ models, fallbackOptions: [effort], workerId: "w1" });
+    expect(await offeredBy("claude")).toBeNull();
+    // Otherwise each report would make every worker look again.
+    expect(await instances()).toEqual(before);
+
+    db.update(providerCredentials).set({ models_json: '{"models":7}' }).run();
+    expect(await offeredBy("claude-b")).toBeNull();
   });
 
   it("reports a duplicate provider as a conflict without the key in the error", async () => {
@@ -109,6 +133,13 @@ describe("provider credentials service", () => {
     expect(await run(service.updateProvider("missing", { displayName: "M" }))).toBeNull();
   });
 
+  // Antigravity was "acp" before the Agent Client Protocol had providers of its own, and callers still say so.
+  it("stores a provider made with the old name of a protocol under the new one", async () => {
+    const { service } = setup();
+    const provider = await run(service.createProvider({ providerId: "second-agy", displayName: "Second", protocol: "acp" }));
+    expect(provider.protocol).toBe("agy-stream-json");
+  });
+
   it("never deletes a built-in provider", async () => {
     const { service } = setup();
     await run(service.ensureDefaults());
@@ -138,7 +169,7 @@ describe("provider credentials service", () => {
     const protocols: Record<string, string> = {
       claude: "claude-agent-rpc",
       codex: "codex-app-server",
-      agy: "acp",
+      agy: "agy-stream-json",
       pi: "pi-rpc",
       "openai-compat": "openai-compat",
     };
@@ -223,6 +254,7 @@ describe("provider credentials service", () => {
     expect(providers.find((p) => p.providerId === "codex")).toMatchObject({
       oauthStatus: "unknown",
       activeOAuthFlow: null,
+      offered: null,
     });
     expect(providers.find((p) => p.providerId === "claude")).toMatchObject({ oauthStatus: "authenticated" });
     expect(await run(service.getOAuthFlow(stale.flow_id))).toMatchObject({

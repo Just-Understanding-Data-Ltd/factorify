@@ -1,0 +1,19 @@
+{
+  "name": "@tx-agent-kit/provider-cursor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./info": "./src/info.ts"
+  },
+  "dependencies": {
+    "@tx-agent-kit/provider-acp": "workspace:*",
+    "@tx-agent-kit/provider-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@tx-agent-kit/provider-testing": "workspace:*"
+  }
+}

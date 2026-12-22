@@ -1,6 +1,8 @@
 import { Data, Effect, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
-import { StageResultSchema } from "@tx-agent-kit/factories/api";
+import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+import { AgentSchema } from "@tx-agent-kit/sdk/settings";
+import { AgentProtocolSchema } from "./schemas-execution";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
   readonly code:
@@ -71,6 +73,10 @@ export const WorkerRegisterInputSchema = Schema.Struct({
   capabilities: Schema.Array(Schema.String),
   maxConcurrency: Schema.optional(Schema.Number),
   version: Schema.optional(Schema.String),
+  /** The typed workflows it can carry out, each `name@version`. It is given no run of any other workflow. */
+  workflows: Schema.optional(Schema.Array(Schema.String)),
+  /** True from a worker that was already running and only changed what it offers: if it was drained, it stays drained. */
+  refresh: Schema.optional(Schema.Boolean),
 });
 export type WorkerRegisterInput = typeof WorkerRegisterInputSchema.Type;
 
@@ -90,8 +96,6 @@ const AvailableCapabilities = Schema.optional(Schema.Array(Schema.String));
 /** The worker's registered capabilities decide what it may run. */
 export const WorkerClaimInputSchema = Schema.Struct({
   available: AvailableCapabilities,
-  /** Claim only runs whose factory says how its stages run: for a worker that cannot publish files. */
-  plannedOnly: Schema.optional(Schema.Boolean),
 });
 
 export const WorkerCompleteInputSchema = Schema.Struct({
@@ -119,27 +123,8 @@ export const WorkerCompleteInputSchema = Schema.Struct({
   rubricScore0to100: Schema.optional(Schema.Number),
   blockerCount: Schema.optional(Schema.Number),
   sessionId: Schema.optional(Schema.String),
-  stageKind: Schema.optional(Schema.String),
 });
 export type WorkerCompleteInput = typeof WorkerCompleteInputSchema.Type;
-
-export const WorkerAdvanceInputSchema = Schema.Struct({
-  runId: Schema.String,
-  /** The attempt number from claim: a stale attempt is refused with 409. */
-  attempt: Schema.Number,
-  available: AvailableCapabilities,
-  /** The stage the worker has just finished; absent when it starts on the run. */
-  finished: Schema.optional(
-    Schema.Struct({
-      ...StageResultSchema.fields,
-      durationMs: Schema.Number,
-      costMillicents: Schema.optional(Schema.Number),
-      providerId: Schema.optional(Schema.String),
-      sessionId: Schema.optional(Schema.String),
-    }),
-  ),
-});
-export type WorkerAdvanceInput = typeof WorkerAdvanceInputSchema.Type;
 
 export const QueuePushBodySchema = Schema.Struct({
   factoryId: Schema.String,
@@ -165,6 +150,7 @@ export const ApprovalResolveInputSchema = Schema.Struct({
   decision: Schema.Literals(["approved", "rejected", "rewind"]),
   reviewer: Schema.String,
   note: Schema.optional(Schema.String),
+  /** The step a rewind goes back to; without one, where the review says, else the step before it. */
   rewindToStage: Schema.optional(Schema.String),
   verdictActionId: Schema.optional(Schema.String),
   tags: Schema.optional(Schema.Array(Schema.String)),
@@ -199,13 +185,7 @@ export const SessionUpsertInputSchema = Schema.Struct({
   sessionId: Schema.String,
   runId: Schema.optional(Schema.String),
   stageId: Schema.optional(Schema.String),
-  protocol: Schema.Literals([
-    "acp",
-    "claude-agent-rpc",
-    "codex-app-server",
-    "pi-rpc",
-    "openai-compat",
-  ]),
+  protocol: AgentProtocolSchema,
   providerId: Schema.String,
   nativeSessionId: Schema.String,
   workspacePath: Schema.optional(Schema.String),
@@ -324,7 +304,10 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
   name: Schema.String,
   version: Schema.String,
   outputType: OutputTypeSchema,
-  stagesJson: Schema.String,
+  /** The typed workflow its runs carry out. */
+  workflow: WorkflowRefSchema,
+  /** The workflow's named agents, which arms may set differently. */
+  agents: Schema.optional(Schema.Array(AgentSchema)),
   defaultRubricId: Schema.String,
   approvalMode: Schema.Literals(["needs_human_approve", "auto_approve"]),
   autoApproveMinScore: Schema.optional(Schema.Number),

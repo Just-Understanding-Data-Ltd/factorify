@@ -18,6 +18,8 @@ evict_intermediate_after_run = true
 r2_backup_required = true
 local_final_min_free_gb = 150
 local_final_max_age_days = 14
+# The largest finished file a worker without R2 or a shared folder may send through the control plane.
+worker_upload_max_mb = 2048
 
 [enrichment]
 # Output enrichment (transcription, multimodal embeddings, custom JSON schema extractors)

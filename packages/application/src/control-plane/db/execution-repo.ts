@@ -1,13 +1,11 @@
 import { sql, type SQL } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { queueAdmitsClaim } from "@tx-agent-kit/queues";
-import { capabilitiesWithRoom, stageCapabilities, workerCanRunStage } from "@tx-agent-kit/factories";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
   closeAttempt,
   finishCancelRequest,
-  isPlannedRun,
   nextNotBefore,
   openAttempt,
   pendingCancelRequest,
@@ -16,57 +14,13 @@ import {
   type RetryPolicy,
   RUN_PASS_THRESHOLD_SQL,
 } from "@tx-agent-kit/factory-runs";
-import { markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
+import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
 import type { ControlPlaneError } from "../schemas";
+import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
-export interface QueueRow {
-  readonly id: string;
-  readonly kind: string;
-  readonly status: string;
-  readonly priority_policy: string;
-  readonly min_concurrency: number;
-  readonly max_concurrency: number;
-  readonly cwnd: number;
-  readonly ssthresh: number;
-  readonly rtt_ewma_ms: number | null;
-  readonly consecutive_failures: number;
-  readonly last_failure_sig: string | null;
-  readonly spend_cap_millicents: number | null;
-  readonly updated_at: string;
-}
-
-export interface RunRow {
-  readonly id: string;
-  readonly factory_id: string;
-  readonly queue_id: string;
-  readonly arm_id: string;
-  readonly title: string;
-  readonly status: string;
-  readonly current_stage: string;
-  readonly priority: string;
-  readonly input_sha256: string;
-  readonly manifest_json: string;
-  readonly timeline_ast_json: string | null;
-  readonly leased_by_worker: string | null;
-  readonly lease_expires_at: string | null;
-  readonly rubric_score: number | null;
-  readonly blocker_count: number | null;
-  readonly human_verdict: string | null;
-  readonly final_artifact_uri: string | null;
-  readonly final_artifact_sha256: string | null;
-  readonly cost_millicents: number;
-  readonly attempts: number;
-  readonly last_error: string | null;
-  readonly created_at: string;
-  readonly updated_at: string;
-  readonly published_at: string | null;
-  readonly parent_run_id: string | null;
-  readonly parent_stage_id: string | null;
-  readonly root_run_id: string | null;
-  readonly depth: number;
-  readonly child_count?: number;
-}
+const RunWithPassMark = Schema.Struct({ ...RunRow.fields, pass_threshold: Schema.Number });
 
 /** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
 export interface LeaseRelease {
@@ -101,7 +55,6 @@ const RunningLeases = Schema.Array(
     current_stage: Schema.String,
     attempts: Schema.Number,
     leased_by_worker: Schema.NullOr(Schema.String),
-    manifest_json: Schema.String,
   }),
 );
 
@@ -111,10 +64,13 @@ const decodeClaimCandidate = Schema.decodeUnknownSync(
     queue_id: Schema.String,
     current_stage: Schema.String,
     attempts: Schema.Number,
-    stages_json: Schema.NullOr(Schema.String),
-    planned: Schema.Number,
+    workflow_name: Schema.String,
+    workflow_version: Schema.Number,
+    required_capabilities: Schema.NullOr(Schema.String),
   }),
 );
+
+const decodeNeeds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const SpendTotal = Schema.Array(Schema.Struct({ total: Schema.NullOr(Schema.Number) }));
 
@@ -140,7 +96,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   ): LeaseRelease => {
     const at = now.toISOString();
     const running = Schema.decodeUnknownSync(RunningLeases)(
-      db.orm.all(sql`SELECT id, factory_id, queue_id, current_stage, attempts, leased_by_worker, manifest_json
+      db.orm.all(sql`SELECT id, factory_id, queue_id, current_stage, attempts, leased_by_worker
         FROM factory_runs WHERE status = 'running' AND (${where})`),
     );
     const counts = { requeued: 0, dead_lettered: 0, cancelled: 0 };
@@ -148,7 +104,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     for (const run of running) {
       const workerId = run.leased_by_worker ?? "unknown";
       const cancelRequest = pendingCancelRequest(db.orm, run.id);
-      const used = attemptsUsed(db.orm, { id: run.id, attempts: run.attempts, planned: isPlannedRun(run.manifest_json) });
+      const used = attemptsUsed(db.orm, run.id);
       const outcome =
         cancelRequest !== undefined ? "cancelled" : used >= retry.maxAttempts ? "dead_lettered" : "requeued";
       const result = transitionRun(db.orm, {
@@ -194,10 +150,11 @@ export const makeExecutionRepo = (db: SqliteDb) => {
 
   /**
    * The highest-priority queued run this worker may take now: claimable (no retry backoff left),
-   * on a queue that admits one more run (INV-DISPATCH-008), at a stage whose declared capabilities
-   * the worker registered (INV-DISPATCH-006), as the run was created with. Runs that fail a check are skipped for the next one.
+   * on a queue that admits one more run (INV-DISPATCH-008), of a workflow the worker registered, and
+   * put down for no capability it lacks (INV-DISPATCH-006). Runs that fail a check are skipped for the
+   * next one. A run without a workflow is never claimed.
    */
-  const nextClaimable = (capabilities: ReadonlyArray<string>, plannedOnly: boolean, at: string) => {
+  const nextClaimable = (capabilities: ReadonlyArray<string>, workflows: ReadonlyArray<string>, at: string) => {
     const dayStart = utcDayStart(at);
     const admitted = new Map<string, boolean>();
     const queueAdmits = (queueId: string): boolean => {
@@ -210,12 +167,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     const queued = db.raw
       .prepare(
         `SELECT r.id, r.queue_id, r.current_stage, r.attempts,
-           COALESCE(json_extract(r.manifest_json, '$.stagePlan'), f.stages_json) AS stages_json,
-           json_type(r.manifest_json, '$.stagePlan') IS NOT NULL AS planned
+           json_extract(r.manifest_json, '$.workflow.name') AS workflow_name,
+           json_extract(r.manifest_json, '$.workflow.version') AS workflow_version,
+           r.required_capabilities
          FROM factory_runs r
          JOIN queues q ON q.id = r.queue_id
-         LEFT JOIN factories f ON f.id = r.factory_id
          WHERE r.status = 'queued' AND q.status = 'active' AND (r.not_before IS NULL OR r.not_before <= ?)
+           AND workflow_name IS NOT NULL AND workflow_version IS NOT NULL
          ORDER BY
            CASE r.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
            r.created_at ASC`,
@@ -223,9 +181,9 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       .iterate(at);
     for (const row of queued) {
       const candidate = decodeClaimCandidate(row);
-      if (plannedOnly && candidate.planned === 0) continue;
-      const required = stageCapabilities(candidate.stages_json ?? "[]", candidate.current_stage);
-      if (queueAdmits(candidate.queue_id) && workerCanRunStage(capabilities, required)) return candidate;
+      if (!workflows.includes(workflowKey({ name: candidate.workflow_name, version: candidate.workflow_version }))) continue;
+      const required = Option.getOrElse(decodeNeeds(candidate.required_capabilities), () => []);
+      if (queueAdmits(candidate.queue_id) && hasCapabilities(capabilities, required)) return candidate;
     }
     return undefined;
   };
@@ -267,12 +225,12 @@ export const makeExecutionRepo = (db: SqliteDb) => {
                updated_at = excluded.updated_at`,
           )
           .run(params.id, params.kind, params.priorityPolicy, maxC, maxC, params.spendCapMillicents, ts);
-        return db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id) as object as QueueRow;
+        return Schema.decodeUnknownSync(QueueRow)(db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id));
       }),
 
-    listQueues: () => db.all<QueueRow>(`SELECT * FROM queues ORDER BY kind, id`),
+    listQueues: () => db.all(QueueRow, `SELECT * FROM queues ORDER BY kind, id`),
 
-    getQueue: (id: string) => db.get<QueueRow>(`SELECT * FROM queues WHERE id = ?`, [id]),
+    getQueue: (id: string) => db.get(QueueRow, `SELECT * FROM queues WHERE id = ?`, [id]),
 
     setQueueStatus: (id: string, status: "active" | "paused" | "draining") =>
       db.run(`UPDATE queues SET status = ?, updated_at = ? WHERE id = ?`, [status, nowIso(), id]),
@@ -331,7 +289,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
      */
     claimNextRun: (
       workerId: string,
-      params: { readonly leaseTtlSec: number; readonly dailySpendCapMillicents: number | null; readonly plannedOnly?: boolean; readonly available?: ReadonlyArray<string> | undefined; readonly now: Date },
+      params: { readonly leaseTtlSec: number; readonly dailySpendCapMillicents: number | null; readonly available?: ReadonlyArray<string> | undefined; readonly now: Date },
     ): Effect.Effect<ClaimedRun | null, ControlPlaneError> =>
       db
         .withImmediateTx(() => {
@@ -348,7 +306,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
             if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return null;
           }
 
-          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), params.plannedOnly === true, at);
+          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, at);
           if (!candidate) return null;
           const attempt = candidate.attempts + 1;
           const claimed = transitionRun(db.orm, {
@@ -362,6 +320,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
               lease_expires_at: new Date(params.now.getTime() + params.leaseTtlSec * 1000).toISOString(),
               attempts: attempt,
               not_before: null,
+              required_capabilities: null,
             },
             at,
             event: { stageId: candidate.current_stage, workerId, detail: { leaseTtlSec: params.leaseTtlSec } },
@@ -374,7 +333,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
           Effect.flatMap((claimed) =>
             claimed
               ? db
-                  .get<RunRow>(`SELECT * FROM factory_runs WHERE id = ?`, [claimed.runId])
+                  .get(RunRow, `SELECT * FROM factory_runs WHERE id = ?`, [claimed.runId])
                   .pipe(Effect.map((job) => (job ? { job, event: claimed.event } : null)))
               : Effect.succeed(null),
           ),
@@ -431,7 +390,8 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
       const limit = filters?.limit ?? 200;
       params.push(limit);
-      return db.all<RunRow>(
+      return db.all(
+        RunRow,
         `SELECT * FROM factory_runs ${where} ORDER BY created_at DESC LIMIT ?`,
         params,
       );
@@ -439,14 +399,16 @@ export const makeExecutionRepo = (db: SqliteDb) => {
 
     /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
     getRun: (id: string) =>
-      db.get<RunRow & { readonly pass_threshold: number }>(
+      db.get(
+        RunWithPassMark,
         `SELECT *, ${RUN_PASS_THRESHOLD_SQL} AS pass_threshold FROM factory_runs WHERE id = ?`,
         [id],
       ),
 
     hasInputHash: (factoryId: string, inputSha256: string) =>
       db
-        .get<{ readonly id: string }>(
+        .get(
+          Schema.Struct({ id: Schema.String }),
           `SELECT id FROM factory_runs WHERE factory_id = ? AND input_sha256 = ? LIMIT 1`,
           [factoryId, inputSha256],
         )

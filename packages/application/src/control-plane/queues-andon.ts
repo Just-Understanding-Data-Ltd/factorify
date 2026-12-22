@@ -1,24 +1,23 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
+import { closeWaitingMessages } from "@tx-agent-kit/agents";
 import { makeAlerts } from "@tx-agent-kit/audit";
 import { resolveRunArm, scoreReward } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
-import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import {
   attemptsUsed,
+  factoryRefusal,
   recordSpendEntry,
   insertQueuedRootRun,
   CLEAR_RUN_LEASE,
   closeAttempt,
   computeTopicHash,
   finishCancelRequest,
-  isPlannedRun,
   isSafeRunId,
   pendingCancelRequest,
-  NEW_RUN_STAGE,
-  recordStageOutput,
+  recordStepOutput,
   nextNotBefore,
   SAFE_RUN_ID_RULE,
   spawnChildRun,
@@ -26,6 +25,7 @@ import {
   UNSUCCESSFUL_RUN_STATUSES,
 } from "@tx-agent-kit/factory-runs";
 import type { AlertNotifier, EventBus } from "./adapters";
+import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { ExecutionRepo } from "./db/execution-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
@@ -50,7 +50,6 @@ const CompletingRunRows = Schema.Array(
     queue_id: Schema.String,
     arm_id: Schema.String,
     attempts: Schema.Number,
-    manifest_json: Schema.String,
     rubric_score: Schema.NullOr(Schema.Number),
   }),
 );
@@ -166,6 +165,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const items = body.items.map((item) => ({ ...item, hash: sha256(`${body.factoryId}::${item.title}::${item.payloadJson}`) }));
         const result = yield* deps.db.withImmediateTx(() => {
+          const refusal = factoryRefusal(deps.db.orm, body.factoryId);
+          if (refusal !== undefined) return { kind: "refused" as const, message: refusal };
           // A named runId is idempotent: the same factory and input again is a duplicate, while any
           // other use of the id refuses the whole batch before anything is written.
           const namedInputs = new Map<string, string>();
@@ -242,6 +243,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           }
           return { kind: "ok" as const, enqueued, duplicateRunIds };
         });
+        if (result.kind === "refused") return yield* new ControlPlaneError({ code: "bad_request", message: result.message });
         if (result.kind === "conflict") {
           return yield* new ControlPlaneError({
             code: "conflict",
@@ -257,7 +259,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             runId: item.runId,
             factoryId: body.factoryId,
             queueId,
-            stageId: NEW_RUN_STAGE,
             payload: { armId: item.armId, priority, title: item.title, runConfigSha256: item.runConfigSha256 },
           });
         }
@@ -295,67 +296,21 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           });
         }
         const at = new Date().toISOString();
-        const { runs } = config();
         const res = yield* deps.db.withImmediateTx(() =>
-          spawnChildRun(
-            deps.db.orm,
-            { ...input, parentRunId, at },
-            {
-              maxChildrenPerRun: runs.maxChildrenPerRun,
-              defaultParentClosePolicy: runs.parentClosePolicy,
-              resolveArm: (factoryId, armRef) => resolveRunArm(deps.db.orm, factoryId, armRef),
-              ensureQueue: (queueId) =>
-                ensureIntakeQueue(deps.db.orm, {
-                  id: queueId,
-                  maxConcurrency: 3,
-                  cwnd: 1,
-                  ssthresh: 3,
-                  updatedAt: at,
-                }),
-            },
-          ),
+          spawnChildRun(deps.db.orm, { ...input, parentRunId, at }, childSpawnContext(deps.db.orm, config().runs, at)),
         );
         if (!res.ok) return yield* new ControlPlaneError({ code: res.code, message: res.message });
 
         // A repeated spawn created nothing, so there is nothing to announce.
-        if (res.created) {
-          yield* deps.instrumentation.emit({
-            eventType: "child_workflow_started",
-            actor: "control-plane",
-            runId: parentRunId,
-            factoryId: input.factoryId,
-            stageId: input.parentStageId,
-            payload: {
-              childRunId: res.child.childRunId,
-              depth: res.child.depth,
-              activityId: res.child.activityId,
-            },
-          });
-          yield* deps.instrumentation.emit({
-            eventType: "run_created",
-            actor: "control-plane",
-            runId: res.child.childRunId,
-            factoryId: input.factoryId,
-            payload: {
-              parentRunId,
-              parentStageId: input.parentStageId,
-              depth: res.child.depth,
-            },
-          });
-          deps.bus.emit("run.child_spawned", {
-            parentRunId,
-            childRunId: res.child.childRunId,
-            parentStageId: input.parentStageId,
-          });
-        }
+        if (res.created) yield* announceChildSpawn(deps, res.child, input.factoryId);
         return res.child;
       }),
 
     completeWorkerRun: (
       workerId: string,
       input: WorkerCompleteInput,
-      /** `stageReported`: the stage's own completion was already announced, so only the run's is. */
-      options?: { readonly stageReported?: boolean },
+      /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
+      options?: { readonly value?: Schema.Json | undefined },
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
@@ -365,14 +320,14 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const outcome = yield* deps.db.withImmediateTx(() => {
           const [run] = Schema.decodeUnknownSync(CompletingRunRows)(
-            deps.db.orm.all(sql`SELECT factory_id, queue_id, arm_id, attempts, manifest_json, rubric_score FROM factory_runs WHERE id = ${input.runId}`),
+            deps.db.orm.all(sql`SELECT factory_id, queue_id, arm_id, attempts, rubric_score FROM factory_runs WHERE id = ${input.runId}`),
           );
           if (!run) return { kind: "not_found" as const };
           // A run asked to cancel while this attempt ran ends cancelled, whatever it reports (INV-DUR-007).
           const cancelRequest = pendingCancelRequest(deps.db.orm, input.runId);
           // A failure the worker calls retryable goes back on its queue after the retry backoff
           // while the run has attempts left; any other failure, or the last attempt's, fails it.
-          const used = attemptsUsed(deps.db.orm, { id: input.runId, attempts: run.attempts, planned: isPlannedRun(run.manifest_json) });
+          const used = attemptsUsed(deps.db.orm, input.runId);
           const retryAt =
             cancelRequest === undefined && !input.ok && input.retryable === true && used < retry.maxAttempts
               ? nextNotBefore(used, retry, new Date(ts))
@@ -392,7 +347,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
                 : {}),
             set: {
               ...CLEAR_RUN_LEASE,
-              // A retried run stays at the stage it was claimed at, or a planned one at the stage it reached.
+              // A retried run stays at the step it reached.
               ...(retryAt === null ? { current_stage: input.stageId } : {}),
               rubric_score: sql`COALESCE(${input.rubricScore0to100 ?? null}, rubric_score)`,
               blocker_count: sql`COALESCE(${input.blockerCount ?? null}, blocker_count)`,
@@ -409,6 +364,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             at: ts,
             // For a child run, what its parent's child_workflow activity records once the run ends.
             childResult: {
+              value: options?.value,
               durationMs: input.durationMs,
               outputJson: JSON.stringify({ artifactUri: input.artifactUri ?? null, rubricScore: input.rubricScore0to100 ?? null }),
               failureJson: JSON.stringify({
@@ -446,7 +402,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           }
 
           if (input.artifactUri && input.artifactSha256) {
-            recordStageOutput(
+            recordStepOutput(
               deps.db.orm,
               {
                 runId: input.runId,
@@ -475,6 +431,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             actor: `worker:${workerId}`,
             at: ts,
           });
+          // The workflow ran to its end, so no step will read what an operator wrote. One that failed may still, when it is resumed.
+          if (options?.value !== undefined) closeWaitingMessages(deps.db.orm, input.runId, ts);
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
           if (cancelRequest !== undefined) finishCancelRequest(deps.db.orm, input.runId, ts);
 
@@ -557,24 +515,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig } = outcome;
         deps.instrumentation.announce(attemptClosed);
-        if (options?.stageReported !== true) {
-          yield* deps.instrumentation.emit({
-            eventType: "run_stage_completed",
-            actor: `worker:${workerId}`,
-            runId: input.runId,
-            factoryId: run.factory_id,
-            queueId: run.queue_id,
-            stageId: input.stageId,
-            workerId,
-            ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-            payload: {
-              ok: input.ok,
-              durationMs: input.durationMs,
-              costMillicents: input.costMillicents ?? 0,
-              rubricScore: input.rubricScore0to100 ?? null,
-            },
-          });
-        }
         // The parent's child settlement and the children's parent-close were recorded with the transition.
         for (const related of relatedEvents) deps.instrumentation.announce(related);
         deps.instrumentation.announce(event);

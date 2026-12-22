@@ -1,11 +1,8 @@
-import { parseFactoryStages } from "./dag-layout";
-import { spanStageStatus } from "./run-status";
+import { spanStatus } from "./run-status";
 import type {
   ChildWorkflowNode,
   FactoryEventRow,
   RunActivityRow,
-  RunSpanRow,
-  SessionRow,
   WorkflowHierarchyData,
 } from "./types";
 
@@ -30,11 +27,25 @@ export interface CompactActivityGroup {
   readonly attemptsList: ReadonlyArray<RunActivityRow>;
 }
 
+/** What the timeline needs of anything it draws a bar for. */
+export interface TimelineItem {
+  readonly id: string;
+  readonly stageId: string;
+  readonly name: string;
+  readonly category: string;
+  readonly status: string;
+  readonly startedAt: string;
+  readonly completedAt: string | null;
+  readonly durationMs: number;
+  readonly sessionId: string | null;
+  readonly childRunId: string | null;
+}
+
 export interface TimelineBar {
   readonly id: string;
   readonly stageId: string;
   readonly label: string;
-  readonly category: CompactActivityGroup["category"];
+  readonly category: string;
   readonly status: string;
   readonly leftPct: number;
   readonly widthPct: number;
@@ -51,9 +62,10 @@ const mapCategory = (raw: string): CompactActivityGroup["category"] => {
   return "activity";
 };
 
+/** What a run from before workflows did: its activities, its spans and its child runs. Such a run has no entries. */
 export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<CompactActivityGroup> => {
   const groups: Array<CompactActivityGroup> = [];
-  const seenStages = new Set<string>();
+  const seen = new Set<string>();
 
   // 1. Primary source: durable run_activities grouped by (stage_id, activity_name)
   const actBuckets = new Map<string, Array<RunActivityRow>>();
@@ -62,7 +74,7 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
     const list = actBuckets.get(key) ?? [];
     list.push(act);
     actBuckets.set(key, list);
-    seenStages.add(act.stage_id);
+    seen.add(act.stage_id);
   }
 
   for (const [key, list] of actBuckets.entries()) {
@@ -94,15 +106,15 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
 
   // 2. Fallback synthesis from run_spans for runs that predate run_activities
   for (const sp of data.spans) {
-    if (seenStages.has(sp.stage_id)) continue;
-    seenStages.add(sp.stage_id);
+    if (seen.has(sp.stage_id)) continue;
+    seen.add(sp.stage_id);
     const sess = sp.session_id ?? data.sessions.find((s) => s.stage_id === sp.stage_id)?.session_id ?? null;
     groups.push({
       id: `span_${sp.id}`,
       stageId: sp.stage_id,
       name: sp.stage_id,
       category: mapCategory(sp.stage_kind),
-      status: spanStageStatus(sp.status),
+      status: spanStatus(sp.status),
       attempt: 1,
       totalAttempts: 1,
       workerId: sp.worker_id,
@@ -114,7 +126,7 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
       costMillicents: sp.cost_millicents,
       inputJson: sp.metadata_json,
       outputJson: null,
-      failureJson: spanStageStatus(sp.status) === "failed" ? sp.metadata_json : null,
+      failureJson: spanStatus(sp.status) === "failed" ? sp.metadata_json : null,
       attemptsList: [],
     });
   }
@@ -149,64 +161,13 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
   };
   addChildNodes(data.childrenTree);
 
-  // 4. Fallback synthesis from factory stagesJson for historical runs predating run_activities/run_spans
-  if (groups.length === 0) {
-    const stages = parseFactoryStages(data.stagesJson);
-    const curIdx = stages.findIndex((s) => s.id === data.run.current_stage);
-    const baseMs = Date.parse(data.run.created_at) || Date.now();
-    stages.forEach((st, idx) => {
-      const done = data.run.status === "passed" || (curIdx >= 0 && idx < curIdx);
-      const active = st.id === data.run.current_stage && !done;
-      const status = done
-        ? "completed"
-        : active
-          ? data.run.status === "failed"
-            ? "failed"
-            : "running"
-          : "scheduled";
-      const sess = data.sessions.find((s) => s.stage_id === st.id)?.session_id ?? null;
-      const startedIso = new Date(baseMs + idx * 1000).toISOString();
-      groups.push({
-        id: `stage_${st.id}`,
-        stageId: st.id,
-        name: st.id,
-        category: mapCategory(st.kind),
-        status,
-        attempt: 1,
-        totalAttempts: 1,
-        workerId: data.run.leased_by_worker,
-        sessionId: sess,
-        childRunId: null,
-        startedAt: startedIso,
-        completedAt: done ? data.run.updated_at : null,
-        durationMs: done ? 1000 : 0,
-        costMillicents: idx === 0 ? data.run.cost_millicents : 0,
-        inputJson: JSON.stringify({
-          stage: st.id,
-          kind: st.kind,
-          dependsOn: st.dependsOn,
-          inheritedFrom: "Workflow Input (see Input and Results above)",
-        }),
-        outputJson: done
-          ? JSON.stringify({
-              stage: st.id,
-              status: "completed",
-              ...(st.id === data.run.current_stage && data.run.rubric_score !== null
-                ? { rubricScore: data.run.rubric_score }
-                : {}),
-            })
-          : null,
-        failureJson: status === "failed" ? JSON.stringify({ error: data.run.last_error }) : null,
-        attemptsList: [],
-      });
-    });
-  }
-
   return groups.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 };
 
+const barLabel = ({ name, stageId }: TimelineItem): string => (name === stageId ? name : `${name} (${stageId})`);
+
 export const buildTimelineBars = (
-  groups: ReadonlyArray<CompactActivityGroup>,
+  groups: ReadonlyArray<TimelineItem>,
   collapseIdle: boolean,
 ): ReadonlyArray<TimelineBar> => {
   if (groups.length === 0) return [];
@@ -221,7 +182,7 @@ export const buildTimelineBars = (
       return {
         id: g.id,
         stageId: g.stageId,
-        label: `${g.name} (${g.stageId})`,
+        label: barLabel(g),
         category: g.category,
         status: g.status,
         leftPct,
@@ -247,7 +208,7 @@ export const buildTimelineBars = (
     return {
       id: g.id,
       stageId: g.stageId,
-      label: `${g.name} (${g.stageId})`,
+      label: barLabel(g),
       category: g.category,
       status: g.status,
       leftPct,
@@ -273,9 +234,6 @@ export const flattenChildWorkflows = (
   return out;
 };
 
-export const countPendingActivities = (groups: ReadonlyArray<CompactActivityGroup>): ReadonlyArray<CompactActivityGroup> =>
-  groups.filter((g) => g.status === "scheduled" || g.status === "running");
-
 export const filterEventsByQuery = (
   events: ReadonlyArray<FactoryEventRow>,
   search: string,
@@ -293,13 +251,3 @@ export const filterEventsByQuery = (
     : [...events];
   return sortDesc ? [...filtered].reverse() : filtered;
 };
-
-export const findSessionForStage = (
-  sessions: ReadonlyArray<SessionRow>,
-  stageId: string,
-): SessionRow | null => sessions.find((s) => s.stage_id === stageId) ?? sessions[0] ?? null;
-
-export const findSpanForStage = (
-  spans: ReadonlyArray<RunSpanRow>,
-  stageId: string,
-): RunSpanRow | null => spans.find((s) => s.stage_id === stageId) ?? null;

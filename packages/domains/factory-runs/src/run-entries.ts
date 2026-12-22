@@ -1,0 +1,354 @@
+/**
+ * The journal of a typed workflow: one row per named thing its code did (a step, a review, a timer,
+ * a signal, a child run), keyed `step:<runId>:<name>`. A finished entry answers every later replay,
+ * so its work never happens twice. Starts and finishes take numbers from one counter per run, which
+ * tells what an entry can have depended on: only what finished before it started.
+ *
+ * These functions write rows only, never a run's status, so the run state machine may use them.
+ * Every one joins the caller's transaction.
+ */
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
+import { Option, Schema } from "effect";
+import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import {
+  type AgentChoice,
+  AgentChoiceSchema,
+  type Artifact,
+  ArtifactSchema,
+  type EntryKind,
+  type EntryOutcome,
+  EntryOutcomeSchema,
+  isNote,
+  type RunEntry,
+  type Wait,
+  WaitSchema,
+} from "@tx-agent-kit/sdk/protocol";
+import { workflowJournal, workflowSignals } from "./schema";
+
+type JournalRow = typeof workflowJournal.$inferSelect;
+/** A journal row that is a workflow entry: its kind and start are always set. */
+export type RunEntryRow = JournalRow & { readonly kind: EntryKind; readonly started_seq: number };
+
+/** The row as an entry, or undefined for the journal's other rows. */
+export const asEntryRow = (row: JournalRow | undefined): RunEntryRow | undefined => {
+  if (!row) return undefined;
+  const { kind, started_seq } = row;
+  return kind !== null && started_seq !== null ? { ...row, kind, started_seq } : undefined;
+};
+
+const entryKey = (runId: string, name: string): string => `step:${runId}:${name}`;
+
+const OutcomeJson = Schema.fromJsonString(EntryOutcomeSchema);
+const decodeOutcome = Schema.decodeUnknownOption(OutcomeJson);
+const encodeOutcome = Schema.encodeSync(OutcomeJson);
+const decodeArtifact = Schema.decodeUnknownOption(Schema.fromJsonString(ArtifactSchema));
+const decodeAgents = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AgentChoiceSchema)));
+const decodeWait = Schema.decodeUnknownOption(Schema.fromJsonString(WaitSchema));
+
+/** A finished entry's outcome, or undefined while it is not finished. */
+export const entryOutcome = (row: RunEntryRow): EntryOutcome | undefined =>
+  row.finished_seq === null ? undefined : Option.getOrUndefined(decodeOutcome(row.result_json));
+
+/** What a wait was asked with. */
+export const entryWait = (row: RunEntryRow): Wait | undefined => Option.getOrUndefined(decodeWait(row.wait_json));
+
+const entriesWhere = (db: ControlPlaneSqlite, runId: string, live: boolean): ReadonlyArray<RunEntryRow> =>
+  db
+    .select()
+    .from(workflowJournal)
+    .where(and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), live ? ne(workflowJournal.status, "invalidated") : undefined))
+    .orderBy(asc(workflowJournal.started_seq), asc(sql`rowid`))
+    .all()
+    .flatMap((row) => asEntryRow(row) ?? []);
+
+/** A run's entries as they stand now, in the order they started. */
+export const liveEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntryRow> => entriesWhere(db, runId, true);
+
+/** The finished entries among `entries`, in the order they finished. */
+export const finishedEntries = (
+  entries: ReadonlyArray<RunEntryRow>,
+): ReadonlyArray<{ readonly row: RunEntryRow; readonly finishedSeq: number; readonly outcome: EntryOutcome }> =>
+  entries
+    .flatMap((row) => {
+      const outcome = entryOutcome(row);
+      return outcome === undefined || row.finished_seq === null ? [] : [{ row, finishedSeq: row.finished_seq, outcome }];
+    })
+    .sort((a, b) => a.finishedSeq - b.finishedSeq);
+
+/** One entry of a run by its name, unless it was forgotten. */
+export const findEntry = (db: ControlPlaneSqlite, runId: string, name: string): RunEntryRow | undefined =>
+  asEntryRow(db.select().from(workflowJournal).where(eq(workflowJournal.idempotency_key, entryKey(runId, name))).get());
+
+/** The next number of the run's counter. Forgotten entries keep theirs, so a number is never used twice. */
+const nextSeq = (db: ControlPlaneSqlite, runId: string): number => {
+  const last = db
+    .select({ started: max(workflowJournal.started_seq), finished: max(workflowJournal.finished_seq) })
+    .from(workflowJournal)
+    .where(eq(workflowJournal.run_id, runId))
+    .get();
+  return Math.max(last?.started ?? 0, last?.finished ?? 0) + 1;
+};
+
+export interface StartedEntry {
+  readonly runId: string;
+  readonly name: string;
+  readonly kind: EntryKind;
+  readonly attempt: number;
+  readonly workerId: string;
+  readonly at: string;
+  /** What a wait was asked with. */
+  readonly wait?: Wait | undefined;
+  /** When a timer is due. */
+  readonly wakeAt?: string | undefined;
+  readonly childRunId?: string | undefined;
+}
+
+/** Start an entry that is not in the journal yet. */
+export const startEntry = (db: ControlPlaneSqlite, started: StartedEntry): RunEntryRow => {
+  const { runId, name, kind, attempt, workerId, at, wait, wakeAt, childRunId } = started;
+  const seq = nextSeq(db, runId);
+  const row = {
+    id: `wfj_${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+    run_id: runId,
+    activity_name: name,
+    idempotency_key: entryKey(runId, name),
+    // A timer sleeps, as every durable clock does, so the sweep that wakes clocks finds it.
+    status: wait === undefined ? "running" : kind === "timer" ? "sleeping" : "waiting",
+    result_json: null,
+    wake_at: wakeAt ?? null,
+    created_at: at,
+    updated_at: at,
+    kind,
+    started_seq: seq,
+    finished_seq: null,
+    started_at: at,
+    finished_at: null,
+    attempt,
+    worker_id: workerId,
+    duration_ms: null,
+    cost_millicents: null,
+    score: null,
+    blockers: null,
+    artifact_json: null,
+    agents_json: null,
+    child_run_id: childRunId ?? null,
+    wait_json: wait === undefined ? null : JSON.stringify(wait),
+    awaited: null,
+  } satisfies RunEntryRow;
+  db.insert(workflowJournal).values(row).run();
+  return row;
+};
+
+/**
+ * Start a step again that an earlier attempt left unfinished. It keeps its first place in the run's
+ * order: nothing can have depended on it yet, and what it depends on finished before that.
+ */
+export const restartEntry = (
+  db: ControlPlaneSqlite,
+  row: RunEntryRow,
+  { attempt, workerId, at }: { readonly attempt: number; readonly workerId: string; readonly at: string },
+): void => {
+  db.update(workflowJournal)
+    .set({ attempt, worker_id: workerId, started_at: at, updated_at: at })
+    .where(eq(workflowJournal.id, row.id))
+    .run();
+};
+
+export interface EntryFinish {
+  readonly outcome: EntryOutcome;
+  readonly at: string;
+  readonly attempt?: number | undefined;
+  readonly workerId?: string | undefined;
+  readonly durationMs?: number | undefined;
+  readonly score?: number | undefined;
+  readonly blockers?: number | undefined;
+  readonly artifact?: Artifact | undefined;
+  readonly agents?: ReadonlyArray<AgentChoice> | undefined;
+}
+
+/** Save how an entry ended. The first outcome stands: false when it had already finished. */
+export const finishEntry = (db: ControlPlaneSqlite, row: RunEntryRow, finish: EntryFinish): boolean =>
+  Number(
+    db
+      .update(workflowJournal)
+      .set({
+        status: finish.outcome.ok ? "completed" : "failed",
+        result_json: encodeOutcome(finish.outcome),
+        finished_seq: nextSeq(db, row.run_id),
+        finished_at: finish.at,
+        updated_at: finish.at,
+        awaited: null,
+        ...(finish.attempt === undefined ? {} : { attempt: finish.attempt }),
+        ...(finish.workerId === undefined ? {} : { worker_id: finish.workerId }),
+        ...(finish.durationMs === undefined ? {} : { duration_ms: finish.durationMs }),
+        ...(finish.score === undefined ? {} : { score: finish.score }),
+        ...(finish.blockers === undefined ? {} : { blockers: finish.blockers }),
+        ...(finish.artifact === undefined ? {} : { artifact_json: JSON.stringify(finish.artifact) }),
+        ...(finish.agents === undefined ? {} : { agents_json: JSON.stringify(finish.agents) }),
+      })
+      .where(and(eq(workflowJournal.id, row.id), isNull(workflowJournal.finished_seq), ne(workflowJournal.status, "invalidated")))
+      .run().changes,
+  ) > 0;
+
+/** Add what one try of a step cost to its entry. */
+export const addEntryCost = (db: ControlPlaneSqlite, row: RunEntryRow, millicents: number): void => {
+  db.update(workflowJournal)
+    .set({ cost_millicents: sql`COALESCE(${workflowJournal.cost_millicents}, 0) + ${millicents}` })
+    .where(eq(workflowJournal.id, row.id))
+    .run();
+};
+
+/** Say which waits put the run down. Only their answers wake it; one the workflow no longer asks for does not. */
+export const markAwaited = (db: ControlPlaneSqlite, runId: string, names: ReadonlyArray<string>): void => {
+  const unfinished = and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), isNull(workflowJournal.finished_seq));
+  db.update(workflowJournal).set({ awaited: null }).where(unfinished).run();
+  db.update(workflowJournal)
+    .set({ awaited: 1 })
+    .where(and(unfinished, ne(workflowJournal.status, "invalidated"), inArray(workflowJournal.activity_name, [...names])))
+    .run();
+};
+
+/**
+ * Forget entries: their rows stay for history, marked and re-keyed so that the workflow does that
+ * work again. A signal's waiter goes with its entry. Returns the keys freed.
+ */
+export const forgetEntries = (db: ControlPlaneSqlite, rows: ReadonlyArray<RunEntryRow>, at: string): ReadonlyArray<string> => {
+  for (const row of rows) {
+    db.update(workflowJournal)
+      .set({ status: "invalidated", idempotency_key: `${row.idempotency_key}#invalidated:${row.id}`, awaited: null, updated_at: at })
+      .where(eq(workflowJournal.id, row.id))
+      .run();
+    if (row.kind === "signal" && row.finished_seq === null) {
+      db.update(workflowSignals)
+        .set({ status: "timed_out" })
+        .where(and(eq(workflowSignals.run_id, row.run_id), eq(workflowSignals.signal_name, row.activity_name), eq(workflowSignals.status, "waiting")))
+        .run();
+    }
+  }
+  return rows.map((row) => row.idempotency_key);
+};
+
+/** Forget what a run that has ended left unfinished: waits nobody needs, and steps cut off half way. */
+export const forgetUnfinishedEntries = (db: ControlPlaneSqlite, runId: string, at: string): void => {
+  forgetEntries(
+    db,
+    liveEntries(db, runId).filter((row) => row.finished_seq === null),
+    at,
+  );
+};
+
+/**
+ * What a run does again when it goes back to `row`: that entry, and every one that started after it
+ * finished. An entry that started before then cannot have used its value, so it stands.
+ */
+export const entriesFrom = (entries: ReadonlyArray<RunEntryRow>, row: RunEntryRow): ReadonlyArray<RunEntryRow> => {
+  const finished = row.finished_seq;
+  return entries.filter((entry) => entry.id === row.id || (finished !== null && entry.started_seq > finished));
+};
+
+/**
+ * Where a rewind goes when neither the reviewer nor the workflow says: the last step that finished
+ * before the review started. A judge only comments on work, so it is chosen only when there is no step.
+ */
+export const entryBefore = (entries: ReadonlyArray<RunEntryRow>, review: RunEntryRow): string | undefined => {
+  const before = finishedEntries(entries).filter(({ row, finishedSeq }) => finishedSeq < review.started_seq && !isNote(row.activity_name));
+  const last = before.filter(({ row }) => row.kind === "step").at(-1) ?? before.filter(({ row }) => row.kind === "eval").at(-1);
+  return last?.row.activity_name;
+};
+
+/** The last value an entry of this name gave before the run was sent back past it. */
+export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: string): Schema.Json | undefined => {
+  const rows = db
+    .select()
+    .from(workflowJournal)
+    .where(
+      and(
+        eq(workflowJournal.run_id, runId),
+        eq(workflowJournal.activity_name, name),
+        eq(workflowJournal.status, "invalidated"),
+        isNotNull(workflowJournal.finished_seq),
+      ),
+    )
+    .orderBy(desc(workflowJournal.finished_seq))
+    .all();
+  for (const row of rows) {
+    const entry = asEntryRow(row);
+    const outcome = entry && entryOutcome(entry);
+    if (outcome?.ok) return outcome.value;
+  }
+  return undefined;
+};
+
+/** The last verdict on the run's work, and whether anybody, or the factory's rule, approved it since. */
+export const lastVerdict = (
+  entries: ReadonlyArray<RunEntryRow>,
+): { readonly name: string; readonly score: number; readonly blockers: number; readonly approvedSince: boolean } | undefined => {
+  const finished = finishedEntries(entries).filter(({ outcome }) => outcome.ok);
+  const verdict = finished.filter(({ row }) => row.kind === "eval" && row.score !== null).at(-1);
+  if (!verdict || verdict.row.score === null) return undefined;
+  return {
+    name: verdict.row.activity_name,
+    score: verdict.row.score,
+    blockers: verdict.row.blockers ?? 0,
+    approvedSince: finished.some(({ row, finishedSeq }) => row.kind === "review" && finishedSeq > verdict.finishedSeq),
+  };
+};
+
+/** Give a parent's entry the outcome of the child run it waits on. Returns the entry as it was, if one still waited. */
+export const settleChildEntry = (
+  db: ControlPlaneSqlite,
+  child: { readonly parentRunId: string; readonly runId: string; readonly outcome: EntryOutcome; readonly at: string },
+): RunEntryRow | undefined => {
+  const row = asEntryRow(
+    db
+      .select()
+      .from(workflowJournal)
+      .where(
+        and(
+          eq(workflowJournal.run_id, child.parentRunId),
+          eq(workflowJournal.child_run_id, child.runId),
+          isNull(workflowJournal.finished_seq),
+          ne(workflowJournal.status, "invalidated"),
+        ),
+      )
+      .get(),
+  );
+  return row && finishEntry(db, row, { outcome: child.outcome, at: child.at }) ? row : undefined;
+};
+
+const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {
+  running: "running",
+  waiting: "waiting",
+  sleeping: "waiting",
+  completed: "completed",
+  failed: "failed",
+};
+
+/** Every entry of a run, forgotten ones included, in the order they started. */
+export const listRunEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntry> =>
+  entriesWhere(db, runId, false).map((row): RunEntry => {
+    const wait = entryWait(row);
+    const agents = Option.getOrUndefined(decodeAgents(row.agents_json));
+    return {
+      name: row.activity_name,
+      kind: row.kind,
+      status: ENTRY_STATUS[row.status] ?? "forgotten",
+      startedSeq: row.started_seq,
+      finishedSeq: row.finished_seq,
+      startedAt: row.started_at ?? row.created_at,
+      finishedAt: row.finished_at,
+      attempt: row.attempt ?? 0,
+      workerId: row.worker_id,
+      durationMs: row.duration_ms,
+      costMillicents: row.cost_millicents,
+      score: row.score,
+      blockers: row.blockers,
+      outcome: entryOutcome(row) ?? null,
+      artifact: Option.getOrNull(decodeArtifact(row.artifact_json)),
+      wakeAt: row.wake_at,
+      childRunId: row.child_run_id,
+      ...(wait?.kind === "review" && wait.show !== undefined ? { show: wait.show } : {}),
+      ...(agents ? { agents } : {}),
+    };
+  });

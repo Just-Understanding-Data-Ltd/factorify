@@ -111,12 +111,9 @@ const rule = {
         const method = memberName(node.callee);
         if (!method || !DB_METHODS.has(method)) return;
 
-        const ancestors = /** @type {import("../types.ts").AstNode[]} */ (
-          context.sourceCode.getAncestors(node)
-        );
-        const parent = ancestors.at(-1);
+        const parent = node.parent;
         const nextMethod =
-          parent?.type === "MemberExpression" && parent.object === node
+          parent.type === "MemberExpression" && parent.object === node
             ? memberName(parent)
             : undefined;
         const receiverIsDb = isDbReceiver(node.callee.object);

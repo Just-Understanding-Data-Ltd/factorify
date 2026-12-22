@@ -21,12 +21,10 @@ export const CursorPager = <Msg>(
         : `Showing ${opts.shownCount} items`,
     ),
     h.div.class("flex items-center gap-2").children(
-      Button(h, { variant: "outline", size: "xs" })
-        .disabled(!opts.hasPrev)
+      Button(h, { variant: "outline", size: "xs", props: { disabled: !opts.hasPrev } })
         .on("click", () => opts.onPrev)
         .children(Icon(h, ChevronLeftIcon, { class: "size-3.5" }), "Prev"),
-      Button(h, { variant: "outline", size: "xs" })
-        .disabled(!opts.hasNext)
+      Button(h, { variant: "outline", size: "xs", props: { disabled: !opts.hasNext } })
         .on("click", () => opts.onNext)
         .children("Next", Icon(h, ChevronRightIcon, { class: "size-3.5" })),
     ),

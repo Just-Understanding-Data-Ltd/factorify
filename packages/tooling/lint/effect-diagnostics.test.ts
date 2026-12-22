@@ -94,7 +94,7 @@ it("enforces only diagnostics supported by the installed plugin for Effect 4", a
   );
   const supported = new Set(
     [...readme.matchAll(/<tr><td><code>([^<]+)<\/code><\/td>(.*?)<\/tr>/g)]
-      .filter((match) => match[2].endsWith("<td>✓</td>"))
+      .filter((match) => match[2]?.endsWith("<td>✓</td>"))
       .map((match) => match[1]),
   );
   for (const [name, severity] of Object.entries(diagnosticSeverity)) {
@@ -278,13 +278,7 @@ it("loads the real tsserver plugin and reports the same floating Effect in edito
   try {
     await request("open", { file: input, projectRootPath: fixture });
     const response = await request("semanticDiagnosticsSync", { file: input });
-    expect(response.body, stderr).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          text: expect.stringContaining("floatingEffect"),
-        }),
-      ]),
-    );
+    expect(JSON.stringify(response.body), stderr).toContain("floatingEffect");
   } finally {
     server.stdin.end();
     server.kill();

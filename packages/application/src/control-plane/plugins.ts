@@ -1,8 +1,7 @@
-import { existsSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { Effect, Option, Schema } from "effect";
+import type { PublicProviderView } from "@tx-agent-kit/agents";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
+import { checkArmAgents } from "./arm-agents";
 import {
   AnnotationViewConfigSchema,
   ControlPlaneError,
@@ -12,7 +11,7 @@ import {
   type FactorifyVerticalPlugin,
   type VerticalFactorySpec,
 } from "./schemas";
-import { factoryStagePlan } from "@tx-agent-kit/factories";
+import { importPluginFiles } from "./plugin-files";
 import type { SqliteDb } from "./db/sqlite";
 
 const PluginHeaderSchema = Schema.fromJsonString(
@@ -31,9 +30,7 @@ const decodeView = Schema.decodeUnknownOption(AnnotationViewConfigSchema);
 const decodeRubric = Schema.decodeUnknownOption(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownOption(VerticalArmSpecSchema);
 
-// Array.isArray does not narrow a readonly JSON array, so this guard states the result.
-const isJsonObject = (item: Schema.Json): item is Schema.JsonObject =>
-  typeof item === "object" && item !== null && !Array.isArray(item);
+const isJsonObject = Schema.is(Schema.JsonObject);
 
 const jsonField = (item: Schema.Json, key: string): Schema.Json | undefined =>
   isJsonObject(item) ? item[key] : undefined;
@@ -61,6 +58,15 @@ const decodeItems = <A>(
   );
 
 /**
+ * A workflow is code; only its name and version are data, so only those take part in the check below.
+ * Earlier versions are for workers: each run here says which version it carries out.
+ */
+const workflowAsRef = (key: string, value: object | string | number | boolean | null | undefined) =>
+  key === "previousWorkflows" ? undefined : key === "workflow" && value instanceof Object && "name" in value && "version" in value
+    ? { name: value.name, version: value.version }
+    : value;
+
+/**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
  * it, and a malformed annotation view falls back to the default view, so one typo never hides a
@@ -70,7 +76,7 @@ export const checkVerticalPlugin = (
   source: string,
   candidate: object | undefined,
 ): { readonly plugin: FactorifyVerticalPlugin | null; readonly warnings: ReadonlyArray<string> } => {
-  const header = decodeHeader(JSON.stringify(candidate ?? null));
+  const header = decodeHeader(JSON.stringify(candidate ?? null, workflowAsRef));
   if (Option.isNone(header)) {
     return {
       plugin: null,
@@ -83,10 +89,6 @@ export const checkVerticalPlugin = (
     factories,
     (item) =>
       Option.map(decodeFactory(item), (factory): VerticalFactorySpec => {
-        const plan = factoryStagePlan(factory.stagesJson);
-        if (plan.kind === "invalid") {
-          warnings.push(`${source}: factory ${factory.id} cannot run its stages, so its runs will fail: ${plan.message}`);
-        }
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
         return Option.match(decodeView(view), {
@@ -99,7 +101,10 @@ export const checkVerticalPlugin = (
           onSome: (defaultAnnotationView) => ({ ...factory, defaultAnnotationView }),
         });
       }),
-    (item, index) => `${source}: factory ${itemId(item, index)} is not a valid factory and was skipped`,
+    (item, index) =>
+      jsonField(item, "workflow") === undefined
+        ? `${source}: factory ${itemId(item, index)} has no workflow, so nothing could carry out its runs, and was skipped`
+        : `${source}: factory ${itemId(item, index)} is not a valid factory and was skipped`,
     warnings,
   );
   const checkedRubrics = decodeItems(
@@ -144,17 +149,19 @@ export const registerVerticalPlugin = (
     for (const f of plugin.factories) {
       db.raw
         .prepare(
-          `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, agents_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              name = excluded.name,
              version = excluded.version,
              output_type = excluded.output_type,
-             stages_json = excluded.stages_json,
              default_rubric_id = excluded.default_rubric_id,
              approval_mode = excluded.approval_mode,
              auto_approve_min_score = excluded.auto_approve_min_score,
              plugin_id = excluded.plugin_id,
+             workflow_name = excluded.workflow_name,
+             workflow_version = excluded.workflow_version,
+             agents_json = excluded.agents_json,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -162,11 +169,13 @@ export const registerVerticalPlugin = (
           f.name,
           f.version,
           f.outputType,
-          f.stagesJson,
           f.defaultRubricId,
           f.approvalMode,
           f.autoApproveMinScore ?? null,
           plugin.id,
+          f.workflow.name,
+          f.workflow.version,
+          JSON.stringify(f.agents ?? []),
           ts,
         );
       applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });
@@ -191,46 +200,51 @@ export interface LoadedVerticalPlugin {
   readonly warnings: ReadonlyArray<string>;
 }
 
+const decodeArmConfig = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+
+/** The plugin without the arms that its factories' agents cannot run with, each named in a warning. */
+const withoutUnusableArms = (
+  source: string,
+  plugin: FactorifyVerticalPlugin,
+  providers: ReadonlyArray<PublicProviderView>,
+): Effect.Effect<{ readonly plugin: FactorifyVerticalPlugin; readonly warnings: ReadonlyArray<string> }> =>
+  Effect.gen(function* () {
+    const warnings: Array<string> = [];
+    const arms = yield* Effect.filter(plugin.arms, (arm) => {
+      const factory = plugin.factories.find(({ id }) => id === arm.factoryId);
+      if (!factory?.workflow) return Effect.succeed(true);
+      const config = Option.getOrElse(decodeArmConfig(arm.configJson), () => ({}));
+      return checkArmAgents(factory.agents ?? [], config, providers).pipe(
+        Effect.match({
+          onSuccess: () => true,
+          onFailure: (why) => {
+            warnings.push(`${source}: arm ${arm.id} was skipped: ${why}`);
+            return false;
+          },
+        }),
+      );
+    });
+    return { plugin: { ...plugin, arms }, warnings };
+  });
+
+/** `providers` says which models and settings each provider offers, to check the arms with. */
 export const loadVerticalPluginsFromDir = (
   db: SqliteDb,
   verticalsDir: string,
+  providers: ReadonlyArray<PublicProviderView> = [],
 ): Effect.Effect<ReadonlyArray<LoadedVerticalPlugin>, ControlPlaneError> =>
   Effect.gen(function* () {
-    const absDir = resolve(verticalsDir);
-    if (!existsSync(absDir)) return [];
-    // A linked worktree links to the main checkout's private verticals instead of copying them.
-    const entries = readdirSync(absDir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink());
     const loaded: Array<LoadedVerticalPlugin> = [];
-    for (const entry of entries) {
-      const candidates = [join(absDir, entry.name, "index.ts"), join(absDir, entry.name, "index.mjs")];
-      const entryFile = candidates.find((p) => existsSync(p));
-      if (!entryFile) continue;
-      const mod = yield* Effect.tryPromise({
-        // A module namespace is always an object; its exports are checked below.
-        try: (): Promise<object> => import(pathToFileURL(entryFile).href),
-        catch: (err) =>
-          new ControlPlaneError({
-            code: "external_error",
-            message: `Failed to load vertical plugin ${entry.name}: ${err instanceof Error ? err.message : String(err)}`,
-          }),
-      }).pipe(
-        // One vertical that fails to import (a syntax error, a missing dependency) is skipped and
-        // logged, like a shape-broken one, so it cannot stop the control plane or the other verticals.
-        Effect.catch((err) => Effect.as(Effect.logError(err.message), undefined)),
-      );
-      if (!mod) continue;
-      const exported = ("plugin" in mod ? mod.plugin : undefined) ?? ("default" in mod ? mod.default : undefined);
-      const checked = checkVerticalPlugin(
-        `verticals/${entry.name}`,
-        typeof exported === "object" && exported !== null ? exported : undefined,
-      );
-      for (const warning of checked.warnings) {
-        yield* Effect.logWarning(warning);
+    for (const { source, exported, problem } of yield* importPluginFiles(verticalsDir)) {
+      if (problem !== undefined) {
+        yield* Effect.logError(problem);
+        continue;
       }
-      if (checked.plugin) {
-        const res = yield* registerVerticalPlugin(db, checked.plugin);
-        loaded.push({ ...res, warnings: checked.warnings });
-      }
+      const checked = checkVerticalPlugin(source, exported);
+      const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
+      const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
+      for (const warning of warnings) yield* Effect.logWarning(warning);
+      if (usable) loaded.push({ ...(yield* registerVerticalPlugin(db, usable.plugin)), warnings });
     }
     return loaded;
   });

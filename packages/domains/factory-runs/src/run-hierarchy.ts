@@ -19,7 +19,7 @@ import {
 import { ATTEMPT_ACTIVITY_KIND, holdsRunLease } from "./run-attempts";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { isTerminalRunStatus, type ParentClosePolicy } from "./run-state-machine";
-import { pinRunManifest } from "./run-version-pin";
+import { factoryRefusal, pinRunManifest } from "./run-version-pin";
 import { runActivities } from "./schema";
 
 export type RunActivity = typeof runActivities.$inferSelect;
@@ -201,8 +201,8 @@ const payloadOf = (payloadJson: string): Schema.Json =>
  * Create a queued child run under a parent run's stage and the parent's child_workflow activity
  * that waits on it, in the caller's transaction. The child is pinned to its factory's definition
  * and stores its parent-close policy (the configured default unless the spawn names one).
- * A finished parent spawns nothing (conflict); a spawn past MAX_WORKFLOW_DEPTH or the per-parent
- * maximum is a bad_request. A repeat (the same child id and input, or no id and the same parent
+ * A finished parent spawns nothing (conflict); a spawn of a factory without a workflow, past
+ * MAX_WORKFLOW_DEPTH or past the per-parent maximum is a bad_request. A repeat (the same child id and input, or no id and the same parent
  * stage and input) returns the child it made, whatever its status, and creates nothing; the same
  * id with another input is a conflict.
  */
@@ -249,6 +249,9 @@ export const spawnChildRun = (
     return { ok: false, code: "conflict", message: `Run "${spawn.runId}" already exists with another parent or input` };
   }
 
+  // Nothing would ever carry the child out, and its parent would wait for good.
+  const refusal = factoryRefusal(db, spawn.factoryId);
+  if (refusal !== undefined) return { ok: false, code: "bad_request", message: refusal };
   if (depth > MAX_WORKFLOW_DEPTH) {
     return {
       ok: false,

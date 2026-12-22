@@ -1,36 +1,41 @@
 # Factorify
 
-A self-hosted factory for staged, reviewed work: a control plane, workers and a workbench, on Effect 4.2.1. [README.md](README.md) says what it does and how to run it. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says where things go, and [docs/EFFECT.md](docs/EFFECT.md) how the code is written.
+A self-hosted factory for repeatable, reviewed work: a control plane, workers and a workbench, on Effect 4.2.1. [README.md](README.md) says what it does and how to run it. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says where things go, [docs/EFFECT.md](docs/EFFECT.md) how the code is written, and [docs/WORKFLOWS.md](docs/WORKFLOWS.md) how a workflow is.
 
 ## Keep it general
 
 - Everything tracked works for any kind of work, not one customer or one kind of output. `packages/domains/factories/src/purity.test.ts` checks for private names, addresses and binary files.
-- Real factories, rubrics, prompts and arms live in git-ignored `verticals/<name>/` and `factorify.local.config.ts`. `verticals/example/` is the tracked example.
+- Real factories, workflows, rubrics, prompts and arms live in git-ignored `verticals/<name>/` and `factorify.local.config.ts`. `verticals/example/` is the tracked example.
 - Machine names, addresses, account ids and secrets never go in tracked files. Templates hold `op://` references only.
 
 ## Layers
 
-`packages/domains/*` → `packages/application` → `apps/*`, one way only (`agent-kit/import-boundaries`).
+`packages/domains/*` → `packages/application` → `apps/*`, one way only (`agent-kit/import-boundaries`). `packages/sdk` stands apart: it depends on Effect alone, and a vertical needs nothing else of ours.
 
 - **Domains** own their tables, rules and queries. Another domain imports a domain's root, `/schema` or `/api`; `/api` holds only what is safe in a browser. Tests may also use `/testing`.
 - **The application layer** holds one use case per operation. The HTTP routes, MCP tools, `factorify cp` commands and API reference are all derived from its catalog, so add a use case, not a route.
 - **Apps** are thin: transport, process start-up and platform calls. They never import a domain.
+- **The SDK** (`packages/sdk`) is what workflows are written with, and the engine that runs them. Only it imports `effect/workflow`. Workers and the control plane share its `/protocol`.
+- **The worker** (`packages/worker`) carries runs out: `createWorker`. It stands where an app does: it uses the application layer's `/control-plane/worker` entry, never a domain or the database. `apps/studio-worker` and `factorify worker start` only load the plugins and start it. It connects out to the control plane, which alone starts runs: nothing calls a worker.
+- **Agent providers** (`packages/providers/*`) each run one agent behind the contract in `provider-core`. Only the worker runs them, through `provider-registry`; everything else uses their names (`provider-registry/catalog`) and the shape of a model's settings (`provider-core/model`). [Adding one](docs/ARCHITECTURE.md#agent-providers) needs no change outside `packages/providers`.
 - Prefer fewer layers. No ports, repositories or services for a single use case.
 
 ## Rules
 
 - **Database access is Drizzle, in the owning domain.** No SQLite driver, hand-written SQL or hand-decoded rows elsewhere (`agent-kit/no-raw-sql`).
-- **No `any`, `as` (except `as const`), `!` or `unknown`**, in tests too. Prove a type with a schema decode, a narrowing check or a type guard.
+- **No `any`, `as` (except `as const`), `!` or `unknown`**, in tests too. Prove a type with a schema decode or a narrowing check.
+- **Fix a type or lint error, never hide it.** These are errors as well: comments that disable a rule or a diagnostic, `JSON.parse` and `.json()` (decode the text with `Schema.fromJsonString`), written `x is T` guards (let TypeScript infer them, or use `Schema.is`), overloads, `declare`, `.d.ts` files, type parameters that only the answer mentions, and skipped tests. [docs/EFFECT.md](docs/EFFECT.md#no-way-round-the-type-checker) says what to write instead.
 - **Expected failures are typed Effect failures.** No `throw`, `async` functions or `new Promise` in domains or the application layer, and Effects run only in apps and tests.
-- The lists of exempt files in `.oxlintrc.json` may only shrink.
-- **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a stage gains a setting that isn't secret.
-- **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent stages use each CLI's own login.
+- The exceptions listed in `.oxlintrc.json` and `packages/tooling/lint/pinned.ts` may only shrink. Never add to them or loosen a setting yourself: say what is in the way, and a person decides.
+- **Workflows live in verticals**, as code: `verticals/<name>/`. Outside a step, a workflow only decides: no clock, no randomness, no side effects, because that code runs again on every replay. Changing one that has runs under way means a new version.
+- **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a step gains a setting that isn't secret.
+- **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent steps use each CLI's own login.
 - Before adding a helper, look for one. Keep modules under 800 lines of code (`agent-kit/max-file-lines`).
 - No em dashes in code, docs or interface text.
 
 ## Invariants
 
-How runs, leases, retries, signals and stages must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. A test that proves one carries `// @spec INV-...`. After changing them, run `tx invariant sync` and `tx spec discover`.
+How runs, leases, retries, signals and workflows must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. A test that proves one carries `// @spec INV-...`. After changing them, run `tx invariant sync` and `tx spec discover`.
 
 ## Working here
 
@@ -50,6 +55,6 @@ pnpm worktree remove feat/example   # refuses while it is running or has uncommi
 ```
 
 - In a worktree another tool made, run `pnpm install --frozen-lockfile && pnpm worktree setup`.
-- `pnpm factorify`, `factorify:local`, `factorify:worker` and the workbench's dev server read that checkout's ports from `.factorify/dev.env`. Variables already set in your shell win, so unset `FACTORIFY_URL` first.
+- `pnpm factorify`, `factorify:local` and the workbench's dev server read that checkout's ports from `.factorify/dev.env`. Variables already set in your shell win, so unset `FACTORIFY_URL` first.
 - Private verticals are links to the main checkout: an edit to one shows up everywhere, and the code it imports by relative path is the main checkout's.
 - Remove a worktree with the command above. Plain `git worktree remove` also deletes ignored files, without the checks.

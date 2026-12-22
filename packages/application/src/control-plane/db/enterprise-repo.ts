@@ -1,21 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { hashRunConfig } from "@tx-agent-kit/factories";
-import { computeTopicHash, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@tx-agent-kit/factory-runs";
+import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@tx-agent-kit/factory-runs";
 import { ControlPlaneError, type TopicProposalInput } from "../schemas";
-import type { RunRow } from "./execution-repo";
+import { AuditLogRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
-export interface AuditLogRow {
-  readonly id: string;
-  readonly actor: string;
-  readonly action: string;
-  readonly resource_type: string;
-  readonly resource_id: string;
-  readonly detail_json: string;
-  readonly created_at: string;
-}
+const decodeCursor = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ c: Schema.String, i: Schema.String })));
 
 export const encodeKeysetCursor = (createdAt: string, id: string): string =>
   Buffer.from(JSON.stringify({ c: createdAt, i: id }), "utf8").toString("base64url");
@@ -23,18 +15,16 @@ export const encodeKeysetCursor = (createdAt: string, id: string): string =>
 export const decodeKeysetCursor = (
   cursor: string,
 ): { readonly createdAt: string; readonly id: string } | null => {
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
-      readonly c?: string;
-      readonly i?: string;
-    };
-    return typeof parsed.c === "string" && typeof parsed.i === "string"
-      ? { createdAt: parsed.c, id: parsed.i }
-      : null;
-  } catch {
-    return null;
-  }
+  const parsed = Option.getOrUndefined(decodeCursor(Buffer.from(cursor, "base64url").toString("utf8")));
+  return parsed ? { createdAt: parsed.c, id: parsed.i } : null;
 };
+
+/** A run and how many runs it started. */
+const ListedRun = Schema.Struct({ ...RunRow.fields, child_count: Schema.Number });
+type ListedRun = typeof ListedRun.Type;
+
+const FoundRun = Schema.UndefinedOr(Schema.Struct({ id: Schema.String }));
+const decodePayload = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 
 /** The review queue's buckets, each as the SQL its list filters by and its count sums. */
 const BUCKET_SQL: ReadonlyMap<string, string> = new Map([
@@ -64,7 +54,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
       readonly limit?: number;
     }): Effect.Effect<
       {
-        readonly runs: ReadonlyArray<RunRow>;
+        readonly runs: ReadonlyArray<ListedRun>;
         readonly nextCursor: string | null;
         readonly hasMore: boolean;
         readonly totalCount: number;
@@ -120,7 +110,8 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
         }
 
         const countWhere = baseClauses.length > 0 ? `WHERE ${baseClauses.join(" AND ")}` : "";
-        const countRow = yield* db.get<{ readonly cnt: number }>(
+        const countRow = yield* db.get(
+          Schema.Struct({ cnt: Schema.Number }),
           `SELECT COUNT(*) as cnt FROM factory_runs ${countWhere}`,
           baseParams,
         );
@@ -141,7 +132,8 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
         const pageWhere = pageClauses.length > 0 ? `WHERE ${pageClauses.join(" AND ")}` : "";
         pageParams.push(limit + 1);
 
-        const rows = yield* db.all<RunRow>(
+        const rows = yield* db.all(
+          ListedRun,
           `SELECT factory_runs.*, (SELECT COUNT(*) FROM factory_runs c WHERE c.parent_run_id = factory_runs.id) AS child_count FROM factory_runs ${pageWhere} ORDER BY created_at DESC, id DESC LIMIT ?`,
           pageParams,
         );
@@ -191,13 +183,15 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
           }
         }
         const rows = decoded
-          ? yield* db.all<AuditLogRow>(
+          ? yield* db.all(
+              AuditLogRow,
               `SELECT * FROM audit_log
                WHERE (created_at, id) < (?, ?)
                ORDER BY created_at DESC, id DESC LIMIT ?`,
               [decoded.createdAt, decoded.id, limit + 1],
             )
-          : yield* db.all<AuditLogRow>(
+          : yield* db.all(
+              AuditLogRow,
               `SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT ?`,
               [limit + 1],
             );
@@ -219,7 +213,9 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
             message: "Topic proposal exceeds maximum of 500 items per request",
           });
         }
-        return yield* db.withImmediateTx(() => {
+        const proposed = yield* db.withImmediateTx(() => {
+          const refusal = factoryRefusal(db.orm, input.factoryId);
+          if (refusal !== undefined) return new ControlPlaneError({ code: "bad_request", message: refusal });
           const ts = nowIso();
           const findByHash = db.raw.prepare(
             `SELECT id FROM factory_runs WHERE factory_id = ? AND input_sha256 = ? LIMIT 1`,
@@ -250,8 +246,8 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
               continue;
             }
             const existingRow =
-              (findByHash.get(input.factoryId, topicHash) as { readonly id: string } | undefined) ??
-              (findByTitle.get(input.factoryId, normTitle) as { readonly id: string } | undefined);
+              Schema.decodeUnknownSync(FoundRun)(findByHash.get(input.factoryId, topicHash)) ??
+              Schema.decodeUnknownSync(FoundRun)(findByTitle.get(input.factoryId, normTitle));
             if (existingRow) {
               rejected.push({ title: topic.title, reason: "duplicate_existing", existingRunId: existingRow.id });
               continue;
@@ -262,13 +258,9 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
           const { armId, config } = resolveRunArm(db.orm, input.factoryId, input.armId ?? "auto");
           const runConfig = { factoryId: input.factoryId, armId, topicHash, title: topic.title };
           const runConfigSha256 = hashRunConfig(runConfig);
-          let parsedPayload: object = {};
-          try {
-            const p = JSON.parse(topic.payloadJson) as object | null;
-            if (p && typeof p === "object") parsedPayload = p;
-          } catch {
-            parsedPayload = { raw: topic.payloadJson };
-          }
+          // Text that is not JSON is kept as it is; JSON that is not an object or a list says nothing a run can use.
+          const parsed = Option.getOrElse(decodePayload(topic.payloadJson), () => ({ raw: topic.payloadJson }));
+          const payload = typeof parsed === "object" && parsed !== null ? parsed : {};
           const manifestJson = JSON.stringify({
             runId,
             factoryId: input.factoryId,
@@ -277,7 +269,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
             runConfig,
             runConfigSha256,
             config,
-            payload: parsedPayload,
+            payload,
           });
           insertQueuedRootRun(db.orm, {
             id: runId,
@@ -295,17 +287,21 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
 
           return { queueId, accepted, rejected };
         });
+        return proposed instanceof ControlPlaneError ? yield* proposed : proposed;
       }),
 
     getDashboardAnalytics: () =>
       Effect.gen(function* () {
-        const statusCounts = yield* db.all<{ readonly status: string; readonly cnt: number }>(
+        const statusCounts = yield* db.all(
+          Schema.Struct({ status: Schema.String, cnt: Schema.Number }),
           `SELECT status, COUNT(*) as cnt FROM factory_runs GROUP BY status`,
         );
-        const stageCounts = yield* db.all<{ readonly current_stage: string; readonly cnt: number }>(
+        const stageCounts = yield* db.all(
+          Schema.Struct({ current_stage: Schema.String, cnt: Schema.Number }),
           `SELECT current_stage, COUNT(*) as cnt FROM factory_runs GROUP BY current_stage ORDER BY cnt DESC`,
         );
-        const scoreBuckets = yield* db.all<{ readonly bucket: string; readonly cnt: number }>(
+        const scoreBuckets = yield* db.all(
+          Schema.Struct({ bucket: Schema.String, cnt: Schema.Number }),
           `SELECT
              CASE
                WHEN rubric_score >= 90 THEN '90-100'
@@ -319,12 +315,8 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
            GROUP BY bucket
            ORDER BY bucket DESC`,
         );
-        const hourlyThroughput = yield* db.all<{
-          readonly hour: string;
-          readonly passed: number;
-          readonly failed: number;
-          readonly total: number;
-        }>(
+        const hourlyThroughput = yield* db.all(
+          Schema.Struct({ hour: Schema.String, passed: Schema.Number, failed: Schema.Number, total: Schema.Number }),
           `SELECT
              substr(created_at, 1, 13) || ':00' as hour,
              SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) as passed,
@@ -335,7 +327,8 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
            ORDER BY hour DESC
            LIMIT 24`,
         );
-        const bucketRow = yield* db.get<Record<string, number | null>>(
+        const bucketRow = yield* db.get(
+          Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
           `SELECT ${[...BUCKET_SQL].map(([bucket, predicate]) => `SUM(CASE WHEN ${predicate} THEN 1 ELSE 0 END) AS "${bucket}"`).join(", ")},
              COUNT(*) AS "all"
            FROM factory_runs`,

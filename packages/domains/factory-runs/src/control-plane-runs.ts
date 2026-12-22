@@ -74,13 +74,13 @@ export interface QueuedRootRun {
   readonly executionTimeoutSec?: number | undefined;
 }
 
-/**
- * current_stage of a run no worker has started. It names no stage of any factory, so a claim asks
- * for the capabilities of every stage the run may reach (INV-DISPATCH-006).
- */
-export const NEW_RUN_STAGE = "queued";
+/** current_stage of a run no worker has started: it is at no step yet. */
+export const NEW_RUN_STAGE = "";
 
-/** Enqueue a top-level run (its own root, depth 0), pinned to its factory's current definition. */
+/**
+ * Enqueue a top-level run (its own root, depth 0), pinned to its factory's current definition. The
+ * caller has checked `factoryRefusal`.
+ */
 export const insertQueuedRootRun = (db: ControlPlaneSqlite, run: QueuedRootRun): void => {
   const manifestJson = pinRunManifest(db, run.factoryId, run.manifestJson);
   db.run(sql`INSERT INTO factory_runs
@@ -227,8 +227,8 @@ export const runAiPassed = (db: ControlPlaneSqlite, runId: string): number | nul
 
 /**
  * Move a run held for review on after a reviewer's verdict, releasing its lease. `currentStage`
- * rewinds it to that stage; null keeps its stage. `sideWrites` commit with the move (a rewind's
- * forgotten stage results). A run no longer held changes nothing.
+ * rewinds it to that step; null keeps its step. `sideWrites` commit with the move (a rewind's
+ * forgotten entries). A run no longer held changes nothing.
  */
 export const settleRunVerdict = (
   db: ControlPlaneSqlite,
@@ -256,10 +256,6 @@ export const settleRunVerdict = (
     at,
     sideWrites,
   });
-
-/** Pass a running run whose gate approved itself. */
-export const markRunPassed = (db: ControlPlaneSqlite, runId: string, at: string): RunTransitionResult =>
-  transitionRun(db, { runId, from: ["running"], to: "passed", kind: "approval", actor: "system:auto_approve", at });
 
 /** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. */
 export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>

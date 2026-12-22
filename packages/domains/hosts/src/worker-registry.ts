@@ -20,6 +20,10 @@ export interface WorkerRegistration {
   readonly capabilities: ReadonlyArray<string>;
   readonly maxConcurrency?: number | undefined;
   readonly version?: string | undefined;
+  /** The typed workflows it can carry out, each `name@version`. */
+  readonly workflows?: ReadonlyArray<string> | undefined;
+  /** It was already running, and only changed what it offers. */
+  readonly refresh?: boolean | undefined;
 }
 
 /** What a worker reports on each heartbeat; an omitted measurement keeps the last one reported. */
@@ -57,12 +61,14 @@ export interface WorkerClaimProfile {
   readonly status: WorkerStatus;
   /** The capabilities it registered: the only ones claim trusts. */
   readonly capabilities: ReadonlyArray<string>;
+  /** The typed workflows it registered, each `name@version`. */
+  readonly workflows: ReadonlyArray<string>;
   readonly maxConcurrency: number;
   /** Runs it holds a lease on that are still running. */
   readonly runningLeases: number;
 }
 
-const decodeCapabilities = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeNames = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
 
 /**
@@ -72,7 +78,12 @@ const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
  */
 export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): WorkerClaimProfile | undefined => {
   const worker = db
-    .select({ status: workers.status, capabilities_json: workers.capabilities_json, max_concurrency: workers.max_concurrency })
+    .select({
+      status: workers.status,
+      capabilities_json: workers.capabilities_json,
+      workflows_json: workers.workflows_json,
+      max_concurrency: workers.max_concurrency,
+    })
     .from(workers)
     .where(eq(workers.worker_id, workerId))
     .get();
@@ -82,7 +93,8 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   );
   return {
     status: worker.status,
-    capabilities: Option.getOrElse(decodeCapabilities(worker.capabilities_json), () => []),
+    capabilities: Option.getOrElse(decodeNames(worker.capabilities_json), () => []),
+    workflows: Option.getOrElse(decodeNames(worker.workflows_json), () => []),
     maxConcurrency: worker.max_concurrency,
     runningLeases: leases?.n ?? 0,
   };
@@ -111,11 +123,15 @@ export const removeWorker = (db: ControlPlaneSqlite, workerId: string): void => 
   db.delete(workers).where(eq(workers.worker_id, workerId)).run();
 };
 
+/** Online, unless an operator drained it. */
+const KEEP_DRAINING = sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`;
+
 /** The worker registry service on the control-plane database. */
 export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
   /**
-   * Register a worker, or refresh a registration: a repeat brings it back online with the new
-   * host, name, capabilities, concurrency and version, keeping its registration time and counters.
+   * Register a worker, or register it again with the new host, name, capabilities, workflows,
+   * concurrency and version, keeping its registration time and counters. A worker that starts comes
+   * online; one that was running all along (`refresh`) stays drained when it was.
    */
   register: (input: WorkerRegistration): Effect.Effect<void, WorkerRegistryError> =>
     attempt("run", () => {
@@ -125,13 +141,14 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
         name: input.name,
         status: "online",
         capabilities_json: JSON.stringify(input.capabilities),
+        workflows_json: JSON.stringify(input.workflows ?? []),
         max_concurrency: input.maxConcurrency ?? 2,
         version: input.version ?? "1.0.0",
         last_heartbeat_at: ts,
       } as const;
       db.insert(workers)
         .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
-        .onConflictDoUpdate({ target: workers.worker_id, set: refreshed })
+        .onConflictDoUpdate({ target: workers.worker_id, set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : refreshed })
         .run();
     }),
 
@@ -148,7 +165,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
           const updated = tx
             .update(workers)
             .set({
-              status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`,
+              status: KEEP_DRAINING,
               in_flight: beat.inFlight,
               ...(beat.cwnd !== undefined ? { cwnd: beat.cwnd } : {}),
               ...(beat.rttEwmaMs !== undefined ? { rtt_ewma_ms: beat.rttEwmaMs } : {}),

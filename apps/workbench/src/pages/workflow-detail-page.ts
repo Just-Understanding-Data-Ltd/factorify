@@ -1,5 +1,5 @@
 import { Schedule, Schema, Stream } from "effect";
-import { Command, Head, Subscription, UiSchema } from "effect/ui";
+import { Command, Head, Subscription } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   AgentSessionDrawer,
@@ -17,31 +17,33 @@ import {
   initialCustomizeViewState,
   parseMetaFieldsDraft,
 } from "@wb/components/workflows/customize-workflow-view-modal";
+import type { EntryActions } from "@wb/components/workflows/entry-detail";
+import { EntryGraphView } from "@wb/components/workflows/entry-graph-view";
+import { EntryTable } from "@wb/components/workflows/entry-table";
 import { EventHistoryTable } from "@wb/components/workflows/event-history-table";
-import { PendingActivitiesPanel } from "@wb/components/workflows/pending-activities-panel";
-import { RunDagGraph } from "@wb/components/workflows/run-dag-graph";
+import { RunWaitsPanel } from "@wb/components/workflows/run-waits-panel";
 import {
   SendSignalModal,
   SignalModalStateSchema,
   initialSignalModalState,
+  signalDraftFor,
 } from "@wb/components/workflows/send-signal-modal";
 import { TimelineWaterfall } from "@wb/components/workflows/timeline-waterfall";
 import { WorkflowDetailTabBar } from "@wb/components/workflows/workflow-detail-tabs";
 import { WorkflowInputResultsPanel } from "@wb/components/workflows/workflow-input-results";
 import { WorkflowRelationshipsPanel } from "@wb/components/workflows/workflow-relationships";
 import { WorkflowSummaryHeader } from "@wb/components/workflows/workflow-summary-header";
+import { entrySignals, entryTimelineItems } from "@wb/domain/run-entries";
+import { describeWaits } from "@wb/domain/run-waiting";
 import { formatWorkbenchError } from "@wb/domain/errors";
 import {
-  AttachmentRefSchema,
-  WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@wb/domain/types";
-import { stageResumeRequest } from "@wb/domain/stage-resume";
 import { turnProtocolField } from "@wb/domain/agent-turn";
-import { buildCompactGroups, countPendingActivities } from "@wb/domain/workflow-history";
+import { buildCompactGroups } from "@wb/domain/workflow-history";
 import {
   AddRunToBenchmarkCommand,
   CompactSessionCommand,
@@ -50,78 +52,12 @@ import {
   ResumeRunCommand,
   SaveWorkflowViewCommand,
   SendWorkflowSignalCommand,
-  SpawnChildWorkflowCommand,
   SubmitVerdictCommand,
   UploadAttachmentsCommand,
   WorkflowHierarchyQuery,
 } from "@wb/queries";
+import { DetailMsg } from "@wb/pages/workflow-detail-message";
 import { navigatePush, WorkbenchRoute } from "@wb/routes";
-
-const DetailMsg = UiSchema.TaggedEnum({
-  Refresh: {},
-  GoBack: {},
-  GoAnnotate: {},
-  GoWorkflow: { runId: Schema.String },
-  SetTab: { tab: WorkflowViewTabIdSchema },
-  ToggleInputResults: {},
-  ToggleRelationships: {},
-  TogglePending: {},
-  ToggleSpawnForm: {},
-  SpawnStageChanged: { value: Schema.String },
-  SpawnTitleChanged: { value: Schema.String },
-  SubmitSpawnChild: {},
-  SetCategory: { category: Schema.String },
-  ToggleFailedOnly: {},
-  ToggleCompactSort: {},
-  ToggleGroupRow: { id: Schema.String },
-  ToggleCollapseIdle: {},
-  EventSearchChanged: { value: Schema.String },
-  ToggleEventSort: {},
-  ToggleEventRow: { eventId: Schema.String },
-  SelectDagStage: { stageId: Schema.String },
-  SetDagZoom: { pct: Schema.Number },
-  ResumeNoteChanged: { value: Schema.String },
-  NodeInputsChanged: { value: Schema.String },
-  SubmitDagResume: { stageId: Schema.String, source: Schema.Literals(["dag", "quick"]) },
-  OpenAgentDrawer: { stageId: Schema.String, sessionId: Schema.NullOr(Schema.String) },
-  CloseAgentDrawer: {},
-  DrawerSelectSession: { sessionId: Schema.String },
-  DrawerProtocolChanged: { protocol: Schema.String },
-  DrawerCompact: {},
-  DrawerToggleWorkGroup: { groupId: Schema.String },
-  DrawerToggleWorkItem: { itemId: Schema.String },
-  DrawerResolveApproval: { approvalId: Schema.String, decision: Schema.Literals(["approve", "reject", "rewind"]) },
-  DrawerPromptChanged: { value: Schema.String },
-  DrawerDragChanged: { active: Schema.Boolean },
-  DrawerFilesPicked: { files: Schema.Array(Schema.instanceOf(File)) },
-  DrawerFilesUploaded: { uploaded: Schema.Array(AttachmentRefSchema) },
-  DrawerUploadFailed: { message: Schema.String },
-  DrawerRemoveAttachment: { artifactId: Schema.String },
-  DrawerSelectForkTurn: { turnIndex: Schema.NullOr(Schema.Number) },
-  DrawerSubmit: { mode: Schema.Literals(["resume", "fork"]) },
-  OpenSignalModal: {},
-  CloseSignalModal: {},
-  SignalPresetSelected: { signalName: Schema.String, payloadJson: Schema.String, wakeRun: Schema.Boolean },
-  SignalNameChanged: { value: Schema.String },
-  SignalStageChanged: { value: Schema.String },
-  SignalPayloadChanged: { value: Schema.String },
-  SignalNoteChanged: { value: Schema.String },
-  SignalWakeToggled: {},
-  SubmitSignal: {},
-  OpenCustomizeView: {},
-  CloseCustomizeView: {},
-  CustomizeDefaultTab: { tab: WorkflowViewTabIdSchema },
-  CustomizeToggleTab: { tab: WorkflowViewTabIdSchema },
-  CustomizeToggleSection: { sectionId: WorkflowViewSectionIdSchema },
-  CustomizeToggleAction: { action: Schema.Literals(["sendSignal", "agentThread", "annotate", "spawnSubWorkflow", "resumeFromStage"]) },
-  CustomizeMetaFields: { value: Schema.String },
-  SaveCustomizeView: {},
-  ResetCustomizeView: {},
-  AddToBenchmark: {},
-  DrawerTurnSent: { sessionId: Schema.NullOr(Schema.String), message: Schema.String },
-  ActionSucceeded: { message: Schema.String, closeDrawer: Schema.optional(Schema.Boolean) },
-  ActionFailed: { message: Schema.String },
-});
 
 const toggleInList = (list: ReadonlyArray<string>, item: string): Array<string> =>
   list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
@@ -138,15 +74,11 @@ export const WorkflowDetailPage = Html.component({
     activeTab: WorkflowViewTabIdSchema,
     inputResultsExpanded: Schema.Boolean,
     relationshipsExpanded: Schema.Boolean,
-    pendingExpanded: Schema.Boolean,
-    showSpawnForm: Schema.Boolean,
-    spawnStageId: Schema.String,
-    spawnTitle: Schema.String,
-    spawning: Schema.Boolean,
     categoryFilter: Schema.String,
     failedOnly: Schema.Boolean,
     compactSortDesc: Schema.Boolean,
     expandedGroupIds: Schema.Array(Schema.String),
+    showForgotten: Schema.Boolean,
     collapseIdle: Schema.Boolean,
     eventSearch: Schema.String,
     eventSortDesc: Schema.Boolean,
@@ -154,7 +86,6 @@ export const WorkflowDetailPage = Html.component({
     selectedDagStage: Schema.String,
     dagZoomPct: Schema.Number,
     resumeNote: Schema.String,
-    nodeInputsJson: Schema.String,
     resuming: Schema.Boolean,
     drawer: AgentDrawerStateSchema,
     signalModal: SignalModalStateSchema,
@@ -179,15 +110,11 @@ export const WorkflowDetailPage = Html.component({
       activeTab: initialTab,
       inputResultsExpanded: false,
       relationshipsExpanded: false,
-      pendingExpanded: false,
-      showSpawnForm: false,
-      spawnStageId: $.props.stage ?? "generate",
-      spawnTitle: "",
-      spawning: false,
       categoryFilter: "all",
       failedOnly: false,
       compactSortDesc: false,
       expandedGroupIds: [],
+      showForgotten: false,
       collapseIdle: false,
       eventSearch: "",
       eventSortDesc: false,
@@ -195,7 +122,6 @@ export const WorkflowDetailPage = Html.component({
       selectedDagStage: $.props.stage ?? "",
       dagZoomPct: 90,
       resumeNote: "",
-      nodeInputsJson: "",
       resuming: false,
       signalModal: initialSignalModalState,
       customizeView: initialCustomizeViewState,
@@ -205,7 +131,7 @@ export const WorkflowDetailPage = Html.component({
             ...initialAgentDrawerState,
             open: true,
             runId: $.props.runId,
-            stageId: $.props.stage ?? "generate",
+            stageId: $.props.stage ?? "",
             sessionId: $.props.session,
           }
         : { ...initialAgentDrawerState, runId: $.props.runId },
@@ -232,32 +158,12 @@ export const WorkflowDetailPage = Html.component({
       SetTab: ({ tab }) => $.evolve({ activeTab: tab, userPickedTab: true }),
       ToggleInputResults: () => $.evolve({ inputResultsExpanded: !$.model.inputResultsExpanded }),
       ToggleRelationships: () => $.evolve({ relationshipsExpanded: !$.model.relationshipsExpanded }),
-      TogglePending: () => $.evolve({ pendingExpanded: !$.model.pendingExpanded }),
-      ToggleSpawnForm: () => $.evolve({ showSpawnForm: !$.model.showSpawnForm }),
-      SpawnStageChanged: ({ value }) => $.evolve({ spawnStageId: value }),
-      SpawnTitleChanged: ({ value }) => $.evolve({ spawnTitle: value }),
-      SubmitSpawnChild: () => {
-        const hier = $.queries.hierarchy;
-        const factoryId = hier._tag === "Success" ? hier.value.run.factory_id : "example-editorial";
-        return $.evolve({ spawning: true }).run(
-          SpawnChildWorkflowCommand.make({
-            parentRunId: $.props.runId,
-            parentStageId: $.model.spawnStageId.trim() || "generate",
-            factoryId,
-            title: $.model.spawnTitle.trim(),
-            payloadJson: JSON.stringify({ spawnedFromUi: true }),
-          }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: "Child sub-workflow spawned & queued" }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
-        );
-      },
       SetCategory: ({ category }) => $.evolve({ categoryFilter: category }),
       ToggleFailedOnly: () => $.evolve({ failedOnly: !$.model.failedOnly }),
       ToggleCompactSort: () => $.evolve({ compactSortDesc: !$.model.compactSortDesc }),
       ToggleGroupRow: ({ id }) => $.evolve({ expandedGroupIds: toggleInList($.model.expandedGroupIds, id) }),
+      ToggleForgotten: () => $.evolve({ showForgotten: !$.model.showForgotten }),
+      ShowEntry: ({ name }) => $.evolve({ activeTab: "dag", userPickedTab: true, selectedDagStage: name }),
       ToggleCollapseIdle: () => $.evolve({ collapseIdle: !$.model.collapseIdle }),
       EventSearchChanged: ({ value }) => $.evolve({ eventSearch: value }),
       ToggleEventSort: () => $.evolve({ eventSortDesc: !$.model.eventSortDesc }),
@@ -265,19 +171,19 @@ export const WorkflowDetailPage = Html.component({
       SelectDagStage: ({ stageId }) => $.evolve({ selectedDagStage: stageId }),
       SetDagZoom: ({ pct }) => $.evolve({ dagZoomPct: pct }),
       ResumeNoteChanged: ({ value }) => $.evolve({ resumeNote: value }),
-      NodeInputsChanged: ({ value }) => $.evolve({ nodeInputsJson: value }),
-      SubmitDagResume: ({ stageId, source }) => {
-        const request = stageResumeRequest({ runId: $.props.runId, stageId, draft: $.model, source });
-        return request
-          ? $.evolve({ resuming: true }).run(
-              ResumeRunCommand.make(request).pipe(
-                Command.match({
-                  onSuccess: () => DetailMsg.ActionSucceeded({ message: `Workflow queued to resume from "${stageId}"` }),
-                  onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-                }),
-              ),
-            )
-          : $.model;
+      RewindTo: ({ name, withNote }) => {
+        // A second click must not send the run back twice.
+        if ($.model.resuming) return $.model;
+        // Only the graph's own button sends the note typed there.
+        const note = withNote ? $.model.resumeNote.trim() : "";
+        return $.evolve({ resuming: true }).run(
+          ResumeRunCommand.make({ runId: $.props.runId, fromStage: name, invalidateDownstream: true, ...(note ? { note } : {}) }).pipe(
+            Command.match({
+              onSuccess: () => DetailMsg.ActionSucceeded({ message: `The run goes back to "${name}"` }),
+              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+            }),
+          ),
+        );
       },
       OpenAgentDrawer: ({ stageId, sessionId }) =>
         $.evolve({
@@ -391,7 +297,7 @@ export const WorkflowDetailPage = Html.component({
         return $.evolve({ drawer: { ...d, submitting: true, error: null } }).run(
           ResumeRunCommand.make({
             runId: $.props.runId,
-            fromStage: d.stageId || "generate",
+            ...(d.stageId ? { fromStage: d.stageId } : {}),
             invalidateDownstream: true,
             mode,
             ...(d.prompt.trim() ? { prompt: d.prompt.trim() } : {}),
@@ -406,18 +312,20 @@ export const WorkflowDetailPage = Html.component({
                   sessionId: res.sessionId ?? d.sessionId,
                   message:
                     mode === "fork"
-                      ? `Forked session and queued resume from "${d.stageId}"`
-                      : `Sent turn to agent at "${d.stageId}"`,
+                      ? "Sent to a new branch of the thread. The run carries on from there."
+                      : "Sent to the agent. The run carries on from there.",
                 }),
               onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
             }),
           ),
         );
       },
-      OpenSignalModal: () =>
-        $.evolve({
-          signalModal: { ...$.model.signalModal, open: true, error: null },
-        }),
+      OpenSignalModal: () => {
+        const hier = $.queries.hierarchy;
+        const entries = hier._tag === "Success" ? hier.value.workflowRun?.entries : undefined;
+        const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries));
+        return $.evolve({ signalModal: { ...draft, open: true, error: null } });
+      },
       CloseSignalModal: () =>
         $.evolve({
           signalModal: { ...$.model.signalModal, open: false, sending: false, error: null },
@@ -428,8 +336,6 @@ export const WorkflowDetailPage = Html.component({
         }),
       SignalNameChanged: ({ value }) =>
         $.evolve({ signalModal: { ...$.model.signalModal, signalName: value, error: null } }),
-      SignalStageChanged: ({ value }) =>
-        $.evolve({ signalModal: { ...$.model.signalModal, stageId: value } }),
       SignalPayloadChanged: ({ value }) =>
         $.evolve({ signalModal: { ...$.model.signalModal, payloadJson: value, error: null } }),
       SignalNoteChanged: ({ value }) =>
@@ -446,7 +352,6 @@ export const WorkflowDetailPage = Html.component({
             signalName: sigName,
             payloadJson: s.payloadJson.trim() || "{}",
             ...(s.note.trim() ? { note: s.note.trim() } : {}),
-            ...(s.stageId.trim() ? { stageId: s.stageId.trim() } : {}),
             wakeRun: s.wakeRun,
           }).pipe(
             Command.match({
@@ -579,9 +484,6 @@ export const WorkflowDetailPage = Html.component({
         }),
       ActionSucceeded: ({ message: text, closeDrawer }) =>
         $.send(ToastProvider, toast.success({ id: `wf-${text}`, title: text })).evolve({
-          spawning: false,
-          showSpawnForm: false,
-          spawnTitle: "",
           resuming: false,
           resumeNote: "",
           signalModal: { ...$.model.signalModal, sending: false, note: "", error: null },
@@ -598,7 +500,6 @@ export const WorkflowDetailPage = Html.component({
         }),
       ActionFailed: ({ message: text }) =>
         $.send(ToastProvider, toast.error({ id: "wf-err", title: "Workflow action failed", description: text })).evolve({
-          spawning: false,
           resuming: false,
           signalModal: { ...$.model.signalModal, sending: false, error: text },
           customizeView: { ...$.model.customizeView, saving: false },
@@ -610,8 +511,17 @@ export const WorkflowDetailPage = Html.component({
       errorTitle: "Unable to load workflow execution",
       onRetry: DetailMsg.Refresh(),
       render: (data) => {
-        const groups = buildCompactGroups(data);
-        const pending = countPendingActivities(groups);
+        // A run is shown by its journal's entries. One from before workflows were code has none, only what it did.
+        const { workflowRun } = data;
+        const entries = workflowRun?.entries;
+        const groups = entries ? [] : buildCompactGroups(data);
+        const entryActions: EntryActions<typeof DetailMsg.Type> = {
+          resuming: model.resuming,
+          onRewind: (name) => DetailMsg.RewindTo({ name, withNote: effectiveTab === "dag" }),
+          onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),
+          sessionOf: (name) => data.sessions.find((session) => session.stage_id === name)?.session_id ?? null,
+          onOpenAgent: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
+        };
 
         const viewCfg = data.workflowViewConfig ?? DEFAULT_WORKFLOW_VIEW;
         const isSecEnabled = (id: WorkflowViewSectionId): boolean => {
@@ -619,17 +529,17 @@ export const WorkflowDetailPage = Html.component({
           return found ? found.enabled : true;
         };
         const allTabs: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string; readonly count?: number }> = [
-          { id: "compact", label: "Compact", count: groups.length },
+          entries
+            ? { id: "compact", label: "Entries", count: entries.filter((entry) => entry.status !== "forgotten").length }
+            : { id: "compact", label: "Activities", count: groups.length },
           { id: "timeline", label: "Timeline" },
           { id: "history", label: "Event History", count: data.events.length },
-          { id: "dag", label: "DAG Graph" },
+          ...(entries ? [{ id: "dag", label: "Graph" } as const] : []),
         ];
         const tabs = allTabs.filter((t) => viewCfg.visibleTabs.includes(t.id));
-        const effectiveTab: WorkflowViewTabId = model.userPickedTab
-          ? (viewCfg.visibleTabs.includes(model.activeTab) ? model.activeTab : (tabs[0]?.id ?? "compact"))
-          : (viewCfg.visibleTabs.includes(viewCfg.defaultTab) ? viewCfg.defaultTab : (tabs[0]?.id ?? "compact"));
+        const wantedTab = model.userPickedTab ? model.activeTab : viewCfg.defaultTab;
+        const effectiveTab: WorkflowViewTabId = tabs.some((tab) => tab.id === wantedTab) ? wantedTab : (tabs[0]?.id ?? "compact");
 
-        const hasPending = pending.length > 0;
         const hasChildren = data.childrenTree.length > 0;
 
         return h.div.class("space-y-3").children(
@@ -646,18 +556,22 @@ export const WorkflowDetailPage = Html.component({
             viewConfig: viewCfg,
           }),
 
+          workflowRun
+            ? RunWaitsPanel(h, {
+                waits: describeWaits(data.run, workflowRun),
+                onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),
+                onSelectEntry: (name) => DetailMsg.ShowEntry({ name }),
+              })
+            : null,
+
           WorkflowDetailTabBar(h, {
             tabs,
             activeTab: effectiveTab,
             showRelationshipsToggle: isSecEnabled("relationships"),
             relationshipsExpanded: model.relationshipsExpanded,
             childCount: data.childrenTree.length,
-            showPendingToggle: isSecEnabled("pending_activities"),
-            pendingExpanded: model.pendingExpanded,
-            pendingCount: pending.length,
             onSelectTab: (tab) => DetailMsg.SetTab({ tab }),
             onToggleRelationships: DetailMsg.ToggleRelationships(),
-            onTogglePending: DetailMsg.TogglePending(),
           }),
 
           // Collapsible 38px Input and Results strip (collapsed by default)
@@ -669,60 +583,57 @@ export const WorkflowDetailPage = Html.component({
               })
             : null,
 
-          // Only show Relationships or Pending panels when toggled open or when children/pending exist and expanded
+          // Shown when toggled open, or when there are child runs
           isSecEnabled("relationships") && (model.relationshipsExpanded || hasChildren)
             ? WorkflowRelationshipsPanel(h, {
                 data,
                 expanded: model.relationshipsExpanded || hasChildren,
-                showSpawnForm: model.showSpawnForm,
-                spawnStageId: model.spawnStageId,
-                spawnTitle: model.spawnTitle,
-                spawning: model.spawning,
                 onToggleExpand: DetailMsg.ToggleRelationships(),
-                onToggleSpawnForm: DetailMsg.ToggleSpawnForm(),
-                onSpawnStageInput: (value) => DetailMsg.SpawnStageChanged({ value }),
-                onSpawnTitleInput: (value) => DetailMsg.SpawnTitleChanged({ value }),
-                onSubmitSpawn: DetailMsg.SubmitSpawnChild(),
                 onOpenWorkflow: (runId) => DetailMsg.GoWorkflow({ runId }),
               })
             : null,
 
-          isSecEnabled("pending_activities") && hasPending && model.pendingExpanded
-            ? PendingActivitiesPanel(h, {
-                pending,
-                expanded: true,
-                onToggle: DetailMsg.TogglePending(),
-                onOpenAgent: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
-              })
-            : null,
-
-          // Clean borderless-framed History / Timeline / DAG main viewport
+          // The tab that is open
           h.div.class("rounded-lg border border-border/60 bg-zinc-950/75 p-3 sm:p-4").children(
             effectiveTab === "compact"
-              ? CompactHistoryTable(h, {
-                  groups,
-                  categoryFilter: model.categoryFilter,
-                  failedOnly: model.failedOnly,
-                  sortDesc: model.compactSortDesc,
-                  expandedIds: model.expandedGroupIds,
-                  onSetCategory: (cat) => DetailMsg.SetCategory({ category: cat }),
-                  onToggleFailedOnly: DetailMsg.ToggleFailedOnly(),
-                  onToggleSort: DetailMsg.ToggleCompactSort(),
-                  onToggleRow: (id) => DetailMsg.ToggleGroupRow({ id }),
-                  onOpenAgent: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
-                  onOpenChildWorkflow: (runId) => DetailMsg.GoWorkflow({ runId }),
-                  resuming: model.resuming,
-                  onQuickResumeStage: (stageId) => DetailMsg.SubmitDagResume({ stageId, source: "quick" }),
-                })
+              ? entries
+                ? EntryTable(h, {
+                    runId: data.run.id,
+                    entries,
+                    unfinishedOnly: model.failedOnly,
+                    newestFirst: model.compactSortDesc,
+                    expandedIds: model.expandedGroupIds,
+                    showForgotten: model.showForgotten,
+                    actions: entryActions,
+                    onToggleUnfinishedOnly: DetailMsg.ToggleFailedOnly(),
+                    onToggleSort: DetailMsg.ToggleCompactSort(),
+                    onToggleRow: (id) => DetailMsg.ToggleGroupRow({ id }),
+                    onToggleForgotten: DetailMsg.ToggleForgotten(),
+                  })
+                : CompactHistoryTable(h, {
+                    groups,
+                    categoryFilter: model.categoryFilter,
+                    failedOnly: model.failedOnly,
+                    sortDesc: model.compactSortDesc,
+                    expandedIds: model.expandedGroupIds,
+                    onSetCategory: (cat) => DetailMsg.SetCategory({ category: cat }),
+                    onToggleFailedOnly: DetailMsg.ToggleFailedOnly(),
+                    onToggleSort: DetailMsg.ToggleCompactSort(),
+                    onToggleRow: (id) => DetailMsg.ToggleGroupRow({ id }),
+                    onOpenAgent: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
+                    onOpenChildWorkflow: (runId) => DetailMsg.GoWorkflow({ runId }),
+                  })
               : effectiveTab === "timeline"
                 ? TimelineWaterfall(h, {
-                    groups,
+                    groups: entries ? entryTimelineItems(entries) : groups,
                     collapseIdle: model.collapseIdle,
                     onToggleCollapseIdle: DetailMsg.ToggleCollapseIdle(),
                     onSelectBar: (stageId, sessionId, childRunId) =>
                       childRunId
                         ? DetailMsg.GoWorkflow({ runId: childRunId })
-                        : DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
+                        : entries
+                          ? DetailMsg.ShowEntry({ name: stageId })
+                          : DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
                   })
                 : effectiveTab === "history"
                   ? EventHistoryTable(h, {
@@ -735,19 +646,16 @@ export const WorkflowDetailPage = Html.component({
                       onToggleSort: DetailMsg.ToggleEventSort(),
                       onToggleEvent: (eventId) => DetailMsg.ToggleEventRow({ eventId }),
                     })
-                  : RunDagGraph(h, {
-                      data,
-                      selectedStageId: model.selectedDagStage || data.run.current_stage,
+                  : EntryGraphView(h, {
+                      runId: data.run.id,
+                      entries: entries ?? [],
+                      selectedName: model.selectedDagStage,
                       zoomPct: model.dagZoomPct,
-                      resumeNote: model.resumeNote,
-                      nodeInputsJson: model.nodeInputsJson,
-                      resuming: model.resuming,
-                      onSelectStage: (stageId) => DetailMsg.SelectDagStage({ stageId }),
+                      note: model.resumeNote,
+                      actions: entryActions,
+                      onSelect: (stageId) => DetailMsg.SelectDagStage({ stageId }),
                       onZoomChange: (pct) => DetailMsg.SetDagZoom({ pct }),
-                      onResumeNoteInput: (value) => DetailMsg.ResumeNoteChanged({ value }),
-                      onNodeInputsInput: (value) => DetailMsg.NodeInputsChanged({ value }),
-                      onSubmitResume: (stageId) => DetailMsg.SubmitDagResume({ stageId, source: "dag" }),
-                      onOpenAgentDrawer: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
+                      onNoteInput: (value) => DetailMsg.ResumeNoteChanged({ value }),
                     }),
           ),
 
@@ -757,6 +665,7 @@ export const WorkflowDetailPage = Html.component({
             messages: data.agentThread,
             streamItems: data.streamItems ?? [],
             pendingApprovals: data.pendingApprovals,
+            readOnly: workflowRun === undefined,
             onClose: DetailMsg.CloseAgentDrawer(),
             onSelectSession: (sessionId) => DetailMsg.DrawerSelectSession({ sessionId }),
             onProtocolChange: (protocol) => DetailMsg.DrawerProtocolChanged({ protocol }),
@@ -776,11 +685,11 @@ export const WorkflowDetailPage = Html.component({
             runId: data.run.id,
             state: model.signalModal,
             signals: data.signals ?? [],
+            entrySignals: entrySignals(entries ?? []),
             onClose: DetailMsg.CloseSignalModal(),
             onSelectPreset: (signalName, payloadJson, wakeRun) =>
               DetailMsg.SignalPresetSelected({ signalName, payloadJson, wakeRun }),
             onSignalNameInput: (value) => DetailMsg.SignalNameChanged({ value }),
-            onStageInput: (value) => DetailMsg.SignalStageChanged({ value }),
             onPayloadInput: (value) => DetailMsg.SignalPayloadChanged({ value }),
             onNoteInput: (value) => DetailMsg.SignalNoteChanged({ value }),
             onToggleWakeRun: DetailMsg.SignalWakeToggled(),

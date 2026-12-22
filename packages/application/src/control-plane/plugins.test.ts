@@ -8,7 +8,8 @@ import { makeAnnotationViews } from "@tx-agent-kit/annotations";
 import { controlPlaneSchema } from "./db/schema";
 import { runMigrations } from "./db/migrations";
 import { openSqliteDb } from "./db/sqlite";
-import { loadVerticalPluginsFromDir } from "./plugins";
+import { importPluginFiles } from "./plugin-files";
+import { checkVerticalPlugin, loadVerticalPluginsFromDir } from "./plugins";
 import { defaultAnnotationViewConfig } from "./schemas";
 
 const { annotationViews } = controlPlaneSchema;
@@ -37,13 +38,13 @@ const VERTICAL = `export const plugin = {
       name: "Factory",
       version: "1",
       outputType: "video/mp4",
-      stagesJson: "[]",
+      workflow: { name: "film", version: 1 },
       defaultRubricId: "rb",
       approvalMode: "needs_human_approve",
       defaultAnnotationView: {
         verdictActions: [
           { id: "good", label: "Good", hotkey: "G", tone: "positive", workflowDecision: "approved" },
-          { id: "fac-nested", name: "Nested", version: "1", outputType: "video/mp4", stagesJson: "[]" },
+          { id: "fac-nested", name: "Nested", version: "1", outputType: "video/mp4", workflow: { name: "film", version: 1 } },
         ],
       },
     },
@@ -56,6 +57,28 @@ const VERTICAL = `export const plugin = {
 `;
 
 describe("vertical plugin loading", () => {
+  it("skips an arm that sets an agent its factory does not declare", async () => {
+    const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
+    dirs.push(root);
+    const arm = (slug: string, agent: string) => ({ id: slug, factoryId: "f", slug, status: "active", configJson: JSON.stringify({ agents: { [agent]: { reasoning: "low" } } }) });
+    const plugin = {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [],
+      factories: [{ id: "f", name: "F", version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, agents: [{ name: "writer" }], defaultRubricId: "rb", approvalMode: "auto_approve" }],
+      arms: [arm("good", "writer"), arm("typo", "writter")],
+    };
+    mkdirSync(join(root, "v"));
+    writeFileSync(join(root, "v", "index.mjs"), `export default ${JSON.stringify(plugin)}`);
+    const db = await Effect.runPromise(openSqliteDb(":memory:"));
+    await Effect.runPromise(runMigrations(db));
+    const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    expect(loaded?.warnings).toEqual([expect.stringMatching(/arm typo was skipped: .*"writter"/)]);
+    expect(db.raw.prepare(`SELECT id FROM bandit_arms`).all()).toMatchObject([{ id: "good" }]);
+    await Effect.runPromise(db.close());
+  });
+
   it("loads a vertical through a link, as a linked worktree has them", async () => {
     const [root, elsewhere] = ["factorify-verticals-", "factorify-shared-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
     if (root === undefined || elsewhere === undefined) throw new Error("no temp folder");
@@ -93,6 +116,24 @@ describe("vertical plugin loading", () => {
   // A syntax error in one vertical failed the import, which failed loadVerticalPluginsFromDir
   // and so the whole control plane refused to start (a crash loop under systemd), taking every
   // other vertical down with it. A shape-broken vertical was already only a warning.
+  // Earlier versions are code that only workers use, and code need not fit into JSON.
+  it("takes no notice of a factory's earlier workflows", () => {
+    const earlier: { name: string; version: number; self?: object } = { name: "article", version: 1 };
+    earlier.self = earlier;
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 2 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, previousWorkflows: [earlier] }] });
+    expect(warnings).toEqual([]);
+    expect(plugin?.factories).toEqual([factory]);
+  });
+
+  it("skips a factory without a workflow, says why, and keeps the others", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { workflow: _, ...old } = { ...factory, id: "old" };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [old, factory] });
+    expect(plugin?.factories.map(({ id }) => id)).toEqual(["news"]);
+    expect(warnings).toEqual([expect.stringContaining("factory old has no workflow, so nothing could carry out its runs, and was skipped")]);
+  });
+
   it("a vertical that fails to import is skipped, and the others still load", async () => {
     const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
     dirs.push(root);
@@ -120,7 +161,7 @@ describe("vertical annotation views", () => {
     return `export const plugin = {
   id: "view-vertical", name: "Views", version: "1.0.0",
   rubrics: [{ id: "rb", name: "Rubric", version: "1", passThreshold: 80, criteriaJson: "[]" }],
-  factories: [{ id: "fac-v", name: "F", version: "1", outputType: "video/mp4", stagesJson: "[]", defaultRubricId: "rb",
+  factories: [{ id: "fac-v", name: "F", version: "1", outputType: "video/mp4", workflow: { name: "film", version: 1 }, defaultRubricId: "rb",
     approvalMode: "needs_human_approve", defaultAnnotationView: ${view} }],
   arms: [],
 };
@@ -160,5 +201,28 @@ describe("vertical annotation views", () => {
     expect(reset.presetName).toBe("vertical-v2");
     expect(storedPreset(db)).toBe("vertical-v2");
     await Effect.runPromise(db.close());
+  });
+});
+
+describe("importPluginFiles", () => {
+  it("answers each plugin with its problem beside it, and skips folders that hold none", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
+    dirs.push(dir);
+    for (const [name, text] of [
+      ["empty", undefined],
+      ["broken", "export const plugin = {"],
+      ["good", `export default { id: "good" };`],
+      ["nothing", "export const other = 1;"],
+    ] as const) {
+      mkdirSync(join(dir, name));
+      if (text !== undefined) writeFileSync(join(dir, name, "index.mjs"), text);
+    }
+    const files = await Effect.runPromise(importPluginFiles(dir));
+    expect(files.map(({ source, exported, problem }) => [source, exported, problem !== undefined])).toEqual([
+      ["verticals/broken", undefined, true],
+      ["verticals/good", { id: "good" }, false],
+      ["verticals/nothing", undefined, false],
+    ]);
+    expect(await Effect.runPromise(importPluginFiles(join(dir, "absent")))).toEqual([]);
   });
 });

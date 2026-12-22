@@ -10,13 +10,18 @@ One control plane keeps the state. Workers connect out to it, so they can sit on
 
 ```text
 packages/domains/<name>   Tables (schema.ts), rules and queries for one part of the product
+packages/sdk              Writing workflows, and the engine that runs them
+packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
+packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults
+packages/worker           Claims runs and carries out their workflows; it speaks HTTP to the control plane
+packages/providers/<name> One agent each, behind the contract in packages/providers/core
 packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true
 apps/control-plane        HTTP routes, MCP and the workbench's files
-apps/studio-worker        Claims runs and does their stages
+apps/studio-worker        Starts a worker from the environment, as a service
 apps/workbench            The web interface, written with effect/ui
 apps/cli                  The factorify command
 verticals/<name>          Your own factories, git-ignored apart from the example
@@ -24,7 +29,7 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 
 | Domain | Owns |
 | --- | --- |
-| `factories` | What a factory is: stages, transitions, schedules, webhooks, benchmarks, saved views |
+| `factories` | What a factory is: its workflow, schedules, webhooks, benchmarks, saved views |
 | `factory-runs` | Runs and everything recorded about one: status, attempts, journal, signals, approvals, artifacts, events, spans |
 | `queues` | Where runs wait, and how many run at once |
 | `hosts` | Workers, their heartbeats and their lanes |
@@ -40,21 +45,68 @@ A use case is a contract (its name, input, output, who may call it and its HTTP 
 
 A use case names the services it needs with `Pick<ControlPlaneDeps, ...>`, so a test calls its `run` with real services on an in-memory database and no server.
 
+## Agent providers
+
+A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Cursor, Kiro, OpenCode, or any service with OpenAI's chat completions API. All keep the contract in `packages/providers/core/src/contract.ts`:
+
+- **`runTurn`** starts, continues or forks a conversation. It hands on what the agent says as one kind of event, and answers with the text, the tokens used and the cost, or fails with a `TurnFailure` that says why and whether another try may help. Interrupting it ends the agent and every program it started.
+- **`signIn`** says whether the agent is signed in, and how to do so.
+- **`models`** lists what an instance offers, as the program or service itself says, without a turn. Settings belong to a model: each has its own list of descriptors, a choice or a switch. One of them may have the role `reasoning`, which a turn's `reasoning` sets, because agents name that differently.
+- **`isPresent`** says whether its program is on this machine, and **`capabilities`** what it can do. Callers check these, never a provider's id.
+
+A row of `provider_credentials` is an *instance*: a provider's protocol with a sign-in or key, home and address of its own. A step names an instance. The worker finds its provider by the protocol, and tells the control plane which models each instance on its machine offers. The control plane serves that with the provider as `offered`.
+
+A turn is checked against its own model before its prompt is sent, and a setting that does not fit fails it with the ones that would. Nothing is rounded or dropped. A model that is not listed runs without settings. With settings it needs the provider's `fallbackOptions`, which a provider has only when its agent or service takes the same values for every model or refuses a wrong one itself. An option can never add arguments, set a variable or change what an agent may do without asking: only what a descriptor offers is accepted, and providers offer no such setting.
+
+### Adding one
+
+1. Make `packages/providers/<name>` with an `info.ts` (its id, name, protocol and default model, as plain data) and an `index.ts`. The id and protocol are stored, so they never change.
+   - A program started once per turn: pass its command, how to read a line of its output and how it signs in to `cliProvider` (`provider-core/node`).
+   - A program that speaks the [Agent Client Protocol](https://agentclientprotocol.com): pass its command to `acpProvider` (`provider-acp`), with the `safeguards` that keep it from acting unasked. Its models and settings come from its sessions.
+   - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` is one.
+2. Name each setting's real flag or field in `turn`, and list the models with `listModels`. Check them against the program's `--help` or its current documentation, and leave out what you cannot confirm.
+3. Call `describeProvider` (`provider-testing`) from its test with a recording of what the real agent prints. It checks everything above, including that no secret of the machine reaches the agent. Tests start no real agent and use no network: `provider-testing/src/no-agents.ts` runs before every test file and leaves only the programs it names on `PATH`, with an empty home.
+4. Add it to `packages/providers/registry`: its info to `catalog.ts` and itself to `index.ts`. The types hold the two together.
+
 ## The database
 
 SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control plane alone. Each table is declared once, in its owner's `schema.ts`, and `packages/application/src/control-plane/db/schema.ts` gathers them. `migrations.ts` creates and upgrades the live tables; `drizzle-parity.test.ts` holds the two equal.
 
 A few older modules still use hand-written SQL. They are listed in `.oxlintrc.json`, and that list may only shrink. The tables they own (`factory_runs`, `queues`, `factories`, `rubrics`, `annotations`, `bandit_arms`, `spend_entries`, `audit_log`) get a Drizzle definition when they move.
 
+## Workflows
+
+A factory's work is a function written with `packages/sdk`, on `effect/workflow`. [Writing workflows](WORKFLOWS.md) shows how. The control plane and the workers load the same verticals, but need different things from them: the control plane reads each factory's settings and its workflow's name and version, and never calls the workflow. Only a worker does.
+
+The engine in `packages/sdk` knows nothing about HTTP, SQLite or machines. It needs two things from whoever runs it (`journal.ts`):
+
+- **A journal** (`RunJournal`): what the run has done so far. The worker's speaks to the control plane, and the one for tests keeps it in memory.
+- **A host** (`StepHost`): room to do a step, and the tools for it: agents, commands, models that make media, and publishing files.
+
+What a worker and the control plane say to each other is in `protocol.ts`, as schemas both sides import.
+
 ## A run
 
-1. Something queues a run: a person, an agent, a schedule, a webhook or a parent run. It keeps the factory's version and settings as they were, with a hash of both.
-2. A worker with a free lane claims it under a lease and renews the lease while it works. A worker that has lost its lease can no longer change the run.
-3. The worker does the stages in order and records each result, so a retry starts from the first stage that isn't done.
-4. A check can send work back a stage with its notes. A person can approve, reject or send back.
-5. The run ends once. Finished files are kept with their hash, and working files are deleted.
+A worker is a process that connects out to the control plane and asks for work. Runs are started through the control plane, never by calling a worker.
 
-Status changes go through one state machine (`run-state-machine.ts`). The rules it keeps, modelled on Temporal's, are in [docs/tx](tx/index.md).
+1. Something queues a run: a person, an agent, a schedule, a webhook or a parent run. It keeps its factory's workflow name, version and settings as they were, with a hash of the settings.
+2. A worker that has that version of the workflow, and room for it, claims the run under a lease and renews the lease while it works. A worker that has lost its lease can no longer change the run.
+3. The worker reads what the run has finished and calls the workflow from the top. Each finished step answers at once with its saved result. Each new one is done, and its result, cost, score and file are saved in one transaction.
+4. When every branch waits (for a person, a time, a signal or a child run), the worker lets the run go and takes other work. The answer puts the run back in its queue, and any worker with the workflow carries on from the journal.
+5. When the next step needs something this worker does not have, the whole run goes back to the queue for a worker that does.
+6. The run ends once, with what the workflow returned or why it failed. Finished files are kept with their hash, and working files are deleted once nothing has touched them for a week.
+
+A crash repeats at most the steps that were under way. To spread one run's work over several machines at once, a workflow starts child runs.
+
+Status changes go through one state machine (`run-state-machine.ts`). The rules for runs, leases and signals, modelled on Temporal's, and the [rules for workflows](tx/design/typed-workflow-invariants.md) are in [docs/tx](tx/index.md).
+
+## The journal
+
+`workflow_journal` holds one row for each named thing a workflow did: a step, an eval, a review, a timer, a signal or a child run. Only the control plane writes it, and the first result saved for a name is the one that counts.
+
+Starts and finishes share one counter per run. Going back to a step forgets it and everything that started after it finished, because only those can have used its result. Forgotten rows are kept for history.
+
+A step that is still under way can keep *notes*, which are rows of their own named `<step>##<key>`. `generate` notes a paid job as soon as the provider has it, with its cost, so a crash cannot lose either. When the real cost comes later than the estimate, a second note holds the difference, which may be below zero. Notes are not progress: they do not renew a step's retries, and a run cannot go back to one.
 
 ## Files
 

@@ -40,7 +40,7 @@ describe("control plane security regressions", () => {
         await fetch(`${base}/v1/workers/register`, {
           method: "POST",
           headers: auth,
-          body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], maxConcurrency: 1 }),
+          body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
         })
       ).status,
     ).toBe(200);
@@ -101,7 +101,7 @@ describe("control plane security regressions", () => {
       await fetch(`${base}/v1/workers/register`, {
         method: "POST",
         headers: auth,
-        body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], maxConcurrency: 1 }),
+        body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
       });
       await fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" });
     }
@@ -126,7 +126,7 @@ describe("control plane security regressions", () => {
     await fetch(`${base}/v1/workers/register`, {
       method: "POST",
       headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], maxConcurrency: 1 }),
+      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
     });
     await fetch(`${base}/v1/queues/default/push`, {
       method: "POST",
@@ -157,8 +157,8 @@ describe("control plane security regressions", () => {
     const { base, srv } = await boot();
     srv.db.raw
       .prepare(
-        `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('other-fac', 'Other', '1.0.0', 'image/carousel', '[]', 'rubric-default', datetime('now'))`,
+        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+         VALUES ('other-fac', 'Other', '1.0.0', 'image/carousel', 'article', 1, 'rubric-default', datetime('now'))`,
       )
       .run();
     srv.db.raw
@@ -193,7 +193,7 @@ describe("control plane security regressions", () => {
     await fetch(`${base}/v1/workers/register`, {
       method: "POST",
       headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], maxConcurrency: 1 }),
+      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
     });
     srv.db.raw.prepare("UPDATE factory_runs SET status = 'done_elsewhere' WHERE id IN ('run_parent_x', 'run_child_x')").run();
     await fetch(`${base}/v1/queues/default/push`, {
@@ -374,7 +374,6 @@ describe("control plane security regressions", () => {
         runId: "run_paid",
         attempt: claimed.job?.attempts,
         stageId: "publish",
-        stageKind: "publish",
         ok: true,
         durationMs: 1000,
         costMillicents: 1100,
@@ -402,7 +401,6 @@ describe("control plane security regressions", () => {
           runId: "run_lost",
           attempt,
           stageId: "publish",
-          stageKind: "publish",
           ok: true,
           durationMs: 1000,
           costMillicents: 900,
@@ -423,7 +421,6 @@ describe("control plane security regressions", () => {
       runId: "run_retry",
       attempt: claimed.job?.attempts,
       stageId: "publish",
-      stageKind: "publish",
       ok: true,
       durationMs: 1000,
       costMillicents: 700,
@@ -564,7 +561,7 @@ describe("control plane security regressions", () => {
     await fetch(`${base}/v1/workers/register`, {
       method: "POST",
       headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], maxConcurrency: 1 }),
+      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
     });
     const second = await readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed);
     expect(second.job?.attempts).toBe(2);
@@ -638,8 +635,8 @@ describe("control plane security regressions", () => {
     const { base, srv } = await boot();
     srv.db.raw
       .prepare(
-        `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', '[{"id":"draft","kind":"generate"}]', 'rb', datetime('now'))`,
+        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+         VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
       )
       .run();
     const create = (factoryId: string) =>
@@ -669,7 +666,7 @@ describe("control plane security regressions", () => {
     await fetch(`${base}/v1/workers/register`, {
       method: "POST",
       headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], maxConcurrency: 1 }),
+      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
     });
     const claimed = await readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed);
     expect(claimed.job?.id).toBe(runId);
@@ -748,7 +745,7 @@ describe("control plane security regressions", () => {
     expect((await post("/v1/benchmarks/suite-a/promote", { armId: "arm-a" })).status).toBe(200);
     expect(status("arm-a")).toBe("active");
 
-    const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=fac-b`, { method: "POST", body: "title\nRivers\n" });
+    const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, { method: "POST", body: "title\nRivers\n" });
     const [runId] = (await readJson(pushed, Enqueued)).enqueued;
     expect((await post("/v1/benchmarks/suite-a/cases", { runId })).status).toBe(400);
   });
@@ -866,8 +863,8 @@ describe("control plane security regressions", () => {
   it("a webhook delivery whose body is not a JSON object is handled, not a 500", async () => {
     const { base, srv } = await boot();
     srv.db.raw.exec(
-      `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', '[{"id":"draft","kind":"generate"}]', 'rb', datetime('now'))`,
+      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
     );
     const created = await fetch(`${base}/v1/webhooks`, {
       method: "POST",

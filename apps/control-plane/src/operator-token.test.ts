@@ -32,16 +32,35 @@ describe("the operator token", () => {
     return { base, call, status };
   };
 
-  it("guards every use case by its contract: operators, workers where they need it, and nobody without a token", async () => {
+  // One test per caller: each sends a request to every use case.
+  const useCases = controlPlaneCatalog.map(({ id, auth, alsoFor, http }) => ({
+    id,
+    auth,
+    method: http.method,
+    path: http.path.replaceAll(/:[A-Za-z]+/g, "missing"),
+    open: auth === "signed-webhook" || alsoFor === "anyone",
+    workers: auth === "worker-bearer" || alsoFor === "workers",
+  }));
+
+  it("refuses every use case without a token, unless its contract is open", async () => {
     const { status } = await secured();
-    for (const { id, auth, alsoFor, http } of controlPlaneCatalog) {
-      const path = http.path.replaceAll(/:[A-Za-z]+/g, "missing");
-      const open = auth === "signed-webhook" || alsoFor === "anyone";
-      const workers = auth === "worker-bearer" || alsoFor === "workers";
-      expect((await status(http.method, path)) === 401, `${id} without a token`).toBe(id === "webhooks.ingest" ? false : !open);
-      expect((await status(http.method, path, bearer(WORKER))) === 401, `${id} with the worker token`).toBe(!open && !workers);
+    for (const { id, method, path, open } of useCases) {
+      expect((await status(method, path)) === 401, id).toBe(id === "webhooks.ingest" ? false : !open);
+    }
+  });
+
+  it("lets the worker token into the use cases workers need, and no others", async () => {
+    const { status } = await secured();
+    for (const { id, method, path, open, workers } of useCases) {
+      expect((await status(method, path, bearer(WORKER))) === 401, id).toBe(!open && !workers);
+    }
+  });
+
+  it("lets the operator token into every use case for operators", async () => {
+    const { status } = await secured();
+    for (const { id, auth, method, path } of useCases) {
       if (auth === "tailscale-operator" && id !== "admin.backupDb") {
-        expect(await status(http.method, path, bearer(OPERATOR)), `${id} with the operator token`).not.toBe(401);
+        expect(await status(method, path, bearer(OPERATOR)), id).not.toBe(401);
       }
     }
   });
@@ -91,7 +110,7 @@ describe("the operator token", () => {
         headers: { ...bearer(OPERATOR), "Content-Type": "application/json" },
         body: JSON.stringify({ name, role }),
       });
-      return { status: response.status, body: Schema.decodeUnknownOption(Created)(await response.json()) };
+      return { status: response.status, body: Schema.decodeOption(Schema.fromJsonString(Created))(await response.text()) };
     };
     const made = async (name: string, role: string) => Option.getOrThrow((await create(name, role)).body);
     const ci = await made("ci", "operator");

@@ -5,7 +5,6 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   holdRunForReview,
-  markRunPassed,
   settleRunVerdict,
   wakeHeldRun,
   wakeSleepingRun,
@@ -18,7 +17,7 @@ import {
   transitionRun,
   type RunStatus,
 } from "./run-state-machine";
-import { factoryEvents, workflowSignals } from "./schema";
+import { factoryEvents, workflowJournal, workflowSignals } from "./schema";
 import { createControlPlaneRunsTable, createControlPlaneTable } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
@@ -28,6 +27,7 @@ const openDb = () => {
   createControlPlaneRunsTable(raw);
   createControlPlaneTable(raw, factoryEvents);
   createControlPlaneTable(raw, workflowSignals);
+  createControlPlaneTable(raw, workflowJournal);
   return { raw, db: drizzle({ client: raw }) };
 };
 
@@ -150,7 +150,7 @@ describe("run state machine", () => {
   });
 
   // @spec INV-DUR-002
-  it("refuses every non-reset run write on a terminal run: verdicts, auto-approvals, holds, wakes and schedule cancels", () => {
+  it("refuses every non-reset run write on a terminal run: verdicts, completions, holds, wakes and schedule cancels", () => {
     for (const terminal of TERMINAL_RUN_STATUSES) {
       const { raw, db } = openDb();
       seedRun(raw, "r", terminal);
@@ -162,7 +162,7 @@ describe("run state machine", () => {
           "2026-12-21T11:00:00.000Z",
         ),
       );
-      const passed = markRunPassed(db, "r", AT);
+      const passed = transitionRun(db, { runId: "r", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT });
       const held = holdRunForReview(db, "r", "review", AT);
       const wokeHeld = wakeHeldRun(db, "r", AT);
       const wokeSleeping = wakeSleepingRun(db, "r", AT);

@@ -4,13 +4,14 @@ import { findCatalogEntry } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { sendRunSignal } from "./workflow-signals";
-import { failureCode, openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
+import { failureCode } from "./testing";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 /** One run of the example factory, pushed onto the default queue and then put in `status`. */
 const setup = async (status: string) => {
-  const opened = await run(openUseCaseTestDeps());
+  const opened = await run(openFactoryTestDeps());
   const { db, deps } = opened;
   await run(deps.execRepo.ensureQueue("default", "intake", 4));
   await run(
@@ -84,7 +85,7 @@ describe("run control use cases", () => {
   // @spec INV-DUR-007
   // @spec INV-DISPATCH-010
   it("answers 202 for a running run, keeps its lease, and ends it cancelled when the attempt completes, even ok or retryable", async () => {
-    for (const [ok, retryable] of [[true, false], [false, false], [false, true]]) {
+    for (const [ok, retryable] of [[true, false], [false, false], [false, true]] as const) {
       const { db, deps, auditFor } = await setup("running");
       const requested = await run(cancelRun.execute(deps, { runId: "run_a", actor: "alice", reason: "stop" }));
       expect(requested).toMatchObject({ httpStatus: 202, output: { status: "cancel_requested", duplicate: false } });

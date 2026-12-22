@@ -26,6 +26,10 @@ export const providerCredentials = sqliteTable("provider_credentials", {
     .default("unknown"),
   oauth_account: text("oauth_account"),
   updated_at: text("updated_at").notNull(),
+  /** The models a worker that has the agent last found, with their settings (ReportedModels). */
+  models_json: text("models_json"),
+  models_reported_at: text("models_reported_at"),
+  models_worker_id: text("models_worker_id"),
 });
 
 export const providerOAuthFlows = sqliteTable(

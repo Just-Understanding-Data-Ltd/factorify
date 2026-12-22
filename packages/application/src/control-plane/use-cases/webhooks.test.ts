@@ -18,8 +18,8 @@ const setup = async () => {
   const testDb = await Effect.runPromise(openUseCaseTestDb);
   testDb.db.raw
     .prepare(
-      `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', '[{"id":"draft","kind":"generate"}]', 'rb', datetime('now'))`,
+      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
     )
     .run();
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));

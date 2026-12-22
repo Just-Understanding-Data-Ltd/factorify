@@ -1,4 +1,4 @@
-import { readJsonPath, type JsonVal } from "./transitions";
+import { readJsonPath, type JsonVal } from "./json-path";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { WebhookFilterRule, WebhookPayloadMapEntry } from "./webhook-trigger-schema";
 

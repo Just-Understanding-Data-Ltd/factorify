@@ -5,6 +5,8 @@ import { Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
 
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
 describe("Factorify Operator CLI", () => {
   const dirs: Array<string> = [];
   afterEach(() => {
@@ -154,7 +156,7 @@ describe("pnpm factorify", () => {
       bodies.push({ path: new URL(input).pathname, body: String(init.body ?? "") });
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };
-    const firstBody = () => JSON.parse(bodies[0]?.body ?? "");
+    const firstBody = () => parseJson(bodies[0]?.body ?? "");
     return { bodies, firstBody, fetchImpl, baseUrl: "http://cp.local:4310" };
   };
 
@@ -182,7 +184,20 @@ describe("pnpm factorify", () => {
     const r = bodyRecorder();
     const res = await runFactorifyCli(["queues", "push", "--queue", "morning", "--factory", "example-short", "--file", file], r);
     expect(res.exitCode).toBe(0);
-    expect(r.firstBody().factoryId).toBe("example-short");
+    expect(r.firstBody()).toMatchObject({ factoryId: "example-short" });
+  });
+
+  it("runs resume carries on where the run failed, or goes back to the step --from names", async () => {
+    const r = bodyRecorder();
+    expect((await runFactorifyCli(["runs", "resume", "run_1"], r)).exitCode).toBe(0);
+    expect((await runFactorifyCli(["runs", "resume", "run_1", "--from", "draft"], r)).exitCode).toBe(0);
+    expect(r.bodies.map(({ path, body }) => [path, parseJson(body)])).toEqual([
+      ["/v1/runs/run_1/resume", { invalidateDownstream: true }],
+      ["/v1/runs/run_1/resume", { fromStage: "draft", invalidateDownstream: true }],
+    ]);
+
+    expect((await runFactorifyCli(["runs", "resume", "run_1", "--from"], r)).exitCode).toBe(2);
+    expect(r.bodies).toHaveLength(2);
   });
 
   // 'bandits decay --factory=example-short' read no factory and decayed every factory.
@@ -356,7 +371,7 @@ describe("factorify cp", () => {
     expect(decay.exitCode).toBe(0);
     expect(decay.stdout).toBe('{"ok":true}\n');
     expect(r.sent[2]).toMatchObject({ method: "POST", url: "http://cp.local/v1/bandits/decay" });
-    expect(JSON.parse(r.sent[2]?.body ?? "")).toEqual({ decayFactor: 0.9, factoryId: "f1" });
+    expect(parseJson(r.sent[2]?.body ?? "")).toEqual({ decayFactor: 0.9, factoryId: "f1" });
   });
 
   it("answers input the control plane would refuse as it would, without sending it", async () => {

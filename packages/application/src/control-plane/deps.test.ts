@@ -22,7 +22,7 @@ const everyDep = {
   instrumentation: true,
   workflow: true,
   queueAndon: true,
-  runStages: true,
+  runWorkflow: true,
   schedules: true,
   webhooks: true,
   providerCredentials: true,

@@ -4,9 +4,9 @@ design_docs:
   - name: durable-execution-invariants
     title: Durable execution invariants
     status: changing
-  - name: stage-execution-invariants
-    title: Stage execution invariants
-    status: changing
   - name: task-dispatch-invariants
     title: Task dispatch invariants
+    status: changing
+  - name: typed-workflow-invariants
+    title: Typed workflow invariants
     status: changing

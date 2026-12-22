@@ -30,13 +30,12 @@ const add = (data: ToastData) => ({ _tag: "RequestedAdd" as const, toast: data }
  *
  * `toast.loading` never times out: finish it with `updateToast` and the same `id`.
  */
-export const toast = Object.assign(add, {
-  success: (data: ToastContent) => add({ ...data, type: "success" }),
-  info: (data: ToastContent) => add({ ...data, type: "info" }),
-  warning: (data: ToastContent) => add({ ...data, type: "warning" }),
-  error: (data: ToastContent) => add({ ...data, type: "error" }),
-  loading: (data: ToastContent) => add({ ...data, type: "loading" })
-})
+export const toast = (data: ToastData) => add(data)
+toast.success = (data: ToastContent) => add({ ...data, type: "success" })
+toast.info = (data: ToastContent) => add({ ...data, type: "info" })
+toast.warning = (data: ToastContent) => add({ ...data, type: "warning" })
+toast.error = (data: ToastContent) => add({ ...data, type: "error" })
+toast.loading = (data: ToastContent) => add({ ...data, type: "loading" })
 
 /**
  * Changes the fields it names on a toast that shows:

@@ -18,18 +18,23 @@ export interface RunSpend {
  */
 export const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): boolean =>
   spend.costMillicents !== undefined &&
-  spend.costMillicents > 0 &&
+  // Less than nothing corrects an estimate that was recorded before the real cost was known.
+  spend.costMillicents !== 0 &&
   Number(
     db.run(sql`INSERT OR IGNORE INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
       VALUES (${`spd_${spend.runId}_a${spend.attempt}_${spend.stageId}`}, ${spend.runId}, ${spend.queue_id}, ${spend.factory_id},
-        ${spend.providerId ?? "elevenlabs"}, 'billed', ${spend.costMillicents}, '{}', ${at})`).changes,
+        ${spend.providerId ?? "unknown"}, 'billed', ${spend.costMillicents}, '{}', ${at})`).changes,
   ) > 0;
 
-/** Record what a stage cost in the ledger, on the run and on its arm. Joins the caller's transaction. */
-export const recordRunSpend = (db: ControlPlaneSqlite, spend: RunSpend & { readonly arm_id: string }, at: string): void => {
-  if (!recordSpendEntry(db, spend, at)) return;
+/**
+ * Record what a stage cost in the ledger, on the run and on its arm. Answers whether this report was
+ * new. Joins the caller's transaction.
+ */
+export const recordRunSpend = (db: ControlPlaneSqlite, spend: RunSpend & { readonly arm_id: string }, at: string): boolean => {
+  if (!recordSpendEntry(db, spend, at)) return false;
   const cost = spend.costMillicents ?? 0;
   db.run(sql`UPDATE factory_runs SET cost_millicents = cost_millicents + ${cost}, updated_at = ${at} WHERE id = ${spend.runId}`);
   db.run(sql`UPDATE bandit_arms SET total_cost_millicents = total_cost_millicents + ${cost}, updated_at = ${at}
     WHERE factory_id = ${spend.factory_id} AND (id = ${spend.arm_id} OR slug = ${spend.arm_id})`);
+  return true;
 };

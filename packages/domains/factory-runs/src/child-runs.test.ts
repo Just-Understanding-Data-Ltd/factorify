@@ -15,7 +15,7 @@ import {
   type RunTransitionResult,
 } from "./run-state-machine";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { approvalGates, factoryEvents, runActivities, workflowSignals } from "./schema";
+import { approvalGates, factoryEvents, runActivities, workflowJournal, workflowSignals } from "./schema";
 import { createControlPlaneRunsTable, createControlPlaneTable } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
@@ -28,9 +28,10 @@ const openDb = () => {
   // Closing a run writes its event, its parent's activity and its children's cancel requests.
   createControlPlaneTable(raw, factoryEvents);
   createControlPlaneTable(raw, workflowSignals);
+  createControlPlaneTable(raw, workflowJournal);
   createControlPlaneTable(raw, approvalGates);
-  raw.exec(`CREATE TABLE factories (id TEXT PRIMARY KEY, version TEXT NOT NULL, stages_json TEXT NOT NULL)`);
-  raw.prepare(`INSERT INTO factories (id, version, stages_json) VALUES ('f1', '1.0.0', '[{"id":"draft"}]')`).run();
+  raw.exec(`CREATE TABLE factories (id TEXT PRIMARY KEY, version TEXT NOT NULL, workflow_name TEXT, workflow_version INTEGER)`);
+  raw.prepare(`INSERT INTO factories (id, version, workflow_name, workflow_version) VALUES ('f1', '1.0.0', 'article', 1)`).run();
   return { raw, db: drizzle({ client: raw }) };
 };
 

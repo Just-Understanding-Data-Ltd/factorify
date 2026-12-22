@@ -42,6 +42,7 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
       "GET /v1/openapi.json",
       "POST /v1/mcp",
       "POST /v1/runs/{runId}/attachments",
+      "PUT /v1/workers/{workerId}/runs/{runId}/files/{name}",
     ]);
   });
 
@@ -50,9 +51,9 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     const refs = [...JSON.stringify(spec).matchAll(/"\$ref":"#\/components\/schemas\/([^"]+)"/g)].map((m) => m[1]);
     expect(refs.length).toBeGreaterThan(30);
     expect(refs.filter((name) => name === undefined || !(name in spec.components.schemas))).toEqual([]);
-    expect(spec.components.schemas["AwaitWorkflowSignalInput"]).toMatchObject({
-      required: expect.arrayContaining(["signalName", "workerId", "attempt"]),
-    });
+    for (const required of ["signalName", "workerId", "attempt"]) {
+      expect(spec.components.schemas["AwaitWorkflowSignalInput"]).toHaveProperty("required", expect.arrayContaining([required]));
+    }
     expect(spec.components.schemas["AwaitWorkflowSignalInput"]).not.toHaveProperty("properties.runId");
   });
 

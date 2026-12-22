@@ -2,7 +2,8 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { recordRunActivity } from "./runs";
-import { failureCode, openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
+import { failureCode } from "./testing";
 
 // Activity writes from workers, run through the use case's full pipeline against the exact
 // production DDL.
@@ -13,14 +14,14 @@ const ActivityRows = Schema.Array(
 
 /** Workers w1 and w2 are registered; w1 holds attempt 1 of run_a. */
 const setup = async () => {
-  const testDeps = await Effect.runPromise(openUseCaseTestDeps());
+  const testDeps = await Effect.runPromise(openFactoryTestDeps());
   const { deps } = testDeps;
   await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
   await Effect.runPromise(
     deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] }),
   );
   for (const workerId of ["w1", "w2"]) {
-    await Effect.runPromise(deps.workerRegistry.register({ workerId, hostSlug: "studio", name: workerId, capabilities: [] }));
+    await Effect.runPromise(deps.workerRegistry.register({ workerId, hostSlug: "studio", name: workerId, capabilities: [], workflows: ["article@1"] }));
   }
   const claimed = await Effect.runPromise(
     deps.execRepo.claimNextRun("w1", { leaseTtlSec: 90, dailySpendCapMillicents: null, now: new Date() }),

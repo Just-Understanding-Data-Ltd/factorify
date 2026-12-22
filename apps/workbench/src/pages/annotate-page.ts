@@ -2,6 +2,7 @@ import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
+import { JsonViewer } from "@wb/components/shared/json-viewer";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -84,7 +85,7 @@ const keyboardStream: Stream.Stream<string> = Stream.callback<string>((queue) =>
   ),
 );
 
-const AnnotateDetailPanel = Html.component({
+export const AnnotateDetailPanel = Html.component({
   name: "AnnotateDetailPanel",
   props: Schema.Struct({
     runId: Schema.String,
@@ -289,6 +290,7 @@ const AnnotateDetailPanel = Html.component({
               ),
             ),
             CardContent(h, { class: "space-y-3" }).children(
+              detail.toReview.map(({ name, text }) => JsonViewer(h, `To review: ${name}`, text).key(name)),
               h.div
                 .class("w-full h-[320px] sm:h-[420px] lg:h-[500px] rounded-xl bg-black border border-border/60 flex items-center justify-center overflow-hidden relative")
                 .attrs({ "data-fixed-media-stage": "true" })
@@ -359,13 +361,11 @@ const AnnotateDetailPanel = Html.component({
                 h.div.class("grid grid-cols-2 gap-2").children(
                   Button(h, {
                     size: "lg",
-                    class: "bg-emerald-600 hover:bg-emerald-500 text-white font-semibold",
+                    class: "bg-emerald-600 hover:bg-emerald-500 text-white font-semibold", props: { disabled: model.submitting },
                   })
-                    .disabled(model.submitting)
                     .on("click", () => DetailMsg.SubmitVerdict({ decision: "approve", verdict: "good" }))
                     .children(Icon(h, CheckIcon, { class: "size-4" }), "Good [G]"),
-                  Button(h, { variant: "destructive", size: "lg", class: "font-semibold" })
-                    .disabled(model.submitting)
+                  Button(h, { variant: "destructive", size: "lg", class: "font-semibold", props: { disabled: model.submitting } })
                     .on("click", () => DetailMsg.SubmitVerdict({ decision: "reject", verdict: "bad" }))
                     .children(Icon(h, XIcon, { class: "size-4" }), "Bad [B]"),
                 ),
@@ -400,8 +400,7 @@ const AnnotateDetailPanel = Html.component({
                   h.div.class("text-[11px] font-mono text-muted-foreground").children(
                     `Rubric: ${run.rubric_score !== null ? `${run.rubric_score}/100` : "-"} · ${run.factory_id}`,
                   ),
-                  Button(h, { variant: "outline", size: "xs" })
-                    .disabled(!h.props.nextRunId)
+                  Button(h, { variant: "outline", size: "xs", props: { disabled: !h.props.nextRunId } })
                     .on("click", () => DetailMsg.NextRun())
                     .children("Skip / Next [N]", Icon(h, ArrowRightIcon, { class: "size-3" })),
                 ),

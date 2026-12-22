@@ -28,8 +28,8 @@ const setup = async () => {
   await Effect.runPromise(runMigrations(db));
   db.raw
     .prepare(
-      `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', '[{"id":"draft","kind":"generate"}]', 'rb', datetime('now'))`,
+      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+       VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
     )
     .run();
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
@@ -66,7 +66,7 @@ describe("webhook triggers service", () => {
     expect(outcome.status).toBe("enqueued");
     const runId = outcome.runId ?? "";
     const run = runOf(runId);
-    expect(run).toMatchObject({ queue_id: "hooks-q", current_stage: "queued", status: "queued", root_run_id: runId });
+    expect(run).toMatchObject({ queue_id: "hooks-q", current_stage: "", status: "queued", root_run_id: runId });
 
     // With no idempotency header the delivery key is a hash of the exact body.
     const manifest = Schema.decodeUnknownSync(Manifest)(run.manifest_json);
@@ -99,15 +99,18 @@ describe("webhook triggers service", () => {
     db.raw.close();
   });
 
-  it("still enqueues once the factory row is gone, and refuses a trigger for an unknown factory", async () => {
-    const { db, webhooks, deliver, runOf } = await setup();
-    db.raw.prepare("DELETE FROM factories WHERE id = 'hook-fac'").run();
-    const outcome = await deliver(published);
-    expect(runOf(outcome.runId ?? "").current_stage).toBe("queued");
+  it("refuses a delivery once the factory row is gone, records none of it, and takes it when the factory is back", async () => {
+    const { db, webhooks, trigger, deliver } = await setup();
+    db.raw.prepare("UPDATE factories SET id = 'moved' WHERE id = 'hook-fac'").run();
+    await expect(deliver(published)).rejects.toMatchObject({ code: "bad_request", message: 'There is no factory "hook-fac"' });
+    expect(await Effect.runPromise(webhooks.listDeliveries(trigger.id, 0))).toEqual([]);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM factory_runs").get()).toEqual({ n: 0 });
 
-    const exit = await Effect.runPromiseExit(webhooks.createTrigger({ name: "Orphan", factoryId: "hook-fac" }));
-    expect(JSON.stringify(exit)).toContain('"code":"bad_request"');
-    expect(JSON.stringify(exit)).toContain('Unknown factory \\"hook-fac\\"');
+    const orphan = await Effect.runPromise(Effect.flip(webhooks.createTrigger({ name: "Orphan", factoryId: "hook-fac" })));
+    expect(orphan).toMatchObject({ code: "bad_request", message: 'There is no factory "hook-fac"' });
+
+    db.raw.prepare("UPDATE factories SET id = 'hook-fac' WHERE id = 'moved'").run();
+    expect(await deliver(published)).toMatchObject({ status: "enqueued" });
     db.raw.close();
   });
 });

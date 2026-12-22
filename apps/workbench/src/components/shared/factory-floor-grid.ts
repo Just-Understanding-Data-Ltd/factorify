@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent } from "@wb/components/ui/card";
-import { floorCounts } from "@wb/domain/run-status";
+import { currentStep, floorCounts } from "@wb/domain/run-status";
 import type { RunRow } from "@wb/domain/types";
 import { cn } from "@wb/lib/utils";
 
@@ -73,13 +73,14 @@ export const FactoryFloorGrid = <Msg>(
             .class("grid grid-cols-8 sm:grid-cols-16 lg:grid-cols-24 xl:grid-cols-32 gap-1")
             .attrs({ "data-factory-floor": "true" })
             .children(
-              tiles.map((r) =>
-                h.button
+              tiles.map((r) => {
+                const step = currentStep(r);
+                return h.button
                   .key(r.id)
                   .attr("type", "button")
                   .attr(
                     "title",
-                    `${r.title || r.id} [${r.status}] · stage: ${r.current_stage}${r.rubric_score !== null ? ` · score: ${r.rubric_score.toFixed(1)}` : ""}`,
+                    `${r.title || r.id} [${r.status}]${step === null ? "" : ` · step: ${step}`}${r.rubric_score !== null ? ` · score: ${r.rubric_score.toFixed(1)}` : ""}`,
                   )
                   .class(
                     cn(
@@ -87,8 +88,8 @@ export const FactoryFloorGrid = <Msg>(
                       TILE_STYLE[r.status] ?? "bg-zinc-800 border-zinc-700 hover:bg-zinc-700",
                     ),
                   )
-                  .on("click", () => opts.onSelectRun(r.id)),
-              ),
+                  .on("click", () => opts.onSelectRun(r.id));
+              }),
             ),
     ),
   );

@@ -16,6 +16,7 @@ import {
   toBanditState,
   type TwoLevelArmState,
 } from "@tx-agent-kit/bandit-arms";
+import { checkArmAgents, declaredAgents } from "../arm-agents";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";
@@ -26,8 +27,7 @@ const FREEZE_WINDOW_POSTS = 20;
 
 const badRequest = (message: string) => new ControlPlaneError({ code: "bad_request", message });
 
-const isJsonObject = (value: Schema.Json): value is Schema.JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isJsonObject = Schema.is(Schema.JsonObject);
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
@@ -85,7 +85,7 @@ export const evaluateFunnel = useCase({
 
 export const createBanditArm = useCase({
   ...contract.createBanditArm,
-  deps: ["telRepo", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["telRepo", "enterpriseRepo", "instrumentation", "bus", "providerCredentials"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const slug = input.slug.trim();
@@ -95,6 +95,12 @@ export const createBanditArm = useCase({
         Effect.mapError(() => badRequest("configJson must be valid JSON object")),
       );
       if (!isJsonObject(config)) return yield* badRequest("configJson must be a JSON object");
+      const factory = yield* deps.telRepo.getFactory(factoryId);
+      // A factory without a workflow has yet to say which agents it has.
+      if (factory && factory.workflow_name !== null) {
+        const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
+        yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError(badRequest));
+      }
       const canonical = Object.fromEntries(Object.entries(config).sort(([a], [b]) => a.localeCompare(b)));
       const configHash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
       const arm = yield* deps.telRepo.createBanditArm({

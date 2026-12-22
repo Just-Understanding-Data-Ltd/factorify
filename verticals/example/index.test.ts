@@ -1,0 +1,68 @@
+import { testWorkflow } from "@tx-agent-kit/sdk/testing";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { article } from "./index";
+
+const run = Effect.runPromise;
+const verdict = (score: number, ...problems: ReadonlyArray<string>) => ({ score, blockers: 0, problems });
+
+/** A writer that numbers its drafts, and a critic that gives these verdicts in turn. */
+const start = (...verdicts: ReadonlyArray<ReturnType<typeof verdict>>) => {
+  let judged = 0;
+  const written: Array<string | undefined> = [];
+  return Effect.map(
+    testWorkflow(article, {
+      input: {},
+      title: "Why rivers bend",
+      arm: { tone: "dry" },
+      passMark: 85,
+      agent: {
+        researcher: { facts: ["Water is lazy", "Banks wear away"] },
+        writer: (_ask, step) => `The ${step} text`,
+        critic: () => verdicts[judged++] ?? "",
+      },
+      command: ({ stdin }) => {
+        written.push(stdin);
+        return "";
+      },
+    }),
+    (test) => ({ test, written, lastAsked: (step: string) => test.asked().filter((ask) => ask.step === step).at(-1) }),
+  );
+};
+
+describe("the example article workflow", () => {
+  it("publishes the draft that a person approved", () =>
+    run(
+      Effect.gen(function* () {
+        const { test, written, lastAsked } = yield* start(verdict(90));
+        expect(test.state()).toEqual({ status: "waiting", waitingFor: ["human-review"] });
+        expect(lastAsked("draft-1")?.prompt).toContain('Write a dry 300-word article titled "Why rivers bend" from these facts only:\n\nWater is lazy\nBanks wear away');
+        expect(yield* test.approve("human-review")).toMatchObject({ status: "finished", value: { uri: "memory://article.md" } });
+        expect(written).toEqual(["The draft-1 text\n"]);
+      }),
+    ));
+
+  it("has the writer redo the work with the judge's notes, at most twice", () =>
+    run(
+      Effect.gen(function* () {
+        const { test, lastAsked } = yield* start(verdict(40, "too long"), verdict(60, "no dates"), verdict(70, "still no dates"));
+        expect(lastAsked("draft-2")?.prompt).toContain("changed:\ntoo long");
+        expect(lastAsked("draft-3")?.prompt).toContain("changed:\nno dates");
+        // One conversation: each draft carries on from the one before.
+        expect([lastAsked("draft-2"), lastAsked("draft-3")]).toMatchObject([{ agent: "writer", thread: { turn: 1 } }, { agent: "writer", thread: { turn: 2 } }]);
+        // No review and no file: the control plane fails a run whose last verdict turns the work down.
+        expect(test.state()).toEqual({ status: "finished", value: "The draft-3 text" });
+        expect(test.entries().map(({ name }) => name)).toEqual(["research", "draft-1", "eval-1", "draft-2", "eval-2", "draft-3", "eval-3"]);
+      }),
+    ));
+
+  it("goes back to the draft with a person's note, and keeps the research", () =>
+    run(
+      Effect.gen(function* () {
+        const { test, lastAsked } = yield* start(verdict(90), verdict(95));
+        expect(yield* test.sendBack("draft-1", "Start with the river")).toEqual({ status: "waiting", waitingFor: ["human-review"] });
+        expect(lastAsked("draft-1")?.prompt).toContain("Start with the river");
+        expect(test.asked().map(({ step }) => step)).toEqual(["research", "draft-1", "eval-1", "draft-1", "eval-1"]);
+      }),
+    ));
+});

@@ -1,3 +1,4 @@
+import { AGENT_PROTOCOLS } from "@tx-agent-kit/provider-registry/catalog";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
@@ -7,14 +8,6 @@ import { fmtBytes } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, PaperclipIcon, SendIcon, VideoIcon, XIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
-
-const PROTOCOLS = [
-  "claude-agent-rpc",
-  "codex-app-server",
-  "acp",
-  "pi-rpc",
-  "openai-compat",
-] as const;
 
 export const T3Composer = <Msg>(
   h: Html.H<Msg>,
@@ -113,7 +106,7 @@ export const T3Composer = <Msg>(
               "placeholder",
               opts.dragActive
                 ? "Drop PNG, JPEG, WebP, MP4, or WebM files to attach..."
-                : "Message agent to resume or fork this DAG stage, or drop images / videos here...",
+                : "Write to the agent, or drop images and videos here...",
             ),
           ),
 
@@ -138,17 +131,15 @@ export const T3Composer = <Msg>(
                 value: opts.protocol,
                 onChange: ({ value }) => opts.onProtocolChange(value),
               }).children(
-                PROTOCOLS.map((p) => NativeSelectOption(h).key(p).attr("value", p).children(p)),
+                AGENT_PROTOCOLS.map((p) => NativeSelectOption(h).key(p).attr("value", p).children(p)),
               ),
             ),
 
             h.div.class("flex items-center gap-1.5").children(
-              Button(h, { variant: "outline", size: "xs", class: "h-7" })
-                .disabled(opts.submitting || opts.uploading)
+              Button(h, { variant: "outline", size: "xs", class: "h-7", props: { disabled: opts.submitting || opts.uploading } })
                 .on("click", () => opts.onSubmit("fork"))
                 .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Fork"),
-              Button(h, { size: "xs", class: "h-7" })
-                .disabled(opts.submitting || opts.uploading)
+              Button(h, { size: "xs", class: "h-7", props: { disabled: opts.submitting || opts.uploading } })
                 .on("click", () => opts.onSubmit("resume"))
                 .children(
                   Icon(h, SendIcon, { class: "size-3" }),

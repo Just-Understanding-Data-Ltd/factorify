@@ -32,9 +32,17 @@ export const getRunHierarchy = contract({
   }),
 });
 
+export const listRunEntries = contract({
+  id: "runs.entries",
+  summary: "List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/entries" },
+  input: RunIdInput,
+});
+
 export const spawnChildRun = contract({
   id: "runs.spawnChild",
-  summary: "Spawn a sub-workflow run under a parent run's stage.",
+  summary: "Spawn a sub-workflow run under a parent run's step.",
   auth: "tailscale-operator",
   // The body's runId names the child, so the parent's path parameter has its own name.
   http: { method: "POST", path: "/v1/runs/:parentRunId/children", successStatus: 201 },
@@ -43,7 +51,7 @@ export const spawnChildRun = contract({
 
 export const listRunActivities = contract({
   id: "runs.listActivities",
-  summary: "List a run's activities, optionally for one stage, also grouped by stage.",
+  summary: "List a run's activities, optionally for one step, also grouped by step.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/activities" },
   input: Schema.Struct({ runId: Schema.String, stageId: Schema.optional(Schema.String) }),
@@ -51,7 +59,7 @@ export const listRunActivities = contract({
 
 export const recordRunActivity = contract({
   id: "runs.recordActivity",
-  summary: "Record or update one attempt of an activity a worker ran for a run's stage.",
+  summary: "Record or update one attempt of an activity a worker ran for a run's step.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/activities" },
   input: Schema.Struct({ ...RunActivityUpsertInputSchema.fields, ...RunIdInput.fields }),
@@ -67,7 +75,7 @@ export const listRunAttachments = contract({
 
 export const resumeRun = contract({
   id: "runs.resume",
-  summary: "Resume a run from a stage, or fork its agent session, optionally with a prompt and attachments.",
+  summary: "Resume a run from one of its steps (without one it carries on where it failed), or fork its agent session, optionally with a prompt and attachments.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/resume" },
   input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
@@ -98,6 +106,7 @@ export const terminateRun = contract({
 export const runContracts = [
   getRun,
   getRunHierarchy,
+  listRunEntries,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

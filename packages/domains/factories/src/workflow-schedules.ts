@@ -12,6 +12,7 @@ import {
   activeScheduleRunIds,
   cancelRunInTransaction,
   type FactoryEventEnvelope,
+  factoryRefusal,
   insertQueuedRootRun,
   RunCancellationError,
   runExistsForInput,
@@ -147,7 +148,7 @@ const triggerInTx = (
   scheduleId: string,
   now: Date,
   mode: TriggerMode,
-): ScheduleTriggerOutcome | undefined => {
+): ScheduleTriggerOutcome | WorkflowScheduleError | undefined => {
   const manual = mode.kind === "manual";
   const ts = now.toISOString();
   const row = selectSchedule(tx, scheduleId);
@@ -178,13 +179,22 @@ const triggerInTx = (
     nextRunAt,
     events,
   });
-  const countSkip = (kind: "skipped" | "missed"): ScheduleTriggerOutcome => {
+  const countSkip = (kind: "skipped" | "missed", why?: string): ScheduleTriggerOutcome => {
     tx.update(workflowSchedules)
-      .set({ skipped_runs: sql`${workflowSchedules.skipped_runs} + 1`, next_run_at: nextFire, updated_at: ts })
+      .set({
+        skipped_runs: sql`${workflowSchedules.skipped_runs} + 1`,
+        next_run_at: nextFire,
+        updated_at: ts,
+        ...(why === undefined ? {} : { last_error: why, buffered_pending: 0 }),
+      })
       .where(eq(workflowSchedules.id, row.id))
       .run();
     return outcome(kind, [], nextFire);
   };
+
+  // A schedule outlives its factory's workflow: an operator is told at once, a tick says so on the schedule.
+  const refusal = factoryRefusal(tx, row.factory_id);
+  if (refusal !== undefined) return manual ? badRequest(refusal) : countSkip("skipped", refusal);
 
   // A slot older than the catch-up window (after downtime) is skipped, not fired late.
   if (mode.kind === "tick" && slotDue && Date.parse(row.next_run_at) < now.getTime() - mode.catchUpWindowSec * 1000) {
@@ -272,7 +282,9 @@ const triggerInTx = (
 /** The schedules service on the control-plane database. */
 export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
   const fire = (scheduleId: string, now: Date, mode: TriggerMode) =>
-    attempt("tx", () => db.transaction((tx) => triggerInTx(tx, scheduleId, now, mode), { behavior: "immediate" }));
+    attempt("tx", () => db.transaction((tx) => triggerInTx(tx, scheduleId, now, mode), { behavior: "immediate" })).pipe(
+      Effect.flatMap((fired) => (fired instanceof WorkflowScheduleError ? Effect.fail(fired) : Effect.succeed(fired))),
+    );
 
   return {
     listSchedules: (): Effect.Effect<ReadonlyArray<WorkflowScheduleView>, WorkflowScheduleError> =>
