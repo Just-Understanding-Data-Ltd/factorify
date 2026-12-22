@@ -29,6 +29,9 @@ type Unleased<A> = A extends { readonly runId: string } ? Omit<A, "runId" | "att
 
 /** One attempt's view of its run's journal: the lease is already bound to it. */
 export interface RunJournal {
+  readonly runId: string;
+  /** Which attempt at the run this is: the number its lease was given. */
+  readonly attempt: number;
   readonly open: Effect.Effect<OpenRun, JournalError>;
   readonly startStep: (step: Unleased<StartStepInput>) => Effect.Effect<StartStepReply, JournalError>;
   readonly finishStep: (step: Unleased<FinishStepInput>) => Effect.Effect<FinishStepReply, JournalError>;
