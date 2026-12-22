@@ -268,7 +268,7 @@ export const describeProvider = (
       if (server) await expect(fetch(server.url)).rejects.toThrow("fetch failed");
     };
 
-    // @spec INV-TDISP-TOOLS-ARE-THE-TURNS-OWN
+    // @spec INV-WF-057
     it.runIf(capabilities.tools)("lends the agent the turn's tools, for as long as the turn lasts, and shows its calls", async () => {
       const given: Array<string> = [];
       const tool = toolThat((input) => Effect.sync(() => (given.push(JSON.stringify(input)), { text: "It costs 12 euros", isError: false })));
@@ -303,7 +303,7 @@ export const describeProvider = (
       expect(failure.message).toContain("without connecting to its tools");
     });
 
-    // @spec INV-TDISP-NO-TURN-WITHOUT-ITS-TOOLS
+    // @spec INV-WF-056
     it.runIf(!capabilities.tools)("refuses a turn with tools, which it cannot give its agent", async () => {
       const { trial, failure } = await failureIn("answers", { tools: [toolThat(() => Effect.die("never called"))] });
       expect(failure).toMatchObject({ reason: "unsupported", retryable: false });

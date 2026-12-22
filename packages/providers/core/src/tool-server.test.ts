@@ -52,7 +52,7 @@ describe("the tools of a turn", () => {
       expect(await ask("tools/call", { name: "other", arguments: {} })).toContain('"error"');
     }));
 
-  // @spec INV-TDISP-TOOLS-ARE-THE-TURNS-OWN
+  // @spec INV-WF-057
   it("answer nobody without the turn's token, from a web page, or under another name", () =>
     withServer([echo], async (server) => {
       const { port } = new URL(urlOf(server));
@@ -91,9 +91,9 @@ describe("the tools of a turn", () => {
       expect(await answerTo(5 * 1024 * 1024)).not.toContain('"result"');
     }));
 
-  // @spec INV-TDISP-TOOLS-ARE-THE-TURNS-OWN
+  // @spec INV-WF-057
   it("are gone when the turn ends, with the calls under way", async () => {
-    const stopped = vi.fn();
+    const stopped = vi.fn<() => void>();
     const begun = Deferred.makeUnsafe<void>();
     const slow: TurnTool = {
       ...echo,

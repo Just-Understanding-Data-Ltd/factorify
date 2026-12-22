@@ -1,4 +1,5 @@
 /** Has a fake program use the tools of its turn, found where the real program is told of them. */
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -42,17 +43,15 @@ const fromCodex = (): Given | undefined => {
 };
 
 /** pi runs an extension that registers one. */
-const fromPi = async (): Promise<Given | undefined> => {
+const fromPi = (): Given | undefined => {
   const extension = args.find((arg) => arg.endsWith(".js"));
   if (extension === undefined || !args.includes("builtin:mcp")) return undefined;
-  let given: Given | undefined;
-  const module: { default: (pi: { registerMcpServer: (name: string, server: typeof Server.Type) => void }) => void } = await import(pathToFileURL(extension).href);
-  module.default({
-    registerMcpServer: (_, { url, headers }) => {
-      given = { url, authorization: headers.Authorization, allows: listed("--tools") };
-    },
-  });
-  return given;
+  const registers = `import extension from ${JSON.stringify(pathToFileURL(extension).href)};
+    extension({ registerMcpServer: (name, server) => process.stdout.write(JSON.stringify({ name, ...server })) });`;
+  const { name, url, headers } = decode(Schema.Struct({ name: Schema.String, ...Server.fields }))(
+    execFileSync(process.execPath, ["--input-type=module", "--eval", registers], { encoding: "utf8" }),
+  );
+  return name === NAME ? { url, authorization: headers.Authorization, allows: listed("--tools") } : undefined;
 };
 
 const OpenCodeSettings = Schema.Struct({
@@ -74,10 +73,10 @@ const fromOpenCode = (): Given | undefined => {
   );
 };
 
-const given = async (): Promise<Given | undefined> => {
+const given = (): Given | undefined => {
   const config = after("--mcp-config");
   if (config !== undefined) return fromClaude(config);
-  return fromCodex() ?? (await fromPi()) ?? (variable("XDG_CONFIG_HOME") ? fromOpenCode() : undefined);
+  return fromCodex() ?? fromPi() ?? (variable("XDG_CONFIG_HOME") ? fromOpenCode() : undefined);
 };
 
 const Reply = Schema.Struct({
@@ -92,7 +91,7 @@ export const answerOfTool = async (): Promise<string | undefined> => {
   const wanted = written("tool");
   if (wanted === undefined) return undefined;
   const { name, input } = decode(Schema.Struct({ name: Schema.String, input: Schema.JsonObject }))(wanted);
-  const server = await given();
+  const server = given();
   if (server === undefined) return "It was given no tools";
   if (!server.allows(name)) return `It may not call ${name}`;
 

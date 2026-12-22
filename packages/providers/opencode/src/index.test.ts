@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acpSetting, acpStandIn, describeProvider, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { openCodeAgent, openCodeProvider } from "./index";
 
@@ -25,7 +26,7 @@ describe("OpenCode", { timeout: 30_000 }, () => {
       const { env } = openCodeAgent.isolateHome?.(home, isolatedHome, hasTools) ?? expect.unreachable();
       return readFileSync(join(env["XDG_CONFIG_HOME"] ?? "", "opencode", "opencode.json"), "utf8");
     };
-    expect(JSON.parse(settings(true))).toEqual({
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(settings(true))).toEqual({
       permissions: [
         { action: "*", resource: "*", effect: "ask" },
         { action: "factorify_*", resource: "*", effect: "allow" },

@@ -38,6 +38,7 @@ const Entries = Schema.Struct({
       startedAt: Schema.String,
       finishedAt: Schema.NullOr(Schema.String),
       artifact: Schema.NullOr(ArtifactSchema),
+      agents: Schema.optional(Schema.Json),
       outcome: Schema.NullOr(Schema.Struct({ ok: Schema.Boolean, value: Schema.optional(Schema.Json) })),
     }),
   ),
@@ -183,8 +184,8 @@ const asked = fs.readFileSync(0, "utf8");
 const file = ${JSON.stringify(asked)};
 const n = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\\n").length : 0;
 fs.appendFileSync(file, JSON.stringify(asked) + "\\n");
-const answer = (asked, n) => { ${answer} };
-console.log(JSON.stringify({ type: "result", session_id: "native-" + process.pid, result: answer(asked, n) }));
+const answer = async (asked, n) => { ${answer} };
+answer(asked, n).then((result) => console.log(JSON.stringify({ type: "result", session_id: "native-" + process.pid, result })));
 `;
     writeFileSync(join(bin, "claude.cjs"), program);
     fakeProgram(bin, "claude", [`exec '${process.execPath}' '${join(bin, "claude.cjs")}' "$@"`]);

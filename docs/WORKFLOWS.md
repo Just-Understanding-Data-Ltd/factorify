@@ -150,6 +150,40 @@ A step's own settings and an arm can say the same. T3 Code must be running on th
 - T3's models are listed after the first turn. T3 lists a few of each instance. An arm can change the settings of another one only when you have marked it as a favourite in T3.
 - T3 does not report tokens or cost, so a run shows none, and its budgets do not count what T3's logins use.
 
+### Tools of your own
+
+Give an agent functions of your workflow, and it can call them while it answers:
+
+```ts
+const lookUpPrice = Tool("look_up_price", {
+  description: "The price of a product",
+  input: Schema.Struct({ sku: Schema.String }),
+  run: ({ sku }) => prices.find(sku), // an Effect that answers with text
+});
+
+const Writer = Agent("writer", { instanceId: "claude", tools: [lookUpPrice] });
+
+yield* agent("draft", { agent: Writer, prompt: "Write an offer for A1." });
+yield* agent("check", { prompt: "Are the prices right?", tools: [lookUpPrice] }); // for this step only
+```
+
+- **`input`** is an object. What the agent sends is checked against it first, so `run` gets typed values. For an answer that is not text, give its schema as `output`.
+- **`run`** may do what a step's handler may: run a command, publish a file, ask another agent. When it fails, the agent is told why and goes on. Its time counts as the agent's, and it is stopped with the agent.
+- **A tool may be called twice**, by the agent or because the step is tried again. One that changes something must be safe to repeat. A finished step calls nothing again.
+- A name has letters, digits and `_`, at most 40. An agent's own tools and a step's go together, so no two may have one name.
+- A `thread` carried on has only the tools its own step gives.
+- An arm cannot change tools. A run shows their names under each step.
+
+Not every agent can be given tools. The step then fails before the agent starts, and says which agent it was:
+
+| Agent | Tools |
+| --- | --- |
+| Claude Code, Codex, pi, OpenCode | Yes |
+| A service with OpenAI's chat API | Yes, if its model can call functions |
+| Cursor, Kiro, Antigravity, T3 Code | No |
+
+An agent may use these tools and nothing else that it could not use without them.
+
 ### Trying other agents
 
 An arm can change an agent's settings by its name, so the bandit can find out what does a job best, without a change to the workflow. List the agents on the factory. These arms compare two models for the researcher, and two settings of one of them:
@@ -466,7 +500,7 @@ it("writes from the facts it was given", () =>
   ));
 ```
 
-`agent` answers by the name of a step or of an agent, with text, data or a function; one function for all of them works too. `test.asked()` lists what was asked, with the `agent`, `instanceId`, `model`, `reasoning`, `options` and `thread` of each question.
+`agent` answers by the name of a step or of an agent, with text, data or a function; one function for all of them works too. `test.asked()` lists what was asked, with the `agent`, `instanceId`, `model`, `reasoning`, `options`, `thread` and `tools` of each question. Your function can call a tool as the agent would: `tools[0].call({ sku: "A1" })` is an Effect that answers with `{ text, isError }`.
 
 Answer commands with `command`, published files with `file` and `generate` with `media`, which may say the `path`, `requestId` and `costMillicents`. `testWorkflow` puts together `memoryRun`, a journal in memory, and `testHost`, a machine that answers from the test. Both are exported too. When the run waits, `test.state()` says for what, and you carry it on with `approve`, `sendBack`, `signal`, `finishChild`, `failChild` or `passTime`. Each one replays the workflow from the top, as a worker would.
 

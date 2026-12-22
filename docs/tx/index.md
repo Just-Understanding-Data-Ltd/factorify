@@ -11,11 +11,11 @@
 
 ## Invariant Summary
 
-**Total invariants**: 124
+**Total invariants**: 128
 
 **By enforcement type**:
 
-- integration_test: 123
+- integration_test: 127
 - linter: 1
 
 **By subsystem**:
@@ -52,7 +52,7 @@
 - webhooks: 1
 - events: 1
 - queues: 5
-- agents: 2
+- agents: 5
 - checks: 5
-- engine: 1
+- engine: 2
 - spend: 1
