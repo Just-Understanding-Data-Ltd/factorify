@@ -58,13 +58,16 @@ const extractDeviceUserCode = (raw: string): string | undefined => {
   return m?.[1];
 };
 
-/** Whether each agent on this machine is signed in, without reading any ~/Desktop symlink or secret. */
-export const probeLocalProviderOAuthStatuses = (): Effect.Effect<ReadonlyArray<SignInStatus & { readonly providerId: string }>> =>
+/** Whether each of these agents is signed in on this machine by default, without reading any ~/Desktop symlink or secret. */
+export const probeLocalProviderOAuthStatuses = (asks: (providerId: string) => Effect.Effect<boolean> = () => Effect.succeed(true)): Effect.Effect<ReadonlyArray<SignInStatus & { readonly providerId: string }>> =>
   Effect.forEach(
     AGENT_PROVIDERS.flatMap(({ info, signIn }) => (signIn ? [{ providerId: info.id, signIn }] : [])),
-    ({ providerId, signIn }) => signIn.status(thisHost()).pipe(Effect.map((status) => ({ providerId, ...status }))),
+    ({ providerId, signIn }) =>
+      Effect.flatMap(asks(providerId), (asked) =>
+        asked ? Effect.map(signIn.status(thisHost()), (status) => [{ providerId, ...status }]) : Effect.succeed([]),
+      ),
     { concurrency: "unbounded" },
-  );
+  ).pipe(Effect.map((statuses) => statuses.flat()));
 
 /** The agents whose programs a shell with this environment would find, and the ones it would not. */
 export const findAgents = (env: ProviderHost["env"]) =>
@@ -123,8 +126,15 @@ export const createWorkerOAuthManager = (
     }
   };
 
+  /** A provider can say who is signed in only for its default home and program: with others, that is another account. */
+  const usesDefaults = (providerId: string): Effect.Effect<boolean> =>
+    client.resolveProviderCredential(providerId).pipe(
+      Effect.map(({ homePath, binaryPath }) => !homePath && !binaryPath),
+      Effect.orElseSucceed(() => false),
+    );
+
   const reportStatuses = (): Effect.Effect<void> =>
-    probeLocalProviderOAuthStatuses().pipe(
+    probeLocalProviderOAuthStatuses(usesDefaults).pipe(
       Effect.flatMap((providerStatuses) => client.updateOAuthFlow({ providerStatuses }).pipe(Effect.ignore)),
       Effect.ignore,
     );

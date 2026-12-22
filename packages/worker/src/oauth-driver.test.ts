@@ -60,19 +60,20 @@ describe("a provider's sign-in", () => {
 });
 
 describe("worker OAuth manager", () => {
-  it("leaves no login program behind when the worker stops, though it ignores SIGTERM", async () => {
+  it("leaves no login program behind when the worker stops, nor what it started, though they ignore SIGTERM", async () => {
     const dir = mkdtempSync(join(tmpdir(), "factorify-login-"));
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("HOME", dir);
     const pidFile = join(dir, "pid");
     try {
-      const binaryPath = fakeProgram(dir, "login", ["trap '' TERM", `echo $$ > '${pidFile}'`, "for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; done"]);
+      const binaryPath = fakeProgram(dir, "login", ["trap '' TERM", "sleep 20 &", `echo "$$ $!" > '${pidFile}'`, "wait"]);
       const { manager } = drive({ protocol: "cursor-acp", binaryPath });
       await Effect.runPromise(manager.pollAndDrive());
       await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()).toBeTruthy(), { timeout: 4_000 });
-      const pid = Number(readFileSync(pidFile, "utf8"));
+      const pids = readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
+      expect(pids).toHaveLength(2);
       manager.stopAll();
-      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2_000 });
+      for (const pid of pids) await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2_000 });
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
@@ -118,6 +119,40 @@ describe("worker OAuth manager", () => {
 describe("provider sign-in status probe", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  // The probe asks the program on the PATH about the default home, so its answer is another account's.
+  it.each([
+    ["a home of its own", { homePath: "/second-account" }],
+    ["a program of its own", { binaryPath: "/opt/second/claude" }],
+  ])("does not give the default account's state to a provider with %s", async (_, own) => {
+    const dir = mkdtempSync(join(tmpdir(), "factorify-probe-"));
+    fakeProgram(dir, "claude", [`echo '{"loggedIn":true,"email":"first@example.com"}'`]);
+    vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
+    vi.stubEnv("HOME", dir);
+    try {
+      const reportOf = async (settings: { readonly homePath?: string; readonly binaryPath?: string }) => {
+        const told: Array<{ readonly providerId: string; readonly oauthAccount?: string | null }> = [];
+        const manager = createWorkerOAuthManager(
+          {
+            pollOAuthFlows: () => Effect.succeed({ pendingFlows: [], submittedCodes: [], cancelledFlowIds: [] }),
+            resolveProviderCredential: (providerId) => Effect.succeed({ providerId, authMode: "oauth", ...(providerId === "claude" ? settings : {}) }),
+            updateOAuthFlow: ({ providerStatuses = [] }) => Effect.sync(() => void told.push(...providerStatuses)),
+          },
+          "w1",
+          (effect) => void Effect.runPromise(effect),
+        );
+        await Effect.runPromise(manager.reportStatuses());
+        manager.stopAll();
+        return told;
+      };
+      expect(await reportOf({})).toContainEqual(expect.objectContaining({ providerId: "claude", oauthAccount: "first@example.com" }));
+      const told = await reportOf(own);
+      expect(told.map(({ providerId }) => providerId)).toContain("codex");
+      expect(told.map(({ providerId }) => providerId)).not.toContain("claude");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // agy has no sign-in status command; the probe ran `agy --version` and reported any installed
