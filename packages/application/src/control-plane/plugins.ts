@@ -171,7 +171,7 @@ export const registerVerticalPlugin = (
           f.outputType,
           f.defaultRubricId,
           f.approvalMode,
-          f.autoApproveMinScore ?? 88,
+          f.autoApproveMinScore ?? null,
           plugin.id,
           f.workflow.name,
           f.workflow.version,

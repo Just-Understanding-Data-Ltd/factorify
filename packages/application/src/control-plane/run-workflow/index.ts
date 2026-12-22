@@ -317,13 +317,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       {
         mode: run.approval_mode === "auto_approve" ? "auto_approve" : "needs_human_approve",
         autoApproveIf: {
-          minRubricScore: run.auto_approve_min_score ?? factoryPassMark(orm, run.factory_id),
+          // The factory's own minimum always counts; the pass mark only for work that something scored.
+          minRubricScore: run.auto_approve_min_score ?? (verdict ? factoryPassMark(orm, run.factory_id) : undefined),
           maxBlockers: 0,
-          requireDeterministicPass: true,
         },
       },
-      // Nothing has judged this work, so no rule can approve it.
-      { rubricScore0to100: verdict?.score ?? 0, blockerCount: verdict?.blockers ?? 0, deterministicPassed: verdict !== undefined },
+      { rubricScore0to100: verdict?.score, blockerCount: verdict?.blockers ?? 0, deterministicPassed: true },
     );
   };
 

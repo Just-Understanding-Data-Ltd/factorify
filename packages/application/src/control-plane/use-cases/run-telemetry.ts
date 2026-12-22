@@ -3,7 +3,8 @@
  * workflow DAG with journal and sessions, and the outcome metrics recorded against it.
  */
 import { Effect } from "effect";
-import { toOtlpExport } from "@tx-agent-kit/factory-runs";
+import { correctArmReward } from "@tx-agent-kit/bandit-arms";
+import { insertRunMetric, rescoreRun, toOtlpExport } from "@tx-agent-kit/factory-runs";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/run-telemetry";
@@ -51,14 +52,25 @@ export const listRunMetrics = useCase({
 
 export const recordRunMetric = useCase({
   ...contract.recordRunMetric,
-  deps: ["execRepo", "runMetrics", "instrumentation", "bus"],
+  deps: ["db", "execRepo", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
       const run = yield* deps.execRepo.getRun(runId);
       if (!run) return yield* runNotFound(runId);
-      const out = yield* deps.runMetrics
-        .record({ runId, factoryId: run.factory_id, armId: run.arm_id, input })
-        .pipe(Effect.mapError(fromDomainError));
+      const isScore = input.metricKey === contract.SCORE_METRIC;
+      if (isScore && !(input.value >= 0 && input.value <= 100)) {
+        return yield* new ControlPlaneError({ code: "bad_request", message: "A run's score is a number from 0 to 100" });
+      }
+      const { orm } = deps.db;
+      const id = yield* deps.db.withImmediateTx(() => {
+        const of = { factoryId: run.factory_id, armId: run.arm_id };
+        if (isScore) {
+          const at = new Date().toISOString();
+          const scored = rescoreRun(orm, { runId, score: input.value, at });
+          if (scored?.rewarded) correctArmReward(orm, { ...of, before: scored.before, after: input.value, at });
+        }
+        return insertRunMetric(orm, { runId, ...of, input });
+      });
       yield* deps.instrumentation.emit({
         eventType: "metric_recorded",
         actor: "operator",
@@ -67,7 +79,7 @@ export const recordRunMetric = useCase({
         payload: { metricKey: input.metricKey, value: input.value, source: input.source },
       });
       deps.bus.emit("metric.recorded", { runId, metricKey: input.metricKey, value: input.value });
-      return { ok: true as const, ...out };
+      return { ok: true as const, id };
     }),
 });
 

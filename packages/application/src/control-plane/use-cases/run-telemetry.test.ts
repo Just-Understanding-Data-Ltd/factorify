@@ -97,6 +97,44 @@ describe("run telemetry use cases", () => {
     db.raw.close();
   });
 
+  // @spec INV-WF-037
+  it("scores a passed run after the fact, and moves its arm's reward by the difference", async () => {
+    const { db, deps, runId } = await setup();
+    db.raw
+      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, trials, successes, reward_sum, updated_at)
+        SELECT 'late', factory_id, 'late', '{}', 2, 2, 2, 'then' FROM factory_runs WHERE id = ?`)
+      .run(runId);
+    db.raw.prepare(`UPDATE factory_runs SET status = 'passed', published_at = 'then', arm_id = 'late', rubric_score = NULL WHERE id = ?`).run(runId);
+    const score = (value: number, metricKey = "score") => recordRunMetric.run(deps, { runId, metricKey, value, unit: "score", source: "manual" });
+    const reward = () => Number(db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'late'`).get()?.["reward_sum"]);
+    const state = () => db.raw.prepare(`SELECT status, rubric_score FROM factory_runs WHERE id = ?`).get(runId);
+
+    await run(score(40, "hook"));
+    expect(state()).toEqual({ status: "passed", rubric_score: null });
+    await run(score(40));
+    expect(state()).toEqual({ status: "passed", rubric_score: 40 });
+    expect(reward()).toBeCloseTo(1.4);
+    await run(score(90));
+    expect(reward()).toBeCloseTo(1.9);
+
+    expect(await failureOf(score(140))).toContain("0 to 100");
+    expect(state()).toEqual({ status: "passed", rubric_score: 90 });
+    db.raw.close();
+  });
+
+  it("keeps a score out of the arm's reward while the run has not passed", async () => {
+    const { db, deps, runId } = await setup();
+    db.raw
+      .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, trials, successes, reward_sum, updated_at)
+        SELECT 'late', factory_id, 'late', '{}', 1, 0, 0, 'then' FROM factory_runs WHERE id = ?`)
+      .run(runId);
+    db.raw.prepare(`UPDATE factory_runs SET status = 'failed', arm_id = 'late' WHERE id = ?`).run(runId);
+    await run(recordRunMetric.run(deps, { runId, metricKey: "score", value: 80, unit: "score", source: "manual" }));
+    expect(db.raw.prepare(`SELECT status, rubric_score FROM factory_runs WHERE id = ?`).get(runId)).toEqual({ status: "failed", rubric_score: 80 });
+    expect(db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'late'`).get()).toEqual({ reward_sum: 0 });
+    db.raw.close();
+  });
+
   it("returns spans as an OTLP export only when asked", async () => {
     const { db, deps, runId } = await setup();
     const plain = await run(listRunSpans.run(deps, { runId }));

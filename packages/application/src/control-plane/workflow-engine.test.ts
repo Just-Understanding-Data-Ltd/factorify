@@ -102,6 +102,32 @@ const runState = (db: SqliteDb, runId: string) =>
   )(db.raw.prepare(`SELECT status, current_stage, priority, manifest_json FROM factory_runs WHERE id = ?`).get(runId));
 
 describe("resume from a step", () => {
+  // @spec INV-DISPATCH-027
+  it("leaves a paused queue paused and the run in it, also when another queue is active", async () => {
+    const { db, deps } = await setup();
+    await Effect.runPromise(
+      deps.queueAndon.pushBatch("other", { factoryId: "fac", items: [{ runId: "run_b", title: "B", payloadJson: "{}" }] }),
+    );
+    journal(db, "run_a", ["draft"]);
+    setRun(db, "run_a", "failed", "draft");
+    for (const status of ["paused", "draining"]) {
+      db.raw.prepare(`UPDATE queues SET status = ?, consecutive_failures = 3 WHERE id = 'default'`).run(status);
+
+      const out = await Effect.runPromise(resumeRun.run(deps, { runId: "run_a", fromStage: "draft" }));
+
+      expect(out).toMatchObject({ ok: true, status: "queued" });
+      expect(db.raw.prepare(`SELECT queue_id, status FROM factory_runs WHERE id = 'run_a'`).get()).toEqual({
+        queue_id: "default",
+        status: "queued",
+      });
+      expect(db.raw.prepare(`SELECT status, consecutive_failures FROM queues WHERE id = 'default'`).get()).toEqual({
+        status,
+        consecutive_failures: 3,
+      });
+    }
+    db.raw.close();
+  });
+
   // @spec INV-DUR-005
   it("refuses a step the run never had with bad_request and writes nothing", async () => {
     const { db, deps } = await setup();

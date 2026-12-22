@@ -18,7 +18,6 @@ import {
   type SignalAwaiter,
   type SignalLimits,
 } from "@tx-agent-kit/factory-runs";
-import { reactivateQueue, resumeQueueFor } from "@tx-agent-kit/queues";
 import { type ApprovalResolveInput, ControlPlaneError } from "./schemas";
 import type { SqliteDb } from "./db/sqlite";
 
@@ -91,7 +90,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
             // The step a workflow goes back to is given what the operator asked for; naming a step is
             // asking for it again, with or without a note.
             note: params.note?.trim() || params.prompt?.trim() || (params.fromStage === undefined ? undefined : ""),
-            set: { queue_id: resumeQueueFor(db.orm, planned.plan.queueId), priority: "high" },
+            set: { priority: "high" },
           });
           if (!reset.ok) return { kind: reset.code, message: reset.message };
 
@@ -167,8 +166,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               });
             }
           }
-
-          reactivateQueue(db.orm, planned.plan.queueId, ts);
 
           return {
             kind: "ok" as const,

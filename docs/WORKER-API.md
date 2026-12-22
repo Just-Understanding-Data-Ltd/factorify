@@ -347,7 +347,7 @@ Response (200): `{"factoryId":"example-editorial","matches":[{"runId":"run_abc12
 
 **Record a generic metric observation against a run (also supports GET)** (Runs & DAG, auth: `tailscale-operator`)
 
-Accepts manual, export, webhook, api, website, or connector observations.
+Accepts manual, export, webhook, api, website, or connector observations. A metric with the key `score`, from 0 to 100, becomes the run's own score, so a run can finish without one and be scored later.
 
 - **Request Schema:** `MetricIngestInput`
 

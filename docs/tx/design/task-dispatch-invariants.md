@@ -182,6 +182,7 @@ is dropped, renamed or made NOT NULL.
 | INV-DISPATCH-024 | When retention runs, the control plane shall delete workflow_journal, workflow_signals, run_activities and run_spans rows only for runs in a terminal status whose updated_at is older than the retention period, and shall never delete a row belonging to a non-terminal run. (retention) | integration_test | packages/application/src/control-plane/db/run-retention.test.ts |
 | INV-DISPATCH-025 | The control plane shall keep factory_events and audit_log immutable: their triggers reject every UPDATE and DELETE, and retention never targets them. (retention) | integration_test | packages/application/src/control-plane/db/run-retention.test.ts |
 | INV-DISPATCH-026 | When a queue push repeats the factory and input of earlier runs without naming a runId, the control plane shall skip it as a duplicate while any of those runs is open, passed or rejected, and shall queue it as a new run when every one of them failed, timed out, or was cancelled or terminated. (api-idempotency) | integration_test | packages/application/src/control-plane/queues-andon.test.ts |
+| INV-DISPATCH-027 | When an operator resumes a run from a stage, the control plane shall leave the run in its own queue and that queue's status and failure count unchanged, so a run resumed on a paused queue waits until the queue itself is resumed. (workers) | integration_test | packages/application/src/control-plane/workflow-engine.test.ts |
 
 ## Failure Modes
 
@@ -260,6 +261,7 @@ Tests use the real control-plane schema on an in-memory SQLite database, never a
 | INV-DISPATCH-019..021 | packages/application/src/control-plane/db/workflow-schedules.test.ts | pause between read and fire creates nothing; stale slot skipped; cancel_other events and requests |
 | INV-DISPATCH-023 | packages/application/src/control-plane/use-cases/read-only.test.ts | checksum of every table equal before and after each GET use case |
 | INV-DISPATCH-024, 025 | packages/application/src/control-plane/db/run-retention.test.ts | open-run rows survive; old closed-run rows pruned; UPDATE and DELETE on factory_events and audit_log raise |
+| INV-DISPATCH-027 | packages/application/src/control-plane/workflow-engine.test.ts | a paused and a draining queue keep their status and failure count; the resumed run stays in its queue |
 
 ## Mutation checks
 Each slice proves its tests can fail: delete the guard (the capability subset check, the

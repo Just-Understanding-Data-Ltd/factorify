@@ -231,6 +231,11 @@ invariants:
     enforcement: integration_test
     subsystem: agents
     test_ref: packages/worker/src/agent-instances.test.ts
+  - id: INV-WF-037
+    rule: "A score shall be optional: a run whose workflow finishes without a verdict passes, and a review of an `auto_approve` factory approves it, unless the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/control-plane/use-cases/run-telemetry.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
@@ -240,6 +245,7 @@ failure_modes:
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it."
 
 edge_cases:
+  - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."
   - "An entry that started before X finished cannot have used X's value, so going back to X keeps it, even if it finished later."
   - "A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created."
   - "A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it."

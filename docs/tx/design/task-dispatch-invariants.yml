@@ -279,6 +279,11 @@ invariants:
     enforcement: integration_test
     subsystem: api-idempotency
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
+  - id: INV-DISPATCH-027
+    rule: "When an operator resumes a run from a stage, the control plane shall leave the run in its own queue and that queue's status and failure count unchanged, so a run resumed on a paused queue waits until the queue itself is resumed."
+    enforcement: integration_test
+    subsystem: workers
+    test_ref: packages/application/src/control-plane/workflow-engine.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."

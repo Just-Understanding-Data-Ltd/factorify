@@ -23,4 +23,10 @@ describe("the factory's approval rule", () => {
     );
     expect(fallbackHuman.action).toBe("needs_human_approve");
   });
+
+  it("auto_approve passes unscored work unless the gate names a score to reach", () => {
+    const unscored = { rubricScore0to100: undefined, blockerCount: 0, deterministicPassed: true };
+    expect(evaluateApprovalGate({ mode: "auto_approve", autoApproveIf: { maxBlockers: 0 } }, unscored).action).toBe("auto_approved");
+    expect(evaluateApprovalGate({ mode: "auto_approve", autoApproveIf: { minRubricScore: 80 } }, unscored).action).toBe("needs_human_approve");
+  });
 });

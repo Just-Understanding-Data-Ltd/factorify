@@ -94,6 +94,7 @@ the run by one worker.
 | INV-WF-034 | A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable. (files) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-035 | A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change. (agents) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-036 | A worker shall register `agent:<instanceId>` for an instance only while it has a lane for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one lane, unless the instance has its own. (agents) | integration_test | packages/worker/src/agent-instances.test.ts |
+| INV-WF-037 | A score shall be optional: a run whose workflow finishes without a verdict passes, and a review of an `auto_approve` factory approves it, unless the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status. (checks) | integration_test | packages/application/src/control-plane/use-cases/run-telemetry.test.ts |
 
 ## Failure Modes
 
@@ -109,6 +110,7 @@ the run by one worker.
 
 | ID | Description |
 |-----|-------------|
+| - | A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it. |
 | - | An entry that started before X finished cannot have used X's value, so going back to X keeps it, even if it finished later. |
 | - | A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created. |
 | - | A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it. |

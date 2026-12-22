@@ -3,7 +3,8 @@ export type ApprovalMode = "needs_human_approve" | "auto_approve";
 export interface ApprovalGateConfig {
   readonly mode: ApprovalMode;
   readonly autoApproveIf?: {
-    readonly minRubricScore?: number;
+    /** The score to reach. Without one, work that nothing scored passes too. */
+    readonly minRubricScore?: number | undefined;
     readonly maxBlockers?: number;
     readonly requireDeterministicPass?: boolean;
   };
@@ -11,7 +12,8 @@ export interface ApprovalGateConfig {
 }
 
 export interface GateMetricsInput {
-  readonly rubricScore0to100: number;
+  /** Undefined when nothing scored the work. */
+  readonly rubricScore0to100: number | undefined;
   readonly blockerCount: number;
   readonly deterministicPassed: boolean;
 }
@@ -30,18 +32,20 @@ export const evaluateApprovalGate = (
     return { action: "needs_human_approve", reason: "Gate requires explicit human approval" };
   }
   const cond = gate.autoApproveIf;
-  const minScore = cond?.minRubricScore ?? 0;
+  const minScore = cond?.minRubricScore;
   const maxBlockers = cond?.maxBlockers ?? Number.MAX_SAFE_INTEGER;
   const requireDet = cond?.requireDeterministicPass ?? false;
 
-  const passesScore = metrics.rubricScore0to100 >= minScore;
+  const score = metrics.rubricScore0to100;
+  const passesScore = minScore === undefined || (score !== undefined && score >= minScore);
+  const scored = score === undefined ? "no score" : `score ${score}`;
   const passesBlockers = metrics.blockerCount <= maxBlockers;
   const passesDet = !requireDet || metrics.deterministicPassed;
 
   if (passesScore && passesBlockers && passesDet) {
     return {
       action: "auto_approved",
-      reason: `Auto-approved (score ${metrics.rubricScore0to100} >= ${minScore}, blockers ${metrics.blockerCount} <= ${maxBlockers})`,
+      reason: `Auto-approved (${scored}${minScore === undefined ? "" : ` >= ${minScore}`}, blockers ${metrics.blockerCount} <= ${maxBlockers})`,
     };
   }
 
@@ -49,7 +53,7 @@ export const evaluateApprovalGate = (
   if (fallback === "reject") {
     return {
       action: "rejected",
-      reason: `Auto-approve criteria missed (score ${metrics.rubricScore0to100}, blockers ${metrics.blockerCount})`,
+      reason: `Auto-approve criteria missed (${scored}, blockers ${metrics.blockerCount})`,
     };
   }
   if (fallback === "rewind") {

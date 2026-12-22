@@ -29,7 +29,6 @@ describe("definePlugin", () => {
           outputType: "text/markdown",
           defaultRubricId: "essay-rubric",
           approvalMode: "needs_human_approve",
-          autoApproveMinScore: 70,
           workflow: article,
           agents: [{ name: "writer", instanceId: "codex-main" }],
         },

@@ -358,7 +358,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     path: "/v1/runs/{runId}/metrics",
     tag: "Runs & DAG",
     summary: "Record a generic metric observation against a run (also supports GET)",
-    description: "Accepts manual, export, webhook, api, website, or connector observations.",
+    description: "Accepts manual, export, webhook, api, website, or connector observations. A metric with the key `score`, from 0 to 100, becomes the run's own score, so a run can finish without one and be scored later.",
     auth: "tailscale-operator",
     successStatus: 201,
     requestSchemaName: "MetricIngestInput",

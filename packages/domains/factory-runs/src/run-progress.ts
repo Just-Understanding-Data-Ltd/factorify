@@ -140,3 +140,21 @@ export const recordRunScore = (
 ): void => {
   db.run(sql`UPDATE factory_runs SET rubric_score = ${verdict.score}, blocker_count = ${verdict.blockers}, updated_at = ${verdict.at} WHERE id = ${verdict.runId}`);
 };
+
+const ScoredRunRows = Schema.Array(Schema.Struct({ rubric_score: Schema.NullOr(Schema.Number), rewarded: Schema.Number }));
+
+/**
+ * Score a run after the fact, without touching its status. Gives the score it had, and whether its
+ * arm was rewarded for it: only a run that passed at a worker's hands was. Joins the caller's transaction.
+ */
+export const rescoreRun = (
+  db: ControlPlaneSqlite,
+  run: { readonly runId: string; readonly score: number; readonly at: string },
+): { readonly before: number | null; readonly rewarded: boolean } | undefined => {
+  const [row] = Schema.decodeUnknownSync(ScoredRunRows)(
+    db.all(sql`SELECT rubric_score, status = 'passed' AND published_at IS NOT NULL AS rewarded FROM factory_runs WHERE id = ${run.runId}`),
+  );
+  if (!row) return undefined;
+  db.run(sql`UPDATE factory_runs SET rubric_score = ${run.score}, updated_at = ${run.at} WHERE id = ${run.runId}`);
+  return { before: row.rubric_score, rewarded: row.rewarded === 1 };
+};

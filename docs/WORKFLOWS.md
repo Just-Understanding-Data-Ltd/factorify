@@ -236,7 +236,13 @@ The run is put down until someone answers, and no worker is held up meanwhile. `
 
 Sending a run back to step X forgets X and everything that started after X finished, because only that can have used its result. Everything else keeps its saved value. X then runs again. `agent` adds the reviewer's note and the previous version to its prompt; your own handlers find both in `StepContext` as `feedback`.
 
-With `approvalMode: "auto_approve"` on the factory, a review passes by itself when the last verdict scored at least `autoApproveMinScore` with no blockers. Work that nothing judged always waits for a person.
+With `approvalMode: "auto_approve"` on the factory, a review passes by itself when the last verdict reached the pass mark with no blockers, or when nothing judged the work. Set `autoApproveMinScore` to ask for that score instead; then work without a score waits for a person.
+
+To score a run after it finished, record the metric `score`:
+
+```sh
+pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"score","value":82,"unit":"score","source":"manual"}'
+```
 
 ## Waiting
 

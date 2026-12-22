@@ -95,9 +95,9 @@ export interface FactoryDefinition<Name extends string = string> {
     readonly config: ArmConfig<NoInfer<Name>>;
   }>;
   readonly version?: string;
-  /** Whether reviews wait for a person (the default) or pass by themselves when the verdict is good enough. */
+  /** Whether reviews wait for a person (the default) or pass by themselves, unless a verdict turned the work down. */
   readonly approvalMode?: "needs_human_approve" | "auto_approve";
-  /** The score from which a review passes by itself under "auto_approve"; the rubric's pass mark by default. */
+  /** The score a review needs to pass by itself under "auto_approve". Without it, a verdict needs the rubric's pass mark, and work without one passes. */
   readonly autoApproveMinScore?: number;
   readonly defaultAnnotationView?: AnnotationView;
 }
@@ -121,7 +121,7 @@ export interface VerticalPlugin {
     readonly outputType: OutputType;
     readonly defaultRubricId: string;
     readonly approvalMode: "needs_human_approve" | "auto_approve";
-    readonly autoApproveMinScore: number;
+    readonly autoApproveMinScore?: number;
     readonly defaultAnnotationView?: AnnotationView;
     readonly workflow: AnyWorkflow;
     readonly agents: ReadonlyArray<Agent>;
@@ -163,7 +163,7 @@ export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: P
     outputType: factory.outputType,
     defaultRubricId: rubricId(factory),
     approvalMode: factory.approvalMode ?? "needs_human_approve",
-    autoApproveMinScore: factory.autoApproveMinScore ?? factory.rubric.passMark,
+    ...(factory.autoApproveMinScore === undefined ? {} : { autoApproveMinScore: factory.autoApproveMinScore }),
     ...(factory.defaultAnnotationView ? { defaultAnnotationView: factory.defaultAnnotationView } : {}),
     workflow: factory.workflow,
     agents: factory.agents ?? [],

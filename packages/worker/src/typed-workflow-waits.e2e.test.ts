@@ -58,6 +58,24 @@ describe("a run that waits", () => {
     expect((await lab.entry("run_fair", "file")).outcome).toEqual({ ok: true, value: "sam, false" });
   }, 60_000);
 
+  // @spec INV-WF-037
+  it("is approved without a score, unless the factory names a score to reach", async () => {
+    const memo = workflow("memo", { version: 1, input: Nothing }, () =>
+      Effect.gen(function* () {
+        yield* step("write", Effect.succeed("a memo"));
+        return (yield* humanReview("approve")).by;
+      }),
+    );
+    const open = await openLab(pluginOf({ id: "memos", workflow: memo, approvalMode: "auto_approve" }));
+    await open.push("memos", "run_open");
+    await open.work("one", { workflows: [memo], lanes });
+    await open.until("run_open", "passed");
+    const strict = await openLab(pluginOf({ id: "memos", workflow: memo, approvalMode: "auto_approve", autoApproveMinScore: 90 }));
+    await strict.push("memos", "run_strict");
+    await strict.work("one", { workflows: [memo], lanes });
+    await strict.until("run_strict", "waiting-human-review");
+  }, 60_000);
+
   // @spec INV-WF-016
   it("sleeps without a worker, for no less than it was asked to", async () => {
     const nap = workflow("nap", { version: 1, input: Nothing }, () =>
