@@ -4,15 +4,10 @@ import { fileContext } from "../context.mjs";
 const DEFAULT_MODULE_LIMIT = 800;
 const COMPOSITION_OR_TEST_LIMIT = 2000;
 
-const GENERATED_PATTERNS = [
-  /\.generated\.[^/]+$/,
-  /(?:^|\/)generated\//,
-  /\.d\.ts$/,
-];
+const GENERATED_PATTERNS = [/\.d\.ts$/];
 
 const COMPOSITION_ROOT_PATTERNS = [
   /^apps\/[^/]+\/src\/(?:index|app|cli)\.[^/]+$/,
-  /^packages\/application\/src\/api\.[^/]+$/,
 ];
 
 const TEST_PATTERNS = [

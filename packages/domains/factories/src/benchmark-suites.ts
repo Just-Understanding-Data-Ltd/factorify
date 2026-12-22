@@ -11,7 +11,7 @@ import { activateArm, findArmFactoryId, listFactoryArms } from "@tx-agent-kit/ba
 import { factoryPassMark, findRunForBenchmark } from "@tx-agent-kit/factory-runs";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { BenchmarkComparisonMatrix, computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";
-import { benchmarkCases, benchmarkRuns, benchmarkSuites } from "./schema.control-plane";
+import { benchmarkCases, benchmarkRuns, benchmarkSuites } from "./schema";
 
 export type BenchmarkSuite = typeof benchmarkSuites.$inferSelect;
 export type BenchmarkCase = typeof benchmarkCases.$inferSelect;

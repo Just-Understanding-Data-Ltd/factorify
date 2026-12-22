@@ -1,146 +1,32 @@
-import { connect, type DatabaseBinding, type DatabaseClient } from "./driver";
-import { Context, Effect, Layer, Result, type Schema } from "effect";
-import { fromCause } from "./errors";
+import type { NodeSQLiteRunResult } from "drizzle-orm/node-sqlite";
+import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
 
-export {
-  connect,
-  openDatabaseBindings,
-  withDatabaseEnv,
-  openDatabaseEnv,
-  localDatabaseEnv,
-  authDatabaseProvider,
-  sqlLeastFunction,
-  sqlGreatestFunction,
-} from "./driver";
-export type { DatabaseBinding, DatabaseClient, PlatformEnv } from "./driver";
+/**
+ * The control plane's node:sqlite database through Drizzle (drizzle-orm/node-sqlite), or a
+ * transaction on it. Every query runs synchronously, so one `transaction(..., { behavior:
+ * "immediate" })` body is one BEGIN IMMEDIATE unit of work, as the control plane has always had.
+ */
+export type ControlPlaneSqlite = SQLiteAsyncDatabase<"sync", NodeSQLiteRunResult>;
 
-export {
-  AppHttpErrors,
-  AuthenticationError,
-  AuthorizationError,
-  ConflictError,
-  DatabaseError,
-  DomainError,
-  DomainErrorCode,
-  ExternalServiceError,
-  InsufficientCreditsError,
-  NotFoundError,
-  RateLimitError,
-  UnavailableError,
-  ValidationError,
-  failure,
-  fromCause,
-  required,
-  toHttpError,
-} from "./errors";
-export type { AppError } from "./errors";
+/** SQLITE_CONSTRAINT_PRIMARYKEY and SQLITE_CONSTRAINT_UNIQUE: the row already exists. */
+const DUPLICATE_ROW_ERRCODES = new Set([1555, 2067]);
 
-export { describeSqliteFailure } from "./control-plane-sqlite";
-export type { ControlPlaneSqlite } from "./control-plane-sqlite";
-
-/** Wrap an asynchronous vendor API exactly where it enters the Effect program. */
-export const attempt = <A>(operation: () => A | PromiseLike<A>) =>
-  Effect.tryPromise({
-    try: () => Promise.resolve(operation()),
-    catch: fromCause,
-  }).pipe(Effect.withSpan("infrastructure.call"));
-
-export class ControlDatabase extends Context.Service<
-  ControlDatabase,
-  { readonly client: DatabaseClient }
->()("@tx-agent-kit/runtime/index/ControlDatabase") {}
-
-export const controlDbLayer = (binding: DatabaseBinding) =>
-  Layer.succeed(ControlDatabase, { client: connect(binding) });
-
-export class Database extends Context.Service<
-  Database,
-  {
-    readonly control: DatabaseBinding;
-    readonly tenant: DatabaseBinding;
-    readonly tenantId: string;
-    readonly controlClient: DatabaseClient;
-    readonly tenantClient: DatabaseClient;
+/**
+ * Classify a failed control-plane SQLite operation. Drizzle wraps the driver's error in a
+ * DrizzleQueryError whose cause is the SQLite error, so the cause is read when there is one.
+ */
+export const describeSqliteFailure = (
+  op: string,
+  err: Error | string,
+): { readonly code: "conflict" | "db_error"; readonly message: string } => {
+  const failure = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+  const errcode = failure instanceof Error && "errcode" in failure ? failure.errcode : undefined;
+  if (typeof errcode === "number" && DUPLICATE_ROW_ERRCODES.has(errcode)) {
+    const column = failure instanceof Error ? failure.message.replace(/^UNIQUE constraint failed:\s*/, "") : "";
+    return { code: "conflict", message: `Already exists (${column})` };
   }
->()("@tx-agent-kit/runtime/index/Database") {}
-
-export const databaseContext = (
-  control: DatabaseBinding,
-  tenant: DatabaseBinding,
-  tenantId: string,
-) =>
-  Database.of({
-    control,
-    tenant,
-    tenantId,
-    controlClient: connect(control),
-    tenantClient: connect(tenant),
-  });
-
-export const dbLayer = (
-  control: DatabaseBinding,
-  tenant: DatabaseBinding,
-  tenantId: string,
-) => Layer.succeed(Database, databaseContext(control, tenant, tenantId));
-
-/** Run an Effect within an explicit scoped Layer boundary (invocation-local DB/tenant/request layers). */
-export const provideScoped = <A, E, R, LE>(
-  program: Effect.Effect<A, E, R>,
-  layer: Layer.Layer<R, LE>,
-): Effect.Effect<A, E | LE> =>
-  Effect.scoped(
-    Layer.build(layer).pipe(
-      Effect.flatMap((services) => Effect.provide(program, services)),
-    ),
-  );
-
-/** Promise boundary for vendor hooks, Worker entry points, CLI and test runners. */
-export const run = async <A, E>(program: Effect.Effect<A, E>) => {
-  const result = await Effect.runPromise(Effect.result(program));
-  if (Result.isFailure(result)) throw result.failure;
-  return result.success;
+  return {
+    code: "db_error",
+    message: `SQLite ${op} failed: ${failure instanceof Error ? failure.message : failure}`,
+  };
 };
-
-export { shardBindings } from "./env";
-export type { DatabaseEnv, EdgeEnv } from "./env";
-
-export type Actor = {
-  readonly userId: string;
-  readonly headers: Headers;
-  readonly keyTenantId?: string;
-  readonly permissions?: string[];
-  readonly credential?: "key" | "oauth";
-};
-
-export * from "./native";
-
-export type JsonValue = Schema.Json;
-export type JsonObject = Schema.JsonObject;
-
-export { canonicalJson, stripJsonc } from "./json";
-export { isLocalhostUrl } from "./url";
-export type { LocalhostUrlOptions } from "./url";
-
-export {
-  observe,
-  continueTrace,
-  currentTrace,
-  traceCarrier,
-  redactTelemetry,
-  resolveAllowedOtlpUrl,
-  resolveOtlpHeaders,
-  resolveTelemetry,
-  clearTelemetryCache,
-} from "./telemetry";
-export type {
-  CachedTelemetry,
-  TelemetryConfig,
-  TraceCarrier,
-} from "./telemetry";
-
-export { observedCallback } from "./telemetry-boundary";
-export { reportTelemetryExport } from "./telemetry-diagnostics";
-
-export { localStorageBindings } from "./local-storage";
-
-export { assertLocalEndpoint } from "./local-endpoint";

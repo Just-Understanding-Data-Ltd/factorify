@@ -13,7 +13,7 @@ import { insertQueuedRootRun } from "@tx-agent-kit/factory-runs";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { findControlPlaneFactory } from "./control-plane-factories";
-import { webhookDeliveries, webhookTriggers } from "./schema.control-plane";
+import { webhookDeliveries, webhookTriggers } from "./schema";
 import {
   mapWebhookToFactoryPayload,
   matchesWebhookFilters,

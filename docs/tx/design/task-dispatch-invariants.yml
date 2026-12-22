@@ -135,7 +135,7 @@ data_model: |
   header of packages/domains/factory-runs/src/control-plane-runs.ts), so drizzle-parity.test.ts does
   not cover it today; the factory_runs test helper introduced by durable-execution-invariants (slice
   DR1a) must include not_before, and when factory_runs gets its Drizzle declaration
-  (docs/design/control-plane-on-drizzle.md, step 3) that declaration must carry the column. No column
+  that declaration must carry the column. No column
   is dropped, renamed or made NOT NULL.
 
   ## New values in existing columns (no DDL change)

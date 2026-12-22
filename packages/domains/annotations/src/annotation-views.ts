@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { type AnnotationViewConfig, AnnotationViewConfigSchema, defaultAnnotationViewConfig } from "./annotation-view";
-import { annotationViews } from "./schema.control-plane";
+import { annotationViews } from "./schema";
 
 export class AnnotationViewError extends Data.TaggedError("AnnotationViewError")<{
   readonly code: "conflict" | "db_error";

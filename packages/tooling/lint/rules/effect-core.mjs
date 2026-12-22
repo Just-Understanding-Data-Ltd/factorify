@@ -24,13 +24,11 @@ const rule = {
       /\.test\.[cm]?tsx?$/.test(path) ||
       !(
         /^packages\/domains\/[^/]+\/src\//.test(path) ||
-        (path.startsWith("packages/application/src/") &&
-          !path.endsWith("/auth.ts"))
+        path.startsWith("packages/application/src/")
       )
     )
       return {};
     const effectNames = new Set(["Effect"]);
-    const runtimeNamespaces = new Set();
     const runners = new Set();
     // Collect aliases before visiting calls, regardless of where imports appear.
     for (const node of context.sourceCode.ast.body) {
@@ -49,11 +47,6 @@ const rule = {
           if (binding.type === "ImportNamespaceSpecifier")
             effectNames.add(binding.local.name);
           if (importedName?.startsWith("run")) runners.add(binding.local.name);
-        }
-        if (source === "@tx-agent-kit/runtime") {
-          if (binding.type === "ImportNamespaceSpecifier")
-            runtimeNamespaces.add(binding.local.name);
-          if (importedName === "run") runners.add(binding.local.name);
         }
       }
     }
@@ -85,30 +78,9 @@ const rule = {
           (callee.type === "Identifier" && runners.has(callee.name)) ||
           (callee.type === "MemberExpression" &&
             callee.object.type === "Identifier" &&
-            ((effectNames.has(callee.object.name) &&
-              memberName(callee)?.startsWith("run")) ||
-              (runtimeNamespaces.has(callee.object.name) &&
-                memberName(callee) === "run")));
+            effectNames.has(callee.object.name) &&
+            memberName(callee)?.startsWith("run"));
         if (!isRun) return;
-        // Better Auth's createAuth({...}) Promise callbacks in application.ts sit at the vendor boundary.
-        if (path === "packages/application/src/application.ts") {
-          const ancestors = /** @type {import("../types.ts").AstNode[]} */ (
-            context.sourceCode.getAncestors(node)
-          );
-          const insideCreateAuth = ancestors.some(
-            (ancestor) =>
-              ancestor.type === "CallExpression" &&
-              ancestor.callee.type === "Identifier" &&
-              ancestor.callee.name === "createAuth",
-          );
-          const insideEffectGen = ancestors.some(
-            (ancestor) =>
-              ancestor.type === "CallExpression" &&
-              ancestor.callee.type === "MemberExpression" &&
-              memberName(ancestor.callee) === "gen",
-          );
-          if (insideCreateAuth && !insideEffectGen) return;
-        }
         context.report({ node, messageId: "run" });
       },
     };

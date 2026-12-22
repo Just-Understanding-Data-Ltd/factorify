@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { workflowViews } from "./schema.control-plane";
+import { workflowViews } from "./schema";
 import {
   defaultWorkflowDetailViewConfig,
   WorkflowDetailViewConfigSchema,

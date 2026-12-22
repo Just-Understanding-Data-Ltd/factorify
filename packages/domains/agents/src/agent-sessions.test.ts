@@ -11,7 +11,7 @@ import {
   openRunSession,
   reactivateSession,
 } from "./agent-sessions";
-import { agentSessions, agentThreads } from "./schema.control-plane";
+import { agentSessions, agentThreads } from "./schema";
 import { createAgentSessionsFactory, createAgentThreadsFactory } from "./testing";
 
 // The control plane creates these tables with hand-written DDL that drizzle-parity.test.ts holds

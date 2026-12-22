@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeRunHierarchy, type RunActivityStatus } from "./run-hierarchy";
-import { runActivities } from "./schema.control-plane";
+import { runActivities } from "./schema";
 import { codeOf, createControlPlaneRunsTable, createControlPlaneTable, seedRun } from "./testing";
 
 const openDb = () => {

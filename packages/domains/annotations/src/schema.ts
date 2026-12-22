@@ -1,21 +1,19 @@
-import { table, text, integer, index } from "@tx-agent-kit/runtime/schema";
+import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const annotations = table(
-  "annotations",
-  {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull(),
-  createdAt: integer("created_at").notNull(),
-  runId: text("runId").notNull(),
-  rubricId: text("rubricId").notNull(),
-  artifactSha256: text("artifactSha256").notNull(),
-  verdict: text("verdict").notNull(),
-  annotatorEmail: text("annotatorEmail").notNull(),
-  criteriaOverridesJson: text("criteriaOverridesJson").notNull(),
-  notes: text("notes").notNull(),
-  timestampSec: integer("timestampSec").notNull(),
-  },
-  (t) => [index("annotations_tenant").on(t.tenantId, t.createdAt)],
-);
+/**
+ * Tables of the control plane's SQLite database. Property keys equal the column names. The columns match the hand-written
+ * DDL in packages/application/src/control-plane/db/migrations.ts, which drizzle-parity.test.ts
+ * checks until Drizzle migrations own this database.
+ */
 
-export const tenantTables = { annotations };
+/** The layout of a factory's annotation screen, as AnnotationViewConfig JSON. */
+export const annotationViews = sqliteTable("annotation_views", {
+  factory_id: text("factory_id").primaryKey(),
+  /** The live layout. */
+  config_json: text("config_json").notNull(),
+  updated_at: text("updated_at").notNull(),
+  /** The layout the factory's vertical last supplied; Reset restores it. Added by ensureColumns. */
+  plugin_config_json: text("plugin_config_json"),
+});
+
+export const controlPlaneTables = { annotationViews };

@@ -19,7 +19,7 @@ import {
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
-import { workflowSchedules } from "./schema.control-plane";
+import { workflowSchedules } from "./schema";
 
 export type WorkflowSchedule = typeof workflowSchedules.$inferSelect;
 type SchedulePriority = WorkflowSchedule["priority"];

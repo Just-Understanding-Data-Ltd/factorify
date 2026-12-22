@@ -2,10 +2,8 @@
  * Control-plane annotations other domains write while they resolve a run (an approval gate's
  * human verdict). They take the caller's Drizzle handle, so they join its transaction.
  *
- * The control-plane annotations table has no Drizzle definition yet: its name collides with the
- * edge annotations scaffold in ./schema.ts, which has a different shape (see
- * docs/design/control-plane-on-drizzle.md, step 4). Until then the statement is parameterised
- * Drizzle `sql`. Callers keep this signature when the body moves to the converged table.
+ * The annotations table has no Drizzle definition yet, so the statement is parameterised Drizzle
+ * `sql`. Callers keep this signature when it gets one.
  */
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";

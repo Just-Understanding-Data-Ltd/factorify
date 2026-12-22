@@ -10,6 +10,9 @@ const decodeJsonObject = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObje
 const decodeJsPlugins = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ jsPlugins: Schema.Array(Schema.String) })),
 );
+const root = resolve(import.meta.dirname, "../../..");
+const oxlint = resolve(dirname(createRequire(import.meta.url).resolve("oxlint/package.json")), "bin/oxlint");
+
 /** The repository's .oxlintrc.json with its plugin paths made absolute, for a fixture copy. */
 const fixtureOxlintConfig = async (root: string): Promise<string> => {
   const text = await readFile(join(root, ".oxlintrc.json"), "utf8");
@@ -33,166 +36,62 @@ const decodeOxlintReport = Schema.decodeSync(
   ),
 );
 
-it("loads the configured plugin in real Oxlint and reports named rules at source locations", async () => {
-  const root = resolve(import.meta.dirname, "../../..");
+/** Real Oxlint over a fixture repository, with the real configuration. */
+const lintFixture = (cwd: string, args: ReadonlyArray<string>) =>
+  spawnSync(process.execPath, [oxlint, ...args], { cwd, encoding: "utf8", timeout: 20_000 });
+
+const writeFixture = async (fixture: string, files: Readonly<Record<string, string>>) => {
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(fixture, path)), { recursive: true });
+    await writeFile(join(fixture, path), content);
+  }
+};
+
+it("reports the configured rules through real Oxlint, where each problem is", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-lint-"));
   try {
-    await mkdir(join(fixture, "packages/domains/notes/src"), {
-      recursive: true,
+    await writeFixture(fixture, {
+      "pnpm-workspace.yaml": "packages:\n  - packages/domains/*\n",
+      ".oxlintrc.json": await fixtureOxlintConfig(root),
+      "packages/domains/notes/package.json": JSON.stringify({ name: "@tx-agent-kit/notes" }),
+      "packages/domains/notes/src/service.ts":
+        "// A service that throws.\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\n",
+      "packages/domains/notes/src/service.test.ts": "export type FixtureInput = any;\n",
+      "packages/application/src/control-plane/notes.ts":
+        "export const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
+      "apps/control-plane/src/index.ts": "import { notes } from '@tx-agent-kit/notes'; export const all = notes;\n",
+      "apps/workbench/src/page.ts": "import { eq } from 'drizzle-orm'; export const same = eq;\n",
     });
-    await mkdir(join(fixture, "apps/web/src"), { recursive: true });
-    await mkdir(join(fixture, "apps/api/src"), { recursive: true });
-    await mkdir(join(fixture, "packages/application/src"), { recursive: true });
-    await writeFile(
-      join(fixture, "pnpm-workspace.yaml"),
-      "packages:\n  - packages/domains/*\n",
-    );
-    await writeFile(join(fixture, ".oxlintrc.json"), await fixtureOxlintConfig(root));
-    await writeFile(
-      join(fixture, "packages/domains/notes/src/service.ts"),
-      "// Boundary fixture\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\nexport const list = (db: { select: () => { from: (t: object) => { offset: (n: number) => object } } }, t: object) => db.select().from(t).offset(10);\n",
-    );
-    await writeFile(
-      join(fixture, "packages/domains/notes/src/api.ts"),
-      "import { secrets } from './schema.internal'; export { secrets };\n",
-    );
-    await writeFile(
-      join(fixture, "apps/api/src/index.ts"),
-      "import { HttpApiBuilder } from 'effect/http-api';\nexport default { async fetch(req: Request) { return HttpApiBuilder.toWebHandler(ApiLive).handler(req); } };\n",
-    );
-    await writeFile(
-      join(fixture, "apps/web/src/page.tsx"),
-      "import { drizzle } from 'drizzle-orm/d1'; export { drizzle };\n",
-    );
-    await writeFile(
-      join(fixture, "packages/application/src/operation.ts"),
-      "export type Handler = () => Promise<any>;\nexport const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
-    );
-    // Explicit `any` is banned everywhere, including tests and the auth vendor boundary.
-    await writeFile(
-      join(fixture, "packages/application/src/auth.ts"),
-      "export type VendorInput = any;\n",
-    );
-    await writeFile(
-      join(fixture, "packages/domains/notes/src/service.integration.test.ts"),
-      "export type FixtureInput = any;\n",
-    );
-    const require = createRequire(import.meta.url);
-    const binary = resolve(
-      dirname(require.resolve("oxlint/package.json")),
-      "bin/oxlint",
-    );
-    const result = spawnSync(
-      process.execPath,
-      [
-        binary,
-        "apps",
-        "packages",
-        "--format",
-        "json",
-        "--quiet",
-        "--threads",
-        "1",
-      ],
-      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
-    );
-    expect(result.error).toBeUndefined();
+    const result = lintFixture(fixture, ["apps", "packages", "--format", "json", "--quiet", "--threads", "1"]);
     expect(result.status, result.stderr || result.stdout).toBe(1);
-    const output = decodeOxlintReport(result.stdout);
-    expect(output.diagnostics).toHaveLength(10);
-    expect(
-      output.diagnostics.filter((diagnostic) =>
-        diagnostic.code.includes("no-explicit-any"),
-      ),
-    ).toHaveLength(4);
-    expect(
-      output.diagnostics.some((diagnostic) =>
-        diagnostic.code.includes("enforce-drizzle-list-query"),
-      ),
-    ).toBe(true);
-    expect(
-      output.diagnostics.some((diagnostic) =>
-        diagnostic.code.includes("no-raw-db-outside-domains"),
-      ),
-    ).toBe(true);
-    const core = output.diagnostics.find((diagnostic) =>
-      diagnostic.code.includes("effect-core"),
+    const found = decodeOxlintReport(result.stdout).diagnostics.map(
+      ({ code, filename, labels }) => `${filename}:${labels[0]?.span.line} ${/\(([^)]+)\)/.exec(code)?.[1]}`,
     );
-    expect(core?.filename.replaceAll("\\", "/")).toContain(
-      "packages/domains/notes/src/service.ts",
-    );
-    expect(core?.labels[0].span.line).toBe(2);
-    expect(
-      output.diagnostics.some((diagnostic) =>
-        diagnostic.code.includes("import-boundaries"),
-      ),
-    ).toBe(true);
-    expect(
-      output.diagnostics.some((diagnostic) =>
-        diagnostic.code.includes("api-surface"),
-      ),
-    ).toBe(true);
-    expect(
-      output.diagnostics.some((diagnostic) =>
-        diagnostic.code.includes("no-per-request-router-build"),
-      ),
-    ).toBe(true);
-    const nested = spawnSync(
-      process.execPath,
-      [
-        binary,
-        "src/page.tsx",
-        "--config",
-        join(fixture, ".oxlintrc.json"),
-        "--format",
-        "json",
-        "--quiet",
-      ],
-      { cwd: join(fixture, "apps/web"), encoding: "utf8", timeout: 20_000 },
-    );
+    expect(found.sort()).toEqual([
+      "apps/control-plane/src/index.ts:1 import-boundaries",
+      "apps/workbench/src/page.ts:1 import-boundaries",
+      "packages/application/src/control-plane/notes.ts:1 no-raw-db-outside-domains",
+      "packages/domains/notes/src/service.test.ts:1 no-explicit-any",
+      "packages/domains/notes/src/service.ts:2 effect-core",
+      "packages/domains/notes/src/service.ts:3 no-explicit-any",
+    ]);
+
+    // The rules know which package a file is in from wherever Oxlint is started.
+    const nested = lintFixture(join(fixture, "apps/workbench"), [
+      "src/page.ts", "--config", join(fixture, ".oxlintrc.json"), "--format", "json", "--quiet",
+    ]);
     expect(nested.status, nested.stderr || nested.stdout).toBe(1);
-    expect(JSON.parse(nested.stdout).diagnostics[0].code).toContain(
-      "import-boundaries",
-    );
-    await writeFile(
-      join(fixture, "packages/domains/notes/src/service.ts"),
-      "export const name = 'safe';\n",
-    );
-    await writeFile(
-      join(fixture, "packages/domains/notes/src/api.ts"),
-      "export const apiName = 'safe';\n",
-    );
-    await writeFile(
-      join(fixture, "apps/api/src/index.ts"),
-      "export const ok = true;\n",
-    );
-    await writeFile(
-      join(fixture, "apps/web/src/page.tsx"),
-      "import { Effect } from 'effect'; export const name = Effect.succeed('safe');\n",
-    );
-    await writeFile(
-      join(fixture, "packages/application/src/operation.ts"),
-      "export type Handler = () => Promise<{ id: string }>;\n",
-    );
-    await writeFile(
-      join(fixture, "packages/application/src/auth.ts"),
-      "export type VendorInput = { readonly id: string };\n",
-    );
-    await writeFile(
-      join(fixture, "packages/domains/notes/src/service.integration.test.ts"),
-      "export type FixtureInput = { readonly id: string };\n",
-    );
-    // The control plane reaches its application layer through the sanctioned server subpath.
-    await mkdir(join(fixture, "apps/control-plane/src"), { recursive: true });
-    await writeFile(
-      join(fixture, "apps/control-plane/src/index.ts"),
-      "import { makeEventBus } from '@tx-agent-kit/application/control-plane'; export const bus = makeEventBus;\n",
-    );
-    const valid = spawnSync(
-      process.execPath,
-      [binary, "apps", "packages", "--deny-warnings"],
-      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
-    );
+    expect(decodeOxlintReport(nested.stdout).diagnostics[0]?.code).toContain("import-boundaries");
+
+    await writeFixture(fixture, {
+      "packages/domains/notes/src/service.ts": "export type Handler = () => Promise<{ id: string }>;\n",
+      "packages/domains/notes/src/service.test.ts": "export type FixtureInput = { readonly id: string };\n",
+      "packages/application/src/control-plane/notes.ts": "import { notes } from '@tx-agent-kit/notes'; export const all = notes;\n",
+      "apps/control-plane/src/index.ts":
+        "import { makeEventBus } from '@tx-agent-kit/application/control-plane'; export const bus = makeEventBus;\n",
+      "apps/workbench/src/page.ts": "import { Effect } from 'effect'; export const name = Effect.succeed('safe');\n",
+    });
+    const valid = lintFixture(fixture, ["apps", "packages", "--deny-warnings"]);
     expect(valid.status, valid.stderr || valid.stdout).toBe(0);
   } finally {
     await rm(fixture, { recursive: true, force: true });
@@ -200,11 +99,10 @@ it("loads the configured plugin in real Oxlint and reports named rules at source
 });
 
 it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent guidance", async () => {
-  const root = resolve(import.meta.dirname, "../../..");
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-max-lines-"));
   try {
     await mkdir(join(fixture, "packages/domains/notes/src"), { recursive: true });
-    await mkdir(join(fixture, "apps/api/src"), { recursive: true });
+    await mkdir(join(fixture, "apps/control-plane/src"), { recursive: true });
     await writeFile(
       join(fixture, "pnpm-workspace.yaml"),
       "packages:\n  - packages/domains/*\n",
@@ -218,18 +116,9 @@ it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent gu
     // 900 code lines in a test file passes the 2,000-line test tier
     await writeFile(join(fixture, "packages/domains/notes/src/ok.test.ts"), lines(900));
     // 900 code lines in a composition root passes the 2,000-line composition tier
-    await writeFile(join(fixture, "apps/api/src/index.ts"), lines(900));
+    await writeFile(join(fixture, "apps/control-plane/src/index.ts"), lines(900));
 
-    const require = createRequire(import.meta.url);
-    const binary = resolve(
-      dirname(require.resolve("oxlint/package.json")),
-      "bin/oxlint",
-    );
-    const result = spawnSync(
-      process.execPath,
-      [binary, "apps", "packages", "--format", "json", "--quiet", "--threads", "1"],
-      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
-    );
+    const result = lintFixture(fixture, ["apps", "packages", "--format", "json", "--quiet", "--threads", "1"]);
     expect(result.status, result.stderr || result.stdout).toBe(1);
     const output = decodeOxlintReport(result.stdout);
     const maxLineDiags = output.diagnostics.filter((d) =>
@@ -289,16 +178,7 @@ it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", as
       ].join("\n") + "\n",
     );
 
-    const require = createRequire(import.meta.url);
-    const binary = resolve(
-      dirname(require.resolve("oxlint/package.json")),
-      "bin/oxlint",
-    );
-    const result = spawnSync(
-      process.execPath,
-      [binary, "apps", "--format", "json", "--quiet", "--threads", "1"],
-      { cwd: fixture, encoding: "utf8", timeout: 20_000 },
-    );
+    const result = lintFixture(fixture, ["apps", "--format", "json", "--quiet", "--threads", "1"]);
     expect(result.status, result.stderr || result.stdout).toBe(1);
     const output = decodeOxlintReport(result.stdout);
     const dtDiags = output.diagnostics.filter((d) =>

@@ -10,16 +10,13 @@ const root = process.cwd();
 new RuleTester({ cwd: root }).run("domain-layout", rule, {
   valid: [
     "packages/domains/notes/src/schema.ts",
-    "packages/domains/notes/src/schema.internal.ts",
     "packages/domains/notes/src/api.ts",
     "packages/domains/notes/src/service.ts",
     "packages/domains/notes/src/testing.ts",
     "packages/domains/notes/src/index.ts",
     "packages/domains/notes/src/service.test.ts",
-    "packages/domains/notes/src/service.integration.test.ts",
-    "packages/domains/notes/src/metering.ts",
     "packages/domains/application/src/service.ts",
-    "packages/application/src/operations/notes.ts",
+    "packages/application/src/control-plane/use-cases/notes.ts",
   ].map((file) => ({
     filename: resolve(root, file),
     code: "export const rule = 1;",

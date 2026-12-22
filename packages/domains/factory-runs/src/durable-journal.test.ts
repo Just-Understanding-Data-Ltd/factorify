@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeDurableWorkflow, recordStageOverride } from "./durable-workflow";
 import { forgetStageResults } from "./stale-run-work";
-import { workflowJournal } from "./schema.control-plane";
+import { workflowJournal } from "./schema";
 import { createWorkflowJournalFactory, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);

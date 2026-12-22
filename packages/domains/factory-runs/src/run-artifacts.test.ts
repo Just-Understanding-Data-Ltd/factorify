@@ -13,7 +13,7 @@ import {
   resolveRunAttachments,
   type RunArtifactInput,
 } from "./run-artifacts";
-import { artifacts } from "./schema.control-plane";
+import { artifacts } from "./schema";
 
 // The control plane creates this table with hand-written DDL that drizzle-parity.test.ts holds
 // equal to the Drizzle definition, so a table built from the definition is the same table.

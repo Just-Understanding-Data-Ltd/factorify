@@ -9,7 +9,7 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Prevent deep relative imports from escaping a workspace package or scripts boundary into another workspace package.",
+        "Prevent deep relative imports from escaping a workspace package into another workspace package.",
     },
     messages: {
       escape:

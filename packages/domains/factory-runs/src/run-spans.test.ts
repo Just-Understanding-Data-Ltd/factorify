@@ -5,7 +5,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeRunSpans, toOtlpExport, type RunSpan } from "./run-spans";
-import { runSpans } from "./schema.control-plane";
+import { runSpans } from "./schema";
 import { createRunSpansFactory } from "./testing";
 
 // The control plane creates this table with hand-written DDL that drizzle-parity.test.ts holds

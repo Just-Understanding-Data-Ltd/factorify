@@ -12,13 +12,10 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "types": [
-      "@cloudflare/workers-types",
-      "node",
-      "@cloudflare/vitest-plugin/types"
+      "node"
     ],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["apps/web/src/*"],
       "@wb/*": ["apps/workbench/src/*"]
     },
     "allowJs": true,
@@ -81,7 +78,7 @@
   "include": [
     "apps/**/*.ts",
     "packages/**/*.ts",
-    "scripts/**/*.ts",
+    "verticals/example/**/*.ts",
     "*.ts",
     "packages/tooling/lint/**/*.mjs"
   ],

@@ -29,7 +29,6 @@ require_ears = true
 test_patterns = [
   "apps/**/*.test.{ts,tsx}",
   "packages/**/*.test.{ts,tsx}",
-  "scripts/**/*.test.{ts,tsx}",
   "test/**/*.test.{ts,js,tsx,jsx}",
   "tests/**/*.py",
   "**/*_test.go",

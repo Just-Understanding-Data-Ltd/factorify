@@ -3,7 +3,7 @@ import { getTableColumns, getTableName } from "drizzle-orm";
 import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { controlPlaneSchema } from "@tx-agent-kit/db";
+import { controlPlaneSchema } from "./schema";
 import { makeWorkflowSchedules } from "@tx-agent-kit/factories";
 import { createWorkflowSchedulesFactory } from "@tx-agent-kit/factories/testing";
 import { createControlPlaneRunsTable } from "@tx-agent-kit/factory-runs/testing";

@@ -7,7 +7,7 @@ import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { factoryEvents } from "./schema.control-plane";
+import { factoryEvents } from "./schema";
 
 export type FactoryEvent = typeof factoryEvents.$inferSelect;
 

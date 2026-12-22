@@ -2,7 +2,7 @@
 import { fileContext, memberName, staticString } from "../context.mjs";
 
 const DB_METHODS = new Set(["select", "insert", "update", "delete"]);
-const DB_HANDLE_NAME = /^(?:db|tx|control|controlDb|tenantDb|shardDb|database)$/i;
+const DB_HANDLE_NAME = /^(?:db|tx|database)$/i;
 
 /** @type {import('../types.ts').Rule} */
 const rule = {
@@ -25,16 +25,13 @@ const rule = {
     if (
       !inScope ||
       /\.test\.[cm]?tsx?$/.test(path) ||
-      path.endsWith("/testing.ts") ||
-      path.includes("/generated/")
+      path.endsWith("/testing.ts")
     ) {
       return {};
     }
 
     /** @type {Set<string>} */
     const dbConstructors = new Set();
-    /** @type {Set<string>} */
-    const dbServices = new Set();
     let hasDrizzleContext = false;
 
     for (const node of context.sourceCode.ast.body) {
@@ -44,8 +41,7 @@ const rule = {
       if (
         source === "drizzle-orm" ||
         source.startsWith("drizzle-orm/") ||
-        source === "@tx-agent-kit/db" ||
-        /^@tx-agent-kit\/[^/]+\/schema(?:\.internal)?$/.test(source)
+        /^@tx-agent-kit\/[^/]+\/schema$/.test(source)
       ) {
         hasDrizzleContext = true;
       }
@@ -55,17 +51,6 @@ const rule = {
           specifier.imported.type === "Identifier"
             ? specifier.imported.name
             : specifier.imported.value;
-        if (source === "@tx-agent-kit/runtime" && imported === "connect") {
-          dbConstructors.add(specifier.local.name);
-          hasDrizzleContext = true;
-        }
-        if (
-          source === "@tx-agent-kit/runtime" &&
-          (imported === "Database" || imported === "ControlDatabase")
-        ) {
-          dbServices.add(specifier.local.name);
-          hasDrizzleContext = true;
-        }
         if (source.startsWith("drizzle-orm/") && imported === "drizzle") {
           dbConstructors.add(specifier.local.name);
           hasDrizzleContext = true;
@@ -83,13 +68,6 @@ const rule = {
         expr.type === "CallExpression" &&
         expr.callee.type === "Identifier" &&
         dbConstructors.has(expr.callee.name)
-      ) {
-        return true;
-      }
-      if (
-        expr.type === "YieldExpression" &&
-        expr.argument?.type === "Identifier" &&
-        dbServices.has(expr.argument.name)
       ) {
         return true;
       }
@@ -114,23 +92,9 @@ const rule = {
         }
       },
       CallExpression(node) {
-        // Track callback param in Database.use((db) => ...) / db.transaction((tx) => ...)
+        // Track the callback parameter of db.transaction((tx) => ...)
         if (node.callee.type === "MemberExpression") {
           const calleeMethod = memberName(node.callee);
-          if (
-            calleeMethod === "use" &&
-            node.callee.object.type === "Identifier" &&
-            dbServices.has(node.callee.object.name)
-          ) {
-            const cb = node.arguments[0];
-            if (
-              (cb?.type === "ArrowFunctionExpression" ||
-                cb?.type === "FunctionExpression") &&
-              cb.params[0]?.type === "Identifier"
-            ) {
-              dbVars.add(cb.params[0].name);
-            }
-          }
           if (calleeMethod === "transaction" && isDbReceiver(node.callee.object)) {
             const cb = node.arguments[0];
             if (

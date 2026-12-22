@@ -7,7 +7,7 @@ import { makeDurableWorkflow, type DurableWorkflow } from "./durable-workflow";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { TERMINAL_RUN_STATUSES, transitionRun } from "./run-state-machine";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { runActivities } from "./schema.control-plane";
+import { runActivities } from "./schema";
 import {
   codeOf,
   createControlPlaneTable,

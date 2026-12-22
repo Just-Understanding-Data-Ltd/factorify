@@ -10,7 +10,7 @@ import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { runActivities } from "./schema.control-plane";
+import { runActivities } from "./schema";
 
 /** run_activities.activity_kind of an attempt record. */
 export const ATTEMPT_ACTIVITY_KIND = "attempt";

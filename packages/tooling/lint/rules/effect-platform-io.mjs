@@ -17,18 +17,16 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Prefer @effect/platform-node FileSystem and Command over raw node:fs and node:child_process in CLI and local-runtime.",
+        "Prefer @effect/platform-node FileSystem and Command over raw node:fs and node:child_process in the CLI.",
     },
     messages: {
       platformIo:
-        "Avoid raw '{{specifier}}' in CLI and local-runtime code. Use @effect/platform-node (FileSystem, Command, Path) instead.",
+        "Avoid raw '{{specifier}}' in CLI code. Use @effect/platform-node (FileSystem, Command, Path) instead.",
     },
   },
   create(context) {
     const { path } = fileContext(context);
-    const inScope =
-      path.startsWith("apps/cli/src/") ||
-      path.startsWith("packages/local-runtime/src/");
+    const inScope = path.startsWith("apps/cli/src/");
     if (!inScope || /\.test\.[cm]?tsx?$/.test(path)) return {};
 
     /** @param {import('../types.ts').AstNode | null | undefined} node */

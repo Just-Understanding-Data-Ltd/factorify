@@ -5,7 +5,7 @@ import { makeDurableWorkflow } from "./durable-workflow";
 import { finishCancelRequest, requestRunCancel, terminateRun } from "./run-cancellation";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
-import { runActivities } from "./schema.control-plane";
+import { runActivities } from "./schema";
 import { codeOf, createControlPlaneTable, openDurableWorkflowDb, signalLimits } from "./testing";
 
 const AT = "2026-03-01T10:00:00.000Z";

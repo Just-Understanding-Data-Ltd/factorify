@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { serviceAccounts } from "./schema.control-plane";
+import { serviceAccounts } from "./schema";
 
 export type ServiceAccountRole = (typeof serviceAccounts.$inferSelect)["role"];
 

@@ -13,7 +13,7 @@ const BANNED_PACKAGES = [
 ];
 
 const CLIENT_FILE_PATTERN =
-  /(?:^|\/)(?:edge|auth|api)-?client\.[cm]?tsx?$/i;
+  /(?:^|\/)api-client\.[cm]?tsx?$/i;
 
 const FETCH_GLOBALS = new Set(["globalThis", "window", "self"]);
 
@@ -31,18 +31,18 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Enforce Effect UI discipline in apps/web/src: ban legacy React/MSW/Faker packages and raw fetch() outside client transports.",
+        "Enforce Effect UI discipline in apps/workbench/src: ban legacy React/MSW/Faker packages and raw fetch() outside client transports.",
     },
     messages: {
       legacyImport:
-        "Legacy UI dependency '{{specifier}}' is disallowed in apps/web/src. Use effect/ui and Effect HttpApiClient instead.",
+        "Legacy UI dependency '{{specifier}}' is disallowed in apps/workbench/src. Use effect/ui and Effect HttpApiClient instead.",
       rawFetch:
-        "Do not call raw fetch() directly in UI modules. Route HTTP calls through EdgeClient or AuthClient.",
+        "Do not call raw fetch() directly in UI modules. Route HTTP calls through lib/api-client.ts.",
     },
   },
   create(context) {
     const { path } = fileContext(context);
-    if (!path.startsWith("apps/web/src/")) return {};
+    if (!path.startsWith("apps/workbench/src/")) return {};
 
     const isTestFile = /\.test\.[cm]?tsx?$/.test(path);
     const isClientTransport =

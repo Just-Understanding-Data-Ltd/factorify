@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { makeFactoryEventLog } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import { isEmbeddingVector, makeRunEnrichments } from "./run-enrichments";
-import { factoryEvents, runEnrichments } from "./schema.control-plane";
+import { factoryEvents, runEnrichments } from "./schema";
 import { createFactoryEventsFactory, createRunEnrichmentsFactory } from "./testing";
 
 // The tables are created from their Drizzle definitions; drizzle-parity.test.ts in the application

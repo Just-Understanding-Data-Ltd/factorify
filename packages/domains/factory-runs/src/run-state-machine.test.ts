@@ -18,7 +18,7 @@ import {
   transitionRun,
   type RunStatus,
 } from "./run-state-machine";
-import { factoryEvents, workflowSignals } from "./schema.control-plane";
+import { factoryEvents, workflowSignals } from "./schema";
 import { createControlPlaneRunsTable, createControlPlaneTable } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";

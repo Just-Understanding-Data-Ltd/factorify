@@ -23,7 +23,7 @@ export const schemaTables = (
     if (
       !ts.isImportDeclaration(node) ||
       !ts.isStringLiteral(node.moduleSpecifier) ||
-      !["drizzle-orm/sqlite-core", "drizzle-orm/pg-core", "@tx-agent-kit/runtime/schema"].includes(node.moduleSpecifier.text)
+      node.moduleSpecifier.text !== "drizzle-orm/sqlite-core"
     )
       continue;
     const bindings = node.importClause?.namedBindings;
@@ -31,7 +31,7 @@ export const schemaTables = (
       namespaces.add(bindings.name.text);
     if (bindings && ts.isNamedImports(bindings))
       for (const binding of bindings.elements)
-        if ((binding.propertyName ?? binding.name).text === "sqliteTable" || (binding.propertyName ?? binding.name).text === "pgTable" || (binding.propertyName ?? binding.name).text === "table")
+        if ((binding.propertyName ?? binding.name).text === "sqliteTable")
           factories.add(binding.name.text);
   }
   const tables: TableDeclaration[] = [];
@@ -43,12 +43,12 @@ export const schemaTables = (
         (ts.isPropertyAccessExpression(node.expression) &&
           ts.isIdentifier(node.expression.expression) &&
           namespaces.has(node.expression.expression.text) &&
-          ["sqliteTable", "pgTable", "table"].includes(node.expression.name.text)) ||
+          node.expression.name.text === "sqliteTable") ||
         (ts.isElementAccessExpression(node.expression) &&
           ts.isIdentifier(node.expression.expression) &&
           namespaces.has(node.expression.expression.text) &&
           ts.isStringLiteral(node.expression.argumentExpression) &&
-          ["sqliteTable", "pgTable", "table"].includes(node.expression.argumentExpression.text));
+          node.expression.argumentExpression.text === "sqliteTable");
       const name = node.arguments[0];
       if (factory && name && ts.isStringLiteral(name))
         tables.push({ name: name.text, owner, path });
@@ -58,32 +58,15 @@ export const schemaTables = (
   visit(source);
   return tables;
 };
-export const checkOwnership = (
-  tables: readonly TableDeclaration[],
-  registered: readonly { name: string; owner: string }[],
-) => {
-  const failures: string[] = [],
-    owners = new Map<string, string>();
-  for (const table of registered) {
-    if (owners.has(table.name))
-      failures.push(`Duplicate table ownership: ${table.name}`);
-    owners.set(table.name, table.owner);
+/** Every table is declared once, by one domain. */
+export const checkOwnership = (tables: readonly TableDeclaration[]) => {
+  const declared = new Map<string, string>();
+  const failures: string[] = [];
+  for (const { name, path } of tables) {
+    const first = declared.get(name);
+    if (first === undefined) declared.set(name, path);
+    else failures.push(`${path}: table ${name} is already declared in ${first}`);
   }
-  const declarations = new Set<string>();
-  for (const table of tables) {
-    if (declarations.has(table.name))
-      failures.push(`${table.path}: duplicate table declaration ${table.name}`);
-    declarations.add(table.name);
-    if (!owners.has(table.name))
-      failures.push(`${table.path}: unregistered table ${table.name}`);
-    else if (owners.get(table.name) !== table.owner)
-      failures.push(
-        `${table.path}: table ${table.name} registered to wrong domain ${owners.get(table.name)}`,
-      );
-  }
-  for (const name of owners.keys())
-    if (!declarations.has(name))
-      failures.push(`Registered table has no domain declaration: ${name}`);
   return failures;
 };
 

@@ -6,7 +6,7 @@ import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { nextWeeklyResetMs } from "@tx-agent-kit/bandit-arms";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { providerQuotas } from "./schema.control-plane";
+import { providerQuotas } from "./schema";
 
 export type ProviderQuota = typeof providerQuotas.$inferSelect;
 

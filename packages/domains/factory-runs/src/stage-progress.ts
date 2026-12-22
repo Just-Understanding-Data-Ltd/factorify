@@ -9,7 +9,7 @@ import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { runStageIds } from "./run-version-pin";
-import { approvalGates, runActivities, workflowJournal } from "./schema.control-plane";
+import { approvalGates, runActivities, workflowJournal } from "./schema";
 
 const stageKey = (runId: string, stageId: string): string => `stage:${runId}:${stageId}`;
 

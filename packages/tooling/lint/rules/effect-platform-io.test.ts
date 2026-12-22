@@ -8,7 +8,6 @@ RuleTester.it = it;
 
 const root = process.cwd();
 const cliFile = resolve(root, "apps/cli/src/index.ts");
-const localRuntimeFile = resolve(root, "packages/local-runtime/src/state.ts");
 
 new RuleTester({ cwd: root }).run("effect-platform-io", rule, {
   valid: [
@@ -20,7 +19,7 @@ new RuleTester({ cwd: root }).run("effect-platform-io", rule, {
       `,
     },
     {
-      filename: localRuntimeFile,
+      filename: cliFile,
       code: "import { NodeServices } from '@effect/platform-node';",
     },
     {
@@ -28,7 +27,7 @@ new RuleTester({ cwd: root }).run("effect-platform-io", rule, {
       code: "import { readFile } from 'node:fs/promises';",
     },
     {
-      filename: resolve(root, "scripts/setup.ts"),
+      filename: resolve(root, "apps/studio-worker/src/subprocess.ts"),
       code: "import { execFile } from 'node:child_process';",
     },
   ],
@@ -44,12 +43,12 @@ new RuleTester({ cwd: root }).run("effect-platform-io", rule, {
       errors: [{ messageId: "platformIo" }],
     },
     {
-      filename: localRuntimeFile,
+      filename: cliFile,
       code: "import { spawn } from 'node:child_process';",
       errors: [{ messageId: "platformIo" }],
     },
     {
-      filename: localRuntimeFile,
+      filename: cliFile,
       code: "const cp = import('child_process');",
       errors: [{ messageId: "platformIo" }],
     },

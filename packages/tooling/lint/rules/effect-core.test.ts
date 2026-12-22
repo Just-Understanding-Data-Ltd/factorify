@@ -27,21 +27,13 @@ new RuleTester({ cwd: root }).run("effect-core", rule, {
       code: "const text = 'throw new Error(); Promise<any>; async; new Promise';",
     },
     {
-      filename: resolve(root, "packages/application/src/context.ts"),
-      code: "export { run } from '@tx-agent-kit/runtime';",
-    },
-    {
-      filename: resolve(root, "apps/api/src/index.ts"),
+      filename: resolve(root, "apps/control-plane/src/index.ts"),
       code: "const run = async () => { throw new Error('bad'); }; const p = new Promise((r) => r(1));",
-    },
-    {
-      filename: resolve(root, "packages/application/src/auth.ts"),
-      code: "const run = async () => Effect.runPromise(program);",
     },
     {
       filename: resolve(
         root,
-        "packages/domains/notes/src/service.integration.test.ts",
+        "packages/domains/notes/src/service.test.ts",
       ),
       code: "const test = async () => Effect.runPromise(program);",
     },
@@ -57,9 +49,6 @@ new RuleTester({ cwd: root }).run("effect-core", rule, {
     "import { Effect as Fx } from 'effect'; Fx.runPromise(program);",
     "import * as Fx from 'effect/Effect'; Fx.runSync(program);",
     "import { runPromise as execute } from 'effect/Effect'; execute(program);",
-    "import { run } from '@tx-agent-kit/runtime'; run(program);",
-    "import { run as exec } from '@tx-agent-kit/runtime'; exec(program);",
-    "import * as Runtime from '@tx-agent-kit/runtime'; Runtime.run(program);",
     "const p = new Promise((resolve) => resolve(1));",
     "const p = new globalThis.Promise((resolve) => resolve(1));",
   ].map((code) => ({ filename: service, code, errors: 1 })),

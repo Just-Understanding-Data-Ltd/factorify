@@ -15,7 +15,7 @@ import {
   type RunTransitionResult,
 } from "./run-state-machine";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { approvalGates, factoryEvents, runActivities, workflowSignals } from "./schema.control-plane";
+import { approvalGates, factoryEvents, runActivities, workflowSignals } from "./schema";
 import { createControlPlaneRunsTable, createControlPlaneTable } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";

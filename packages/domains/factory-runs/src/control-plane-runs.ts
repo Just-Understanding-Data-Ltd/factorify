@@ -2,11 +2,9 @@
  * Control-plane factory_runs operations that run creation (schedules, webhooks, arm selection) and
  * the run hierarchy need. They take the caller's Drizzle handle, so they join its transaction.
  *
- * The control-plane factory_runs table has no Drizzle definition yet: its name collides with the
- * edge factory_runs scaffold in ./schema.ts, which has a different shape (see
- * docs/design/control-plane-on-drizzle.md, step 3). Until then these statements are parameterised
- * Drizzle `sql` and every row is decoded with a schema. Callers keep these signatures when the
- * bodies move to the converged table.
+ * The factory_runs table has no Drizzle definition yet, so these statements are parameterised
+ * Drizzle `sql` and every row is decoded with a schema. Callers keep these signatures when it gets
+ * one.
  */
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";

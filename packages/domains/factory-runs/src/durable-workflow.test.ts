@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { makeDurableWorkflow, recordStageOverride, type DurableWorkflow } from "./durable-workflow";
-import { workflowJournal } from "./schema.control-plane";
+import { workflowJournal } from "./schema";
 import { forgetStageResults, supersedePendingApprovals } from "./stale-run-work";
 import {
   codeOf,

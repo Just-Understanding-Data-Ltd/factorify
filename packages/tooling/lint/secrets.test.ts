@@ -11,82 +11,48 @@ const FAKE_CF_ACCOUNT = ["0123abcd", "4567ef01", "89ab2345", "cdef6789"].join(
   "",
 );
 
-it("catches hardcoded 32-char Cloudflare account_id literals in scripts, wrangler configs and source files", () => {
-  expect(
-    checkFileForHardcodedSecrets(
-      "scripts/d1-remote-migrations.ts",
-      `const accountId =\n  process.env.CLOUDFLARE_ACCOUNT_ID ??\n  config.account_id ??\n  "${FAKE_CF_ACCOUNT}";\n`,
-    ),
-  ).toEqual([
-    expect.stringContaining("hardcoded Cloudflare account_id literal"),
-  ]);
-
-  expect(
-    checkFileForHardcodedSecrets(
-      "apps/api/wrangler.jsonc",
-      `{\n  "name": "api",\n  "account_id": "${FAKE_CF_ACCOUNT}"\n}\n`,
-    ),
-  ).toEqual([
-    expect.stringContaining("hardcoded Cloudflare account_id literal"),
-  ]);
-
-  expect(
-    checkFileForHardcodedSecrets(
-      "apps/api/src/index.ts",
-      `const accountId = "${FAKE_CF_ACCOUNT}";\n`,
-    ),
-  ).toEqual([
-    expect.stringContaining("hardcoded Cloudflare account_id literal"),
-  ]);
+it("catches a hardcoded 32-character Cloudflare account id near a name that says so", () => {
+  for (const source of [
+    `const accountId =\n  process.env.CLOUDFLARE_ACCOUNT_ID ??\n  config.account_id ??\n  "${FAKE_CF_ACCOUNT}";\n`,
+    `{\n  "account_id": "${FAKE_CF_ACCOUNT}"\n}\n`,
+  ])
+    expect(checkFileForHardcodedSecrets("apps/control-plane/src/index.ts", source)).toEqual([
+      expect.stringContaining("hardcoded Cloudflare account_id literal"),
+    ]);
+  expect(checkFileForHardcodedSecrets("apps/cli/src/ids.ts", `const id = "${FAKE_CF_ACCOUNT}";\n`)).toEqual([]);
 });
 
 it("catches live provider secrets and allows placeholder IDs, env vars and op:// references", () => {
   const fakeStripe = ["sk", "live", "AbCdEfGhIjKlMnOpQrStUvWx"].join("_");
   expect(
     checkFileForHardcodedSecrets(
-      "apps/api/src/billing.ts",
+      "apps/control-plane/src/keys.ts",
       `const key = "${fakeStripe}";`,
     ),
   ).toEqual([expect.stringContaining("Stripe live secret key")]);
 
   expect(
     checkFileForHardcodedSecrets(
-      "apps/api/wrangler.jsonc",
-      `{\n  "kv_namespaces": [{ "id": "00000000000000000000000000000001" }]\n}\n`,
+      "apps/control-plane/src/keys.ts",
+      `const accountId = "00000000000000000000000000000001";\n`,
     ),
   ).toEqual([]);
 
   expect(
     checkFileForHardcodedSecrets(
-      "scripts/provision.ts",
+      "apps/cli/src/provision.ts",
       `const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();\nconst secret = "op://api-keys/Cloudflare/token";\n`,
     ),
   ).toEqual([]);
 });
 
-it("scans a repository fixture while skipping test files and migrations", async () => {
+it("scans a repository, leaving out test files", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "agent-kit-secrets-"));
   try {
-    await mkdir(join(fixture, "scripts"), { recursive: true });
-    await mkdir(join(fixture, "packages/db/migrations/postgres"), {
-      recursive: true,
-    });
-    await writeFile(
-      join(fixture, "scripts/provision.ts"),
-      `const accountId = "${FAKE_CF_ACCOUNT}";\n`,
-    );
-    await writeFile(
-      join(fixture, "scripts/provision.test.ts"),
-      `const accountId = "${FAKE_CF_ACCOUNT}";\n`,
-    );
-    await writeFile(
-      join(fixture, "packages/db/migrations/postgres/snapshot.json"),
-      `{"account_id": "${FAKE_CF_ACCOUNT}"}\n`,
-    );
-
-    const failures = await scanHardcodedSecrets(fixture);
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toContain("scripts/provision.ts:1:");
+    await mkdir(join(fixture, "apps/cli/src"), { recursive: true });
+    for (const file of ["provision.ts", "provision.test.ts"])
+      await writeFile(join(fixture, "apps/cli/src", file), `const accountId = "${FAKE_CF_ACCOUNT}";\n`);
+    expect(await scanHardcodedSecrets(fixture)).toEqual([expect.stringContaining("apps/cli/src/provision.ts:1:")]);
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }

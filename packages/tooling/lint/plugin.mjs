@@ -1,42 +1,30 @@
 // @ts-check
-import apiSurface from "./rules/api-surface.mjs";
 import datatableUrlState from "./rules/datatable-url-state.mjs";
 import domainLayout from "./rules/domain-layout.mjs";
 import domainSchema from "./rules/domain-schema.mjs";
 import effectCore from "./rules/effect-core.mjs";
 import effectPlatformIo from "./rules/effect-platform-io.mjs";
 import effectUi from "./rules/effect-ui.mjs";
-import enforceDrizzleListQuery from "./rules/enforce-drizzle-list-query.mjs";
-import financialWrites from "./rules/financial-writes.mjs";
 import importBoundaries from "./rules/import-boundaries.mjs";
 import maxFileLines from "./rules/max-file-lines.mjs";
-import noPerRequestRouterBuild from "./rules/no-per-request-router-build.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
 import noRawSql from "./rules/no-raw-sql.mjs";
-import observedCallback from "./rules/observed-callback.mjs";
-import operationPolicy from "./rules/operation-policy.mjs";
 import validatedInput from "./rules/validated-input.mjs";
 import workspaceEscape from "./rules/workspace-escape.mjs";
 
 export default {
   meta: { name: "agent-kit" },
   rules: {
-    "api-surface": apiSurface,
     "datatable-url-state": datatableUrlState,
     "domain-layout": domainLayout,
     "domain-schema": domainSchema,
     "effect-core": effectCore,
     "effect-platform-io": effectPlatformIo,
     "effect-ui": effectUi,
-    "enforce-drizzle-list-query": enforceDrizzleListQuery,
-    "financial-writes": financialWrites,
     "import-boundaries": importBoundaries,
     "max-file-lines": maxFileLines,
-    "no-per-request-router-build": noPerRequestRouterBuild,
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
     "no-raw-sql": noRawSql,
-    "observed-callback": observedCallback,
-    "operation-policy": operationPolicy,
     "validated-input": validatedInput,
     "workspace-escape": workspaceEscape,
   },

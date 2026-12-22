@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultAnnotationViewConfig } from "./annotation-view";
 import { applyVerticalAnnotationView, makeAnnotationViews } from "./annotation-views";
-import { annotationViews } from "./schema.control-plane";
+import { annotationViews } from "./schema";
 
 // The control plane creates this table with hand-written DDL that drizzle-parity.test.ts holds
 // equal to the Drizzle definition, so a table built from the definition is the same table.

@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { makeAnnotationViews } from "@tx-agent-kit/annotations";
-import { controlPlaneSchema } from "@tx-agent-kit/db";
+import { controlPlaneSchema } from "./db/schema";
 import { runMigrations } from "./db/migrations";
 import { openSqliteDb } from "./db/sqlite";
 import { loadVerticalPluginsFromDir } from "./plugins";
