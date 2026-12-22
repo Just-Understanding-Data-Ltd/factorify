@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import { ANSWER, FORBIDDEN_SETTINGS, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { onTestFinished } from "vitest";
 import { recordsOf } from "./server";
 import { keepToken } from "./sign-in";
@@ -83,6 +83,51 @@ const MODELS = [
   },
   { providerInstanceId: "claude", displayName: null, models: [{ id: "model-b", options: [{ id: "effort", values: ["medium", "max"] }, { id: "contextWindow", values: ["200k", "1m"], default: "200k" }] }] },
 ];
+
+const atLeast = (minimum: number) => Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(minimum)));
+const optional = Schema.optionalKey;
+const RUN = { threadId: Schema.String, runId: Schema.String };
+
+/** What T3 0.1.16 takes, from the rules it publishes for the tools Factorify calls. It refuses anything else. */
+const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
+  orchestrator_capabilities: Schema.Struct({ search: optional(Schema.String) }),
+  t3_project_create: Schema.Struct({ title: Schema.String, workspaceRoot: Schema.String }),
+  t3_project_list: Schema.Struct({ cursor: atLeast(0), limit: atLeast(1) }),
+  t3_project_delete: Schema.Struct({ projectId: Schema.String, force: Schema.Boolean }),
+  t3_thread_launch: Schema.Struct({
+    projectId: Schema.String,
+    title: Schema.String,
+    runtimeMode: Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"]),
+    interactionMode: Schema.Literals(["default", "plan"]),
+    workspaceStrategy: Schema.Struct({ type: Schema.Literal("root") }),
+    modelSelection: optional(
+      Schema.Struct({ instanceId: Schema.String, model: Schema.String, options: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))) }),
+    ),
+    message: Schema.String.pipe(Schema.check(Schema.isMaxLength(120_000))),
+    clientRequestId: Schema.String,
+  }),
+  t3_thread_send: Schema.Struct({ threadId: Schema.String, message: Schema.String, clientRequestId: Schema.String }),
+  t3_thread_wait: Schema.Struct({ ...RUN, timeoutMs: Schema.Number, untilDelegatedWorkSettled: Schema.Boolean }),
+  t3_thread_read: Schema.Struct({
+    threadId: Schema.String,
+    view: Schema.Literals(["messages", "activity"]),
+    itemId: optional(Schema.String),
+    textOffset: optional(atLeast(0)),
+    afterPosition: optional(atLeast(-1)),
+    limit: optional(atLeast(1)),
+    runLimit: atLeast(1),
+    maxCharsPerItem: atLeast(1),
+  }),
+  t3_thread_interrupt: Schema.Struct({ threadId: Schema.String, stop: Schema.Boolean, reason: Schema.String, clientRequestId: Schema.String }),
+  t3_thread_force_stop: Schema.Struct(RUN),
+};
+/** What T3 says of a call that breaks its rules. */
+const misfit = (tool: string, input: Input): string | undefined => {
+  const rules = INPUTS[tool];
+  if (rules === undefined) return `Tool '${tool}' not found`;
+  const checked = Schema.decodeUnknownResult(rules, { onExcessProperty: "error" })(input);
+  return Result.isFailure(checked) ? `Invalid parameters for tool '${tool}': ${checked.failure.message}` : undefined;
+};
 
 const decodeBody = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 const Decision = Schema.Struct({
@@ -179,7 +224,7 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
     const { name, arguments: input } = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String, arguments: Schema.Record(Schema.String, Schema.Json) }))(params);
     calls.push({ tool: name, input });
     const taken = name === "t3_project_create" && [...projects.values()].includes(text(input["workspaceRoot"])) ? `Workspace already belongs to project` : undefined;
-    const refusal = refusals[name] ?? taken;
+    const refusal = misfit(name, input) ?? refusals[name] ?? taken;
     if (refusal !== undefined) return { isError: true, content: [{ type: "text", text: JSON.stringify({ code: "invalid_request", message: refusal }) }] };
     const answer = TOOLS[name]?.(input) ?? null;
     // T3 gives data both ways. An older client reads the text.

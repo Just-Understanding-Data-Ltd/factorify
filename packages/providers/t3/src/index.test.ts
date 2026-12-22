@@ -7,7 +7,7 @@ import { t3Provider } from "./index";
 import { recordsOf } from "./server";
 import { type FakeLook, type FakeT3, fakeT3, type FakeT3Options } from "./testing";
 
-describeProvider(t3Provider, (scene, dir) => fakeT3(scene, dir), (id, value) => `{"id":"${id}","value":${JSON.stringify(value)}}`, {
+describeProvider(t3Provider, (scene, dir) => fakeT3(scene, dir), (id, value) => `"${id}":${JSON.stringify(value)}`, {
   modelPrefix: "codex/",
   // T3 does not tell an MCP client how many tokens a run used.
   reportsUsage: false,
