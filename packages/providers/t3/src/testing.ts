@@ -85,7 +85,7 @@ const MODELS = [
 const decodeBody = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 const Decision = Schema.Struct({
   authorization: Schema.Struct({ client_id: Schema.String, redirect_uri: Schema.String, code_challenge: Schema.String, code_challenge_method: Schema.Literal("S256"), state: Schema.String }),
-  decision: Schema.Struct({ _tag: Schema.Literal("pairing-code"), access: Schema.String, code: Schema.String }),
+  decision: Schema.TaggedStruct("pairing-code", { access: Schema.String, code: Schema.String }),
 });
 const decodeDecision = Schema.decodeSync(Schema.fromJsonString(Decision));
 const text = (value: Json | undefined): string => (typeof value === "string" ? value : "");

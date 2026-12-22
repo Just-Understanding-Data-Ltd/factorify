@@ -119,10 +119,10 @@ const makeReader = (mcp: Mcp, threadId: string, turnId: string, log: TurnLog, st
       }
       return waits;
     }),
-    /** The run's last message, whole. A withdrawn one stays in the thread as cancelled. */
+    /** The run's last message, whole. A withdrawn one stays in the thread without its text. */
     answer: (runId: string | null) =>
       Effect.gen(function* () {
-        const last = [...messages.values()].filter((item) => item.runId === runId && item.status !== "cancelled" && item.text).at(-1);
+        const last = [...messages.values()].filter((item) => item.runId === runId && item.text).at(-1);
         let text = last?.text ?? "";
         let next = last?.nextTextOffset;
         while (last !== undefined && typeof next === "number") {

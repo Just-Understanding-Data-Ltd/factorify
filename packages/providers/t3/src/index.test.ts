@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { ANSWER, describeProvider, failureOf, type RequestChanges, type Scene, temporaryFolder, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { type FakeLook, type FakeT3, fakeT3, type FakeT3Options } from "./fake-t3";
 import { t3Provider } from "./index";
 import { recordsOf } from "./server";
+import { type FakeLook, type FakeT3, fakeT3, type FakeT3Options } from "./testing";
 
 describeProvider(t3Provider, (scene, dir) => fakeT3(scene, dir), (id, value) => `{"id":"${id}","value":${JSON.stringify(value)}}`, {
   modelPrefix: "codex/",
@@ -38,18 +38,19 @@ describe("T3 Code", { timeout: 30_000 }, () => {
     const { t3, workspacePath, run } = await attempt({}, { model: "codex/vendor/model-c", prompt: "Say hello\nto everyone" });
     expect(await run()).toMatchObject({ success: { text: ANSWER, nativeSessionId: "thread-1" } });
     expect([...t3.projects().values()]).toEqual([expect.stringMatching(new RegExp(`${workspacePath}$`))]);
-    expect(t3.calls("t3_thread_launch")).toEqual([
-      {
-        projectId: "project-1",
-        title: "Factorify: Say hello",
-        modelSelection: { instanceId: "codex", model: "vendor/model-c" },
-        runtimeMode: "approval-required",
-        interactionMode: "default",
-        workspaceStrategy: { type: "root" },
-        message: expect.stringMatching(/^Say hello\nto everyone\n\n\(Nobody watches this thread\./),
-        clientRequestId: expect.any(String),
-      },
-    ]);
+    const [launch, ...others] = t3.calls("t3_thread_launch");
+    expect(others).toEqual([]);
+    const { message, clientRequestId, ...rest } = launch ?? {};
+    expect(rest).toEqual({
+      projectId: "project-1",
+      title: "Factorify: Say hello",
+      modelSelection: { instanceId: "codex", model: "vendor/model-c" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+    });
+    expect(message).toMatch(/^Say hello\nto everyone\n\n\(Nobody watches this thread\./);
+    expect(clientRequestId).toMatch(/./);
   });
 
   it("leaves the model to T3 when a turn names none, and refuses one without its instance", async () => {
@@ -66,7 +67,7 @@ describe("T3 Code", { timeout: 30_000 }, () => {
   it("carries on in the same thread, and hands on only what is new in it", async () => {
     const { t3, run, outputs } = await attempt({}, { conversation: { nativeSessionId: "thread-old" } });
     expect(await run()).toMatchObject({ success: { text: ANSWER, nativeSessionId: "thread-old" } });
-    expect(t3.calls("t3_thread_send")).toEqual([{ threadId: "thread-old", message: "Say hello", clientRequestId: expect.any(String) }]);
+    expect(t3.calls("t3_thread_send")).toMatchObject([{ threadId: "thread-old", message: "Say hello" }]);
     expect(t3.calls("t3_thread_launch")).toEqual([]);
     expect(t3.projects().size).toBe(0);
     expect(JSON.stringify(outputs)).not.toMatch(/earlier/);
@@ -102,7 +103,9 @@ describe("T3 Code", { timeout: 30_000 }, () => {
 
   it("stops a thread that waits for a person, and says so", async () => {
     const { t3, run, isRunning } = await attempt({ looks: [{ ...running(said("May I?")), pendingRequests: 1 }] });
-    expect(failureOf(await run())).toMatchObject({ reason: "failed", retryable: false, message: expect.stringContaining("nobody is there to give it"), said: "May I?", nativeSessionId: "thread-1" });
+    const failure = failureOf(await run());
+    expect(failure).toMatchObject({ reason: "failed", retryable: false, said: "May I?", nativeSessionId: "thread-1" });
+    expect(failure.message).toContain("nobody is there to give it");
     expect(t3.calls("t3_thread_interrupt")).toMatchObject([{ threadId: "thread-1", stop: true }]);
     expect(isRunning()).toBe(false);
   });
@@ -184,7 +187,9 @@ describe("signing in to T3 Code", () => {
 
   it("never happens for a list of models, a status or a look whether T3 is there", async () => {
     const { t3, instance } = await attempt({ token: "none" });
-    expect(await Effect.runPromise(Effect.flip(t3Provider.models(instance)))).toMatchObject({ reason: "signed_out", message: expect.stringContaining("its first turn") });
+    const { reason, message } = await Effect.runPromise(Effect.flip(t3Provider.models(instance)));
+    expect(reason).toBe("signed_out");
+    expect(message).toContain("its first turn");
     expect(await Effect.runPromise(t3Provider.isPresent(instance))).toBe(true);
     const onPath = { ...instance.host, env: { PATH: join(t3.home, "..") } };
     expect((await Effect.runPromise(t3Provider.signIn?.status(onPath) ?? Effect.die("no sign-in"))).oauthStatus).toBe("unknown");
@@ -195,7 +200,8 @@ describe("signing in to T3 Code", () => {
     const { instance, run } = await attempt({ token: "none" });
     writeFileSync(instance.setup.binaryPath ?? "", "#!/bin/sh\necho 'PAIR-1234 no such command'\nexit 1\n");
     const failure = failureOf(await run());
-    expect(failure).toMatchObject({ reason: "signed_out", message: expect.stringMatching(/auth pairing create" made no code \(it ended with 1\)/) });
+    expect(failure.reason).toBe("signed_out");
+    expect(failure.message).toMatch(/auth pairing create" made no code \(it ended with 1\)/);
     expect(failure.message).not.toContain("PAIR-1234");
   });
 });
@@ -205,14 +211,18 @@ describe("a machine without T3 Code running", () => {
     const { t3, instance, run } = await attempt();
     rmSync(join(t3.home, "userdata", "server-runtime.json"));
     expect(await Effect.runPromise(t3Provider.isPresent(instance))).toBe(false);
-    expect(failureOf(await run())).toMatchObject({ reason: "failed", retryable: true, message: expect.stringMatching(/not running on this machine.*Start it/) });
+    const failure = failureOf(await run());
+    expect(failure).toMatchObject({ reason: "failed", retryable: true });
+    expect(failure.message).toMatch(/not running on this machine.*Start it/);
     expect(t3.seen()).toBe("");
   });
 
   it("is told apart from one whose T3 does not answer", async () => {
     const { t3, run } = await attempt();
     writeFileSync(join(t3.home, "userdata", "server-runtime.json"), JSON.stringify({ origin: "http://127.0.0.1:2" }));
-    expect(failureOf(await run())).toMatchObject({ reason: "failed", retryable: true, message: expect.stringMatching(/did not answer at http:\/\/127\.0\.0\.1:2\. .*ECONNREFUSED/) });
+    const failure = failureOf(await run());
+    expect(failure).toMatchObject({ reason: "failed", retryable: true });
+    expect(failure.message).toMatch(/did not answer at http:\/\/127\.0\.0\.1:2\. .*ECONNREFUSED/);
   });
 
   it("cannot be set to another host, or to pay with a key", () => {
