@@ -14,6 +14,8 @@ export interface WorkerCommandContext {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** The control plane the other commands talk to. */
   readonly baseUrl: string;
+  /** Which code this is. By default what the code says of itself. */
+  readonly version?: string;
   readonly print: (line: string) => void;
   /** Without it the worker runs until its process ends. */
   readonly stop?: AbortSignal;
@@ -87,7 +89,7 @@ const refusal = (error: WorkerStartError, url: string, token: WorkerToken | unde
     ? `${token ? `${error.message} from ${token.source}` : `The control plane at ${url} asks for a worker token, and none is set`}. Set FACTORIFY_WORKER_TOKEN to the token it was started with, or to one from 'factorify cp serviceAccounts.create --name <name> --role worker'.`
     : error.message;
 
-const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, { env, baseUrl, print }: WorkerCommandContext) {
+const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, { env, baseUrl, version, print }: WorkerCommandContext) {
   const fs = yield* FileSystem.FileSystem;
   const url = (flags.get("url") ?? baseUrl).replace(/\/$/, "");
   if (!URL.canParse(url)) return yield* Effect.fail(`Not a URL: ${url}. The control plane's address looks like http://127.0.0.1:4310`);
@@ -137,6 +139,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     id: env["FACTORIFY_WORKER_ID"] || undefined,
     name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
     hostSlug: env["FACTORIFY_HOST_SLUG"] || undefined,
+    version,
     pollIntervalMs,
     heartbeatIntervalMs,
     artifactsRoot: artifactsRoot ? resolve(artifactsRoot) : undefined,

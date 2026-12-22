@@ -1,6 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
+import { codeVersion } from "@factorify/config";
 import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
 import {
   type ControlPlaneCallOptions,
@@ -15,6 +16,7 @@ import {
 import { cancel } from "./commands/cancel";
 import { type Command, type CommandResult, printed, runCommand } from "./commands/command";
 import { diagnose } from "./commands/diagnose";
+import { install, uninstall } from "./commands/install";
 import { approve, reject, review, sendBack } from "./commands/review";
 import { status } from "./commands/status";
 import { update } from "./commands/update";
@@ -36,7 +38,9 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["cancel", cancel],
   ["watch", watch],
   ["verticals", verticals],
+  ["install", install],
   ["update", update],
+  ["uninstall", uninstall],
 ]);
 
 interface FactorifyCliOptions {
@@ -212,7 +216,7 @@ export const runFactorifyCli = async (
   argv: ReadonlyArray<string>,
   opts: FactorifyCliOptions = {},
 ): Promise<CommandResult> => {
-  const { env = process.env } = opts;
+  const { env = process.env, machine = thisMachine() } = opts;
   const baseUrl = (opts.baseUrl || env["FACTORIFY_URL"] || env["FACTORIFY_CONTROL_PLANE_URL"] || "http://127.0.0.1:4310").replace(/\/$/, "");
   const plane = makeControlPlane({
     baseUrl,
@@ -240,7 +244,16 @@ export const runFactorifyCli = async (
         "  factorify reject <run> [--note <why>]",
         "  factorify send-back <run> --note <what to change> [--to <step>]",
         "  factorify cancel <run> [--note <why>]",
-        "They speak to a person. For a script they take --json, and --help says more of each.",
+        "",
+        "This machine, and the others:",
+        "  factorify install control-plane      Keep the control plane running, as a service of launchd or systemd",
+        "  factorify install worker             The same for a worker",
+        "  factorify update [--check]           Bring this machine to the newest version, or say what is behind",
+        "  factorify update --all [--check]     The same on every machine that config.toml lists",
+        "  factorify uninstall control-plane    Stop and remove what install made",
+        "  factorify verticals                  What each vertical holds, and what does not load",
+        "",
+        "These speak to a person, and --help says more of each. For a script they take --json where there is something to read.",
         "",
         "The rest prints what the control plane answers:",
         "  factorify health",
@@ -252,7 +265,7 @@ export const runFactorifyCli = async (
         "  factorify runs list [--bucket human-approval] [--status <s>] [--factory <id>] [--limit 25] [--cursor <nextCursor>]",
         "  factorify runs show <runId>",
         "  factorify runs resume <runId> [--from <step>]",
-        "  factorify workers list | drain <workerId>",
+        "  factorify workers list | drain <workerId> | resume <workerId>",
         "  factorify worker start [--url <control plane>] (worker start --help lists the rest)",
         "  factorify bandits status [--factory <fid>] | select --factory <fid> | decay [--factory <fid>] [--factor 0.95]",
         "  factorify events list [--type <eventType>] [--run <runId>] [--factory <id>] [--worker <id>] [--limit 50] [--cursor <nextCursor>]",
@@ -265,7 +278,7 @@ export const runFactorifyCli = async (
   }
 
   const command = COMMANDS.get(group);
-  if (command) return runCommand(command, argv.slice(1), { env, plane, machine: opts.machine ?? thisMachine(), print: opts.print ?? (() => undefined), stop: opts.stop });
+  if (command) return runCommand(command, argv.slice(1), { env, plane, machine, print: opts.print ?? (() => undefined), stop: opts.stop });
 
   if (group === "skills" && sub === "install") {
     const targetRoot = resolve(getFlag(argv, "--dir") ?? ".agents/skills");
@@ -419,12 +432,16 @@ export const runFactorifyCli = async (
     if (sub === "drain" && target) {
       return toCliResult(await send(cp.workers.drainWorker, { workerId: target }));
     }
+    if (sub === "resume" && target) {
+      return toCliResult(await send(cp.workers.resumeWorker, { workerId: target }));
+    }
   }
 
   if (group === "worker") {
     return runWorkerCommand(argv.slice(1), {
       env,
       baseUrl,
+      version: codeVersion(machine.checkout),
       print: opts.print ?? (() => undefined),
       ...(opts.stop ? { stop: opts.stop } : {}),
     });
@@ -468,17 +485,14 @@ export const runFactorifyCli = async (
   return misused(`Unknown factorify command: ${argv.join(" ")}`);
 };
 
-const isDirectExec = Boolean(
-  process.argv[1] && resolve(process.argv[1]).endsWith("/factorify-cli.ts"),
-);
-
-if (isDirectExec) {
+/** Runs one command as this process, and ends the process with it. */
+export const runAsProgram = (argv: ReadonlyArray<string>, opts: Pick<FactorifyCliOptions, "machine"> = {}): void => {
   const stopping = new AbortController();
   // Only a worker needs time to finish or hand back its runs; any other command ends at once.
-  if (process.argv[2] === "worker") for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
+  if (argv[0] === "worker") for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
   // Whoever read the output, such as `head`, has had enough.
   else process.stdout.on("error", () => process.exit(1));
-  runFactorifyCli(process.argv.slice(2), { stop: stopping.signal, print: (line) => process.stdout.write(`${line}\n`) }).then(
+  runFactorifyCli(argv, { ...opts, stop: stopping.signal, print: (line) => process.stdout.write(`${line}\n`) }).then(
     (res) => {
       // Ending the process sooner drops what a pipe has not taken yet.
       process.stderr.write(res.stderr, () => process.stdout.write(res.stdout, () => process.exit(res.exitCode)));
@@ -488,4 +502,6 @@ if (isDirectExec) {
       process.exit(1);
     },
   );
-}
+};
+
+if (process.argv[1] && resolve(process.argv[1]).endsWith("/factorify-cli.ts")) runAsProgram(process.argv.slice(2));

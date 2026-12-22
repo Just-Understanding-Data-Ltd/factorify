@@ -16,8 +16,6 @@ export interface InstalledService extends Schema.Schema.Type<typeof Marker> {
   readonly node: string;
   /** Where its tools and agents are found. Both launchd and systemd give a service next to none. */
   readonly path: string;
-  /** Where launchd puts what it prints. systemd has its journal. */
-  readonly log: string;
 }
 
 const MARK = "Written by factorify install";
@@ -41,8 +39,11 @@ const commandOf = ({ node, envFile, role }: InstalledService): ReadonlyArray<str
 
 const xml = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-/** ProcessType: otherwise macOS slows down the processor and the disk for whatever a worker starts. */
-const launchdFile = (id: string, service: InstalledService): string =>
+/**
+ * `log` is the file that gets what it prints.
+ * ProcessType: otherwise macOS slows down the processor and the disk for whatever a worker starts.
+ */
+export const launchdFile = (id: string, service: InstalledService, log: string): string =>
   `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- ${markerOf(service)} -->
@@ -70,9 +71,9 @@ ${commandOf(service).map((part) => `    <string>${xml(part)}</string>`).join("\n
   <key>ExitTimeOut</key>
   <integer>20</integer>
   <key>StandardOutPath</key>
-  <string>${xml(service.log)}</string>
+  <string>${xml(log)}</string>
   <key>StandardErrorPath</key>
-  <string>${xml(service.log)}</string>
+  <string>${xml(log)}</string>
 </dict>
 </plist>
 `;
@@ -83,7 +84,7 @@ const word = (text: string): string => {
   return /^[\w@%+=:,./-]+$/.test(plain) ? plain : `"${plain.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 };
 
-const systemdFile = (service: InstalledService): string =>
+export const systemdFile = (service: InstalledService): string =>
   `# ${markerOf(service)}
 [Unit]
 Description=Factorify ${service.role}
@@ -98,5 +99,3 @@ RestartSec=10
 [Install]
 WantedBy=default.target
 `;
-
-export const serviceFile = (platform: string, id: string, service: InstalledService): string => (platform === "darwin" ? launchdFile(id, service) : systemdFile(service));

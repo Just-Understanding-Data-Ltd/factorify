@@ -6,7 +6,7 @@ import { codeVersion } from "@factorify/config";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import type { Machine } from "../machine/machine";
-import { serviceFile } from "../machine/service-files";
+import { systemdFile } from "../machine/service-files";
 import { factorifyRemote, makeMachine, said, type StandInProgram } from "../machine/testing";
 import { cliTests } from "./testing";
 import type { Vertical } from "./verticals";
@@ -75,7 +75,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup 
     [envFile("worker")]: `FACTORIFY_URL=${base}\nFACTORIFY_WORKER_ID=w1\n`,
   });
   const install = (id: string, role: "control-plane" | "worker", checkout = folder) =>
-    writeFiles(machine.home, { [`.config/systemd/user/${id}`]: serviceFile("linux", id, { role, checkout, envFile: envFile(role), node: "node", path: "/bin", log: "" }) });
+    writeFiles(machine.home, { [`.config/systemd/user/${id}`]: systemdFile({ role, checkout, envFile: envFile(role), node: "node", path: "/bin" }) });
   install(PLANE, "control-plane");
   install(WORKER, "worker");
 

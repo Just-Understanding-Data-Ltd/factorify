@@ -12,7 +12,8 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 | --- | --- | --- |
 | `FACTORIFY_BIND_HOST`, `FACTORIFY_PORT` | control plane | Where it listens. Default `127.0.0.1:4310` |
 | `FACTORIFY_ALLOWED_HOSTS` | control plane | Extra host names it answers to, separated by commas |
-| `FACTORIFY_SQLITE_PATH`, `FACTORIFY_CONFIG_PATH` | control plane | Where the database and settings live |
+| `FACTORIFY_SQLITE_PATH` | control plane | Where the database lives |
+| `FACTORIFY_CONFIG_PATH` | both | Where `config.toml` is. A worker looks there for the file with its token |
 | `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
 | `FACTORIFY_SECRETS_KEY` | control plane | The key that encrypts saved provider keys and webhook secrets, as 64 hex characters. Default: the file `~/.config/factorify/secrets.key`, made at the first start. With another key, what is already saved cannot be read |
@@ -22,6 +23,7 @@ A queue under `[[queues]]` that does not exist yet is made at the start. One tha
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
 | `FACTORIFY_QUEUES` | worker | [How much of each kind of work](#worker-queues) it does at once |
 | `FACTORIFY_WORKER_NAME` | worker | Tells two workers on one machine apart. It is part of the worker's id |
+| `FACTORIFY_WORKER_ID` | worker | The worker's whole id, for a machine whose name may change |
 | `FACTORIFY_HOST_SLUG` | worker | The machine's name, shown for the worker and part of its id. Default: the host name |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |
 | `ELEVENLABS_API_KEY` | worker | Lets it make speech, sound effects and music |

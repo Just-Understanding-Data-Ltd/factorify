@@ -87,6 +87,20 @@ describe("pnpm factorify", () => {
     expect(r.sent.at(-1)).toMatchObject({ method: "POST", path: "/v1/queues/default/push-csv" });
   });
 
+  it("drains a worker, and lets it take runs again", async () => {
+    const r = recorder();
+    for (const verb of ["drain", "resume"]) expect((await runFactorifyCli(["workers", verb, "w1"], r)).exitCode).toBe(0);
+    expect(r.sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /v1/workers/w1/drain", "POST /v1/workers/w1/resume"]);
+  });
+
+  it("names every command for a person in its help, and each says more of itself", async () => {
+    const { stdout } = await runFactorifyCli(["help"]);
+    for (const name of ["status", "diagnose", "watch", "review", "approve", "reject", "send-back", "cancel", "install", "update", "uninstall", "verticals"]) {
+      expect(stdout).toContain(`\n  factorify ${name}`);
+      expect((await runFactorifyCli([name, "--help"])).stdout).toMatch(new RegExp(`^Usage: factorify ${name}\\b`));
+    }
+  });
+
   it("exits 1 when the control plane refuses, and 2 for an unknown command", async () => {
     const r = recorder((path) => (path === "/v1/admin/backup-db" ? 409 : path === "/health" ? 500 : 200));
     expect((await runFactorifyCli(["backup-db"], r)).exitCode).toBe(1);
