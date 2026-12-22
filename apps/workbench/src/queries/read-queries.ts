@@ -38,10 +38,7 @@ import {
   SessionsTag,
   WorkflowsTag,
 } from "./tags";
-
-const optStr = Schema.optional(Schema.String);
-const optBool = Schema.optional(Schema.Boolean);
-const optNum = Schema.optional(Schema.Number);
+import { optBool, optNum, optStr } from "@wb/domain/field-schemas";
 
 export class DashboardQuery extends Query.Service<DashboardQuery>()("workbench/Dashboard", {
   success: DashboardSnapshotDataSchema,
@@ -57,7 +54,6 @@ export class DashboardQuery extends Query.Service<DashboardQuery>()("workbench/D
   );
 }
 
-
 export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/Schedules", {
   success: SchedulesListDataSchema,
   error: WorkbenchApiError,
@@ -72,7 +68,6 @@ export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/S
   );
 }
 
-
 export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/Factories", {
   success: Schema.Array(FactoryRowSchema),
   error: WorkbenchApiError,
@@ -86,7 +81,6 @@ export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/F
     }),
   );
 }
-
 
 /** The latest run of a factory whose runs are a typed workflow's, to show what the workflow does. */
 export class FactoryShapeQuery extends Query.Service<FactoryShapeQuery>()("workbench/FactoryShape", {
@@ -104,7 +98,6 @@ export class FactoryShapeQuery extends Query.Service<FactoryShapeQuery>()("workb
   );
 }
 
-
 export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/Approvals", {
   success: Schema.Array(ApprovalRowSchema),
   error: WorkbenchApiError,
@@ -118,7 +111,6 @@ export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/A
     }),
   );
 }
-
 
 export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/RunsList", {
   args: {
@@ -156,7 +148,6 @@ export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/Run
   );
 }
 
-
 export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery>()(
   "workbench/WorkflowHierarchy",
   {
@@ -179,7 +170,6 @@ export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery
   );
 }
 
-
 export class RunDetailQuery extends Query.Service<RunDetailQuery>()("workbench/RunDetail", {
   args: { runId: Schema.String },
   success: RunDetailDataSchema,
@@ -195,7 +185,6 @@ export class RunDetailQuery extends Query.Service<RunDetailQuery>()("workbench/R
   );
 }
 
-
 export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandits", {
   args: { factoryId: optStr },
   success: BanditsPageDataSchema,
@@ -210,7 +199,6 @@ export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandi
     }),
   );
 }
-
 
 export class EventsLogQuery extends Query.Service<EventsLogQuery>()("workbench/EventsLog", {
   args: { eventType: optStr, cursor: optStr },
@@ -231,7 +219,6 @@ export class EventsLogQuery extends Query.Service<EventsLogQuery>()("workbench/E
   );
 }
 
-
 export class SessionsListQuery extends Query.Service<SessionsListQuery>()("workbench/SessionsList", {
   args: { runId: optStr },
   success: Schema.Array(SessionRowSchema),
@@ -246,7 +233,6 @@ export class SessionsListQuery extends Query.Service<SessionsListQuery>()("workb
     }),
   );
 }
-
 
 export class AuditLogQuery extends Query.Service<AuditLogQuery>()("workbench/AuditLog", {
   args: { cursor: optStr },

@@ -14,7 +14,7 @@ import {
   type UseCaseContract,
 } from "@tx-agent-kit/application/control-plane/catalog";
 import { readFlags } from "./flags";
-import { runWorkerCommand } from "./worker-start";
+import { type CommandResult, runWorkerCommand } from "./worker-start";
 
 interface FactorifyCliOptions {
   readonly baseUrl?: string;
@@ -25,12 +25,6 @@ interface FactorifyCliOptions {
   readonly print?: (line: string) => void;
   /** Ends a command that keeps running. */
   readonly stop?: AbortSignal;
-}
-
-interface FactorifyCliResult {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
 }
 
 /** Reads `--name value` or `--name=value`. */
@@ -93,7 +87,7 @@ const CALL_TIMEOUT_MS = 30_000;
 /** A control-plane answer, or why there was none. */
 type Answer = Result.Result<ControlPlaneReply, ControlPlaneClientError>;
 
-const toCliResult = (answer: Answer): FactorifyCliResult => {
+const toCliResult = (answer: Answer): CommandResult => {
   if (answer._tag === "Success") return { exitCode: 0, stdout: `${answer.success.text}\n`, stderr: "" };
   const { reason, message, text } = answer.failure;
   if (reason === "transport") return { exitCode: 1, stdout: "", stderr: `HTTP request failed: ${message}\n` };
@@ -175,7 +169,7 @@ const installSkillFile = (
 export const runFactorifyCli = async (
   argv: ReadonlyArray<string>,
   opts: FactorifyCliOptions = {},
-): Promise<FactorifyCliResult> => {
+): Promise<CommandResult> => {
   const baseUrl = (
     opts.baseUrl ||
     process.env.FACTORIFY_URL ||

@@ -1,7 +1,5 @@
-import { Schema } from "effect";
 import type { SortDirection } from "./data-table-utils";
-
-const optStr = Schema.optional(Schema.String);
+import { optStr } from "./field-schemas";
 
 /**
  * Standard URL query parameters for every DataTable route so any filtered,

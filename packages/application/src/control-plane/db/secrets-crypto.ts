@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import type { SecretsCipher } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
 
@@ -17,17 +18,6 @@ const hexToBytes = (hex: string): Uint8Array => {
   }
   return out;
 };
-
-/**
- * Separate AES-256-GCM encryption key for BYOK provider API keys.
- * Key material is stored in its own mode-0600 keyfile (~/.config/factorify/secrets.key)
- * or FACTORIFY_SECRETS_KEY (64 hex chars), strictly isolated from OAuth tokens and RunManifests.
- */
-export interface SecretsCipher {
-  readonly encrypt: (plaintext: string) => string;
-  readonly decrypt: (ciphertext: string) => string | null;
-  readonly maskKey: (plaintext: string) => string;
-}
 
 const KEY_HEX = /^[0-9a-fA-F]{64}$/;
 
@@ -84,6 +74,11 @@ export const maskSecretKey = (plaintext: string): string => {
   return `${prefix}••••${suffix}`;
 };
 
+/**
+ * Separate AES-256-GCM encryption key for BYOK provider API keys.
+ * Key material is stored in its own mode-0600 keyfile (~/.config/factorify/secrets.key)
+ * or FACTORIFY_SECRETS_KEY (64 hex chars), strictly isolated from OAuth tokens and RunManifests.
+ */
 export const createSecretsCipher = (keyPath?: string): Effect.Effect<SecretsCipher, ControlPlaneError> =>
   Effect.map(resolveOrCreateKeyBytes(keyPath), (key): SecretsCipher => {
     const decoder = new TextDecoder();

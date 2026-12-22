@@ -11,7 +11,6 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/queues": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"

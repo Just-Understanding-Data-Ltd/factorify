@@ -37,15 +37,6 @@ toast.warning = (data: ToastContent) => add({ ...data, type: "warning" })
 toast.error = (data: ToastContent) => add({ ...data, type: "error" })
 toast.loading = (data: ToastContent) => add({ ...data, type: "loading" })
 
-/**
- * Changes the fields it names on a toast that shows:
- * `$.send(ToastProvider, updateToast({ id, type: "success", title: "Done" }))`.
- */
-export const updateToast = (changes: ToastData) => ({ _tag: "RequestedUpdate" as const, ...changes })
-
-/** Closes a toast: `$.send(ToastProvider, dismissToast(id))`. */
-export const dismissToast = (id: string) => ({ _tag: "RequestedClose" as const, id })
-
 const icons: Readonly<Record<string, <Msg>(h: Html.H<Msg>) => ReturnType<typeof Icon<Msg>>>> = {
   success: (h) => Icon(h, CircleCheckIcon),
   info: (h) => Icon(h, InfoIcon),

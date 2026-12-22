@@ -261,9 +261,6 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/spend':
-        specifier: workspace:*
-        version: link:../spend
       '@tx-agent-kit/testing':
         specifier: workspace:*
         version: link:../../testing
@@ -279,6 +276,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/testing':
+        specifier: workspace:*
+        version: link:../../testing
 
   packages/domains/audit:
     dependencies:
@@ -366,24 +367,12 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/bandit-arms':
-        specifier: workspace:*
-        version: link:../bandit-arms
-      '@tx-agent-kit/hosts':
-        specifier: workspace:*
-        version: link:../hosts
-      '@tx-agent-kit/rubrics':
-        specifier: workspace:*
-        version: link:../rubrics
       '@tx-agent-kit/testing':
         specifier: workspace:*
         version: link:../../testing
 
   packages/domains/hosts:
     dependencies:
-      '@tx-agent-kit/queues':
-        specifier: workspace:*
-        version: link:../queues
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../runtime
@@ -608,6 +597,9 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(zod@4.6.6)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
 
   packages/sdk:
     dependencies:

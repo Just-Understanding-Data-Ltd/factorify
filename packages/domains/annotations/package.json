@@ -13,5 +13,8 @@
     "@tx-agent-kit/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@tx-agent-kit/testing": "workspace:*"
   }
 }

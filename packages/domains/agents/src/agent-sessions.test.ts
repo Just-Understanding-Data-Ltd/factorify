@@ -1,9 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
-import { getTableColumns, getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { createTable } from "@tx-agent-kit/testing/testing";
 import {
   findRunSession,
   latestRunSession,
@@ -13,17 +12,6 @@ import {
 } from "./agent-sessions";
 import { agentSessions, agentThreads } from "./schema";
 import { createAgentSessionsFactory, createAgentThreadsFactory } from "./testing";
-
-// The control plane creates these tables with hand-written DDL that drizzle-parity.test.ts holds
-// equal to the Drizzle definitions, so a table built from the definitions is the same table.
-const createTable = (raw: DatabaseSync, table: SQLiteTable): void => {
-  const columns = Object.values(getTableColumns(table)).map((column) => {
-    const fallback = typeof column.default === "string" ? ` DEFAULT '${column.default}'` : "";
-    const constraint = column.primary ? " PRIMARY KEY" : column.notNull ? " NOT NULL" : "";
-    return `${column.name} ${column.getSQLType()}${constraint}${fallback}`;
-  });
-  raw.exec(`CREATE TABLE ${getTableName(table)} (${columns.join(", ")})`);
-};
 
 const setup = () => {
   const raw = new DatabaseSync(":memory:");

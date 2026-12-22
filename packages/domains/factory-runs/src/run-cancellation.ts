@@ -15,7 +15,7 @@
  * returned events is the caller's job, after commit.
  */
 import { Data, Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { closeRunScope, pendingCancelRequest, type RunControlRequest } from "./run-scope";
@@ -76,12 +76,11 @@ const refusal = (runId: string, currentStatus: string | null, action: string): R
 
 const IMMEDIATE = { behavior: "immediate" } as const;
 
+const attempt = sqliteAttempt((failure) => new RunCancellationError(failure));
+
 /** Run a transaction; a refusal it returns fails the effect, as does a SQLite error. */
 const runTransaction = <A>(transaction: () => A | RunCancellationError): Effect.Effect<A, RunCancellationError> =>
-  Effect.try({
-    try: transaction,
-    catch: (err) => new RunCancellationError(describeSqliteFailure("tx", err instanceof Error ? err : String(err))),
-  }).pipe(
+  attempt("tx", transaction).pipe(
     Effect.flatMap((result) => (result instanceof RunCancellationError ? Effect.fail(result) : Effect.succeed(result))),
   );
 

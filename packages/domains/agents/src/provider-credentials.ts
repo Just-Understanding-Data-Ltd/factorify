@@ -8,7 +8,7 @@ import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
 import { currentProtocol, PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
@@ -17,13 +17,6 @@ type ProviderOAuthFlowRow = typeof providerOAuthFlows.$inferSelect;
 export type ProviderAuthMode = ProviderCredentialRow["auth_mode"];
 export type ProviderOAuthStatus = ProviderCredentialRow["oauth_status"];
 export type OAuthFlowStatus = ProviderOAuthFlowRow["status"];
-
-/** Encrypts BYOK keys at rest. The control plane's AES-256-GCM cipher satisfies it. */
-export interface ProviderSecretsCipher {
-  readonly encrypt: (plaintext: string) => string;
-  readonly decrypt: (ciphertext: string) => string | null;
-  readonly maskKey: (plaintext: string) => string;
-}
 
 export class ProviderCredentialsError extends Data.TaggedError("ProviderCredentialsError")<{
   readonly code: "bad_request" | "not_found" | "conflict" | "db_error";
@@ -218,11 +211,7 @@ const IMMEDIATE = { behavior: "immediate" } as const;
  * Run a synchronous Drizzle body, usually one BEGIN IMMEDIATE transaction. A failure reports the
  * SQLite error behind Drizzle's query error, never the statement's parameters.
  */
-const attempt = <A>(body: () => A): Effect.Effect<A, ProviderCredentialsError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new ProviderCredentialsError(describeSqliteFailure("tx", err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new ProviderCredentialsError(failure));
 
 const selectProvider = (tx: ControlPlaneSqlite, providerId: string): ProviderCredentialRow | undefined =>
   tx.select().from(providerCredentials).where(eq(providerCredentials.provider_id, providerId)).get();
@@ -327,10 +316,10 @@ const applyFlowReport = (tx: ControlPlaneSqlite, flowId: string, input: WorkerOA
 };
 
 /** The agents domain's provider-credentials service on the control-plane database. */
-export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: ProviderSecretsCipher) => {
+export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsCipher) => {
   /** Seed the built-in providers; an existing row keeps every value an operator set. */
   const ensureDefaults = (): Effect.Effect<void, ProviderCredentialsError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction((tx) => {
         const ts = new Date().toISOString();
         tx.insert(providerCredentials)
@@ -357,13 +346,13 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
      * calls it; reads never do, so a GET writes nothing (INV-DISPATCH-023).
      */
     expireStaleOAuthFlows: (): Effect.Effect<void, ProviderCredentialsError> =>
-      attempt(() => db.transaction(expireStaleOAuthFlows, IMMEDIATE)),
+      attempt("tx", () => db.transaction(expireStaleOAuthFlows, IMMEDIATE)),
 
     /** Every provider. Seeding a missing built-in is the one write, and only on a database not yet booted. */
     listProviders: (): Effect.Effect<ReadonlyArray<PublicProviderView>, ProviderCredentialsError> =>
       ensureDefaults().pipe(
         Effect.andThen(
-          attempt(() =>
+          attempt("tx", () =>
             db.transaction((tx) =>
               tx
                 .select()
@@ -381,7 +370,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
         yield* ensureDefaults();
         const cleanKey = input.apiKey?.trim();
         const encrypted = cleanKey ? cipher.encrypt(cleanKey) : null;
-        const row = yield* attempt(() =>
+        const row = yield* attempt("tx", () =>
           db.transaction(
             (tx) =>
               tx
@@ -416,7 +405,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
     ): Effect.Effect<PublicProviderView | null, ProviderCredentialsError> =>
       Effect.gen(function* () {
         yield* ensureDefaults();
-        const result = yield* attempt(() =>
+        const result = yield* attempt("tx", () =>
           db.transaction((tx) => {
             const existing = selectProvider(tx, providerId);
             if (!existing) return null;
@@ -455,7 +444,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
       }),
 
     clearApiKey: (providerId: string): Effect.Effect<PublicProviderView | null, ProviderCredentialsError> =>
-      attempt(() =>
+      attempt("tx", () =>
         db.transaction((tx) => {
           if (!selectProvider(tx, providerId)) return null;
           tx.update(providerCredentials)
@@ -468,7 +457,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
 
     /** Delete a custom provider; false when none matched (built-in providers are never deleted). */
     deleteCustomProvider: (providerId: string): Effect.Effect<boolean, ProviderCredentialsError> =>
-      attempt(() =>
+      attempt("tx", () =>
         db.transaction(
           (tx) =>
             Number(
@@ -485,7 +474,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
     resolveForWorker: (providerId: string): Effect.Effect<WorkerCredentials, ProviderCredentialsError> =>
       ensureDefaults().pipe(
         Effect.andThen(
-          attempt(() =>
+          attempt("tx", () =>
             db.transaction((tx): WorkerCredentials => {
               const row = selectProvider(tx, providerId);
               if (!row) return { providerId, authMode: "oauth" };
@@ -515,7 +504,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
         yield* ensureDefaults();
         const ts = new Date().toISOString();
         const flowId = `oauth_${crypto.randomUUID().slice(0, 10)}`;
-        const flow = yield* attempt(() =>
+        const flow = yield* attempt("tx", () =>
           db.transaction((tx) => {
             // The worker only picks up flows for a known provider; refuse the rest up front.
             if (!selectProvider(tx, providerId)) return null;
@@ -558,13 +547,13 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
       }),
 
     getOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ProviderCredentialsError> =>
-      attempt(() => flowView(db, flowId)),
+      attempt("tx", () => flowView(db, flowId)),
 
     submitOAuthCode: (
       flowId: string,
       code: string,
     ): Effect.Effect<PublicOAuthFlowView | null, ProviderCredentialsError> =>
-      attempt(() =>
+      attempt("tx", () =>
         db.transaction((tx) => {
           if (!selectFlow(tx, flowId)) return null;
           tx.update(providerOAuthFlows)
@@ -581,7 +570,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
 
     /** Cancel a flow. One that has already ended keeps its final state. */
     cancelOAuthFlow: (flowId: string): Effect.Effect<PublicOAuthFlowView | null, ProviderCredentialsError> =>
-      attempt(() =>
+      attempt("tx", () =>
         db.transaction((tx) => {
           const existing = selectFlow(tx, flowId);
           if (!existing) return null;
@@ -604,7 +593,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
      * flows (each code is handed over once), and list its flows an operator cancelled.
      */
     pollOAuthFlowsForWorker: (workerId: string): Effect.Effect<WorkerOAuthPoll, ProviderCredentialsError> =>
-      attempt(() =>
+      attempt("tx", () =>
         db.transaction((tx): WorkerOAuthPoll => {
           expireStaleOAuthFlows(tx);
           const ts = new Date().toISOString();
@@ -673,7 +662,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: Provider
 
     /** Record a worker's progress on a flow, and the sign-in state and the models it found for each provider. */
     updateOAuthFlowFromWorker: (input: WorkerOAuthReport): Effect.Effect<void, ProviderCredentialsError> =>
-      attempt(() =>
+      attempt("tx", () =>
         db.transaction((tx) => {
           const ts = new Date().toISOString();
           if (input.flowId) applyFlowReport(tx, input.flowId, input, ts);

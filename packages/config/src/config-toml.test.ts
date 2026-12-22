@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   defaultFactorifyConfig,
@@ -7,18 +8,15 @@ import {
 } from "./index";
 
 describe("Factorify config.toml defaults & queue syncing", () => {
-  it("defaults spend caps to OFF, enrichment to OFF, and provider pacing to OFF", () => {
+  it("defaults spend caps and provider pacing to OFF", () => {
     expect(defaultFactorifyConfig.spend.enforced).toBe(false);
     expect(defaultFactorifyConfig.spend.perRunMaxMillicents).toBeNull();
     expect(defaultFactorifyConfig.spend.dailyUtcMaxMillicents).toBeNull();
-    expect(defaultFactorifyConfig.enrichment.enabled).toBe(false);
-    expect(defaultFactorifyConfig.enrichment.autoProbeMedia).toBe(true);
     expect(defaultFactorifyConfig.providerPacing.enabled).toBe(false);
   });
 
   it("round-trips documented config.toml cleanly", () => {
     const toml = renderDocumentedConfigToml(defaultFactorifyConfig);
-    expect(toml).toContain("[enrichment]");
     expect(toml).toContain("enabled = false");
     expect(toml).toContain("[spend]");
     expect(toml).toContain("enforced = false");
@@ -27,16 +25,20 @@ describe("Factorify config.toml defaults & queue syncing", () => {
 
     const parsed = parseFactorifyConfigToml(toml);
     expect(parsed.spend.enforced).toBe(false);
-    expect(parsed.enrichment.enabled).toBe(false);
     expect(parsed.providerPacing.enabled).toBe(false);
     expect(parsed.queues[0]?.id).toBe("default");
     expect(parsed.queues[0]?.spendCapMillicents).toBeNull();
   });
 
+  it("is what config.toml.example shows", () => {
+    const example = readFileSync(new URL("../../../config.toml.example", import.meta.url), "utf8");
+    expect(example).toBe(renderDocumentedConfigToml(defaultFactorifyConfig));
+  });
+
   it("appends newly created queues without a spend cap and preserves existing settings", () => {
     const base = renderDocumentedConfigToml({
       ...defaultFactorifyConfig,
-      enrichment: { ...defaultFactorifyConfig.enrichment, enabled: true },
+      providerPacing: { ...defaultFactorifyConfig.providerPacing, enabled: true },
     });
     const { toml, config } = upsertQueueInConfigToml(base, {
       id: "gpu-heavy",
@@ -45,7 +47,7 @@ describe("Factorify config.toml defaults & queue syncing", () => {
       priorityPolicy: "priority",
       spendCapMillicents: null,
     });
-    expect(config.enrichment.enabled).toBe(true);
+    expect(config.providerPacing.enabled).toBe(true);
     expect(config.queues.map((q) => q.id)).toEqual(["default", "gpu-heavy"]);
     expect(config.queues[1]?.spendCapMillicents).toBeNull();
     expect(toml).toContain('id = "gpu-heavy"');
@@ -56,17 +58,18 @@ describe("Factorify config.toml defaults & queue syncing", () => {
   // parser misread (a commented header, a multi-line array) was written back as the default.
   it("reads hand-written TOML: commented headers, multi-line arrays, quoted commas, literal strings", () => {
     const toml = [
-      "[storage]  # Cloudflare R2",
-      'r2_bucket = "mine"',
+      "[storage]  # uploads",
+      "worker_upload_max_mb = 64",
       "",
       "[spend] # caps",
       "allowed_billed_providers = [",
       '  "elevenlabs",  # voice',
       '  "openai, us",',
+      "  'local',",
       "]",
       "",
-      "[enrichment]",
-      "worker_capabilities = ['render', 'gpu:light']",
+      "[alerts]",
+      "to_address = 'ops@example.test'",
       "",
       "[[queues]] # first",
       'id = "morning"',
@@ -74,9 +77,9 @@ describe("Factorify config.toml defaults & queue syncing", () => {
       'id = "evening"',
     ].join("\n");
     const cfg = parseFactorifyConfigToml(toml);
-    expect(cfg.storage.r2Bucket).toBe("mine");
-    expect(cfg.spend.allowedBilledProviders).toEqual(["elevenlabs", "openai, us"]);
-    expect(cfg.enrichment.workerCapabilities).toEqual(["render", "gpu:light"]);
+    expect(cfg.storage.workerUploadMaxMb).toBe(64);
+    expect(cfg.spend.allowedBilledProviders).toEqual(["elevenlabs", "openai, us", "local"]);
+    expect(cfg.alerts.toAddress).toBe("ops@example.test");
     expect(cfg.queues.map((q) => q.id)).toEqual(["morning", "evening"]);
 
     const after = parseFactorifyConfigToml(
@@ -88,8 +91,8 @@ describe("Factorify config.toml defaults & queue syncing", () => {
         spendCapMillicents: null,
       }).toml,
     );
-    expect(after.storage.r2Bucket).toBe("mine");
-    expect(after.spend.allowedBilledProviders).toEqual(["elevenlabs", "openai, us"]);
+    expect(after.storage.workerUploadMaxMb).toBe(64);
+    expect(after.spend.allowedBilledProviders).toEqual(["elevenlabs", "openai, us", "local"]);
     expect(after.queues.map((q) => q.id)).toEqual(["morning", "evening", "night"]);
   });
   // Creating a queue rebuilt the whole file from the parsed config, so hand-written comments,
@@ -162,14 +165,14 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     const cfg = parseFactorifyConfigToml(
       [
         "[ storage ]",
-        'r2_bucket = "mine"',
+        "worker_upload_max_mb = 64",
         "[[ queues ]]",
         'id = "spaced"',
         "[ alerts ]",
         'to_address = "ops@example.test"',
       ].join("\n"),
     );
-    expect(cfg.storage.r2Bucket).toBe("mine");
+    expect(cfg.storage.workerUploadMaxMb).toBe(64);
     expect(cfg.queues.map((q) => q.id)).toEqual(["spaced"]);
     expect(cfg.alerts.toAddress).toBe("ops@example.test");
   });

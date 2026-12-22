@@ -6,15 +6,11 @@ export const FactoryPayloadFieldTypeSchema = Schema.Literals([
   "boolean",
   "enum",
 ]);
-export type FactoryPayloadFieldType = typeof FactoryPayloadFieldTypeSchema.Type;
-
 export const FactoryPayloadScalarSchema = Schema.Union([
   Schema.String,
   Schema.Number,
   Schema.Boolean,
 ]);
-export type FactoryPayloadScalar = typeof FactoryPayloadScalarSchema.Type;
-
 export const FactoryPayloadFieldSchema = Schema.Struct({
   key: Schema.String,
   label: Schema.String,
@@ -181,19 +177,4 @@ export const inferPayloadFieldsForFactory = (params: {
   }
 
   return Array.from(byKey.values());
-};
-
-export const summarizeArmPayload = (configJson: string, maxParts = 3): string => {
-  try {
-    const parsed = Schema.decodeUnknownSync(ArmConfigJsonSchema)(configJson);
-    const parts: Array<string> = [];
-    for (const [k, v] of Object.entries(parsed)) {
-      if (RESERVED_ARM_META_KEYS.has(k) || v === null || v === "" || v === "default" || typeof v === "object") continue;
-      parts.push(`${k}=${String(v)}`);
-      if (parts.length >= maxParts) break;
-    }
-    return parts.join(" · ");
-  } catch {
-    return "";
-  }
 };

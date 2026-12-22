@@ -666,7 +666,7 @@ Response (200): `{"result":{"tools":[{"name":"schedules_create","title":"POST /v
 
 ### `GET /v1/config`
 
-**Read redacted control plane configuration (spend caps, optimizer, storage policy)** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
+**Read redacted control plane configuration (spend caps, alerts, retries, limits)** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
 
 Returns active Factorify config with all secrets/tokens redacted.
 
@@ -675,7 +675,7 @@ Returns active Factorify config with all secrets/tokens redacted.
 curl $FACTORIFY_URL/v1/config
 ```
 
-Response (200): `{"config":{"spend":{"maxRunCents":25},"optimizer":{"autoTriggerEnabled":false}}}`
+Response (200): `{"config":{"spend":{"enforced":true,"perRunMaxMillicents":25000},"retry":{"maxAttempts":5}}}`
 
 ### `GET /v1/factories`
 

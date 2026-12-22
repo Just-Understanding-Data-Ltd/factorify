@@ -4,7 +4,7 @@
  */
 import { eq } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { type AnnotationViewConfig, AnnotationViewConfigSchema, defaultAnnotationViewConfig } from "./annotation-view";
 import { annotationViews } from "./schema";
 
@@ -15,11 +15,7 @@ export class AnnotationViewError extends Data.TaggedError("AnnotationViewError")
 
 const decodeStoredView = Schema.decodeUnknownOption(Schema.fromJsonString(AnnotationViewConfigSchema));
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, AnnotationViewError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new AnnotationViewError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new AnnotationViewError(failure));
 
 /**
  * Store the view a factory's vertical supplies (the generic default when it supplies none). The

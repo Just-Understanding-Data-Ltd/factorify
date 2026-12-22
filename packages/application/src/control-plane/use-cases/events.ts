@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect";
 import { buildInstrumentationJsonSchema, type FactoryEventType } from "@tx-agent-kit/factory-runs";
 import { ControlPlaneError } from "../schemas";
-import { CallerSchema, mayActAsWorker, useCase } from "../use-case";
+import { CallerSchema, mayActAsWorker, positiveWholeNumber, useCase } from "../use-case";
 import * as contract from "../catalog/events";
 
 /** The workbench may only report its own UI interactions. */
@@ -34,13 +34,6 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
 ]);
 
 const DEFAULT_LOG_LIMIT = 50;
-
-/** A whole-number limit such as `?limit=`: rounded down, and anything not positive and finite gives the default. */
-const positiveWholeNumber = (raw: string | number | undefined, fallback: number): number => {
-  if (raw === undefined) return fallback;
-  const n = Math.floor(Number(raw));
-  return Number.isFinite(n) && n > 0 ? n : fallback;
-};
 
 export const eventSchema = useCase({
   ...contract.eventSchema,

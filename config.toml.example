@@ -1,41 +1,22 @@
 # Factorify Control Plane Configuration (config.toml)
-# Copy to ~/.config/factorify/config.toml (or let the control plane bootstrap it on first start).
-# Never store plaintext API keys here; keep secrets in runtime.env or 1Password.
+# Auto-generated on first control-plane install/startup. Safe to edit and version per host.
+# Never place plaintext API keys here; keep secrets in runtime.env or 1Password.
+# Addresses, tokens, the database and R2 are set with environment variables: see docs/SETTINGS.md.
 
 [control_plane]
-host = "127.0.0.1"
-port = 4310
-sqlite_path = "~/.local/state/factorify/factorify.db"
+# Where `factorify worker start` looks for the worker token.
 secrets_env_path = "~/.config/factorify/runtime.env"
-auth_mode = "tailscale-trusted"
 
 [storage]
-# Self-cleaning disk policy + private Cloudflare R2 artifact backup.
-r2_account_id = ""
-r2_bucket = "factorify-artifacts"
-r2_secret_ref_prefix = ""
-evict_intermediate_after_run = true
-r2_backup_required = true
-local_final_min_free_gb = 150
-local_final_max_age_days = 14
 # The largest finished file a worker without R2 or a shared folder may send through the control plane.
 worker_upload_max_mb = 2048
 
-[enrichment]
-# Output enrichment (transcription, multimodal embeddings, custom JSON schema extractors)
-# is optional and runs strictly on registered workers (never inside the control plane).
-enabled = false
-auto_probe_media = true
-worker_capabilities = ["enrich:transcribe", "enrich:embed"]
-default_enricher_ids = []
-
 [spend]
-# Spend caps are OFF by default. Set enforced = true and uncomment limits to activate hard caps.
+# Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.
 enforced = false
-# per_run_max_millicents = 25000      # $0.25 per run
-# daily_utc_max_millicents = 5000000  # $50.00 per UTC day
+# per_run_max_millicents = 25000  # Uncomment when enforced = true ($0.25)
+# daily_utc_max_millicents = 5000000  # Uncomment when enforced = true ($50.00)
 allowed_billed_providers = []
-oauth_reserve_floor_pct = 10
 
 [alerts]
 # Emailed through Resend when RESEND_API_KEY and both addresses are set; otherwise alerts stay in the workbench.
@@ -47,32 +28,45 @@ andon_consecutive_failures = 3
 [workers]
 heartbeat_interval_sec = 15
 lease_reclaim_ttl_sec = 90
-primary_agent_bridge_host = ""
-
-[optimizer]
-# GEPA / MIPROv2 auto-trigger is OFF by default (manual trigger only).
-auto_trigger_enabled = false
-auto_trigger_every_runs = 25
-max_cash_usd_per_cycle = 2
 
 [provider_pacing]
-# Opt-in weekly quota pacing across multiple coding-model bandit arms.
-# Boosts under-utilized providers and throttles fast-burning ones before weekly reset.
+# Opt-in multi-provider weekly quota pacing when using multiple coding models as bandit arms.
 enabled = false
 reserve_floor_pct = 5
 max_boost_multiplier = 1.8
 min_throttle_multiplier = 0.25
 
-[ui]
-mobile_entry_route = "/annotate"
-desktop_entry_route = "/"
-default_unannotated_only = true
+[runs]
+# Durable signal bounds: a send over either limit is refused with payload_too_large.
+max_open_signals_per_run = 200
+signal_payload_max_bytes = 65536
+# A run with this many child runs refuses to spawn another (bad_request).
+max_children_per_run = 100
+# What a child run spawned without a policy does when its parent closes first:
+# "terminate", "request_cancel" (cancel it, or ask its running attempt to) or "abandon" (leave it running).
+parent_close_policy = "request_cancel"
 
-# Queues: new queues created via POST /v1/queues, CLI, or UI are synced here automatically
-# without a spend cap unless spend_cap_millicents is explicitly specified.
+[schedules]
+# A due slot older than this (for example after downtime) is skipped and recorded as missed.
+catch_up_window_sec = 3600
+
+[retention]
+# Journal, signals, activities and spans of a closed run are pruned after this many days.
+# factory_events and audit_log are kept forever.
+closed_run_history_days = 90
+
+[retry]
+# A retryable failure or a lost lease waits min(max_interval_sec, initial_interval_sec x backoff_coefficient^(n - 1))
+# before attempt n + 1; after max_attempts claims the run fails or is dead-lettered instead. 0 s retries at once.
+initial_interval_sec = 30
+backoff_coefficient = 2
+max_interval_sec = 600
+max_attempts = 5
+
+# Queues: new queues created via API/CLI/UI are added here automatically without a spend cap.
 [[queues]]
 id = "default"
 kind = "intake"
 max_concurrency = 3
 priority_policy = "priority"
-# spend_cap_millicents = 2500000  # Optional: billed spend per UTC day ($25.00) after which its runs wait
+# spend_cap_millicents = 2500000  # no spend cap unless set: billed spend per UTC day ($25.00) after which its runs wait

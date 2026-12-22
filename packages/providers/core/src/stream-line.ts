@@ -44,10 +44,10 @@ export interface TurnOutput extends LineEvents {
 }
 
 /**
- * Each CLI emits its own NDJSON shapes, so every wire field is optional and a
- * field of an unexpected type is dropped rather than failing the whole line.
+ * An optional field that counts as absent when an agent sends something else in it. Each agent has
+ * shapes of its own, so one odd field never fails the whole line.
  */
-const lenient = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
+export const lenient = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
 
 const RawUsage = Schema.Struct({

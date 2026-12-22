@@ -1,22 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { eq, getTableColumns, getTableName } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { createTable } from "@tx-agent-kit/testing/testing";
 import { defaultAnnotationViewConfig } from "./annotation-view";
 import { applyVerticalAnnotationView, makeAnnotationViews } from "./annotation-views";
 import { annotationViews } from "./schema";
-
-// The control plane creates this table with hand-written DDL that drizzle-parity.test.ts holds
-// equal to the Drizzle definition, so a table built from the definition is the same table.
-const createTable = (raw: DatabaseSync, table: SQLiteTable): void => {
-  const columns = Object.values(getTableColumns(table)).map((column) => {
-    const constraint = column.primary ? " PRIMARY KEY" : column.notNull ? " NOT NULL" : "";
-    return `${column.name} ${column.getSQLType()}${constraint}`;
-  });
-  raw.exec(`CREATE TABLE ${getTableName(table)} (${columns.join(", ")})`);
-};
 
 const setup = () => {
   const raw = new DatabaseSync(":memory:");

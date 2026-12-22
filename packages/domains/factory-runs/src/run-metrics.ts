@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { runMetrics } from "./schema";
 
 export type RunMetric = typeof runMetrics.$inferSelect;
@@ -28,11 +28,7 @@ export class RunMetricError extends Data.TaggedError("RunMetricError")<{
 /** The most recent metrics of a factory that one listing returns. */
 const FACTORY_METRIC_LIMIT = 500;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, RunMetricError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new RunMetricError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new RunMetricError(failure));
 
 /** Record a metric against a run, observed now unless the input says when. Joins the caller's transaction. */
 export const insertRunMetric = (

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { controlPlaneContracts as cp, makeControlPlaneClient } from "@tx-agent-kit/application/control-plane/catalog";
-import { defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@tx-agent-kit/config";
+import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@tx-agent-kit/config";
 import { createWorker, findAgents, loadWorkflows, mediaFromEnv, type WorkerStartError } from "@tx-agent-kit/worker";
 import { Cause, Effect, FileSystem } from "effect";
 import { readFlags } from "./flags";
@@ -18,7 +18,7 @@ export interface WorkerCommandContext {
   readonly stop?: AbortSignal;
 }
 
-interface CommandResult {
+export interface CommandResult {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -56,7 +56,7 @@ interface WorkerToken {
 const tokenFromConfig = Effect.fnUntraced(function* (env: WorkerCommandContext["env"]) {
   const fs = yield* FileSystem.FileSystem;
   const atHome = (path: string) => path.replace(/^~(?=\/)/, homedir());
-  const configPath = atHome(env["FACTORIFY_CONFIG_PATH"] || defaultFactorifyConfig.controlPlane.configTomlPath);
+  const configPath = atHome(env["FACTORIFY_CONFIG_PATH"] || CONTROL_PLANE_DEFAULTS.configPath);
   const config = (yield* fs.exists(configPath)) ? parseFactorifyConfigToml(yield* fs.readFileString(configPath)) : defaultFactorifyConfig;
   const secretsPath = atHome(config.controlPlane.secretsEnvPath);
   if (!(yield* fs.exists(secretsPath))) return undefined;

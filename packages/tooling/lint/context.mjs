@@ -73,12 +73,6 @@ export function domainPackageNames(root) {
   return names;
 }
 
-export function clearDomainNamesCache() {
-  domainNamesCache.clear();
-  domainPackagesCache.clear();
-  repoRootCache.clear();
-}
-
 /**
  * Identify the owning workspace unit for a repo-relative POSIX path.
  * Returns undefined for repo-root configuration files outside workspace dirs.
@@ -100,32 +94,6 @@ export function staticString(node) {
     return node.value;
   if (node?.type === "TemplateLiteral" && node.expressions.length === 0)
     return node.quasis[0]?.value.cooked ?? undefined;
-  return undefined;
-}
-
-/**
- * Extract full textual SQL content from a string literal or interpolated template literal.
- * Never returns undefined just because a template literal contains `${...}` expressions.
- * @param {import('./types.ts').AstNode | null | undefined} node
- * @param {(expr: import('./types.ts').AstNode) => string | undefined} [resolveExpression]
- */
-export function sqlText(node, resolveExpression) {
-  if (node?.type === "Literal" && typeof node.value === "string")
-    return node.value;
-  if (node?.type === "TemplateLiteral") {
-    let result = "";
-    for (let index = 0; index < node.quasis.length; index++) {
-      const quasi = node.quasis[index];
-      result += quasi?.value.cooked ?? quasi?.value.raw ?? "";
-      if (index < node.expressions.length) {
-        const expr = node.expressions[index];
-        const resolved =
-          expr && resolveExpression ? resolveExpression(expr) : undefined;
-        result += resolved ?? " ? ";
-      }
-    }
-    return result;
-  }
   return undefined;
 }
 

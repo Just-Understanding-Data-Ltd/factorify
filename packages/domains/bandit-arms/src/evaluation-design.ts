@@ -1,31 +1,7 @@
 import { createHash } from "node:crypto";
-import type { Effect } from "effect";
 import { argMax, makePrng, sampleBeta } from "./allocator";
 
 export type ArmRole = "baseline" | "mipro" | "gepa" | "explore";
-
-/** Common outer-loop path port: generate(brief) -> asset so adding/retiring arms is config, not code surgery. */
-export interface GenerationBrief {
-  readonly runId: string;
-  readonly factoryId: string;
-  readonly title: string;
-  readonly payloadJson: string;
-}
-
-export interface GeneratedAsset {
-  readonly uri: string;
-  readonly sha256: string;
-  readonly mimeType: string;
-  readonly bytes: number;
-  readonly costMillicents: number;
-}
-
-export interface GenerationPathPort<E = never> {
-  readonly pathId: string;
-  readonly version: number;
-  readonly role: ArmRole;
-  readonly generate: (brief: GenerationBrief) => Effect.Effect<GeneratedAsset, E>;
-}
 
 /** Fixed upfront reward definition locked before evaluation begins. */
 export interface FixedRewardDefinition {
@@ -96,20 +72,6 @@ export const computeBetaCredibleInterval95 = (alpha: number, beta: number): Beta
     mean: Math.round(mean * 1000) / 1000,
     ciLow: Math.max(0, Math.round((mean - halfWidth) * 1000) / 1000),
     ciHigh: Math.min(1, Math.round((mean + halfWidth) * 1000) / 1000),
-  };
-};
-
-/** Weekly drift handling: multiply alpha & beta by ~0.95 (preserving >= 1 Beta prior floor). */
-export const applyWeeklyDriftDecay = (
-  arm: TwoLevelArmState,
-  decayFactor = 0.95,
-): TwoLevelArmState => {
-  const hits = Math.max(0, arm.alpha - 1) * decayFactor;
-  const misses = Math.max(0, arm.beta - 1) * decayFactor;
-  return {
-    ...arm,
-    alpha: Math.round((1 + hits) * 1000) / 1000,
-    beta: Math.round((1 + misses) * 1000) / 1000,
   };
 };
 
@@ -193,14 +155,6 @@ export const evaluateKillAndSpawn = (params: {
     intervals,
   };
 };
-
-/** Day-one stage choice & counterfactual swap metadata logged on every run for Phase 2 contextual models. */
-export interface StageChoiceLog {
-  readonly workflowArmId: string;
-  readonly stageChoices: Readonly<Record<string, string>>;
-  readonly swapGroupId?: string;
-  readonly variedStage?: string;
-}
 
 /** User-defined funnel step mapped to any custom metric key. */
 export interface FunnelStepDefinition {

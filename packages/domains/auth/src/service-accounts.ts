@@ -5,7 +5,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { serviceAccounts } from "./schema";
 
 export type ServiceAccountRole = (typeof serviceAccounts.$inferSelect)["role"];
@@ -35,11 +35,7 @@ const PUBLIC_COLUMNS = {
   revoked_at: serviceAccounts.revoked_at,
 } as const;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, ServiceAccountError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new ServiceAccountError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new ServiceAccountError(failure));
 
 export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
   /** Every account, revoked ones included, newest first. */

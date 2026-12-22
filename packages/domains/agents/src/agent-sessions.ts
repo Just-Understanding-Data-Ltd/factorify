@@ -6,7 +6,7 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { agentSessions, agentThreads } from "./schema";
 
 export type AgentSession = typeof agentSessions.$inferSelect;
@@ -33,11 +33,7 @@ export class AgentSessionError extends Data.TaggedError("AgentSessionError")<{
 /** The most recent sessions listed when no run is named. */
 const RECENT_SESSION_LIMIT = 100;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, AgentSessionError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new AgentSessionError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new AgentSessionError(failure));
 
 /** The run's most recently updated session, of one stage when it is named. Joins the caller's transaction. */
 export const latestRunSession = (

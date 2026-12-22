@@ -36,12 +36,6 @@ export const TableHeader = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
 export const TableBody = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.tbody.class(cn("[&_tr:last-child]:border-0", options.class)).attr("data-slot", "table-body")
 
-/** The `<tfoot>`, for totals. */
-export const TableFooter = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.tfoot
-    .class(cn("bg-muted/50 border-t font-medium [&>tr]:last:border-b-0", options.class))
-    .attr("data-slot", "table-footer")
-
 /** A row. Mark a selected one with `.attr("data-state", "selected")`. */
 export const TableRow = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.tr
@@ -74,7 +68,3 @@ export const TableCell = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
       ),
     )
     .attr("data-slot", "table-cell")
-
-/** A caption, drawn below the table. */
-export const TableCaption = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.caption.class(cn("text-muted-foreground mt-4 text-sm", options.class)).attr("data-slot", "table-caption")

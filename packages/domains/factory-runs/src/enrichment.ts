@@ -1,32 +1,3 @@
-import type { Effect } from "effect";
-
-export interface TranscriptionResult {
-  readonly text: string;
-  readonly language?: string;
-  readonly durationSec?: number;
-  readonly modelId: string;
-}
-
-export interface EmbeddingResult {
-  readonly modelId: string;
-  readonly vector: ReadonlyArray<number>;
-}
-
-/**
- * Generic EnrichmentPort sitting over effect/ai (TranscriptionModel, EmbeddingModel, LanguageModel).
- * Domain-specific feature JSON schemas & prompts live strictly inside vertical plugins.
- */
-export interface EnrichmentPort<E = never> {
-  readonly transcribe?: (artifactUri: string) => Effect.Effect<TranscriptionResult, E>;
-  readonly embed?: (input: { readonly text?: string; readonly artifactUri?: string }) => Effect.Effect<EmbeddingResult, E>;
-  readonly extractFeatures?: (input: {
-    readonly artifactUri: string;
-    readonly transcriptText?: string;
-    readonly schemaName: string;
-    readonly jsonSchema: object;
-  }) => Effect.Effect<{ readonly featuresJson: string; readonly tags: ReadonlyArray<string> }, E>;
-}
-
 export interface SimilarityCandidate {
   readonly runId: string;
   readonly enricherId: string;

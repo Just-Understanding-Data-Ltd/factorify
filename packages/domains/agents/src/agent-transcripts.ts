@@ -8,7 +8,7 @@ import { and, asc, desc, eq, isNotNull, lte, max } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { resolveRunAttachments } from "@tx-agent-kit/factory-runs";
 import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { findRunSession } from "./agent-sessions";
 import { agentMessages, agentStreamItems } from "./schema";
 
@@ -158,11 +158,7 @@ const forkChain = (
   return chain.reverse();
 };
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, AgentTranscriptError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new AgentTranscriptError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new AgentTranscriptError(failure));
 
 /** Fails with the rule a transaction body reported, or succeeds with its value. */
 const orRuleFailure = <A>(

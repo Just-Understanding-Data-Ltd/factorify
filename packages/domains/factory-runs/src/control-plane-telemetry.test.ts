@@ -1,28 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
-import { getTableColumns, getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
-import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
+import { createTable } from "@tx-agent-kit/testing/testing";
 import { makeFactoryEventLog } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import { isEmbeddingVector, makeRunEnrichments } from "./run-enrichments";
 import { factoryEvents, runEnrichments } from "./schema";
 import { createFactoryEventsFactory, createRunEnrichmentsFactory } from "./testing";
-
-// The tables are created from their Drizzle definitions; drizzle-parity.test.ts in the application
-// package proves those match the control plane's live DDL.
-const createTable = (raw: DatabaseSync, table: SQLiteTable): void => {
-  const columns = Object.values(getTableColumns(table)).map((column) => {
-    const dflt = typeof column.default === "string" ? ` DEFAULT '${column.default}'` : "";
-    const constraint = column.primary ? " PRIMARY KEY" : column.notNull ? " NOT NULL" : "";
-    return `${column.name} ${column.getSQLType()}${constraint}${dflt}`;
-  });
-  const uniques = getTableConfig(table).uniqueConstraints.map(
-    (unique) => `UNIQUE(${unique.columns.map((column) => column.name).join(", ")})`,
-  );
-  raw.exec(`CREATE TABLE ${getTableName(table)} (${[...columns, ...uniques].join(", ")})`);
-};
 
 const openDb = () => {
   const raw = new DatabaseSync(":memory:");

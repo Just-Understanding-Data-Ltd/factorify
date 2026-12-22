@@ -1,9 +1,7 @@
 /** The rows of a run, a factory, a queue and a worker, as the control plane's lists answer them. */
 import { AgentSchema } from "@tx-agent-kit/sdk/settings";
 import { Schema } from "effect";
-
-const NullableString = Schema.NullOr(Schema.String);
-const NullableNumber = Schema.NullOr(Schema.Number);
+import { NullableNumber, NullableString } from "./field-schemas";
 
 const FactoryPayloadFieldSchema = Schema.Struct({
   key: Schema.String,

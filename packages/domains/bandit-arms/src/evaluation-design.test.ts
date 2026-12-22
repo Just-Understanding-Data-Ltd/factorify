@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyWeeklyDriftDecay,
   computeBetaCredibleInterval95,
   computeFunnelAttribution,
   formatStageAttributionForGepa,
@@ -12,7 +11,7 @@ import {
   type TwoLevelArmState,
 } from "./evaluation-design";
 
-describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + 0.95 Decay + Kill-and-Spawn)", () => {
+describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + Kill-and-Spawn)", () => {
   it("enforces fixed upfront reward definition and 10% allocation floor", () => {
     const reward = lockRewardDefinition({ id: "rew-v1", metricKey: "rubric_score", hitThreshold: 85 });
     expect(reward.definitionSha256).toHaveLength(64);
@@ -29,21 +28,7 @@ describe("Two-Level Evaluation Design (Outer Thompson + 10% Floor + 0.95 Decay +
     expect(pick?.reason).toBe("floor");
   });
 
-  it("applies 0.95 weekly drift decay and retires dominated arms after 20-post freeze window", () => {
-    const arm: TwoLevelArmState = {
-      id: "a1",
-      slug: "gepa-v1",
-      role: "gepa",
-      version: 1,
-      status: "active",
-      alpha: 21,
-      beta: 11,
-      windowPosts: 30,
-    };
-    const decayed = applyWeeklyDriftDecay(arm, 0.95);
-    expect(decayed.alpha).toBe(20); // 1 + 20 * 0.95
-    expect(decayed.beta).toBe(10.5); // 1 + 10 * 0.95
-
+  it("retires dominated arms after 20-post freeze window", () => {
     const arms: ReadonlyArray<TwoLevelArmState> = [
       { id: "leader", slug: "gepa-v1", role: "gepa", version: 1, status: "active", alpha: 35, beta: 5, windowPosts: 38 },
       { id: "loser", slug: "bad-path", role: "explore", version: 1, status: "active", alpha: 4, beta: 36, windowPosts: 38 },

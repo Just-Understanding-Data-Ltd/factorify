@@ -22,14 +22,14 @@ const renderQueueBlock = (q: FactorifyQueueConfig): string => {
   if (q.spendCapMillicents !== null) {
     lines.push(`spend_cap_millicents = ${q.spendCapMillicents}`);
   } else {
-    lines.push("# spend_cap_millicents is omitted by default (no spend cap)");
+    lines.push("# spend_cap_millicents = 2500000  # no spend cap unless set: billed spend per UTC day ($25.00) after which its runs wait");
   }
   return lines.join("\n");
 };
 
 /**
  * Renders a richly documented config.toml suitable for control-plane installation.
- * Spend caps are OFF by default, and output enrichment is optional (OFF by default).
+ * Spend caps are OFF by default.
  */
 export const renderDocumentedConfigToml = (
   cfg: FactorifyConfig = defaultFactorifyConfig,
@@ -43,7 +43,6 @@ export const renderDocumentedConfigToml = (
       ? `daily_utc_max_millicents = ${cfg.spend.dailyUtcMaxMillicents}`
       : "# daily_utc_max_millicents = 5000000  # Uncomment when enforced = true ($50.00)",
     `allowed_billed_providers = ${formatStringArray(cfg.spend.allowedBilledProviders)}`,
-    `oauth_reserve_floor_pct = ${cfg.spend.oauthReserveFloorPct}`,
   ].join("\n");
 
   const queueBlocks = (cfg.queues.length > 0 ? cfg.queues : defaultFactorifyConfig.queues)
@@ -54,39 +53,22 @@ export const renderDocumentedConfigToml = (
     "# Factorify Control Plane Configuration (config.toml)",
     "# Auto-generated on first control-plane install/startup. Safe to edit and version per host.",
     "# Never place plaintext API keys here; keep secrets in runtime.env or 1Password.",
+    "# Addresses, tokens, the database and R2 are set with environment variables: see docs/SETTINGS.md.",
     "",
     "[control_plane]",
-    `host = ${quoteToml(cfg.controlPlane.host)}`,
-    `port = ${cfg.controlPlane.port}`,
-    `sqlite_path = ${quoteToml(cfg.controlPlane.sqlitePath)}`,
+    "# Where `factorify worker start` looks for the worker token.",
     `secrets_env_path = ${quoteToml(cfg.controlPlane.secretsEnvPath)}`,
-    `auth_mode = ${quoteToml(cfg.controlPlane.authMode)}`,
     "",
     "[storage]",
-    "# Self-cleaning disk policy + private Cloudflare R2 artifact backup.",
-    `r2_account_id = ${quoteToml(cfg.storage.r2AccountId)}`,
-    `r2_bucket = ${quoteToml(cfg.storage.r2Bucket)}`,
-    `r2_secret_ref_prefix = ${quoteToml(cfg.storage.r2SecretRefPrefix)}`,
-    `evict_intermediate_after_run = ${cfg.storage.evictIntermediateAfterRun ? "true" : "false"}`,
-    `r2_backup_required = ${cfg.storage.r2BackupRequired ? "true" : "false"}`,
-    `local_final_min_free_gb = ${cfg.storage.localFinalMinFreeGb}`,
-    `local_final_max_age_days = ${cfg.storage.localFinalMaxAgeDays}`,
     "# The largest finished file a worker without R2 or a shared folder may send through the control plane.",
     `worker_upload_max_mb = ${cfg.storage.workerUploadMaxMb}`,
-    "",
-    "[enrichment]",
-    "# Output enrichment (transcription, multimodal embeddings, custom schema extractors)",
-    "# is optional and runs strictly on registered workers (never inside the control plane).",
-    `enabled = ${cfg.enrichment.enabled ? "true" : "false"}`,
-    `auto_probe_media = ${cfg.enrichment.autoProbeMedia ? "true" : "false"}`,
-    `worker_capabilities = ${formatStringArray(cfg.enrichment.workerCapabilities)}`,
-    `default_enricher_ids = ${formatStringArray(cfg.enrichment.defaultEnricherIds)}`,
     "",
     "[spend]",
     "# Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.",
     spendCapLines,
     "",
     "[alerts]",
+    "# Emailed through Resend when RESEND_API_KEY and both addresses are set; otherwise alerts stay in the workbench.",
     `from_address = ${quoteToml(cfg.alerts.fromAddress)}`,
     `to_address = ${quoteToml(cfg.alerts.toAddress)}`,
     `dedupe_cooldown_minutes = ${cfg.alerts.dedupeCooldownMinutes}`,
@@ -95,13 +77,6 @@ export const renderDocumentedConfigToml = (
     "[workers]",
     `heartbeat_interval_sec = ${cfg.workers.heartbeatIntervalSec}`,
     `lease_reclaim_ttl_sec = ${cfg.workers.leaseReclaimTtlSec}`,
-    `primary_agent_bridge_host = ${quoteToml(cfg.workers.primaryAgentBridgeHost)}`,
-    "",
-    "[optimizer]",
-    "# GEPA / MIPROv2 auto-trigger is OFF by default (manual trigger only).",
-    `auto_trigger_enabled = ${cfg.optimizer.autoTriggerEnabled ? "true" : "false"}`,
-    `auto_trigger_every_runs = ${cfg.optimizer.autoTriggerEveryRuns}`,
-    `max_cash_usd_per_cycle = ${cfg.optimizer.maxCashUsdPerCycle}`,
     "",
     "[provider_pacing]",
     "# Opt-in multi-provider weekly quota pacing when using multiple coding models as bandit arms.",
@@ -109,11 +84,6 @@ export const renderDocumentedConfigToml = (
     `reserve_floor_pct = ${cfg.providerPacing.reserveFloorPct}`,
     `max_boost_multiplier = ${cfg.providerPacing.maxBoostMultiplier}`,
     `min_throttle_multiplier = ${cfg.providerPacing.minThrottleMultiplier}`,
-    "",
-    "[ui]",
-    `mobile_entry_route = ${quoteToml(cfg.ui.mobileEntryRoute)}`,
-    `desktop_entry_route = ${quoteToml(cfg.ui.desktopEntryRoute)}`,
-    `default_unannotated_only = ${cfg.ui.defaultUnannotatedOnly ? "true" : "false"}`,
     "",
     "[runs]",
     "# Durable signal bounds: a send over either limit is refused with payload_too_large.",
@@ -333,13 +303,10 @@ export const parseFactorifyConfigToml = (
   const { sections, queues } = scanConfigToml(tomlText);
   const cp = sections["control_plane"] ?? {};
   const st = sections["storage"] ?? {};
-  const en = sections["enrichment"] ?? {};
   const sp = sections["spend"] ?? {};
   const al = sections["alerts"] ?? {};
   const wk = sections["workers"] ?? {};
-  const op = sections["optimizer"] ?? {};
   const pp = sections["provider_pacing"] ?? {};
-  const ui = sections["ui"] ?? {};
   const rn = sections["runs"] ?? {};
   const sc = sections["schedules"] ?? {};
   const rt = sections["retention"] ?? {};
@@ -380,34 +347,16 @@ export const parseFactorifyConfigToml = (
 
   return mergeFactorifyConfig({
     controlPlane: {
-      host: str(cp["host"], base.controlPlane.host),
-      port: num(cp["port"], base.controlPlane.port),
-      sqlitePath: str(cp["sqlite_path"], base.controlPlane.sqlitePath),
       secretsEnvPath: str(cp["secrets_env_path"], base.controlPlane.secretsEnvPath),
-      authMode: cp["auth_mode"] === "bearer" ? "bearer" : base.controlPlane.authMode,
     },
     storage: {
-      r2AccountId: str(st["r2_account_id"], base.storage.r2AccountId),
-      r2Bucket: str(st["r2_bucket"], base.storage.r2Bucket),
-      r2SecretRefPrefix: str(st["r2_secret_ref_prefix"], base.storage.r2SecretRefPrefix),
-      evictIntermediateAfterRun: bool(st["evict_intermediate_after_run"], base.storage.evictIntermediateAfterRun),
-      r2BackupRequired: bool(st["r2_backup_required"], base.storage.r2BackupRequired),
-      localFinalMinFreeGb: num(st["local_final_min_free_gb"], base.storage.localFinalMinFreeGb),
-      localFinalMaxAgeDays: num(st["local_final_max_age_days"], base.storage.localFinalMaxAgeDays),
       workerUploadMaxMb: Math.max(1, num(st["worker_upload_max_mb"], base.storage.workerUploadMaxMb)),
-    },
-    enrichment: {
-      enabled: bool(en["enabled"], base.enrichment.enabled),
-      autoProbeMedia: bool(en["auto_probe_media"], base.enrichment.autoProbeMedia),
-      workerCapabilities: strArr(en["worker_capabilities"], base.enrichment.workerCapabilities),
-      defaultEnricherIds: strArr(en["default_enricher_ids"], base.enrichment.defaultEnricherIds),
     },
     spend: {
       enforced: bool(sp["enforced"], base.spend.enforced),
       perRunMaxMillicents: numOrNull(sp["per_run_max_millicents"], base.spend.perRunMaxMillicents),
       dailyUtcMaxMillicents: numOrNull(sp["daily_utc_max_millicents"], base.spend.dailyUtcMaxMillicents),
       allowedBilledProviders: strArr(sp["allowed_billed_providers"], base.spend.allowedBilledProviders),
-      oauthReserveFloorPct: num(sp["oauth_reserve_floor_pct"], base.spend.oauthReserveFloorPct),
     },
     alerts: {
       fromAddress: str(al["from_address"], base.alerts.fromAddress),
@@ -420,21 +369,12 @@ export const parseFactorifyConfigToml = (
       // every job is reclaimed; a heartbeat of 0 would run the stale-worker reaper in a busy loop.
       heartbeatIntervalSec: clampNum(num(wk["heartbeat_interval_sec"], base.workers.heartbeatIntervalSec), 5, 300),
       leaseReclaimTtlSec: clampNum(num(wk["lease_reclaim_ttl_sec"], base.workers.leaseReclaimTtlSec), 60, 3600),
-      primaryAgentBridgeHost: str(wk["primary_agent_bridge_host"], base.workers.primaryAgentBridgeHost),
-    },
-    optimizer: {
-      autoTriggerEnabled: bool(op["auto_trigger_enabled"], base.optimizer.autoTriggerEnabled),
-      autoTriggerEveryRuns: num(op["auto_trigger_every_runs"], base.optimizer.autoTriggerEveryRuns),
-      maxCashUsdPerCycle: num(op["max_cash_usd_per_cycle"], base.optimizer.maxCashUsdPerCycle),
     },
     providerPacing: {
       enabled: bool(pp["enabled"], base.providerPacing.enabled),
       reserveFloorPct: num(pp["reserve_floor_pct"], base.providerPacing.reserveFloorPct),
       maxBoostMultiplier: num(pp["max_boost_multiplier"], base.providerPacing.maxBoostMultiplier),
       minThrottleMultiplier: num(pp["min_throttle_multiplier"], base.providerPacing.minThrottleMultiplier),
-    },
-    ui: {
-      defaultUnannotatedOnly: bool(ui["default_unannotated_only"], base.ui.defaultUnannotatedOnly),
     },
     runs: {
       maxOpenSignalsPerRun: Math.max(1, num(rn["max_open_signals_per_run"], base.runs.maxOpenSignalsPerRun)),

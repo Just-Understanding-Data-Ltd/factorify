@@ -9,7 +9,7 @@ import { and, asc, count, desc, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { activateArm, findArmFactoryId, listFactoryArms } from "@tx-agent-kit/bandit-arms";
 import { factoryPassMark, findRunForBenchmark } from "@tx-agent-kit/factory-runs";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { BenchmarkComparisonMatrix, computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";
 import { benchmarkCases, benchmarkRuns, benchmarkSuites } from "./schema";
 
@@ -61,11 +61,7 @@ const newId = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g
 const IMMEDIATE = { behavior: "immediate" } as const;
 
 /** Run a synchronous Drizzle transaction, reporting driver and decode failures. */
-const attempt = <A>(body: () => A): Effect.Effect<A, BenchmarkError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new BenchmarkError(describeSqliteFailure("tx", err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new BenchmarkError(failure));
 
 const selectSuite = (db: ControlPlaneSqlite, id: string): BenchmarkSuite | undefined =>
   db.select().from(benchmarkSuites).where(eq(benchmarkSuites.id, id)).get();
@@ -116,7 +112,7 @@ type AddCaseOutcome =
 /** The benchmarks service on the control-plane database. */
 export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
   listSuites: (): Effect.Effect<ReadonlyArray<BenchmarkSuiteSummary>, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction(
         (tx) =>
           tx
@@ -142,7 +138,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
     ),
 
   getSuiteDetail: (suiteId: string): Effect.Effect<BenchmarkSuiteDetail | null, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction((tx) => {
         const suite = selectSuite(tx, suiteId);
         if (!suite) return null;
@@ -178,7 +174,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
     readonly description?: string;
     readonly baselineArmId?: string;
   }): Effect.Effect<BenchmarkSuite, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction((tx) => {
         const now = new Date().toISOString();
         return tx
@@ -199,7 +195,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
 
   /** Delete a suite with its cases and replays. Whether the suite existed. */
   deleteSuite: (suiteId: string): Effect.Effect<boolean, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction((tx) => {
         tx.delete(benchmarkCases).where(eq(benchmarkCases.suite_id, suiteId)).run();
         tx.delete(benchmarkRuns).where(eq(benchmarkRuns.suite_id, suiteId)).run();
@@ -215,7 +211,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
     readonly suiteId: string;
     readonly runId: string;
   }): Effect.Effect<AddedBenchmarkCase | null, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction((tx): AddCaseOutcome => {
         const now = new Date().toISOString();
         const run = findRunForBenchmark(tx, params.runId);
@@ -266,7 +262,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
 
   /** Take one case out of a suite. Whether there was such a case. */
   removeCase: (suiteId: string, caseId: string): Effect.Effect<boolean, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction(
         (tx) =>
           Number(
@@ -288,7 +284,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
     readonly suiteId: string;
     readonly armIds?: ReadonlyArray<string>;
   }): Effect.Effect<{ readonly runId: string; readonly matrix: BenchmarkComparisonMatrix } | null, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction((tx) => {
         const suite = selectSuite(tx, params.suiteId);
         if (!suite) return null;
@@ -335,7 +331,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
     suiteId: string,
     armId: string,
   ): Effect.Effect<{ readonly promoted: boolean; readonly armId: string }, BenchmarkError> =>
-    attempt(() =>
+    attempt("tx", () =>
       db.transaction((tx) => {
         const suite = selectSuite(tx, suiteId);
         if (!suite) return new BenchmarkError({ code: "not_found", message: `Benchmark suite ${suiteId} not found` });

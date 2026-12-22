@@ -6,7 +6,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, max, ne, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
 import {
   NEW_RUN_STAGE,
@@ -327,11 +327,7 @@ const buildChildTree = (
       return { ...run, children: buildChildTree(run.id, runs, visited) };
     });
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, RunHierarchyError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new RunHierarchyError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new RunHierarchyError(failure));
 
 /** The run hierarchy service on the control-plane database. */
 export const makeRunHierarchy = (db: ControlPlaneSqlite) => ({

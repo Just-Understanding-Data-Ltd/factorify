@@ -5,7 +5,7 @@
 import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { nextWeeklyResetMs } from "@tx-agent-kit/bandit-arms";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { providerQuotas } from "./schema";
 
 export type ProviderQuota = typeof providerQuotas.$inferSelect;
@@ -29,11 +29,7 @@ const WEEK_MS = 7 * 86_400_000;
 
 const DEFAULT_RESERVE_FLOOR_PCT = 5;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, ProviderQuotaError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new ProviderQuotaError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new ProviderQuotaError(failure));
 
 /** The provider quota service on the control-plane database. */
 export const makeProviderQuotas = (db: ControlPlaneSqlite) => ({

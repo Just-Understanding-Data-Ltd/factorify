@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { findSimilarOutputs, type SimilarityCandidate, type SimilarityMatch } from "./enrichment";
 import { runEnrichments } from "./schema";
 
@@ -52,11 +52,7 @@ const decodeVector = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Arr
 const storedVector = (raw: string | null): ReadonlyArray<number> | undefined =>
   raw ? Option.getOrUndefined(Option.filter(decodeVector(raw), isEmbeddingVector)) : undefined;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, RunEnrichmentError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new RunEnrichmentError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new RunEnrichmentError(failure));
 
 /** The run enrichments service on the control-plane database. */
 export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({

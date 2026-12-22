@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { deriveW3cTraceId } from "./instrumentation";
 import { runSpans } from "./schema";
 
@@ -67,11 +67,7 @@ export const toOtlpExport = (runId: string, spans: ReadonlyArray<RunSpan>) => ({
   ],
 });
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, RunSpanError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new RunSpanError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new RunSpanError(failure));
 
 /** The run spans service on the control-plane database. */
 export const makeRunSpans = (db: ControlPlaneSqlite) => ({

@@ -13,10 +13,10 @@ import {
 import { makeWorkerRegistry } from "@tx-agent-kit/hosts";
 import { type EventBus, makeResendNotifier, type R2S3Config } from "./adapters";
 import { makeBackupRunner } from "./backup";
+import type { SecretsCipher } from "@tx-agent-kit/runtime";
 import type { ConfigStore } from "./config-store";
 import { makeEnterpriseRepo } from "./db/enterprise-repo";
 import { makeExecutionRepo } from "./db/execution-repo";
-import type { SecretsCipher } from "./db/secrets-crypto";
 import type { SqliteDb } from "./db/sqlite";
 import { makeTelemetryRepo } from "./db/telemetry-repo";
 import { makeInstrumentation } from "./instrumentation";

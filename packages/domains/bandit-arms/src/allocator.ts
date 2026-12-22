@@ -10,15 +10,6 @@ export interface BanditArmStats {
   readonly totalCostUsd: number;
 }
 
-export interface RewardInput {
-  readonly rubricScore0to100: number;
-  readonly passed: boolean;
-  readonly humanVerdict?: "good" | "bad" | "needs-edit" | null;
-  readonly cashUsd: number;
-  readonly costPenaltyPerUsd?: number;
-  readonly externalScore0to1?: number | null;
-}
-
 export interface ArmSelection {
   readonly armId: string;
   readonly armSlug: string;
@@ -27,25 +18,6 @@ export interface ArmSelection {
   readonly score: number;
   readonly candidateIds: ReadonlyArray<string>;
 }
-
-export const computeCompositeReward = (input: RewardInput): number => {
-  const penalty = input.costPenaltyPerUsd ?? 0.05;
-  let base = (input.rubricScore0to100 / 100) * (input.passed ? 1 : 0.6);
-  if (input.humanVerdict === "good") {
-    base = Math.max(base, 0.92);
-  } else if (input.humanVerdict === "bad") {
-    base = Math.min(base, 0.15);
-  } else if (input.humanVerdict === "needs-edit") {
-    base = Math.min(base, 0.55);
-  }
-  if (
-    input.externalScore0to1 !== undefined &&
-    input.externalScore0to1 !== null
-  ) {
-    base = base * 0.4 + Math.max(0, Math.min(1, input.externalScore0to1)) * 0.6;
-  }
-  return Math.max(0, Math.min(1, Math.round((base - penalty * input.cashUsd) * 1000) / 1000));
-};
 
 // Deterministic Mulberry32 PRNG for reproducible tests & audits
 export const makePrng = (seed: number): (() => number) => {

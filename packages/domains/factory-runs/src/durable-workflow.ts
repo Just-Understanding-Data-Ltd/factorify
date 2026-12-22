@@ -25,7 +25,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 import {
   applyApprovalDecision,
@@ -101,11 +101,7 @@ const nowIso = () => new Date().toISOString();
 
 const newId = (prefix: "sig" | "wfj") => `${prefix}_${randomUUID().slice(0, 12)}`;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, DurableWorkflowError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new DurableWorkflowError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new DurableWorkflowError(failure));
 
 /**
  * Fail with the refusal a transaction returned instead of throwing it, so the transaction still
@@ -596,5 +592,3 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       }, IMMEDIATE),
     ),
 });
-
-export type DurableWorkflow = ReturnType<typeof makeDurableWorkflow>;

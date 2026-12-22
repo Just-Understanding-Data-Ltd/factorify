@@ -14,6 +14,7 @@ import {
 import { OptionDescriptorSchema, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
 import { RunEntrySchema, WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
+import { NullableNumber, NullableString } from "./field-schemas";
 
 /**
  * The control plane's JSON responses, as Schemas the API client decodes them with.
@@ -32,9 +33,6 @@ export {
   type WorkflowViewTabId,
 };
 export * from "./rows";
-
-const NullableString = Schema.NullOr(Schema.String);
-const NullableNumber = Schema.NullOr(Schema.Number);
 
 const BreadcrumbNodeSchema = Schema.Struct({
   id: Schema.String,
@@ -177,8 +175,6 @@ const RunSpanRowSchema = Schema.Struct({
   cost_millicents: Schema.Number,
   metadata_json: Schema.String,
 });
-export type RunSpanRow = typeof RunSpanRowSchema.Type;
-
 export const SessionRowSchema = Schema.Struct({
   session_id: Schema.String,
   run_id: NullableString,
@@ -288,8 +284,6 @@ export const CreateBanditArmResponseSchema = Schema.Struct({
   arm: BanditArmRowSchema,
   configHash: Schema.String,
 });
-export type CreateBanditArmResponse = typeof CreateBanditArmResponseSchema.Type;
-
 const ProviderQuotaWeightSchema = Schema.Struct({
   providerId: Schema.String,
   weeklyRemainingPct: Schema.Number,
@@ -352,14 +346,12 @@ export const RuntimeMetricsSchema = Schema.Struct({
 const ProviderPacingConfigSchema = Schema.Struct({ enabled: Schema.Boolean, reserveFloorPct: Schema.Number });
 
 export const ControlPlaneConfigSnapshotSchema = Schema.Struct({
-  enrichment: Schema.Struct({ enabled: Schema.Boolean, autoProbeMedia: Schema.Boolean }),
   spend: Schema.Struct({
     enforced: Schema.Boolean,
     perRunMaxMillicents: NullableNumber,
     dailyUtcMaxMillicents: NullableNumber,
   }),
   providerPacing: ProviderPacingConfigSchema,
-  storage: Schema.Struct({ r2Bucket: Schema.String, evictIntermediateAfterRun: Schema.Boolean }),
 });
 
 export const DashboardSnapshotDataSchema = Schema.Struct({
@@ -383,8 +375,6 @@ export const RunsPageDataSchema = Schema.Struct({
   hasMore: Schema.Boolean,
   totalCount: Schema.Number,
 });
-export type RunsPageData = typeof RunsPageDataSchema.Type;
-
 export const ResumeRunResponseSchema = Schema.Struct({
   ok: Schema.optionalKey(Schema.Boolean),
   runId: Schema.optionalKey(Schema.String),
@@ -392,8 +382,6 @@ export const ResumeRunResponseSchema = Schema.Struct({
   sessionId: Schema.optionalKey(NullableString),
   messageId: Schema.optionalKey(NullableString),
 });
-export type ResumeRunResponse = typeof ResumeRunResponseSchema.Type;
-
 /** What only a run of a typed workflow has: its journal's entries, and the workers that could carry on with it. */
 const WorkflowRunSchema = Schema.Struct({
   workflow: WorkflowRefSchema,
@@ -484,8 +472,6 @@ export const ScheduleTriggerResponseSchema = Schema.Struct({
   outcome: Schema.optionalKey(Schema.Literals(["triggered", "skipped", "buffered", "duplicate"])),
   createdRunIds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
-export type ScheduleTriggerResponse = typeof ScheduleTriggerResponseSchema.Type;
-
 export const ApiAckResponseSchema = Schema.Struct({
   ok: Schema.optionalKey(Schema.Boolean),
   error: Schema.optionalKey(Schema.String),
@@ -496,8 +482,6 @@ export const ApiAckResponseSchema = Schema.Struct({
     }),
   ),
 });
-export type ApiAckResponse = typeof ApiAckResponseSchema.Type;
-
 const CronPresetSchema = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
@@ -535,8 +519,6 @@ export const SchedulesListDataSchema = Schema.Struct({
   schedules: Schema.Array(WorkflowScheduleRowSchema),
   presets: Schema.Array(CronPresetSchema),
 });
-export type SchedulesListData = typeof SchedulesListDataSchema.Type;
-
 const ProviderOAuthFlowViewSchema = Schema.Struct({
   flowId: Schema.String,
   providerId: Schema.String,
@@ -690,8 +672,6 @@ export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
     }),
   ),
 });
-export type BenchmarkSuiteDetailView = typeof BenchmarkSuiteDetailViewSchema.Type;
-
 export const EventsPageSchema = Schema.Struct({
   events: Schema.Array(FactoryEventRowSchema),
   nextCursor: NullableString,
@@ -707,14 +687,8 @@ export const AuditPageSchema = Schema.Struct({
 export type AuditPage = typeof AuditPageSchema.Type;
 
 export const ProviderResponseSchema = Schema.Struct({ provider: ProviderCredentialViewSchema });
-export type ProviderResponse = typeof ProviderResponseSchema.Type;
-
 export const ProviderOAuthFlowResponseSchema = Schema.Struct({ flow: ProviderOAuthFlowViewSchema });
-export type ProviderOAuthFlowResponse = typeof ProviderOAuthFlowResponseSchema.Type;
-
 export const WebhookResponseSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema });
-export type WebhookResponse = typeof WebhookResponseSchema.Type;
-
 /** POST /v1/webhooks: the signing secret is shown once, here, and never again. */
 export const WebhookCreatedSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema, signingSecretOnce: Schema.String });
 export type WebhookCreated = typeof WebhookCreatedSchema.Type;
@@ -725,34 +699,24 @@ export const WebhookTestResultSchema = Schema.Struct({
   runId: Schema.optionalKey(Schema.String),
   detail: Schema.String,
 });
-export type WebhookTestResult = typeof WebhookTestResultSchema.Type;
-
 const BenchmarkSuiteRefSchema = Schema.Struct({ id: Schema.String, name: Schema.String });
 
 export const BenchmarkSuiteCreatedSchema = Schema.Struct({ suite: BenchmarkSuiteRefSchema });
-export type BenchmarkSuiteCreated = typeof BenchmarkSuiteCreatedSchema.Type;
-
 export const BenchmarkCaseAddedSchema = Schema.Struct({
   ok: Schema.Boolean,
   suite: BenchmarkSuiteRefSchema,
   createdNew: Schema.Boolean,
 });
-export type BenchmarkCaseAdded = typeof BenchmarkCaseAddedSchema.Type;
-
 export const BenchmarkRunResultSchema = Schema.Struct({
   ok: Schema.Boolean,
   runId: Schema.String,
   matrix: BenchmarkMatrixViewSchema,
 });
-export type BenchmarkRunResult = typeof BenchmarkRunResultSchema.Type;
-
 export const BenchmarkPromoteResultSchema = Schema.Struct({
   ok: Schema.Boolean,
   promoted: Schema.Boolean,
   armId: Schema.String,
 });
-export type BenchmarkPromoteResult = typeof BenchmarkPromoteResultSchema.Type;
-
 export interface AttachmentUploaded {
   readonly ok: true;
   readonly attachment: AttachmentRef;

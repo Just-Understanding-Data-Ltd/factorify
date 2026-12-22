@@ -36,16 +36,6 @@ export const CardTitle = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
 export const CardDescription = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.div.class(cn("text-muted-foreground text-sm", options.class)).attr("data-slot", "card-description")
 
-/** A control in the header's top right corner: `CardAction(h).children(Button(h, ...))`. */
-export const CardAction = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.div
-    .class(cn("col-start-2 row-span-2 row-start-1 self-start justify-self-end", options.class))
-    .attr("data-slot", "card-action")
-
 /** The card's body: `CardContent(h).children(...)`. */
 export const CardContent = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.div.class(cn("px-(--card-spacing)", options.class)).attr("data-slot", "card-content")
-
-/** A row at the bottom of the card: `CardFooter(h).children(Button(h).children("Save"))`. */
-export const CardFooter = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.div.class(cn("bg-muted/50 rounded-b-xl border-t p-(--card-spacing) flex items-center", options.class)).attr("data-slot", "card-footer")

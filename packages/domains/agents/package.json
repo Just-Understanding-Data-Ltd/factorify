@@ -19,7 +19,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/spend": "workspace:*",
     "@tx-agent-kit/testing": "workspace:*"
   }
 }
