@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
 import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
 import { Answered, anyAnswer, button } from "./testing";
-import { entry, factoryRow, olderRunData, worker, workflowRunData } from "./testing/fixtures";
+import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { WorkbenchApiError } from "./domain/errors";
@@ -272,6 +272,15 @@ describe("a run's page", () => {
       .change(rewindTo, "facts")
       .click(button(/^(Send|Deliver)/))
       .expectHas(reviewRewind("facts"));
+  });
+
+  it("shows the child runs of a run that has any, until a person closes them", () => {
+    const [panel, tab] = [button(/child$/), button(/^Parent & Child Runs\s*\d+$/)];
+    const child = text("run_child_1");
+    const parent = open({ ...workflowRunData([]), childrenTree: [{ ...runRow({ id: "run_child_1", parent_run_id: "run_1" }), children: [] }] });
+    parent.expect(child).toExist().click(panel).expect(child).toBeAbsent().click(panel).expect(child).toExist().click(tab).expect(child).toBeAbsent();
+
+    open(workflowRunData([])).expect(panel).toBeAbsent().click(tab).expect(text("This run has started no child runs.")).toExist().click(tab).expect(panel).toBeAbsent();
   });
 
   it("takes in what the run did since, as the page refetches", () => {
