@@ -54,6 +54,18 @@ describe("runProcess", () => {
   });
 });
 
+describe("a program that is killed", () => {
+  // It was reported as exit 1, so the system killing a program to get memory back looked like any other failure.
+  it("answers 128 and the signal, as a shell does", async () => {
+    const killedBy = (signal: string) =>
+      Effect.runPromise(
+        runProcess({ process: { bin: process.execPath, args: ["-e", `process.kill(process.pid,"${signal}")`], env: {} }, cwd: tmpdir(), onStdout: () => undefined }),
+      );
+    expect(await killedBy("SIGKILL")).toMatchObject({ exitCode: 137, timedOut: false });
+    expect(await killedBy("SIGTERM")).toMatchObject({ exitCode: 143, timedOut: false });
+  });
+});
+
 describe("a program that leaves a helper behind", () => {
   // The helper holds the program's output open, so the answer that was already there waited for the turn's time to run out.
   it("has ended when it ends itself, and the helper goes with it", async () => {

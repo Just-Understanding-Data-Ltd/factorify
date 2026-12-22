@@ -317,6 +317,15 @@ export const settleChildEntry = (
   return row && finishEntry(db, row, { outcome: child.outcome, at: child.at }) ? row : undefined;
 };
 
+/**
+ * Whether what a run failed with came from a child run it waited for. The last entry that failed this way
+ * decides: after a child's failure that the workflow got over, a step of its own may fail the same way.
+ */
+export const failedByChild = (db: ControlPlaneSqlite, runId: string, signature: string): boolean =>
+  finishedEntries(liveEntries(db, runId))
+    .filter(({ outcome }) => !outcome.ok && outcome.error.signature === signature)
+    .at(-1)?.row.kind === "child";
+
 const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {
   running: "running",
   waiting: "waiting",

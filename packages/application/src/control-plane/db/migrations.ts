@@ -633,7 +633,7 @@ const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["spend_cap_millicents", "INTEGER"],
   // What an adaptive queue's limit (cwnd) goes by: see packages/domains/queues.
   ["healthy_streak", "INTEGER NOT NULL DEFAULT 0"],
-  ["cooldown_until", "TEXT"],
+  ["shrunk_at", "TEXT"],
   ["last_signal", "TEXT"],
 ];
 

@@ -385,7 +385,7 @@ A failure you caught is saved like a result, so the step fails the same way on e
 
 `signature` is a short name for the kind of failure, such as `voice_quota`. A queue pauses itself when the same one keeps coming back, so leave ids and times out of it.
 
-With [`[adaptive_queues]`](SETTINGS.md#queues-that-find-their-own-limit) on, the signature also tells the queue to run less at once. That takes one of these in it, as whole words: `rate_limit`, `overloaded`, `out_of_memory`, `timeout` or `unreachable`:
+With [`[adaptive_queues]`](SETTINGS.md#queues-that-find-their-own-limit) on, the signature also tells the queue to run less at once. That takes one of these in it, as whole words: `rate_limit`, `overloaded`, `out_of_memory`, `timeout` or `unreachable`. While such a failure will be tried again, it does not count towards the queue pausing itself:
 
 ```ts
 return yield* new StepError({ signature: "renderer_overloaded", message, retryable: true });

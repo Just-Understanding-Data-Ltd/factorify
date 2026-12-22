@@ -45,12 +45,13 @@ min_throttle_multiplier = 0.25
 [adaptive_queues]
 # Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after
 # grow_after_runs good runs while full, and is multiplied by shrink_factor when a run meets a rate limit, an overload
-# or a lack of memory, or its steps take slow_step_factor times as long as usual (0 ignores how long they take).
+# or a lack of memory. slow_step_factor = 3 also does that when steps take three times as long as usual. It suits
+# factories whose steps always take about as long; 0 ignores how long they take.
 enabled = false
 grow_after_runs = 3
 shrink_factor = 0.5
 cooldown_sec = 60
-slow_step_factor = 3
+slow_step_factor = 0
 
 [gepa]
 # Opt-in: an agent reads what went wrong in the runs of a factory that has `improve` set, and proposes better

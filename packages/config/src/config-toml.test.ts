@@ -17,6 +17,7 @@ describe("Factorify config.toml defaults & queue syncing", () => {
 
   it("leaves adaptive queues, GEPA and moving local files off, by default and in files from before they existed", () => {
     for (const { adaptiveQueues, gepa, storage } of [defaultFactorifyConfig, parseFactorifyConfigToml("[spend]\nenforced = false\n")]) {
+      expect(adaptiveQueues.slowStepFactor).toBe(0);
       expect([adaptiveQueues.enabled, gepa.enabled, gepa.everyRuns, storage.moveLocalFilesToR2]).toEqual([false, false, 0, false]);
     }
   });

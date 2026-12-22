@@ -30,7 +30,7 @@ import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { ExecutionRepo } from "./db/execution-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
-import { adaptQueueLimit } from "./queue-limit";
+import { adaptQueueLimit, overloadSignal } from "./queue-limit";
 import { fromDomainError } from "./use-case";
 import { completionFailureKind } from "./worker-runtime";
 import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
@@ -460,12 +460,27 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               run.arm_id,
             );
 
+          // One stopped from outside, or refused its spend, says nothing about how much room there is.
+          const saysHowMuch = nextStatus !== "cancelled" && (failureKind === undefined || failureKind === "stage");
+          const signal =
+            adaptiveQueues.enabled && saysHowMuch && !input.ok
+              ? overloadSignal(deps.db.orm, {
+                  runId: input.runId,
+                  signature: input.errorSignature,
+                  message: input.errorMessage,
+                  retryable: input.retryable === true,
+                })
+              : undefined;
+
           let andonTriggered = false;
           let andonSig = "";
           if (input.ok) {
             deps.db.raw
               .prepare(`UPDATE queues SET consecutive_failures = 0, last_failure_sig = NULL, updated_at = ? WHERE id = ?`)
               .run(ts, run.queue_id);
+          } else if (nextStatus === "queued" && signal !== undefined) {
+            // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
+            // counting them would pause the queue before that can help. The last try of each still counts.
           } else if (nextStatus !== "cancelled" && failureKind !== "aborted") {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
             // failure, so it never pauses the queue. Repeated spend refusals do: each would fail the
@@ -488,20 +503,19 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               andonSig = sig;
             }
           }
-          // One stopped from outside, or refused its spend, says nothing about how much room there is.
-          const limitChanged =
-            nextStatus === "cancelled" || (failureKind !== undefined && failureKind !== "stage")
-              ? []
-              : adaptQueueLimit(deps.db.orm, adaptiveQueues, {
-                  runId: input.runId,
-                  attempt: input.attempt,
-                  factoryId: run.factory_id,
-                  armId: run.arm_id,
-                  queueId: run.queue_id,
-                  workerId,
-                  at: ts,
-                  ended: input.ok ? "passed" : { signature: input.errorSignature, message: input.errorMessage },
-                });
+          const limitChanged = saysHowMuch
+            ? adaptQueueLimit(deps.db.orm, adaptiveQueues, {
+                runId: input.runId,
+                attempt: input.attempt,
+                factoryId: run.factory_id,
+                armId: run.arm_id,
+                queueId: run.queue_id,
+                workerId,
+                at: ts,
+                ended: input.ok ? "passed" : "failed",
+                signal,
+              })
+            : [];
           return {
             kind: "ok" as const,
             run,

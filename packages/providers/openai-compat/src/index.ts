@@ -95,9 +95,11 @@ const refusedBy = (status: number, message: string): TurnFailure => {
   return turnFailure(reasonOf(message) ?? "failed", message, { retryable: status === 408 || status >= 500 });
 };
 
-/** The service could not be reached, or stopped answering. */
+const hasCode = Schema.is(Schema.Struct({ cause: Schema.Struct({ code: Schema.String }) }));
+
+/** The service could not be reached, or stopped answering. fetch itself says only that it failed; its cause has a code that says why. */
 const requestError = <E>(cause: E): TurnFailure =>
-  turnFailure("failed", `Request failed: ${cause instanceof Error ? cause.message : String(cause)}`, { retryable: true });
+  turnFailure("failed", `Request failed: ${cause instanceof Error ? cause.message : String(cause)}${hasCode(cause) ? ` (${cause.cause.code})` : ""}`, { retryable: true });
 
 /** What a server-sent event line carries; undefined for blank lines and comments. */
 const eventData = (line: string): string | undefined => /^data:\s*(.+)$/.exec(line)?.[1]?.trim();
