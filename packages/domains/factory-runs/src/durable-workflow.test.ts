@@ -1,12 +1,13 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { run } from "@tx-agent-kit/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { finishEntry, startEntry } from "./run-entries";
 import { supersedePendingApprovals } from "./stale-run-work";
 import {
-  codeOf,
+  failureCode,
   holdAtReview,
   openDurableWorkflowDb as openDb,
   runState,
@@ -14,9 +15,6 @@ import {
   seedRun,
   signalLimits,
 } from "./testing";
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>) => run(codeOf(effect));
 
 const AnnotationRows = Schema.Array(
   Schema.Struct({

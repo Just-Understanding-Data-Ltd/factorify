@@ -1,26 +1,16 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { minutesAgo, openTestDb, run } from "@tx-agent-kit/testing/testing";
 import { workerHeartbeats, workers } from "./schema";
 import { createWorkerHeartbeatsFactory, createWorkersFactory } from "./testing";
 import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds, workerStatus } from "./worker-registry";
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, workers);
-  createTable(raw, workerHeartbeats);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(workers, workerHeartbeats);
   return { db, registry: makeWorkerRegistry(db) };
 };
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-
 const register = { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: ["video"] };
-
-const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
 
 describe("worker registry", () => {
   it("registers with defaults, and a repeat refreshes the worker without resetting its history", async () => {

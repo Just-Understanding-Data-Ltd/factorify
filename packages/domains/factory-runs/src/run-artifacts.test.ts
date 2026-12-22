@@ -1,8 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@tx-agent-kit/testing/testing";
 import {
   currentAddress,
   listRunAttachmentArtifacts,
@@ -16,13 +14,9 @@ import {
 import { artifacts } from "./schema";
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, artifacts);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(artifacts);
   return { db, runArtifacts: makeRunArtifacts(db) };
 };
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const input = (overrides: Partial<RunArtifactInput> = {}): RunArtifactInput => ({
   runId: "run_a",
