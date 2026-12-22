@@ -10,7 +10,7 @@ import { entry, olderRunData, worker, workflowRunData } from "./testing/fixtures
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { currentStep } from "./domain/run-status";
-import { ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
+import { ResumeRunCommand, SendWorkflowSignalCommand, SubmitVerdictCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { AnnotateDetailPanel } from "./pages/annotate-page";
 
@@ -21,6 +21,11 @@ const button = (name: string | RegExp) => role("button", { name });
 
 const open = (data: WorkflowHierarchyData, props: { readonly tab?: string; readonly stage?: string } = {}) =>
   HtmlScene.start(WorkflowDetailPage, { runId: data.run.id, ...props }).loaded("hierarchy", data);
+
+const approval = {
+  id: "approval_1", run_id: "run_1", factory_id: "articles", gate_id: "approve", mode: "human", status: "pending",
+  decision: null, reviewer: null, note: null, created_at: "2026-01-01T00:00:00.000Z",
+};
 
 /** What names the machinery underneath, in a text, a hint or a placeholder. */
 const machinery = Locator.make("the words of the machinery", (root) =>
@@ -195,6 +200,17 @@ describe("a run's page", () => {
     HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
       .loaded("detail", { ...reviewed, toReview: [{ name: "approve", text: "The draft to approve" }] })
       .expect(text("The draft to approve")).toExist();
+  });
+
+  // Sent without its approval, the verdict was only written down: the run left the queue and never went on.
+  it("sends no verdict on a run that waits for one until it knows which approval to answer", () => {
+    const annotate = () =>
+      HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 }).loaded("detail", { ...reviewed, toReview: [] });
+    const sent = (scene: ReturnType<typeof annotate>) =>
+      scene.click(button(/^Good/)).pending.map(({ command }) => command.name).includes(SubmitVerdictCommand.key);
+    expect(sent(annotate().keepPending("approvals"))).toBe(false);
+    expect(sent(annotate().loaded("approvals", []))).toBe(false);
+    expect(sent(annotate().loaded("approvals", [approval]))).toBe(true);
   });
 
   it("does not offer the next run when there is none", () => {

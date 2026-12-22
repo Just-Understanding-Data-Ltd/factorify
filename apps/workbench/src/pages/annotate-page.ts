@@ -16,6 +16,7 @@ import { formatWorkbenchError } from "@wb/domain/errors";
 import { resolvePrimaryMedia } from "@wb/domain/media";
 import { annotateQueueSearch } from "@wb/domain/annotate-queue";
 import { annotateHotkey } from "@wb/domain/hotkeys";
+import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
 import type { AnnotationViewConfig, RunRow } from "@wb/domain/types";
 import { fmtBytes, fmtShortTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -30,6 +31,7 @@ import {
 } from "@wb/lib/icons";
 import {
   ApprovalsQuery,
+  RefreshTagsCommand,
   ResetAnnotationViewCommand,
   RunDetailQuery,
   RunsListQuery,
@@ -144,8 +146,13 @@ export const AnnotateDetailPanel = Html.component({
     const submitVerdict = (decision: "approve" | "reject", verdict: "good" | "bad") => {
       if ($.queries.detail._tag !== "Success" || $.model.submitting) return $.model;
       const cur = $.queries.detail.value.run;
-      const approvals = $.queries.approvals._tag === "Success" ? $.queries.approvals.value : [];
-      const pending = approvals.find((a) => a.run_id === cur.id && a.status === "pending");
+      const approvals = $.queries.approvals._tag === "Success" ? $.queries.approvals.value : undefined;
+      const pending = approvals?.find((a) => a.run_id === cur.id && a.status === "pending");
+      // A verdict without its approval is only written down, and the run would wait on.
+      if (!approvals || (cur.status === RUN_WAITING_FOR_HUMAN && !pending)) {
+        const waits = toast.error({ id: "ann-err", title: "Not sent yet", description: "The approval this run waits for has not loaded. Try again in a moment." });
+        return $.send(ToastProvider, waits).run(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
+      }
       const autoAdv = $.model.customAutoAdvance ?? $.queries.detail.value.viewConfig.autoAdvance;
       return $.evolve({ submitting: true }).run(
         SubmitVerdictCommand.make({
