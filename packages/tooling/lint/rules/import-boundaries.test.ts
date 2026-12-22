@@ -14,6 +14,7 @@ const appTest = resolve(root, "apps/control-plane/src/index.test.ts");
 const worker = resolve(root, "packages/worker/src/worker-loop.ts");
 const claude = resolve(root, "packages/providers/claude/src/index.ts");
 const provider = (file: string) => resolve(root, "packages/providers", file);
+const media = resolve(root, "packages/media/elevenlabs/src/provider.ts");
 const browser = resolve(root, "apps/workbench/src/domain/types.ts");
 
 const reported = (messageId: string, filename: string, imports: ReadonlyArray<string>) =>
@@ -39,6 +40,8 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: provider("testing/src/contract.ts"), code: "import { boundedTurn } from '@tx-agent-kit/provider-core';" },
     { filename: provider("registry/src/index.ts"), code: "import { claudeProvider } from '@tx-agent-kit/provider-claude';" },
     { filename: provider("registry/src/catalog.ts"), code: "import { claudeInfo } from '@tx-agent-kit/provider-claude/info';" },
+    { filename: worker, code: "import { mediaCapability } from '@tx-agent-kit/media-core'; import { makeMedia } from '@tx-agent-kit/media-core/node'; import { elevenLabs } from '@tx-agent-kit/media-elevenlabs';" },
+    { filename: media, code: "import { callProvider } from '@tx-agent-kit/media-core'; import { elevenLabsModels } from './models';" },
     { filename: appTest, code: "import { signWebhookPayload } from '@tx-agent-kit/factories/testing';" },
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@tx-agent-kit/application/control-plane/schemas'; import { makeControlPlaneClient } from '@tx-agent-kit/application/control-plane/catalog';" },
     { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
@@ -103,6 +106,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { claudeInfo } from '@tx-agent-kit/provider-claude/info';",
     ]),
     ...reported("client", browser, ["import { boundedTurn } from '@tx-agent-kit/provider-core';"]),
+    ...reported("testing", media, ["import { fakeMedia } from '@tx-agent-kit/media-core/testing';"]),
     ...reported("testing", domain, [
       "import { seed } from './testing';",
       "import { rowBuilder } from '@tx-agent-kit/testing';",

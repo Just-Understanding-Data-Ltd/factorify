@@ -91,7 +91,7 @@ describe("the operator token", () => {
         headers: { ...bearer(OPERATOR), "Content-Type": "application/json" },
         body: JSON.stringify({ name, role }),
       });
-      return { status: response.status, body: Schema.decodeUnknownOption(Created)(await response.json()) };
+      return { status: response.status, body: Schema.decodeOption(Schema.fromJsonString(Created))(await response.text()) };
     };
     const made = async (name: string, role: string) => Option.getOrThrow((await create(name, role)).body);
     const ci = await made("ci", "operator");

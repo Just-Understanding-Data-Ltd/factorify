@@ -1,9 +1,8 @@
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProviderSetup } from "@tx-agent-kit/provider-core";
-import type { AcpPlan, Setting } from "./fake-acp";
-import type { CliPlan } from "./fake-cli";
-import type { RecordFiles } from "./fake-record";
+import type { AcpPlan, Setting } from "./acp-plan";
+import type { FakeFile } from "./fake-record";
 
 /** What the agent does with a turn. */
 export type Scene =
@@ -42,21 +41,20 @@ const isAlive = (pid: number): boolean => {
   }
 };
 
-/** A program at `dir`/agent that runs one of the fakes with its plan. */
-const program = <Plan extends RecordFiles>(dir: string, fake: string, plan: Omit<Plan, keyof RecordFiles>): StandIn => {
-  const files: RecordFiles = { seen: join(dir, "seen"), pids: join(dir, "pids") };
+/** A program at `dir`/agent that runs one of the fakes with what was written for it. */
+const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>): StandIn => {
   const binaryPath = join(dir, "agent");
-  writeFileSync(join(dir, "plan.json"), JSON.stringify({ ...plan, ...files }));
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
   // For fake-agent.sh to find beside it.
   writeFileSync(join(dir, "node"), `${process.execPath}\n`);
   symlinkSync(join(import.meta.dirname, fake), join(dir, "fake.ts"));
   symlinkSync(join(import.meta.dirname, "fake-agent.sh"), binaryPath);
-  const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+  const read = (file: "seen" | "pids") => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : "");
   return {
     setup: { binaryPath },
-    seen: () => read(files.seen),
-    starts: () => read(files.seen).split("\n").filter((line) => line.startsWith('{"args":')).length,
-    isRunning: () => read(files.pids).split("\n").some((pid) => pid !== "" && isAlive(Number(pid))),
+    seen: () => read("seen"),
+    starts: () => read("seen").split("\n").filter((line) => line.startsWith('{"args":')).length,
+    isRunning: () => read("pids").split("\n").some((pid) => pid !== "" && isAlive(Number(pid))),
   };
 };
 
@@ -78,12 +76,13 @@ export const cliStandIn =
     const recording: Recording =
       scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
     const printed = recording.lines.map((line) => JSON.stringify(line));
-    return program<CliPlan>(dir, "fake-cli.ts", {
-      lines: scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed,
+    const text = (lines: ReadonlyArray<string>) => lines.map((line) => `${line}\n`).join("");
+    return program(dir, "fake-cli.ts", {
+      lines: text(scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed),
       stderr: recording.stderr ?? "",
-      exitCode: recording.exitCode ?? 0,
-      hangs: scene === "hangs",
-      ...(listing ? { listing: { argument: listing.argument, lines: listing.lines.map((line) => JSON.stringify(line)) } } : {}),
+      exitCode: String(recording.exitCode ?? 0),
+      ...(scene === "hangs" ? { hangs: "" } : {}),
+      ...(listing ? { listingArgument: listing.argument, listing: text(listing.lines.map((line) => JSON.stringify(line))) } : {}),
     });
   };
 
@@ -118,7 +117,7 @@ const ACP_MODELS: AcpPlan["models"] = {
 /** What an agent of this kind sees of a setting. */
 export const acpSetting = (id: string, value: string | boolean): string => `"configId":"${id}","value":${JSON.stringify(value)}`;
 
-const PROMPT_ENDS: Readonly<Record<Scene, Partial<Omit<AcpPlan, keyof RecordFiles>>>> = {
+const PROMPT_ENDS: Readonly<Record<Scene, Partial<AcpPlan>>> = {
   answers: {},
   "answers among garbage": { garbled: true },
   fails: { updates: [], ends: { error: { code: -32603, message: "Internal error", data: SOMETHING_BROKE } } },
@@ -130,21 +129,23 @@ const PROMPT_ENDS: Readonly<Record<Scene, Partial<Omit<AcpPlan, keyof RecordFile
 
 /** Stand in for a program that speaks the Agent Client Protocol. `plan` is what is particular to it, or to one test. */
 export const acpStandIn =
-  (plan: Partial<Omit<AcpPlan, keyof RecordFiles>> = {}) =>
+  (plan: Partial<AcpPlan> = {}) =>
   (scene: Scene, dir: string): StandIn =>
-    program<AcpPlan>(dir, "fake-acp.ts", {
-      protocolVersion: 1,
-      capabilities: { loadSession: true, promptCapabilities: { image: true } },
-      session: {},
-      settings: [],
-      models: ACP_MODELS,
-      terse: false,
-      stubborn: false,
-      wantsAuthentication: false,
-      updates: ANSWERING,
-      asks: [],
-      garbled: false,
-      ends: { stopReason: "end_turn" },
-      ...PROMPT_ENDS[scene],
-      ...plan,
+    program(dir, "fake-acp.ts", {
+      plan: JSON.stringify({
+        protocolVersion: 1,
+        capabilities: { loadSession: true, promptCapabilities: { image: true } },
+        session: {},
+        settings: [],
+        models: ACP_MODELS,
+        terse: false,
+        stubborn: false,
+        wantsAuthentication: false,
+        updates: ANSWERING,
+        asks: [],
+        garbled: false,
+        ends: { stopReason: "end_turn" },
+        ...PROMPT_ENDS[scene],
+        ...plan,
+      } satisfies AcpPlan),
     });

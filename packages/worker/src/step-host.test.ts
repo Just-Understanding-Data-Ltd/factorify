@@ -2,6 +2,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { memoryNotes } from "@tx-agent-kit/media-core/testing";
 import type { StepTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Fiber, Schema } from "effect";
@@ -61,6 +62,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
         run: open,
         runSpentMillicents: 0,
         feedback: undefined,
+        notes: memoryNotes(),
         report: {
           addCost: ({ millicents, providerId }) => Effect.sync(() => void costs.push([name, millicents, providerId])),
           setSession: (id) => Effect.sync(() => void sessions.set(name, id)),
@@ -200,10 +202,9 @@ describe("asking an agent", () => {
       );
     expect(await ask("s-1", "high")).toMatchObject({ ok: true, value: { text: "Done" } });
     expect(readFileSync(calls, "utf8")).toContain("--effort high");
-    expect(await ask("s-2", "max")).toMatchObject({
-      ok: false,
-      failure: { errorSignature: "agent_setting_unsupported", errorMessage: expect.stringContaining("It takes: low, high") },
-    });
+    const refused = await ask("s-2", "max");
+    expect(refused).toMatchObject({ ok: false, failure: { errorSignature: "agent_setting_unsupported" } });
+    expect(refused.ok ? "" : refused.failure.errorMessage).toContain("It takes: low, high");
     expect(readFileSync(calls, "utf8")).not.toContain("--effort max");
   });
 
@@ -249,7 +250,7 @@ describe("running a command", () => {
         stdin: "hello",
       }),
     );
-    expect(JSON.parse(output)).toMatchObject({ run: runId, stage: "voice/1", attempt: "2", heard: "hello" });
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(output)).toMatchObject({ run: runId, stage: "voice/1", attempt: "2", heard: "hello" });
     expect(costs).toEqual([["voice/1", 250, "voice"]]);
     expect(ledger.total()).toBe(250);
   });

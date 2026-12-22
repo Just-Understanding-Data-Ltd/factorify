@@ -52,7 +52,8 @@ describe("Codex's command", () => {
   it("starts a read-only conversation in its own home", () => {
     const { args, env } = start({ setup: { apiKey: "user-key" } });
     expect(args.join(" ")).toBe("exec --json --skip-git-repo-check --sandbox read-only Go");
-    expect(env).toMatchObject({ OPENAI_API_KEY: "user-key", CODEX_HOME: expect.stringMatching(/isolated\/\.codex$/) });
+    expect(env).toMatchObject({ OPENAI_API_KEY: "user-key" });
+    expect(env["CODEX_HOME"]).toMatch(/isolated\/\.codex$/);
   });
 
   // A resume or fork turn dropped --sandbox read-only and --model, so it ran with whatever
@@ -70,7 +71,8 @@ describe("Codex's command", () => {
 describe("Codex's output", () => {
   it("reads a usage limit in a failed turn", () => {
     const out = readLine({ type: "turn.failed", error: { message: "You have hit your usage limit." } });
-    expect(out).toMatchObject({ rateLimited: true, errorMessage: expect.stringContaining("usage limit") });
+    expect(out).toMatchObject({ rateLimited: true });
+    expect(out.errorMessage).toContain("usage limit");
     expect(out.events[0]?.status).toBe("failed");
   });
 

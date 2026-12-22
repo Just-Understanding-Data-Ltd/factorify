@@ -86,7 +86,7 @@ describe("provider credentials service", () => {
     await run(service.updateProvider("pi", { enabled: false }));
     const instances = () => run(service.pollOAuthFlowsForWorker("w1")).then((poll) => poll.instances);
     const before = await instances();
-    expect(before).toContainEqual({ providerId: "claude-b", protocol: "claude-agent-rpc", revision: expect.any(String) });
+    expect(before.find(({ providerId }) => providerId === "claude-b")?.protocol).toBe("claude-agent-rpc");
     expect(before.map(({ providerId }) => providerId)).not.toContain("pi");
 
     const offeredBy = async (providerId: string) => (await run(service.listProviders())).find((view) => view.providerId === providerId)?.offered;
@@ -94,7 +94,7 @@ describe("provider credentials service", () => {
     const effort = { id: "effort", label: "Effort", type: "select" as const, role: "reasoning" as const, options: [{ id: "low", label: "low" }] };
     const models = [{ id: "opus", label: "Opus", options: [effort] }, { id: "haiku", label: "Haiku", options: [] }];
     await run(service.updateOAuthFlowFromWorker({ workerId: "w1", providerModels: [{ providerId: "claude-b", models, fallbackOptions: [effort] }] }));
-    expect(await offeredBy("claude-b")).toEqual({ models, fallbackOptions: [effort], reportedAt: expect.any(String), workerId: "w1" });
+    expect(await offeredBy("claude-b")).toMatchObject({ models, fallbackOptions: [effort], workerId: "w1" });
     expect(await offeredBy("claude")).toBeNull();
     // Otherwise each report would make every worker look again.
     expect(await instances()).toEqual(before);

@@ -1,4 +1,4 @@
-import { acpSetting, acpStandIn, describeProvider, tryTurn } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, describeProvider, failureOf, tryTurn } from "@tx-agent-kit/provider-testing";
 import { describe, expect, it } from "vitest";
 import { cursorProvider, readStatus } from "./index";
 
@@ -18,7 +18,7 @@ describe("Cursor", () => {
 
   it("does not run in a version that has no such mode", async () => {
     const trial = await tryTurn(cursorProvider, acpStandIn({ session: modes("agent") }), "answers");
-    expect(await trial.run()).toMatchObject({ failure: { reason: "failed", message: expect.stringContaining("mode: ask") } });
+    expect(failureOf(await trial.run()).message).toContain("mode: ask");
     expect(trial.seen()).not.toContain("session/prompt");
   });
 

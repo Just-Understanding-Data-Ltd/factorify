@@ -23,6 +23,7 @@ export {
   parseLanes,
 } from "@tx-agent-kit/hosts/api";
 export {
+  buildR2SignedRequest,
   type FactoryEventPayloadValue,
   type FactoryEventType,
   isPlannedRun,

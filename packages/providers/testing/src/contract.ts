@@ -46,6 +46,10 @@ export interface TurnTrial extends StandIn {
   readonly turn: Effect.Effect<TurnResult, TurnFailure>;
 }
 
+/** Why a turn failed, when it must have. */
+export const failureOf = (ended: Result.Result<TurnResult, TurnFailure>): TurnFailure =>
+  Result.isFailure(ended) ? ended.failure : expect.unreachable("the turn should have failed");
+
 /** A folder of the test's own, gone when it ends. */
 export const temporaryFolder = (): string => {
   const folder = mkdtempSync(join(tmpdir(), "factorify-provider-"));
@@ -103,8 +107,7 @@ export const describeProvider = (provider: AgentProvider, standIn: MakeStandIn, 
   const attempt = (scene: Scene, changes?: RequestChanges) => tryTurn(provider, standIn, scene, changes);
   const failureIn = async (scene: Scene, changes?: RequestChanges) => {
     const trial = await attempt(scene, changes);
-    const ended = await trial.run();
-    return { trial, failure: Result.isFailure(ended) ? ended.failure : expect.unreachable("the turn should have failed") };
+    return { trial, failure: failureOf(await trial.run()) };
   };
   const goneBy = async (trial: TurnTrial) => vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
 
@@ -117,8 +120,9 @@ export const describeProvider = (provider: AgentProvider, standIn: MakeStandIn, 
       const events = trial.outputs.flatMap((output) => output.events);
       expect(events.some(({ itemType }) => itemType === "message_delta")).toBe(true);
       expect(events.every(({ itemId }) => itemId !== "")).toBe(true);
-      expect(ended).toMatchObject({ success: { usage: { usedTokens: expect.any(Number) } } });
-      if (capabilities.resume) expect(ended).toMatchObject({ success: { nativeSessionId: expect.stringMatching(/./) } });
+      const { usage, nativeSessionId } = Result.getOrThrow(ended);
+      expect(usage?.usedTokens).toBeGreaterThan(0);
+      if (capabilities.resume) expect(nativeSessionId).toMatch(/./);
       await goneBy(trial);
     });
 
@@ -159,7 +163,8 @@ export const describeProvider = (provider: AgentProvider, standIn: MakeStandIn, 
 
     it("fails a turn that ends without an answer", async () => {
       const { failure } = await failureIn("says nothing");
-      expect(failure).toMatchObject({ reason: "failed", message: expect.stringMatching(/./) });
+      expect(failure.reason).toBe("failed");
+      expect(failure.message).not.toBe("");
     });
 
     it("is gone, with all it started, once it is interrupted, stopped or out of time", async () => {

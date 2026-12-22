@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildElevenLabsStitchedRequest,
   lintTimelineAst,
   planLastFrameFirstFrameStitch,
 } from "./video-kit";
 
-describe("First-Factory Video Kit Primitives (TimelineAST, LastFrame/FirstFrame, ElevenLabs Stitching)", () => {
+describe("First-Factory Video Kit Primitives (TimelineAST, LastFrame/FirstFrame)", () => {
   it("validates TimelineAST duration and clip overlaps before rendering", () => {
     const clean = lintTimelineAst(
       {
@@ -73,17 +72,5 @@ describe("First-Factory Video Kit Primitives (TimelineAST, LastFrame/FirstFrame,
     });
     expect(retry.cutMode).toBe("retry-seed");
     expect(retry.nextSeed).toBe(2);
-  });
-
-  it("builds ElevenLabs request stitching payloads with bounded previousRequestIds window", () => {
-    const beats = [
-      { beatId: "b0", text: "Can you spot the odd shape out?" },
-      { beatId: "b1", text: "Count the shaded triangles first." },
-      { beatId: "b2", text: "Only option C has four." },
-    ];
-    const req = buildElevenLabsStitchedRequest(beats, 1, ["r1", "r2", "r3", "r4"], 3);
-    expect(req.previousText).toBe("Can you spot the odd shape out?");
-    expect(req.nextText).toBe("Only option C has four.");
-    expect(req.previousRequestIds).toEqual(["r2", "r3", "r4"]);
   });
 });

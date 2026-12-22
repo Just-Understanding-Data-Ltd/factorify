@@ -2,7 +2,6 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetRowSequence, rowBuilder } from "./index";
 
-// oxlint-disable-next-line agent-kit/domain-schema -- test-only table fixture
 const notes = sqliteTable("notes", {
   id: text("id").primaryKey(),
   parent_id: text("parent_id"),

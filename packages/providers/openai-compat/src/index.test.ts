@@ -1,5 +1,5 @@
 import { createServer, type ServerResponse } from "node:http";
-import { ANSWER, describeProvider, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@tx-agent-kit/provider-testing";
+import { ANSWER, describeProvider, failureOf, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@tx-agent-kit/provider-testing";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { openAiCompatProvider } from "./index";
@@ -87,7 +87,9 @@ describe("an OpenAI-compatible service", () => {
     const inStream = await tryTurn(openAiCompatProvider, () => serve(overloaded), "fails");
     expect(await inStream.run()).toMatchObject({ failure: { reason: "rate_limited" } });
     const unreachable = await tryTurn(openAiCompatProvider, () => serve(SCENES.answers), "answers", { setup: { baseUrl: "http://127.0.0.1:1" } });
-    expect(await unreachable.run()).toMatchObject({ failure: { reason: "failed", retryable: true, message: expect.stringMatching(/^Request failed/) } });
+    const failure = failureOf(await unreachable.run());
+    expect(failure).toMatchObject({ reason: "failed", retryable: true });
+    expect(failure.message).toMatch(/^Request failed/);
   });
 
   it("reads what a service says of its models, and says nothing where it does not", async () => {

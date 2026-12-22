@@ -3,8 +3,10 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "moduleDetection": "force",
     "strict": true,
     "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "noEmit": true,
@@ -14,9 +16,8 @@
     "types": [
       "node"
     ],
-    "baseUrl": ".",
     "paths": {
-      "@wb/*": ["apps/workbench/src/*"]
+      "@wb/*": ["./apps/workbench/src/*"]
     },
     "allowJs": true,
     "checkJs": true,
@@ -81,8 +82,8 @@
     "packages/**/*.ts",
     "verticals/**/*.ts",
     "verticals/**/*.mjs",
-    "*.ts",
-    "packages/tooling/lint/**/*.mjs"
+    "packages/**/*.mjs",
+    "*.ts"
   ],
   "exclude": ["node_modules", "**/dist/**"],
   "$schema": "./node_modules/@effect/language-service/schema.json"

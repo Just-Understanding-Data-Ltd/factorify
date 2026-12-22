@@ -60,7 +60,7 @@ const ARRAY_INDEX = /^(0|[1-9]\d*)$/;
 type JsonContainer = ReadonlyArray<JsonVal> | { readonly [k: string]: JsonVal };
 
 // Array.isArray alone does not narrow a ReadonlyArray out of a union.
-const isJsonArray = (value: JsonContainer): value is ReadonlyArray<JsonVal> => Array.isArray(value);
+const isJsonArray = Schema.is(Schema.Array(Schema.Json));
 
 const readOwnJson = (container: JsonContainer, key: string): JsonVal | undefined => {
   if (isJsonArray(container)) {

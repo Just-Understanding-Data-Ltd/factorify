@@ -14,9 +14,7 @@ describe("OpenCode", () => {
   it("is told to ask before it does anything, in settings of its own", () => {
     const { home, isolatedHome } = turnRequest().host;
     const { env } = openCodeAgent.isolateHome?.(home, isolatedHome) ?? expect.unreachable();
-    expect(JSON.parse(readFileSync(join(env["XDG_CONFIG_HOME"] ?? "", "opencode", "opencode.json"), "utf8"))).toEqual({
-      permissions: [{ action: "*", resource: "*", effect: "ask" }],
-    });
+    expect(readFileSync(join(env["XDG_CONFIG_HOME"] ?? "", "opencode", "opencode.json"), "utf8")).toBe('{"permissions":[{"action":"*","resource":"*","effect":"ask"}]}');
     expect(env).not.toHaveProperty("OPENCODE_DB");
     expect(existsSync(join(home, ".config"))).toBe(false);
   });

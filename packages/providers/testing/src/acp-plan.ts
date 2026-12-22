@@ -1,0 +1,64 @@
+/** What a test has the fake agent of fake-acp.ts do. Node loads this for each fake, so it takes no more of Effect than Schema. */
+import * as Schema from "effect/Schema";
+
+const Failure = Schema.Struct({ code: Schema.Number, message: Schema.String, data: Schema.optionalKey(Schema.Json) });
+
+/** A session setting, as the protocol has it. */
+const Setting = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  category: Schema.optionalKey(Schema.String),
+  type: Schema.String,
+  currentValue: Schema.Union([Schema.String, Schema.Boolean]),
+  options: Schema.optionalKey(Schema.Array(Schema.Struct({ value: Schema.String, name: Schema.String }))),
+});
+export type Setting = typeof Setting.Type;
+
+const AcpPlan = Schema.Struct({
+  protocolVersion: Schema.Number,
+  capabilities: Schema.JsonObject,
+  /** Settings a session has whatever its model. */
+  settings: Schema.Array(Setting),
+  /** What session/new, load and resume answer besides the id and the settings. */
+  session: Schema.JsonObject,
+  /** Its models, each with the settings a session has while that one is chosen. The first is the default. */
+  models: Schema.Record(Schema.String, Schema.Array(Setting)),
+  /** Answers a changed setting with nothing, as some agents do. */
+  terse: Schema.Boolean,
+  /** Says it changed a setting and keeps the old value. */
+  stubborn: Schema.Boolean,
+  /** What it does before it answers a request that opens a conversation. */
+  opening: Schema.optionalKey(Failure),
+  /** Opens a conversation only after "authenticate". */
+  wantsAuthentication: Schema.Boolean,
+  /** Sent as session/update while it works on the prompt. */
+  updates: Schema.Array(Schema.JsonObject),
+  /** What it asks of its client before it answers. */
+  asks: Schema.Array(Schema.Struct({ method: Schema.String, params: Schema.JsonObject })),
+  garbled: Schema.Boolean,
+  /** How the prompt ends: a stop reason, an error, a crash or never. */
+  ends: Schema.Union([
+    Schema.Struct({ stopReason: Schema.String }),
+    Schema.Struct({ error: Failure }),
+    Schema.Struct({ exitCode: Schema.Number, stderr: Schema.String }),
+    Schema.Literals(["never", "when cancelled"]),
+  ]),
+});
+export type AcpPlan = typeof AcpPlan.Type;
+export const decodePlan = Schema.decodeSync(Schema.fromJsonString(AcpPlan));
+
+export const decodeMessage = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number])),
+      method: Schema.optionalKey(Schema.String),
+      params: Schema.optionalKey(
+        Schema.Struct({
+          sessionId: Schema.optionalKey(Schema.String),
+          configId: Schema.optionalKey(Schema.String),
+          value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
+        }),
+      ),
+    }),
+  ),
+);

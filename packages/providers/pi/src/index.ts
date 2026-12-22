@@ -80,7 +80,7 @@ const readUpdate = ({ assistantMessageEvent: update, usage }: AgentLine, turnId:
 
 const readEnd = ({ message, usage }: AgentLine, turnId: string): LineEvents | undefined => {
   if (typeof message !== "object" || message.role !== "assistant") return undefined;
-  const blocks = Array.isArray(message.content) ? message.content : [];
+  const blocks = typeof message.content === "object" ? message.content : [];
   const text = blocks
     .flatMap((block) => (block.type === "text" && block.text ? [block.text] : []))
     .join("")

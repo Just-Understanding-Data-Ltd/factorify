@@ -60,7 +60,7 @@ export type ReviewStage = typeof ReviewStage.Type;
 export type WorkStage = typeof WorkStageSchema.Type;
 export type PlannedStage = ReviewStage | WorkStage;
 
-export const isReviewStage = (stage: PlannedStage): stage is ReviewStage => !("run" in stage);
+export const isReviewStage = Schema.is(ReviewStage);
 
 const decodeStagesText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.JsonObject)));
 const decodeReview = Schema.decodeUnknownOption(ReviewStage);

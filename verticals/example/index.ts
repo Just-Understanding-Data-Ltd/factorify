@@ -1,4 +1,4 @@
-import { agent, command, defineFactory, definePlugin, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Schema } from "effect";
 
 /** The first draft, and at most two more when the check turns one down. */
@@ -42,6 +42,7 @@ export const article = workflow("example-article", { version: 1, input: Schema.S
 
     return yield* step(
       "publish",
+      { success: ArtifactSchema },
       command(["tee", "article.md"], { stdin: `${draft}\n` }).pipe(Effect.andThen(publishFile("article.md"))),
     );
   }),

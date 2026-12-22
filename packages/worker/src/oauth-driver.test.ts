@@ -33,7 +33,8 @@ describe("a provider's sign-in", () => {
     const { manager, updates } = drive({ protocol: "opencode-acp", binaryPath: null });
     await Effect.runPromise(manager.pollAndDrive());
     await vi.waitFor(() => expect(updates).toHaveLength(1));
-    expect(updates[0]).toMatchObject({ status: "failed", detailMessage: expect.stringContaining("opencode auth login") });
+    expect(updates[0]).toMatchObject({ status: "failed" });
+    expect(updates[0]?.detailMessage).toContain("opencode auth login");
   });
 
   // One list of sites served every provider, so a program could show an operator a link to another vendor's.

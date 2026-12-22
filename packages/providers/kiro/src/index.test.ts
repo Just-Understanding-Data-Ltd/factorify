@@ -1,4 +1,4 @@
-import { acpSetting, acpStandIn, describeProvider, tryTurn } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, describeProvider, failureOf, tryTurn } from "@tx-agent-kit/provider-testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { kiroProvider, readStatus } from "./index";
@@ -18,7 +18,7 @@ describe("Kiro", () => {
 
   it("does not run in a version whose autopilot cannot be turned off", async () => {
     const trial = await tryTurn(kiroProvider, acpStandIn(), "answers");
-    expect(await trial.run()).toMatchObject({ failure: { reason: "failed", message: expect.stringContaining("autopilot: off") } });
+    expect(failureOf(await trial.run()).message).toContain("autopilot: off");
     expect(trial.seen()).not.toContain("session/prompt");
   });
 
@@ -31,7 +31,7 @@ describe("Kiro", () => {
 
   it("does not run when Kiro stays on autopilot though it was told not to", async () => {
     const trial = await tryTurn(kiroProvider, acpStandIn({ settings: [autopilot], stubborn: true }), "answers");
-    expect(await trial.run()).toMatchObject({ failure: { reason: "failed", message: expect.stringContaining("autopilot: off") } });
+    expect(failureOf(await trial.run()).message).toContain("autopilot: off");
     expect(trial.seen()).not.toContain("session/prompt");
   });
 

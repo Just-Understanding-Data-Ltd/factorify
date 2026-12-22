@@ -12,6 +12,10 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/sdk/engine",
   // What a worker and the control plane say to each other: schemas only.
   "@tx-agent-kit/sdk/protocol",
+  // Models that make images, video and audio, and the machine side of asking them.
+  "@tx-agent-kit/media-core",
+  "@tx-agent-kit/media-core/node",
+  "@tx-agent-kit/media-elevenlabs",
   // The control plane's application layer: its store and every use case. Server only.
   "@tx-agent-kit/application/control-plane",
   // What the studio worker needs to execute claimed runs, without the store.

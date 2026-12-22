@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acpSetting, acpStandIn, ANSWER, describeProvider, type RequestChanges, tryTurn } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, type RequestChanges, tryTurn } from "@tx-agent-kit/provider-testing";
 import { boundedTurn } from "@tx-agent-kit/provider-core";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -68,7 +68,9 @@ describe("an agent that speaks the Agent Client Protocol", () => {
   it("fails a turn it cannot run as asked, rather than run another one", async () => {
     const failsWith = async (words: string, plan: Plan, changes?: RequestChanges) => {
       const trial = await turn(plan, changes);
-      expect(await trial.run()).toMatchObject({ failure: { reason: "failed", message: expect.stringContaining(words) } });
+      const { reason, message } = failureOf(await trial.run());
+      expect(reason).toBe("failed");
+      expect(message).toContain(words);
       expect(trial.seen()).not.toContain("session/prompt");
     };
     await failsWith("cannot continue a conversation", { capabilities: {} }, { conversation: { nativeSessionId: "conv-1" } });
@@ -95,7 +97,7 @@ describe("an agent that speaks the Agent Client Protocol", () => {
   it("reads grouped choices, and passes over a setting of a kind it does not know", async () => {
     const grouped = { ...level, options: [{ group: "g", name: "G", options: [choice("low"), choice("high")] }, choice("max")] };
     const trial = await turn({ models: {}, session: { configOptions: [{ id: "later", type: "slider", options: 7 }, { type: "nameless" }, grouped] } }, { reasoning: "high" });
-    expect(await trial.run()).toMatchObject({ failure: { message: expect.stringContaining("refused session/set_config_option") } });
+    expect(failureOf(await trial.run()).message).toContain("refused session/set_config_option");
     expect(trial.seen()).toContain(acpSetting("effort", "high"));
   });
 

@@ -1,58 +1,13 @@
 /** Stands in for an agent that speaks the Agent Client Protocol over its standard input and output. */
-import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { readPlan, type RecordFiles, startStubbornHelper } from "./fake-record.ts";
+import type * as Schema from "effect/Schema";
+import { decodeMessage, decodePlan, type Setting } from "./acp-plan.ts";
+import { note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
 
-type Json = string | number | boolean | null | ReadonlyArray<Json> | { readonly [key: string]: Json | undefined };
-type Params = { readonly [key: string]: Json | undefined };
-interface Message {
-  readonly id?: string | number;
-  readonly method?: string;
-}
-interface Failure {
-  readonly code: number;
-  readonly message: string;
-  readonly data?: Json;
-}
+type Params = Schema.JsonObject;
 
-/** A session setting, as the protocol has it. */
-export interface Setting {
-  readonly id: string;
-  readonly name: string;
-  readonly category?: string;
-  readonly type: string;
-  readonly currentValue: string | boolean;
-  readonly options?: ReadonlyArray<{ readonly value: string; readonly name: string }>;
-  readonly [key: string]: Json | undefined;
-}
-
-export interface AcpPlan extends RecordFiles {
-  readonly protocolVersion: number;
-  readonly capabilities: Params;
-  /** Settings a session has whatever its model. */
-  readonly settings: ReadonlyArray<Setting>;
-  /** What session/new, load and resume answer besides the id and the settings. */
-  readonly session: Params;
-  /** Its models, each with the settings a session has while that one is chosen. The first is the default. */
-  readonly models: { readonly [id: string]: ReadonlyArray<Setting> };
-  /** Answers a changed setting with nothing, as some agents do. */
-  readonly terse: boolean;
-  /** Says it changed a setting and keeps the old value. */
-  readonly stubborn: boolean;
-  /** What it does before it answers a request that opens a conversation. */
-  readonly opening?: Failure | undefined;
-  /** Opens a conversation only after "authenticate". */
-  readonly wantsAuthentication: boolean;
-  /** Sent as session/update while it works on the prompt. */
-  readonly updates: ReadonlyArray<Params>;
-  /** What it asks of its client before it answers. */
-  readonly asks: ReadonlyArray<{ readonly method: string; readonly params: Params }>;
-  readonly garbled: boolean;
-  /** How the prompt ends: a stop reason, an error, a crash or never. */
-  readonly ends: { readonly stopReason: string } | { readonly error: Failure } | { readonly exitCode: number; readonly stderr: string } | "never" | "when cancelled";
-}
-
-const { plan } = readPlan<AcpPlan>();
+noteStart();
+const plan = decodePlan(written("plan") ?? "");
 const GARBAGE = ["", "INFO agent starting", '{"jsonrpc":"2.0","method":', "null", "[1,2]", '{"jsonrpc":"2.0","method":"session/update","params":{"update":7}}', '{"jsonrpc":"2.0","id":999,"result":{}}'];
 
 const write = (message: Params) => {
@@ -108,8 +63,8 @@ const change = (id: string | number, configId: string | undefined, value: string
 };
 
 const receive = (line: string) => {
-  appendFileSync(plan.seen, `${line}\n`);
-  const { id, method, params }: Message & { readonly params?: { readonly sessionId?: string; readonly configId?: string; readonly value?: string | boolean } } = JSON.parse(line);
+  note("seen", `${line}\n`);
+  const { id, method, params } = decodeMessage(line);
   if (method === "session/cancel") {
     if (plan.ends === "when cancelled") write({ id: promptId, result: { stopReason: "cancelled" } });
     return;
@@ -131,7 +86,7 @@ const receive = (line: string) => {
   if (method === "session/set_config_option") return change(id, params?.configId, params?.value);
   if (method !== "session/prompt") return write({ id, result: {} });
   promptId = id;
-  if (plan.ends === "never" || plan.ends === "when cancelled") startStubbornHelper(plan);
+  if (plan.ends === "never" || plan.ends === "when cancelled") startStubbornHelper();
   if (plan.asks.length === 0) return finish();
   for (const [index, { method: asked, params: about }] of plan.asks.entries()) write({ id: `ask-${index}`, method: asked, params: { sessionId, ...about } });
 };

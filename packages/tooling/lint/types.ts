@@ -4,3 +4,13 @@ export type RuleContext = Parameters<NonNullable<Rule["create"]>>[0];
 export type AstNode = NonNullable<
   ReturnType<RuleContext["sourceCode"]["getNodeByRangeIndex"]>
 >;
+type Visitor = ReturnType<NonNullable<Rule["create"]>>;
+type Visited<Key extends keyof Visitor> = Parameters<NonNullable<Visitor[Key]>>[0];
+/** A function that has a body. */
+export type FunctionNode = Visited<"FunctionDeclaration"> | Visited<"ArrowFunctionExpression">;
+/** Anything that can have type parameters and an answer. */
+export type SignatureNode =
+  | FunctionNode
+  | Visited<"TSFunctionType">
+  | Visited<"TSMethodSignature">
+  | Visited<"TSCallSignatureDeclaration">;

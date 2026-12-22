@@ -17,6 +17,7 @@ import {
   type EntryKind,
   type EntryOutcome,
   EntryOutcomeSchema,
+  isNote,
   type RunEntry,
   type Wait,
   WaitSchema,
@@ -27,7 +28,12 @@ type JournalRow = typeof workflowJournal.$inferSelect;
 /** A journal row that is a workflow entry: its kind and start are always set. */
 export type RunEntryRow = JournalRow & { readonly kind: EntryKind; readonly started_seq: number };
 
-export const isEntryRow = (row: JournalRow): row is RunEntryRow => row.kind !== null && row.started_seq !== null;
+/** The row as an entry, or undefined for the journal's other rows. */
+export const asEntryRow = (row: JournalRow | undefined): RunEntryRow | undefined => {
+  if (!row) return undefined;
+  const { kind, started_seq } = row;
+  return kind !== null && started_seq !== null ? { ...row, kind, started_seq } : undefined;
+};
 
 const entryKey = (runId: string, name: string): string => `step:${runId}:${name}`;
 
@@ -51,7 +57,7 @@ const entriesWhere = (db: ControlPlaneSqlite, runId: string, live: boolean): Rea
     .where(and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), live ? ne(workflowJournal.status, "invalidated") : undefined))
     .orderBy(asc(workflowJournal.started_seq), asc(sql`rowid`))
     .all()
-    .filter(isEntryRow);
+    .flatMap((row) => asEntryRow(row) ?? []);
 
 /** A run's entries as they stand now, in the order they started. */
 export const liveEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntryRow> => entriesWhere(db, runId, true);
@@ -68,10 +74,8 @@ export const finishedEntries = (
     .sort((a, b) => a.finishedSeq - b.finishedSeq);
 
 /** One entry of a run by its name, unless it was forgotten. */
-export const findEntry = (db: ControlPlaneSqlite, runId: string, name: string): RunEntryRow | undefined => {
-  const row = db.select().from(workflowJournal).where(eq(workflowJournal.idempotency_key, entryKey(runId, name))).get();
-  return row && isEntryRow(row) ? row : undefined;
-};
+export const findEntry = (db: ControlPlaneSqlite, runId: string, name: string): RunEntryRow | undefined =>
+  asEntryRow(db.select().from(workflowJournal).where(eq(workflowJournal.idempotency_key, entryKey(runId, name))).get());
 
 /** The next number of the run's counter. Forgotten entries keep theirs, so a number is never used twice. */
 const nextSeq = (db: ControlPlaneSqlite, runId: string): number => {
@@ -242,7 +246,7 @@ export const entriesFrom = (entries: ReadonlyArray<RunEntryRow>, row: RunEntryRo
  * before the review started. A judge only comments on work, so it is chosen only when there is no step.
  */
 export const entryBefore = (entries: ReadonlyArray<RunEntryRow>, review: RunEntryRow): string | undefined => {
-  const before = finishedEntries(entries).filter(({ finishedSeq }) => finishedSeq < review.started_seq);
+  const before = finishedEntries(entries).filter(({ row, finishedSeq }) => finishedSeq < review.started_seq && !isNote(row.activity_name));
   const last = before.filter(({ row }) => row.kind === "step").at(-1) ?? before.filter(({ row }) => row.kind === "eval").at(-1);
   return last?.row.activity_name;
 };
@@ -263,7 +267,8 @@ export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: stri
     .orderBy(desc(workflowJournal.finished_seq))
     .all();
   for (const row of rows) {
-    const outcome = isEntryRow(row) ? entryOutcome(row) : undefined;
+    const entry = asEntryRow(row);
+    const outcome = entry && entryOutcome(entry);
     if (outcome?.ok) return outcome.value;
   }
   return undefined;
@@ -289,19 +294,21 @@ export const settleChildEntry = (
   db: ControlPlaneSqlite,
   child: { readonly parentRunId: string; readonly runId: string; readonly outcome: EntryOutcome; readonly at: string },
 ): RunEntryRow | undefined => {
-  const row = db
-    .select()
-    .from(workflowJournal)
-    .where(
-      and(
-        eq(workflowJournal.run_id, child.parentRunId),
-        eq(workflowJournal.child_run_id, child.runId),
-        isNull(workflowJournal.finished_seq),
-        ne(workflowJournal.status, "invalidated"),
-      ),
-    )
-    .get();
-  return row && isEntryRow(row) && finishEntry(db, row, { outcome: child.outcome, at: child.at }) ? row : undefined;
+  const row = asEntryRow(
+    db
+      .select()
+      .from(workflowJournal)
+      .where(
+        and(
+          eq(workflowJournal.run_id, child.parentRunId),
+          eq(workflowJournal.child_run_id, child.runId),
+          isNull(workflowJournal.finished_seq),
+          ne(workflowJournal.status, "invalidated"),
+        ),
+      )
+      .get(),
+  );
+  return row && finishEntry(db, row, { outcome: child.outcome, at: child.at }) ? row : undefined;
 };
 
 const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {

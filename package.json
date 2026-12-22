@@ -11,7 +11,7 @@
   "scripts": {
     "type-check": "tsc --noEmit",
     "lint": "pnpm lint:oxlint && pnpm lint:project && pnpm lint:effect",
-    "lint:oxlint": "oxlint apps packages verticals/example --deny-warnings",
+    "lint:oxlint": "oxlint apps packages verticals/example vitest.config.ts --deny-warnings",
     "lint:project": "tsx packages/tooling/lint/check-project.ts",
     "lint:effect": "node --max-old-space-size=4096 ./node_modules/@effect/language-service/cli.js diagnostics --project tsconfig.json --format text --severity error,warning --strict",
     "test": "vitest run",
@@ -25,10 +25,12 @@
   },
   "devDependencies": {
     "@effect/language-service": "catalog:",
+    "@tx-agent-kit/media-elevenlabs": "workspace:*",
     "@tx-agent-kit/sdk": "workspace:*",
     "@types/node": "^24.0.0",
     "effect": "catalog:",
     "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

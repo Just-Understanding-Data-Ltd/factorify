@@ -1,6 +1,6 @@
 import { type AgentProcess, type ReasoningLevel, readStreamLine } from "@tx-agent-kit/provider-core";
 import { turnProcess } from "@tx-agent-kit/provider-core/node";
-import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { ANSWER, cliStandIn, describeProvider, failureOf, type RequestChanges, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
 import { describe, expect, it } from "vitest";
 import { claudeAgent, claudeProvider } from "./index";
 
@@ -124,7 +124,8 @@ describe("Claude Code's output", () => {
   // a usage-limit turn was never flagged as a rate limit.
   it("flags a usage-limit result as a rate-limited failed turn, not an answer", () => {
     const out = readLine(result({ subtype: "success", is_error: true, result: "Claude AI usage limit reached|1766300000" }));
-    expect(out).toMatchObject({ turnFailed: true, rateLimited: true, errorMessage: expect.stringContaining("usage limit") });
+    expect(out).toMatchObject({ turnFailed: true, rateLimited: true });
+    expect(out.errorMessage).toContain("usage limit");
     expect(out.finalAssistantText).toBeUndefined();
     expect(out.events.find((e) => e.itemType === "message_delta")).toBeUndefined();
     expect(out.events.some((e) => e.status === "failed")).toBe(true);
@@ -132,7 +133,8 @@ describe("Claude Code's output", () => {
 
   it("flags any other error result as a failed turn, and leaves a normal one alone", () => {
     const failed = readLine(result({ subtype: "error_max_turns", is_error: true }));
-    expect(failed).toMatchObject({ turnFailed: true, errorMessage: expect.stringContaining("error_max_turns") });
+    expect(failed).toMatchObject({ turnFailed: true });
+    expect(failed.errorMessage).toContain("error_max_turns");
     expect(failed.rateLimited).toBeUndefined();
     const fine = readLine(result({ subtype: "success", is_error: false, result: "Done." }));
     expect(fine.turnFailed).toBeUndefined();
@@ -143,7 +145,9 @@ describe("Claude Code's output", () => {
     const text = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Half an ans" }] } };
     const broken = cliStandIn({ answers: { lines: [init, text, result({ is_error: true, result: SOMETHING_BROKE })] }, fails: { lines: [] }, "is rate limited": { lines: [] }, "is signed out": { lines: [] } });
     const trial = await tryTurn(claudeProvider, broken, "answers");
-    expect(await trial.run()).toMatchObject({ failure: { reason: "failed", said: "Half an ans", message: expect.stringContaining(SOMETHING_BROKE) } });
+    const failure = failureOf(await trial.run());
+    expect(failure).toMatchObject({ reason: "failed", said: "Half an ans" });
+    expect(failure.message).toContain(SOMETHING_BROKE);
   });
 
   it("reports what a turn cost, whether it answered or not", async () => {

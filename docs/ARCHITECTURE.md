@@ -11,6 +11,8 @@ One control plane keeps the state. Workers connect out to it, so they can sit on
 ```text
 packages/domains/<name>   Tables (schema.ts), rules and queries for one part of the product
 packages/sdk              Writing workflows, and the engine that runs them
+packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
+packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults
 packages/worker           Claims runs and carries out their workflows and stages; it speaks HTTP to the control plane
@@ -79,7 +81,7 @@ A factory's work is a function written with `packages/sdk`, on `effect/workflow`
 The engine in `packages/sdk` knows nothing about HTTP, SQLite or machines. It needs two things from whoever runs it (`journal.ts`):
 
 - **A journal** (`RunJournal`): what the run has done so far. The worker's speaks to the control plane, and the one for tests keeps it in memory.
-- **A host** (`StepHost`): room to do a step, and the tools for it: agents, commands and publishing files.
+- **A host** (`StepHost`): room to do a step, and the tools for it: agents, commands, models that make media, and publishing files.
 
 What a worker and the control plane say to each other is in `protocol.ts`, as schemas both sides import.
 
@@ -103,6 +105,8 @@ Status changes go through one state machine (`run-state-machine.ts`). The rules 
 `workflow_journal` holds one row for each named thing a workflow did: a step, an eval, a review, a timer, a signal or a child run. Only the control plane writes it, and the first result saved for a name is the one that counts.
 
 Starts and finishes share one counter per run. Going back to a step forgets it and everything that started after it finished, because only those can have used its result. Forgotten rows are kept for history.
+
+A step that is still under way can keep *notes*, which are rows of their own named `<step>##<key>`. `generate` notes a paid job as soon as the provider has it, with its cost, so a crash cannot lose either. When the real cost comes later than the estimate, a second note holds the difference, which may be below zero. Notes are not progress: they do not renew a step's retries, and a run cannot go back to one.
 
 ## Files
 

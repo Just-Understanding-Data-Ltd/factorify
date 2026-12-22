@@ -10,17 +10,13 @@ import { type ClaimSpendLimits, lane } from "@tx-agent-kit/application/control-p
 import { executeClaimedRun, failRunOnDefect, jobWorkDirName, outputKind, parseManifestPayload } from "./executors";
 import { startStudioWorker } from "./worker-loop";
 import { verifyStagedAssets } from "./stage-assets";
-import { parseGpuBusy } from "./telemetry";
+
+const decodeChat = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),
+);
 
 const requestUrl = (input: string | URL | Request): string =>
   typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-
-describe("the GPU's load", () => {
-  it("is read from ioreg, and unknown when ioreg does not say", () => {
-    expect(parseGpuBusy('"PerformanceStatistics" = {"Device Utilization %"=97,"Renderer Utilization %"=96}')).toBe(0.97);
-    expect(parseGpuBusy("")).toBeUndefined();
-  });
-});
 
 describe("publishing a rendered run", () => {
   it("preserves local intermediates when R2 upload fails (zero silent data loss)", async () => {
@@ -695,7 +691,8 @@ describe("agent turns by provider", () => {
     const t = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","is_error":true,"result":"Not logged in. Please run /login"}'`, "exit 1"]);
     try {
       const outcome = await Effect.runPromise(tryExecutePendingAgentTurn(t.run, t.client, { workspacePath: t.workDir }));
-      expect(outcome).toMatchObject({ ok: false, errorSignature: "agent_signed_out", errorMessage: expect.stringContaining("Not logged in") });
+      expect(outcome).toMatchObject({ ok: false, errorSignature: "agent_signed_out" });
+      expect(outcome?.errorMessage).toContain("Not logged in");
     } finally {
       t.cleanup();
     }
@@ -737,13 +734,13 @@ describe("agent turns by provider", () => {
 
       expect(await attempt()).toMatchObject({ ok: true });
       expect(chats[0]?.url).toBe("http://gateway.test/v1/chat/completions");
-      const { messages } = JSON.parse(chats[0]?.body ?? "");
+      const { messages } = decodeChat(chats[0]?.body ?? "");
       expect(messages.slice(0, 2)).toEqual([
         { role: "user", content: "First question" },
         { role: "assistant", content: "First answer" },
       ]);
       expect(messages).toHaveLength(3);
-      expect(messages[2].content).toContain("Follow up");
+      expect(messages[2]?.content).toContain("Follow up");
       expect(t.posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
     } finally {
       t.cleanup();

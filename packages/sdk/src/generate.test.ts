@@ -1,0 +1,192 @@
+/** Making media in a step: what an author writes, and what a run remembers of the jobs it paid for. */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type JobProgress, mediaCapability, type MediaProvider } from "@tx-agent-kit/media-core";
+import { makeMedia } from "@tx-agent-kit/media-core/node";
+import { fakeMedia, fakeTalkingHead, fakeVideo } from "@tx-agent-kit/media-core/testing";
+import { Effect, Fiber, Schema } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
+import { runWorkflow } from "./engine";
+import { agent, generate, GeneratedMediaSchema, humanReview, JournalError, step, StepError, type StepHost, workflow } from "./index";
+import { noteName } from "./protocol";
+import { memoryRun, testHost, testWorkflow } from "./testing";
+
+const run = Effect.runPromise;
+const options = { version: 1, input: Schema.Null };
+const folder = mkdtempSync(join(tmpdir(), "generate-"));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+const made = { success: GeneratedMediaSchema };
+const clip = (prompt: string) => generate({ kind: "video", model: fakeVideo, prompt, durationSec: 4, options: { camera: "still" } });
+
+describe("generate", () => {
+  const film = workflow("film", options, () =>
+    Effect.gen(function* () {
+      const first = yield* step("first", made, clip("Low tide"));
+      return yield* step("second", made, generate({ kind: "video", model: fakeVideo, prompt: "High tide", durationSec: 8, continueFrom: [first] }));
+    }),
+  );
+
+  it("answers with the published file, and a later step carries on from it", () =>
+    run(
+      Effect.gen(function* () {
+        const test = yield* testWorkflow(film, {
+          input: null,
+          media: ({ prompt, continueFrom }, name) => ({ requestId: `${name}-${prompt}-${continueFrom.join()}`, costMillicents: 700 }),
+        });
+        expect(test.state()).toMatchObject({
+          status: "finished",
+          value: { uri: "memory://second.mp4", model: "fake/video/large", requestId: "second-High tide-first-Low tide-", costMillicents: 700 },
+        });
+        expect(test.entries().map(({ name, costMillicents }) => [name, costMillicents])).toEqual([["first", 700], ["second", 700]]);
+      }),
+    ));
+
+  it("refuses what the model does not take before asking for anything", () =>
+    run(
+      Effect.gen(function* () {
+        let asked = 0;
+        const flow = workflow("w", options, () => step("head", made, generate({ kind: "video", model: fakeTalkingHead, prompt: "Hello" })));
+        const test = yield* testWorkflow(flow, { input: null, media: () => ((asked += 1), {}) });
+        expect(test.state()).toMatchObject({ status: "failed", error: { signature: "media_refused" } });
+        expect(asked).toBe(0);
+      }),
+    ));
+
+  it("says so when a test does not provide media", () =>
+    run(
+      Effect.gen(function* () {
+        const test = yield* testWorkflow(film, { input: null });
+        expect(test.state()).toMatchObject({ status: "failed", error: { signature: "not_in_test" } });
+      }),
+    ));
+});
+
+/** A machine that makes media for real, with a provider that costs nothing. */
+const studio = (provider: MediaProvider): StepHost => {
+  const host = testHost({ agent: ({ prompt }) => prompt });
+  return {
+    ...host,
+    tools: (job) =>
+      Effect.map(host.tools(job), (tools) => {
+        const make = makeMedia<StepError>({
+          providers: [provider],
+          step: `run-1/${job.name}`,
+          folder,
+          because: job.feedback?.note,
+          notes: job.notes,
+          hold: () => Effect.void,
+          release: () => Effect.void,
+        });
+        return {
+          ...tools,
+          generateMedia: (request, waiting) =>
+            Effect.mapError(make(request, waiting), (error) => {
+              if (error._tag === "StepError") return error;
+              const { signature, message } = error;
+              return new StepError({ signature, message, ...(error._tag === "MediaUnavailable" ? { needs: [mediaCapability(error.provider)] } : {}) });
+            }),
+        };
+      }),
+  };
+};
+
+describe("a run that pays for a job", () => {
+  const flow = workflow("w", options, () =>
+    Effect.gen(function* () {
+      const line = yield* step("line", agent({ prompt: "Low tide" }));
+      const film = yield* step("clip", made, clip(line));
+      yield* humanReview("approve");
+      return yield* step("title", agent({ prompt: film.requestId ?? "" }));
+    }),
+  );
+  const makeRun = () => memoryRun({ workflow: flow, input: null });
+  const spent = (memory: ReturnType<typeof makeRun>) => [...memory.entries(), ...memory.forgotten()].reduce((sum, { costMillicents }) => sum + costMillicents, 0);
+
+  it("collects it after a crash instead of starting another", () =>
+    run(
+      Effect.gen(function* () {
+        let progress: JobProgress = { state: "running", lookAgainMs: 60_000 };
+        const provider = fakeMedia({ progress: () => progress, costMillicents: 3500 });
+        const memory = makeRun();
+        const crashed = yield* Effect.forkChild(runWorkflow(flow, { journal: memory.claim(), host: studio(provider) }));
+        yield* Effect.promise(() => expect.poll(() => provider.asked.length).toBe(1));
+        yield* Fiber.interrupt(crashed);
+        expect(memory.entries().filter(({ outcome }) => outcome).map(({ name }) => name)).toEqual(["line", expect.stringMatching(/^clip##job-\w+-1$/)]);
+
+        progress = { state: "done" };
+        expect(yield* runWorkflow(flow, { journal: memory.claim(), host: studio(provider) })).toMatchObject({ end: "released", reason: "waiting" });
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        expect(yield* runWorkflow(flow, { journal: memory.claim(), host: studio(provider) })).toMatchObject({ end: "finished" });
+        expect(memory.outcome()).toEqual({ ok: true, value: "fake-1" });
+        expect(provider.paid).toHaveLength(1);
+        expect(spent(memory)).toBe(3500);
+      }),
+    ));
+
+  it("starts another when it is sent back to the step", () =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia();
+        const memory = makeRun();
+        yield* runWorkflow(flow, { journal: memory.claim(), host: studio(provider) });
+        memory.rewind("clip", "Slower");
+        yield* runWorkflow(flow, { journal: memory.claim(), host: studio(provider) });
+        expect(provider.paid).toHaveLength(2);
+        expect(spent(memory)).toBe(8000);
+      }),
+    ));
+
+  it("goes to a worker that has the provider, without a failure", () =>
+    run(
+      Effect.gen(function* () {
+        const memory = makeRun();
+        const other: MediaProvider = { id: "other", models: [], answers: "at-once", generate: () => Effect.die("unused") };
+        expect(yield* runWorkflow(flow, { journal: memory.claim(), host: studio(other) })).toMatchObject({ end: "released", reason: "elsewhere" });
+        expect(memory.entries().find(({ name }) => name === "clip")?.outcome).toBeUndefined();
+        expect(yield* runWorkflow(flow, { journal: memory.claim(), host: studio(fakeMedia()) })).toMatchObject({ reason: "waiting" });
+      }),
+    ));
+
+  it("pays for nothing when the journal cannot be written", () =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia();
+        const journal = makeRun().claim();
+        const down = new JournalError({ reason: "unavailable", message: "No answer" });
+        const failed = yield* Effect.flip(
+          runWorkflow(flow, {
+            journal: { ...journal, startStep: (entry) => (entry.name.startsWith(noteName("clip", "")) ? down : journal.startStep(entry)) },
+            host: studio(provider),
+          }),
+        );
+        expect(failed).toMatchObject({ reason: "unavailable" });
+        expect(provider.paid).toEqual([]);
+      }),
+    ));
+
+  it("starts no job once the run is cancelled", () =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia();
+        const memory = makeRun();
+        const journal = memory.claim();
+        const end = yield* runWorkflow(flow, {
+          journal: { ...journal, startStep: (entry) => Effect.tap(journal.startStep(entry), () => Effect.sync(() => entry.name === "clip" && memory.requestCancel())) },
+          host: studio(provider),
+        });
+        expect(end).toEqual({ end: "cancelled" });
+        expect(provider.paid).toEqual([]);
+      }),
+    ));
+
+  it("keeps the names of notes to itself", () =>
+    run(
+      Effect.gen(function* () {
+        const taken = workflow("w", options, () => step("clip##job", Effect.succeed("1")));
+        const test = yield* testWorkflow(taken, { input: null });
+        expect(test.state()).toMatchObject({ status: "failed", error: { signature: "workflow_mistake" } });
+      }),
+    ));
+});

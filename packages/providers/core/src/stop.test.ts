@@ -14,7 +14,7 @@ describe("spawnUnlessAborted", () => {
   // @spec INV-DISPATCH-015
   it("stops the spawned process on a later abort, and not after release", () => {
     const ctrl = new AbortController();
-    const stop = vi.fn();
+    const stop = vi.fn<() => void>();
     const spawned = spawnUnlessAborted(ctrl.signal, () => ({ pid: 7 }), stop);
     expect(spawned?.process).toEqual({ pid: 7 });
     ctrl.abort();
@@ -23,7 +23,7 @@ describe("spawnUnlessAborted", () => {
     expect(stop).toHaveBeenCalledWith({ pid: 7 });
 
     const later = new AbortController();
-    const stopLater = vi.fn();
+    const stopLater = vi.fn<() => void>();
     spawnUnlessAborted(later.signal, () => ({ pid: 8 }), stopLater)?.release();
     later.abort();
     expect(stopLater).not.toHaveBeenCalled();
