@@ -57,10 +57,7 @@ export const timeOutExpiredRuns = (
                 FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'run_reset'), r.created_at)),
                 '+' || r.execution_timeout_sec || ' seconds') AS deadline
               FROM factory_runs r
-              WHERE r.execution_timeout_sec IS NOT NULL AND r.status IN (${sql.join(
-                OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-                sql`, `,
-              )})
+              WHERE r.execution_timeout_sec IS NOT NULL AND r.status IN ${OPEN_RUN_STATUSES}
             )
             WHERE deadline <= ${at}
             ORDER BY deadline ASC, id ASC

@@ -7,10 +7,9 @@
  * use them (it settles a child's parent activity and closes children by their parent-close policy)
  * without importing anything that transitions runs. Every function joins the caller's transaction.
  */
-import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { type ControlPlaneSqlite, decodeJson, newId } from "@tx-agent-kit/runtime";
 import { type EntryOutcome, EntryErrorSchema } from "@tx-agent-kit/sdk/protocol";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
@@ -48,21 +47,44 @@ export const timeOutWaitingSignals = (db: ControlPlaneSqlite, runId: string): vo
     .run();
 };
 
-/** The run's pending cancel request: its delivered `__cancel` signal, if it has one. */
-export const pendingCancelRequest = (db: ControlPlaneSqlite, runId: string): WorkflowSignal | undefined =>
+/** The first signal sent to a run, of those whose name matches and that stand at `status`. */
+export const oldestSignal = (
+  db: ControlPlaneSqlite,
+  runId: string,
+  name: SQL | undefined,
+  status: WorkflowSignal["status"],
+): WorkflowSignal | undefined =>
   db
     .select()
     .from(workflowSignals)
-    .where(
-      and(
-        eq(workflowSignals.run_id, runId),
-        eq(workflowSignals.signal_name, CANCEL_SIGNAL_NAME),
-        eq(workflowSignals.status, "delivered"),
-      ),
-    )
+    .where(and(eq(workflowSignals.run_id, runId), name, eq(workflowSignals.status, status)))
     .orderBy(asc(workflowSignals.created_at), asc(sql`rowid`))
     .limit(1)
     .get();
+
+/** Mark a signal taken: nothing else gets it. */
+export const consumeSignal = (db: ControlPlaneSqlite, signalId: string, at: string): void => {
+  db.update(workflowSignals).set({ status: "consumed", consumed_at: at }).where(eq(workflowSignals.id, signalId)).run();
+};
+
+/** Record a signal, or a waiter for one, and return its row. */
+export const insertSignal = (
+  db: ControlPlaneSqlite,
+  signal: Omit<typeof workflowSignals.$inferInsert, "id" | "deferred_token">,
+): WorkflowSignal => {
+  const id = newId("sig");
+  return db
+    .insert(workflowSignals)
+    .values({ id, deferred_token: `signal:${signal.run_id}:${signal.signal_name}:${id}`, ...signal })
+    .returning()
+    .get();
+};
+
+const isCancelRequest = eq(workflowSignals.signal_name, CANCEL_SIGNAL_NAME);
+
+/** The run's pending cancel request: its delivered `__cancel` signal, if it has one. */
+export const pendingCancelRequest = (db: ControlPlaneSqlite, runId: string): WorkflowSignal | undefined =>
+  oldestSignal(db, runId, isCancelRequest, "delivered");
 
 /**
  * Close what a run that has just been cancelled, terminated or timed out leaves open, apart from
@@ -78,13 +100,7 @@ export const closeRunScope = (
   supersedePendingApprovals(db, runId, at);
   db.update(workflowSignals)
     .set({ status: "consumed", consumed_at: at })
-    .where(
-      and(
-        eq(workflowSignals.run_id, runId),
-        eq(workflowSignals.signal_name, CANCEL_SIGNAL_NAME),
-        eq(workflowSignals.status, "delivered"),
-      ),
-    )
+    .where(and(eq(workflowSignals.run_id, runId), isCancelRequest, eq(workflowSignals.status, "delivered")))
     .run();
   // The attempt a worker was running says why it ended, before the rest are simply cancelled.
   const attempt = db
@@ -115,24 +131,23 @@ export const recordCancelRequest = (
   const existing = pendingCancelRequest(db, request.runId);
   if (existing) return { signal: existing, duplicate: true };
   const { runId, actor, reason, at } = request;
-  const id = `sig_${randomUUID().slice(0, 12)}`;
-  const signal: WorkflowSignal = {
-    id,
-    run_id: runId,
-    stage_id: null,
-    signal_name: CANCEL_SIGNAL_NAME,
-    deferred_token: `cancel:${runId}:${id}`,
-    status: "delivered",
-    payload_json: JSON.stringify({ reason: reason ?? null }),
-    sender: actor,
-    note: reason ?? null,
-    approval_id: null,
-    created_at: at,
-    delivered_at: at,
-    consumed_at: null,
-    request_id: null,
-  };
-  db.insert(workflowSignals).values(signal).run();
+  const id = newId("sig");
+  const signal = db
+    .insert(workflowSignals)
+    .values({
+      id,
+      run_id: runId,
+      signal_name: CANCEL_SIGNAL_NAME,
+      deferred_token: `cancel:${runId}:${id}`,
+      status: "delivered",
+      payload_json: JSON.stringify({ reason: reason ?? null }),
+      sender: actor,
+      note: reason,
+      created_at: at,
+      delivered_at: at,
+    })
+    .returning()
+    .get();
   const run = runHead(db, runId);
   const { event } = appendFactoryEvent(
     db,
@@ -229,7 +244,6 @@ export const settleChildActivity = (
   ).event;
 };
 
-const decodeOutput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
 const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(EntryErrorSchema));
 
 /** How a child run's ending reads to the parent workflow that started it. */
@@ -241,7 +255,7 @@ export const childOutcome = (child: {
 }): EntryOutcome => {
   const { runId, status, reason, result } = child;
   if (status === "passed") {
-    return { ok: true, value: result?.value ?? Option.getOrElse(decodeOutput(result?.outputJson), () => null) };
+    return { ok: true, value: result?.value ?? Option.getOrElse(decodeJson(result?.outputJson), () => null) };
   }
   const reported = status === "failed" ? Option.getOrUndefined(decodeFailure(result?.failureJson)) : undefined;
   return {

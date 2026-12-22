@@ -18,7 +18,7 @@ import {
   runExistsForInput,
 } from "@tx-agent-kit/factory-runs";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import { workflowSchedules } from "./schema";
 
@@ -227,7 +227,7 @@ const triggerInTx = (
 
     const arm = resolveRunArm(tx, row.factory_id, row.arm_id, seedFromKey(idemKey));
 
-    const runId = `run_sched_${randomUUID().slice(0, 10)}`;
+    const runId = newId("run_sched", 10);
     insertQueuedRootRun(tx, {
       id: runId,
       factoryId: row.factory_id,
@@ -304,7 +304,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         const nextRunAt = computeNextFireIso(input.cronExpr, timezone, now);
         if (!nextRunAt) return yield* badRequest("Unable to compute next fire time for cron expression");
 
-        const id = input.id?.trim() || `sch_${randomUUID().slice(0, 12)}`;
+        const id = input.id?.trim() || newId("sch");
         const queueId = input.queueId?.trim() || "default";
         return yield* attempt("tx", () =>
           db.transaction(

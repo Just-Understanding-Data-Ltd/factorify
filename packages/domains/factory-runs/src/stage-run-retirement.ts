@@ -38,10 +38,7 @@ export const retireStageRuns = (db: ControlPlaneSqlite, at: string): ReadonlyArr
   const open = Schema.decodeUnknownSync(OpenRunRows)(
     db.all(sql`SELECT id, factory_id, queue_id, status, current_stage, attempts, leased_by_worker, manifest_json
       FROM factory_runs
-      WHERE status IN (${sql.join(
-        OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-        sql`, `,
-      )})
+      WHERE status IN ${OPEN_RUN_STATUSES}
       ORDER BY depth DESC, created_at, id`),
   );
   const failure = { errorSignature: STAGES_REMOVED, errorMessage: MESSAGE };

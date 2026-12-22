@@ -8,7 +8,7 @@
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { inFlightRunsByArm } from "@tx-agent-kit/factory-runs";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { decodeJsonObject, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { selectOuterLoopArm, type ArmRole, type TwoLevelArmState } from "./evaluation-design";
 
 const ArmRow = Schema.Struct({
@@ -23,7 +23,6 @@ type ArmRow = typeof ArmRow.Type;
 const ArmRows = Schema.Array(ArmRow);
 const PinnedArmRows = Schema.Array(Schema.Struct({ id: Schema.String, config_json: Schema.String }));
 
-const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 
 /** A JSON object stored as text (an arm config or a schedule payload); anything else reads as {}. */
 export const parseJsonObject = (raw: string | null | undefined): Schema.JsonObject =>

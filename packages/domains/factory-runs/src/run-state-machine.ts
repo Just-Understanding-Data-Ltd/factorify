@@ -281,13 +281,7 @@ type OpenChild = (typeof OpenChildRows)["Type"][number];
 const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>): ReadonlyArray<OpenChild> =>
   Schema.decodeUnknownSync(OpenChildRows)(
     db.all(sql`SELECT id, parent_close_policy FROM factory_runs
-      WHERE parent_run_id IN (${sql.join(
-        parentIds.map((id) => sql`${id}`),
-        sql`, `,
-      )}) AND status IN (${sql.join(
-        OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-        sql`, `,
-      )})
+      WHERE parent_run_id IN ${parentIds} AND status IN ${OPEN_RUN_STATUSES}
       ORDER BY created_at, id`),
   );
 

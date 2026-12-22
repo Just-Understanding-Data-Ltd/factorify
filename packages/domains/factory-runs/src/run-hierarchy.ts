@@ -3,10 +3,10 @@
  * its sub-workflow tree, the Temporal-style activities its stages scheduled, and the attachments
  * uploaded to it.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { and, asc, eq, max, ne, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { decodeJson, idsOf, newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
 import {
   NEW_RUN_STAGE,
@@ -68,8 +68,6 @@ const FINISHED_ACTIVITY_STATUSES: ReadonlyArray<RunActivityStatus> = ["completed
 /** A finished activity is final: no write changes it again. */
 const isFinishedActivity = (status: string): boolean => FINISHED_ACTIVITY_STATUSES.some((finished) => finished === status);
 
-const newActivityId = (): string => `act_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-
 /**
  * The attempt number a new activity of a run's stage takes: one past the highest recorded. The
  * run's own attempt records (run-attempts.ts) number claims, not activities, so they do not count.
@@ -103,7 +101,7 @@ export interface ScheduledActivity {
  * Returns the activity's id.
  */
 export const scheduleActivity = (db: ControlPlaneSqlite, activity: ScheduledActivity): string => {
-  const id = newActivityId();
+  const id = newHexId("act");
   db.insert(runActivities)
     .values({
       id,
@@ -180,7 +178,6 @@ const SpawnParentRows = Schema.Array(
     depth: Schema.Number,
   }),
 );
-const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
 const SpawnedChildRows = Schema.Array(
   Schema.Struct({
     id: Schema.String,
@@ -188,7 +185,6 @@ const SpawnedChildRows = Schema.Array(
     activity_id: Schema.String,
   }),
 );
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
 
 /** A payload's JSON object (or array); anything else is an empty object. */
 const payloadOf = (payloadJson: string): Schema.Json =>
@@ -242,10 +238,7 @@ export const spawnChildRun = (
       LIMIT 1`),
   );
   if (existing) return child(false, existing.id, existing.activity_id, existing.status);
-  if (
-    spawn.runId !== undefined &&
-    Schema.decodeUnknownSync(IdRows)(db.all(sql`SELECT id FROM factory_runs WHERE id = ${spawn.runId}`)).length > 0
-  ) {
+  if (spawn.runId !== undefined && idsOf(db, sql`SELECT id FROM factory_runs WHERE id = ${spawn.runId}`).length > 0) {
     return { ok: false, code: "conflict", message: `Run "${spawn.runId}" already exists with another parent or input` };
   }
 
@@ -273,7 +266,7 @@ export const spawnChildRun = (
     spawn.factoryId,
     spawn.armId ?? (spawn.factoryId === parent.factory_id ? parent.arm_id : "auto"),
   );
-  const childRunId = spawn.runId ?? `run_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const childRunId = spawn.runId ?? newHexId("run");
 
   context.ensureQueue(queueId);
   const manifestJson = pinRunManifest(
@@ -378,7 +371,7 @@ export const makeRunHierarchy = (db: ControlPlaneSqlite) => ({
               refused: `Worker "${holder.workerId}" does not hold the lease of run "${runId}" for attempt ${holder.attempt}`,
             };
           }
-          const id = input.activityId ?? newActivityId();
+          const id = input.activityId ?? newHexId("act");
           const startedAt = input.startedAt ?? (input.status === "running" ? ts : undefined);
           const completedAt = input.completedAt ?? (isFinishedActivity(input.status) ? ts : undefined);
           const existing = tx

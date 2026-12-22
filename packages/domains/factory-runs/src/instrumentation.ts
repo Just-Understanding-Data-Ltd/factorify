@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { Schema } from "effect";
+import { newHexId } from "@tx-agent-kit/runtime";
 import {
   FactoryEventEnvelopeSchema,
   INSTRUMENTATION_SCHEMA_VERSION,
@@ -27,7 +28,7 @@ export const makeFactoryEventEnvelope = (input: {
   readonly occurredAt?: string;
 }): FactoryEventEnvelope => {
   const candidate = {
-    eventId: `evt_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+    eventId: newHexId("evt", 16),
     schemaVersion: INSTRUMENTATION_SCHEMA_VERSION,
     eventType: input.eventType,
     occurredAt: input.occurredAt ?? new Date().toISOString(),

@@ -3,10 +3,9 @@
  * short rolling history, draining and removal. Claiming and lease reclaim run inside the caller's
  * transaction on factory_runs and use the free functions here for the worker side.
  */
-import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { Data, Effect, Option } from "effect";
+import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { workerHeartbeats, workers } from "./schema";
 
 export type Worker = typeof workers.$inferSelect;
@@ -64,8 +63,6 @@ export interface WorkerClaimProfile {
   readonly runningLeases: number;
 }
 
-const decodeNames = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
-const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
 
 /**
  * The worker's claim profile, or undefined when it is not registered. factory_runs has no Drizzle
@@ -84,15 +81,12 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
     .where(eq(workers.worker_id, workerId))
     .get();
   if (!worker) return undefined;
-  const [leases] = Schema.decodeUnknownSync(CountRows)(
-    db.all(sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
-  );
   return {
     status: worker.status,
-    capabilities: Option.getOrElse(decodeNames(worker.capabilities_json), () => []),
-    workflows: Option.getOrElse(decodeNames(worker.workflows_json), () => []),
+    capabilities: Option.getOrElse(decodeStrings(worker.capabilities_json), () => []),
+    workflows: Option.getOrElse(decodeStrings(worker.workflows_json), () => []),
     maxConcurrency: worker.max_concurrency,
-    runningLeases: leases?.n ?? 0,
+    runningLeases: countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
   };
 };
 
@@ -105,8 +99,8 @@ export const someWorkerOffers = (db: ControlPlaneSqlite, { workflow, capability 
     .all()
     .some(
       (worker) =>
-        Option.exists(decodeNames(worker.capabilities), (names) => names.includes(capability)) &&
-        Option.exists(decodeNames(worker.workflows), (names) => names.includes(workflow)),
+        Option.exists(decodeStrings(worker.capabilities), (names) => names.includes(capability)) &&
+        Option.exists(decodeStrings(worker.workflows), (names) => names.includes(workflow)),
     );
 
 /**
@@ -189,7 +183,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
 
           tx.insert(workerHeartbeats)
             .values({
-              id: `hb_${randomUUID().slice(0, 10)}`,
+              id: newId("hb", 10),
               worker_id: workerId,
               in_flight: beat.inFlight,
               cwnd: beat.cwnd ?? 1,

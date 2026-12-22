@@ -8,7 +8,7 @@ import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
 import { currentProtocol, PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
-import { sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
@@ -503,7 +503,7 @@ export const makeProviderCredentials = (db: ControlPlaneSqlite, cipher: SecretsC
       Effect.gen(function* () {
         yield* ensureDefaults();
         const ts = new Date().toISOString();
-        const flowId = `oauth_${crypto.randomUUID().slice(0, 10)}`;
+        const flowId = newId("oauth", 10);
         const flow = yield* attempt("tx", () =>
           db.transaction((tx) => {
             // The worker only picks up flows for a known provider; refuse the rest up front.
