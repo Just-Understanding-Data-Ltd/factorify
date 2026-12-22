@@ -5,7 +5,7 @@
  */
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { findSimilarOutputs, type SimilarityCandidate, type SimilarityMatch } from "./enrichment";
 import { runEnrichments } from "./schema";
 

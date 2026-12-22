@@ -18,7 +18,7 @@ import {
   findCatalogEntry,
   refuse,
   type RegisteredUseCase,
-} from "@tx-agent-kit/application/control-plane";
+} from "@factorify/application/control-plane";
 import type { HttpCtx } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse, sendJson } from "./http-security";
 import { invokeUseCase } from "./use-case-http";

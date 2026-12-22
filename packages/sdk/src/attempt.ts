@@ -41,7 +41,7 @@ type Blocked =
 type Next = { readonly outcome: EntryOutcome } | { readonly blocked: Blocked };
 
 const isEntryName = Schema.is(EntryNameSchema);
-const InsideStep = Context.Reference<boolean>("@tx-agent-kit/sdk/attempt/InsideStep", { defaultValue: () => false });
+const InsideStep = Context.Reference<boolean>("@factorify/sdk/attempt/InsideStep", { defaultValue: () => false });
 
 const mistake = (message: string) => Effect.die(new WorkflowMistake({ message }));
 

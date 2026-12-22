@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/hosts",
+  "name": "@factorify/hosts",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -11,11 +11,11 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/runtime": "workspace:*",
+    "@factorify/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/testing": "workspace:*"
+    "@factorify/testing": "workspace:*"
   }
 }

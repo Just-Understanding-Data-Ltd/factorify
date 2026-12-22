@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { controlPlaneCatalog } from "@tx-agent-kit/application/control-plane/catalog";
+import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { postJson, testServers } from "./test-http";
 
 const WORKER = "worker-token-for-tests";

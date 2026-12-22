@@ -9,8 +9,8 @@
  */
 import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { type ControlPlaneSqlite, decodeJson, newId } from "@tx-agent-kit/runtime";
-import { type EntryOutcome, EntryErrorSchema } from "@tx-agent-kit/sdk/protocol";
+import { type ControlPlaneSqlite, decodeJson, newId } from "@factorify/runtime";
+import { type EntryOutcome, EntryErrorSchema } from "@factorify/sdk/protocol";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";

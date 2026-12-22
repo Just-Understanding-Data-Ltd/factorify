@@ -2,8 +2,8 @@
  * What the engine needs from whoever runs it: the run's journal, and a machine to do steps on. The
  * worker's journal speaks HTTP to the control plane; the one in ./testing.ts keeps it in memory.
  */
-import type { MadeMedia, MediaRequest } from "@tx-agent-kit/media-core";
-import type { TurnTool } from "@tx-agent-kit/provider-core";
+import type { MadeMedia, MediaRequest } from "@factorify/media-core";
+import type { TurnTool } from "@factorify/provider-core";
 import { type Effect, type Option, Schema, type Scope } from "effect";
 import type {
   AgentChoice,

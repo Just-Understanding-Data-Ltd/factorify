@@ -5,7 +5,7 @@
  * the worker that held it and the outcome. Both join the caller's transaction.
  */
 import { and, eq, sql } from "drizzle-orm";
-import { type ControlPlaneSqlite, idsOf } from "@tx-agent-kit/runtime";
+import { type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";

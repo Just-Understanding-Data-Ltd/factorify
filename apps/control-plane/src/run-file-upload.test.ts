@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { fakeR2Config, must, openFakeR2 } from "@tx-agent-kit/testing/testing";
+import { fakeR2Config, must, openFakeR2 } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readJson, Refused, testServers } from "./test-http";

@@ -3,7 +3,7 @@
  * schedules; every change is audited, instrumented and announced on the event bus.
  */
 import { Effect } from "effect";
-import { CRON_PRESETS } from "@tx-agent-kit/factories";
+import { CRON_PRESETS } from "@factorify/factories";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/schedules";

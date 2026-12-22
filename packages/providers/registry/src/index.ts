@@ -2,16 +2,16 @@
  * Every built-in agent provider. This is the one list to add a new one to, with its name in
  * ./catalog.ts: the types hold the two together.
  */
-import { antigravityProvider } from "@tx-agent-kit/provider-antigravity";
-import { claudeProvider } from "@tx-agent-kit/provider-claude";
-import { codexProvider } from "@tx-agent-kit/provider-codex";
-import type { AgentProvider } from "@tx-agent-kit/provider-core";
-import { cursorProvider } from "@tx-agent-kit/provider-cursor";
-import { kiroProvider } from "@tx-agent-kit/provider-kiro";
-import { openAiCompatProvider } from "@tx-agent-kit/provider-openai-compat";
-import { openCodeProvider } from "@tx-agent-kit/provider-opencode";
-import { piProvider } from "@tx-agent-kit/provider-pi";
-import { t3Provider } from "@tx-agent-kit/provider-t3";
+import { antigravityProvider } from "@factorify/provider-antigravity";
+import { claudeProvider } from "@factorify/provider-claude";
+import { codexProvider } from "@factorify/provider-codex";
+import type { AgentProvider } from "@factorify/provider-core";
+import { cursorProvider } from "@factorify/provider-cursor";
+import { kiroProvider } from "@factorify/provider-kiro";
+import { openAiCompatProvider } from "@factorify/provider-openai-compat";
+import { openCodeProvider } from "@factorify/provider-opencode";
+import { piProvider } from "@factorify/provider-pi";
+import { t3Provider } from "@factorify/provider-t3";
 import { type BuiltInProviderInfo, currentProtocol, PROVIDER_CATALOG, type ProviderId } from "./catalog";
 
 const BY_ID: Readonly<Record<ProviderId, AgentProvider>> = {

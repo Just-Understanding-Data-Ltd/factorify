@@ -8,7 +8,7 @@ import {
   upsertQueueInConfigToml,
   type FactorifyConfig,
   type FactorifyQueueConfig,
-} from "@tx-agent-kit/config";
+} from "@factorify/config";
 import { ControlPlaneError } from "./schemas";
 
 export interface ConfigStore {

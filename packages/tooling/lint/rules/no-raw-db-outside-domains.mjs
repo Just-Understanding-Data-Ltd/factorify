@@ -41,7 +41,7 @@ const rule = {
       if (
         source === "drizzle-orm" ||
         source.startsWith("drizzle-orm/") ||
-        /^@tx-agent-kit\/[^/]+\/schema$/.test(source)
+        /^@factorify\/[^/]+\/schema$/.test(source)
       ) {
         hasDrizzleContext = true;
       }

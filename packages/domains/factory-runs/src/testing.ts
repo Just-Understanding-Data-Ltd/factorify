@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { rowBuilder } from "@tx-agent-kit/testing";
-import { openTestDb, run } from "@tx-agent-kit/testing/testing";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { rowBuilder } from "@factorify/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";

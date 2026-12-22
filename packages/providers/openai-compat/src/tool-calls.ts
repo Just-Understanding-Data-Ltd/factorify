@@ -1,5 +1,5 @@
 /** Tools as a chat completions service has them: offered by schema, asked for in pieces of a stream, answered by a message. */
-import { lenient, type TurnLog, type TurnRequest, type TurnTool } from "@tx-agent-kit/provider-core";
+import { lenient, type TurnLog, type TurnRequest, type TurnTool } from "@factorify/provider-core";
 import { Effect, Option, Schema } from "effect";
 
 const CallPiece = Schema.Struct({

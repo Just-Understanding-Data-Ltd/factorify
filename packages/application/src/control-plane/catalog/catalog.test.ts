@@ -60,7 +60,7 @@ describe("control-plane catalog", () => {
   it("reaches only effect and browser-safe modules", () => {
     const repoRoot = resolve(import.meta.dirname, "../../../../..");
     const packageEntry = (specifier: string): string => {
-      const match = /^@tx-agent-kit\/([^/]+)(?:\/(.+))?$/.exec(specifier);
+      const match = /^@factorify\/([^/]+)(?:\/(.+))?$/.exec(specifier);
       if (!match?.[1]) throw new Error(`unexpected import ${specifier}`);
       const [, name, subpath] = match;
       const provider = /^provider-(.+)$/.exec(name ?? "")?.[1];
@@ -89,7 +89,7 @@ describe("control-plane catalog", () => {
       for (const [, typeOnly, specifier] of source.matchAll(/^(?:import|export)(\s+type)?[^"']*?from\s+["']([^"']+)["']/gm)) {
         if (!specifier || typeOnly) continue;
         if (specifier.startsWith(".")) visit(resolve(dirname(file), specifier.endsWith(".ts") ? specifier : `${specifier}.ts`));
-        else if (specifier.startsWith("@tx-agent-kit/")) visit(packageEntry(specifier));
+        else if (specifier.startsWith("@factorify/")) visit(packageEntry(specifier));
         else externals.add(specifier);
       }
     };

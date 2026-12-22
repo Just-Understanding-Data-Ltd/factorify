@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
 import { Effect, Schema } from "effect";
-import { describeSqliteFailure } from "@tx-agent-kit/runtime";
+import { describeSqliteFailure } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
 
 export interface SqliteDb {

@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/provider-core",
+  "name": "@factorify/provider-core",
   "private": true,
   "version": "0.1.0",
   "type": "module",

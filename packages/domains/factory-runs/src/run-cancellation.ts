@@ -15,7 +15,7 @@
  * returned events is the caller's job, after commit.
  */
 import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { closeRunScope, pendingCancelRequest, type RunControlRequest } from "./run-scope";

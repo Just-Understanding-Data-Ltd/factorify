@@ -1,7 +1,7 @@
 /** The size and length of a published picture, video or sound, which the workbench shows beside it. */
 import { resolve } from "node:path";
-import { probeSingleMediaFile, summarizeProbedItems } from "@tx-agent-kit/application/control-plane/worker";
-import type { Artifact } from "@tx-agent-kit/sdk/protocol";
+import { probeSingleMediaFile, summarizeProbedItems } from "@factorify/application/control-plane/worker";
+import type { Artifact } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
 import type { WorkSite } from "./step-work";
 

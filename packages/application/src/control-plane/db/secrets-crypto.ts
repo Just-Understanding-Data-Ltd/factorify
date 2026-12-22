@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { SecretsCipher } from "@tx-agent-kit/runtime";
+import type { SecretsCipher } from "@factorify/runtime";
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
 

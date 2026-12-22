@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
-import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
-import { newId } from "@tx-agent-kit/runtime";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { newId } from "@factorify/runtime";
 import { type AnnotationCreateInput, ControlPlaneError } from "../schemas";
 import { AnnotationRow, BanditArmRow, FactoryRow, RubricRow } from "./rows";
 import type { SqliteDb } from "./sqlite";

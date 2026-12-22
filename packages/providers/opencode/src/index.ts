@@ -1,8 +1,8 @@
 /** OpenCode, version 2: `opencode acp` (https://opencode.ai/docs/acp/). */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type AcpAgent, acpProvider } from "@tx-agent-kit/provider-acp";
-import { installedStatus, makeIsolatedHome, TOOL_SERVER, TOOLS_TOKEN, TOOLS_URL, writeKept } from "@tx-agent-kit/provider-core/node";
+import { type AcpAgent, acpProvider } from "@factorify/provider-acp";
+import { installedStatus, makeIsolatedHome, TOOL_SERVER, TOOLS_TOKEN, TOOLS_URL, writeKept } from "@factorify/provider-core/node";
 import { openCodeInfo } from "./info";
 
 /** OpenCode allows itself everything unless told to ask, and what it asks is answered by our policy. */

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { run } from "@tx-agent-kit/testing/testing";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { run } from "@factorify/testing/testing";
 import { queueRules } from "../queue-limit";
 import { recordRunActivity } from "./runs";
 import { claimForW1, openQueuedRunTestDeps, registerArticleWorker } from "../run-workflow/testing";

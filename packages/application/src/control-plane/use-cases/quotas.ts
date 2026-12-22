@@ -3,8 +3,8 @@
  * pacing weight that slows bandit selection of arms on a provider near its reserve floor.
  */
 import { Effect } from "effect";
-import type { ProviderQuota } from "@tx-agent-kit/agents";
-import { computeProviderPacingWeight, type ProviderQuotaSnapshot } from "@tx-agent-kit/bandit-arms";
+import type { ProviderQuota } from "@factorify/agents";
+import { computeProviderPacingWeight, type ProviderQuotaSnapshot } from "@factorify/bandit-arms";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/quotas";
 

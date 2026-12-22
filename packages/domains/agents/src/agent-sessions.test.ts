@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import {
   findRunSession,
   latestRunSession,

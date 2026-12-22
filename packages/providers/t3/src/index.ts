@@ -3,8 +3,8 @@
  * thread that can be watched in T3. Factorify talks to the T3 server of its own machine, over MCP, and
  * asks for each model as "<T3's provider instance>/<model>".
  */
-import { type AgentProvider, chosenModel, imagesRefused, modelsPerInstance, type ProviderInstance, settingsFor, type SignInStatus, toolsRefused, turnFailure, type TurnRequest, wantsSettings } from "@tx-agent-kit/provider-core";
-import { isInstalled } from "@tx-agent-kit/provider-core/node";
+import { type AgentProvider, chosenModel, imagesRefused, modelsPerInstance, type ProviderInstance, settingsFor, type SignInStatus, toolsRefused, turnFailure, type TurnRequest, wantsSettings } from "@factorify/provider-core";
+import { isInstalled } from "@factorify/provider-core/node";
 import { Effect } from "effect";
 import { t3Info } from "./info";
 import { type Mcp, openMcp } from "./mcp";

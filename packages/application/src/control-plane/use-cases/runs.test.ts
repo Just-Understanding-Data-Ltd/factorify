@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { failureOf, run } from "@tx-agent-kit/testing/testing";
+import { failureOf, run } from "@factorify/testing/testing";
 import { type ControlPlaneDeps, decodeUseCaseInput, positiveWholeNumber } from "../use-case";
 import { listRunMessages, listRunStreamItems, recordRunMessage, recordRunStreamItem } from "./run-transcripts";
 import {

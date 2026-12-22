@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeFactoryEventEnvelope } from "@tx-agent-kit/application/control-plane/worker";
+import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
 import { readJson, testServers } from "./test-http";
 
 const { boot } = testServers();

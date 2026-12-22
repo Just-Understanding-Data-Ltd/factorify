@@ -3,9 +3,9 @@
  * workflow DAG with journal and sessions, and the outcome metrics recorded against it.
  */
 import { Effect } from "effect";
-import { correctArmReward } from "@tx-agent-kit/bandit-arms";
-import { insertRunMetric, rescoreRun, settleRunReward, toOtlpExport } from "@tx-agent-kit/factory-runs";
-import { SCORE_METRIC } from "@tx-agent-kit/sdk/factory-settings";
+import { correctArmReward } from "@factorify/bandit-arms";
+import { insertRunMetric, rescoreRun, settleRunReward, toOtlpExport } from "@factorify/factory-runs";
+import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
 import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/run-telemetry";
 import { requireRun } from "./runs";

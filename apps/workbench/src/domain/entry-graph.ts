@@ -3,7 +3,7 @@
  * needs which: the graph is read off the journal. An entry comes after everything that finished
  * before it started, and entries that ran at the same time share a column.
  */
-import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
+import type { RunEntry } from "@factorify/sdk/protocol";
 import { currentEntries } from "./run-entries";
 
 export interface EntryNode {

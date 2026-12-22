@@ -5,8 +5,8 @@
  */
 import { and, eq, lte } from "drizzle-orm";
 import { Option } from "effect";
-import { type ControlPlaneSqlite, decodeJson } from "@tx-agent-kit/runtime";
-import type { EntryOutcome } from "@tx-agent-kit/sdk/protocol";
+import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
+import type { EntryOutcome } from "@factorify/sdk/protocol";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { asEntryRow, findEntry, finishEntry, type RunEntryRow } from "./run-entries";

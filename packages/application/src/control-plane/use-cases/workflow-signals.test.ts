@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { run } from "@tx-agent-kit/testing/testing";
+import { run } from "@factorify/testing/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { claimForW1, openQueuedRunTestDeps } from "../run-workflow/testing";
 import { execute, failureCode, type UseCaseTestDeps } from "./testing";

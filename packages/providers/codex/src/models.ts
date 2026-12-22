@@ -1,4 +1,4 @@
-import { type OptionDescriptor, type ProviderModel, reasoningOption } from "@tx-agent-kit/provider-core";
+import { type OptionDescriptor, type ProviderModel, reasoningOption } from "@factorify/provider-core";
 import { Option, type Schema } from "effect";
 import { modelsIn } from "./protocol";
 

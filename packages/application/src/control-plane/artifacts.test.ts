@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@tx-agent-kit/factory-runs";
-import { failureOf, run, tempDir } from "@tx-agent-kit/testing/testing";
+import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@factorify/factory-runs";
+import { failureOf, run, tempDir } from "@factorify/testing/testing";
 import { locatePublishedPath, locateRunArtifact, parseByteRange } from "./artifacts";
 import { failureCode, openTestDb } from "./use-cases/testing";
 

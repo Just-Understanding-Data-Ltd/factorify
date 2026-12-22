@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { FactoryEventEnvelopeSchema } from "@tx-agent-kit/factory-runs/api";
+import { FactoryEventEnvelopeSchema } from "@factorify/factory-runs/api";
 import { contract } from "./contract";
 
 export const eventSchema = contract({

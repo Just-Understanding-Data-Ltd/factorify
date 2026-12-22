@@ -1,5 +1,5 @@
-import { importPluginFiles, type PluginFile } from "@tx-agent-kit/application/control-plane/worker";
-import { type AnyWorkflow, isWorkflow } from "@tx-agent-kit/sdk";
+import { importPluginFiles, type PluginFile } from "@factorify/application/control-plane/worker";
+import { type AnyWorkflow, isWorkflow } from "@factorify/sdk";
 import { Effect } from "effect";
 
 /** The workflows that the factories of these plugins name, earlier versions included, each once. */

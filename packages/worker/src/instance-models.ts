@@ -1,6 +1,6 @@
 /** What each configured provider offers on this machine, told to the control plane for the workbench to show. */
-import { type ProviderHost, type ProviderSetup, untilAborted } from "@tx-agent-kit/provider-core";
-import { providerForProtocol } from "@tx-agent-kit/provider-registry";
+import { type ProviderHost, type ProviderSetup, untilAborted } from "@factorify/provider-core";
+import { providerForProtocol } from "@factorify/provider-registry";
 import { Clock, Effect } from "effect";
 import type { ControlPlaneClient, ProviderCredential, ProviderInstanceRef } from "./client";
 

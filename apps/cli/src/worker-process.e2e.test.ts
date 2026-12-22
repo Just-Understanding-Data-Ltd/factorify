@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { e2e, linesOf, WORKER_TOKEN } from "@tx-agent-kit/worker/testing";
+import { e2e, linesOf, WORKER_TOKEN } from "@factorify/worker/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { tempDir, openLab, fakeClaude } = e2e();

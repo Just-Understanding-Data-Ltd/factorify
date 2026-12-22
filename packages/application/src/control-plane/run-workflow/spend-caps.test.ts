@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { expect, it } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { ok, openWorkflowTest } from "./testing";
 
 const spend = (over: Partial<typeof defaultFactorifyConfig.spend>) =>

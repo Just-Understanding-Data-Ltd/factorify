@@ -4,7 +4,7 @@
  */
 import { asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { runMetrics } from "./schema";
 
 export type RunMetric = typeof runMetrics.$inferSelect;

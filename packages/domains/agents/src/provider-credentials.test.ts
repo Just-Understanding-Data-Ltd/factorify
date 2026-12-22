@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
-import type { SecretsCipher } from "@tx-agent-kit/runtime";
+import type { SecretsCipher } from "@factorify/runtime";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { makeProviderCredentials } from "./provider-credentials";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 import { createProviderOAuthFlowsFactory } from "./testing";

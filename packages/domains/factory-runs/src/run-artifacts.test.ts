@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureOf, openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import {
   currentAddress,
   listRunAttachmentArtifacts,

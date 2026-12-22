@@ -1,9 +1,9 @@
 import type { SQLOutputValue } from "node:sqlite";
 import { Effect, Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
-import { requestRunCancel } from "@tx-agent-kit/factory-runs";
-import { failureOf, parseJson, run } from "@tx-agent-kit/testing/testing";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { requestRunCancel } from "@factorify/factory-runs";
+import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";
 import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";

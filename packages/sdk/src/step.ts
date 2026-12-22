@@ -1,5 +1,5 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
-import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@tx-agent-kit/media-core";
+import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@factorify/media-core";
 import { Cause, Effect, Option, Schema, type Scope } from "effect";
 import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";

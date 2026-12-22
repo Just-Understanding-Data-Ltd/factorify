@@ -1,4 +1,4 @@
-import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { workflowKey } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";

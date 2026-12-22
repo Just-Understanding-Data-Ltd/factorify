@@ -1,11 +1,11 @@
 /** Proposals on a real control plane: what they learn from, what limits them, and the arm they end as. */
-import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { pruneClosedRunHistory } from "@tx-agent-kit/factory-runs";
-import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@tx-agent-kit/optimizer";
+import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { pruneClosedRunHistory } from "@factorify/factory-runs";
+import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@factorify/optimizer";
 import { Effect, Result, Schema } from "effect";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { run, tempDir } from "@tx-agent-kit/testing/testing";
+import { run, tempDir } from "@factorify/testing/testing";
 import { runMigrations } from "./db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";

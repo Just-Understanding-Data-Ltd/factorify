@@ -1,6 +1,6 @@
 /** The JSON-RPC between this provider and `codex app-server`: one message a line, over its standard input and output. */
-import { lenient, lineReader, type TurnFailure } from "@tx-agent-kit/provider-core";
-import type { ProcessInput } from "@tx-agent-kit/provider-core/node";
+import { lenient, lineReader, type TurnFailure } from "@factorify/provider-core";
+import type { ProcessInput } from "@factorify/provider-core/node";
 import { Data, Effect, Option, Schema } from "effect";
 import type { ClientNotification } from "./generated/ClientNotification";
 import type { ClientRequest } from "./generated/ClientRequest";

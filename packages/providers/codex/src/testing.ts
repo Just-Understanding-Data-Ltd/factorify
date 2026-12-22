@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { ANSWER, GIVEN_TOOL, program, type Scene, SOMETHING_BROKE, type StandIn } from "@tx-agent-kit/provider-testing";
+import { ANSWER, GIVEN_TOOL, program, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import type { Model } from "./generated/v2/Model";
 import type { ThreadItem } from "./generated/v2/ThreadItem";

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
 import type { ModelInfo, SDKControlInitializeResponse, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ProviderInstance, ProviderSetup } from "@tx-agent-kit/provider-core";
+import type { ProviderInstance, ProviderSetup } from "@factorify/provider-core";
 import type { AcpPlan, WrittenPlan } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
 import type { TalkPlan } from "./talk-plan";

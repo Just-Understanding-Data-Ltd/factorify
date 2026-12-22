@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/provider-acp",
+  "name": "@factorify/provider-acp",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,11 +8,11 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/provider-core": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "catalog:",
-    "@tx-agent-kit/provider-testing": "workspace:*"
+    "@factorify/provider-testing": "workspace:*"
   }
 }

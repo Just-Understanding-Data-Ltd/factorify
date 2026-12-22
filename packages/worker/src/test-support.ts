@@ -3,8 +3,8 @@ import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { workflow } from "@tx-agent-kit/sdk";
-import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
+import { workflow } from "@factorify/sdk";
+import type { WorkflowRef } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
 

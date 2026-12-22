@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
 import { parseSwapUsedMb } from "./telemetry";

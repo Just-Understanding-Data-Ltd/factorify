@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acpSetting, acpStandIn, describeProvider, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, describeProvider, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { openCodeAgent, openCodeProvider } from "./index";

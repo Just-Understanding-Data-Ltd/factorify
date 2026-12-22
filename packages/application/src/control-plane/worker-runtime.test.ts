@@ -1,5 +1,5 @@
 import { join, sep } from "node:path";
-import { AGENT_KILL_GRACE_MS } from "@tx-agent-kit/provider-core";
+import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { describe, expect, it } from "vitest";
 import {
   abortedAttemptReport,

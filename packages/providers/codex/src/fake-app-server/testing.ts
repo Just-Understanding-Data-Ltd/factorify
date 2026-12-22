@@ -1,6 +1,6 @@
 /** Stands in for `codex app-server`: it speaks the same protocol and answers what a test planned. */
 import { createInterface } from "node:readline";
-import { answerOfTool, note, noteStart, startStubbornHelper, written } from "@tx-agent-kit/provider-testing/testing";
+import { answerOfTool, note, noteStart, startStubbornHelper, written } from "@factorify/provider-testing/testing";
 import type { RequestId } from "../generated/RequestId.ts";
 import type { ServerNotification } from "../generated/ServerNotification.ts";
 import type { ThreadStartResponse } from "../generated/v2/ThreadStartResponse.ts";

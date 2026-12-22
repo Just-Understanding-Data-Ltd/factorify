@@ -1,7 +1,7 @@
 /** Codex's home for background use: the user's sign-in, and of their settings only which model answers. */
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { type IsolatedHome, makeIsolatedHome, safeCopyIfNotDesktop, writeKept } from "@tx-agent-kit/provider-core/node";
+import { type IsolatedHome, makeIsolatedHome, safeCopyIfNotDesktop, writeKept } from "@factorify/provider-core/node";
 
 const KEPT_SETTING = /^\s*(?:model|model_reasoning_effort|service_tier|model_provider|openai_base_url)\s*=/;
 /** Where a service other than OpenAI's own is described. */

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { mergeFactorifyConfig } from "@tx-agent-kit/config";
-import { run } from "@tx-agent-kit/testing/testing";
+import { mergeFactorifyConfig } from "@factorify/config";
+import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
 import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps } from "../run-workflow/testing";

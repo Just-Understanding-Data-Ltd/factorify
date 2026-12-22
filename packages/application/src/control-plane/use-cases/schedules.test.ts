@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureOf, run } from "@tx-agent-kit/testing/testing";
+import { failureOf, run } from "@factorify/testing/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { controlPlaneUseCases } from "./index";
 import { createSchedule, deleteSchedule, getSchedule, listSchedules, updateSchedule } from "./schedules";

@@ -1,4 +1,4 @@
-import { acpSetting, acpStandIn, describeProvider, failureOf, type SessionConfigOption, tryTurn } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, describeProvider, failureOf, type SessionConfigOption, tryTurn } from "@factorify/provider-testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { kiroProvider, readStatus } from "./index";

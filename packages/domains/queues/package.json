@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/queues",
+  "name": "@factorify/queues",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/runtime": "workspace:*",
+    "@factorify/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   }

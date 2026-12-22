@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/auth",
+  "name": "@factorify/auth",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "./schema": "./src/schema.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/runtime": "workspace:*",
+    "@factorify/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   }

@@ -10,13 +10,13 @@ import {
   shutdownBudget,
   type WorkerQueue,
   workerQueueText,
-} from "@tx-agent-kit/application/control-plane/worker";
+} from "@factorify/application/control-plane/worker";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeQueueKeeper } from "./queue-keeper";
-import { runWorkflow, type WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
+import { runWorkflow, type WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
 import { makeOwedSpendStore, OWED_SPEND_ROOT } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";

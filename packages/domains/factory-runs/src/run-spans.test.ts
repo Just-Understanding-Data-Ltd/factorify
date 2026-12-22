@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { makeRunSpans, toOtlpExport, type RunSpan } from "./run-spans";
 import { runSpans } from "./schema";
 import { createRunSpansFactory } from "./testing";

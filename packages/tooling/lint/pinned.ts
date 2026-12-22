@@ -38,12 +38,12 @@ export const OFF_LINT_RULES = [
 /** The most exceptions a rule may list in .oxlintrc.json. exceptions.test.ts checks that each is still needed. */
 export const EXCEPTIONS: ReadonlyMap<string, number> = new Map([
   // Hand-written SQL from before Drizzle.
-  ["agent-kit/no-raw-sql", 7],
+  ["factorify/no-raw-sql", 7],
   // `step` and `workflow`: whether a schema is given decides the type of the answer.
-  ["agent-kit/no-overloads", 2],
+  ["factorify/no-overloads", 2],
   // `isWorkflow` finds the SDK's brand, which only `workflow` can put there. `isAnswered` checks an agent's
   // answer against its schema: whether one is given decides the type, which TypeScript cannot follow.
-  ["agent-kit/no-type-predicate", 2],
+  ["factorify/no-type-predicate", 2],
 ]);
 
 /** Effect's diagnostics that are about version 3, or about style. */

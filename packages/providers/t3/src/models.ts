@@ -1,5 +1,5 @@
 /** What T3 Code's own provider instances offer, as models of one provider. */
-import { type OptionDescriptor, type ProviderModel, reasoningOption } from "@tx-agent-kit/provider-core";
+import { type OptionDescriptor, type ProviderModel, reasoningOption } from "@factorify/provider-core";
 import { Effect, Schema } from "effect";
 import type { Mcp } from "./mcp";
 import type { T3Error } from "./server";

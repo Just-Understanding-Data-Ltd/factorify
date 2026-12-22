@@ -1,6 +1,6 @@
 /** What goes wrong with a run, end to end: steps that fail, stop, or lose their worker, and code that changes. */
 import { join } from "node:path";
-import { agent, command, humanReview, step, StepContext, workflow } from "@tx-agent-kit/sdk";
+import { agent, command, humanReview, step, StepContext, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";

@@ -10,10 +10,10 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@tx-agent-kit/application": "workspace:*",
-    "@tx-agent-kit/provider-core": "workspace:*",
-    "@tx-agent-kit/provider-registry": "workspace:*",
-    "@tx-agent-kit/sdk": "workspace:*",
+    "@factorify/application": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
+    "@factorify/provider-registry": "workspace:*",
+    "@factorify/sdk": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "effect": "catalog:",

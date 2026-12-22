@@ -1,8 +1,8 @@
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { signWebhookPayload } from "@tx-agent-kit/factories";
-import { pinnedWorkflow } from "@tx-agent-kit/factory-runs";
+import { signWebhookPayload } from "@factorify/factories";
+import { pinnedWorkflow } from "@factorify/factory-runs";
 import { runMigrations } from "../db/migrations";
 import { openSqliteDb } from "../db/sqlite";
 import { checkVerticalPlugin, registerVerticalPlugin } from "../plugins";

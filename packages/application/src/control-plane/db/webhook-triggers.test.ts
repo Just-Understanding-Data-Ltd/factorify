@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeWebhookTriggers, signWebhookPayload } from "@tx-agent-kit/factories";
+import { makeWebhookTriggers, signWebhookPayload } from "@factorify/factories";
 import { addFactories } from "../run-workflow/testing";
-import { failureOf } from "@tx-agent-kit/testing/testing";
+import { failureOf } from "@factorify/testing/testing";
 import { createSecretsCipher } from "./secrets-crypto";
 import { openTestDb } from "../use-cases/testing";
 

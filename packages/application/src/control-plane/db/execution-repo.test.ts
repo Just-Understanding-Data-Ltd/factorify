@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { holdsRunLease, requestRunCancel, retryDelaySec } from "@tx-agent-kit/factory-runs";
-import { run } from "@tx-agent-kit/testing/testing";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { holdsRunLease, requestRunCancel, retryDelaySec } from "@factorify/factory-runs";
+import { run } from "@factorify/testing/testing";
 import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { queueRules } from "../queue-limit";
 import { claimRun } from "../use-cases/workers";

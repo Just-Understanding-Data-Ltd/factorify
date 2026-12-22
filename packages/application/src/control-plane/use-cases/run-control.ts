@@ -5,7 +5,7 @@
  * durable request its attempt's completion honours (202).
  */
 import { Effect } from "effect";
-import { requestRunCancel, terminateRun as terminateDomainRun } from "@tx-agent-kit/factory-runs";
+import { requestRunCancel, terminateRun as terminateDomainRun } from "@factorify/factory-runs";
 import * as contract from "../catalog/runs";
 import { fromDomainError, useCase } from "../use-case";
 

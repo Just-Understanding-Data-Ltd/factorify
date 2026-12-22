@@ -1,9 +1,9 @@
 /** Starting a child run: what the spawn needs from other domains, and what is announced once it commits. */
 import { Effect } from "effect";
-import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
-import type { FactorifyConfig } from "@tx-agent-kit/config";
-import type { ChildRunSpawnContext, SpawnedChildRun } from "@tx-agent-kit/factory-runs";
-import { ensureIntakeQueue } from "@tx-agent-kit/queues";
+import { resolveRunArm } from "@factorify/bandit-arms";
+import type { FactorifyConfig } from "@factorify/config";
+import type { ChildRunSpawnContext, SpawnedChildRun } from "@factorify/factory-runs";
+import { ensureIntakeQueue } from "@factorify/queues";
 import type { EventBus } from "./adapters";
 import type { SqliteDb } from "./db/sqlite";
 import type { Instrumentation } from "./instrumentation";

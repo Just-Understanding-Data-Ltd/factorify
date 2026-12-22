@@ -17,11 +17,11 @@ import {
   stampArmConfig,
   toBanditState,
   type TwoLevelArmState,
-} from "@tx-agent-kit/bandit-arms";
-import { factoryPassMark } from "@tx-agent-kit/factory-runs";
+} from "@factorify/bandit-arms";
+import { factoryPassMark } from "@factorify/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
-import { decodeJson, isJsonObject } from "@tx-agent-kit/runtime";
+import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";

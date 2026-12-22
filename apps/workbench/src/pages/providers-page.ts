@@ -1,4 +1,4 @@
-import { infoForProtocol, PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
+import { infoForProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { Schedule, Schema, Stream } from "effect";
 import { Head, Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";

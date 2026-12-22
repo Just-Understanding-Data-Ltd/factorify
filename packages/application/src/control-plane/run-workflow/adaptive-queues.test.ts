@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { stepPace, timeOutExpiredRuns } from "@tx-agent-kit/factory-runs";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { stepPace, timeOutExpiredRuns } from "@factorify/factory-runs";
 import { cancelRun } from "../use-cases/run-control";
 import { createQueue, listQueues } from "../use-cases/queues";
 import { failed, later, ok, T0, t, useWorkflowTest, type WorkflowTest } from "./testing";

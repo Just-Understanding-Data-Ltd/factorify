@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { deriveW3cTraceId } from "./instrumentation";
 import { runSpans } from "./schema";
 

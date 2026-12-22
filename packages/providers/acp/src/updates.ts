@@ -1,5 +1,5 @@
 import type { ToolCallStatus, ToolKind } from "@agentclientprotocol/sdk";
-import { type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent } from "@tx-agent-kit/provider-core";
+import { type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent } from "@factorify/provider-core";
 import { Option, type Schema } from "effect";
 import { type Chunk, decodeUpdate, type ToolCall, type Usage } from "./wire";
 

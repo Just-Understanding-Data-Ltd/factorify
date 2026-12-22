@@ -2,9 +2,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type JobProgress, mediaCapability, type MediaProvider } from "@tx-agent-kit/media-core";
-import { makeMedia } from "@tx-agent-kit/media-core/node";
-import { fakeMedia, fakeTalkingHead, fakeVideo } from "@tx-agent-kit/media-core/testing";
+import { type JobProgress, mediaCapability, type MediaProvider } from "@factorify/media-core";
+import { makeMedia } from "@factorify/media-core/node";
+import { fakeMedia, fakeTalkingHead, fakeVideo } from "@factorify/media-core/testing";
 import { Deferred, Effect, Fiber, Schema } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";

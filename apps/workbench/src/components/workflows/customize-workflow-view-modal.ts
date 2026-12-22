@@ -1,4 +1,4 @@
-import { defaultWorkflowDetailViewConfig } from "@tx-agent-kit/application/control-plane/schemas";
+import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";

@@ -24,8 +24,8 @@
  */
 import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
 import { Effect, Option } from "effect";
-import { decodeJson, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
+import { decodeJson, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import type { RunEntry } from "@factorify/sdk/protocol";
 import {
   applyApprovalDecision,
   type ApprovalDecision,

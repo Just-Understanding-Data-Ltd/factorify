@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { minutesAgo, openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { minutesAgo, openTestDb, run } from "@factorify/testing/testing";
 import { workerHeartbeats, workers } from "./schema";
 import { createWorkerHeartbeatsFactory, createWorkersFactory } from "./testing";
 import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds } from "./worker-registry";

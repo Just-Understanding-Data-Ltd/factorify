@@ -1,6 +1,6 @@
 /** The control plane's answers for the tests; run entries are decoded with the protocol's own schema. */
 import { Schema } from "effect";
-import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
+import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;

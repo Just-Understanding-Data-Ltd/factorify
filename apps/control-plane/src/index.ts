@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
-import { CONTROL_PLANE_DEFAULTS } from "@tx-agent-kit/config";
+import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import {
   type ControlPlaneError,
   controlPlaneUseCases,
@@ -20,7 +20,7 @@ import {
   runScheduleTicker,
   type SqliteDb,
   sweepControlPlane,
-} from "@tx-agent-kit/application/control-plane";
+} from "@factorify/application/control-plane";
 import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";

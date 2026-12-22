@@ -9,7 +9,7 @@ Factorify is a self-hosted control plane, a worker and a web workbench, built on
 ## A workflow
 
 ```typescript
-import { Agent, agent, ArtifactSchema, command, humanReview, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, humanReview, publishFile, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 
 const Writer = Agent("writer", { instanceId: "claude", reasoning: "high" });
@@ -95,7 +95,7 @@ They can also live [in a project of your own](docs/WORKFLOWS.md#in-a-project-of-
 A worker connects out to the control plane and asks for work, so it can run on any machine that can reach it. `pnpm factorify worker start` takes every workflow in `verticals/`. To choose them in code:
 
 ```typescript
-import { createWorker } from "@tx-agent-kit/worker";
+import { createWorker } from "@factorify/worker";
 
 createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run();
 ```

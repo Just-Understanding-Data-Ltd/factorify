@@ -5,8 +5,8 @@
  */
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notLike, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { type ControlPlaneSqlite, newId } from "@tx-agent-kit/runtime";
-import { NOTE_MARK } from "@tx-agent-kit/sdk/protocol";
+import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
+import { NOTE_MARK } from "@factorify/sdk/protocol";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { approvalGates, factoryEvents, runActivities, workflowJournal } from "./schema";
 

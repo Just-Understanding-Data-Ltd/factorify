@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, step, Tool, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, step, Tool, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";

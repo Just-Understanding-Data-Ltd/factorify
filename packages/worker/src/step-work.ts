@@ -7,12 +7,12 @@ import {
   pendingOperatorTurn,
   putR2File,
   sha256OfFile,
-} from "@tx-agent-kit/application/control-plane/worker";
-import { buildSanitizedOAuthEnv, runProcess } from "@tx-agent-kit/provider-core/node";
-import { providerById, providerForProtocol } from "@tx-agent-kit/provider-registry";
-import type { TurnTool, WantedSettings } from "@tx-agent-kit/provider-core";
-import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS } from "@tx-agent-kit/sdk/protocol";
-import { choiceOf } from "@tx-agent-kit/sdk/settings";
+} from "@factorify/application/control-plane/worker";
+import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
+import { providerById, providerForProtocol } from "@factorify/provider-registry";
+import type { TurnTool, WantedSettings } from "@factorify/provider-core";
+import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
+import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, isAtHand } from "./agent-threads";

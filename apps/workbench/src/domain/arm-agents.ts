@@ -1,7 +1,7 @@
 /** The agents of a factory as an arm sets them: what may be chosen for each, and the arm's config after a choice. */
-import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@tx-agent-kit/provider-core/model";
-import type { AgentChoice, AskedAgent } from "@tx-agent-kit/sdk/protocol";
-import { AgentSettings, choose, type NamedAgent } from "@tx-agent-kit/sdk/settings";
+import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@factorify/provider-core/model";
+import type { AgentChoice, AskedAgent } from "@factorify/sdk/protocol";
+import { AgentSettings, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Option, Result, Schema } from "effect";
 import type { BanditArmRow, ProviderCredentialView } from "./types";
 

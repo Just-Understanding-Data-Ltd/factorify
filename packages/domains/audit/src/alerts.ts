@@ -5,7 +5,7 @@
  */
 import { and, desc, eq, gt } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { alerts } from "./schema";
 
 export type Alert = typeof alerts.$inferSelect;

@@ -1,8 +1,8 @@
 /** A control plane with a factory of a typed workflow, and workers that call it, for tests. */
 import { Effect, Schema } from "effect";
-import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { run, tempDir } from "@tx-agent-kit/testing/testing";
-import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, Wait } from "@tx-agent-kit/sdk/protocol";
+import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { run, tempDir } from "@factorify/testing/testing";
+import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, Wait } from "@factorify/sdk/protocol";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { ConfigStore } from "../config-store";
 import type { SqliteDb } from "../db/sqlite";

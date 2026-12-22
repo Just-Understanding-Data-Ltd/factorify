@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { registerVerticalPlugin } from "../plugins";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { resumeRun } from "../use-cases/runs";

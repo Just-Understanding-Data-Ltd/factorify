@@ -8,7 +8,7 @@ import {
   makeFactoryEventLog,
   type FactoryEvent,
   type FactoryEventEnvelope,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
 import type { EventBus } from "./adapters";
 import { encodeKeysetCursor, readKeysetCursor } from "./db/keyset";
 import type { SqliteDb } from "./db/sqlite";
@@ -20,7 +20,7 @@ export {
   buildInstrumentationJsonSchema,
   FactoryEventEnvelopeSchema,
   INSTRUMENTATION_SCHEMA_VERSION,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
 
 export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
   const eventLog = makeFactoryEventLog(db.orm);

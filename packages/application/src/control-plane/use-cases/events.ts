@@ -3,7 +3,7 @@
  * of events from workers, the CLI and the workbench. The live stream is served by the transport.
  */
 import { Effect, Schema } from "effect";
-import { buildInstrumentationJsonSchema, type FactoryEventType } from "@tx-agent-kit/factory-runs";
+import { buildInstrumentationJsonSchema, type FactoryEventType } from "@factorify/factory-runs";
 import { ControlPlaneError } from "../schemas";
 import { CallerSchema, mayActAsWorker, positiveWholeNumber, useCase } from "../use-case";
 import * as contract from "../catalog/events";

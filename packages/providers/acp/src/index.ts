@@ -22,7 +22,7 @@ import {
   type TurnRequest,
   type TurnResult,
   wantsSettings,
-} from "@tx-agent-kit/provider-core";
+} from "@factorify/provider-core";
 import {
   agentEnvironment,
   configuredKey,
@@ -37,7 +37,7 @@ import {
   runProcess,
   type ToolServer,
   withTools,
-} from "@tx-agent-kit/provider-core/node";
+} from "@factorify/provider-core/node";
 import { Clock, Effect, Fiber, Option } from "effect";
 import { type Connection, type Listener, makeConnection } from "./connection";
 import { optionFor, type PermissionPolicy, readWorkspaceOnly } from "./permissions";

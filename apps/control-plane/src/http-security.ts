@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Effect } from "effect";
-import { type ControlPlaneError, refuse } from "@tx-agent-kit/application/control-plane";
+import { type ControlPlaneError, refuse } from "@factorify/application/control-plane";
 
 export const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",

@@ -6,9 +6,9 @@
  * is pending are all decided here.
  */
 import { join } from "node:path";
-import { isSafeRunId } from "@tx-agent-kit/factory-runs";
-import { AGENT_KILL_GRACE_MS } from "@tx-agent-kit/provider-core";
-import { checkAiSpendPreflight } from "@tx-agent-kit/spend";
+import { isSafeRunId } from "@factorify/factory-runs";
+import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
+import { checkAiSpendPreflight } from "@factorify/spend";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));

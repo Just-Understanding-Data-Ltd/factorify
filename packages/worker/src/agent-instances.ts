@@ -1,8 +1,8 @@
 /** The agents a worker can ask: the configured instances whose program is on its machine. */
-import type { WorkerQueue } from "@tx-agent-kit/application/control-plane/worker";
-import type { ProviderHost } from "@tx-agent-kit/provider-core";
-import { providerForProtocol } from "@tx-agent-kit/provider-registry";
-import { agentCapability } from "@tx-agent-kit/sdk/settings";
+import type { WorkerQueue } from "@factorify/application/control-plane/worker";
+import type { ProviderHost } from "@factorify/provider-core";
+import { providerForProtocol } from "@factorify/provider-registry";
+import { agentCapability } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import type { ControlPlaneClient, ProviderInstance, WorkerClientError } from "./client";
 import { setupOf } from "./instance-models";

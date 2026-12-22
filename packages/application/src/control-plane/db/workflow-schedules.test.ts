@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { makeWorkflowSchedules } from "@tx-agent-kit/factories";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { must } from "@tx-agent-kit/testing/testing";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { makeWorkflowSchedules } from "@factorify/factories";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { must } from "@factorify/testing/testing";
 import { tickSchedules } from "../maintenance";
 import { queueRules } from "../queue-limit";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";

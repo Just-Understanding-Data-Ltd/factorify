@@ -4,8 +4,8 @@ import {
   controlPlaneContracts as cp,
   findCatalogEntry,
   makeControlPlaneClient,
-} from "@tx-agent-kit/application/control-plane/catalog";
-import { failureOf, must } from "@tx-agent-kit/testing/testing";
+} from "@factorify/application/control-plane/catalog";
+import { failureOf, must } from "@factorify/testing/testing";
 import { Enqueued, readJson, ScheduleCreated, testServers } from "./test-http";
 
 /** Every request the client sends, by method and URL, passed on to the real fetch. */

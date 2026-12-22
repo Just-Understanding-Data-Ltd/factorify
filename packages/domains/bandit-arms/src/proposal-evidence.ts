@@ -5,9 +5,9 @@
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, listRunEntries } from "@tx-agent-kit/factory-runs";
-import { decodeStrings, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { CriterionResultSchema, type RunEntry } from "@tx-agent-kit/sdk/protocol";
+import { ATTEMPT_ACTIVITY_KIND, listRunEntries } from "@factorify/factory-runs";
+import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
+import { CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
 import { type ArmObjectives, harvestGoldenFewShots } from "./gepa";
 import { endedAt } from "./proposals";
 

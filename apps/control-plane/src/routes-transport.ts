@@ -17,7 +17,7 @@ import {
   openR2ObjectStream,
   parseByteRange,
   refuse,
-} from "@tx-agent-kit/application/control-plane";
+} from "@factorify/application/control-plane";
 import { buildOpenApiSpec, renderInteractiveDocsHtml, renderWorkerApiMarkdown } from "./api-docs";
 import type { HttpCtx } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment, sendJson } from "./http-security";

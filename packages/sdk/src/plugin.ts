@@ -1,5 +1,5 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
-import type { ReasoningLevel } from "@tx-agent-kit/provider-core/model";
+import type { ReasoningLevel } from "@factorify/provider-core/model";
 import type { Schema } from "effect";
 import type { Agent } from "./agent";
 import type { Improve, RewardFormula } from "./factory-settings";

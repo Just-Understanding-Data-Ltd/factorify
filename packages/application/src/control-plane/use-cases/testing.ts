@@ -2,7 +2,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { makeEventBus } from "../adapters";
 import type { ConfigStore } from "../config-store";
 import { runMigrations } from "../db/migrations";

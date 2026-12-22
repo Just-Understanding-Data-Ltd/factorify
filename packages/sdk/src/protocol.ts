@@ -8,7 +8,7 @@
  * Every call names the worker, the run and the attempt it claimed. The control plane refuses a call
  * whose lease has moved on with a conflict, and the worker then drops the attempt.
  */
-import { ReasoningLevelSchema, TurnSettingsSchema } from "@tx-agent-kit/provider-core/model";
+import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
 import { Schema } from "effect";
 
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */

@@ -39,9 +39,9 @@ const stillNeeded = (rule: string): ReadonlySet<string> => {
 // Each list may only shrink. These numbers and pinned.ts go down with it, never up.
 it("allows no more exceptions than were reviewed", () => {
   expect([...EXCEPTIONS]).toEqual([
-    ["agent-kit/no-raw-sql", 7],
-    ["agent-kit/no-overloads", 2],
-    ["agent-kit/no-type-predicate", 2],
+    ["factorify/no-raw-sql", 7],
+    ["factorify/no-overloads", 2],
+    ["factorify/no-type-predicate", 2],
   ]);
   expect(OFF_LINT_RULES).toHaveLength(4);
   expect(OFF_EFFECT_DIAGNOSTICS).toHaveLength(5);
@@ -50,15 +50,15 @@ it("allows no more exceptions than were reviewed", () => {
   }
 });
 
-it.each(["agent-kit/no-overloads", "agent-kit/no-type-predicate"])("lists for %s only what still needs it", (rule) => {
+it.each(["factorify/no-overloads", "factorify/no-type-predicate"])("lists for %s only what still needs it", (rule) => {
   const needed = stillNeeded(rule);
   for (const entry of exceptionsOf(rules[rule])) {
     expect(needed.has(entry), `${entry} no longer needs its exception: remove it from .oxlintrc.json`).toBe(true);
   }
 });
 
-it("lists for agent-kit/no-raw-sql only modules that still hold hand-written SQL", () => {
-  for (const path of exceptionsOf(rules["agent-kit/no-raw-sql"])) {
+it("lists for factorify/no-raw-sql only modules that still hold hand-written SQL", () => {
+  for (const path of exceptionsOf(rules["factorify/no-raw-sql"])) {
     const file = resolve(root, path);
     expect(existsSync(file), `${path} no longer exists: remove it from .oxlintrc.json`).toBe(true);
     const literals = readFileSync(file, "utf8").match(/`[^`]*`|"[^"\n]*"|'[^'\n]*'/g) ?? [];

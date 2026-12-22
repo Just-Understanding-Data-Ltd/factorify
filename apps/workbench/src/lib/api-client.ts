@@ -5,8 +5,8 @@ import {
   type ControlPlaneClientError,
   makeControlPlaneClient,
   type UseCaseContract,
-} from "@tx-agent-kit/application/control-plane/catalog";
-import { RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/application/control-plane/catalog";
+import { RunEntrySchema } from "@factorify/sdk/protocol";
 import { resolveApprovalBody } from "@wb/domain/approval";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow, shownForReview } from "@wb/domain/run-entries";

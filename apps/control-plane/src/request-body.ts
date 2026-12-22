@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { Effect } from "effect";
-import { type ControlPlaneError, refuse } from "@tx-agent-kit/application/control-plane";
+import { type ControlPlaneError, refuse } from "@factorify/application/control-plane";
 
 /**
  * Collect a request's body. One over `maxBytes` fails at once with `tooLarge`, and what still

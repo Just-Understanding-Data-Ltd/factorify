@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
-import { signWebhookPayload } from "@tx-agent-kit/factories/testing";
+import { signWebhookPayload } from "@factorify/factories/testing";
 import { describe, expect, it, vi } from "vitest";
-import { openSqliteDb, runMigrations } from "@tx-agent-kit/application/control-plane";
-import { must } from "@tx-agent-kit/testing/testing";
+import { openSqliteDb, runMigrations } from "@factorify/application/control-plane";
+import { must } from "@factorify/testing/testing";
 import { Claimed, Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";

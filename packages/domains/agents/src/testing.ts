@@ -1,4 +1,4 @@
-import { rowBuilder } from "@tx-agent-kit/testing";
+import { rowBuilder } from "@factorify/testing";
 import { agentSessions, agentThreads, providerOAuthFlows } from "./schema";
 
 export const createProviderOAuthFlowsFactory = rowBuilder(providerOAuthFlows);

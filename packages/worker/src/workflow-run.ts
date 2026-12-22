@@ -1,9 +1,9 @@
 /** Carrying out one claimed attempt at a run of a typed workflow. */
-import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@tx-agent-kit/application/control-plane/worker";
-import { untilAborted } from "@tx-agent-kit/provider-core";
-import type { JournalError } from "@tx-agent-kit/sdk";
-import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
-import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@factorify/application/control-plane/worker";
+import { untilAborted } from "@factorify/provider-core";
+import type { JournalError } from "@factorify/sdk";
+import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
+import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";

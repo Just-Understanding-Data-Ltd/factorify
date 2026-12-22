@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, max, ne, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { decodeJson, idsOf, newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { decodeJson, idsOf, newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
 import {
   NEW_RUN_STAGE,

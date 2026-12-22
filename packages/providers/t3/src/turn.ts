@@ -13,7 +13,7 @@ import {
   type TurnRequest,
   type TurnResult,
   type TurnSettings,
-} from "@tx-agent-kit/provider-core";
+} from "@factorify/provider-core";
 import { Effect, Schema } from "effect";
 import type { Mcp } from "./mcp";
 import { projectFor } from "./projects";

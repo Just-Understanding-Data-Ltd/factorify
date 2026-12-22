@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/provider-registry",
+  "name": "@factorify/provider-registry",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,16 +9,16 @@
     "./catalog": "./src/catalog.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/provider-antigravity": "workspace:*",
-    "@tx-agent-kit/provider-claude": "workspace:*",
-    "@tx-agent-kit/provider-codex": "workspace:*",
-    "@tx-agent-kit/provider-core": "workspace:*",
-    "@tx-agent-kit/provider-cursor": "workspace:*",
-    "@tx-agent-kit/provider-kiro": "workspace:*",
-    "@tx-agent-kit/provider-openai-compat": "workspace:*",
-    "@tx-agent-kit/provider-opencode": "workspace:*",
-    "@tx-agent-kit/provider-pi": "workspace:*",
-    "@tx-agent-kit/provider-t3": "workspace:*",
+    "@factorify/provider-antigravity": "workspace:*",
+    "@factorify/provider-claude": "workspace:*",
+    "@factorify/provider-codex": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
+    "@factorify/provider-cursor": "workspace:*",
+    "@factorify/provider-kiro": "workspace:*",
+    "@factorify/provider-openai-compat": "workspace:*",
+    "@factorify/provider-opencode": "workspace:*",
+    "@factorify/provider-pi": "workspace:*",
+    "@factorify/provider-t3": "workspace:*",
     "effect": "catalog:"
   }
 }

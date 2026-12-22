@@ -3,8 +3,8 @@
  * its workflow detail page, which an operator can change or reset.
  */
 import { Effect } from "effect";
-import { inferPayloadFieldsForFactory } from "@tx-agent-kit/factories";
-import { optimizerPlugin } from "@tx-agent-kit/optimizer";
+import { inferPayloadFieldsForFactory } from "@factorify/factories";
+import { optimizerPlugin } from "@factorify/optimizer";
 import { declaredAgents } from "../arm-agents";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/factories";

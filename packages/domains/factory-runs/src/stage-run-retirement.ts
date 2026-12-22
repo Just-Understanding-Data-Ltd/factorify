@@ -4,7 +4,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { closeAttempt } from "./run-attempts";
 import { closeRunScope } from "./run-scope";
 import { CLEAR_RUN_LEASE, OPEN_RUN_STATUSES, transitionRun } from "./run-state-machine";

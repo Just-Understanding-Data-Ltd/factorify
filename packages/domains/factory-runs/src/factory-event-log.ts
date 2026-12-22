@@ -5,7 +5,7 @@
  */
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { factoryEvents } from "./schema";
 

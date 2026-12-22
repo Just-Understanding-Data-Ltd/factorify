@@ -47,7 +47,7 @@ it("catches live provider secrets and allows placeholder IDs, env vars and op://
 });
 
 it("scans a repository, leaving out test files", async () => {
-  const fixture = await mkdtemp(join(tmpdir(), "agent-kit-secrets-"));
+  const fixture = await mkdtemp(join(tmpdir(), "factorify-secrets-"));
   try {
     await mkdir(join(fixture, "apps/cli/src"), { recursive: true });
     for (const file of ["provision.ts", "provision.test.ts"])

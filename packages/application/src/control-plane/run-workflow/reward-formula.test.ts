@@ -1,4 +1,4 @@
-import type { RewardFormula } from "@tx-agent-kit/sdk/factory-settings";
+import type { RewardFormula } from "@factorify/sdk/factory-settings";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { cancelRun } from "../use-cases/run-control";

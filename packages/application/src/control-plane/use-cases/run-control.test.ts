@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { run } from "@tx-agent-kit/testing/testing";
+import { run } from "@factorify/testing/testing";
 import { findCatalogEntry } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";

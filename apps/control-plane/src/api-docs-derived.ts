@@ -4,7 +4,7 @@
  * request body; a route nobody described yet is documented from its contract alone.
  */
 import { Option, Schema } from "effect";
-import { type ControlPlaneCatalogEntry, controlPlaneCatalog } from "@tx-agent-kit/application/control-plane/catalog";
+import { type ControlPlaneCatalogEntry, controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { DESCRIBED_ENDPOINTS, type EndpointSpec, SCHEMA_REGISTRY } from "./api-docs-catalog";
 
 const TAGS: Readonly<Record<string, EndpointSpec["tag"]>> = {

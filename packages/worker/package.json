@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/worker",
+  "name": "@factorify/worker",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,18 +9,18 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/application": "workspace:*",
-    "@tx-agent-kit/optimizer": "workspace:*",
-    "@tx-agent-kit/provider-core": "workspace:*",
-    "@tx-agent-kit/provider-registry": "workspace:*",
-    "@tx-agent-kit/media-core": "workspace:*",
-    "@tx-agent-kit/media-elevenlabs": "workspace:*",
-    "@tx-agent-kit/sdk": "workspace:*",
+    "@factorify/application": "workspace:*",
+    "@factorify/optimizer": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
+    "@factorify/provider-registry": "workspace:*",
+    "@factorify/media-core": "workspace:*",
+    "@factorify/media-elevenlabs": "workspace:*",
+    "@factorify/sdk": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@factorify/control-plane": "workspace:*",
-    "@tx-agent-kit/provider-testing": "workspace:*",
-    "@tx-agent-kit/testing": "workspace:*"
+    "@factorify/provider-testing": "workspace:*",
+    "@factorify/testing": "workspace:*"
   }
 }

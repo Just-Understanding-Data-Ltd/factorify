@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { controlPlaneCatalog, mcpToolName } from "@tx-agent-kit/application/control-plane/catalog";
+import { controlPlaneCatalog, mcpToolName } from "@factorify/application/control-plane/catalog";
 import { readJson, Refused, ScheduleCreated, testServers } from "./test-http";
 
 

@@ -7,8 +7,8 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { inFlightRunsByArm } from "@tx-agent-kit/factory-runs";
-import { type ControlPlaneSqlite, parseJsonObject } from "@tx-agent-kit/runtime";
+import { inFlightRunsByArm } from "@factorify/factory-runs";
+import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
 import { selectOuterLoopArm, type ArmRole, type TwoLevelArmState } from "./evaluation-design";
 
 const ArmRow = Schema.Struct({

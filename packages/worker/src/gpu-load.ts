@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HostLoad } from "@tx-agent-kit/application/control-plane/worker";
+import type { HostLoad } from "@factorify/application/control-plane/worker";
 
 type GpuLoad = Pick<HostLoad, "gpuBusy" | "gpuMemoryFull" | "gpuMemoryTotalGb">;
 

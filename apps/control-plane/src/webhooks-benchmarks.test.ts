@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@tx-agent-kit/factories/testing";
+import { signWebhookPayload } from "@factorify/factories/testing";
 import { postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const Delivery = Schema.Struct({ status: Schema.String });

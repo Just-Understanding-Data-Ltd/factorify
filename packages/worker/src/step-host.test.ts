@@ -1,15 +1,15 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@tx-agent-kit/application/control-plane/worker";
-import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
-import { fakeClaude as putClaude } from "@tx-agent-kit/provider-testing";
-import type { HostTools } from "@tx-agent-kit/sdk";
-import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
-import { failureOf, fakeR2Config, must, openFakeR2, run } from "@tx-agent-kit/testing/testing";
+import { type ClaimSpendLimits, readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
+import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
+import { fakeClaude as putClaude } from "@factorify/provider-testing";
+import type { HostTools } from "@factorify/sdk";
+import type { OpenRun } from "@factorify/sdk/protocol";
+import { failureOf, fakeR2Config, must, openFakeR2, run } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readJson, testServers } from "@factorify/control-plane/test-http";
+import { readJson, testServers } from "@factorify/control-plane/testing";
 import { makeControlPlaneClient } from "./client";
 import { makeQueueKeeper } from "./queue-keeper";
 import { makeSpendLedger } from "./spend-ledger";

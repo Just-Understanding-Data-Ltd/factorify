@@ -56,13 +56,13 @@ importers:
       '@effect/language-service':
         specifier: 'catalog:'
         version: 0.87.5
-      '@tx-agent-kit/media-elevenlabs':
+      '@factorify/media-elevenlabs':
         specifier: workspace:*
         version: link:packages/media/elevenlabs
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:packages/sdk
-      '@tx-agent-kit/worker':
+      '@factorify/worker':
         specifier: workspace:*
         version: link:packages/worker
       '@types/node':
@@ -92,13 +92,13 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.0))
-      '@tx-agent-kit/application':
+      '@factorify/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@tx-agent-kit/config':
+      '@factorify/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@tx-agent-kit/worker':
+      '@factorify/worker':
         specifier: workspace:*
         version: link:../../packages/worker
       effect:
@@ -108,35 +108,35 @@ importers:
       '@factorify/control-plane':
         specifier: workspace:*
         version: link:../control-plane
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../packages/testing
 
   apps/control-plane:
     dependencies:
+      '@factorify/application':
+        specifier: workspace:*
+        version: link:../../packages/application
+      '@factorify/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@factorify/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@modelcontextprotocol/sdk':
         specifier: ^1.27.1
         version: 1.31.0(zod@4.6.6)
-      '@tx-agent-kit/application':
-        specifier: workspace:*
-        version: link:../../packages/application
-      '@tx-agent-kit/config':
-        specifier: workspace:*
-        version: link:../../packages/config
-      '@tx-agent-kit/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/factories':
+      '@factorify/factories':
         specifier: workspace:*
         version: link:../../packages/domains/factories
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../packages/testing
       esbuild:
@@ -145,16 +145,16 @@ importers:
 
   apps/workbench:
     dependencies:
-      '@tx-agent-kit/application':
+      '@factorify/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../../packages/providers/core
-      '@tx-agent-kit/provider-registry':
+      '@factorify/provider-registry':
         specifier: workspace:*
         version: link:../../packages/providers/registry
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       class-variance-authority:
@@ -185,55 +185,55 @@ importers:
 
   packages/application:
     dependencies:
-      '@tx-agent-kit/agents':
+      '@factorify/agents':
         specifier: workspace:*
         version: link:../domains/agents
-      '@tx-agent-kit/annotations':
+      '@factorify/annotations':
         specifier: workspace:*
         version: link:../domains/annotations
-      '@tx-agent-kit/audit':
+      '@factorify/audit':
         specifier: workspace:*
         version: link:../domains/audit
-      '@tx-agent-kit/auth':
+      '@factorify/auth':
         specifier: workspace:*
         version: link:../domains/auth
-      '@tx-agent-kit/bandit-arms':
+      '@factorify/bandit-arms':
         specifier: workspace:*
         version: link:../domains/bandit-arms
-      '@tx-agent-kit/config':
+      '@factorify/config':
         specifier: workspace:*
         version: link:../config
-      '@tx-agent-kit/factories':
+      '@factorify/factories':
         specifier: workspace:*
         version: link:../domains/factories
-      '@tx-agent-kit/factory-runs':
+      '@factorify/factory-runs':
         specifier: workspace:*
         version: link:../domains/factory-runs
-      '@tx-agent-kit/hosts':
+      '@factorify/hosts':
         specifier: workspace:*
         version: link:../domains/hosts
-      '@tx-agent-kit/optimizer':
+      '@factorify/optimizer':
         specifier: workspace:*
         version: link:../optimizer
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../providers/core
-      '@tx-agent-kit/provider-registry':
+      '@factorify/provider-registry':
         specifier: workspace:*
         version: link:../providers/registry
-      '@tx-agent-kit/queues':
+      '@factorify/queues':
         specifier: workspace:*
         version: link:../domains/queues
-      '@tx-agent-kit/rubrics':
+      '@factorify/rubrics':
         specifier: workspace:*
         version: link:../domains/rubrics
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:../sdk
-      '@tx-agent-kit/spend':
+      '@factorify/spend':
         specifier: workspace:*
         version: link:../domains/spend
       drizzle-orm:
@@ -243,7 +243,7 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../testing
 
@@ -251,19 +251,19 @@ importers:
 
   packages/domains/agents:
     dependencies:
-      '@tx-agent-kit/bandit-arms':
+      '@factorify/bandit-arms':
         specifier: workspace:*
         version: link:../bandit-arms
-      '@tx-agent-kit/factory-runs':
+      '@factorify/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../../providers/core
-      '@tx-agent-kit/provider-registry':
+      '@factorify/provider-registry':
         specifier: workspace:*
         version: link:../../providers/registry
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
       drizzle-orm:
@@ -273,13 +273,13 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../testing
 
   packages/domains/annotations:
     dependencies:
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
       drizzle-orm:
@@ -289,13 +289,13 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../testing
 
   packages/domains/audit:
     dependencies:
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
       drizzle-orm:
@@ -305,13 +305,13 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../testing
 
   packages/domains/auth:
     dependencies:
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
       drizzle-orm:
@@ -323,13 +323,13 @@ importers:
 
   packages/domains/bandit-arms:
     dependencies:
-      '@tx-agent-kit/factory-runs':
+      '@factorify/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:../../sdk
       drizzle-orm:
@@ -341,16 +341,16 @@ importers:
 
   packages/domains/factories:
     dependencies:
-      '@tx-agent-kit/bandit-arms':
+      '@factorify/bandit-arms':
         specifier: workspace:*
         version: link:../bandit-arms
-      '@tx-agent-kit/factory-runs':
+      '@factorify/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
-      '@tx-agent-kit/queues':
+      '@factorify/queues':
         specifier: workspace:*
         version: link:../queues
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
       drizzle-orm:
@@ -360,19 +360,19 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../testing
 
   packages/domains/factory-runs:
     dependencies:
-      '@tx-agent-kit/annotations':
+      '@factorify/annotations':
         specifier: workspace:*
         version: link:../annotations
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:../../sdk
       drizzle-orm:
@@ -382,13 +382,13 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../testing
 
   packages/domains/hosts:
     dependencies:
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
       drizzle-orm:
@@ -398,13 +398,13 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../../testing
 
   packages/domains/queues:
     dependencies:
-      '@tx-agent-kit/runtime':
+      '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
       drizzle-orm:
@@ -426,7 +426,7 @@ importers:
 
   packages/media/elevenlabs:
     dependencies:
-      '@tx-agent-kit/media-core':
+      '@factorify/media-core':
         specifier: workspace:*
         version: link:../core
       effect:
@@ -435,7 +435,7 @@ importers:
 
   packages/optimizer:
     dependencies:
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:../sdk
       effect:
@@ -444,7 +444,7 @@ importers:
 
   packages/providers/acp:
     dependencies:
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
@@ -454,20 +454,20 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 'catalog:'
         version: 2.15.0(zod@4.6.6)
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/antigravity:
     dependencies:
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
@@ -476,7 +476,7 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.355
         version: 0.3.355(@anthropic-ai/sdk@1.24.0(zod@4.6.6))
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
@@ -486,20 +486,20 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.24.0
         version: 1.24.0(zod@4.6.6)
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/codex:
     dependencies:
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
@@ -514,68 +514,68 @@ importers:
 
   packages/providers/cursor:
     dependencies:
-      '@tx-agent-kit/provider-acp':
+      '@factorify/provider-acp':
         specifier: workspace:*
         version: link:../acp
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/kiro:
     dependencies:
-      '@tx-agent-kit/provider-acp':
+      '@factorify/provider-acp':
         specifier: workspace:*
         version: link:../acp
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/openai-compat:
     dependencies:
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/opencode:
     dependencies:
-      '@tx-agent-kit/provider-acp':
+      '@factorify/provider-acp':
         specifier: workspace:*
         version: link:../acp
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/pi:
     dependencies:
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
@@ -585,40 +585,40 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.11.0
         version: 1.11.0(@modelcontextprotocol/sdk@1.31.0(zod@4.6.6))(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.4)(zod@4.6.6)
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/registry:
     dependencies:
-      '@tx-agent-kit/provider-antigravity':
+      '@factorify/provider-antigravity':
         specifier: workspace:*
         version: link:../antigravity
-      '@tx-agent-kit/provider-claude':
+      '@factorify/provider-claude':
         specifier: workspace:*
         version: link:../claude
-      '@tx-agent-kit/provider-codex':
+      '@factorify/provider-codex':
         specifier: workspace:*
         version: link:../codex
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
-      '@tx-agent-kit/provider-cursor':
+      '@factorify/provider-cursor':
         specifier: workspace:*
         version: link:../cursor
-      '@tx-agent-kit/provider-kiro':
+      '@factorify/provider-kiro':
         specifier: workspace:*
         version: link:../kiro
-      '@tx-agent-kit/provider-openai-compat':
+      '@factorify/provider-openai-compat':
         specifier: workspace:*
         version: link:../openai-compat
-      '@tx-agent-kit/provider-opencode':
+      '@factorify/provider-opencode':
         specifier: workspace:*
         version: link:../opencode
-      '@tx-agent-kit/provider-pi':
+      '@factorify/provider-pi':
         specifier: workspace:*
         version: link:../pi
-      '@tx-agent-kit/provider-t3':
+      '@factorify/provider-t3':
         specifier: workspace:*
         version: link:../t3
       effect:
@@ -627,20 +627,20 @@ importers:
 
   packages/providers/t3:
     dependencies:
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/providers/testing:
     dependencies:
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../core
       effect:
@@ -668,10 +668,10 @@ importers:
 
   packages/sdk:
     dependencies:
-      '@tx-agent-kit/media-core':
+      '@factorify/media-core':
         specifier: workspace:*
         version: link:../media/core
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../providers/core
       effect:
@@ -707,25 +707,25 @@ importers:
 
   packages/worker:
     dependencies:
-      '@tx-agent-kit/application':
+      '@factorify/application':
         specifier: workspace:*
         version: link:../application
-      '@tx-agent-kit/media-core':
+      '@factorify/media-core':
         specifier: workspace:*
         version: link:../media/core
-      '@tx-agent-kit/media-elevenlabs':
+      '@factorify/media-elevenlabs':
         specifier: workspace:*
         version: link:../media/elevenlabs
-      '@tx-agent-kit/optimizer':
+      '@factorify/optimizer':
         specifier: workspace:*
         version: link:../optimizer
-      '@tx-agent-kit/provider-core':
+      '@factorify/provider-core':
         specifier: workspace:*
         version: link:../providers/core
-      '@tx-agent-kit/provider-registry':
+      '@factorify/provider-registry':
         specifier: workspace:*
         version: link:../providers/registry
-      '@tx-agent-kit/sdk':
+      '@factorify/sdk':
         specifier: workspace:*
         version: link:../sdk
       effect:
@@ -735,10 +735,10 @@ importers:
       '@factorify/control-plane':
         specifier: workspace:*
         version: link:../../apps/control-plane
-      '@tx-agent-kit/provider-testing':
+      '@factorify/provider-testing':
         specifier: workspace:*
         version: link:../providers/testing
-      '@tx-agent-kit/testing':
+      '@factorify/testing':
         specifier: workspace:*
         version: link:../testing
 

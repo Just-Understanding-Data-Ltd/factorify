@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
-import { ANSWER, FORBIDDEN_SETTINGS, type Scene, SOMETHING_BROKE, type StandIn } from "@tx-agent-kit/provider-testing";
+import { ANSWER, FORBIDDEN_SETTINGS, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
 import { Schema } from "effect";
 import { onTestFinished } from "vitest";
 import { recordsOf } from "./server";

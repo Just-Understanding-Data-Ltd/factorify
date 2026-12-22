@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { queueAdmitsClaim, queueLimit, type QueueRules } from "@tx-agent-kit/queues";
+import { queueAdmitsClaim, queueLimit, type QueueRules } from "@factorify/queues";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
@@ -13,10 +13,10 @@ import {
   type FactoryEventEnvelope,
   type RetryPolicy,
   RUN_PASS_THRESHOLD_SQL,
-} from "@tx-agent-kit/factory-runs";
-import { workflowKey } from "@tx-agent-kit/sdk/protocol";
-import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
-import { decodeStrings } from "@tx-agent-kit/runtime";
+} from "@factorify/factory-runs";
+import { workflowKey } from "@factorify/sdk/protocol";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@factorify/hosts";
+import { decodeStrings } from "@factorify/runtime";
 import type { ControlPlaneError } from "../schemas";
 import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";

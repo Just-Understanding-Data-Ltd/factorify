@@ -1,4 +1,4 @@
-import { readWorkerQueues, type WorkerQueueSettings } from "@tx-agent-kit/application/control-plane/worker";
+import { readWorkerQueues, type WorkerQueueSettings } from "@factorify/application/control-plane/worker";
 import { Effect, Exit, Fiber, Scope } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeQueueKeeper } from "./queue-keeper";

@@ -1,5 +1,5 @@
 /** One claimed attempt's journal, kept by the control plane over HTTP. */
-import { JournalError, type RunJournal } from "@tx-agent-kit/sdk";
+import { JournalError, type RunJournal } from "@factorify/sdk";
 import { Effect, Schedule } from "effect";
 import { type ControlPlaneClient, isTransient, type WorkerClientError } from "./client";
 

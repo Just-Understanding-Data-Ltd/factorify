@@ -1,4 +1,4 @@
-import type { ToolAnswer } from "@tx-agent-kit/provider-core";
+import type { ToolAnswer } from "@factorify/provider-core";
 import { Data, Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { Agent, agent, askAgent, defineFactory, definePlugin, judge, step, StepContext, Tool, type ToolOptions, workflow, type WorkflowRun } from "./index";

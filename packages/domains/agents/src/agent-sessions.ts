@@ -5,8 +5,8 @@
  */
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { currentProtocol } from "@factorify/provider-registry/catalog";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { agentSessions, agentThreads } from "./schema";
 
 export type AgentSession = typeof agentSessions.$inferSelect;

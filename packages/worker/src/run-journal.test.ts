@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { failureOf } from "@tx-agent-kit/testing/testing";
+import { failureOf } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { makeRunJournal } from "./run-journal";

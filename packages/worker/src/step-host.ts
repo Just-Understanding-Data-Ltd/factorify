@@ -1,8 +1,8 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
 import { mkdirSync } from "node:fs";
-import { type ClaimSpendLimits, runFolderPath } from "@tx-agent-kit/application/control-plane/worker";
-import { StepError, type StepHost, type HostTools } from "@tx-agent-kit/sdk";
-import { agentCapability, choiceOf } from "@tx-agent-kit/sdk/settings";
+import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/control-plane/worker";
+import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
+import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import type { ClaimedRun, ControlPlaneClient } from "./client";

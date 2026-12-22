@@ -7,7 +7,7 @@ import {
   OpenRunInputSchema,
   StartStepInputSchema,
   StopStepInputSchema,
-} from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/sdk/protocol";
 import { WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
 import { contract } from "./contract";
 

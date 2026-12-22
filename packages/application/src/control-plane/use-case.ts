@@ -1,11 +1,11 @@
 import { Effect, Schema } from "effect";
-import type { ServiceAccounts } from "@tx-agent-kit/auth";
-import type { AgentSessions, AgentTranscripts, ProviderCredentials, ProviderQuotas } from "@tx-agent-kit/agents";
-import type { Benchmarks, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@tx-agent-kit/factories";
-import type { RunArtifacts, RunEnrichments, RunHierarchy, RunMetrics, RunSpans } from "@tx-agent-kit/factory-runs";
-import type { AnnotationViews } from "@tx-agent-kit/annotations";
-import type { WorkerRegistry } from "@tx-agent-kit/hosts";
-import type { Alerts } from "@tx-agent-kit/audit";
+import type { ServiceAccounts } from "@factorify/auth";
+import type { AgentSessions, AgentTranscripts, ProviderCredentials, ProviderQuotas } from "@factorify/agents";
+import type { Benchmarks, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@factorify/factories";
+import type { RunArtifacts, RunEnrichments, RunHierarchy, RunMetrics, RunSpans } from "@factorify/factory-runs";
+import type { AnnotationViews } from "@factorify/annotations";
+import type { WorkerRegistry } from "@factorify/hosts";
+import type { Alerts } from "@factorify/audit";
 import type { EventBus, R2S3Config } from "./adapters";
 import type { BackupRunner } from "./backup";
 import type { ConfigStore } from "./config-store";

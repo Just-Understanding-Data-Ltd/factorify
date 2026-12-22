@@ -4,7 +4,7 @@
  * operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import type { RunActivity } from "@tx-agent-kit/factory-runs";
+import type { RunActivity } from "@factorify/factory-runs";
 import type { ExecutionRepo } from "../db/execution-repo";
 import type { RunRow } from "../db/rows";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";

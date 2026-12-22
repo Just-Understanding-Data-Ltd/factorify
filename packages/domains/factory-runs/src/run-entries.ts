@@ -9,7 +9,7 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { newHexId, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newHexId, type ControlPlaneSqlite } from "@factorify/runtime";
 import {
   type AskedAgent,
   AskedAgentSchema,
@@ -22,7 +22,7 @@ import {
   type RunEntry,
   type Wait,
   WaitSchema,
-} from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/sdk/protocol";
 import { workflowJournal, workflowSignals } from "./schema";
 
 type JournalRow = typeof workflowJournal.$inferSelect;

@@ -51,19 +51,19 @@ const writeFixture = async (fixture: string, files: Readonly<Record<string, stri
 };
 
 it("reports the configured rules through real Oxlint, where each problem is", async () => {
-  const fixture = await mkdtemp(join(tmpdir(), "agent-kit-lint-"));
+  const fixture = await mkdtemp(join(tmpdir(), "factorify-lint-"));
   try {
     await writeFixture(fixture, {
       "pnpm-workspace.yaml": "packages:\n  - packages/domains/*\n",
       ".oxlintrc.json": await fixtureOxlintConfig(root),
-      "packages/domains/notes/package.json": JSON.stringify({ name: "@tx-agent-kit/notes" }),
+      "packages/domains/notes/package.json": JSON.stringify({ name: "@factorify/notes" }),
       "packages/domains/notes/src/service.ts":
         "// A service that throws.\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\n",
       "packages/domains/notes/src/service.test.ts":
         "export type FixtureInput = any;\n// A hidden one, which only the types show.\nexport const first: { id: string } = new Array(1)[0];\n",
       "packages/application/src/control-plane/notes.ts":
         "export const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
-      "apps/control-plane/src/index.ts": "export { notes } from '@tx-agent-kit/notes';\n",
+      "apps/control-plane/src/index.ts": "export { notes } from '@factorify/notes';\n",
       "apps/workbench/src/page.ts": "export { eq } from 'drizzle-orm';\n",
     });
     const result = lintFixture(fixture, ["apps", "packages", "--format", "json", "--quiet", "--threads", "1"]);
@@ -91,9 +91,9 @@ it("reports the configured rules through real Oxlint, where each problem is", as
     await writeFixture(fixture, {
       "packages/domains/notes/src/service.ts": "export type Handler = () => Promise<{ id: string }>;\n",
       "packages/domains/notes/src/service.test.ts": "export type FixtureInput = { readonly id: string };\n",
-      "packages/application/src/control-plane/notes.ts": "export { notes } from '@tx-agent-kit/notes';\n",
+      "packages/application/src/control-plane/notes.ts": "export { notes } from '@factorify/notes';\n",
       "apps/control-plane/src/index.ts":
-        "export { makeEventBus } from '@tx-agent-kit/application/control-plane';\n",
+        "export { makeEventBus } from '@factorify/application/control-plane';\n",
       "apps/workbench/src/page.ts": "export { Effect } from 'effect';\n",
     });
     const valid = lintFixture(fixture, ["apps", "packages", "--deny-warnings"]);
@@ -103,8 +103,8 @@ it("reports the configured rules through real Oxlint, where each problem is", as
   }
 }, LINTING_MS);
 
-it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent guidance", async () => {
-  const fixture = await mkdtemp(join(tmpdir(), "agent-kit-max-lines-"));
+it("enforces tiered factorify/max-file-lines with SOLID/DRY/KISS and subagent guidance", async () => {
+  const fixture = await mkdtemp(join(tmpdir(), "factorify-max-lines-"));
   try {
     await mkdir(join(fixture, "packages/domains/notes/src"), { recursive: true });
     await mkdir(join(fixture, "apps/control-plane/src"), { recursive: true });
@@ -139,14 +139,14 @@ it("enforces tiered agent-kit/max-file-lines with SOLID/DRY/KISS and subagent gu
 }, LINTING_MS);
 
 it("oxlint enforces URL-synced DataTable sort, filter, and pagination state", async () => {
-  const fixture = await mkdtemp(join(tmpdir(), "agent-kit-dt-url-"));
+  const fixture = await mkdtemp(join(tmpdir(), "factorify-dt-url-"));
   try {
     await mkdir(join(fixture, "apps/workbench/src/pages"), { recursive: true });
     await writeFile(
       join(fixture, ".oxlintrc.json"),
       JSON.stringify({
         jsPlugins: [resolve(import.meta.dirname, "plugin.mjs")],
-        rules: { "agent-kit/datatable-url-state": "error" },
+        rules: { "factorify/datatable-url-state": "error" },
       }),
     );
 

@@ -24,7 +24,7 @@ import {
   type TurnResult,
   type TurnSettings,
   usageEvents,
-} from "@tx-agent-kit/provider-core";
+} from "@factorify/provider-core";
 import { Effect, Option, Schema, Stream } from "effect";
 import { openAiCompatInfo } from "./info";
 import { answerCalls, callsIn, CallPieces, offer } from "./tool-calls";

@@ -12,9 +12,9 @@ import {
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
-} from "@tx-agent-kit/application/control-plane/schemas";
-import { OptionDescriptorSchema, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
-import { RunEntrySchema, WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/application/control-plane/schemas";
+import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
+import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 

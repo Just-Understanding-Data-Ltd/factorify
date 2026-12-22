@@ -3,7 +3,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
-import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
+import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
 import { Answered, anyAnswer, button } from "./testing";
 import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";

@@ -1,9 +1,9 @@
 import { Effect, Option, Result, Schema } from "effect";
-import type { PublicProviderView } from "@tx-agent-kit/agents";
-import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
-import { type Improve, ImproveSchema, RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
+import type { PublicProviderView } from "@factorify/agents";
+import { applyVerticalAnnotationView } from "@factorify/annotations";
+import { type Improve, ImproveSchema, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
-import { isJsonObject, parseJsonObject } from "@tx-agent-kit/runtime";
+import { isJsonObject, parseJsonObject } from "@factorify/runtime";
 import {
   AnnotationViewConfigSchema,
   ControlPlaneError,

@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { sweepControlPlane } from "@tx-agent-kit/application/control-plane";
+import { sweepControlPlane } from "@factorify/application/control-plane";
 import { postJson, readJson, testServers } from "./test-http";
 
 const ProviderStatuses = Schema.Struct({

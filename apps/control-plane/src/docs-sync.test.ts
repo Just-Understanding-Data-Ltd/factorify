@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { controlPlaneCatalog } from "@tx-agent-kit/application/control-plane/catalog";
+import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { CONTROL_PLANE_ENDPOINTS, buildOpenApiSpec, renderInstrumentationMarkdown, renderWorkerApiMarkdown } from "./api-docs";
 
 describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minutesAgo, openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { minutesAgo, openTestDb, run } from "@factorify/testing/testing";
 import { makeAlerts } from "./alerts";
 import { alerts } from "./schema";
 import { createAlertsFactory } from "./testing";

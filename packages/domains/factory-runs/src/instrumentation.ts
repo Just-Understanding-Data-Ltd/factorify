@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
-import { newHexId } from "@tx-agent-kit/runtime";
+import { newHexId } from "@factorify/runtime";
 import {
   FactoryEventEnvelopeSchema,
   INSTRUMENTATION_SCHEMA_VERSION,

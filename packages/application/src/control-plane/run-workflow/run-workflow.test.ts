@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { MAX_ENTRY_VALUE_CHARS } from "@tx-agent-kit/sdk/protocol";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { cancelRun, terminateRun } from "../use-cases/run-control";

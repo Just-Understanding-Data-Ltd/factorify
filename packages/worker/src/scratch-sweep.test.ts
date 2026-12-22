@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { sweepStaleScratch } from "./scratch-sweep";
 

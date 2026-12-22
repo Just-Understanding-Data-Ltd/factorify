@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkerClientError } from "./client";

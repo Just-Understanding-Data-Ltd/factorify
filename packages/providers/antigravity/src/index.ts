@@ -10,8 +10,8 @@ import {
   REASONING_LEVELS,
   reasoningOption,
   usageEvents,
-} from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider, installedStatus, makeIsolatedHome } from "@tx-agent-kit/provider-core/node";
+} from "@factorify/provider-core";
+import { type CliAgent, cliProvider, installedStatus, makeIsolatedHome } from "@factorify/provider-core/node";
 import { antigravityInfo } from "./info";
 
 const EFFORT = "effort";

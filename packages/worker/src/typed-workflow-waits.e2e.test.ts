@@ -1,6 +1,6 @@
 /** What a run waits for, end to end: people, the factory's rule, time, signals and other runs. */
 import { join } from "node:path";
-import { command, humanReview, judge, runChild, sleep, step, waitForSignal, workflow } from "@tx-agent-kit/sdk";
+import { command, humanReview, judge, runChild, sleep, step, waitForSignal, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";

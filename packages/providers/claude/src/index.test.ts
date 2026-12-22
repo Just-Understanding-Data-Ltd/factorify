@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelInfo, SDKAssistantMessage, SDKMessage, SDKPartialAssistantMessage, SDKResultError, SDKResultSuccess, SDKSystemMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ReasoningLevel, TurnOutput } from "@tx-agent-kit/provider-core";
+import type { ReasoningLevel, TurnOutput } from "@factorify/provider-core";
 import {
   ANSWER,
   claudeStandIn,
@@ -14,7 +14,7 @@ import {
   type StandIn,
   tryTurn,
   turnRequest,
-} from "@tx-agent-kit/provider-testing";
+} from "@factorify/provider-testing";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";

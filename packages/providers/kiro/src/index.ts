@@ -1,8 +1,8 @@
 /** Kiro: `kiro-cli acp` (https://kiro.dev/docs/cli/acp/). */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { type AcpAgent, acpProvider } from "@tx-agent-kit/provider-acp";
-import type { SignInStatus } from "@tx-agent-kit/provider-core";
+import { type AcpAgent, acpProvider } from "@factorify/provider-acp";
+import type { SignInStatus } from "@factorify/provider-core";
 import { Effect, Option, Schema } from "effect";
 import { kiroInfo } from "./info";
 

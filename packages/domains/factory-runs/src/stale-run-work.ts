@@ -3,7 +3,7 @@
  * transaction and keep their rows for history.
  */
 import { and, eq, inArray, type SQL } from "drizzle-orm";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { approvalGates, workflowSignals } from "./schema";
 
 /** Supersede the pending gates `which` selects, timing out their approval waiters with them. */

@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ANSWER, describeProvider, failureOf, type RequestChanges, type Scene, temporaryFolder, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { ANSWER, describeProvider, failureOf, type RequestChanges, type Scene, temporaryFolder, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { t3Provider } from "./index";

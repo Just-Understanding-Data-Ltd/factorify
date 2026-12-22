@@ -14,7 +14,7 @@ import {
   type TurnResult,
   type TurnTool,
   type WantedSettings,
-} from "@tx-agent-kit/provider-core";
+} from "@factorify/provider-core";
 import { Effect, Fiber, Result } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ANSWER, FORBIDDEN_SETTINGS, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn } from "./stand-in";

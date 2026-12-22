@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@tx-agent-kit/factories/testing";
-import { must } from "@tx-agent-kit/testing/testing";
+import { signWebhookPayload } from "@factorify/factories/testing";
+import { must } from "@factorify/testing/testing";
 import { Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const ManifestConfig = Schema.fromJsonString(

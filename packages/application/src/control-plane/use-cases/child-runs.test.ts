@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mergeFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { run } from "@tx-agent-kit/testing/testing";
+import { mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { spawnChildRun } from "./runs";

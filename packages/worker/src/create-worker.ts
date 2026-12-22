@@ -1,11 +1,11 @@
 /** A worker as a value: what a script and `factorify worker start` both start. */
 import { hostname } from "node:os";
-import { type R2S3Config, readWorkerQueues, type WorkerQueueSettings, workerQueueText } from "@tx-agent-kit/application/control-plane/worker";
-import type { MediaProvider } from "@tx-agent-kit/media-core";
-import { improveInstructions } from "@tx-agent-kit/optimizer";
-import type { AnyWorkflow } from "@tx-agent-kit/sdk";
-import { runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
-import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { type R2S3Config, readWorkerQueues, type WorkerQueueSettings, workerQueueText } from "@factorify/application/control-plane/worker";
+import type { MediaProvider } from "@factorify/media-core";
+import { improveInstructions } from "@factorify/optimizer";
+import type { AnyWorkflow } from "@factorify/sdk";
+import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { makeOffer } from "./agent-instances";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";

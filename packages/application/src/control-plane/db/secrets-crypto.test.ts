@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { createSecretsCipher } from "./secrets-crypto";
 
 // A key in the environment would be used instead of the keyfile.

@@ -2,7 +2,7 @@
  * How an agent is set, and what an arm makes of it: which instance answers, with which model and settings.
  * Plain data and pure rules, for the control plane and a browser too.
  */
-import { type ReasoningLevel, ReasoningLevelSchema, TurnSettingsSchema, type TurnSettings } from "@tx-agent-kit/provider-core/model";
+import { type ReasoningLevel, ReasoningLevelSchema, TurnSettingsSchema, type TurnSettings } from "@factorify/provider-core/model";
 import { Result, Schema, SchemaTransformation } from "effect";
 import { type AgentChoice, AgentChoiceSchema, type AgentThread } from "./protocol";
 

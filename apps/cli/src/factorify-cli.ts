@@ -12,7 +12,7 @@ import {
   findCatalogEntry,
   makeControlPlaneClient,
   type UseCaseContract,
-} from "@tx-agent-kit/application/control-plane/catalog";
+} from "@factorify/application/control-plane/catalog";
 import { readFlags } from "./flags";
 import { type CommandResult, runWorkerCommand } from "./worker-start";
 

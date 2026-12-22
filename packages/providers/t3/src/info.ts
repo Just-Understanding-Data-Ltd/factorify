@@ -1,4 +1,4 @@
-import type { ProviderInfo } from "@tx-agent-kit/provider-core";
+import type { ProviderInfo } from "@factorify/provider-core";
 
 export const t3Info = {
   id: "t3",

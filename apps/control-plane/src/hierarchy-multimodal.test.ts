@@ -2,13 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import {
   makeSqliteWorkflowOrchestrator,
   openSqliteDb,
   runMigrations,
-} from "@tx-agent-kit/application/control-plane";
-import { must } from "@tx-agent-kit/testing/testing";
+} from "@factorify/application/control-plane";
+import { must } from "@factorify/testing/testing";
 import { articleWorker, Claimed, postJson, readJson, testServers } from "./test-http";
 
 const PNG_1X1 = Buffer.from(

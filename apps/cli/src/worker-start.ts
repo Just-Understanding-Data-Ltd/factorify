@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
-import { controlPlaneContracts as cp, makeControlPlaneClient } from "@tx-agent-kit/application/control-plane/catalog";
-import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@tx-agent-kit/config";
-import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@tx-agent-kit/worker";
+import { controlPlaneContracts as cp, makeControlPlaneClient } from "@factorify/application/control-plane/catalog";
+import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
+import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@factorify/worker";
 import { Cause, Effect, FileSystem } from "effect";
 import { readFlags } from "./flags";
 

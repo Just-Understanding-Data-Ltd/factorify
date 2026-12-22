@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { workerHeartbeats, workers } from "./schema";
 import { type WorkerLoad, WorkerLoadSchema } from "./worker-load";
 

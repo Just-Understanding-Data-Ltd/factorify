@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseJson, tempDir } from "@tx-agent-kit/testing/testing";
+import { parseJson, tempDir } from "@factorify/testing/testing";
 import { runFactorifyCli } from "./factorify-cli";
 
 /** A control plane that answers everything with the status chosen for its path, and keeps what it was sent. */

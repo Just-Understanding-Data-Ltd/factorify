@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { pruneClosedRunHistory } from "@tx-agent-kit/factory-runs";
+import { pruneClosedRunHistory } from "@factorify/factory-runs";
 import type { SqliteDb } from "./sqlite";
 import { openTestDb } from "../use-cases/testing";
 

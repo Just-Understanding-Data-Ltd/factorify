@@ -1,4 +1,4 @@
-import { AGENT_PROTOCOLS } from "@tx-agent-kit/provider-registry/catalog";
+import { AGENT_PROTOCOLS } from "@factorify/provider-registry/catalog";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";

@@ -2,7 +2,7 @@ import { Effect, Fiber } from "effect";
 import { openFactoryTestDeps } from "./run-workflow/testing";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import type { SqliteDb } from "./db/sqlite";
 import { runScheduleTicker, sweepControlPlane } from "./maintenance";
 import { fixedConfigStore } from "./use-cases/testing";

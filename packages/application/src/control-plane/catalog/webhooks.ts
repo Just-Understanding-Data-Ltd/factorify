@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { type WebhookDeliveryStatus, WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "@tx-agent-kit/factories/api";
+import { type WebhookDeliveryStatus, WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "@factorify/factories/api";
 import { contract } from "./contract";
 
 const TriggerIdInput = Schema.Struct({ triggerId: Schema.String });

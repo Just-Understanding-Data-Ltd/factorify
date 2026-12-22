@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeLocalFileMover, sweepControlPlane } from "@tx-agent-kit/application/control-plane";
+import { makeLocalFileMover, sweepControlPlane } from "@factorify/application/control-plane";
 import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";

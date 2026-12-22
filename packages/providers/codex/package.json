@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/provider-codex",
+  "name": "@factorify/provider-codex",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -12,10 +12,10 @@
     "generate:protocol": "node scripts/generate-protocol.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/provider-core": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/provider-testing": "workspace:*"
+    "@factorify/provider-testing": "workspace:*"
   }
 }

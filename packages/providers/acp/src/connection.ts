@@ -1,6 +1,6 @@
 import type * as acp from "@agentclientprotocol/sdk";
-import { lineReader, type TurnFailure } from "@tx-agent-kit/provider-core";
-import type { ProcessInput } from "@tx-agent-kit/provider-core/node";
+import { lineReader, type TurnFailure } from "@factorify/provider-core";
+import type { ProcessInput } from "@factorify/provider-core/node";
 import { Data, Effect, Option, type Schema } from "effect";
 import { decodeMessage, METHOD_NOT_FOUND, type RpcError, type RpcId } from "./wire";
 

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { makeEventBus } from "./adapters";
 import { createConfigStore } from "./config-store";
 import { createSecretsCipher } from "./db/secrets-crypto";

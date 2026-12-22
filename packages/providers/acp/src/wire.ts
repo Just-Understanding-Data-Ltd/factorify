@@ -5,7 +5,7 @@
  * own, so everything a turn can do without is optional here.
  */
 import type * as acp from "@agentclientprotocol/sdk";
-import { lenient } from "@tx-agent-kit/provider-core";
+import { lenient } from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 
 export const PROTOCOL_VERSION = 1 satisfies typeof acp.PROTOCOL_VERSION;

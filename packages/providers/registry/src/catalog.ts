@@ -2,16 +2,16 @@
  * The agents Factorify can run, by name. Plain data with no program behind it, for the control plane
  * and the browser. ./index.ts has the agents themselves.
  */
-import { antigravityInfo } from "@tx-agent-kit/provider-antigravity/info";
-import { claudeInfo } from "@tx-agent-kit/provider-claude/info";
-import { codexInfo } from "@tx-agent-kit/provider-codex/info";
-import type { ProviderInfo } from "@tx-agent-kit/provider-core";
-import { cursorInfo } from "@tx-agent-kit/provider-cursor/info";
-import { kiroInfo } from "@tx-agent-kit/provider-kiro/info";
-import { openAiCompatInfo } from "@tx-agent-kit/provider-openai-compat/info";
-import { openCodeInfo } from "@tx-agent-kit/provider-opencode/info";
-import { piInfo } from "@tx-agent-kit/provider-pi/info";
-import { t3Info } from "@tx-agent-kit/provider-t3/info";
+import { antigravityInfo } from "@factorify/provider-antigravity/info";
+import { claudeInfo } from "@factorify/provider-claude/info";
+import { codexInfo } from "@factorify/provider-codex/info";
+import type { ProviderInfo } from "@factorify/provider-core";
+import { cursorInfo } from "@factorify/provider-cursor/info";
+import { kiroInfo } from "@factorify/provider-kiro/info";
+import { openAiCompatInfo } from "@factorify/provider-openai-compat/info";
+import { openCodeInfo } from "@factorify/provider-opencode/info";
+import { piInfo } from "@factorify/provider-pi/info";
+import { t3Info } from "@factorify/provider-t3/info";
 
 /** Every built-in provider, in the order they are shown. */
 export const PROVIDER_CATALOG = [

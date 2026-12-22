@@ -2,7 +2,7 @@
  * ElevenLabs' models, as its docs and API reference describe them (elevenlabs.io/docs, read December 2026).
  * Prices are those of elevenlabs.io/pricing/api; the API reports the real cost of speech and sound effects.
  */
-import { type AnyMediaModel, defineModel, type MediaModelFacts, type ModelRequest } from "@tx-agent-kit/media-core";
+import { type AnyMediaModel, defineModel, type MediaModelFacts, type ModelRequest } from "@factorify/media-core";
 import { Schema } from "effect";
 
 export const ELEVENLABS = "elevenlabs";

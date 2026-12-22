@@ -1,11 +1,11 @@
 /** The claim loop against a control plane that goes away, refuses and changes its mind. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { workerQueue } from "@tx-agent-kit/application/control-plane/worker";
-import { memoryNotes } from "@tx-agent-kit/media-core/testing";
-import { fakeClaude as putClaude } from "@tx-agent-kit/provider-testing";
-import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { workerQueue } from "@factorify/application/control-plane/worker";
+import { memoryNotes } from "@factorify/media-core/testing";
+import { fakeClaude as putClaude } from "@factorify/provider-testing";
+import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeOwedSpendStore } from "./owed-spend";

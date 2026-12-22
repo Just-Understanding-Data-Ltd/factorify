@@ -16,7 +16,7 @@ import {
   type TurnRequest,
   type TurnResult,
   type TurnSettings,
-} from "@tx-agent-kit/provider-core";
+} from "@factorify/provider-core";
 import {
   agentEnvironment,
   isInstalled,
@@ -30,7 +30,7 @@ import {
   TOOLS_URL,
   turnOutcome,
   withTools,
-} from "@tx-agent-kit/provider-core/node";
+} from "@factorify/provider-core/node";
 import { Effect, Option, Schema, Stream } from "effect";
 import { claudeInfo } from "./info";
 import { messageReader } from "./messages";

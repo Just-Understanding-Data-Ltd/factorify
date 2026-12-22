@@ -19,7 +19,7 @@ import validatedInput from "./rules/validated-input.mjs";
 import workspaceEscape from "./rules/workspace-escape.mjs";
 
 export default {
-  meta: { name: "agent-kit" },
+  meta: { name: "factorify" },
   rules: {
     "datatable-url-state": datatableUrlState,
     "domain-layout": domainLayout,

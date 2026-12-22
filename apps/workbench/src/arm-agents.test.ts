@@ -1,7 +1,7 @@
 import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { reasoningOption } from "@tx-agent-kit/provider-core/model";
+import { reasoningOption } from "@factorify/provider-core/model";
 import type { BanditsPageData, FactoryRow } from "./domain/types";
 import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./pages/bandits-page";

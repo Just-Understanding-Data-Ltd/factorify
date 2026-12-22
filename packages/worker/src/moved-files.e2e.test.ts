@@ -1,10 +1,10 @@
 /** A run whose files moved to R2 after it closed, and which a person then sends back to a step that uses one. */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { MediaProvider } from "@tx-agent-kit/media-core";
-import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@tx-agent-kit/media-core/testing";
-import { generate, step, workflow } from "@tx-agent-kit/sdk";
-import { fakeR2Config, openFakeR2 } from "@tx-agent-kit/testing/testing";
+import type { MediaProvider } from "@factorify/media-core";
+import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core/testing";
+import { generate, step, workflow } from "@factorify/sdk";
+import { fakeR2Config, openFakeR2 } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 import { e2e } from "./testing";

@@ -6,8 +6,8 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { isNote } from "@tx-agent-kit/sdk/protocol";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { isNote } from "@factorify/sdk/protocol";
 import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
 import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedePendingApprovals } from "./stale-run-work";

@@ -9,7 +9,7 @@ import {
   type NormalizedStreamEvent,
   type TurnOutput,
   usageEvents,
-} from "@tx-agent-kit/provider-core";
+} from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 
 const NOTHING: LineEvents = { events: [] };

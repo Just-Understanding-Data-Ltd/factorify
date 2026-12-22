@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeFactoryEventEnvelope } from "@tx-agent-kit/application/control-plane/worker";
-import { must } from "@tx-agent-kit/testing/testing";
+import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
+import { must } from "@factorify/testing/testing";
 import { Claimed, Enqueued, postJson, readJson, testServers } from "./test-http";
 
 describe("Hardening and instrumentation", () => {

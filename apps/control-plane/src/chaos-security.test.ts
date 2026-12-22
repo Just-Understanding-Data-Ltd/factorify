@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { must } from "@tx-agent-kit/testing/testing";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { must } from "@factorify/testing/testing";
 import { articleWorker, postJson, readJson, testServers } from "./test-http";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {

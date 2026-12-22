@@ -6,7 +6,7 @@ import {
   type MediaProvider,
   MediaProviderError,
   type SendRequest,
-} from "@tx-agent-kit/media-core";
+} from "@factorify/media-core";
 import { Effect, type Redacted, Schema } from "effect";
 import {
   ELEVENLABS,

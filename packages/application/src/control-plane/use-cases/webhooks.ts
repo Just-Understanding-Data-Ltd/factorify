@@ -4,7 +4,7 @@
  * checks the HMAC signature over the exact body bytes, deduplicates and filters before enqueueing.
  */
 import { Effect } from "effect";
-import { newId } from "@tx-agent-kit/runtime";
+import { newId } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/webhooks";

@@ -6,7 +6,7 @@
  * `sql`. Callers keep this signature when it gets one.
  */
 import { sql } from "drizzle-orm";
-import { newId, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, type ControlPlaneSqlite } from "@factorify/runtime";
 
 export interface RunVerdictAnnotation {
   readonly runId: string;

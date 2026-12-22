@@ -45,7 +45,7 @@ Rows come out of Drizzle already typed. Their schemas are derived with `drizzle-
 
 ## Tests
 
-Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@tx-agent-kit/testing` fills the columns a test doesn't care about, and each domain exports its own from `/testing`.
+Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports its own from `/testing`.
 
 ## Checks
 

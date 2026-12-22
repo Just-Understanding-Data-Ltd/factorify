@@ -4,7 +4,7 @@
  */
 import { eq } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { type AnnotationViewConfig, AnnotationViewConfigSchema, defaultAnnotationViewConfig } from "./annotation-view";
 import { annotationViews } from "./schema";
 

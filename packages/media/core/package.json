@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/media-core",
+  "name": "@factorify/media-core",
   "private": true,
   "version": "0.1.0",
   "type": "module",

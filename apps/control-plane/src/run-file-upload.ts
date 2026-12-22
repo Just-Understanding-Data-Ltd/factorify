@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { Effect } from "effect";
-import { ControlPlaneError, type ControlPlaneDeps, locateForWorker, receiveRunFile } from "@tx-agent-kit/application/control-plane";
+import { ControlPlaneError, type ControlPlaneDeps, locateForWorker, receiveRunFile } from "@factorify/application/control-plane";
 import type { HttpCtx } from "./http-ctx";
 import { sendArtifact } from "./routes-transport";
 import { type ControlPlaneTokens, safeDecodePathSegment, sendJson, verifyWorker } from "./http-security";

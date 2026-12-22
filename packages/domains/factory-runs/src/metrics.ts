@@ -1,5 +1,5 @@
 /** What a run that passed earns its arm, from 0 to 1: the pure rules. run-reward.ts applies them to the database. */
-import type { RewardFormula, RewardTerm } from "@tx-agent-kit/sdk/factory-settings";
+import type { RewardFormula, RewardTerm } from "@factorify/sdk/factory-settings";
 import type { RunMetric } from "./run-metrics";
 
 export type Measurement = Pick<RunMetric, "metric_key" | "value" | "unit" | "observed_at" | "lag_hours">;

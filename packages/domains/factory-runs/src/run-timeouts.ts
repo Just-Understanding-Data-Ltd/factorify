@@ -9,7 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { closeRunScope } from "./run-scope";
 import { CLEAR_RUN_LEASE, OPEN_RUN_STATUSES, RUN_STATUSES, transitionRun } from "./run-state-machine";

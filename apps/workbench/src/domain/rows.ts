@@ -1,6 +1,6 @@
 /** The rows of a run, a factory, a queue and a worker, as the control plane's lists answer them. */
-import { FactoryPayloadFieldSchema, type FactoryPayloadField, WorkerHeartbeatInputSchema } from "@tx-agent-kit/application/control-plane/schemas";
-import { AgentSchema } from "@tx-agent-kit/sdk/settings";
+import { FactoryPayloadFieldSchema, type FactoryPayloadField, WorkerHeartbeatInputSchema } from "@factorify/application/control-plane/schemas";
+import { AgentSchema } from "@factorify/sdk/settings";
 import { Schema } from "effect";
 import { NullableNumber, NullableString } from "./field-schemas";
 

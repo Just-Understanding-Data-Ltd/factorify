@@ -3,8 +3,8 @@
  * better instructions for one of its agents. Everything it knows is in its input, frozen when the run is
  * created. It changes nothing itself: the control plane makes a candidate arm of an answer that was accepted.
  */
-import { Agent, agent, defineFactory, definePlugin, step, StepError, workflow } from "@tx-agent-kit/sdk";
-import { type AgentChoice, AgentChoiceSchema } from "@tx-agent-kit/sdk/protocol";
+import { Agent, agent, defineFactory, definePlugin, step, StepError, workflow } from "@factorify/sdk";
+import { type AgentChoice, AgentChoiceSchema } from "@factorify/sdk/protocol";
 import { Effect, Schema } from "effect";
 
 /** The factory whose runs are proposals, and the queue they wait in, apart from everybody else's work. */

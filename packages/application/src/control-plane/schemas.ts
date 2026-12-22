@@ -1,9 +1,9 @@
 import { Data, Schema } from "effect";
-import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
-import { WorkerLoadSchema } from "@tx-agent-kit/hosts/api";
-import type { Improve, RewardFormula } from "@tx-agent-kit/sdk/factory-settings";
-import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
-import { AgentSchema } from "@tx-agent-kit/sdk/settings";
+import type { AnnotationViewConfig } from "@factorify/annotations/api";
+import { WorkerLoadSchema } from "@factorify/hosts/api";
+import type { Improve, RewardFormula } from "@factorify/sdk/factory-settings";
+import { WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { AgentSchema } from "@factorify/sdk/settings";
 import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
@@ -35,7 +35,7 @@ export {
   AnnotationViewConfigSchema,
   type AnnotationViewConfig,
   defaultAnnotationViewConfig,
-} from "@tx-agent-kit/annotations/api";
+} from "@factorify/annotations/api";
 
 export {
   BenchmarkComparisonMatrix,
@@ -49,7 +49,7 @@ export {
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
-} from "@tx-agent-kit/factories/api";
+} from "@factorify/factories/api";
 
 export const WorkerRegisterInputSchema = Schema.Struct({
   workerId: Schema.String,

@@ -1,5 +1,5 @@
 /** T3 Code's tools, called over MCP (https://modelcontextprotocol.io/specification/2025-06-18/basic/transports). */
-import { eventData } from "@tx-agent-kit/provider-core";
+import { eventData } from "@factorify/provider-core";
 import { Effect, Option, Schedule, Schema } from "effect";
 import { type Reply, send, T3Error, type T3Server } from "./server";
 

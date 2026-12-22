@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { signWebhookPayload } from "@tx-agent-kit/factories";
-import { finishEntry, startEntry } from "@tx-agent-kit/factory-runs";
-import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+import { signWebhookPayload } from "@factorify/factories";
+import { finishEntry, startEntry } from "@factorify/factory-runs";
+import { WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { registerVerticalPlugin } from "./plugins";
 import { addFactories, ARTICLE, factory } from "./run-workflow/testing";
 import { proposeTopics } from "./use-cases/queues";

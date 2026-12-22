@@ -1,4 +1,4 @@
-import { rowBuilder } from "@tx-agent-kit/testing";
+import { rowBuilder } from "@factorify/testing";
 import { workerHeartbeats, workers } from "./schema";
 
 export const createWorkersFactory = rowBuilder(workers);

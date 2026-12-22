@@ -8,7 +8,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildSanitizedOAuthEnv, quickCommand } from "@tx-agent-kit/provider-core/node";
+import { buildSanitizedOAuthEnv, quickCommand } from "@factorify/provider-core/node";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 import { type Reply, send, T3Error, type T3Server } from "./server";
 

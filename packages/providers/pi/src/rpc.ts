@@ -3,8 +3,8 @@
  * which only the types are used: the program is the one that the user installed.
  */
 import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcExtensionUIResponse, RpcResponse } from "@earendil-works/pi-coding-agent";
-import { failureLine, lenient, type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, usageEvents } from "@tx-agent-kit/provider-core";
-import type { Heard } from "@tx-agent-kit/provider-core/node";
+import { failureLine, lenient, type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent, usageEvents } from "@factorify/provider-core";
+import type { Heard } from "@factorify/provider-core/node";
 import { Option, Schema } from "effect";
 
 /** Everything pi writes in this mode. */

@@ -3,8 +3,8 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { e2e, WORKER_TOKEN } from "@tx-agent-kit/worker/testing";
-import { fakeR2Config, openFakeR2, tempDir } from "@tx-agent-kit/testing/testing";
+import { e2e, WORKER_TOKEN } from "@factorify/worker/testing";
+import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
 import { runWorkerCommand } from "./worker-start";
@@ -22,8 +22,8 @@ const project = () => {
     mkdirSync(join(dir, "verticals", name), { recursive: true });
     writeFileSync(join(dir, "verticals", name, "index.mjs"), code);
   };
-  // The key is how @tx-agent-kit/sdk marks a workflow; a plugin outside the repository cannot import it here.
-  plugin("news", `export const plugin = { factories: [{ workflow: { name: "article", version: 2, "~@tx-agent-kit/sdk/Workflow": () => undefined }, previousWorkflows: [{ name: "article", version: 1, "~@tx-agent-kit/sdk/Workflow": () => undefined }, "not one"] }] };`);
+  // The key is how @factorify/sdk marks a workflow; a plugin outside the repository cannot import it here.
+  plugin("news", `export const plugin = { factories: [{ workflow: { name: "article", version: 2, "~@factorify/sdk/Workflow": () => undefined }, previousWorkflows: [{ name: "article", version: 1, "~@factorify/sdk/Workflow": () => undefined }, "not one"] }] };`);
   mkdirSync(join(dir, "bin"));
   writeFileSync(join(dir, "bin", "claude"), "#!/bin/sh\n");
   chmodSync(join(dir, "bin", "claude"), 0o755);

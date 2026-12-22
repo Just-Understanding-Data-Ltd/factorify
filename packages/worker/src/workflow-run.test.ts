@@ -1,6 +1,6 @@
 /** What is left to report after one attempt, by how it ended. */
-import type { RunJournal } from "@tx-agent-kit/sdk";
-import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
+import type { RunJournal } from "@factorify/sdk";
+import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "./client";

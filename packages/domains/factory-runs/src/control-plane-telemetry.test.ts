@@ -1,6 +1,6 @@
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
-import { openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { makeFactoryEventLog } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import { isEmbeddingVector, makeRunEnrichments } from "./run-enrichments";

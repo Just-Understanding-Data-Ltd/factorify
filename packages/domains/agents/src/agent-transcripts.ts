@@ -5,9 +5,9 @@
  */
 import { and, asc, desc, eq, isNotNull, lte, max } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { resolveRunAttachments } from "@tx-agent-kit/factory-runs";
-import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
-import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { resolveRunAttachments } from "@factorify/factory-runs";
+import { currentProtocol } from "@factorify/provider-registry/catalog";
+import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { findRunSession } from "./agent-sessions";
 import { agentMessages, agentStreamItems } from "./schema";
 

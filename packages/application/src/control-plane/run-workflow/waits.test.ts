@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, ok, reopen, t, useWorkflowTest } from "./testing";
 import { resolveApproval } from "../use-cases/approvals";

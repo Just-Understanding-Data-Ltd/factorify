@@ -6,9 +6,9 @@
  */
 import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
-import { currentProtocol, PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
-import { newId, sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
+import { type OptionDescriptor, OptionDescriptorSchema, type ProviderModel, ProviderModelSchema } from "@factorify/provider-core/model";
+import { currentProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
+import { newId, sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@factorify/runtime";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;

@@ -9,8 +9,8 @@ import {
   type WaitingTask,
   type WorkerQueue,
   type WorkerQueueLoad,
-} from "@tx-agent-kit/application/control-plane/worker";
-import { agentCapability } from "@tx-agent-kit/sdk/settings";
+} from "@factorify/application/control-plane/worker";
+import { agentCapability } from "@factorify/sdk/settings";
 import { Deferred, Effect, type Scope, Semaphore } from "effect";
 
 /** A queue for agents of every kind, by either of its names. Without one a worker asks no agents. */

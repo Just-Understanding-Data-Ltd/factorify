@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { defaultAnnotationViewConfig } from "./annotation-view";
 import { applyVerticalAnnotationView, makeAnnotationViews } from "./annotation-views";
 import { annotationViews } from "./schema";

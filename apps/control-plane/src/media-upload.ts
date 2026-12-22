@@ -10,7 +10,7 @@ import {
   type R2S3Config,
   refuse,
   uploadRunAttachment,
-} from "@tx-agent-kit/application/control-plane";
+} from "@factorify/application/control-plane";
 import { safeDecodePathSegment, sendJson } from "./http-security";
 import type { HttpCtx } from "./http-ctx";
 import { collectBody } from "./request-body";

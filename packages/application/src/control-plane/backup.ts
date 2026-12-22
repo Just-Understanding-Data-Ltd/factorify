@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { deleteR2Object, listR2Objects, selectExpiredSqliteBackups } from "@tx-agent-kit/factory-runs";
+import { deleteR2Object, listR2Objects, selectExpiredSqliteBackups } from "@factorify/factory-runs";
 import { type R2S3Config, uploadFileToR2S3 } from "./adapters";
 import type { EnterpriseRepo } from "./db/enterprise-repo";
 import type { Instrumentation } from "./instrumentation";

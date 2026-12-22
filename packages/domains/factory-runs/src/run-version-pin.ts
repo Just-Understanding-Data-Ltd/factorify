@@ -9,8 +9,8 @@
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { type WorkflowRef, WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
 
 const FactoryDefinitionRows = Schema.Array(
   Schema.Struct({

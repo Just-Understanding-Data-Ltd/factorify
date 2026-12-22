@@ -1,10 +1,10 @@
 /** Making images, video and audio for a run's steps, with the providers this worker has keys for. */
-import { buildR2SignedRequest, type ClaimSpendLimits, isRetryableStatus, paidCallRefusal } from "@tx-agent-kit/application/control-plane/worker";
-import { callProvider, mediaCapability, type MediaProvider, MediaProviderError } from "@tx-agent-kit/media-core";
-import { makeMedia, type MediaFailure } from "@tx-agent-kit/media-core/node";
-import { elevenLabs } from "@tx-agent-kit/media-elevenlabs";
-import { StepError, type StepNotes, type StepTools } from "@tx-agent-kit/sdk";
-import { noteName, type OpenRun } from "@tx-agent-kit/sdk/protocol";
+import { buildR2SignedRequest, type ClaimSpendLimits, isRetryableStatus, paidCallRefusal } from "@factorify/application/control-plane/worker";
+import { callProvider, mediaCapability, type MediaProvider, MediaProviderError } from "@factorify/media-core";
+import { makeMedia, type MediaFailure } from "@factorify/media-core/node";
+import { elevenLabs } from "@factorify/media-elevenlabs";
+import { StepError, type StepNotes, type StepTools } from "@factorify/sdk";
+import { noteName, type OpenRun } from "@factorify/sdk/protocol";
 import { Effect, Redacted } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";

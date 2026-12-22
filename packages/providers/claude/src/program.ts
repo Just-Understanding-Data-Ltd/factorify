@@ -2,8 +2,8 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { Options, Query, SDKUserMessage, SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import { lineReader, type TurnFailure, turnFailure } from "@tx-agent-kit/provider-core";
-import { type ProcessEnd, type ProcessInput, runProcess } from "@tx-agent-kit/provider-core/node";
+import { lineReader, type TurnFailure, turnFailure } from "@factorify/provider-core";
+import { type ProcessEnd, type ProcessInput, runProcess } from "@factorify/provider-core/node";
 import { Effect, Fiber, type Scope } from "effect";
 
 /** The program as the SDK sees it. It passes on what the real one prints, and what that one is told. */

@@ -1,4 +1,4 @@
-import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@tx-agent-kit/provider-registry/catalog";
+import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@factorify/provider-registry/catalog";
 import { Schema } from "effect";
 
 /** The protocols of the built-in providers. "acp" is still taken from callers older than agy-stream-json, and stored as that. */

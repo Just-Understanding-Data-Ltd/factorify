@@ -1,9 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { run } from "@tx-agent-kit/testing/testing";
+import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { TERMINAL_RUN_STATUSES, transitionRun } from "./run-state-machine";

@@ -5,8 +5,8 @@
  * transaction that first checks the lease, so an attempt that lost it can change nothing.
  */
 import { Effect, Option, Schema } from "effect";
-import type { FactorifyConfig } from "@tx-agent-kit/config";
-import { evaluateApprovalGate } from "@tx-agent-kit/factories";
+import type { FactorifyConfig } from "@factorify/config";
+import { evaluateApprovalGate } from "@factorify/factories";
 import {
   addEntryCost,
   attemptsUsed,
@@ -46,7 +46,7 @@ import {
   transitionEvents,
   transitionRun,
   type WorkflowRun,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
 import {
   type AskWaitInput,
   type AskWaitReply,
@@ -68,13 +68,13 @@ import {
   type StopStepReply,
   type Wait,
   type WorkflowRef,
-} from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/sdk/protocol";
 import type { EventBus, R2S3Config } from "../adapters";
 import { storeRunText } from "../artifacts";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../db/sqlite";
 import type { Instrumentation } from "../instrumentation";
-import { decodeJson, isJsonObject, newHexId } from "@tx-agent-kit/runtime";
+import { decodeJson, isJsonObject, newHexId } from "@factorify/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";

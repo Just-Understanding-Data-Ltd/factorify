@@ -1,7 +1,7 @@
 import {
   buildInstrumentationJsonSchema,
   INSTRUMENTATION_SCHEMA_VERSION,
-} from "@tx-agent-kit/application/control-plane";
+} from "@factorify/application/control-plane";
 import { CONTROL_PLANE_ENDPOINTS, requestSchemas } from "./api-docs-derived";
 
 export { CONTROL_PLANE_ENDPOINTS };

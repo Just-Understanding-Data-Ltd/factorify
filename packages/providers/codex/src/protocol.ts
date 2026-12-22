@@ -3,7 +3,7 @@
  * (./generated), so one that was renamed or changed no longer compiles. At run time only what a turn
  * cannot do without must be there: an odd or a new field never fails one.
  */
-import { lenient } from "@tx-agent-kit/provider-core";
+import { lenient } from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 import type { ServerNotification } from "./generated/ServerNotification";
 import type { Model } from "./generated/v2/Model";

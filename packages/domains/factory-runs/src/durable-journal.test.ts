@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { run } from "@tx-agent-kit/testing/testing";
+import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, startEntry } from "./run-entries";
 import { workflowJournal } from "./schema";

@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { abortable, type ProviderInstance, reasonOf, requestError, textOf, type TurnFailure, turnFailure } from "@tx-agent-kit/provider-core";
+import { abortable, type ProviderInstance, reasonOf, requestError, textOf, type TurnFailure, turnFailure } from "@factorify/provider-core";
 import { Data, Effect, Option, Schema } from "effect";
 
 /** What went wrong between Factorify and T3 Code. */

@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { run } from "@tx-agent-kit/testing/testing";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { run } from "@factorify/testing/testing";
 import { holdRunForReview } from "./control-plane-runs";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { findEntry, finishEntry, startEntry } from "./run-entries";

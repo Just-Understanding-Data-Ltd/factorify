@@ -7,8 +7,8 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { OPEN_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
-import { type ControlPlaneSqlite, countOf, isJsonObject } from "@tx-agent-kit/runtime";
+import { OPEN_RUN_STATUSES } from "@factorify/factory-runs";
+import { type ControlPlaneSqlite, countOf, isJsonObject } from "@factorify/runtime";
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
 

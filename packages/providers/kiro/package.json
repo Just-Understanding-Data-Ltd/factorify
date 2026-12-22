@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/provider-kiro",
+  "name": "@factorify/provider-kiro",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,11 +9,11 @@
     "./info": "./src/info.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/provider-acp": "workspace:*",
-    "@tx-agent-kit/provider-core": "workspace:*",
+    "@factorify/provider-acp": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/provider-testing": "workspace:*"
+    "@factorify/provider-testing": "workspace:*"
   }
 }

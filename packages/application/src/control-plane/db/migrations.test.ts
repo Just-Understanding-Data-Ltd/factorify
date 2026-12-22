@@ -1,8 +1,8 @@
-import { agentSessions, providerCredentials } from "@tx-agent-kit/agents/schema";
-import { PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
+import { agentSessions, providerCredentials } from "@factorify/agents/schema";
+import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { OPEN_RUN_STATUSES, openReviewGate } from "@tx-agent-kit/factory-runs";
+import { OPEN_RUN_STATUSES, openReviewGate } from "@factorify/factory-runs";
 import { addFactories, openWorkflowTest, type WorkflowTest } from "../run-workflow/testing";
 import { spawnChildRun } from "../use-cases/runs";
 import { cancelRun } from "../use-cases/run-control";

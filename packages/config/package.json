@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/config",
+  "name": "@factorify/config",
   "version": "0.1.0",
   "private": true,
   "type": "module",

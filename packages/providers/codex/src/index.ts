@@ -17,8 +17,8 @@ import {
   type TurnRequest,
   type TurnResult,
   type TurnSettings,
-} from "@tx-agent-kit/provider-core";
-import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile, type ToolServer, withTools } from "@tx-agent-kit/provider-core/node";
+} from "@factorify/provider-core";
+import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile, type ToolServer, withTools } from "@factorify/provider-core/node";
 import { Deferred, Effect, type Option, type Schema } from "effect";
 import type { Connection, ParamsOf } from "./connection";
 import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";

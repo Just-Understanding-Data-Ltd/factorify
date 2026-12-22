@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { makeResendNotifier } from "./adapters";
 
 afterEach(() => {

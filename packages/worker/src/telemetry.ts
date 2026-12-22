@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, statfsSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
-import type { HostLoad } from "@tx-agent-kit/application/control-plane/worker";
+import type { HostLoad } from "@factorify/application/control-plane/worker";
 import { makeGpuLoadReader } from "./gpu-load";
 
 interface HostMemorySnapshot {

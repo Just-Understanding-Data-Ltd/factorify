@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, type RequestChanges, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, tryTurn } from "@tx-agent-kit/provider-testing";
-import { boundedTurn } from "@tx-agent-kit/provider-core";
+import { acpSetting, acpStandIn, ANSWER, describeProvider, failureOf, type RequestChanges, type SessionConfigOption, type SessionUpdate, type ToolCallUpdate, tryTurn } from "@factorify/provider-testing";
+import { boundedTurn } from "@factorify/provider-core";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { type AcpAgent, acpProvider } from "./index";

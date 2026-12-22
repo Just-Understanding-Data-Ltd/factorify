@@ -1,4 +1,4 @@
-import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
+import type { RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";

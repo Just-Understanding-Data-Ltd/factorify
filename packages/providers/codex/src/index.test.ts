@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect, Fiber, Result, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";

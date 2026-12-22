@@ -1,10 +1,10 @@
 /** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { fakeMedia, memoryNotes } from "@tx-agent-kit/media-core/testing";
-import { step, StepContext, workflow } from "@tx-agent-kit/sdk";
-import { runWorkflow } from "@tx-agent-kit/sdk/engine";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { fakeMedia, memoryNotes } from "@factorify/media-core/testing";
+import { step, StepContext, workflow } from "@factorify/sdk";
+import { runWorkflow } from "@factorify/sdk/engine";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";

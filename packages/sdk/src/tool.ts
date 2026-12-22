@@ -1,5 +1,5 @@
 /** Tools: a workflow's own functions, which an agent may call while it answers a step's question. */
-import type { ToolAnswer, TurnTool } from "@tx-agent-kit/provider-core";
+import type { ToolAnswer, TurnTool } from "@factorify/provider-core";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { describeFailure } from "./failure";
 import { StepError } from "./journal";

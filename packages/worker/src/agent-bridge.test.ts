@@ -1,9 +1,9 @@
 /** One turn of a run's conversation with a real program, a stand-in for the agent's own. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ClaimSpendLimits, pendingOperatorTurn } from "@tx-agent-kit/application/control-plane/worker";
-import { fakeClaude } from "@tx-agent-kit/provider-testing";
-import { must, tempDir } from "@tx-agent-kit/testing/testing";
+import { type ClaimSpendLimits, pendingOperatorTurn } from "@factorify/application/control-plane/worker";
+import { fakeClaude } from "@factorify/provider-testing";
+import { must, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";

@@ -1,9 +1,9 @@
 import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { WorkerOAuthReport } from "@tx-agent-kit/application/control-plane/worker";
-import type { AgentProcess, ProviderHost, SignInStatus } from "@tx-agent-kit/provider-core";
-import { AGENT_PROVIDERS, providerForProtocol } from "@tx-agent-kit/provider-registry";
+import type { WorkerOAuthReport } from "@factorify/application/control-plane/worker";
+import type { AgentProcess, ProviderHost, SignInStatus } from "@factorify/provider-core";
+import { AGENT_PROVIDERS, providerForProtocol } from "@factorify/provider-registry";
 import { Effect } from "effect";
 import type { ControlPlaneClient } from "./client";
 import { makeModelReporter } from "./instance-models";

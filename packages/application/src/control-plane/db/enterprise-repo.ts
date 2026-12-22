@@ -1,10 +1,10 @@
 import { Effect, Option, Schema } from "effect";
-import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
-import { hashRunConfig } from "@tx-agent-kit/factories";
-import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@tx-agent-kit/factory-runs";
-import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
-import { ensureIntakeQueue } from "@tx-agent-kit/queues";
-import { decodeJson, newId } from "@tx-agent-kit/runtime";
+import { resolveRunArm } from "@factorify/bandit-arms";
+import { hashRunConfig } from "@factorify/factories";
+import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@factorify/factory-runs";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { ensureIntakeQueue } from "@factorify/queues";
+import { decodeJson, newId } from "@factorify/runtime";
 import { ControlPlaneError, type TopicProposalInput } from "../schemas";
 import { keysetPage, readKeysetCursor } from "./keyset";
 import { AuditLogRow, RunRow } from "./rows";

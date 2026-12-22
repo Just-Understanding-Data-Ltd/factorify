@@ -1,6 +1,6 @@
 /** What the parts of a worker share: where files go, who makes media, and how an attempt ended. */
-import type { R2S3Config } from "@tx-agent-kit/application/control-plane/worker";
-import type { MediaProvider } from "@tx-agent-kit/media-core";
+import type { R2S3Config } from "@factorify/application/control-plane/worker";
+import type { MediaProvider } from "@factorify/media-core";
 
 /** How an attempt, or one agent's turn, ended. */
 export interface ExecutionOutcome {

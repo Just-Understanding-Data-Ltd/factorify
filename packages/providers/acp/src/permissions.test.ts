@@ -1,6 +1,6 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { temporaryFolder } from "@tx-agent-kit/provider-testing";
+import { temporaryFolder } from "@factorify/provider-testing";
 import { describe, expect, it } from "vitest";
 import { optionFor, readWorkspaceOnly } from "./permissions";
 

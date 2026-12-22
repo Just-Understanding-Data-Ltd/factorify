@@ -1,7 +1,7 @@
 /**
  * Writes src/generated: what this provider uses of the protocol types that the installed Codex makes
  * of itself. Codex makes hundreds of files, so only the ones reached from the lists below are kept.
- * Run it with `pnpm --filter @tx-agent-kit/provider-codex generate:protocol` after a Codex update: what
+ * Run it with `pnpm --filter @factorify/provider-codex generate:protocol` after a Codex update: what
  * no longer fits shows up in `pnpm type-check`.
  */
 import { execFileSync } from "node:child_process";

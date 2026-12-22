@@ -1,7 +1,7 @@
 /** Pi: `pi --mode rpc`. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { chosenModel, type ProviderModel, reasoningOption, type SignInStatus } from "@tx-agent-kit/provider-core";
+import { chosenModel, type ProviderModel, reasoningOption, type SignInStatus } from "@factorify/provider-core";
 import {
   cliProvider,
   makeIsolatedHome,
@@ -14,7 +14,7 @@ import {
   TOOLS_TOKEN,
   TOOLS_URL,
   writeKept,
-} from "@tx-agent-kit/provider-core/node";
+} from "@factorify/provider-core/node";
 import { piInfo } from "./info";
 import { commands, hear, type PiModel, readRecord } from "./rpc";
 

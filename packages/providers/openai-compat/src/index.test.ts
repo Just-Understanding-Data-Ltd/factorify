@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
-import type { TurnTool } from "@tx-agent-kit/provider-core";
-import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@tx-agent-kit/provider-testing";
+import type { TurnTool } from "@factorify/provider-core";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@factorify/provider-testing";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { openAiCompatProvider } from "./index";

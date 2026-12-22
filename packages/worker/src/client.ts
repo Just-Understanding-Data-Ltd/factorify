@@ -23,7 +23,7 @@ import {
   type StartStepInput,
   type StartStepReply,
   StartStepReplySchema,
-} from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/sdk/protocol";
 import { Data, Effect, Option, Schedule, Schema } from "effect";
 import {
   type AgentMessageCreateInput,
@@ -35,7 +35,7 @@ import {
   type SessionUpsertInput,
   type WorkerOAuthReport,
   type WorkerLoad,
-} from "@tx-agent-kit/application/control-plane/worker";
+} from "@factorify/application/control-plane/worker";
 
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   readonly endpoint: string;

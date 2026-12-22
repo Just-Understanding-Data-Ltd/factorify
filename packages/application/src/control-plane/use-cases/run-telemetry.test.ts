@@ -1,6 +1,6 @@
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { failureOf, run } from "@tx-agent-kit/testing/testing";
+import { failureOf, run } from "@factorify/testing/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { findSimilarRuns, upsertRunEnrichment } from "./enrichments";
 import { listRunSpans, listRuns, recordRunMetric } from "./run-telemetry";

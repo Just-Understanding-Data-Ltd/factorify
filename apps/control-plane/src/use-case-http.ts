@@ -7,7 +7,7 @@ import {
   refuse,
   type RegisteredUseCase,
   type UseCaseOutcome,
-} from "@tx-agent-kit/application/control-plane";
+} from "@factorify/application/control-plane";
 import type { HttpCtx } from "./http-ctx";
 import { type ControlPlaneTokens, isOperatorRequest, operatorRequired, safeDecodePathSegment, sendJson, verifyWorker } from "./http-security";
 

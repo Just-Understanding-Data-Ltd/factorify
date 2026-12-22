@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { run } from "@tx-agent-kit/testing/testing";
+import { run } from "@factorify/testing/testing";
 import { requestRunCancel } from "./run-cancellation";
 import { timeOutExpiredRuns } from "./run-timeouts";
 import { eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";

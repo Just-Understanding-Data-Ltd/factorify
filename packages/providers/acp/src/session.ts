@@ -1,6 +1,6 @@
 /** Opening a conversation with an agent and choosing its settings: everything before the prompt. */
 import type { AgentRequestMethod, AgentRequestParamsByMethod, InitializeRequest, NewSessionRequest } from "@agentclientprotocol/sdk";
-import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, type TurnSettings } from "@tx-agent-kit/provider-core";
+import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, type TurnSettings } from "@factorify/provider-core";
 import { Effect, Option, type Schema } from "effect";
 import type { AcpAgent } from "./index";
 import { type AgentRefusal, type Connection, errorText } from "./connection";

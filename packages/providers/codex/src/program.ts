@@ -1,5 +1,5 @@
 /** `codex app-server`, started for one turn or one list of models, and ended with it. */
-import type { ProviderInstance, TurnFailure, TurnLog } from "@tx-agent-kit/provider-core";
+import type { ProviderInstance, TurnFailure, TurnLog } from "@factorify/provider-core";
 import {
   agentEnvironment,
   configuredKey,
@@ -10,7 +10,7 @@ import {
   TOOL_SERVER,
   type ToolServer,
   TOOLS_TOKEN,
-} from "@tx-agent-kit/provider-core/node";
+} from "@factorify/provider-core/node";
 import { Effect, Fiber } from "effect";
 import { type Connection, type Listener, makeConnection } from "./connection";
 import { codexInfo } from "./info";

@@ -1,4 +1,4 @@
-import type { NamedAgent } from "@tx-agent-kit/sdk/settings";
+import type { NamedAgent } from "@factorify/sdk/settings";
 import type { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";

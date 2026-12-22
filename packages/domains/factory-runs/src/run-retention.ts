@@ -6,7 +6,7 @@
  */
 import { inArray, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { idsOf, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { idsOf, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
 import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 

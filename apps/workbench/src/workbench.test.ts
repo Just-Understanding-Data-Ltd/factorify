@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import {
   AnnotationViewConfigSchema as ControlPlaneAnnotationViewConfigSchema,
   defaultAnnotationViewConfig,
-} from "@tx-agent-kit/application/control-plane/schemas";
+} from "@factorify/application/control-plane/schemas";
 import { annotateQueueSearch } from "./domain/annotate-queue";
 import { LIVE_EVENT_NAMES, refreshScopeForEvent, refreshScopeOnStreamConnect } from "./domain/live-events";
 import appSource from "./app.ts?raw";

@@ -1,4 +1,4 @@
-import type { RewardFormula, RewardTerm } from "@tx-agent-kit/sdk/factory-settings";
+import type { RewardFormula, RewardTerm } from "@factorify/sdk/factory-settings";
 import { describe, expect, it } from "vitest";
 import { type Measurement, rewardOf } from "./metrics";
 

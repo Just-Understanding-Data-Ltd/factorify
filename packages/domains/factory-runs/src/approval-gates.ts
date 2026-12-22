@@ -4,8 +4,8 @@
  * one joins the caller's transaction.
  */
 import { and, eq } from "drizzle-orm";
-import { insertRunVerdictAnnotation } from "@tx-agent-kit/annotations";
-import { type ControlPlaneSqlite, newId } from "@tx-agent-kit/runtime";
+import { insertRunVerdictAnnotation } from "@factorify/annotations";
+import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
 import { humanApprovalSignalName } from "./human-approval";

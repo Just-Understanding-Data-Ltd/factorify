@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
-import { turnProcess } from "@tx-agent-kit/provider-core/node";
-import { ANSWER, describeProvider, type RequestChanges, SOMETHING_BROKE, type Talk, talkingStandIn, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { turnProcess } from "@factorify/provider-core/node";
+import { ANSWER, describeProvider, type RequestChanges, SOMETHING_BROKE, type Talk, talkingStandIn, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { piAgent, piProvider } from "./index";

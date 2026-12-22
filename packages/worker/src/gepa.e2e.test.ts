@@ -1,6 +1,6 @@
 /** GEPA from runs that went wrong to an arm that does better, on a real control plane with a real worker. */
-import { readJson } from "@factorify/control-plane/test-http";
-import { Agent, agent, judge, workflow } from "@tx-agent-kit/sdk";
+import { readJson } from "@factorify/control-plane/testing";
+import { Agent, agent, judge, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf } from "./testing";

@@ -1,4 +1,4 @@
-import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 
 /** The first draft, and at most two more when the check turns one down. */

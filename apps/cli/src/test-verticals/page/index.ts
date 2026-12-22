@@ -1,5 +1,5 @@
 /** A workflow that publishes one file. */
-import { ArtifactSchema, command, defineFactory, definePlugin, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { ArtifactSchema, command, defineFactory, definePlugin, publishFile, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 
 export const page = workflow("page", { version: 1, input: Schema.Struct({}) }, () =>

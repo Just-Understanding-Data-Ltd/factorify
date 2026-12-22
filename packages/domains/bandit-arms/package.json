@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/bandit-arms",
+  "name": "@factorify/bandit-arms",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,9 +8,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/factory-runs": "workspace:*",
-    "@tx-agent-kit/runtime": "workspace:*",
-    "@tx-agent-kit/sdk": "workspace:*",
+    "@factorify/factory-runs": "workspace:*",
+    "@factorify/runtime": "workspace:*",
+    "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   }

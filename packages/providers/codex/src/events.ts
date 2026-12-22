@@ -1,5 +1,5 @@
 /** What Codex tells of a turn while it runs, as the output every provider hands on. */
-import { type LineEvents, failureLine, messageEvent, reasonOf, type TurnFailure, turnFailure, type TurnFailureReason, usageEvents } from "@tx-agent-kit/provider-core";
+import { type LineEvents, failureLine, messageEvent, reasonOf, type TurnFailure, turnFailure, type TurnFailureReason, usageEvents } from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { decodeNotice, type Item, type Notice, type TokenCounts, type TurnErrorRead } from "./protocol";

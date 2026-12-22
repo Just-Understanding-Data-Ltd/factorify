@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { reasoningOption } from "@tx-agent-kit/provider-core/model";
-import { failureOf, parseJson, run } from "@tx-agent-kit/testing/testing";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { reasoningOption } from "@factorify/provider-core/model";
+import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { registerVerticalPlugin } from "../plugins";
 import { addStagesFactory } from "../run-workflow/testing";
 import { decodeUseCaseInput } from "../use-case";

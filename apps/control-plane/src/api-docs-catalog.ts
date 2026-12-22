@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { EXTRA_CONTROL_PLANE_ENDPOINTS } from "./api-docs-catalog-extra";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import {
   AnnotationCreateInputSchema,
   AnnotationViewConfigSchema,
@@ -32,7 +32,7 @@ import {
   WorkerHeartbeatInputSchema,
   WorkerRegisterInputSchema,
   WorkerRenewLeaseInputSchema,
-} from "@tx-agent-kit/application/control-plane";
+} from "@factorify/application/control-plane";
 
 export interface EndpointSpec {
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

@@ -1,7 +1,7 @@
 /** What an arm sets for its factory's agents, checked before a run is given that arm. */
-import type { PublicProviderView } from "@tx-agent-kit/agents";
-import { settingsFor } from "@tx-agent-kit/provider-core/model";
-import { AgentSchema, choicesSetBy, type NamedAgent } from "@tx-agent-kit/sdk/settings";
+import type { PublicProviderView } from "@factorify/agents";
+import { settingsFor } from "@factorify/provider-core/model";
+import { AgentSchema, choicesSetBy, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 
 const decodeAgents = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AgentSchema)));

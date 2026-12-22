@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { workerQueue } from "@tx-agent-kit/application/control-plane/worker";
-import { run, tempDir } from "@tx-agent-kit/testing/testing";
+import { workerQueue } from "@factorify/application/control-plane/worker";
+import { run, tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeOffer } from "./agent-instances";

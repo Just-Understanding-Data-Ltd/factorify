@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/agents",
+  "name": "@factorify/agents",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,15 +10,15 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/bandit-arms": "workspace:*",
-    "@tx-agent-kit/factory-runs": "workspace:*",
-    "@tx-agent-kit/provider-core": "workspace:*",
-    "@tx-agent-kit/provider-registry": "workspace:*",
-    "@tx-agent-kit/runtime": "workspace:*",
+    "@factorify/bandit-arms": "workspace:*",
+    "@factorify/factory-runs": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
+    "@factorify/provider-registry": "workspace:*",
+    "@factorify/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/testing": "workspace:*"
+    "@factorify/testing": "workspace:*"
   }
 }
