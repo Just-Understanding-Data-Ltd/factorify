@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,15 @@ const tempFolder = () => {
   const folder = mkdtempSync(join(tmpdir(), "media-"));
   cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
   return folder;
+};
+
+/** Where a server that answers like this can be reached. */
+const serve = async (listener: RequestListener): Promise<string> => {
+  const server = createServer(listener);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => server.close());
+  const address = server.address();
+  return `http://127.0.0.1:${typeof address === "object" ? address?.port : ""}`;
 };
 
 const clip: MediaRequest = { kind: "video", model: fakeVideo.name, prompt: "A tide pool", references: [], continueFrom: [], durationSec: 4 };
@@ -124,6 +133,65 @@ describe("a job at a provider that answers at once", () => {
   });
 });
 
+describe("a file that cannot be saved", () => {
+  /** Answers at once, with where the file is. */
+  const linking = (url: string, headers?: Readonly<Record<string, string>>) => {
+    const fake = fakeMedia({ answers: "at-once" });
+    const provider: MediaProvider = {
+      id: fake.id,
+      models: fake.models,
+      answers: "at-once",
+      generate: (job) =>
+        fake.answers === "at-once"
+          ? Effect.map(fake.generate(job), () => ({ content: { url, ...(headers ? { headers } : {}) }, mimeType: "image/png" as const, costMillicents: 900 }))
+          : Effect.die("The fake answers at once"),
+    };
+    return { provider, paid: fake.paid };
+  };
+
+  it("is noticed before anything is paid", async () => {
+    const provider = fakeMedia({ answers: "at-once" });
+    const { attempt, folder, notes } = stepWith(provider);
+    writeFileSync(join(folder, "media"), "in the way");
+    expect(await run(Effect.flip(attempt()(picture)))).toMatchObject({ signature: "media_file_failed", charged: "no" });
+    expect(provider.paid).toEqual([]);
+    expect(notes.spent()).toBe(0);
+  });
+
+  it("is fetched again after a passing trouble, not paid for again", async () => {
+    let asked = 0;
+    const url = await serve((_, res) => res.writeHead((asked += 1) === 1 ? 503 : 200).end("the picture"));
+    const { provider, paid } = linking(url);
+    const { attempt, folder } = stepWith(provider);
+    const made = await run(attempt()(picture));
+    expect(readFileSync(join(folder, made.path), "utf8")).toBe("the picture");
+    expect(paid).toHaveLength(1);
+  }, 10_000);
+
+  it("counts for what the provider says it cost", async () => {
+    const { provider } = linking(await serve((_, res) => res.writeHead(404).end()));
+    const { attempt, notes } = stepWith(provider);
+    expect(await run(Effect.flip(attempt()(picture)))).toMatchObject({ signature: "media_file_gone", retryable: false, charged: "maybe" });
+    expect(notes.spent()).toBe(900);
+  });
+
+  it("is followed to where it moved, but the key only as far as its own server", async () => {
+    const keys: Array<string | undefined> = [];
+    const elsewhere = await serve((req, res) => {
+      keys.push(req.headers["x-key"]?.toString());
+      res.end("the picture");
+    });
+    const own = await serve((req, res) => {
+      keys.push(req.headers["x-key"]?.toString());
+      res.writeHead(302, { location: req.url === "/a" ? "/b" : elsewhere }).end();
+    });
+    const { attempt, folder } = stepWith(linking(`${own}/a`, { "x-key": "k-123" }).provider);
+    const made = await run(attempt()(picture));
+    expect(readFileSync(join(folder, made.path), "utf8")).toBe("the picture");
+    expect(keys).toEqual(["k-123", "k-123", undefined]);
+  });
+});
+
 describe("one step that asks more than once", () => {
   it("gets a file for each ask, and the same ones when it is repeated", async () => {
     const provider = fakeMedia();
@@ -188,11 +256,7 @@ describe("files", () => {
   it("are fetched from where the provider left them; one that is gone is not asked for again", async () => {
     let status = 200;
     let jobs = 0;
-    const server = createServer((_, res) => res.writeHead(status).end("the video"));
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    cleanups.push(() => server.close());
-    const address = server.address();
-    const url = `http://127.0.0.1:${typeof address === "object" ? address?.port : ""}/v.mp4?signature=s3cret`;
+    const url = `${await serve((_, res) => res.writeHead(status).end("the video"))}/v.mp4?signature=s3cret`;
     const provider: MediaProvider = {
       id: "fake",
       models: fakeMedia().models,

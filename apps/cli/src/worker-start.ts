@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { controlPlaneContracts as cp, makeControlPlaneClient } from "@tx-agent-kit/application/control-plane/catalog";
-import { defaultFactorifyConfig, parseFactorifyConfigToml } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@tx-agent-kit/config";
 import { createWorker, findAgents, loadWorkflows, mediaFromEnv, type WorkerStartError } from "@tx-agent-kit/worker";
 import { Cause, Effect, FileSystem } from "effect";
 import { readFlags } from "./flags";
@@ -42,6 +42,7 @@ const usage = [
   "",
   "Set the worker token as FACTORIFY_WORKER_TOKEN, or in the file that secrets_env_path names in config.toml.",
   "--token <token> works too, but anyone on this machine can read it in the process list.",
+  "Set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to send finished files straight to R2.",
   "Set ELEVENLABS_API_KEY for steps that make speech, sound effects or music.",
 ].join("\n");
 
@@ -118,6 +119,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     lanes: flags.get("lanes") ?? (env["FACTORIFY_LANES"]?.trim() || undefined),
     name: flags.get("name"),
     artifactsRoot: artifactsRoot ? resolve(artifactsRoot) : undefined,
+    r2: r2FromEnv(env),
     media: mediaFromEnv(env),
     onStarted: (worker) =>
       print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (lanes: ${worker.lanes.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),

@@ -16,6 +16,7 @@ import { formatWorkbenchError } from "@wb/domain/errors";
 import { resolvePrimaryMedia } from "@wb/domain/media";
 import { annotateQueueSearch } from "@wb/domain/annotate-queue";
 import { annotateHotkey } from "@wb/domain/hotkeys";
+import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
 import type { AnnotationViewConfig, RunRow } from "@wb/domain/types";
 import { fmtBytes, fmtShortTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -30,6 +31,7 @@ import {
 } from "@wb/lib/icons";
 import {
   ApprovalsQuery,
+  RefreshTagsCommand,
   ResetAnnotationViewCommand,
   RunDetailQuery,
   RunsListQuery,
@@ -52,8 +54,10 @@ const DetailMsg = UiSchema.TaggedEnum({
   SaveCustomize: {},
   ResetCustomize: {},
   HotkeyPressed: { key: Schema.String },
-  ActionSucceeded: { message: Schema.String, advance: Schema.Boolean },
-  ActionFailed: { message: Schema.String },
+  VerdictSent: { message: Schema.String, advance: Schema.Boolean },
+  VerdictFailed: { message: Schema.String },
+  ViewSaved: { message: Schema.String },
+  ViewFailed: { message: Schema.String },
 });
 
 const keyboardStream: Stream.Stream<string> = Stream.callback<string>((queue) =>
@@ -144,8 +148,13 @@ export const AnnotateDetailPanel = Html.component({
     const submitVerdict = (decision: "approve" | "reject", verdict: "good" | "bad") => {
       if ($.queries.detail._tag !== "Success" || $.model.submitting) return $.model;
       const cur = $.queries.detail.value.run;
-      const approvals = $.queries.approvals._tag === "Success" ? $.queries.approvals.value : [];
-      const pending = approvals.find((a) => a.run_id === cur.id && a.status === "pending");
+      const approvals = $.queries.approvals._tag === "Success" ? $.queries.approvals.value : undefined;
+      const pending = approvals?.find((a) => a.run_id === cur.id && a.status === "pending");
+      // A verdict without its approval is only written down, and the run would wait on.
+      if (!approvals || (cur.status === RUN_WAITING_FOR_HUMAN && !pending)) {
+        const waits = toast.error({ id: "ann-err", title: "Not sent yet", description: "The approval this run waits for has not loaded. Try again in a moment." });
+        return $.send(ToastProvider, waits).run(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
+      }
       const autoAdv = $.model.customAutoAdvance ?? $.queries.detail.value.viewConfig.autoAdvance;
       return $.evolve({ submitting: true }).run(
         SubmitVerdictCommand.make({
@@ -159,8 +168,8 @@ export const AnnotateDetailPanel = Html.component({
           tags: [...$.model.selectedTags],
         }).pipe(
           Command.match({
-            onSuccess: () => DetailMsg.ActionSucceeded({ message: `Recorded "${verdict}" for ${cur.id}`, advance: autoAdv }),
-            onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+            onSuccess: () => DetailMsg.VerdictSent({ message: `Recorded "${verdict}" for ${cur.id}`, advance: autoAdv }),
+            onFailure: (e) => DetailMsg.VerdictFailed({ message: formatWorkbenchError(e) }),
           }),
         ),
       );
@@ -219,8 +228,8 @@ export const AnnotateDetailPanel = Html.component({
         return $.run(
           SaveAnnotationViewCommand.make({ factoryId: baseCfg.factoryId, config: nextCfg }).pipe(
             Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: "Annotation dashboard preferences saved", advance: false }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onSuccess: () => DetailMsg.ViewSaved({ message: "Annotation dashboard preferences saved" }),
+              onFailure: (e) => DetailMsg.ViewFailed({ message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -230,27 +239,28 @@ export const AnnotateDetailPanel = Html.component({
         return $.evolve({ customAutoPlay: null, customAutoAdvance: null, customTagsDraft: null }).run(
           ResetAnnotationViewCommand.make({ factoryId: $.queries.detail.value.viewConfig.factoryId }).pipe(
             Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: "Reset annotation view to factory defaults", advance: false }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onSuccess: () => DetailMsg.ViewSaved({ message: "Reset annotation view to factory defaults" }),
+              onFailure: (e) => DetailMsg.ViewFailed({ message: formatWorkbenchError(e) }),
             }),
           ),
         );
       },
-      ActionSucceeded: ({ message: text, advance }) => {
+      VerdictSent: ({ message: text, advance }) => {
         const next = $.send(ToastProvider, toast.success({ id: `ann-${text}`, title: text })).evolve({
           submitting: false,
           selectedTags: [],
           noteDraft: "",
           slideIdx: 0,
-          customizeOpen: false,
         });
         const nav = advance ? nextRunNavigation() : null;
         return nav ? next.run(nav) : next;
       },
-      ActionFailed: ({ message: text }) =>
-        $.send(ToastProvider, toast.error({ id: "ann-err", title: "Annotation failed", description: text })).evolve({
-          submitting: false,
-        }),
+      VerdictFailed: ({ message: text }) =>
+        $.send(ToastProvider, toast.error({ id: "ann-err", title: "Annotation failed", description: text })).evolve({ submitting: false }),
+      ViewSaved: ({ message: text }) =>
+        $.send(ToastProvider, toast.success({ id: `ann-${text}`, title: text })).evolve({ customizeOpen: false }),
+      ViewFailed: ({ message: text }) =>
+        $.send(ToastProvider, toast.error({ id: "ann-err", title: "Annotation view not saved", description: text })),
     });
   },
   view: (h, model) =>

@@ -1,6 +1,9 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { readStreamLine } from "@tx-agent-kit/provider-core";
 import { turnProcess } from "@tx-agent-kit/provider-core/node";
 import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, turnRequest } from "@tx-agent-kit/provider-testing";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { codexAgent, codexProvider } from "./index";
 
@@ -50,10 +53,27 @@ const start = (changes?: RequestChanges) => turnProcess(codexAgent, turnRequest(
 
 describe("Codex's command", () => {
   it("starts a read-only conversation in its own home", () => {
-    const { args, env } = start({ setup: { apiKey: "user-key" } });
-    expect(args.join(" ")).toBe("exec --json --skip-git-repo-check --sandbox read-only Go");
-    expect(env).toMatchObject({ OPENAI_API_KEY: "user-key" });
+    const { args, stdinText, env } = start();
+    expect(args.join(" ")).toBe("exec --json --skip-git-repo-check --sandbox read-only -");
+    expect(stdinText).toBe("Go");
     expect(env["CODEX_HOME"]).toMatch(/isolated\/\.codex$/);
+  });
+
+  // `codex exec` reads its key from CODEX_API_KEY only. Given in OPENAI_API_KEY, it was passed over for the ChatGPT account.
+  it("pays with the operator's key at the operator's address, never with a key found on the machine", () => {
+    const { args, env } = start({ setup: { apiKey: "user-key", baseUrl: "https://gateway.test/v1" }, env: { CODEX_API_KEY: "the-host-s" } });
+    expect(env["CODEX_API_KEY"]).toBe("user-key");
+    expect(args[args.indexOf('openai_base_url="https://gateway.test/v1"') - 1]).toBe("-c");
+    expect(start({ env: { CODEX_API_KEY: "the-host-s" } }).env).not.toHaveProperty("CODEX_API_KEY");
+  });
+
+  it("takes a prompt that looks like a flag, or is longer than an argument may be", () => {
+    for (const conversation of [undefined, { nativeSessionId: "th_1" }]) {
+      const { args, stdinText } = start({ prompt: "--- A list", conversation });
+      expect(args.at(-1)).toBe("-");
+      expect(args).not.toContain("--- A list");
+      expect(stdinText).toBe("--- A list");
+    }
   });
 
   // A resume or fork turn dropped --sandbox read-only and --model, so it ran with whatever
@@ -65,6 +85,20 @@ describe("Codex's command", () => {
       expect(args[args.indexOf('sandbox_mode="read-only"') - 1]).toBe("-c");
       expect(args[args.indexOf("--model") + 1]).toBe("gpt-5.5");
     }
+  });
+});
+
+describe("Codex's sign-in", () => {
+  it("tells a ChatGPT account from an API key, and from neither", async () => {
+    const { host } = turnRequest();
+    mkdirSync(join(host.home, ".codex"));
+    const statusWith = (auth: object) => {
+      writeFileSync(join(host.home, ".codex", "auth.json"), JSON.stringify(auth));
+      return codexProvider.signIn ? Effect.runPromise(codexProvider.signIn.status(host)) : undefined;
+    };
+    expect(await statusWith({ OPENAI_API_KEY: null, tokens: { access_token: "a" } })).toEqual({ oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" });
+    expect(await statusWith({ auth_mode: "apikey", OPENAI_API_KEY: "sk-1", tokens: null })).toEqual({ oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" });
+    expect(await statusWith({ OPENAI_API_KEY: null, tokens: null })).toEqual({ oauthStatus: "unauthenticated", oauthAccount: null });
   });
 });
 

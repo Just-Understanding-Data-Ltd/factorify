@@ -67,18 +67,26 @@ describe("Pi's models", { timeout: 30_000 }, () => {
 });
 
 describe("Pi's command", () => {
-  const start = (changes?: RequestChanges) => turnProcess(piAgent, turnRequest({ prompt: "Go", ...changes })).args.join(" ");
+  const turn = (changes?: RequestChanges) => turnProcess(piAgent, turnRequest({ prompt: "Go", ...changes }));
+  const start = (changes?: RequestChanges) => turn(changes).args.join(" ");
 
   it("resumes and forks a conversation, with its sessions in the isolated home", () => {
-    expect(start({ conversation: { nativeSessionId: "n-1" } })).toMatch(/--session n-1 Go$/);
-    expect(start({ conversation: { nativeSessionId: "n-1", fork: true } })).toMatch(/--fork n-1 Go$/);
-    expect(start()).toMatch(/--session-dir \S+\/isolated\/\.pi\/sessions /);
+    expect(start({ conversation: { nativeSessionId: "n-1" } })).toMatch(/--session n-1$/);
+    expect(start({ conversation: { nativeSessionId: "n-1", fork: true } })).toMatch(/--fork n-1$/);
+    expect(start()).toMatch(/--session-dir \S+\/isolated\/\.pi\/sessions$/);
   });
 
   it("is as it always was for a turn without settings", () => {
     expect(start().replace(/--session-dir \S+/, "--session-dir X")).toBe(
-      "--print --mode json --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --session-dir X Go",
+      "--print --mode json --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --session-dir X",
     );
+  });
+
+  it("takes a prompt that looks like a flag or a file, or is longer than an argument may be", () => {
+    for (const prompt of ["--- A list", "@handle is my name", "--help"]) {
+      expect(turn({ prompt }).stdinText).toBe(prompt);
+      expect(turn({ prompt }).args).not.toContain(prompt);
+    }
   });
 
   it("takes a key as an argument, and only one that is not blank", () => {
@@ -88,6 +96,30 @@ describe("Pi's command", () => {
 });
 
 describe("Pi's output", () => {
+  /** What becomes of a turn in which pi ends these messages. Pi exits 0 even when the last one failed. */
+  const turnOf = async (...messages: ReadonlyArray<object>) => {
+    const nothing = { lines: [] };
+    const lines = messages.flatMap((message) => ["message_end", "turn_end"].map((type) => ({ type, message: { role: "assistant", content: [], ...message } })));
+    const trial = await tryTurn(piProvider, cliStandIn({ answers: { lines }, fails: nothing, "is rate limited": nothing, "is signed out": nothing }), "answers");
+    return trial.run();
+  };
+  const said = (text: string, cost: number) => ({ content: [{ type: "text", text }], stopReason: "stop", usage: { totalTokens: 9, cost: { total: cost } } });
+  const failed = (errorMessage: string, cost = 0) => ({ stopReason: "error", errorMessage, usage: { cost: { total: cost } } });
+
+  it("reads why a message failed, which nothing else says", async () => {
+    expect(await turnOf(failed("429 Too many requests"))).toMatchObject({ failure: { reason: "rate_limited", retryable: true } });
+    expect(await turnOf(failed("401 Unauthorized"))).toMatchObject({ failure: { reason: "signed_out", retryable: false } });
+  });
+
+  it("adds up what each message cost, those that failed before pi tried again too", async () => {
+    expect(await turnOf(failed("429 Too many requests", 0.01), said(ANSWER, 0.02))).toMatchObject({ success: { text: ANSWER, costMillicents: 3000 } });
+  });
+
+  it("does not take an answer that was cut off for a whole one", async () => {
+    const cut = await turnOf({ ...said("Hello th", 0.02), stopReason: "length" });
+    expect(cut).toMatchObject({ failure: { reason: "failed", said: "Hello th", costMillicents: 2000 } });
+  });
+
   it("reads the session, each delta and the message", () => {
     const readLine = (line: object) => readStreamLine(piAgent.readLine, JSON.stringify(line), "turn_1", 1);
     expect(readLine(session).nativeSessionId).toBe("pi-sess-77");

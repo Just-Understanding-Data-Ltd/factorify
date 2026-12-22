@@ -6,6 +6,7 @@ import { openAiCompatProvider } from "./index";
 
 const data = (...parts: ReadonlyArray<object>) => parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join("");
 const said = (content: string) => ({ choices: [{ delta: { content } }] });
+const ended = (reason: string) => ({ choices: [{ delta: { content: "" }, finish_reason: reason }] });
 const DONE = "data: [DONE]\n\n";
 const USAGE = { choices: [], usage: { total_tokens: 42 } };
 
@@ -19,7 +20,7 @@ const SCENES: Readonly<Record<Scene, (response: ServerResponse) => void>> = {
     response.write(text.slice(0, 40));
     setTimeout(() => response.end(text.slice(40)), 20);
   },
-  "answers among garbage": (response) => response.end(`: ping\n\nevent: x\ndata: {"choices"\n\ndata: 7\n\n${data(said("Hello "))}\u0000\n${data(said("there"))}`),
+  "answers among garbage": (response) => response.end(`: ping\n\nevent: x\ndata: {"choices"\n\ndata: 7\n\n${data(said("Hello "))}\u0000\n${data(said("there"), ended("stop"))}`),
   fails: (response) => refuse(response, 500, SOMETHING_BROKE),
   "is rate limited": (response) => refuse(response, 429, "slow down"),
   "is signed out": (response) => refuse(response, 401, "Incorrect API key provided"),
@@ -90,6 +91,33 @@ describe("an OpenAI-compatible service", () => {
     const failure = failureOf(await unreachable.run());
     expect(failure).toMatchObject({ reason: "failed", retryable: true });
     expect(failure.message).toMatch(/^Request failed/);
+  });
+
+  it("reports what the service says it charged", async () => {
+    const charged = { ...ended("length"), usage: { total_tokens: 42, cost: 0.02 } };
+    const answers = (last: object) => (response: ServerResponse) => response.end(data(said(ANSWER), ended("stop"), last) + DONE);
+    const whole = await tryTurn(openAiCompatProvider, () => serve(answers({ choices: [], usage: charged.usage })), "answers");
+    expect(await whole.run()).toMatchObject({ success: { text: ANSWER, costMillicents: 2_000 } });
+    const short = await tryTurn(openAiCompatProvider, () => serve(answers(charged)), "answers");
+    expect(await short.run()).toMatchObject({ failure: { costMillicents: 2_000 } });
+  });
+
+  it("does not take part of an answer for the whole of it", async () => {
+    const endOf = async (text: string) => (await tryTurn(openAiCompatProvider, () => serve((response) => response.end(text)), "answers")).run();
+    expect(await endOf(data(said(ANSWER), ended("length")) + DONE)).toMatchObject({ failure: { reason: "failed", retryable: false, said: ANSWER } });
+    expect(await endOf(data(said(ANSWER), ended("content_filter")) + DONE)).toMatchObject({ failure: { reason: "refused", said: ANSWER } });
+    expect(await endOf(data(said(ANSWER)))).toMatchObject({ failure: { reason: "failed", retryable: true, said: ANSWER } });
+    expect(await endOf(data(said(ANSWER)) + DONE)).toMatchObject({ success: { text: ANSWER } });
+  });
+
+  it("never tells the key in an error", async () => {
+    const messageWith = async (apiKey: string) => {
+      const echo = (response: ServerResponse) => refuse(response, 401, `No such key: ${apiKey}`);
+      return failureOf(await (await tryTurn(openAiCompatProvider, () => serve(echo), "answers", { setup: { apiKey } })).run()).message;
+    };
+    expect(await messageWith("user-key")).toBe("HTTP 401: No such key: [key]");
+    // No header can hold this one, and the runtime's error repeats it.
+    expect(await messageWith("user\nkey")).not.toMatch(/user\s*key/);
   });
 
   it("reads what a service says of its models, and says nothing where it does not", async () => {

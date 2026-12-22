@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lanesFromEnv, r2FromEnv, workerNumbersFromEnv } from "./settings";
-
-it("uses R2 from the environment only when every setting is there", () => {
-  const env = { R2_ACCOUNT_ID: "a", R2_BUCKET: "b", R2_ACCESS_KEY_ID: "c", R2_SECRET_ACCESS_KEY: "d" };
-  expect(r2FromEnv(env)).toEqual({ accountId: "a", bucket: "b", accessKeyId: "c", secretAccessKey: "d" });
-  for (const name of Object.keys(env)) expect(r2FromEnv({ ...env, [name]: "" }), name).toBeUndefined();
-});
+import { lanesFromEnv, workerNumbersFromEnv } from "./settings";
 
 it("takes its lanes from FACTORIFY_LANES, and leaves them to the worker when that is blank", () => {
   expect(lanesFromEnv({ FACTORIFY_LANES: " gpu=1 " })).toBe("gpu=1");

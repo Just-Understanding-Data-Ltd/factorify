@@ -124,6 +124,9 @@ importers:
 
   apps/studio-worker:
     dependencies:
+      '@tx-agent-kit/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@tx-agent-kit/worker':
         specifier: workspace:*
         version: link:../../packages/worker

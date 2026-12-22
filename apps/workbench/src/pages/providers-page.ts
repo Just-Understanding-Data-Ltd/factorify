@@ -233,7 +233,7 @@ export const ProvidersPage = Html.component({
           ),
         ),
       DeleteProvider: ({ providerId }) =>
-        $.evolve({ busy: true, selectedId: "claude", draftProviderId: "" }).run(
+        $.evolve({ busy: true, selectedId: "claude", draftProviderId: "", apiKeyInput: "" }).run(
           DeleteProviderCommand.make({ providerId }).pipe(
             Command.match({
               onSuccess: () => ProvidersMsg.Done({ message: `Deleted custom provider ${providerId}` }),
@@ -304,7 +304,7 @@ export const ProvidersPage = Html.component({
         if (!providerId) {
           return $.send(ToastProvider, toast.error({ id: "prov-err", title: "Provider ID is required" }));
         }
-        return $.evolve({ busy: true, addOpen: false, selectedId: providerId, draftProviderId: "" }).run(
+        return $.evolve({ busy: true, addOpen: false, selectedId: providerId, draftProviderId: "", apiKeyInput: "" }).run(
           CreateProviderCommand.make({
             providerId,
             displayName,

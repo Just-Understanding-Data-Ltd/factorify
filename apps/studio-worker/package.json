@@ -9,6 +9,7 @@
     "test": "vitest run src/"
   },
   "dependencies": {
+    "@tx-agent-kit/config": "workspace:*",
     "@tx-agent-kit/worker": "workspace:*",
     "effect": "catalog:"
   },

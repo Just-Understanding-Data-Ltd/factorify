@@ -2,6 +2,10 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { AttachmentRefSchema, WorkflowViewSectionIdSchema, WorkflowViewTabIdSchema } from "@wb/domain/types";
 
+/** What was under way when an action ends, so that it ends nothing else. */
+const DetailAction = Schema.Literals(["rewind", "compact", "send", "signal", "view", "benchmark"]);
+export type DetailAction = typeof DetailAction.Type;
+
 /** Everything that can happen on a run's page. */
 export const DetailMsg = UiSchema.TaggedEnum({
   Refresh: {},
@@ -60,6 +64,6 @@ export const DetailMsg = UiSchema.TaggedEnum({
   ResetCustomizeView: {},
   AddToBenchmark: {},
   DrawerTurnSent: { sessionId: Schema.NullOr(Schema.String), message: Schema.String },
-  ActionSucceeded: { message: Schema.String, closeDrawer: Schema.optional(Schema.Boolean) },
-  ActionFailed: { message: Schema.String },
+  ActionSucceeded: { action: DetailAction, message: Schema.String },
+  ActionFailed: { action: DetailAction, message: Schema.String },
 });

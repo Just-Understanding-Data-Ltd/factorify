@@ -56,11 +56,55 @@ import {
   UploadAttachmentsCommand,
   WorkflowHierarchyQuery,
 } from "@wb/queries";
-import { DetailMsg } from "@wb/pages/workflow-detail-message";
+import { type DetailAction, DetailMsg } from "@wb/pages/workflow-detail-message";
 import { navigatePush, WorkbenchRoute } from "@wb/routes";
 
 const toggleInList = (list: ReadonlyArray<string>, item: string): Array<string> =>
   list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+
+const DetailModel = Schema.Struct({
+  activeTab: WorkflowViewTabIdSchema,
+  inputResultsExpanded: Schema.Boolean,
+  relationshipsExpanded: Schema.Boolean,
+  categoryFilter: Schema.String,
+  failedOnly: Schema.Boolean,
+  compactSortDesc: Schema.Boolean,
+  expandedGroupIds: Schema.Array(Schema.String),
+  showForgotten: Schema.Boolean,
+  collapseIdle: Schema.Boolean,
+  eventSearch: Schema.String,
+  eventSortDesc: Schema.Boolean,
+  expandedEventIds: Schema.Array(Schema.String),
+  selectedDagStage: Schema.String,
+  dagZoomPct: Schema.Number,
+  resumeNote: Schema.String,
+  resuming: Schema.Boolean,
+  drawer: AgentDrawerStateSchema,
+  signalModal: SignalModalStateSchema,
+  customizeView: CustomizeViewModalStateSchema,
+  userPickedTab: Schema.Boolean,
+});
+
+/**
+ * The page once an action has ended. Only a turn that was sent clears the composer (DrawerTurnSent),
+ * so no other action throws away what the operator is writing.
+ */
+const afterAction = (model: typeof DetailModel.Type, action: DetailAction, error: string | null): Partial<typeof DetailModel.Type> => {
+  switch (action) {
+    case "rewind":
+      return { resuming: false, ...(error ? {} : { resumeNote: "" }) };
+    case "compact":
+      return { drawer: { ...model.drawer, compacting: false, error } };
+    case "send":
+      return { drawer: { ...model.drawer, submitting: false, error } };
+    case "signal":
+      return { signalModal: { ...model.signalModal, sending: false, error, ...(error ? {} : { note: "" }) } };
+    case "view":
+      return { customizeView: { ...model.customizeView, saving: false, ...(error ? {} : { open: false }) } };
+    case "benchmark":
+      return {};
+  }
+};
 
 export const WorkflowDetailPage = Html.component({
   name: "WorkflowDetailPage",
@@ -70,28 +114,7 @@ export const WorkflowDetailPage = Html.component({
     stage: Schema.optional(Schema.String),
     session: Schema.optional(Schema.String),
   }),
-  model: Schema.Struct({
-    activeTab: WorkflowViewTabIdSchema,
-    inputResultsExpanded: Schema.Boolean,
-    relationshipsExpanded: Schema.Boolean,
-    categoryFilter: Schema.String,
-    failedOnly: Schema.Boolean,
-    compactSortDesc: Schema.Boolean,
-    expandedGroupIds: Schema.Array(Schema.String),
-    showForgotten: Schema.Boolean,
-    collapseIdle: Schema.Boolean,
-    eventSearch: Schema.String,
-    eventSortDesc: Schema.Boolean,
-    expandedEventIds: Schema.Array(Schema.String),
-    selectedDagStage: Schema.String,
-    dagZoomPct: Schema.Number,
-    resumeNote: Schema.String,
-    resuming: Schema.Boolean,
-    drawer: AgentDrawerStateSchema,
-    signalModal: SignalModalStateSchema,
-    customizeView: CustomizeViewModalStateSchema,
-    userPickedTab: Schema.Boolean,
-  }),
+  model: DetailModel,
   message: DetailMsg,
   queries: {
     hierarchy: {
@@ -179,8 +202,8 @@ export const WorkflowDetailPage = Html.component({
         return $.evolve({ resuming: true }).run(
           ResumeRunCommand.make({ runId: $.props.runId, fromStage: name, invalidateDownstream: true, ...(note ? { note } : {}) }).pipe(
             Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: `The run goes back to "${name}"` }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onSuccess: () => DetailMsg.ActionSucceeded({ action: "rewind", message: `The run goes back to "${name}"` }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "rewind", message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -210,8 +233,8 @@ export const WorkflowDetailPage = Html.component({
             ...(d.stageId ? { stageId: d.stageId } : {}),
           }).pipe(
             Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: "Context compacted and boundary recorded" }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onSuccess: () => DetailMsg.ActionSucceeded({ action: "compact", message: "Context compacted and boundary recorded" }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "compact", message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -231,6 +254,7 @@ export const WorkflowDetailPage = Html.component({
           },
         }),
       DrawerResolveApproval: ({ approvalId, decision }) => {
+        if ($.model.drawer.submitting) return $.model;
         const hier = $.queries.hierarchy;
         const factoryId = hier._tag === "Success" ? hier.value.run.factory_id : "example-editorial";
         const verdict = decision === "approve" ? "good" : decision === "reject" ? "bad" : "needs-edit";
@@ -245,8 +269,8 @@ export const WorkflowDetailPage = Html.component({
             tags: [],
           }).pipe(
             Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: `Approval ${decision} resolved` }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onSuccess: () => DetailMsg.ActionSucceeded({ action: "send", message: `Approval ${decision} resolved` }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "send", message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -289,6 +313,7 @@ export const WorkflowDetailPage = Html.component({
         $.evolve({ drawer: { ...$.model.drawer, forkFromTurn: turnIndex } }),
       DrawerSubmit: ({ mode }) => {
         const d = $.model.drawer;
+        if (d.submitting || d.uploading) return $.model;
         if (!d.prompt.trim() && d.attachments.length === 0) {
           return $.evolve({
             drawer: { ...d, error: "Enter steering instructions or attach an image/video first." },
@@ -315,7 +340,7 @@ export const WorkflowDetailPage = Html.component({
                       ? "Sent to a new branch of the thread. The run carries on from there."
                       : "Sent to the agent. The run carries on from there.",
                 }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "send", message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -345,7 +370,7 @@ export const WorkflowDetailPage = Html.component({
       SubmitSignal: () => {
         const s = $.model.signalModal;
         const sigName = s.signalName.trim();
-        if (!sigName) return $;
+        if (!sigName || s.sending) return $;
         return $.evolve({ signalModal: { ...s, sending: true, error: null } }).run(
           SendWorkflowSignalCommand.make({
             runId: $.props.runId,
@@ -357,9 +382,10 @@ export const WorkflowDetailPage = Html.component({
             Command.match({
               onSuccess: () =>
                 DetailMsg.ActionSucceeded({
+                  action: "signal",
                   message: `Delivered signal "${sigName}"`,
                 }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "signal", message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -438,8 +464,8 @@ export const WorkflowDetailPage = Html.component({
         return $.evolve({ customizeView: { ...$.model.customizeView, saving: true } }).run(
           SaveWorkflowViewCommand.make({ factoryId, config: nextCfg }).pipe(
             Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: "Saved workflow detail view layout" }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onSuccess: () => DetailMsg.ActionSucceeded({ action: "view", message: "Saved workflow detail view layout" }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "view", message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -450,11 +476,12 @@ export const WorkflowDetailPage = Html.component({
             Command.match({
               onSuccess: (r) =>
                 DetailMsg.ActionSucceeded({
+                  action: "benchmark",
                   message: r.createdNew
                     ? `Added run to "${r.suite.name}" benchmark suite`
                     : `Already frozen in "${r.suite.name}" benchmark suite`,
                 }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "benchmark", message: formatWorkbenchError(e) }),
             }),
           ),
         ),
@@ -464,8 +491,8 @@ export const WorkflowDetailPage = Html.component({
         return $.evolve({ customizeView: { ...$.model.customizeView, saving: true } }).run(
           ResetWorkflowViewCommand.make({ factoryId }).pipe(
             Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ message: "Reset workflow view to default" }),
-              onFailure: (e) => DetailMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+              onSuccess: () => DetailMsg.ActionSucceeded({ action: "view", message: "Reset workflow view to default" }),
+              onFailure: (e) => DetailMsg.ActionFailed({ action: "view", message: formatWorkbenchError(e) }),
             }),
           ),
         );
@@ -482,29 +509,12 @@ export const WorkflowDetailPage = Html.component({
             error: null,
           },
         }),
-      ActionSucceeded: ({ message: text, closeDrawer }) =>
-        $.send(ToastProvider, toast.success({ id: `wf-${text}`, title: text })).evolve({
-          resuming: false,
-          resumeNote: "",
-          signalModal: { ...$.model.signalModal, sending: false, note: "", error: null },
-          customizeView: { ...$.model.customizeView, open: false, saving: false },
-          // The composer (prompt, attachments, fork point) is cleared only by DrawerTurnSent, so
-          // an unrelated action never throws away a turn the operator is still writing.
-          drawer: {
-            ...$.model.drawer,
-            open: closeDrawer ? false : $.model.drawer.open,
-            compacting: false,
-            submitting: false,
-            error: null,
-          },
-        }),
-      ActionFailed: ({ message: text }) =>
-        $.send(ToastProvider, toast.error({ id: "wf-err", title: "Workflow action failed", description: text })).evolve({
-          resuming: false,
-          signalModal: { ...$.model.signalModal, sending: false, error: text },
-          customizeView: { ...$.model.customizeView, saving: false },
-          drawer: { ...$.model.drawer, compacting: false, submitting: false, error: text },
-        }),
+      ActionSucceeded: ({ action, message: text }) =>
+        $.send(ToastProvider, toast.success({ id: `wf-${text}`, title: text })).evolve(afterAction($.model, action, null)),
+      ActionFailed: ({ action, message: text }) =>
+        $.send(ToastProvider, toast.error({ id: "wf-err", title: "Workflow action failed", description: text })).evolve(
+          afterAction($.model, action, text),
+        ),
     }),
   view: (h, model) =>
     QueryView(h, h.queries.hierarchy, {

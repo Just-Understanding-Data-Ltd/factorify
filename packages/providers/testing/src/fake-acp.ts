@@ -57,8 +57,9 @@ const change = (id: string | number, configId: string | undefined, value: string
   // Which models there are is for the agent to say, so any is taken here.
   const known = setting?.id === "model" ? value !== "" : setting?.type === "boolean" ? typeof value === "boolean" : setting?.options?.some((option) => option.value === value);
   if (!setting || value === undefined || !known) return write({ id, error: { code: -32602, message: `Invalid value ${String(value)} for ${configId}` } });
+  if (plan.stubborn) return write({ id, result: { configOptions: settings } });
   if (setting.id === "model") settings = [...settings.filter(({ id: kept }) => plan.settings.some((own) => own.id === kept)), ...settingsWith(String(value))];
-  else if (!plan.stubborn) settings = settings.map((other) => (other === setting ? { ...other, currentValue: value } : other));
+  else settings = settings.map((other) => (other === setting ? { ...other, currentValue: value } : other));
   return write({ id, result: plan.terse ? {} : { configOptions: settings } });
 };
 

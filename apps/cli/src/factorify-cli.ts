@@ -93,9 +93,6 @@ const CALL_TIMEOUT_MS = 30_000;
 /** A control-plane answer, or why there was none. */
 type Answer = Result.Result<ControlPlaneReply, ControlPlaneClientError>;
 
-/** The control plane answered with success; a body that is not JSON still counts, printed as it came. */
-const succeeded = (answer: Answer): boolean => answer._tag === "Success" || answer.failure.reason === "decode";
-
 const toCliResult = (answer: Answer): FactorifyCliResult => {
   if (answer._tag === "Success") return { exitCode: 0, stdout: `${answer.success.text}\n`, stderr: "" };
   const { reason, message, text } = answer.failure;
@@ -104,7 +101,8 @@ const toCliResult = (answer: Answer): FactorifyCliResult => {
   if (reason === "input") {
     return { exitCode: 1, stdout: `${JSON.stringify({ error: message, code: "bad_request" })}\n`, stderr: "" };
   }
-  return { exitCode: succeeded(answer) ? 0 : 1, stdout: `${text}\n`, stderr: "" };
+  // The control plane answers everything with JSON, so this came from a proxy or another server.
+  return { exitCode: 1, stdout: `${text}\n`, stderr: reason === "decode" ? "The answer is not JSON, so it is not the control plane's. Is the address right?\n" : "" };
 };
 
 /**
@@ -293,7 +291,7 @@ export const runFactorifyCli = async (
       send(cp.workers.listWorkers, {}).then((answer) => ({ label: "Workers", answer })),
       send(cp.queues.listQueues, {}).then((answer) => ({ label: "Queues", answer })),
     ]);
-    const failed = parts.some((p) => !succeeded(p.answer));
+    const failed = parts.some((p) => p.answer._tag === "Failure");
     const stdout = parts
       .map(({ label, answer }) =>
         answer._tag === "Success"
@@ -491,9 +489,8 @@ if (isDirectExec) {
   if (process.argv[2] === "worker") for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
   runFactorifyCli(process.argv.slice(2), { stop: stopping.signal, print: (line) => process.stdout.write(`${line}\n`) }).then(
     (res) => {
-      if (res.stdout) process.stdout.write(res.stdout);
-      if (res.stderr) process.stderr.write(res.stderr);
-      process.exit(res.exitCode);
+      // Ending the process sooner drops what a pipe has not taken yet.
+      process.stderr.write(res.stderr, () => process.stdout.write(res.stdout, () => process.exit(res.exitCode)));
     },
     (err) => {
       process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);

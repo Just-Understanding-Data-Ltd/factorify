@@ -198,7 +198,7 @@ describe("an agent's turn", () => {
       const url = requestUrl(input);
       if (url.endsWith("/chat/completions")) {
         chats.push({ url, body: typeof init?.body === "string" ? init.body : "" });
-        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\n'));
+        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n'));
       }
       return url.endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init);
     });
