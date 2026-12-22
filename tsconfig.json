@@ -19,6 +19,7 @@
       "@wb/*": ["apps/workbench/src/*"]
     },
     "allowJs": true,
+    "checkJs": true,
     "plugins": [
       {
         "name": "@effect/language-service",
@@ -78,7 +79,8 @@
   "include": [
     "apps/**/*.ts",
     "packages/**/*.ts",
-    "verticals/example/**/*.ts",
+    "verticals/**/*.ts",
+    "verticals/**/*.mjs",
     "*.ts",
     "packages/tooling/lint/**/*.mjs"
   ],
