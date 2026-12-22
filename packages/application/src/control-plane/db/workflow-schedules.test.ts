@@ -374,6 +374,46 @@ describe("workflow schedules on the control-plane database", () => {
     await Effect.runPromise(db.close());
   });
 
+  // @spec INV-DISPATCH-019
+  it("fires a slot once even when it falls due again, and a run by hand leaves the clock alone", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    await Effect.runPromise(repo.createSchedule({ id: "sch_once", name: "Once", factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy: "allow" }));
+    const slot = "2026-12-21T09:00:00.000Z";
+    const outcomes: Array<string | undefined> = [];
+    for (const _ of [1, 2]) {
+      makeDue(db, "sch_once", slot);
+      outcomes.push((await Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T09:01:00.000Z"), CATCH_UP_WINDOW_SEC)))[0]?.outcome);
+    }
+    expect(outcomes).toEqual(["triggered", "duplicate"]);
+    expect(runCount(db, "sch_once")).toBe(1);
+
+    makeDue(db, "sch_once", slot);
+    await Effect.runPromise(repo.triggerScheduleNow("sch_once"));
+    expect(scheduleRow(db, "sch_once")).toMatchObject({ next_run_at: slot, total_runs: 2 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-019
+  it("fires a buffered slot once, and only when the earlier runs have ended", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    await Effect.runPromise(repo.createSchedule({ id: "sch_buf", name: "Buffer", factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy: "buffer_one" }));
+    makeDue(db, "sch_buf", "2026-12-21T09:00:00.000Z");
+    const tick = async (time: string) =>
+      (await Effect.runPromise(repo.tickDueSchedules(new Date(`2026-12-21T${time}:00.000Z`), CATCH_UP_WINDOW_SEC))).map((o) => o.outcome);
+    const endAll = () => db.raw.exec(`UPDATE factory_runs SET status = 'passed'`);
+    expect(await tick("09:01")).toEqual(["triggered"]);
+    expect(await tick("10:01")).toEqual(["buffered"]);
+    expect(await tick("10:02")).toEqual([]);
+    endAll();
+    expect(await tick("10:03")).toEqual(["triggered"]);
+    endAll();
+    expect(await tick("10:04")).toEqual([]);
+    expect(runCount(db, "sch_buf")).toBe(2);
+    await Effect.runPromise(db.close());
+  });
+
   // @spec INV-DISPATCH-028
   it("keeps the slot that comes within a second of a late fire", async () => {
     const db = await openDb();

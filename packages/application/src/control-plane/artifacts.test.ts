@@ -83,6 +83,12 @@ describe("locateRunArtifact", () => {
     writeFileSync(outside, "secret");
     await addArtifact({ filename: "leak.mp4", uri: `file://${outside}` });
     expect(await failureCode(locateRunArtifact(deps, "run1", "leak.mp4"))).toBe("unauthorized");
+    // A folder whose name only starts like the root's is outside it.
+    const beside = join(root, "artifacts-private");
+    mkdirSync(beside);
+    writeFileSync(join(beside, "clip.mp4"), "secret");
+    await addArtifact({ filename: "beside.mp4", uri: `file://${join(beside, "clip.mp4")}` });
+    expect(await failureCode(locateRunArtifact(deps, "run1", "beside.mp4"))).toBe("unauthorized");
     await addArtifact({ filename: "gone.mp4", uri: `file://${join(root, "artifacts", "run1", "gone.mp4")}` });
     expect(await failureCode(locateRunArtifact(deps, "run1", "gone.mp4"))).toBe("not_found");
     expect(await failureCode(locateRunArtifact(deps, "run1", "never.mp4"))).toBe("not_found");

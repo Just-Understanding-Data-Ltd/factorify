@@ -75,6 +75,24 @@ it("never takes back more than an arm still has after its trials were decayed", 
   expect(arm()).toEqual({ trials: 0, successes: 0, reward_sum: 0 });
 })));
 
+// @spec INV-WF-037, INV-WF-038
+it("corrects the reward of a run scored later only if it passed, and keeps it within what its arm can have earned", () => Effect.runPromise(Effect.gen(function* () {
+  expect(yield* judged("r1", 40)).toBe("failed");
+  yield* score("r1", 100);
+  expect(arm()).toEqual({ trials: 1, successes: 0, reward_sum: 0 });
+
+  expect(yield* judged("r2", 100)).toBe("passed");
+  expect(yield* judged("r3", 80)).toBe("passed");
+  yield* t.deps.telRepo.applyBanditDriftDecay({ decayFactor: 0.5 });
+  yield* t.deps.telRepo.applyBanditDriftDecay({ decayFactor: 0.5 });
+  expect(arm()["trials"]).toBe(1);
+  yield* score("r2", 0);
+  expect(arm()["reward_sum"]).toBe(0);
+  yield* score("r2", 100);
+  yield* score("r3", 100);
+  expect(arm()["reward_sum"]).toBe(1);
+})));
+
 // @spec INV-WF-039
 it("forgets a score with the work it judged, so the arm is not rewarded for it", () => Effect.runPromise(Effect.gen(function* () {
   expect(yield* judged("r1", 90)).toBe("passed");
