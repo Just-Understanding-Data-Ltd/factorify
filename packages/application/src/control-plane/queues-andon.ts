@@ -9,7 +9,7 @@ import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
 import {
   attemptsUsed,
   factoryRefusal,
-  recordSpendEntry,
+  recordRunSpend,
   insertQueuedRootRun,
   CLEAR_RUN_LEASE,
   closeAttempt,
@@ -360,7 +360,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               blocker_count: sql`COALESCE(${input.blockerCount ?? null}, blocker_count)`,
               final_artifact_uri: sql`COALESCE(${input.artifactUri ?? null}, final_artifact_uri)`,
               final_artifact_sha256: sql`COALESCE(${input.artifactSha256 ?? null}, final_artifact_sha256)`,
-              cost_millicents: sql`cost_millicents + ${input.costMillicents ?? 0}`,
               last_error: input.ok ? null : (input.errorMessage ?? input.errorSignature ?? "stage_failed"),
               ...(nextStatus === "passed" ? { published_at: ts } : {}),
               arm_reward: armReward,
@@ -396,18 +395,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               },
             },
           });
-          const recordSpend = (): boolean => recordSpendEntry(deps.db.orm, { ...input, ...run }, ts);
+          // A step may have reported the same cost already, and a paid call happened even when the lease
+          // has moved on: it counts once, for an attempt the run has actually reached.
+          if (input.attempt >= 1 && input.attempt <= run.attempts) recordRunSpend(deps.db.orm, { ...input, ...run }, ts);
 
-          if (!transition.ok) {
-            // The lease moved on, but the paid call for this attempt still happened: keep its cost
-            // (once) so spend caps see it. Only for an attempt the run has actually reached.
-            if (input.attempt >= 1 && input.attempt <= run.attempts && recordSpend()) {
-              deps.db.raw
-                .prepare(`UPDATE factory_runs SET cost_millicents = cost_millicents + ?, updated_at = ? WHERE id = ?`)
-                .run(input.costMillicents ?? 0, ts, input.runId);
-            }
-            return { kind: "conflict" as const, run };
-          }
+          if (!transition.ok) return { kind: "conflict" as const, run };
 
           if (input.artifactUri && input.artifactSha256) {
             recordStepOutput(
@@ -423,7 +415,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             );
           }
 
-          recordSpend();
           const attemptClosed = closeAttempt(deps.db.orm, {
             runId: input.runId,
             factoryId: run.factory_id,
@@ -450,7 +441,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
                SET trials = trials + ?,
                    successes = successes + ?,
                    reward_sum = reward_sum + ?,
-                   total_cost_millicents = total_cost_millicents + ?,
                    updated_at = ?
                WHERE factory_id = ? AND (id = ? OR slug = ?)`,
             )
@@ -458,7 +448,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               armReward === null ? 0 : 1,
               nextStatus === "passed" ? 1 : 0,
               armReward ?? 0,
-              input.costMillicents ?? 0,
               ts,
               run.factory_id,
               run.arm_id,

@@ -16,7 +16,7 @@ export interface RunSpend {
  * One spend row per (run, attempt, stage): a repeated or late report cannot count the same paid call
  * twice. Answers whether this one was new. Joins the caller's transaction.
  */
-export const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): boolean =>
+const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): boolean =>
   spend.costMillicents !== undefined &&
   // Less than nothing corrects an estimate that was recorded before the real cost was known.
   spend.costMillicents !== 0 &&
