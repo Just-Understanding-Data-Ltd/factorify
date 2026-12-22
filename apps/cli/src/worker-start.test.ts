@@ -34,10 +34,12 @@ const project = () => {
 /** Answers every call, except that a set token is asked for when a worker registers. */
 const controlPlane = async (token?: string) => {
   const registered: Array<{ readonly auth: string | undefined; readonly body: string }> = [];
+  const paths: Array<string> = [];
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
     req.on("end", () => {
+      paths.push(req.url ?? "");
       const registering = req.url?.endsWith("/register") === true;
       if (registering) registered.push({ auth: req.headers.authorization, body });
       const refused = registering && token !== undefined && req.headers.authorization !== `Bearer ${token}`;
@@ -54,7 +56,7 @@ const controlPlane = async (token?: string) => {
       }),
   );
   const address = server.address();
-  return { url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`, registered };
+  return { url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`, registered, paths };
 };
 
 /** Run the command; one that starts a worker is stopped as soon as the worker says it takes work. */
@@ -78,6 +80,8 @@ describe("factorify worker start", () => {
     expect(result.lines.filter((line) => line.startsWith("Worker "))).toEqual([
       expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2 from ${cp.url} \\(lanes: agent=2; agents: claude\\)`)),
     ]);
+    // It answers only once the control plane knows the worker is gone.
+    expect(cp.paths.at(-1)).toMatch(/\/deregister$/);
     expect(cp.registered).toEqual([{ auth: "Bearer from-env", body: expect.stringContaining("article") }]);
   });
 

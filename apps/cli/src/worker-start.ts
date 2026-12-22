@@ -7,7 +7,7 @@ import { controlPlaneContracts as cp, makeControlPlaneClient } from "@tx-agent-k
 import { CLI_AGENT_PROVIDERS } from "@tx-agent-kit/application/control-plane/worker";
 import { defaultFactorifyConfig, parseFactorifyConfigToml } from "@tx-agent-kit/config";
 import { createWorker, loadWorkflows, type WorkerStartError } from "@tx-agent-kit/worker";
-import { Cause, Effect, Exit, FileSystem, Option } from "effect";
+import { Cause, Effect, FileSystem, Option } from "effect";
 import { readFlags } from "./flags";
 
 export interface WorkerCommandContext {
@@ -151,9 +151,18 @@ export const runWorkerCommand = async (args: ReadonlyArray<string>, context: Wor
   const unknown = [...flags.values.keys()].find((name) => !OPTIONS.some((option) => option === name));
   if (unknown !== undefined) return mistake(`Unknown option: --${unknown}`);
 
-  const exit = await Effect.runPromiseExit(start(flags.values, context).pipe(Effect.provide(NodeFileSystem.layer)), context.stop ? { signal: context.stop } : {});
-  const error = Exit.findErrorOption(exit);
-  if (Option.isSome(error)) return { exitCode: 1, stdout: "", stderr: `Worker not started: ${error.value}\n` };
-  if (Exit.hasInterrupts(exit)) return { exitCode: 0, stdout: "Worker stopped\n", stderr: "" };
-  return { exitCode: 1, stdout: "", stderr: `The worker broke: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ""}\n` };
+  const { stop } = context;
+  const stopped = Effect.callback<CommandResult>((resume) => {
+    const answer = () => resume(Effect.succeed({ exitCode: 0, stdout: "Worker stopped\n", stderr: "" }));
+    if (stop?.aborted) answer();
+    else stop?.addEventListener("abort", answer, { once: true });
+  });
+  return Effect.runPromise(
+    start(flags.values, context).pipe(
+      Effect.catch((message) => Effect.succeed<CommandResult>({ exitCode: 1, stdout: "", stderr: `Worker not started: ${message}\n` })),
+      // The worker has finished or handed back its runs by the time the race answers.
+      Effect.raceFirst(stopped),
+      Effect.provide(NodeFileSystem.layer),
+    ),
+  );
 };
