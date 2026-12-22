@@ -33,6 +33,9 @@ and task-dispatch-invariants (claims, leases, retry backoff).
 - packages/domains/hosts/src/worker-queues.ts: worker queues, and what each uses up.
 - packages/domains/hosts/src/resource-plan.ts: when a task may start, decided for each resource.
 - packages/worker/src/queue-keeper.ts: what a worker's queues hold, and who waits for them in which order.
+- packages/worker/src/machine-share.ts: what the workers of one machine tell each other of its GPU and
+  memory, through files.
+- packages/worker/src/gpu-turn.ts and apps/cli/src/with-gpu.ts: a turn on the GPU for work outside a run.
 - packages/worker/src: claims runs, speaks to the control plane, and does the steps.
 
 ## One attempt
@@ -50,8 +53,9 @@ the run by one worker.
 A run queue is where runs wait on the control plane. A worker queue is how much of one kind of work a
 worker does at once, and names the resource its tasks use up: the GPU, the machine's processor and
 memory (`general`), or a provider's rate limit. The queues of one worker that use the GPU share it, as
-those that use the processor do. A provider's rate limit is one queue's own. A task is a step that holds,
-or waits for, a slot in each of its worker queues.
+those that use the processor do. The workers of one machine share its GPU and its memory. A provider's
+rate limit is one queue's own. A task is a step that holds, or waits for, a slot in each of its worker
+queues.
 
 ## Data Model
 
@@ -95,9 +99,9 @@ or waits for, a slot in each of its worker queues.
 | INV-WF-027 | When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished turned the work down (a score below the pass mark, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. (ending) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-028 | When the workflow fails, the control plane shall end the run as failed with the error's signature and message and shall not retry it. (ending) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-029 | When a run's cancellation was requested, the engine shall start no other step and shall stop the ones under way, and the control plane shall end the run as cancelled whatever the attempt reports. (ending) | integration_test | packages/worker/src/create-worker.test.ts |
-| INV-WF-030 | A worker shall never run more steps of one capability at once than its worker queue has slots. A step shall hold room in its queues only while its handler runs, so a run that waits holds none. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
+| INV-WF-030 | A worker shall never run more steps of one capability at once than its worker queue has slots. A step shall hold room in its queues only while its handler runs, and its run for a second after that at most (INV-WF-070), so a run that waits holds none. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
 | INV-WF-031 | A step that needs several capabilities shall take room in all of its worker queues at once or in none, so two runs can never each hold what the other needs. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
-| INV-WF-032 | A resource's limit on tasks at once shall stay between one and the slots of its queues. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-032 | A resource's limit on tasks at once shall stay between one and the slots of its worker's queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
 | INV-WF-033 | A published file shall be stored under its run, attempt and step, so neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the bytes that were stored. (files) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-034 | A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable. (files) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-035 | A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change. (agents) | integration_test | packages/worker/src/step-host.test.ts |
@@ -122,8 +126,14 @@ or waits for, a slot in each of its worker queues.
 | INV-WF-060 | Whether a task may start shall be decided for its resource as a whole. For each reading that shows room on the GPU at most one task more than ran then shall start, whichever queue it is of, so that the next reading shows what it did. Of those that wait and may start, the one that has waited longest shall go first, and one behind it may go when that one does not fit. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
 | INV-WF-061 | A task shall start beside others of its resource only while the memory they say they take, with its own, is within what there is: 95% of the GPU's own memory, or the host's less the share it keeps free, which the GPU's tasks count against too when it has no memory of its own. When one on the GPU has not said, the last reading of its memory shall decide. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
 | INV-WF-062 | When a task has waited five minutes, no other shall take the room it needs until it has started, also when its run waits on the control plane as the first in line. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
-| INV-WF-063 | A worker queue shall never stop: while its resource runs nothing else, one task of it may start whatever was read, also when nothing could be read, unless the place is kept for one that has waited too long. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-063 | A worker queue shall never stop: while its resource runs nothing else, one task of it may start whatever was read, also when nothing could be read, unless the place is kept for one that has waited too long, or for one of another worker of the machine that comes first and can start. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
 | INV-WF-064 | A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. Until the control plane has answered, no step shall take room. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
+| INV-WF-065 | The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, or while a reading that shows all that runs there leaves room for one more. A GPU queue shall have its slots once for all workers that have one of that name, whatever a reading shows. Where their numbers differ the largest shall count, and no worker shall run more of its tasks than its own number. (worker-queues) | integration_test | packages/worker/src/machine-share.e2e.test.ts |
+| INV-WF-066 | The memory that tasks say they take shall be counted over all workers of the machine, for the GPU and for `general` queues. How many `general` tasks run at once shall stay each worker's own, and so shall its provider queues. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-067 | The workers of one machine shall have one line for what they share. None shall start a task there while one of another worker has waited longer and could start, unless a run goes on with the room it has (INV-WF-070), and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something its own worker's tasks have, such as a slot, shall hold up no other worker. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-068 | A worker that was killed or hangs shall hold up the machine's other workers for a minute at most: what it runs, waits for or decides shall count only while its process lives and renews it. When the place they share cannot be read or written, a worker shall say so once and go on with its own tasks alone. (worker-queues) | integration_test | packages/worker/src/machine-share.test.ts |
+| INV-WF-069 | A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once. (worker-queues) | integration_test | apps/cli/src/with-gpu.test.ts |
+| INV-WF-070 | When a step ends and its run goes straight on to one that needs the same worker queues, that one shall have the room, however long others have waited, so that a run is finished before others are begun. Once a run has gone on like this for an hour, its next step shall wait in line like any other. The room shall be free at once when the run starts a step that needs something else, when another of its steps waits for the same already, when its resource has to do less, and when the attempt ends. It shall be free after a second when the run starts nothing. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
 
 ## Failure Modes
 
@@ -133,6 +143,7 @@ or waits for, a slot in each of its worker queues.
 | - | A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013). | - |
 | - | A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024). | - |
 | - | A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020). | - |
+| - | A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-068): its task then runs beside theirs until it ends. They count it again from its next renewal. | - |
 | - | Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it. | - |
 
 ## Edge Cases
@@ -145,6 +156,7 @@ or waits for, a slot in each of its worker queues.
 | - | A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it. |
 | - | An approval by the factory's rule answers an earlier verdict just as a person's does. |
 | - | A step without needs takes no room in a worker queue. |
+| - | Workers of different users, or in different containers, do not see each other, so a GPU they share is counted for each apart. |
 | - | A step may keep notes, named `<step>##<key>`, while it is under way, such as the id of a job it paid for. They survive a crash, but are no progress for the retry limit, and a run cannot be sent back to one. |
 
 ## Retention
@@ -162,4 +174,5 @@ through its use cases on a real SQLite database. The worker's tests run its real
 control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
 script. The plan for a resource is pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
 carry whole runs from the queue to their end, the latter with `factorify worker start` as a process that is
-killed.
+killed. In `machine-share.e2e.test.ts` several processes share the GPU of one machine instead, and one of
+them is killed or hangs.

@@ -11,11 +11,11 @@
 
 ## Invariant Summary
 
-**Total invariants**: 134
+**Total invariants**: 142
 
 **By enforcement type**:
 
-- integration_test: 133
+- integration_test: 141
 - linter: 1
 
 **By subsystem**:
@@ -31,11 +31,11 @@
 - cancellation: 3
 - timeouts: 1
 - signals: 5
-- approvals: 4
+- approvals: 6
 - journal: 8
 - child-runs: 5
 - activities: 2
-- worker-queues: 8
+- worker-queues: 14
 - leaving: 3
 - waits: 5
 - rewind: 4
