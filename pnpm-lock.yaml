@@ -366,9 +366,6 @@ importers:
       '@tx-agent-kit/bandit-arms':
         specifier: workspace:*
         version: link:../bandit-arms
-      '@tx-agent-kit/factories':
-        specifier: workspace:*
-        version: link:../factories
       '@tx-agent-kit/hosts':
         specifier: workspace:*
         version: link:../hosts
