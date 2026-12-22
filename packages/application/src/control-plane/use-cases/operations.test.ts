@@ -241,10 +241,8 @@ describe("approval and admin use cases", () => {
   });
 });
 
-// A human verdict was compared with an AI verdict of "rubric score >= 80" in two copies of the
-// approval code, while the rubric's own pass mark (pass_threshold, default 85) decides a pass. A
-// run scoring 82 on an 85 rubric counted as an AI pass, skewing judge alignment, and the review
-// queue's disagreement filter used the same 80.
+// The rubric's own pass mark decides a pass, in judge alignment and in the review queue's disagreement
+// filter.
 describe("approval verdicts against the rubric's pass mark", () => {
   const seedRun = async (deps: ControlPlaneDeps, runId: string, gateId: string) => {
     await run(deps.queueAndon.pushBatch("default", { factoryId: "f85", items: [{ runId, title: runId, payloadJson: "{}" }] }));

@@ -466,8 +466,6 @@ describe("cancel requests on a released lease", () => {
     t.db.raw.close();
   });
 
-  // A completion that honoured a cancel request closed the run's scope first, which marked the
-  // attempt record cancelled without its outcome, so the record never said how the attempt ended.
   // @spec INV-DISPATCH-003
   it("closes a completed attempt that honoured a cancel request with outcome cancelled", async () => {
     const t = await setup();

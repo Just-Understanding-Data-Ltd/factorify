@@ -22,8 +22,7 @@ const armTrials = (db: SqliteDb, id: string) =>
   );
 
 describe("applyBanditDriftDecay", () => {
-  // Rounding trials * 0.95 back to the same integer meant an arm with 10 or fewer trials never
-  // decayed, so a young arm's early luck was never forgotten.
+  // Rounded back to whole trials, 10 or fewer would never shrink.
   it("shrinks every arm with trials when the factor is below 1", async () => {
     const db = await openDb();
     insertArm(db, "small", 10, 6);

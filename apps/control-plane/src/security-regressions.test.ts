@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@tx-agent-kit/factories/testing";
 import { describe, expect, it, vi } from "vitest";
 import { openSqliteDb, runMigrations } from "@tx-agent-kit/application/control-plane";
-import { Claimed, Enqueued, WebhookCreated, must, readJson, testServers } from "./test-http";
+import { Claimed, Enqueued, must, postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
@@ -24,7 +24,7 @@ describe("control plane security regressions", () => {
   const { tempDir } = servers;
   const boot = (dir?: string) => servers.boot({ workerBearerToken: TOKEN, dir });
 
-  const auth = { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" };
+  const auth = { Authorization: `Bearer ${TOKEN}` };
 
   /** A control plane whose released runs are claimable again at once (no retry backoff). */
   const bootWithoutBackoff = () => {
@@ -34,30 +34,15 @@ describe("control plane security regressions", () => {
   };
 
   /** Register worker w1, push one example run and claim it, so the run is running on w1. */
+  const claimNext = (base: string) => readJson(postJson(`${base}/v1/workers/w1/claim`, {}, auth), Claimed);
+  const registerW1 = (base: string) =>
+    postJson(`${base}/v1/workers/register`, { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }, auth);
   const claimRun = async (base: string, runId: string) => {
-    expect(
-      (
-        await fetch(`${base}/v1/workers/register`, {
-          method: "POST",
-          headers: auth,
-          body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await fetch(`${base}/v1/queues/default/push`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ factoryId: "example-editorial", items: [{ runId, title: runId, payloadJson: "{}" }] }),
-        })
-      ).status,
-    ).toBe(200);
-    return readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed);
+    expect((await registerW1(base)).status).toBe(200);
+    expect((await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId, title: runId, payloadJson: "{}" }] })).status).toBe(200);
+    return claimNext(base);
   };
 
-  // The andon service and /v1/spend read the built-in defaults, so an operator's [alerts] and
-  // [spend] settings in config.toml (threshold, addresses, caps) never took effect.
   it("andon and spend use the operator's config.toml, not the built-in defaults", async () => {
     const dir = tempDir();
     writeFileSync(
@@ -73,37 +58,28 @@ describe("control plane security regressions", () => {
     const triggered: Array<boolean> = [];
     for (const runId of ["run_andon_cfg_1", "run_andon_cfg_2"]) {
       const job = must((await claimRun(base, runId)).job, "a claimed job");
-      const done = await fetch(`${base}/v1/workers/w1/complete`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({
-          runId: job.id,
-          attempt: job.attempts,
-          stageId: "render",
-          ok: false,
-          durationMs: 10,
-          errorSignature: "chromium_oom",
-        }),
-      });
+      const done = await postJson(`${base}/v1/workers/w1/complete`, {
+        runId: job.id,
+        attempt: job.attempts,
+        stageId: "render",
+        ok: false,
+        durationMs: 10,
+        errorSignature: "chromium_oom",
+      }, auth);
       triggered.push((await readJson(done, Schema.Struct({ andonTriggered: Schema.Boolean }))).andonTriggered);
     }
     expect(triggered).toEqual([false, true]);
   });
 
-  // Deregistering requeued a worker's running runs with no attempts check, so a run caught by
-  // repeated worker restarts was retried (and re-billed) forever; lease expiry dead-letters at 5.
+  // A run caught by repeated worker restarts must not be billed again without end.
   it("a run released by deregistering workers stops after the attempt limit", async () => {
     const { base, srv } = await bootWithoutBackoff();
     await claimRun(base, "run_dereg_loop");
     for (let i = 0; i < 6; i += 1) {
-      const dereg = await fetch(`${base}/v1/workers/w1/deregister`, { method: "POST", headers: auth, body: "{}" });
+      const dereg = await postJson(`${base}/v1/workers/w1/deregister`, {}, auth);
       expect(dereg.status).toBe(200);
-      await fetch(`${base}/v1/workers/register`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
-      });
-      await fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" });
+      await registerW1(base);
+      await postJson(`${base}/v1/workers/w1/claim`, {}, auth);
     }
     const run = Schema.decodeUnknownSync(
       Schema.Struct({ status: Schema.String, attempts: Schema.Number, last_error: Schema.NullOr(Schema.String) }),
@@ -113,8 +89,6 @@ describe("control plane security regressions", () => {
     expect(run.attempts).toBe(5);
   });
 
-  // The reward was capped at 1 but not floored, so a worker reporting a negative rubric score
-  // pushed the arm's reward_sum below zero (and a score over 100 counted as a full success).
   it("a completion's rubric score is bounded before it becomes arm reward", async () => {
     const { base, srv } = await boot();
     srv.db.raw
@@ -123,25 +97,13 @@ describe("control plane security regressions", () => {
          VALUES ('arm-bounded', 'example-editorial', 'bounded', 'active', '{}', datetime('now'))`,
       )
       .run();
-    await fetch(`${base}/v1/workers/register`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
-    });
-    await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ factoryId: "example-editorial", armId: "arm-bounded", items: [{ runId: "run_neg_score", title: "x", payloadJson: "{}" }] }),
-    });
+    await registerW1(base);
+    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", armId: "arm-bounded", items: [{ runId: "run_neg_score", title: "x", payloadJson: "{}" }] });
     const job = must(
-      (await readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed)).job,
+      (await claimNext(base)).job,
       "a claimed job",
     );
-    const done = await fetch(`${base}/v1/workers/w1/complete`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ runId: job.id, attempt: job.attempts, stageId: "publish", ok: true, durationMs: 5, rubricScore0to100: -250 }),
-    });
+    const done = await postJson(`${base}/v1/workers/w1/complete`, { runId: job.id, attempt: job.attempts, stageId: "publish", ok: true, durationMs: 5, rubricScore0to100: -250 }, auth);
     expect(done.status).toBe(200);
     const arm = Schema.decodeUnknownSync(Schema.Struct({ trials: Schema.Number, reward_sum: Schema.Number }))(
       srv.db.raw.prepare("SELECT trials, reward_sum FROM bandit_arms WHERE id = 'arm-bounded'").get(),
@@ -150,9 +112,6 @@ describe("control plane security regressions", () => {
     expect(arm.reward_sum).toBe(0);
   });
 
-  // A child run stored its payload as a payloadJson string the worker never reads, so it ran with
-  // none, and it inherited the parent's arm even in another factory, whose completion then
-  // counted a trial on that arm (the reward update matched the arm id across factories).
   it("a child run keeps its payload and does not credit another factory's arm", async () => {
     const { base, srv } = await boot();
     srv.db.raw
@@ -167,16 +126,8 @@ describe("control plane security regressions", () => {
          VALUES ('arm-parent', 'example-editorial', 'parent-arm', 'active', '{}', datetime('now'))`,
       )
       .run();
-    await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ factoryId: "example-editorial", armId: "arm-parent", items: [{ runId: "run_parent_x", title: "Parent", payloadJson: "{}" }] }),
-    });
-    const spawned = await fetch(`${base}/v1/runs/run_parent_x/children`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ parentStageId: "script", factoryId: "other-fac", title: "Slides", payloadJson: '{"slideCount":6}', runId: "run_child_x" }),
-    });
+    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", armId: "arm-parent", items: [{ runId: "run_parent_x", title: "Parent", payloadJson: "{}" }] });
+    const spawned = await postJson(`${base}/v1/runs/run_parent_x/children`, { parentStageId: "script", factoryId: "other-fac", title: "Slides", payloadJson: '{"slideCount":6}', runId: "run_child_x" });
     expect(spawned.status).toBe(201);
     const child = Schema.decodeUnknownSync(
       Schema.Struct({
@@ -190,27 +141,15 @@ describe("control plane security regressions", () => {
     expect(child.arm_id).toBe("default");
 
     // A run of another factory that names this arm id does not count toward it.
-    await fetch(`${base}/v1/workers/register`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
-    });
+    await registerW1(base);
     srv.db.raw.prepare("UPDATE factory_runs SET status = 'done_elsewhere' WHERE id IN ('run_parent_x', 'run_child_x')").run();
-    await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ factoryId: "other-fac", armId: "arm-parent", items: [{ runId: "run_cross_x", title: "Cross", payloadJson: "{}" }] }),
-    });
+    await postJson(`${base}/v1/queues/default/push`, { factoryId: "other-fac", armId: "arm-parent", items: [{ runId: "run_cross_x", title: "Cross", payloadJson: "{}" }] });
     const job = must(
-      (await readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed)).job,
+      (await claimNext(base)).job,
       "a claimed job",
     );
     expect(job.id).toBe("run_cross_x");
-    const done = await fetch(`${base}/v1/workers/w1/complete`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ runId: job.id, attempt: job.attempts, stageId: "publish", ok: true, durationMs: 5 }),
-    });
+    const done = await postJson(`${base}/v1/workers/w1/complete`, { runId: job.id, attempt: job.attempts, stageId: "publish", ok: true, durationMs: 5 }, auth);
     expect(done.status).toBe(200);
     const arm = Schema.decodeUnknownSync(Schema.Struct({ trials: Schema.Number }))(
       srv.db.raw.prepare("SELECT trials FROM bandit_arms WHERE id = 'arm-parent'").get(),
@@ -218,34 +157,20 @@ describe("control plane security regressions", () => {
     expect(arm.trials).toBe(0);
   });
 
-  // Awaiting a signal consumes it, and the route had no worker auth: anyone could take an
-  // operator's buffered signal before the waiting worker, which then waited forever.
+  // Awaiting a signal consumes it, so a stranger could take one from the worker that waits for it.
   it("awaiting a workflow signal needs the worker token", async () => {
     const { base } = await boot();
     const claimed = await claimRun(base, "run_signal_await");
-    const sent = await fetch(`${base}/v1/runs/run_signal_await/signals`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ signalName: "override_params", payloadJson: "{}" }),
-    });
+    const sent = await postJson(`${base}/v1/runs/run_signal_await/signals`, { signalName: "override_params", payloadJson: "{}" });
     expect(sent.status).toBeLessThan(300);
-    const stolen = await fetch(`${base}/v1/runs/run_signal_await/signals/await`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ signalName: "override_params", workerId: "w1", attempt: claimed.job?.attempts }),
-    });
+    const stolen = await postJson(`${base}/v1/runs/run_signal_await/signals/await`, { signalName: "override_params", workerId: "w1", attempt: claimed.job?.attempts });
     expect(stolen.status).toBe(401);
-    const worker = await fetch(`${base}/v1/runs/run_signal_await/signals/await`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ signalName: "override_params", workerId: "w1", attempt: claimed.job?.attempts }),
-    });
+    const worker = await postJson(`${base}/v1/runs/run_signal_await/signals/await`, { signalName: "override_params", workerId: "w1", attempt: claimed.job?.attempts }, auth);
     expect(worker.status).toBe(200);
     expect((await readJson(worker, Schema.Struct({ status: Schema.String }))).status).toBe("resolved");
   });
 
-  // Bound to loopback the worker token is optional and only cross-site requests were refused, so
-  // after a DNS rebind a web page was same-origin and could read the whole API, keys included.
+  // After a DNS rebind a web page is same-origin, and could read the whole API without this.
   it("a loopback control plane refuses requests addressed to another host name", async () => {
     const { srv } = await servers.boot({
       allowedHosts: ["studio.example.ts.net"],
@@ -268,31 +193,24 @@ describe("control plane security regressions", () => {
     expect(await statusFor("studio.example.ts.net")).toBe(200);
   });
 
-  // The guard negated an Effect value (always truthy), so the failure branch never ran
-  // and anyone could write activities, including their cost, to any run.
   it("refuses run activity writes without the worker token", async () => {
     const { base } = await boot();
     const post = (headers: Record<string, string>) =>
-      fetch(`${base}/v1/runs/run_missing/activities`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify({
-          stageId: "voice",
-          activityName: "tts",
-          activityKind: "api-media",
-          status: "completed",
-          workerId: "w1",
-          costMillicents: 999_999,
-        }),
-      });
+      postJson(`${base}/v1/runs/run_missing/activities`, {
+        stageId: "voice",
+        activityName: "tts",
+        activityKind: "api-media",
+        status: "completed",
+        workerId: "w1",
+        costMillicents: 999_999,
+      }, headers);
 
     expect((await post({})).status).toBe(401);
     expect((await post({ Authorization: "Bearer wrong" })).status).toBe(401);
     expect((await post({ Authorization: `Bearer ${TOKEN}` })).status).toBe(404);
   });
 
-  // The containment check ran only when the artifacts root existed on disk. With R2 in use
-  // the root is never created, so a worker-supplied file:// URI read any file on the host.
+  // The root need not exist on disk: with R2 in use nothing creates it.
   it("never serves a local artifact from outside the artifacts root", async () => {
     const { base, dir, srv } = await boot();
     const secretPath = join(dir, "secret.txt");
@@ -316,9 +234,7 @@ describe("control plane security regressions", () => {
     expect(await res.text()).not.toContain("TOP-SECRET");
   });
 
-  // PUT /v1/providers/:id takes no credentials, and a new baseUrl kept the stored key, so
-  // anyone on the network could point a provider at their own server and receive the key
-  // with the next agent run.
+  // Otherwise anyone who reaches this route could have the key sent to a server of their own.
   it("keeps a stored API key from following a new base URL", async () => {
     const { base } = await boot();
     const put = (body: Record<string, string>) =>
@@ -329,11 +245,7 @@ describe("control plane security regressions", () => {
       });
     const resolve = () =>
       readJson(
-        fetch(`${base}/v1/workers/credentials/resolve`, {
-          method: "POST",
-          headers: { "content-type": "application/json", Authorization: `Bearer ${TOKEN}` },
-          body: JSON.stringify({ providerId: "codex" }),
-        }),
+        postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, { Authorization: `Bearer ${TOKEN}` }),
         Schema.Struct({ baseUrl: Schema.optional(Schema.NullOr(Schema.String)) }),
       );
 
@@ -346,68 +258,53 @@ describe("control plane security regressions", () => {
     expect((await resolve()).baseUrl).toBe("https://gateway.example");
   });
 
-  // Resume cleared the lease and re-queued the run with no status check, so a second
-  // worker could claim a run the first was still rendering, paying for it twice.
+  // A second worker would claim it, and the run would be paid for twice.
   it("refuses to resume a run a worker still holds", async () => {
     const { base } = await boot();
     const claimed = await claimRun(base, "run_held");
     expect(claimed.job?.id).toBe("run_held");
 
-    const resume = await fetch(`${base}/v1/runs/run_held/resume`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fromStage: claimed.job?.current_stage ?? "draft" }),
-    });
+    const resume = await postJson(`${base}/v1/runs/run_held/resume`, { fromStage: claimed.job?.current_stage ?? "draft" });
     expect(resume.status).toBe(409);
   });
 
-  // Completion wrote paid provider spend as cost_kind 'cash', but the spend summary (the
-  // daily figure the workbench and the media spend preflight read) counts only 'billed'.
+  // The daily figure and the spend cap count only 'billed' rows.
   it("counts a completed run's provider cost in today's spend", async () => {
     const { base } = await boot();
     const claimed = await claimRun(base, "run_paid");
     expect(claimed.job?.id).toBe("run_paid");
-    const complete = await fetch(`${base}/v1/workers/w1/complete`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({
-        runId: "run_paid",
-        attempt: claimed.job?.attempts,
-        stageId: "publish",
-        ok: true,
-        durationMs: 1000,
-        costMillicents: 1100,
-        providerId: "elevenlabs",
-        rubricScore0to100: 91,
-      }),
-    });
+    const complete = await postJson(`${base}/v1/workers/w1/complete`, {
+      runId: "run_paid",
+      attempt: claimed.job?.attempts,
+      stageId: "publish",
+      ok: true,
+      durationMs: 1000,
+      costMillicents: 1100,
+      providerId: "elevenlabs",
+      rubricScore0to100: 91,
+    }, auth);
     expect(complete.status).toBe(200);
     const spend = await readJson(fetch(`${base}/v1/spend`), Spend);
     expect(spend.summary.dailyUtcMillicents).toBe(1100);
     expect(spend.summary.totalMillicents).toBe(1100);
   });
 
-  // The paid call happened even when the lease was lost before completion: the 409 path
-  // dropped the cost, so the daily cap undercounted. A retried completion must not double it.
+  // The paid call happened, so the daily cap must count it.
   it("a completion that lost its lease still records its spend, once", async () => {
     const { base } = await boot();
     const claimed = await claimRun(base, "run_lost");
     const attempt = claimed.job?.attempts;
     const complete = () =>
-      fetch(`${base}/v1/workers/w1/complete`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({
-          runId: "run_lost",
-          attempt,
-          stageId: "publish",
-          ok: true,
-          durationMs: 1000,
-          costMillicents: 900,
-          providerId: "elevenlabs",
-        }),
-      });
-    expect((await fetch(`${base}/v1/workers/w1/deregister`, { method: "POST", headers: auth, body: "{}" })).status).toBe(200);
+      postJson(`${base}/v1/workers/w1/complete`, {
+        runId: "run_lost",
+        attempt,
+        stageId: "publish",
+        ok: true,
+        durationMs: 1000,
+        costMillicents: 900,
+        providerId: "elevenlabs",
+      }, auth);
+    expect((await postJson(`${base}/v1/workers/w1/deregister`, {}, auth)).status).toBe(200);
     expect((await complete()).status).toBe(409);
     expect((await complete()).status).toBe(409);
     const spend = await readJson(fetch(`${base}/v1/spend`), Spend);
@@ -432,38 +329,26 @@ describe("control plane security regressions", () => {
     expect(spend.summary.totalMillicents).toBe(700);
   });
 
-  // checkAiSpendPreflight had no production caller, so `enforced = true` with a daily cap never
-  // stopped anything: workers kept claiming paid runs after the cap was spent.
   it("no new run is claimed once the enforced daily spend cap is reached", async () => {
     const dir = tempDir();
     writeFileSync(join(dir, "config.toml"), "[spend]\nenforced = true\ndaily_utc_max_millicents = 1000\n");
     const { base } = await boot(dir);
     const job = must((await claimRun(base, "run_cap_1")).job, "a claimed job");
-    const done = await fetch(`${base}/v1/workers/w1/complete`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({
-        runId: job.id,
-        attempt: job.attempts,
-        stageId: "publish",
-        ok: true,
-        durationMs: 10,
-        costMillicents: 1200,
-        providerId: "elevenlabs",
-      }),
-    });
+    const done = await postJson(`${base}/v1/workers/w1/complete`, {
+      runId: job.id,
+      attempt: job.attempts,
+      stageId: "publish",
+      ok: true,
+      durationMs: 10,
+      costMillicents: 1200,
+      providerId: "elevenlabs",
+    }, auth);
     expect(done.status).toBe(200);
-    await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ factoryId: "example-editorial", items: [{ runId: "run_cap_2", title: "run_cap_2", payloadJson: "{}" }] }),
-    });
-    const next = await readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed);
+    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_cap_2", title: "run_cap_2", payloadJson: "{}" }] });
+    const next = await claimNext(base);
     expect(next.job).toBeNull();
   });
 
-  // Claim, renew and the stale-worker reaper used the built-in 90 s lease, so an operator's
-  // [workers] lease_reclaim_ttl_sec in config.toml (for long renders) had no effect.
   it("claim leases for the [workers] TTL in config.toml", async () => {
     const dir = tempDir();
     writeFileSync(join(dir, "config.toml"), "[workers]\nlease_reclaim_ttl_sec = 600\n");
@@ -478,11 +363,7 @@ describe("control plane security regressions", () => {
     expect(ttlSec).toBeLessThan(610);
 
     // A renewal without an explicit TTL (what the studio worker now sends) keeps the configured lease.
-    const renew = await fetch(`${base}/v1/workers/w1/renew-lease`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ runId: job.id, attempt: job.attempts }),
-    });
+    const renew = await postJson(`${base}/v1/workers/w1/renew-lease`, { runId: job.id, attempt: job.attempts }, auth);
     expect((await readJson(renew, Renewed)).renewed).toBe(true);
     const renewed = Schema.decodeUnknownSync(LeaseRow)(
       srv.db.raw.prepare("SELECT lease_expires_at FROM factory_runs WHERE id = ?").get(job.id),
@@ -490,13 +371,11 @@ describe("control plane security regressions", () => {
     expect((Date.parse(renewed.lease_expires_at) - Date.now()) / 1000).toBeGreaterThan(590);
   });
 
-  // POST /v1/queues upserted with defaults for every missing field, so the workbench's "New
-  // Queue" form (which sends no cap) used on an existing id silently removed its spend cap and
-  // reset its policy and concurrency, in the DB and in config.toml.
+  // The workbench's "New Queue" form sends no cap, and must not remove one.
   it("re-posting an existing queue keeps the settings the request leaves out", async () => {
     const { base, dir } = await boot();
     const post = (body: object) =>
-      fetch(`${base}/v1/queues`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      postJson(`${base}/v1/queues`, body);
     expect((await post({ id: "paid", kind: "resource", maxConcurrency: 5, priorityPolicy: "fifo", spendCapMillicents: 250000 })).status).toBe(201);
     expect((await post({ id: "paid", maxConcurrency: 2 })).status).toBe(201);
     const Queues = Schema.Struct({
@@ -533,8 +412,7 @@ describe("control plane security regressions", () => {
     expect(row?.cost_kind).toBe("billed");
   });
 
-  // With no worker token every worker check is skipped, so a control plane reachable off the
-  // machine let anyone register a worker, claim runs and write spend.
+  // Without a token every worker check is skipped.
   it("refuses to listen beyond loopback without a worker token", async () => {
     const dir = tempDir();
     const start = (host: string, workerBearerToken?: string) =>
@@ -549,41 +427,29 @@ describe("control plane security regressions", () => {
     await expect(start("0.0.0.0", TOKEN)).resolves.toBeDefined();
   });
 
-  // Completion and renewal were fenced by worker id only. When a lease lapsed and the same
-  // worker claimed the run again, the stale first attempt could still complete it.
+  // The same worker may claim the run again after its lease lapsed, so its id alone does not tell the
+  // attempts apart.
   it("only the current attempt can renew or complete a reclaimed run", async () => {
     const { base } = await bootWithoutBackoff();
     const first = await claimRun(base, "run_fence");
     expect(first.job?.attempts).toBe(1);
 
     // The lease is released (here by deregistering) and the same worker claims the run again.
-    await fetch(`${base}/v1/workers/w1/deregister`, { method: "POST", headers: auth, body: "{}" });
-    await fetch(`${base}/v1/workers/register`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
-    });
-    const second = await readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed);
+    await postJson(`${base}/v1/workers/w1/deregister`, {}, auth);
+    await registerW1(base);
+    const second = await claimNext(base);
     expect(second.job?.attempts).toBe(2);
 
     const renew = (attempt: number) =>
       readJson(
-        fetch(`${base}/v1/workers/w1/renew-lease`, {
-          method: "POST",
-          headers: auth,
-          body: JSON.stringify({ runId: "run_fence", attempt }),
-        }),
+        postJson(`${base}/v1/workers/w1/renew-lease`, { runId: "run_fence", attempt }, auth),
         Renewed,
       );
     expect((await renew(1)).renewed).toBe(false);
     expect((await renew(2)).renewed).toBe(true);
 
     const complete = (attempt: number) =>
-      fetch(`${base}/v1/workers/w1/complete`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({ runId: "run_fence", attempt, stageId: "publish", ok: true, durationMs: 1 }),
-      });
+      postJson(`${base}/v1/workers/w1/complete`, { runId: "run_fence", attempt, stageId: "publish", ok: true, durationMs: 1 }, auth);
     expect((await complete(1)).status).toBe(409);
     expect((await complete(2)).status).toBe(200);
   });
@@ -592,22 +458,15 @@ describe("control plane security regressions", () => {
   it("keeps decrypted provider credentials behind the worker token", async () => {
     const { base } = await boot();
     const resolve = (headers: Record<string, string>) =>
-      fetch(`${base}/v1/workers/credentials/resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify({ providerId: "codex" }),
-      });
+      postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, headers);
     expect((await resolve({})).status).toBe(401);
     expect((await resolve({ Authorization: "Bearer wrong" })).status).toBe(401);
     expect((await resolve({ Authorization: `Bearer ${TOKEN}` })).status).not.toBe(401);
   });
 
-  // Without R2 the snapshot was written to a temp folder and deleted, yet the response and the
-  // audit log said the backup completed. A failing temp folder left the runner stuck at
-  // "already in progress" until restart.
   it("keeps a local backup without R2 and recovers from a failed attempt", async () => {
     const { base, dir } = await boot();
-    const backup = () => fetch(`${base}/v1/admin/backup-db`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const backup = () => postJson(`${base}/v1/admin/backup-db`, {});
 
     const first = await backup();
     expect(first.status).toBe(200);
@@ -629,8 +488,7 @@ describe("control plane security regressions", () => {
     expect((await backup()).status).toBe(200);
   });
 
-  // Ingest inserted the run with the trigger's queue_id but never created that queue, and
-  // claim joins on queues, so a run on a new queue name was accepted (201) and never ran.
+  // A claim joins on queues, so a run on a queue nobody created would never start.
   it("a webhook run on a new queue can be claimed, and an unknown factory is refused", async () => {
     const { base, srv } = await boot();
     srv.db.raw
@@ -640,11 +498,7 @@ describe("control plane security regressions", () => {
       )
       .run();
     const create = (factoryId: string) =>
-      fetch(`${base}/v1/webhooks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "CMS hook", factoryId, queueId: "hooks-q" }),
-      });
+      postJson(`${base}/v1/webhooks`, { name: "CMS hook", factoryId, queueId: "hooks-q" });
     expect((await create("no-such-factory")).status).toBe(400);
 
     const created = await create("hook-fac");
@@ -663,27 +517,21 @@ describe("control plane security regressions", () => {
     expect(ingest.status).toBe(201);
     const { runId } = await readJson(ingest, Schema.Struct({ runId: Schema.String }));
 
-    await fetch(`${base}/v1/workers/register`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["render"], workflows: ["article@1"], maxConcurrency: 1 }),
-    });
-    const claimed = await readJson(fetch(`${base}/v1/workers/w1/claim`, { method: "POST", headers: auth, body: "{}" }), Claimed);
+    await registerW1(base);
+    const claimed = await claimNext(base);
     expect(claimed.job?.id).toBe(runId);
   });
 
-  // A typo in an incident ('queues pause defualt') answered ok:true while the real queue
-  // kept dispatching; the UPDATE matched nothing and the route never checked.
+  // A mistyped name in an incident must not answer ok while the real queue keeps dispatching.
   it("pausing an unknown queue or draining an unknown worker is a 404", async () => {
     const { base } = await boot();
     const post = (path: string, headers: Record<string, string> = {}) =>
-      fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: "{}" });
+      postJson(`${base}${path}`, {}, headers);
     expect((await post("/v1/queues/defualt/pause")).status).toBe(404);
     expect((await post("/v1/queues/default/pause")).status).toBe(200);
     expect((await post("/v1/workers/ghost/drain", auth)).status).toBe(404);
   });
 
-  // A 600-row CSV answered ok:true and quietly enqueued only the first 500 rows.
   it("refuses a CSV push over the batch limit instead of dropping rows", async () => {
     const { base } = await boot();
     const csv = ["title", ...Array.from({ length: 501 }, (_, i) => `topic ${i}`)].join("\n");
@@ -697,8 +545,7 @@ describe("control plane security regressions", () => {
     expect((await readJson(queued, Enqueued)).enqueued).toHaveLength(1);
   });
 
-  // An annotation for a mistyped run id, or naming another factory, was stored and counted in
-  // that factory's judge alignment.
+  // It counts in that factory's judge alignment.
   it("an annotation must name a real run and that run's own factory", async () => {
     const { base } = await boot();
     const pushed = await fetch(`${base}/v1/queues/default/push-csv?factoryId=example-editorial`, {
@@ -707,11 +554,7 @@ describe("control plane security regressions", () => {
     });
     const runId = must((await readJson(pushed, Enqueued)).enqueued[0], "an enqueued run");
     const annotate = (body: Record<string, string>) =>
-      fetch(`${base}/v1/annotations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ verdict: "good", reviewer: "op", ...body }),
-      });
+      postJson(`${base}/v1/annotations`, { verdict: "good", reviewer: "op", ...body });
     expect((await annotate({ runId: "run_missing", factoryId: "example-editorial" })).status).toBe(404);
     expect((await annotate({ runId, factoryId: "example-short" })).status).toBe(400);
     expect((await annotate({ runId, factoryId: "example-editorial" })).status).toBe(201);
@@ -734,7 +577,7 @@ describe("control plane security regressions", () => {
        VALUES ('suite-a', 'A', 'fac-a', '', datetime('now'), datetime('now'));`,
     );
     const post = (path: string, body: object) =>
-      fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      postJson(`${base}${path}`, body);
     const status = (armId: string) => srv.db.raw.prepare("SELECT status FROM bandit_arms WHERE id = ?").get(armId)?.status;
 
     expect((await post("/v1/benchmarks/suite-a/promote", { armId: "arm-b" })).status).toBe(400);
@@ -772,8 +615,6 @@ describe("control plane security regressions", () => {
     }
   });
 
-  // A child run id skipped the check queue pushes apply, so '../x' was stored (its worker
-  // job then failed the scratch containment check), and a repeated id surfaced as a 500.
   // A repeat with the same input returns the child it made (INV-DUR-024).
   it("a child run id is validated like a pushed one, and a repeated id with another input is a conflict", async () => {
     const { base } = await boot();
@@ -783,11 +624,7 @@ describe("control plane security regressions", () => {
     });
     const [parentId] = (await readJson(pushed, Enqueued)).enqueued;
     const spawn = (runId: string, title = "Child") =>
-      fetch(`${base}/v1/runs/${parentId}/children`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ parentStageId: "script", factoryId: "example-editorial", title, payloadJson: "{}", runId }),
-      });
+      postJson(`${base}/v1/runs/${parentId}/children`, { parentStageId: "script", factoryId: "example-editorial", title, payloadJson: "{}", runId });
     expect((await spawn("../escape")).status).toBe(400);
     expect((await spawn("child_1")).status).toBe(201);
     expect((await spawn("child_1")).status).toBe(201);
@@ -803,11 +640,7 @@ describe("control plane security regressions", () => {
     });
     const [runA, runB] = (await readJson(pushed, Enqueued)).enqueued;
     const post = (runId: string) =>
-      fetch(`${base}/v1/runs/${runId}/stream-events`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({ itemId: "item_0", sessionId: "s1", stageId: "build", itemType: "reasoning", detailText: "x" }),
-      });
+      postJson(`${base}/v1/runs/${runId}/stream-events`, { itemId: "item_0", sessionId: "s1", stageId: "build", itemType: "reasoning", detailText: "x" }, auth);
     const first = must(runA, "the first enqueued run");
     expect((await post(first)).status).toBeLessThan(300);
     expect((await post(first)).status).toBeLessThan(300);
@@ -849,7 +682,7 @@ describe("control plane security regressions", () => {
   it("creating something that already exists is a 409, not a 500", async () => {
     const { base } = await boot();
     const post = (path: string, body: object) =>
-      fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      postJson(`${base}${path}`, body);
     const schedule = { id: "sch_dup", name: "Morning", factoryId: "example-editorial", cronExpr: "0 7 * * *" };
     expect((await post("/v1/schedules", schedule)).status).toBeLessThan(300);
     expect((await post("/v1/schedules", schedule)).status).toBe(409);
@@ -858,19 +691,14 @@ describe("control plane security regressions", () => {
     expect((await post("/v1/providers", provider)).status).toBe(409);
   });
 
-  // A delivery whose JSON body was null (or an array or a number) threw inside the ingest
-  // transaction: 500 with no delivery row, so the sender retried forever.
+  // A sender retries a 500 without end.
   it("a webhook delivery whose body is not a JSON object is handled, not a 500", async () => {
     const { base, srv } = await boot();
     srv.db.raw.exec(
       `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
        VALUES ('hook-fac', 'Hook Factory', '1', 'text/markdown', 'article', 1, 'rb', datetime('now'))`,
     );
-    const created = await fetch(`${base}/v1/webhooks`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "CMS hook", factoryId: "hook-fac" }),
-    });
+    const created = await postJson(`${base}/v1/webhooks`, { name: "CMS hook", factoryId: "hook-fac" });
     const { trigger } = await readJson(created, WebhookCreated);
     for (const body of ["null", "[1,2]", "42"]) {
       const res = await fetch(`${base}/v1/webhooks/${trigger.id}/test`, {
@@ -882,42 +710,27 @@ describe("control plane security regressions", () => {
     }
   });
 
-  // The worker only polls flows that join a known provider, so a flow for a mistyped
-  // provider was accepted (201) and then sat 'pending' forever.
+  // No worker polls a flow of an unknown provider, so it would stay pending.
   it("starting OAuth for an unknown provider is a 404", async () => {
     const { base } = await boot();
     const start = (providerId: string) =>
-      fetch(`${base}/v1/providers/${providerId}/oauth/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
+      postJson(`${base}/v1/providers/${providerId}/oauth/start`, {});
     expect((await start("no-such-provider")).status).toBe(404);
     expect((await start("claude")).status).toBeLessThan(300);
   });
 
   it("acknowledging an unknown alert is a 404", async () => {
     const { base } = await boot();
-    const res = await fetch(`${base}/v1/alerts/no-such-alert/ack`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
+    const res = await postJson(`${base}/v1/alerts/no-such-alert/ack`, {});
     expect(res.status).toBe(404);
   });
 
-  // The item payload was spread after factoryId and armId, so a payload field of the same
-  // name rewrote the run's recorded config (and its runConfigSha256) to an arm it never used.
   it("a queue item's payload cannot rewrite the run's factory or arm in its recorded config", async () => {
     const { base, srv } = await boot();
-    const res = await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        factoryId: "example-editorial",
-        armId: "arm-real",
-        items: [{ title: "Rivers", payloadJson: JSON.stringify({ armId: "arm-fake", factoryId: "other", topic: "rivers" }) }],
-      }),
+    const res = await postJson(`${base}/v1/queues/default/push`, {
+      factoryId: "example-editorial",
+      armId: "arm-real",
+      items: [{ title: "Rivers", payloadJson: JSON.stringify({ armId: "arm-fake", factoryId: "other", topic: "rivers" }) }],
     });
     const { enqueued } = await readJson(res, Enqueued);
     const row = Schema.decodeUnknownSync(
@@ -932,8 +745,6 @@ describe("control plane security regressions", () => {
     expect(manifest.runConfig.factoryId).toBe("example-editorial");
     expect(manifest.runConfig.topic).toBe("rivers");
   });
-  // serveStatic answered every unmatched GET with index.html, so a mistyped or removed API path
-  // returned 200 text/html instead of a JSON 404, and an encoded file name (%20) never matched.
   it("unknown API paths are a JSON 404, not the workbench page", async () => {
     const dir = tempDir();
     const web = join(dir, "web");
@@ -952,8 +763,6 @@ describe("control plane security regressions", () => {
     const spaced = await fetch(`${base}/my%20file.txt`);
     expect(await spaced.text()).toBe("spaced");
   });
-  // readBody destroyed the socket on an oversized body before any response was written, so
-  // clients saw a connection reset instead of an error they could act on.
   it("an oversized request body gets a 413 response, not a reset connection", async () => {
     const { base } = await boot();
     // Closing the socket while the client is still uploading resets it only some of the time,
@@ -971,9 +780,7 @@ describe("control plane security regressions", () => {
     const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
   });
-  // Every non-2xx answer from R2 became a 404, so a seek past the end (416) broke playback
-  // instead of letting the player recover, and an R2 auth or outage error looked like a
-  // missing file rather than a server-side failure.
+  // A player recovers from a 416 after a seek past the end, and an R2 outage is not a missing file.
   it("artifact playback passes through R2's 416 and reports R2 failures as server errors", async () => {
     const { srv, base } = await servers.boot({
       r2Config: { accountId: "acct", bucket: "bkt", accessKeyId: "id", secretAccessKey: "secret" },

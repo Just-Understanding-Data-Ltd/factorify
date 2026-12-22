@@ -10,8 +10,7 @@ beforeEach(() => void vi.stubEnv("FACTORIFY_SECRETS_KEY", ""));
 afterEach(() => void vi.unstubAllEnvs());
 
 describe("secrets keyfile", () => {
-  // A keyfile that did not parse was silently replaced with a new random key, so every saved
-  // provider key became permanently undecryptable.
+  // A new key in its place would make every saved provider key undecryptable.
   it("refuses a malformed keyfile and never overwrites it", async () => {
     const keyPath = join(tempFolder(), "secrets.key");
     writeFileSync(keyPath, "not-a-key\n");
@@ -28,8 +27,7 @@ describe("secrets keyfile", () => {
     expect(second.decrypt(sealed)).toBe("sk-test-123456789");
   });
 
-  // An unwritable location fell back to an in-memory random key, so keys saved in that
-  // session could not be read after a restart.
+  // A key that lives only in memory could not read the saved keys after a restart.
   it("fails when the keyfile cannot be created", async () => {
     const blocker = join(tempFolder(), "file-not-dir");
     writeFileSync(blocker, "");

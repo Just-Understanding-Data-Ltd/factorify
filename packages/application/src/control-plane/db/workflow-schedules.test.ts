@@ -244,8 +244,7 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   it("treats a batch as still running while any of its runs is active", async () => {
-    // Only the batch's last run id was checked. If it finished first, the next tick fired a
-    // new batch on top of runs still in flight, and cancel_other left them running.
+    // The last run of a batch may finish before the others.
     const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);
     for (const policy of ["skip", "cancel_other"] as const) {

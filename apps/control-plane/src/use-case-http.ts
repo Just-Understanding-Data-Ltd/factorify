@@ -2,19 +2,14 @@ import type { IncomingHttpHeaders } from "node:http";
 import { Effect, Schema } from "effect";
 import {
   type ControlPlaneCaller,
-  ControlPlaneError,
   type ControlPlaneDeps,
+  type ControlPlaneError,
+  refuse,
   type RegisteredUseCase,
   type UseCaseOutcome,
 } from "@tx-agent-kit/application/control-plane";
-import { type HttpCtx, sendJson } from "./http-ctx";
-import {
-  type ControlPlaneTokens,
-  isOperatorRequest,
-  operatorRequired,
-  safeDecodePathSegment,
-  verifyWorker,
-} from "./http-security";
+import type { HttpCtx } from "./http-ctx";
+import { type ControlPlaneTokens, isOperatorRequest, operatorRequired, safeDecodePathSegment, sendJson, verifyWorker } from "./http-security";
 
 interface CompiledRoute {
   readonly useCase: RegisteredUseCase;
@@ -43,7 +38,7 @@ const parseBody = (useCase: RegisteredUseCase, bodyText: string): Effect.Effect<
     ? Effect.succeed({})
     : Schema.decodeEffect(JsonObjectBody)(bodyText).pipe(
         Effect.mapError(
-          () => new ControlPlaneError({ code: "bad_request", message: `${useCase.id}: request body must be a JSON object` }),
+          () => refuse("bad_request", `${useCase.id}: request body must be a JSON object`),
         ),
       );
 

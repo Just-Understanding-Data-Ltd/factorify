@@ -5,10 +5,7 @@ import {
   findCatalogEntry,
   makeControlPlaneClient,
 } from "@tx-agent-kit/application/control-plane/catalog";
-import { must, readJson, testServers } from "./test-http";
-
-const ScheduleCreated = Schema.Struct({ schedule: Schema.Struct({ id: Schema.String }) });
-const Enqueued = Schema.Struct({ enqueued: Schema.Array(Schema.String) });
+import { Enqueued, must, readJson, ScheduleCreated, testServers } from "./test-http";
 
 /** Every request the client sends, by method and URL, passed on to the real fetch. */
 const recordingFetch = () => {

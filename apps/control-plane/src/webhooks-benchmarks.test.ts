@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { signWebhookPayload } from "@tx-agent-kit/factories/testing";
-import { WebhookCreated, readJson, testServers } from "./test-http";
+import { postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const Delivery = Schema.Struct({ status: Schema.String });
 
@@ -34,16 +34,12 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
       .run();
 
     // 1. Create Signed Webhook Trigger
-    const whRes = await fetch(`${base}/v1/webhooks`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "CMS Publish Hook",
-        factoryId: "demo-fac",
-        queueId: "default",
-        filterRules: [{ path: "event", op: "eq", value: "post.published" }],
-        payloadMap: [{ targetField: "topic", sourcePath: "data.title" }],
-      }),
+    const whRes = await postJson(`${base}/v1/webhooks`, {
+      name: "CMS Publish Hook",
+      factoryId: "demo-fac",
+      queueId: "default",
+      filterRules: [{ path: "event", op: "eq", value: "post.published" }],
+      payloadMap: [{ targetField: "topic", sourcePath: "data.title" }],
     });
     expect(whRes.status).toBe(201);
     const { trigger, signingSecretOnce } = await readJson(whRes, WebhookCreated);
@@ -102,19 +98,11 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     expect((await readJson(filtRes, Delivery)).status).toBe("filtered");
 
     // 6. 1-Click Add Run to Benchmark (auto-creates factory suite) + Offline Replay across both arms
-    const addCaseRes = await fetch(`${base}/v1/benchmarks/auto/cases`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ runId: goodData.runId }),
-    });
+    const addCaseRes = await postJson(`${base}/v1/benchmarks/auto/cases`, { runId: goodData.runId });
     expect(addCaseRes.status).toBe(201);
     const { suite } = await readJson(addCaseRes, Schema.Struct({ suite: Schema.Struct({ id: Schema.String }) }));
 
-    const replayRes = await fetch(`${base}/v1/benchmarks/${suite.id}/run`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ armIds: ["arm-base", "arm-cand"] }),
-    });
+    const replayRes = await postJson(`${base}/v1/benchmarks/${suite.id}/run`, { armIds: ["arm-base", "arm-cand"] });
     expect(replayRes.status).toBe(200);
     const replayData = await readJson(
       replayRes,
@@ -130,11 +118,7 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     expect(trialsAfter.trials).toBe(10);
 
     // 7. 1-Click Promote Winner Arm -> activates candidate arm
-    const promoRes = await fetch(`${base}/v1/benchmarks/${suite.id}/promote`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ armId: "arm-cand" }),
-    });
+    const promoRes = await postJson(`${base}/v1/benchmarks/${suite.id}/promote`, { armId: "arm-cand" });
     expect(promoRes.status).toBe(200);
     const statusAfter = Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }))(
       srv.db.raw.prepare("SELECT status FROM bandit_arms WHERE id = 'arm-cand'").get(),
@@ -142,8 +126,7 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     expect(statusAfter.status).toBe("active");
   });
 
-  // arm=auto took ORDER BY reward_sum DESC: the arm with the most trials kept winning on raw
-  // reward totals, and a better arm with fewer trials never got a delivery.
+  // By raw reward totals the arm with the most trials would always win.
   it("arm=auto samples arms like schedules do instead of picking the largest reward total", async () => {
     const { srv, base } = await boot();
     srv.db.raw
@@ -159,11 +142,7 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
                 ('arm-good', 'auto-fac', 'good', 'active', 20, 19, '{}', datetime('now'))`,
       )
       .run();
-    const created = await fetch(`${base}/v1/webhooks`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Auto Hook", factoryId: "auto-fac", queueId: "default", armId: "auto" }),
-    });
+    const created = await postJson(`${base}/v1/webhooks`, { name: "Auto Hook", factoryId: "auto-fac", queueId: "default", armId: "auto" });
     expect(created.status).toBe(201);
     const { trigger, signingSecretOnce } = await readJson(created, WebhookCreated);
     const arms: Array<string> = [];

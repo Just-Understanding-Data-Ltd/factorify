@@ -11,15 +11,16 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Effect, Exit, Option, Schema } from "effect";
 import {
-  ControlPlaneError,
   type ControlPlaneDeps,
+  type ControlPlaneError,
   decodeMcpArguments,
   deriveControlPlaneMcpTools,
   findCatalogEntry,
+  refuse,
   type RegisteredUseCase,
 } from "@tx-agent-kit/application/control-plane";
-import { type HttpCtx, sendJson } from "./http-ctx";
-import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse } from "./http-security";
+import type { HttpCtx } from "./http-ctx";
+import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse, sendJson } from "./http-security";
 import { invokeUseCase } from "./use-case-http";
 
 const MCP_PATH = "/v1/mcp";
@@ -72,10 +73,10 @@ export const makeUseCaseMcp = (
 
   const callTool = (name: string, args: object, authHeader: string | undefined): Promise<CallToolResult> => {
     const route = routes.get(name);
-    if (!route) return Promise.resolve(failureResult(new ControlPlaneError({ code: "not_found", message: `Unknown tool: ${name}` })));
+    if (!route) return Promise.resolve(failureResult(refuse("not_found", `Unknown tool: ${name}`)));
     const readInput = Schema.decodeUnknownEffect(Schema.JsonObject)(args).pipe(
       Effect.mapError(
-        () => new ControlPlaneError({ code: "bad_request", message: `${route.entry.id}: arguments must be a JSON object` }),
+        () => refuse("bad_request", `${route.entry.id}: arguments must be a JSON object`),
       ),
       Effect.tap((json) => route.useCase.checkPrecondition(deps, json)),
       Effect.flatMap((json) => decodeMcpArguments(route.entry, json)),
@@ -131,7 +132,7 @@ export const makeUseCaseMcp = (
     }
     return Effect.tryPromise({
       try: () => serve(ctx),
-      catch: (cause) => new ControlPlaneError({ code: "external_error", message: `MCP transport failed: ${String(cause)}` }),
+      catch: (cause) => refuse("external_error", `MCP transport failed: ${String(cause)}`),
     }).pipe(Effect.as(true));
   };
 };

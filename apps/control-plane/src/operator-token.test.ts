@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@tx-agent-kit/application/control-plane/catalog";
-import { testServers } from "./test-http";
+import { postJson, testServers } from "./test-http";
 
 const WORKER = "worker-token-for-tests";
 const OPERATOR = "operator-token-for-tests";
@@ -90,11 +90,7 @@ describe("the operator token", () => {
   it("applies to MCP tools as it does to their routes", async () => {
     const { base } = await secured();
     const callTool = async (headers: Record<string, string>) => {
-      const response = await fetch(`${base}/v1/mcp`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "queues_list", arguments: {} } }),
-      });
+      const response = await postJson(`${base}/v1/mcp`, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "queues_list", arguments: {} } }, { Accept: "application/json, text/event-stream", ...headers });
       return response.text();
     };
     expect(await callTool({})).toContain('"httpStatus":401');
@@ -105,11 +101,7 @@ describe("the operator token", () => {
   it("lets a service account do its role's work under its own token, until it is revoked", async () => {
     const { base, status } = await secured();
     const create = async (name: string, role: string) => {
-      const response = await fetch(`${base}/v1/service-accounts`, {
-        method: "POST",
-        headers: { ...bearer(OPERATOR), "Content-Type": "application/json" },
-        body: JSON.stringify({ name, role }),
-      });
+      const response = await postJson(`${base}/v1/service-accounts`, { name, role }, { ...bearer(OPERATOR) });
       return { status: response.status, body: Schema.decodeOption(Schema.fromJsonString(Created))(await response.text()) };
     };
     const made = async (name: string, role: string) => Option.getOrThrow((await create(name, role)).body);

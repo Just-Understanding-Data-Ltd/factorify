@@ -5,7 +5,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
 import { CONTROL_PLANE_DEFAULTS } from "@tx-agent-kit/config";
 import {
-  ControlPlaneError,
+  type ControlPlaneError,
   controlPlaneUseCases,
   createConfigStore,
   createSecretsCipher,
@@ -14,15 +14,16 @@ import {
   makeEventBus,
   openSqliteDb,
   type R2S3Config,
+  refuse,
+  runLocalFileMover,
   runMigrations,
   runScheduleTicker,
   type SqliteDb,
-  runLocalFileMover,
   sweepControlPlane,
 } from "@tx-agent-kit/application/control-plane";
-import { sendJson } from "./http-ctx";
-import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired } from "./http-security";
+import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
+import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
 import { handleTransportRoute } from "./routes-transport";
 import { makeUseCaseRouter } from "./use-case-http";
@@ -64,55 +65,12 @@ const expandHome = (p: string): string =>
   p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
 
 const readBody = (req: IncomingMessage): Effect.Effect<string, ControlPlaneError> =>
-  Effect.callback<string, ControlPlaneError>((resume) => {
-    const chunks: Array<Buffer> = [];
-    let total = 0;
-    let settled = false;
-    req.on("data", (chunk: Buffer) => {
-      total += chunk.byteLength;
-      if (settled) {
-        if (total > MAX_DISCARDED_BODY_BYTES) req.destroy();
-        return;
-      }
-      if (total > MAX_BODY_BYTES) {
-        // Stop buffering but keep reading: the rest of the upload is discarded (above) so the
-        // client finishes sending and reads the 413. Closing the socket mid-upload instead made
-        // the client see a reset connection. The HTTP parser knows where this body ends, so the
-        // remainder is never read as a next request and the connection stays usable.
-        settled = true;
-        chunks.length = 0;
-        resume(
-          Effect.fail(
-            new ControlPlaneError({
-              code: "payload_too_large",
-              message: `Request body exceeds ${MAX_BODY_BYTES} bytes limit`,
-            }),
-          ),
-        );
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (!settled) {
-        settled = true;
-        resume(Effect.succeed(Buffer.concat(chunks).toString("utf8")));
-      }
-    });
-    req.on("error", () => {
-      if (!settled) {
-        settled = true;
-        resume(
-          Effect.fail(
-            new ControlPlaneError({
-              code: "bad_request",
-              message: "Request stream aborted",
-            }),
-          ),
-        );
-      }
-    });
-  });
+  collectBody(req, {
+    maxBytes: MAX_BODY_BYTES,
+    cutAfterBytes: MAX_DISCARDED_BODY_BYTES,
+    tooLarge: refuse("payload_too_large", `Request body exceeds ${MAX_BODY_BYTES} bytes limit`),
+    aborted: "Request stream aborted",
+  }).pipe(Effect.map((body) => body.toString("utf8")));
 
 export interface ControlPlaneServerOptions {
   readonly dbPath: string;
@@ -170,20 +128,13 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     // Every worker route skips its bearer check when no token is set, so a control plane
     // reachable from another machine must have one.
     if (!opts.workerBearerToken && !isLoopbackHost(opts.host)) {
-      return yield* new ControlPlaneError({
-        code: "bad_request",
-        message: `Set FACTORIFY_WORKER_TOKEN before binding the control plane to ${opts.host}; without it any caller can act as a worker.`,
-      });
+      return yield* refuse("bad_request", `Set FACTORIFY_WORKER_TOKEN before binding the control plane to ${opts.host}; without it any caller can act as a worker.`);
     }
     // An operator may read every run and set the programs workers start, so once another machine can
     // reach the control plane (its address, or a proxy's host name it answers to) that needs a token.
     const exposed = !isLoopbackHost(opts.host) || (opts.allowedHosts ?? []).length > 0;
     if (!opts.operatorToken && exposed) {
-      return yield* new ControlPlaneError({
-        code: "bad_request",
-        message:
-          "Set FACTORIFY_OPERATOR_TOKEN before binding the control plane beyond loopback or setting FACTORIFY_ALLOWED_HOSTS; without it any caller can act as an operator.",
-      });
+      return yield* refuse("bad_request", "Set FACTORIFY_OPERATOR_TOKEN before binding the control plane beyond loopback or setting FACTORIFY_ALLOWED_HOSTS; without it any caller can act as an operator.");
     }
     if (opts.operatorToken !== undefined) {
       const problem =
@@ -194,7 +145,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
             : opts.workerBearerToken === opts.operatorToken
               ? "FACTORIFY_OPERATOR_TOKEN must differ from FACTORIFY_WORKER_TOKEN, or every worker is an operator"
               : undefined;
-      if (problem !== undefined) return yield* new ControlPlaneError({ code: "bad_request", message: problem });
+      if (problem !== undefined) return yield* refuse("bad_request", problem);
     }
     const resolvedDbPath = expandHome(opts.dbPath);
     const db: SqliteDb = yield* openSqliteDb(resolvedDbPath);
@@ -234,7 +185,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     const { execRepo, runtimeMetrics, backup: runBackup } = useCaseDeps;
     // Seeds the built-in providers too.
     const providers = yield* useCaseDeps.providerCredentials.listProviders().pipe(
-      Effect.mapError(({ code, message }) => new ControlPlaneError({ code, message })),
+      Effect.mapError(({ code, message }) => refuse(code, message)),
     );
     const activeSseResponses = new Set<ServerResponse>();
     const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, tokens);
@@ -303,7 +254,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
             : yield* readBody(req).pipe(
                 Effect.timeoutOrElse({
                   duration: BODY_TIMEOUT,
-                  orElse: () => Effect.fail(new ControlPlaneError({ code: "bad_request", message: "The request body took too long to arrive" })),
+                  orElse: () => Effect.fail(refuse("bad_request", "The request body took too long to arrive")),
                 }),
               );
         const ctx = {

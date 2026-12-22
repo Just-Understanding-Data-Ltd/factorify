@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Effect } from "effect";
-import { ControlPlaneError } from "@tx-agent-kit/application/control-plane";
+import { type ControlPlaneError, refuse } from "@tx-agent-kit/application/control-plane";
 
 export const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",
@@ -41,10 +41,7 @@ export const safeDecodePathSegment = (raw: string, label: string): Effect.Effect
   Effect.try({
     try: () => decodeURIComponent(raw),
     catch: () =>
-      new ControlPlaneError({
-        code: "bad_request",
-        message: `Malformed URL encoding in ${label}`,
-      }),
+      refuse("bad_request", `Malformed URL encoding in ${label}`),
   });
 
 /** The control plane's tokens. Without an operator token, being able to reach it is what admits an operator. */
@@ -80,35 +77,25 @@ export const isOperatorRequest = (authHeader: string | undefined, tokens: Contro
 };
 
 export const operatorRequired = (): ControlPlaneError =>
-  new ControlPlaneError({ code: "unauthorized", message: "Operator token required" });
+  refuse("unauthorized", "Operator token required");
 
 /** Admit a worker, by the shared token or a service account's. Without a shared token anyone may act as one. */
 export const verifyWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> => {
   if (!tokens.worker) return Effect.void;
   const token = presentedToken(authHeader);
   if (token !== undefined && (sameSecret(token, tokens.worker) || tokens.accountRole(token) === "worker")) return Effect.void;
-  return Effect.fail(
-    new ControlPlaneError({
-      code: "unauthorized",
-      message: "Missing or invalid worker Bearer token",
-    }),
-  );
+  return Effect.fail(refuse("unauthorized", "Missing or invalid worker Bearer token"));
 };
 
 export const checkCrossSiteCsrf = (req: IncomingMessage): Effect.Effect<void, ControlPlaneError> => {
   const fetchSite = req.headers["sec-fetch-site"];
   if (fetchSite === "cross-site") {
-    return Effect.fail(
-      new ControlPlaneError({
-        code: "unauthorized",
-        message: "Cross-site state-mutating request rejected",
-      }),
-    );
+    return Effect.fail(refuse("unauthorized", "Cross-site state-mutating request rejected"));
   }
   return Effect.void;
 };
 
-export const sendJsonWithSecurity = (res: ServerResponse, status: number, body: object) => {
+export const sendJson = (res: ServerResponse, status: number, body: object) => {
   res.writeHead(status, {
     ...BASE_SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
