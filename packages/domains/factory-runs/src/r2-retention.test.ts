@@ -12,6 +12,7 @@ describe("R2 SQLite backup retention and bucket listing", () => {
     }
     // Unrelated prefix must never be expired
     entries.push({ key: "artifacts/run-1/final.mp4", lastModifiedIso: "2020-01-01T00:00:00.000Z" });
+    entries.push({ key: "runs/run-1/attempt-1/export.db", lastModifiedIso: "2020-01-01T00:00:00.000Z" });
 
     const expired = selectExpiredSqliteBackups(entries, { keepHourly: 24, keepDaily: 30 });
     expect(expired.length).toBe(10);

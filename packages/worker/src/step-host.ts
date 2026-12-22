@@ -88,7 +88,7 @@ export const makeStepHost = (job: {
         ),
       runCommand: ({ command, stdin, timeoutSec }) =>
         Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), settle),
-      generateMedia: mediaTool({ runtime, runId: run.id, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
+      generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
       publishFile: (path) =>
         Effect.flatMap(publishFile(site, path), settle).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),
     };

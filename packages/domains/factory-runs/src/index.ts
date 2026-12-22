@@ -1,5 +1,6 @@
 export * from "./api";
-export * from "./disk-janitor";
+export * from "./published-file";
+export * from "./local-files";
 export * from "./r2-s3";
 export * from "./r2-retention";
 export * from "./instrumentation";

@@ -29,5 +29,8 @@
     "@tx-agent-kit/spend": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@tx-agent-kit/testing": "workspace:*"
   }
 }

@@ -55,3 +55,18 @@ The dashboard shows each queue's limit and what last lowered it, and every chang
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).
 
 To keep them in Cloudflare R2 instead, give both the control plane and the workers `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+
+Files made before you set up R2, or by workers that share the folder, stay on the control plane's disk. To move them to R2 as well, and free the disk:
+
+```toml
+[storage]
+move_local_files_to_r2 = true
+local_files_max_age_days = 30
+local_files_min_free_gb = 50
+```
+
+This takes the files of runs that ended over 30 days ago. While less than 50 GB is free it takes those of any run that has ended, oldest first, until there is room; `0` looks at age alone. A run that is not over keeps its files, and so do its parent and child runs.
+
+Each file is uploaded, read back from R2 and compared. Only when the bytes are the same is the local copy deleted. The file is still served at the same address, and a run that you send back to an earlier step can still use it as a reference. A command or an agent that opens a `file://` address by itself no longer finds it, so leave this off if your workflows do that. Do not set a lifecycle rule on the bucket that deletes `runs/`: once moved, that is the only copy.
+
+A file that cannot be moved stays where it is, and an alert on the workbench says why: it is not what was recorded, R2 already has another file under its name, it is over 5 GiB, or R2 refused it. It is tried again a day later. Each pass that moved or left something is a `local_files_moved` event.

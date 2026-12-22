@@ -277,6 +277,21 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
   },
   {
     method: "GET",
+    path: "/v1/workers/{workerId}/runs/{runId}/published-file",
+    tag: "Workers",
+    summary: "Read a published file by the file:// address a step was given",
+    description:
+      "For the worker that holds the run's attempt. The address may name a file of any run, and still works after the file has moved from the artifacts folder to R2.",
+    auth: "worker-bearer",
+    queryParams: [
+      { name: "attempt", description: "The attempt the worker claimed (required)" },
+      { name: "uri", description: "The file:// address of the published file (required)" },
+    ],
+    curlExample: `curl -G "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/published-file" -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -d attempt=2 --data-urlencode uri=file:///artifacts/run_123/attempt-1/clip.mp4 -o clip.mp4`,
+    responseExample: "(binary file)",
+  },
+  {
+    method: "GET",
     path: "/v1/runs/{runId}/messages",
     tag: "Runs & DAG",
     summary: "List T3-style agent conversation turns for a run or forked session lineage",

@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
 import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { Effect } from "effect";
 import {
+  type ArtifactSource,
   type ControlPlaneDeps,
   ControlPlaneError,
   type EventBus,
@@ -93,17 +94,9 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
   ctx.res.on("error", cleanup);
 };
 
-/** Stream a run artifact from local disk or R2 with HTTP Range (206/416) and a strict MIME allowlist. */
-const serveArtifact = (
-  ctx: HttpCtx,
-  deps: TransportDeps,
-  rawRunId: string,
-  rawFilename: string,
-): Effect.Effect<void, ControlPlaneError> =>
+/** Stream a stored file from local disk or R2 with HTTP Range (206/416) and a strict MIME allowlist. */
+export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSource): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
-    const runId = yield* safeDecodePathSegment(rawRunId, "runId");
-    const filename = yield* safeDecodePathSegment(rawFilename, "filename");
-    const { mimeType, source } = yield* locateRunArtifact(deps, runId, filename);
     const isHead = ctx.method === "HEAD";
     const rangeHeader = ctx.req.headers.range;
     const mimeHeaders = safeArtifactHeaders(mimeType);
@@ -202,7 +195,10 @@ export const handleTransportRoute = (ctx: HttpCtx, deps: TransportDeps): Effect.
     }
     const artifactMatch = /^\/v1\/artifacts\/([^/]+)\/([^/]+)$/.exec(pathname);
     if ((method === "GET" || method === "HEAD") && artifactMatch) {
-      yield* serveArtifact(ctx, deps, artifactMatch[1] ?? "", artifactMatch[2] ?? "");
+      const runId = yield* safeDecodePathSegment(artifactMatch[1] ?? "", "runId");
+      const filename = yield* safeDecodePathSegment(artifactMatch[2] ?? "", "filename");
+      const { mimeType, source } = yield* locateRunArtifact(deps, runId, filename);
+      yield* sendArtifact(ctx, mimeType, source);
       return true;
     }
     return false;

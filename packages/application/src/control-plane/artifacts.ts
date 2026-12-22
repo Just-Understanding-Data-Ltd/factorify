@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, type RunArtifact, sha256Hex } from "@tx-agent-kit/factory-runs";
+import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, publishedFileAt, publishedR2Key, type RunArtifact, sha256Hex } from "@tx-agent-kit/factory-runs";
 import { putR2Buffer, type R2S3Config } from "./adapters";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
@@ -63,12 +63,7 @@ const findSibling = (
       .at(-1);
     if (!during) return undefined;
     const mimeType = SIBLING_MIME[filename.slice(filename.lastIndexOf(".")).toLowerCase()] ?? "text/markdown";
-    const stored = [runId, `attempt-${during.attempt}`, filename];
-    const path = join(deps.artifactsRoot, ...stored);
-    // A worker without R2 may still share the artifacts folder of a control plane that has it.
-    return deps.r2Config && !existsSync(path)
-      ? { mimeType, source: { kind: "r2", cfg: deps.r2Config, key: ["runs", ...stored].join("/") } }
-      : { mimeType, source: yield* containedLocalFile(deps.artifactsRoot, path) };
+    return { mimeType, source: yield* locatePublishedPath(deps, join(deps.artifactsRoot, runId, `attempt-${during.attempt}`, filename)) };
   });
 
 /**
@@ -91,6 +86,21 @@ const containedLocalFile = (
     return { kind: "local", path: realTarget, size: statSync(realTarget).size };
   });
 
+/**
+ * Where the bytes of a published file are now: at its local path, or in R2 once they have moved there.
+ * What a run's journal saved keeps the `file://` address for good, and a database restored from a
+ * backup has it again. A worker without R2 may also share the folder of a control plane that has it.
+ */
+export const locatePublishedPath = (
+  { artifactsRoot, r2Config }: Pick<ControlPlaneDeps, "artifactsRoot" | "r2Config">,
+  localPath: string,
+): Effect.Effect<Exclude<ArtifactSource, { readonly kind: "record" }>, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const published = existsSync(localPath) ? undefined : publishedFileAt(localPath);
+    if (r2Config && published) return { kind: "r2", cfg: r2Config, key: publishedR2Key(published) } as const;
+    return yield* containedLocalFile(artifactsRoot, localPath);
+  });
+
 /** Find a run's artifact by filename and where its bytes may be served from. */
 export const locateRunArtifact = (
   deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
@@ -109,7 +119,7 @@ export const locateRunArtifact = (
     }
     const mimeType = artifact.mime_type;
     if (artifact.uri.startsWith("file://")) {
-      return { mimeType, source: yield* containedLocalFile(deps.artifactsRoot, artifact.uri.slice("file://".length)) };
+      return { mimeType, source: yield* locatePublishedPath(deps, artifact.uri.slice("file://".length)) };
     }
     if (artifact.backend === "cloudflare-r2" && deps.r2Config) {
       return { mimeType, source: { kind: "r2", cfg: deps.r2Config, key: artifact.storage_key } };

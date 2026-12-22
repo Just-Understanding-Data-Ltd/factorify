@@ -20,6 +20,7 @@ export {
   makeFactoryEventEnvelope,
   probeSingleMediaFile,
   putR2File,
+  sha256OfFile,
   summarizeProbedItems,
 } from "@tx-agent-kit/factory-runs";
 export {

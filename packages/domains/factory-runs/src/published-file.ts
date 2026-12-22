@@ -1,0 +1,29 @@
+/** Where the finished files of a run are kept, on the artifacts disk and in R2. */
+import { isSafeRunId } from "./run-id";
+
+/** A file at `<artifacts root>/<runId>/<folder>/<name>`, or at `runs/<runId>/<folder>/<name>` in R2. */
+export interface PublishedFile {
+  readonly runId: string;
+  /** `attempt-<n>`, or `attachments` for what an operator uploaded. */
+  readonly folder: string;
+  readonly name: string;
+}
+
+const FOLDER = /^(?:attempt-[1-9]\d*|attachments)$/;
+/** Neither hidden, as an upload that is still arriving is, nor a name that Factorify never gives. */
+const NAME = /^[\w-][\w.-]{0,254}$/;
+
+/** Whether Factorify keeps the finished files of a run in a folder of this name. */
+export const isPublishedFolder = (folder: string): boolean => FOLDER.test(folder);
+
+/** The published file that a path, a `file://` address or an `r2://` address ends in, if it is one. */
+export const publishedFileAt = (address: string): PublishedFile | undefined => {
+  const [name, folder, runId] = address.split("/").reverse();
+  if (name === undefined || folder === undefined || runId === undefined) return undefined;
+  return NAME.test(name) && !name.includes("..") && FOLDER.test(folder) && isSafeRunId(runId) ? { runId, folder, name } : undefined;
+};
+
+/** The file's place under the artifacts root, and under `runs/` in R2. */
+export const publishedPath = ({ runId, folder, name }: PublishedFile): string => `${runId}/${folder}/${name}`;
+
+export const publishedR2Key = (file: PublishedFile): string => `runs/${publishedPath(file)}`;

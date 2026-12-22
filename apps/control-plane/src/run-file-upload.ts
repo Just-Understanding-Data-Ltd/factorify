@@ -1,10 +1,13 @@
 import type { IncomingMessage } from "node:http";
 import { Effect } from "effect";
-import { ControlPlaneError, type ControlPlaneDeps, receiveRunFile } from "@tx-agent-kit/application/control-plane";
+import { ControlPlaneError, type ControlPlaneDeps, locateForWorker, receiveRunFile } from "@tx-agent-kit/application/control-plane";
 import { type HttpCtx, sendJson } from "./http-ctx";
+import { sendArtifact } from "./routes-transport";
 import { type ControlPlaneTokens, safeDecodePathSegment, verifyWorker } from "./http-security";
 
 const RUN_FILE_PATH = /^\/v1\/workers\/([^/]+)\/runs\/([^/]+)\/files\/([^/]+)$/;
+
+const PUBLISHED_FILE_PATH = /^\/v1\/workers\/([^/]+)\/runs\/([^/]+)\/published-file$/;
 
 /** After a refusal, how much of the file is read and thrown away so the worker can read the answer. */
 const MAX_DISCARDED_BYTES = 64 * 1024 * 1024;
@@ -50,3 +53,23 @@ export const handleRunFileUpload = (
     sendJson(ctx.res, 201, stored);
     return true;
   }).pipe(Effect.tapError(() => Effect.sync(() => discardRest(ctx.req))));
+
+/** GET /v1/workers/:workerId/runs/:runId/published-file?attempt=N&uri=file://..., for workers only. */
+export const handlePublishedFileRead = (
+  ctx: HttpCtx,
+  deps: Pick<ControlPlaneDeps, "db" | "artifactsRoot" | "r2Config">,
+  tokens: ControlPlaneTokens,
+): Effect.Effect<boolean, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const [, worker, run] = PUBLISHED_FILE_PATH.exec(ctx.pathname) ?? [];
+    if (ctx.method !== "GET" || worker === undefined || run === undefined) return false;
+    yield* verifyWorker(ctx.authHeader, tokens);
+    const source = yield* locateForWorker(deps, {
+      workerId: yield* safeDecodePathSegment(worker, "workerId"),
+      runId: yield* safeDecodePathSegment(run, "runId"),
+      attempt: Number(ctx.query.get("attempt") ?? "0"),
+      uri: ctx.query.get("uri") ?? "",
+    });
+    yield* sendArtifact(ctx, "application/octet-stream", source);
+    return true;
+  });

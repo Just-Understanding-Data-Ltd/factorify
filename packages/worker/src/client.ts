@@ -88,6 +88,7 @@ const RenewLeaseResponseSchema = Schema.Struct({
 
 /** Finishing a run also publishes its result, which can upload text. */
 const JOURNAL_TIMEOUT_MS = 60_000;
+const READ_FILE_TIMEOUT_MS = 5 * 60_000;
 /** The slowest upload worth waiting for, on top of the usual timeout. */
 const MIN_UPLOAD_BYTES_PER_MS = 500;
 
@@ -312,6 +313,19 @@ export const makeControlPlaneClient = (cfg: {
             headers: { "content-type": file.mimeType, "x-artifact-sha256": file.sha256 },
             body,
           })),
+        ),
+      );
+    },
+
+    /** The bytes of a published file, by the `file://` address a step was given, wherever the file is now. */
+    readPublishedFile: (file: { readonly runId: string; readonly attempt: number; readonly uri: string }): Effect.Effect<Uint8Array, WorkerClientError> => {
+      const path = `/v1/workers/${encodeURIComponent(cfg.workerId)}/runs/${encodeURIComponent(file.runId)}/published-file`;
+      return send(`${path}?${new URLSearchParams({ attempt: String(file.attempt), uri: file.uri })}`, undefined, READ_FILE_TIMEOUT_MS).pipe(
+        Effect.flatMap((response) =>
+          Effect.tryPromise({
+            try: () => response.bytes(),
+            catch: (cause) => clientError(path, cause instanceof Error ? cause.message : String(cause)),
+          }),
         ),
       );
     },
