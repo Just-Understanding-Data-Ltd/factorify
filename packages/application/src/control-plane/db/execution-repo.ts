@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { queueAdmitsClaim, queueLimit } from "@tx-agent-kit/queues";
+import { queueAdmitsClaim, queueLimit, type QueueRules } from "@tx-agent-kit/queues";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
@@ -157,13 +157,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   const nextClaimable = (
     capabilities: ReadonlyArray<string>,
     workflows: ReadonlyArray<string>,
-    { at, perRunCapMillicents, adaptive }: { readonly at: string; readonly perRunCapMillicents: number | null; readonly adaptive: boolean },
+    { at, perRunCapMillicents, rules }: { readonly at: string; readonly perRunCapMillicents: number | null; readonly rules: QueueRules },
   ) => {
     const admitted = new Map<string, boolean>();
     const queueAdmits = (queueId: string): boolean => {
       const known = admitted.get(queueId);
       if (known !== undefined) return known;
-      const admits = queueAdmitsClaim(db.orm, queueId, { dayStartIso: utcDayStart(at), perRunCapMillicents, adaptive });
+      const admits = queueAdmitsClaim(db.orm, queueId, { dayStartIso: utcDayStart(at), perRunCapMillicents, rules });
       admitted.set(queueId, admits);
       return admits;
     };
@@ -225,14 +225,14 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       }),
 
     /** Every queue, with how many of its runs run now, how many may, and whether that limit adapts. */
-    listQueues: (adaptive = false) =>
+    listQueues: (rules: QueueRules) =>
       db
         .all(
           QueueWithRunning,
           `SELECT q.*, (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running
            FROM queues q ORDER BY q.kind, q.id`,
         )
-        .pipe(Effect.map((queues) => queues.map((queue) => ({ ...queue, adapting: adaptive, limit: queueLimit(queue, adaptive) })))),
+        .pipe(Effect.map((queues) => queues.map((queue) => ({ ...queue, adapting: rules.adaptive, limit: queueLimit(queue, rules) })))),
 
     getQueue: (id: string) => db.get(QueueRow, `SELECT * FROM queues WHERE id = ?`, [id]),
 
@@ -293,8 +293,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         readonly dailySpendCapMillicents: number | null;
         /** What one run may spend in all, when that is enforced. */
         readonly perRunCapMillicents?: number | null;
-        /** Each queue goes by the limit it found, not by its maximum. */
-        readonly adaptiveQueues?: boolean;
+        readonly queueRules: QueueRules;
         readonly available?: ReadonlyArray<string> | undefined;
         readonly now: Date;
       },
@@ -320,7 +319,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
           const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, {
             at,
             perRunCapMillicents,
-            adaptive: params.adaptiveQueues ?? false,
+            rules: params.queueRules,
           });
           if (!candidate) return null;
           const attempt = candidate.attempts + 1;

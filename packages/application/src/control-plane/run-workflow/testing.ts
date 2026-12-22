@@ -230,7 +230,7 @@ export const useWorkflowTest = (config?: () => FactorifyConfig): void => {
   });
 };
 
-/** Settings under which repeated failures do not pause the queue. */
-export const NEVER_PAUSES = mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } });
+/** Settings under which repeated failures do not slow the queue. */
+export const NEVER_SLOWS = mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } });
 
 export const later = (ms: number) => vi.setSystemTime(Date.now() + ms);

@@ -27,7 +27,7 @@ describe("control-plane request pipeline", () => {
       expect(res.status, `${method} ${path}`).toBe(401);
       expect(await readJson(res, Schema.Json), `${method} ${path}`).toMatchObject({ code: "unauthorized" });
     }
-    const queues = await Effect.runPromise(srv.execRepo.listQueues());
+    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.map((q) => q.id)).toEqual(["default"]);
     expect(queues[0]?.status).toBe("active");
     expect(await Effect.runPromise(srv.schedules.listSchedules())).toEqual([]);
@@ -68,7 +68,7 @@ describe("control-plane request pipeline", () => {
       body: JSON.stringify({ queueId: "other" }),
     });
     expect(await readJson(res, Schema.Json)).toEqual({ ok: true, queueId: "default", status: "paused" });
-    const queues = await Effect.runPromise(srv.execRepo.listQueues());
+    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.find((q) => q.id === "default")?.status).toBe("paused");
   });
 });

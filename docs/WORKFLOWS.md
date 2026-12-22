@@ -434,9 +434,9 @@ const cover = yield* step("cover", drawCover).pipe(Effect.catchTag("StepFailed",
 
 A failure you caught is saved like a result, so the step fails the same way on every replay. You can run a failed run again: finished steps keep their values and failed ones get another try.
 
-`signature` is a short name for the kind of failure, such as `voice_quota`. A queue pauses itself when the same one keeps coming back, so leave ids and times out of it.
+`signature` is a short name for the kind of failure, such as `voice_quota`. When the same one keeps coming back, you get an alert and the queue runs one at a time until a run passes, so leave ids and times out of it.
 
-With [`[adaptive_queues]`](SETTINGS.md#queues-that-find-their-own-limit) on, the signature also tells the queue to run less at once. That takes one of these in it, as whole words: `rate_limit`, `overloaded`, `out_of_memory`, `timeout` or `unreachable`. While such a failure will be tried again, it does not count towards the queue pausing itself:
+With [`[adaptive_queues]`](SETTINGS.md#queues-that-find-their-own-limit) on, the signature also tells the queue to run less at once. That takes one of these in it, as whole words: `rate_limit`, `overloaded`, `out_of_memory`, `timeout` or `unreachable`. While such a failure will be tried again, it does not count as a failure that keeps coming back:
 
 ```ts
 return yield* new StepError({ signature: "renderer_overloaded", message, retryable: true });

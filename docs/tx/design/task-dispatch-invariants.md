@@ -30,7 +30,7 @@ In packages/application/src/control-plane:
 - db/execution-repo.ts: claims a run, renews its lease and releases it, each in one transaction
   (INV-DISPATCH-002 to 009).
 - use-cases/workers.ts and schemas.ts: what a worker must send and what it is told (INV-DISPATCH-001, 005).
-- queues-andon.ts: completions and pushes (INV-DISPATCH-010, 011, 022, 026).
+- queues-andon.ts: completions and pushes (INV-DISPATCH-010, 011, 022, 026, 037).
 - queue-limit.ts: what a finished attempt says about its queue's limit, and which failures are an
   overload (INV-DISPATCH-032 to 036).
 - run-workflow: when a run is left for another worker, keeps what its next step needs (INV-DISPATCH-006).
@@ -105,7 +105,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-033 | While adaptive queues are switched off, the control plane shall admit runs up to max_concurrency and shall leave every queue's limit, streak, cooldown and last signal as they are. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
 | INV-DISPATCH-034 | When runs that were claimed before a queue's limit last came down fail with a congestion signal, or any run does within the cooldown, the control plane shall not lower the limit again. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
 | INV-DISPATCH-035 | When an attempt ends, the control plane shall adjust its queue's limit at most once, in the transaction that ends the attempt, however often its end is reported, and shall not lower it when a run fails with what its child run failed with. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
-| INV-DISPATCH-036 | While queues are adaptive, the control plane shall not count a failed attempt that says the outside is overloaded towards pausing its queue, nor take it for the end of another failure, when its run will be tried again; a run that fails for good shall count. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-036 | While queues are adaptive, the control plane shall not count a failed attempt that says the outside is overloaded towards slowing its queue (INV-DISPATCH-037), nor take it for the end of another failure, when its run will be tried again; a run that fails for good shall count. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-037 | When the same failure ends andon_consecutive_failures attempts of a queue in a row, the control plane shall raise an alert and lease one run of that queue at a time until one passes or fails otherwise, and shall leave the queue active: only an operator pauses a queue, and a failure ends its own run alone. (queues) | integration_test | packages/application/src/control-plane/queues-andon.test.ts |
 
 ## Failure Modes
 

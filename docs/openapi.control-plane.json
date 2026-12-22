@@ -5069,7 +5069,7 @@
           "Workers"
         ],
         "summary": "Lease-fenced end of an attempt: artifact record, rubric score, spend, W3C span & events",
-        "description": "Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). Triggers Andon Cord after 3 consecutive identical failures.",
+        "description": "Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). After 3 identical failures in a row an alert is raised and the queue runs one at a time until a run passes; it never stops by itself.",
         "security": [
           {
             "workerBearer": []
@@ -5196,7 +5196,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "List all queues with how much runs now, how much may, and Andon failure counters",
+        "summary": "List all queues with how much runs now, how much may, and identical failures in a row",
         "description": "`running` runs of at most `limit` may run at once. With `[adaptive_queues]` on, `adapting` is true, `limit` moves between `min_concurrency` and `max_concurrency`, and `last_signal` says why it last came down. Otherwise `limit` is `max_concurrency`.",
         "security": [
           {
@@ -7303,7 +7303,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "List Andon Cord and operational alerts",
+        "summary": "List operational alerts",
         "description": "Returns active and acknowledged alerts triggered by consecutive failures or health checks.",
         "security": [
           {
