@@ -22,7 +22,7 @@ export const QueueRowSchema = Schema.Struct({
   updated_at: Schema.String,
   payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
   running: Schema.Number,
-  /** How many may run at once now: `max_concurrency`, or less while the limit adapts. */
+  /** How many may run at once now: `max_concurrency`, or less while the limit adapts or the same failure keeps coming back. */
   limit: Schema.Number,
   adapting: Schema.Boolean,
   last_signal: NullableString,

@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { AGENT_PROTOCOLS, currentProtocol, PROVIDER_CATALOG } from "./catalog";
+import { AGENT_PROTOCOLS, currentProtocol, infoForProtocol, PROVIDER_CATALOG } from "./catalog";
 import { AGENT_PROVIDERS, providerById, providerForProtocol } from "./index";
 
 describe("the built-in providers", () => {
@@ -19,7 +19,9 @@ describe("the built-in providers", () => {
 
   // The workbench shows the sentence in place of a button that could only fail.
   it("each say how to sign in when nobody can start that from the workbench", () => {
-    for (const { info, signIn } of AGENT_PROVIDERS) expect([info.id, info.signInElsewhere !== undefined]).toEqual([info.id, signIn?.login === undefined]);
+    for (const { info, signIn } of AGENT_PROVIDERS) {
+      expect([info.id, infoForProtocol(info.protocol)?.signInElsewhere !== undefined]).toEqual([info.id, signIn?.login === undefined]);
+    }
   });
 
   // Databases hold these. Changing one would leave its sessions and keys without a provider.
