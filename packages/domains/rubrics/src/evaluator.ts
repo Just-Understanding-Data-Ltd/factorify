@@ -12,6 +12,8 @@ export interface JudgeAlignmentMetrics {
   readonly cohensKappa: number;
 }
 
+const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+
 export const computeJudgeAlignment = (
   pairs: ReadonlyArray<AlignmentPair>,
 ): JudgeAlignmentMetrics => {
@@ -45,9 +47,9 @@ export const computeJudgeAlignment = (
 
   return {
     totalPairs: n,
-    agreementRate: Math.round(po * 1000) / 1000,
-    falsePositiveRate: fp + tn > 0 ? Math.round((fp / (fp + tn)) * 1000) / 1000 : 0,
-    falseNegativeRate: fn + tp > 0 ? Math.round((fn / (fn + tp)) * 1000) / 1000 : 0,
-    cohensKappa: Math.round(kappa * 1000) / 1000,
+    agreementRate: round3(po),
+    falsePositiveRate: fp + tn > 0 ? round3(fp / (fp + tn)) : 0,
+    falseNegativeRate: fn + tp > 0 ? round3(fn / (fn + tp)) : 0,
+    cohensKappa: round3(kappa),
   };
 };

@@ -1,4 +1,4 @@
-import { argMax, makePrng, sampleBeta } from "./allocator";
+import { argMax, makePrng, round3, sampleBeta } from "./sampling";
 
 export type ArmRole = "baseline" | "mipro" | "gepa" | "explore";
 
@@ -29,15 +29,13 @@ export const computeBetaCredibleInterval95 = (alpha: number, beta: number): Beta
   const variance = (a * b) / (sum * sum * (sum + 1));
   const halfWidth = 1.96 * Math.sqrt(variance);
   return {
-    mean: Math.round(mean * 1000) / 1000,
-    ciLow: Math.max(0, Math.round((mean - halfWidth) * 1000) / 1000),
-    ciHigh: Math.min(1, Math.round((mean + halfWidth) * 1000) / 1000),
+    mean: round3(mean),
+    ciLow: Math.max(0, round3(mean - halfWidth)),
+    ciHigh: Math.min(1, round3(mean + halfWidth)),
   };
 };
 
-/**
- * Outer-loop Thompson Sampling with ~10% minimum allocation floor so no active path starves early.
- */
+/** Thompson sampling in which an arm below its minimum share of posts (10%) goes first, so none starves early. */
 export const selectOuterLoopArm = (params: {
   readonly arms: ReadonlyArray<TwoLevelArmState>;
   readonly minShareFloor?: number;
@@ -52,7 +50,6 @@ export const selectOuterLoopArm = (params: {
   const minShare = Math.max(0, Math.min(0.25, 1 / Math.max(1, active.length), requestedFloor));
   const totalPosts = active.reduce((acc, a) => acc + a.windowPosts, 0);
 
-  // Enforce ~10% minimum allocation floor across active arms
   if (totalPosts > 0) {
     const [pick] = active
       .filter((a) => a.windowPosts / totalPosts < minShare)
@@ -68,13 +65,12 @@ export const selectOuterLoopArm = (params: {
   const { best, bestScore: bestDraw } = argMax(firstActive, restActive, (arm) =>
     sampleBeta(arm.alpha, arm.beta, rng),
   );
-  return { arm: best, reason: "thompson", draw: Math.round(bestDraw * 1000) / 1000 };
+  return { arm: best, reason: "thompson", draw: round3(bestDraw) };
 };
 
 /**
- * Version-freeze & Kill-and-Spawn evaluator:
- * - Freezes each arm for `freezeWindowPosts` (default 20) before inner-loop v2 promotion or retirement.
- * - Retires any eligible arm whose 95% credible interval sits ENTIRELY below the leader's ciLow.
+ * Which arms to retire and which are ready for a new version. An arm is left alone for its first
+ * `freezeWindowPosts` posts; after that it is retired when its whole 95% interval is below the leader's.
  */
 export const evaluateKillAndSpawn = (params: {
   readonly arms: ReadonlyArray<TwoLevelArmState>;
@@ -116,14 +112,13 @@ export const evaluateKillAndSpawn = (params: {
   };
 };
 
-/** User-defined funnel step mapped to any custom metric key. */
 export interface FunnelStepDefinition {
   readonly stageId: string;
   readonly metricKey: string;
   readonly label: string;
 }
 
-/** User-defined funnel specification built from custom metrics. */
+/** A funnel over a factory's own metrics. */
 export interface FunnelDefinition {
   readonly id: string;
   readonly name: string;
@@ -131,7 +126,7 @@ export interface FunnelDefinition {
   readonly steps: ReadonlyArray<FunnelStepDefinition>;
 }
 
-/** Shipped reusable example templates (users can copy, customize, or define their own). */
+/** Examples to copy. */
 export const FUNNEL_TEMPLATES = {
   shortFormVideo: {
     id: "template-short-form-video",
@@ -182,15 +177,12 @@ export interface FunnelAttributionResult {
 }
 
 const safeRatio = (num: number, den: number): number =>
-  den > 0 ? Math.max(0, Math.min(1, Math.round((num / den) * 1000) / 1000)) : 0;
+  den > 0 ? Math.max(0, Math.min(1, round3(num / den))) : 0;
 
-/**
- * Computes conditional stage attribution P(step[i] | step[i-1]) for ANY user-defined funnel
- * and custom metrics map so one stage is never blamed for another stage's losses.
- */
 const safeCount = (v: number | undefined): number =>
   typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : 0;
 
+/** Rates each step against the step before it, so one stage is never blamed for another's losses. */
 export const computeFunnelAttribution = (
   funnel: FunnelDefinition,
   metrics: Readonly<Record<string, number>>,
@@ -224,7 +216,7 @@ export const computeFunnelAttribution = (
   return { funnelId: funnel.id, entryCount, overallRate, steps, bottleneckStageId };
 };
 
-/** Concise per-stage textual feedback fed directly into GEPA's reflection prompt. */
+/** The funnel as text for GEPA's reflection prompt. */
 export const formatStageAttributionForGepa = (result: FunnelAttributionResult): string => {
   const summary = result.steps
     .map((s) => `${s.stageId}(${s.label})=${Math.round(s.conditionalRate * 100)}%`)

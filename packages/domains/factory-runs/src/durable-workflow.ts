@@ -23,8 +23,8 @@
  * same BEGIN IMMEDIATE transaction.
  */
 import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
-import { Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { Effect, Option } from "effect";
+import { decodeJson, sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 import {
   applyApprovalDecision,
@@ -291,12 +291,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       const reserved = reservedNameError(signalName);
       if (reserved) return yield* reserved;
       const payloadJson = params.payloadJson?.trim() ? params.payloadJson.trim() : "{}";
-      yield* Effect.try({
-        try: () => {
-          JSON.parse(payloadJson);
-        },
-        catch: () => new DurableWorkflowError({ code: "bad_request", message: "payloadJson must be valid JSON" }),
-      });
+      if (Option.isNone(decodeJson(payloadJson))) {
+        return yield* new DurableWorkflowError({ code: "bad_request", message: "payloadJson must be valid JSON" });
+      }
       const payloadBytes = new TextEncoder().encode(payloadJson).byteLength;
       if (payloadBytes > params.limits.signalPayloadMaxBytes) {
         return yield* new DurableWorkflowError({

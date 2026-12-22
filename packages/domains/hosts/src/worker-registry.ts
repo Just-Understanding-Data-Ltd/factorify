@@ -47,10 +47,6 @@ const HEARTBEAT_HISTORY_LIMIT = 60;
 
 const attempt = sqliteAttempt((failure) => new WorkerRegistryError(failure));
 
-/** The worker's status, or undefined when it is not registered. Joins the caller's transaction. */
-export const workerStatus = (db: ControlPlaneSqlite, workerId: string): WorkerStatus | undefined =>
-  db.select({ status: workers.status }).from(workers).where(eq(workers.worker_id, workerId)).get()?.status;
-
 /** What claim checks about a worker: its registration and how many leases it already holds. */
 export interface WorkerClaimProfile {
   readonly status: WorkerStatus;

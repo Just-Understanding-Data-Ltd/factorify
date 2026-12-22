@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { minutesAgo, openTestDb, run } from "@tx-agent-kit/testing/testing";
 import { workerHeartbeats, workers } from "./schema";
 import { createWorkerHeartbeatsFactory, createWorkersFactory } from "./testing";
-import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds, workerStatus } from "./worker-registry";
+import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds } from "./worker-registry";
 
 const setup = () => {
   const { db } = openTestDb(workers, workerHeartbeats);
-  return { db, registry: makeWorkerRegistry(db) };
+  const statusOf = (id: string) => db.select({ status: workers.status }).from(workers).where(eq(workers.worker_id, id)).get()?.status;
+  return { db, statusOf, registry: makeWorkerRegistry(db) };
 };
 
 const register = { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: ["video"] };
@@ -46,7 +47,7 @@ describe("worker registry", () => {
   });
 
   it("a heartbeat brings an offline worker online, keeps a draining one draining and keeps omitted measurements", async () => {
-    const { db, registry } = setup();
+    const { db, registry, statusOf } = setup();
     await run(registry.register(register));
     await run(registry.heartbeat("w1", { inFlight: 1, cwnd: 3, rttEwmaMs: 40, ramFreeGb: 8, swapUsedMb: 10, diskFreeGb: 100 }));
     markWorkerOffline(db, "w1");
@@ -64,7 +65,7 @@ describe("worker registry", () => {
 
     expect(await run(registry.drain("w1"))).toBe(true);
     await run(registry.heartbeat("w1", { inFlight: 0 }));
-    expect(workerStatus(db, "w1")).toBe("draining");
+    expect(statusOf("w1")).toBe("draining");
 
     // A sample without a cwnd records 1, whatever the worker last reported.
     const samples = db.select().from(workerHeartbeats).all();
@@ -72,25 +73,25 @@ describe("worker registry", () => {
   });
 
   it("keeps a drained worker drained when it only changes what it offers, until it starts again", async () => {
-    const { db, registry } = setup();
+    const { db, registry, statusOf } = setup();
     await run(registry.register(register));
     await run(registry.drain("w1"));
     await run(registry.register({ ...register, capabilities: ["video", "agent:codex"], refresh: true }));
     expect((await run(registry.list()))[0]).toMatchObject({ status: "draining", capabilities_json: '["video","agent:codex"]' });
 
     await run(registry.register(register));
-    expect(workerStatus(db, "w1")).toBe("online");
+    expect(statusOf("w1")).toBe("online");
     markWorkerOffline(db, "w1");
     await run(registry.register({ ...register, refresh: true }));
-    expect(workerStatus(db, "w1")).toBe("online");
+    expect(statusOf("w1")).toBe("online");
   });
 
   it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {
-    const { db, registry } = setup();
+    const { db, registry, statusOf } = setup();
     expect(await run(registry.heartbeat("ghost", { inFlight: 0 }))).toBe(false);
     expect(await run(registry.drain("ghost"))).toBe(false);
     expect(db.select().from(workerHeartbeats).all()).toEqual([]);
-    expect(workerStatus(db, "ghost")).toBeUndefined();
+    expect(statusOf("ghost")).toBeUndefined();
   });
 
   it("keeps the newest 120 samples of the beating worker and leaves other workers' samples alone", async () => {

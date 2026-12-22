@@ -1,11 +1,11 @@
-import { readJsonPath, type JsonVal } from "./json-path";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Schema } from "effect";
+import { readJsonPath } from "./json-path";
 import type { WebhookFilterRule, WebhookPayloadMapEntry } from "./webhook-trigger-schema";
 
-/**
- * Constant-time HMAC-SHA256 webhook signature verification.
- * Accepts GitHub/Stripe-style "sha256=<hex>" as well as raw hex digests.
- */
+const hmacHex = (text: string, secret: string): string => createHmac("sha256", secret).update(text, "utf8").digest("hex");
+
+/** Whether a signature header, "sha256=<hex>" or the bare hex, is the body's HMAC-SHA256. Compared in constant time. */
 export const verifyWebhookHmacSha256 = (
   rawBody: string,
   secret: string,
@@ -14,17 +14,14 @@ export const verifyWebhookHmacSha256 = (
   if (!signatureHeader || !secret) return false;
   const cleaned = signatureHeader.trim().replace(/^sha256=/i, "");
   if (!/^[0-9a-fA-F]{64}$/.test(cleaned)) return false;
-  const expected = createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-  const a = Buffer.from(cleaned.toLowerCase(), "utf8");
-  const b = Buffer.from(expected.toLowerCase(), "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  return timingSafeEqual(Buffer.from(cleaned, "hex"), Buffer.from(hmacHex(rawBody, secret), "hex"));
 };
 
 export const signWebhookPayload = (rawBody: string, secret: string): string =>
-  `sha256=${createHmac("sha256", secret).update(rawBody, "utf8").digest("hex")}`;
+  `sha256=${hmacHex(rawBody, secret)}`;
 
 export const matchesWebhookFilters = (
-  payload: Readonly<Record<string, JsonVal>>,
+  payload: Readonly<Record<string, Schema.Json>>,
   rules: ReadonlyArray<WebhookFilterRule>,
 ): { readonly matched: boolean; readonly failedRule?: string } => {
   for (const rule of rules) {
@@ -64,11 +61,11 @@ export const matchesWebhookFilters = (
 };
 
 export const mapWebhookToFactoryPayload = (
-  rawPayload: Readonly<Record<string, JsonVal>>,
+  rawPayload: Readonly<Record<string, Schema.Json>>,
   entries: ReadonlyArray<WebhookPayloadMapEntry>,
-): Readonly<Record<string, JsonVal>> => {
+): Readonly<Record<string, Schema.Json>> => {
   if (entries.length === 0) return rawPayload;
-  const out: Record<string, JsonVal> = {};
+  const out: Record<string, Schema.Json> = {};
   for (const entry of entries) {
     const val = readJsonPath(rawPayload, entry.sourcePath);
     if (val !== undefined) {

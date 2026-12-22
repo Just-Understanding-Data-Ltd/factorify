@@ -104,7 +104,6 @@ const filterRulesOf = (row: WebhookTrigger): ReadonlyArray<WebhookFilterRule> =>
 const payloadMapOf = (row: WebhookTrigger): ReadonlyArray<WebhookPayloadMapEntry> =>
   Option.getOrElse(decodePayloadMap(row.payload_map_json), () => []);
 
-
 const toView = (row: WebhookTrigger): WebhookTriggerView => ({
   id: row.id,
   name: row.name,
@@ -194,21 +193,23 @@ const ingestInTx = (
     .where(eq(webhookTriggers.id, trigger.id))
     .run();
 
-  const logId = newHexId("whd", 10);
-  if (!filterCheck.matched) {
-    const detail = `Filtered out (failed rule: ${filterCheck.failedRule ?? "filter"})`;
-    tx.insert(webhookDeliveries)
+  const log = (status: "enqueued" | "filtered", enqueuedRunId: string | null, detail: string) =>
+    tx
+      .insert(webhookDeliveries)
       .values({
-        id: logId,
+        id: newHexId("whd", 10),
         trigger_id: trigger.id,
         delivery_key: deliveryKey,
         signed_sha256: signedSha256,
-        status: "filtered",
-        enqueued_run_id: null,
+        status,
+        enqueued_run_id: enqueuedRunId,
         detail,
         created_at: now,
       })
       .run();
+  if (!filterCheck.matched) {
+    const detail = `Filtered out (failed rule: ${filterCheck.failedRule ?? "filter"})`;
+    log("filtered", null, detail);
     return { status: "filtered", detail };
   }
 
@@ -223,7 +224,7 @@ const ingestInTx = (
     (typeof mapped["topic"] === "string" && mapped["topic"]) ||
     (typeof mapped["title"] === "string" && mapped["title"]) ||
     `${trigger.name} (${deliveryKey.slice(0, 12)})`;
-  const inputSha256 = createHash("sha256").update(JSON.stringify(mapped)).digest("hex");
+  const inputSha256 = sha256(JSON.stringify(mapped));
 
   // Claim only takes runs whose queue row exists, so make sure the trigger's queue does.
   ensureIntakeQueue(tx, { id: trigger.queue_id, ...WEBHOOK_QUEUE, updatedAt: now });
@@ -248,18 +249,7 @@ const ingestInTx = (
     createdAt: now,
   });
 
-  tx.insert(webhookDeliveries)
-    .values({
-      id: logId,
-      trigger_id: trigger.id,
-      delivery_key: deliveryKey,
-      signed_sha256: signedSha256,
-      status: "enqueued",
-      enqueued_run_id: runId,
-      detail: `Enqueued run ${runId} on ${trigger.factory_id}`,
-      created_at: now,
-    })
-    .run();
+  log("enqueued", runId, `Enqueued run ${runId} on ${trigger.factory_id}`);
 
   tx.update(webhookTriggers)
     .set({ matched_deliveries: sql`${webhookTriggers.matched_deliveries} + 1`, updated_at: now })
@@ -291,7 +281,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
           const id = newHexId("wh", 10);
           const signingSecret =
             input.signingSecret?.trim() ||
-            `whsec_${Array.from(randomBytes(20), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+            `whsec_${randomBytes(20).toString("hex")}`;
           tx.insert(webhookTriggers)
             .values({
               id,
@@ -317,9 +307,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
         },
         { behavior: "immediate" },
       ),
-    ).pipe(
-      Effect.flatMap(orFail),
-    );
+    ).pipe(Effect.flatMap(orFail));
   },
 
   /** Apply the given changes; an absent field keeps its value. Null when the trigger does not exist. */
