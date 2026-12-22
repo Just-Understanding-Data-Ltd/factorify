@@ -14,12 +14,14 @@ import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
-import type { WorkerRuntimeConfig } from "./executors";
+import type { WorkerRuntimeConfig } from "./runtime-config";
 import { makeLaneKeeper } from "./lane-keeper";
-import { mediaCapabilities } from "./media";
+import { mediaCapabilities, mediaFromEnv } from "./media";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
+import { fakeControlPlanes } from "./test-support";
 
+const fake = fakeControlPlanes();
 const dirs: Array<string> = [];
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -27,7 +29,7 @@ afterEach(() => {
 });
 
 let runs = 0;
-const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig> }) => {
+const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig>; readonly url?: string }) => {
   const dir = mkdtempSync(join(tmpdir(), "worker-media-"));
   const runId = `run_media_${process.pid}_${(runs += 1)}`;
   dirs.push(dir, stageFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
@@ -35,10 +37,10 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
   const { media } = options;
   const host = makeStepHost({
     run: { id: runId, factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
-    // Nothing here speaks to a control plane.
-    client: makeControlPlaneClient({ baseUrl: "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
-    runtime: { remotionCacheDir: join(dir, "remotion"), scratchDir: join(dir, "scratch"), artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
-    lanes: makeLaneKeeper([], undefined, mediaCapabilities({ media })),
+    // Without a control plane a file has no labels, and nothing else is missing.
+    client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
+    runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
+    lanes: makeLaneKeeper([], undefined, mediaCapabilities(media)),
     signal: new AbortController().signal,
     spendLimits: options.spendLimits,
     ledger,
@@ -77,6 +79,13 @@ describe("generate on a worker", () => {
     expect(readFileSync(fileURLToPath(uri))).toEqual("bytes" in content ? content.bytes : undefined);
     expect(ledger.total()).toBe(3500);
     expect(ledger.owed()).toEqual([]);
+  });
+
+  it("tells the control plane the size of what it made", async () => {
+    const cp = await fake();
+    const flow = workflow("film", options, () => step("still", made, generate({ kind: "image", model: fakeImage, prompt: "A crab" })));
+    await machine({ media: [fakeMedia()], url: cp.url }).attempt(flow, memoryRun({ workflow: flow, input: null }));
+    expect(cp.sent("enrichments")).toMatchObject([{ enricherId: "core-media-probe", tags: ["image", "1:1"] }]);
   });
 
   it("does not let calls made at once pass the run's limit together", async () => {
@@ -136,6 +145,12 @@ describe("generate on a worker", () => {
     expect(provider.paid).toHaveLength(2);
     expect(memory.outcome()).toMatchObject({ ok: true });
   });
+});
+
+it("offers the providers whose key is in the environment", () => {
+  expect(mediaCapabilities(mediaFromEnv({ ELEVENLABS_API_KEY: "sk-secret" }))).toEqual(["media:elevenlabs"]);
+  expect(mediaFromEnv({ ELEVENLABS_API_KEY: " " })).toEqual([]);
+  expect(mediaFromEnv({})).toEqual([]);
 });
 
 it("keeps the keys of media providers from agents and commands", () => {

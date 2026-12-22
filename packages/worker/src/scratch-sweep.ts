@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/** Folders untouched for a week are removed: long enough to recover a failed upload by hand. */
+/** Folders untouched for a week are removed: long enough to recover by hand a file that could not be published. */
 export const SCRATCH_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 
 const MAX_DEPTH = 4;
@@ -18,10 +18,9 @@ const newestMtimeMs = (path: string, depth: number): number => {
 };
 
 /**
- * Remove job folders and agent workspaces under each root that nothing has touched for
- * maxAgeMs. Job folders kept after a failed R2 upload and agent workspaces are
- * otherwise never removed. Loose files and missing roots are left alone. Returns the
- * removed paths; a folder that cannot be read or removed is skipped.
+ * Remove the runs' folders under each root that nothing has touched for maxAgeMs; nothing else
+ * removes them. Loose files and missing roots are left alone. Returns the removed paths; a folder
+ * that cannot be read or removed is skipped.
  */
 export const sweepStaleScratch = (
   roots: ReadonlyArray<string>,

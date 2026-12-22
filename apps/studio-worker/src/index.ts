@@ -1,9 +1,9 @@
 /** The worker as a service: everything it needs comes from its environment and the plugin files on its disk. */
 import { hostname } from "node:os";
 import { resolve } from "node:path";
-import { createWorker, loadWorkflows } from "@tx-agent-kit/worker";
+import { createWorker, loadWorkflows, mediaFromEnv } from "@tx-agent-kit/worker";
 import { Effect, Exit, Fiber, Option } from "effect";
-import { lanesFromEnv, missingR2Settings, r2FromEnv, workerNumbersFromEnv } from "./settings";
+import { lanesFromEnv, r2FromEnv, workerNumbersFromEnv } from "./settings";
 
 const main = (env: Readonly<Record<string, string | undefined>>): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -14,11 +14,7 @@ const main = (env: Readonly<Record<string, string | undefined>>): Effect.Effect<
       });
     const numbers = workerNumbersFromEnv(env);
     if (!numbers.ok) return yield* refuse(`${numbers.invalid.join(", ")} must be a whole number (see the minimums in settings.ts)`);
-    const { maxRenderConcurrency, pollIntervalMs, heartbeatIntervalMs } = numbers.values;
-    const missingR2 = missingR2Settings(env);
-    if (missingR2.length > 0) {
-      process.stderr.write(`Factorify Studio Worker claims only runs with a workflow or a stage plan: missing ${missingR2.join(", ")}\n`);
-    }
+    const { pollIntervalMs, heartbeatIntervalMs } = numbers.values;
     const { workflows, problems } = yield* loadWorkflows(env["FACTORIFY_VERTICALS_DIR"] ?? resolve(process.cwd(), "verticals"));
     for (const problem of problems) yield* Effect.logError(problem);
 
@@ -31,10 +27,10 @@ const main = (env: Readonly<Record<string, string | undefined>>): Effect.Effect<
       name: env["FACTORIFY_WORKER_NAME"] ?? "Compute Worker",
       hostSlug: env["FACTORIFY_HOST_SLUG"] ?? host,
       workflows,
-      lanes: lanesFromEnv(env, maxRenderConcurrency),
+      lanes: lanesFromEnv(env),
       artifactsRoot: env["FACTORIFY_ARTIFACTS_ROOT"],
       r2: r2FromEnv(env),
-      elevenLabsApiKey: env["ELEVENLABS_API_KEY"],
+      media: mediaFromEnv(env),
       pollIntervalMs,
       heartbeatIntervalMs,
       onStarted: ({ workerId, workflows: registered }) =>

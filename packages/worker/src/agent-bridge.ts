@@ -2,17 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  agentWorkspacePath,
-  type ClaimSpendLimits,
-  paidCallRefusal,
-  pendingOperatorTurn,
-} from "@tx-agent-kit/application/control-plane/worker";
+import { type ClaimSpendLimits, paidCallRefusal } from "@tx-agent-kit/application/control-plane/worker";
 import { boundedTurn, type ChatMessage, makeTurnLog, type TurnFailure, type TurnOutput, type WantedSettings } from "@tx-agent-kit/provider-core";
 import { providerForProtocol } from "@tx-agent-kit/provider-registry";
 import { Duration, Effect } from "effect";
 import type { AgentSession, AgentThread, ClaimedRun, ControlPlaneClient, ProviderCredential, RunHierarchy } from "./client";
-import type { ExecutionOutcome } from "./executors";
+import type { ExecutionOutcome } from "./runtime-config";
 import { setupOf } from "./instance-models";
 import { thisHost } from "./oauth-driver";
 
@@ -23,7 +18,7 @@ export interface AgentTurnOutcome extends ExecutionOutcome {
   readonly answer?: string;
 }
 
-/** Default parent folder for per-attempt agent workspaces; the worker sweeps stale ones. */
+/** Holds a folder for each run, which its steps and their agents share; the worker sweeps stale ones. */
 export const DEFAULT_AGENT_WORKSPACE_ROOT = join(tmpdir(), "factorify-agent-workspaces");
 
 /** The kind of failure a turn's outcome carries. */
@@ -84,7 +79,6 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       return {
         ok: false,
         stageId,
-        stageKind: "agent",
         durationMs: 0,
         errorSignature: "unknown_agent_protocol",
         errorMessage: `This worker has no agent for the protocol "${requestedProtocol}"`,
@@ -102,7 +96,6 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       return {
         ok: false,
         stageId,
-        stageKind: "agent",
         durationMs: Date.now() - t0,
         providerId,
         errorSignature: "agent_not_configured",
@@ -155,7 +148,6 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const leaseLost = (): ExecutionOutcome => ({
       ok: false,
       stageId,
-      stageKind: "agent",
       durationMs: Date.now() - t0,
       providerId,
       costMillicents: 0,
@@ -174,7 +166,6 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       return {
         ok: false,
         stageId,
-        stageKind: "agent",
         durationMs: Date.now() - t0,
         providerId,
         ...(refusal ?? {
@@ -331,7 +322,6 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     return {
       ok,
       stageId,
-      stageKind: "agent",
       durationMs,
       providerId,
       // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
@@ -339,45 +329,4 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       ...(ok ? { answer } : {}),
       ...(failure ? { errorSignature: signatureOf(failure, providerId), errorMessage: failure.message } : {}),
     };
-  });
-
-/**
- * Inspect a claimed run to see if it was queued/resumed by an operator sending a chat turn
- * in the T3-style Agent Thread drawer. If the latest message in agentThread is a pending
- * operator turn (text or attachments), run it. Null when there is none.
- */
-export const tryExecutePendingAgentTurn = (
-  run: ClaimedRun,
-  client: ControlPlaneClient,
-  opts?: {
-    readonly workspacePath?: string;
-    readonly signal?: AbortSignal;
-    readonly spendLimits?: ClaimSpendLimits;
-  },
-): Effect.Effect<AgentTurnOutcome | null> =>
-  Effect.gen(function* () {
-    const read = yield* client.getRunHierarchy(run.id).pipe(Effect.result);
-    const refused = (errorSignature: string, errorMessage: string): AgentTurnOutcome => ({
-      ok: false,
-      stageId: run.current_stage || "build",
-      stageKind: "agent",
-      durationMs: 0,
-      errorSignature,
-      errorMessage,
-    });
-    // Only a successful read with no pending chat turn falls through to the render pipeline;
-    // an unreadable hierarchy must not start a paid render in place of the operator's turn.
-    if (read._tag === "Failure") return refused("hierarchy_unavailable", `Could not read run hierarchy: ${read.failure.message}`);
-    const hierarchy = read.success;
-    const message = pendingOperatorTurn(hierarchy.agentThread);
-    if (message === undefined) return null;
-    const workspacePath = agentWorkspacePath(
-      opts?.workspacePath && opts.workspacePath !== "/" ? opts.workspacePath : DEFAULT_AGENT_WORKSPACE_ROOT,
-      run.id,
-      run.attempts,
-    );
-    // The run id names the agent's workspace folder; "." or ".." would put the CLI in its parent.
-    if (workspacePath === undefined) return refused("invalid_run_id", "Rejected unsafe runId on worker");
-    const session = hierarchy.sessions.find((s) => s.session_id === message.session_id) ?? hierarchy.sessions[0];
-    return yield* runAgentTurn({ run, client, hierarchy, message, session, workspacePath, signal: opts?.signal, spendLimits: opts?.spendLimits });
   });

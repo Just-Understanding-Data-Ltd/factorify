@@ -3,13 +3,12 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeMedia, memoryNotes } from "@tx-agent-kit/media-core/testing";
-import { workflow } from "@tx-agent-kit/sdk";
 import type { runWorkflow } from "@tx-agent-kit/sdk/engine";
-import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
-import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support";
+import { mediaFromEnv } from "./media";
+import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
 
 const fake = fakeControlPlanes();
 const workers: Array<Fiber.Fiber<never, { readonly message: string }>> = [];
@@ -26,20 +25,8 @@ const tempDir = () => {
 
 type Engine = typeof runWorkflow;
 
-const tea = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed("done"));
-const job = (id: string, workflow: WorkflowRef = tea) => ({
-  id,
-  factory_id: "lab",
-  queue_id: "default",
-  arm_id: "a",
-  title: id,
-  current_stage: "tea",
-  manifest_json: JSON.stringify({ workflow }),
-  attempts: 2,
-});
-
 interface Shift {
-  readonly jobs?: ReadonlyArray<ReturnType<typeof job>>;
+  readonly jobs?: ReadonlyArray<ReturnType<typeof claimedRun>>;
   readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined;
   readonly options?: Partial<WorkerOptions>;
   /** What the engine does; it finishes the run by default. */
@@ -104,7 +91,7 @@ describe("createWorker", () => {
       { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1"] },
     ]);
     expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
-    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"], plannedOnly: true }));
+    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"] }));
     await stop();
     expect(cp.sent("deregister")).toHaveLength(1);
     const claims = cp.sent("claim").length;
@@ -113,7 +100,7 @@ describe("createWorker", () => {
   });
 
   it("registers the providers of media it has a key for, and no others", async () => {
-    const { cp, started, stop } = await shift({ options: { elevenLabsApiKey: "sk-secret", media: [fakeMedia()] } });
+    const { cp, started, stop } = await shift({ options: { media: [...mediaFromEnv({ ELEVENLABS_API_KEY: "sk-secret" }), fakeMedia()] } });
     expect(started?.capabilities).toEqual(["media:elevenlabs", "media:fake"]);
     expect(cp.sent("register")).toMatchObject([{ capabilities: ["agent", "gpu", "media:elevenlabs", "media:fake"] }]);
     expect(JSON.stringify(cp.calls)).not.toContain("sk-secret");
@@ -148,7 +135,7 @@ describe("a run of a typed workflow", () => {
   it("is given to the engine with its lease, and needs no report once the engine ended it", async () => {
     const seen: Array<string> = [];
     const { cp, until } = await shift({
-      jobs: [job("run_a")],
+      jobs: [claimedRun("run_a")],
       engine: ({ name, version }, { journal }) => {
         seen.push(`${name}@${version} ${journal.runId} ${journal.attempt}`);
         return Effect.as(journal.finish({ outcome: { ok: true, value: "done" } }), { end: "finished", status: "passed" });
@@ -163,7 +150,7 @@ describe("a run of a typed workflow", () => {
   it("leaves lanes to other runs, and the worker claims beside it", async () => {
     const running = new Set<string>();
     const { cp, until } = await shift({
-      jobs: [job("run_a"), job("run_b")],
+      jobs: [claimedRun("run_a"), claimedRun("run_b")],
       engine: (_, { journal, host }) =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -175,8 +162,8 @@ describe("a run of a typed workflow", () => {
     });
     await until(() => expect([...running]).toEqual(["run_a", "run_b"]));
     expect(cp.sent("claim").slice(0, 2)).toEqual([
-      { available: ["agent", "gpu"], plannedOnly: true },
-      { available: ["agent"], plannedOnly: true },
+      { available: ["agent", "gpu"] },
+      { available: ["agent"] },
     ]);
   });
 
@@ -184,7 +171,7 @@ describe("a run of a typed workflow", () => {
   it("is stopped when its cancellation is requested, and says so even when it spent nothing", async () => {
     let interrupted = false;
     const { cp, until } = await shift({
-      jobs: [job("run_a")],
+      jobs: [claimedRun("run_a")],
       answers: (operation) => (operation === "renew-lease" ? { body: { renewed: true, leaseTtlSec: 60, cancelRequested: true } } : undefined),
       engine: () =>
         Effect.onInterrupt(Effect.never, () =>
@@ -198,14 +185,15 @@ describe("a run of a typed workflow", () => {
   });
 
   it("is reported cancelled when the engine hears it from the journal", async () => {
-    const { cp, until } = await shift({ jobs: [job("run_a")], engine: () => Effect.succeed({ end: "cancelled" }) });
+    const { cp, until } = await shift({ jobs: [claimedRun("run_a")], engine: () => Effect.succeed({ end: "cancelled" }) });
     await until(() => expect(completions(cp)).toMatchObject([{ errorSignature: "cancel_requested" }]));
   });
 
+  // @spec INV-DISPATCH-016
   it("is dropped when its lease has moved on, but what an unsaved step spent is reported", async () => {
     let paid = false;
     const { cp, until } = await shift({
-      jobs: [job("run_a")],
+      jobs: [claimedRun("run_a")],
       answers: (operation) =>
         operation === "renew-lease" ? { body: { renewed: !paid, leaseTtlSec: 0.2 } } : operation === "complete" ? { status: 409 } : undefined,
       engine: paidStep(
@@ -219,14 +207,14 @@ describe("a run of a typed workflow", () => {
     });
     await until(() =>
       expect(completions(cp)).toMatchObject([
-        { runId: "run_a", stageId: "voice", ok: false, retryable: true, costMillicents: 40, providerId: "voice", errorSignature: "lease_lost" },
+        { runId: "run_a", attempt: 2, stageId: "voice", ok: false, retryable: true, costMillicents: 40, providerId: "voice", errorSignature: "lease_lost" },
       ]),
     );
   });
 
   it("is dropped without a report when the journal says the lease is lost", async () => {
     const { cp, until } = await shift({
-      jobs: [job("run_a")],
+      jobs: [claimedRun("run_a")],
       answers: (operation) => (operation === "open-run" ? { status: 409 } : undefined),
       engine: (_, { journal }) => Effect.as(journal.open, { end: "cancelled" }),
     });
@@ -235,6 +223,7 @@ describe("a run of a typed workflow", () => {
     expect(completions(cp)).toEqual([]);
   });
 
+  // @spec INV-DISPATCH-016
   it("is handed back when the worker stops: its programs end, and its spend is reported after the lease is released", async () => {
     const dir = tempDir();
     const program = fakeProgram(dir, "program", [
@@ -243,7 +232,7 @@ describe("a run of a typed workflow", () => {
       `touch "${dir}/up"`,
       "while :; do sleep 0.05; done",
     ]);
-    const { cp, stop, until } = await shift({ jobs: [job("run_a")], engine: paidStep(Effect.never, "voice", [program]) });
+    const { cp, stop, until } = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never, "voice", [program]) });
     await until(() => expect(existsSync(join(dir, "up"))).toBe(true));
     await stop();
     expect(existsSync(join(dir, "stopped"))).toBe(true);
@@ -254,7 +243,7 @@ describe("a run of a typed workflow", () => {
 
   it("does not report again what a saved step spent", async () => {
     const { cp, until } = await shift({
-      jobs: [job("run_a")],
+      jobs: [claimedRun("run_a")],
       engine: (workflow, machine) =>
         Effect.andThen(
           Effect.raceFirst(paidStep(Effect.never)(workflow, machine), Effect.sleep("300 millis")).pipe(Effect.ignore),
@@ -273,7 +262,7 @@ describe("a run of a typed workflow", () => {
     ["the engine breaks", () => Effect.die(new Error("Two things are named draft")), undefined, { errorSignature: "worker_defect", errorMessage: "Error: Two things are named draft" }],
   ])("fails with the reason when %s", async (_, before, opening, expected) => {
     const { cp, until } = await shift({
-      jobs: [job("run_a")],
+      jobs: [claimedRun("run_a")],
       answers: (operation) => (operation === "open-run" ? opening : undefined),
       engine: (_workflow, { journal }) => Effect.andThen(before(), Effect.as(journal.open, { end: "cancelled" as const })),
     });
@@ -282,7 +271,15 @@ describe("a run of a typed workflow", () => {
   });
 
   it("goes back on the queue when this worker does not have the workflow", async () => {
-    const { cp, until } = await shift({ jobs: [job("run_a", { name: "coffee", version: 1 })] });
+    const { cp, until } = await shift({ jobs: [claimedRun("run_a", { name: "coffee", version: 1 })] });
     await until(() => expect(completions(cp)).toMatchObject([{ errorSignature: "workflow_not_loaded", retryable: true }]));
+  });
+
+  it("fails at once, and says what to do, when it was made of stages", async () => {
+    const run = { ...claimedRun("run_a"), manifest_json: JSON.stringify({ stagePlan: [{ id: "draft", kind: "generate", run: { command: ["true"] } }] }) };
+    const { cp, until } = await shift({ jobs: [run] });
+    await until(() => expect(completions(cp)).toMatchObject([{ errorSignature: "stages_removed" }]));
+    expect(completions(cp)).not.toMatchObject([{ retryable: true }]);
+    expect(JSON.stringify(completions(cp))).toContain("Queue it again");
   });
 });
