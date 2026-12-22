@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Effect, type Schema } from "effect";
-import { evaluateApprovalGate, type ApprovalGateConfig, type GateMetricsInput } from "@tx-agent-kit/factories";
+import { Effect } from "effect";
 import {
   findRunSession,
   insertAgentMessage,
@@ -43,43 +42,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
       durable.awaitSignal(params).pipe(Effect.mapError(fromWorkflowError)),
     sendSignal: (params: Omit<SendSignalParams, "limits">) =>
       durable.sendSignal({ ...params, limits: signalLimits() }).pipe(Effect.mapError(fromWorkflowError)),
-
-    /**
-     * Content-addressed durable activity memoization backed by SQLite WAL.
-     * Re-running after a crash returns the persisted result without re-executing paid work.
-     */
-    runDurableActivity: <A, I>(params: {
-      readonly runId: string;
-      readonly activityName: string;
-      readonly idempotencyKey: string;
-      readonly result: Schema.Codec<A, I>;
-      readonly execute: Effect.Effect<A, ControlPlaneError>;
-    }): Effect.Effect<{ readonly value: A; readonly replayed: boolean }, ControlPlaneError> =>
-      durable
-        .runDurableActivity(params)
-        .pipe(Effect.mapError((err) => (err._tag === "DurableWorkflowError" ? fromWorkflowError(err) : err))),
-
-    /**
-     * Evaluate a needs_human_approve / auto_approve gate.
-     * - auto_approve (passing criteria): resolves immediately without suspending.
-     * - needs_human_approve (or fallback): persists a pending DurableDeferred token in approval_gates
-     *   and suspends the run at zero worker/GPU cost until resumed via resolveApprovalGate.
-     */
-    enterApprovalGate: (params: {
-      readonly runId: string;
-      readonly factoryId: string;
-      readonly gateId: string;
-      readonly gate: ApprovalGateConfig;
-      readonly metrics: GateMetricsInput;
-    }) =>
-      durable
-        .enterApprovalGate({
-          runId: params.runId,
-          factoryId: params.factoryId,
-          gateId: params.gateId,
-          verdict: evaluateApprovalGate(params.gate, params.metrics),
-        })
-        .pipe(Effect.mapError(fromWorkflowError)),
 
     listPendingApprovals: () => durable.listPendingApprovals().pipe(Effect.mapError(fromWorkflowError)),
 

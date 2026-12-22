@@ -1,12 +1,13 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
-import { makeDurableWorkflow, recordStageOverride, type DurableWorkflow } from "./durable-workflow";
-import { workflowJournal } from "./schema";
-import { forgetStageResults, supersedePendingApprovals } from "./stale-run-work";
+import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { makeDurableWorkflow } from "./durable-workflow";
+import { finishEntry, startEntry } from "./run-entries";
+import { supersedePendingApprovals } from "./stale-run-work";
 import {
   codeOf,
-  createWorkflowJournalFactory,
+  holdAtReview,
   openDurableWorkflowDb as openDb,
   runState,
   seededHolder,
@@ -32,15 +33,11 @@ const annotationsFor = (raw: DatabaseSync, runId: string) =>
     raw.prepare(`SELECT verdict, reviewer, note, tags_json, ai_passed FROM annotations WHERE run_id = ?`).all(runId),
   );
 
-const humanGate = (workflow: DurableWorkflow, runId: string, gateId: string) =>
-  workflow.enterApprovalGate({
-    runId,
-    factoryId: "f1",
-    gateId,
-    verdict: { action: "needs_human_approve", reason: "Gate requires explicit human approval" },
-  });
-
-const suspend = (workflow: DurableWorkflow, runId: string, gateId: string) => run(humanGate(workflow, runId, gateId));
+/** The step a reviewer may send the run back to. */
+const writeScript = (db: ControlPlaneSqlite, runId: string): void => {
+  const step = startEntry(db, { runId, name: "script", kind: "step", attempt: 1, workerId: "w1", at: "2026-12-21T00:00:00.000Z" });
+  finishEntry(db, step, { outcome: { ok: true, value: "v1" }, at: "2026-12-21T00:00:00.000Z" });
+};
 
 describe("durable workflow signals", () => {
   // A resume supersedes the pending gate; its waiter must go with it, or a reviewer's plain
@@ -49,16 +46,16 @@ describe("durable workflow signals", () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    await suspend(workflow, "r1", "review");
+    holdAtReview(db, { runId: "r1", gateId: "review" });
     supersedePendingApprovals(db, "r1", "2026-12-21T00:00:01Z");
     // Resumed and claimed again: only a running run enters a gate (INV-DUR-016).
     raw.prepare(`UPDATE factory_runs SET status = 'running' WHERE id = 'r1'`).run();
-    await suspend(workflow, "r1", "review");
+    holdAtReview(db, { runId: "r1", gateId: "review" });
     const sent = await run(
       workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "human_approval", payloadJson: '{"decision":"approved","reviewer":"ann"}' }),
     );
     expect(sent.resolvedApprovalId).not.toBeNull();
-    expect(runState(raw, "r1").status).toBe("passed");
+    expect(runState(raw, "r1")).toMatchObject({ status: "queued", human_verdict: "good" });
   });
 
   it("fulfils an earlier waiter, keeping its note and stage when the send names none", async () => {
@@ -136,42 +133,25 @@ describe("durable workflow signals", () => {
 });
 
 describe("durable workflow approval gates", () => {
-  it("auto-approves without a waiter and passes the run", async () => {
-    const { raw, db } = openDb();
-    const workflow = makeDurableWorkflow(db);
-    seedRun(raw, { id: "r1" });
-    const entry = await run(
-      workflow.enterApprovalGate({
-        runId: "r1",
-        factoryId: "f1",
-        gateId: "final",
-        verdict: { action: "auto_approved", reason: "score ok" },
-      }),
-    );
-    expect(entry).toEqual({ status: "approved", modeApplied: "auto_approve", reason: "score ok" });
-    expect(runState(raw, "r1").status).toBe("passed");
-    expect(await run(workflow.listPendingApprovals())).toEqual([]);
-    expect(await run(workflow.listSignalsForRun("r1"))).toEqual([]);
-  });
-
   it("suspends the run with a pending gate and an approval waiter, one pending gate per run and gate", async () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    const entry = await suspend(workflow, "r1", "final");
-    if (entry.status !== "suspended") throw new Error("expected a suspended gate");
+    const entry = holdAtReview(db, { runId: "r1", gateId: "final" });
     expect(runState(raw, "r1")).toMatchObject({ status: "waiting-human-review", leased_by_worker: null });
     const [gate] = await run(workflow.listPendingApprovals());
-    expect(gate).toMatchObject({ id: entry.approvalId, mode: "needs_human_approve", deferred_token: entry.deferredToken });
+    expect(gate).toMatchObject({ id: entry, mode: "needs_human_approve", deferred_token: `deferred:r1:final:${entry}` });
     const [waiter] = await run(workflow.listSignalsForRun("r1"));
     expect(waiter).toMatchObject({
       signal_name: "human_approval:final",
       status: "waiting",
-      approval_id: entry.approvalId,
+      approval_id: entry,
       stage_id: "final",
     });
 
-    expect(await failureCode(humanGate(workflow, "r1", "final"))).toBe("conflict");
+    // The run is off its worker: it cannot be held a second time.
+    expect(holdAtReview(db, { runId: "r1", gateId: "final" })).toBe("");
+    expect(await run(workflow.listPendingApprovals())).toHaveLength(1);
   });
 
   it("resolves the gate a plain human_approval signal answers, scoring the AI against the rubric's pass mark", async () => {
@@ -180,8 +160,8 @@ describe("durable workflow approval gates", () => {
     raw.exec(`INSERT INTO rubrics (id, pass_threshold) VALUES ('rb90', 90); INSERT INTO factories (id, default_rubric_id) VALUES ('f90', 'rb90')`);
     seedRun(raw, { id: "strict", factoryId: "f90", score: 88 });
     seedRun(raw, { id: "plain", score: 82 });
-    const strict = await suspend(workflow, "strict", "final");
-    await suspend(workflow, "plain", "final");
+    const strict = holdAtReview(db, { runId: "strict", factoryId: "f90", gateId: "final" });
+    holdAtReview(db, { runId: "plain", gateId: "final" });
 
     const sent = await run(
       workflow.sendSignal({
@@ -204,14 +184,15 @@ describe("durable workflow approval gates", () => {
     );
     expect(approved).toMatchObject({
       matchedWaiter: true,
-      resolvedApprovalId: strict.status === "suspended" ? strict.approvalId : "",
-      nextRunStatus: "passed",
+      resolvedApprovalId: strict,
+      nextRunStatus: "queued",
     });
     expect(approved.signal).toMatchObject({
       approval_id: approved.resolvedApprovalId,
       note: "Gate requires explicit human approval",
     });
-    expect(runState(raw, "strict")).toMatchObject({ status: "passed", human_verdict: "good" });
+    // The review is answered; the run goes back to its queue for what its workflow does next.
+    expect(runState(raw, "strict")).toMatchObject({ status: "queued", human_verdict: "good" });
     expect(annotationsFor(raw, "strict")).toEqual([
       { verdict: "good", reviewer: "reviewer-1", note: "crisp", tags_json: "[]", ai_passed: 0 },
     ]);
@@ -229,10 +210,11 @@ describe("durable workflow approval gates", () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    await suspend(workflow, "r1", "first");
+    writeScript(db, "r1");
+    holdAtReview(db, { runId: "r1", gateId: "first" });
     // Running again when it reaches the second gate: only a running run enters a gate (INV-DUR-016).
     raw.prepare(`UPDATE factory_runs SET status = 'running' WHERE id = 'r1'`).run();
-    const second = await suspend(workflow, "r1", "second");
+    const second = holdAtReview(db, { runId: "r1", gateId: "second" });
 
     const sent = await run(
       workflow.sendSignal({
@@ -244,11 +226,12 @@ describe("durable workflow approval gates", () => {
     );
     expect(sent).toMatchObject({
       matchedWaiter: true,
-      resolvedApprovalId: second.status === "suspended" ? second.approvalId : "",
+      resolvedApprovalId: second,
       nextRunStatus: "queued",
     });
     expect(runState(raw, "r1")).toMatchObject({ status: "queued", current_stage: "script", human_verdict: "rewind" });
-    expect((await run(workflow.listPendingApprovals())).map((gate) => gate.gate_id)).toEqual(["first"]);
+    // The run moved on: a workflow that still needs its other review asks for it again.
+    expect(await run(workflow.listPendingApprovals())).toEqual([]);
     expect(annotationsFor(raw, "r1").map((a) => a.ai_passed)).toEqual([null]);
   });
 
@@ -256,7 +239,7 @@ describe("durable workflow approval gates", () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    await suspend(workflow, "r1", "final");
+    holdAtReview(db, { runId: "r1", gateId: "final" });
     const sent = await run(workflow.sendSignal({ limits: signalLimits, runId: "r1", signalName: "human_approval", payloadJson: '{"decision":"maybe"}' }));
     expect(sent).toMatchObject({ matchedWaiter: true, resolvedApprovalId: null, nextRunStatus: null });
     expect(await run(workflow.listPendingApprovals())).toHaveLength(1);
@@ -267,15 +250,15 @@ describe("durable workflow approval gates", () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1", score: 95 });
-    const entry = await suspend(workflow, "r1", "final");
-    const approvalId = entry.status === "suspended" ? entry.approvalId : "";
+    const entry = holdAtReview(db, { runId: "r1", gateId: "final" });
+    const approvalId = entry;
     const decision = { decision: "approved", reviewer: "reviewer-1", tags: ["tone"], criterionOverridesJson: '{"c":1}' } as const;
 
     expect(await run(workflow.resolveApprovalGate(approvalId, decision))).toEqual({
       approvalId,
       runId: "r1",
-      nextStatus: "passed",
-      events: [expect.objectContaining({ eventType: "run_passed", runId: "r1", actor: "reviewer-1" })],
+      nextStatus: "queued",
+      events: [expect.objectContaining({ eventType: "run_transitioned", runId: "r1", actor: "reviewer-1" })],
     });
     const [waiter] = await run(workflow.listSignalsForRun("r1"));
     expect(waiter).toMatchObject({
@@ -292,9 +275,10 @@ describe("durable workflow approval gates", () => {
     expect(annotationsFor(raw, "r1")).toHaveLength(1);
 
     seedRun(raw, { id: "r2" });
-    const noted = await suspend(workflow, "r2", "final");
+    writeScript(db, "r2");
+    const noted = holdAtReview(db, { runId: "r2", gateId: "final" });
     await run(
-      workflow.resolveApprovalGate(noted.status === "suspended" ? noted.approvalId : "", {
+      workflow.resolveApprovalGate(noted, {
         decision: "rewind",
         reviewer: "reviewer-1",
         note: "redo the hook",
@@ -313,82 +297,16 @@ describe("durable workflow approval gates", () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    const entry = await suspend(workflow, "r1", "final");
+    const entry = holdAtReview(db, { runId: "r1", gateId: "final" });
     supersedePendingApprovals(db, "r1", "2026-12-21T00:00:00Z");
     expect(await run(workflow.listPendingApprovals())).toEqual([]);
     const code = await failureCode(
-      workflow.resolveApprovalGate(entry.status === "suspended" ? entry.approvalId : "", {
+      workflow.resolveApprovalGate(entry, {
         decision: "approved",
         reviewer: "reviewer-1",
       }),
     );
     expect(code).toBe("conflict");
     expect(runState(raw, "r1").status).toBe("waiting-human-review");
-  });
-});
-
-describe("durable workflow journal", () => {
-  it("runs an activity once per idempotency key and replays its decoded result", async () => {
-    const { db } = openDb();
-    const workflow = makeDurableWorkflow(db);
-    let executions = 0;
-    const activity = (cost: number) =>
-      workflow.runDurableActivity({
-        runId: "r1",
-        activityName: "tts",
-        idempotencyKey: "r1:tts",
-        result: Schema.Struct({ cost: Schema.Number }),
-        execute: Effect.sync(() => {
-          executions += 1;
-          return { cost };
-        }),
-      });
-    expect(await run(activity(1500))).toEqual({ value: { cost: 1500 }, replayed: false });
-    expect(await run(activity(9999))).toEqual({ value: { cost: 1500 }, replayed: true });
-    expect(executions).toBe(1);
-    const [entry] = await run(workflow.listJournalForRun("r1"));
-    expect(entry).toMatchObject({ activity_name: "tts", status: "completed", result_json: '{"cost":1500}' });
-  });
-
-  it("reports a journalled result that does not match the activity's schema instead of replaying it", async () => {
-    const { db } = openDb();
-    const workflow = makeDurableWorkflow(db);
-    db.insert(workflowJournal)
-      .values(createWorkflowJournalFactory({ idempotency_key: "k", status: "completed", result_json: '{"cost":"free"}' }))
-      .run();
-    const code = await failureCode(
-      workflow.runDurableActivity({
-        runId: "r1",
-        activityName: "tts",
-        idempotencyKey: "k",
-        result: Schema.Struct({ cost: Schema.Number }),
-        execute: Effect.succeed({ cost: 1 }),
-      }),
-    );
-    expect(code).toBe("db_error");
-  });
-
-  it("keeps one override per run and stage, and forgets only the named stages' results", async () => {
-    const { db } = openDb();
-    const workflow = makeDurableWorkflow(db);
-    for (const stage of ["script", "render", "publish"]) {
-      db.insert(workflowJournal)
-        .values(createWorkflowJournalFactory({ run_id: "r1", activity_name: stage, status: "completed", created_at: `t-${stage}` }))
-        .run();
-    }
-    forgetStageResults(db, "r1", ["render", "publish"], "t0");
-    const live = (await run(workflow.listJournalForRun("r1"))).filter((entry) => entry.status !== "invalidated");
-    expect(live.map((entry) => entry.activity_name)).toEqual(["script"]);
-
-    recordStageOverride(db, { runId: "r1", stageId: "render", inputJson: '{"v":1}' }, "t1");
-    recordStageOverride(db, { runId: "r1", stageId: "render", inputJson: '{"v":2}' }, "t2");
-    const overrides = (await run(workflow.listJournalForRun("r1"))).filter((entry) => entry.status === "override-input");
-    expect(overrides).toHaveLength(1);
-    expect(overrides[0]).toMatchObject({
-      idempotency_key: "r1:render:override",
-      result_json: '{"v":2}',
-      created_at: "t1",
-      updated_at: "t2",
-    });
   });
 });

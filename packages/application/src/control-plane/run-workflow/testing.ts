@@ -8,7 +8,7 @@ import type { EntryError, EntryOutcome, FinishStepInput, LeaveRunInput, Wait } f
 import { makeEventBus } from "../adapters";
 import { runMigrations } from "../db/migrations";
 import { createSecretsCipher } from "../db/secrets-crypto";
-import { openSqliteDb } from "../db/sqlite";
+import { openSqliteDb, type SqliteDb } from "../db/sqlite";
 import { makeControlPlaneDeps } from "../deps";
 import { registerVerticalPlugin } from "../plugins";
 import { ControlPlaneError, type VerticalFactorySpec } from "../schemas";
@@ -28,6 +28,10 @@ export const factory = (id: string, over: Partial<VerticalFactorySpec> = {}): Ve
   approvalMode: "needs_human_approve",
   ...over,
 });
+
+/** Register factories that carry out `article@1`, for tests that only need their runs. */
+export const addFactories = (db: SqliteDb, ...ids: ReadonlyArray<string>) =>
+  registerVerticalPlugin(db, { id: "test", name: "Test", version: "1", rubrics: [], arms: [], factories: ids.map((id) => factory(id)) });
 
 const RunState = Schema.Struct({
   status: Schema.String,

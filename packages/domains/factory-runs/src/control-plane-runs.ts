@@ -257,10 +257,6 @@ export const settleRunVerdict = (
     sideWrites,
   });
 
-/** Pass a running run whose gate approved itself. */
-export const markRunPassed = (db: ControlPlaneSqlite, runId: string, at: string): RunTransitionResult =>
-  transitionRun(db, { runId, from: ["running"], to: "passed", kind: "approval", actor: "system:auto_approve", at });
-
 /** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. */
 export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>
   transitionRun(db, {

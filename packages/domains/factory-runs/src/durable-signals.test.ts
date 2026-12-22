@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeDurableWorkflow, type DurableWorkflow } from "./durable-workflow";
+import { makeDurableWorkflow } from "./durable-workflow";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { TERMINAL_RUN_STATUSES, transitionRun } from "./run-state-machine";
 import { timeOutExpiredRuns } from "./run-timeouts";
@@ -11,6 +11,7 @@ import { runActivities } from "./schema";
 import {
   codeOf,
   createControlPlaneTable,
+  holdAtReview,
   openDurableWorkflowDb,
   runState,
   seededHolder,
@@ -201,14 +202,6 @@ describe("signals on a finished run", () => {
     expect(signalsOf(raw)).toEqual([{ run_id: "r1", signal_name: "go", status: "delivered" }]);
   });
 
-  const humanReview = (workflow: DurableWorkflow, runId: string) =>
-    workflow.enterApprovalGate({
-      runId,
-      factoryId: "f1",
-      gateId: "final",
-      verdict: { action: "needs_human_approve", reason: "Gate requires explicit human approval" },
-    });
-
   /** Every way a run reaches a terminal status, each from the status it ends from. */
   const TERMINAL_PATHS: ReadonlyArray<{
     readonly path: string;
@@ -259,9 +252,8 @@ describe("signals on a finished run", () => {
       to: "rejected",
       end: async (db, runId) => {
         const workflow = makeDurableWorkflow(db);
-        const entry = await run(humanReview(workflow, runId));
-        if (entry.status !== "suspended") throw new Error("expected a suspended gate");
-        await run(workflow.resolveApprovalGate(entry.approvalId, { decision: "rejected", reviewer: "ann" }));
+        const gate = holdAtReview(db, { runId, gateId: "final" });
+        await run(workflow.resolveApprovalGate(gate, { decision: "rejected", reviewer: "ann" }));
       },
     },
   ];
@@ -298,9 +290,9 @@ describe("signals on a finished run", () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    const entry = await run(humanReview(workflow, "r1"));
-    if (entry.status !== "suspended") throw new Error("expected a suspended gate");
-    await run(workflow.resolveApprovalGate(entry.approvalId, { decision: "approved", reviewer: "ann" }));
+    const gate = holdAtReview(db, { runId: "r1", gateId: "final" });
+    await run(workflow.resolveApprovalGate(gate, { decision: "rejected", reviewer: "ann" }));
+    expect(runState(raw, "r1").status).toBe("rejected");
     expect(signalsOf(raw)).toEqual([{ run_id: "r1", signal_name: "human_approval:final", status: "delivered" }]);
   });
 });
