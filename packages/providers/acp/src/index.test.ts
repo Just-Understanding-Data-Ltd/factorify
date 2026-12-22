@@ -94,6 +94,14 @@ describe("an agent that speaks the Agent Client Protocol", () => {
     expect(await endOf({ models: { m: [effort] }, terse: true }, { reasoning: "high" })).toMatchObject({ _tag: "Success" });
   });
 
+  it("never offers a setting that is one of its safeguards, whatever it is called", async () => {
+    const caution = { id: "caution", name: "Caution", category: "model_config", type: "select", currentValue: "high", options: [choice("high"), choice("none")] };
+    const careful = acpProvider({ ...agent, safeguards: [{ id: "caution", value: "high" }] });
+    const trial = await tryTurn(careful, acpStandIn({ settings: [caution] }), "answers", { options: { caution: "none" } });
+    expect(failureOf(await trial.run()).reason).toBe("unsupported");
+    expect(trial.seen()).not.toContain('"value":"none"');
+  });
+
   it("reads grouped choices, and passes over a setting of a kind it does not know", async () => {
     const grouped = { ...level, options: [{ group: "g", name: "G", options: [choice("low"), choice("high")] }, choice("max")] };
     const trial = await turn({ models: {}, session: { configOptions: [{ id: "later", type: "slider", options: 7 }, { type: "nameless" }, grouped] } }, { reasoning: "high" });

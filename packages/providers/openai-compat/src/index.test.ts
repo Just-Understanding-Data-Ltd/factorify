@@ -1,7 +1,7 @@
 import { createServer, type ServerResponse } from "node:http";
 import { ANSWER, describeProvider, failureOf, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@tx-agent-kit/provider-testing";
-import { Effect } from "effect";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { Effect, Fiber } from "effect";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { openAiCompatProvider } from "./index";
 
 const data = (...parts: ReadonlyArray<object>) => parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join("");
@@ -109,6 +109,14 @@ describe("an OpenAI-compatible service", () => {
     const trial = await tryTurn(openAiCompatProvider, () => serve(SCENES.answers, (response) => refuse(response, 404, "no such path")), "answers", { reasoning: "low" });
     expect(await trial.run()).toMatchObject({ _tag: "Success" });
     expect(trial.seen()).toContain('"reasoning_effort":"low"');
+  });
+
+  it("lets go of a service that has not begun to answer when its turn is stopped", async () => {
+    const trial = await tryTurn(openAiCompatProvider, () => serve(() => undefined), "hangs");
+    const running = Effect.runFork(trial.turn);
+    await vi.waitFor(() => expect(trial.isRunning()).toBe(true), { timeout: 5_000 });
+    await Effect.runPromise(Fiber.interrupt(running));
+    await vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
   });
 
   // A redirect could carry the conversation and its key to another host.
