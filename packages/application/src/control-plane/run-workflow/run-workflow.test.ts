@@ -73,6 +73,22 @@ describe("steps", () => {
     expect(t.runRow("r1").current_stage).toBe("next");
   })));
 
+  it("keeps what a step notes while it is under way, and corrects the estimate a job was charged with", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("clip");
+    yield* run.startStep("clip##job-1");
+    yield* run.finishStep("clip##job-1", ok({ requestId: "req-1" }), { costMillicents: 4000, providerId: "p" });
+    expect(t.runRow("r1").current_stage).toBe("clip");
+    yield* run.startStep("clip##job-1-paid");
+    yield* run.finishStep("clip##job-1-paid", ok(3500), { costMillicents: -500, providerId: "p" });
+    yield* run.finishStep("clip##job-1-paid", ok(3500), { costMillicents: -500, providerId: "p" });
+    expect(t.spendOf("r1")).toBe(3500);
+    expect(t.runRow("r1").cost_millicents).toBe(3500);
+    // A step that is not finished does not hide its notes from the next attempt.
+    expect((yield* run.open()).finished.map(({ name }) => name)).toEqual(["clip##job-1", "clip##job-1-paid"]);
+  })));
+
   it("numbers starts and finishes with one counter, whatever order parallel steps end in", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -207,6 +223,23 @@ describe("retries", () => {
     expect(yield* last.finishStep("fallback", failed("bad_input"))).toEqual({ next: "continue", outcome: failed("bad_input") });
     expect(yield* last.finish(failed("bad_input", "nothing to write about"))).toBe("failed");
     expect(t.runRow("r1").last_error).toContain("nothing to write about");
+  })));
+
+  it("counts a try that only noted a paid job, so that a job which keeps failing is not paid for without end", () => Effect.runPromise(Effect.gen(function* () {
+    t.close();
+    t = yield* openWorkflowTest(mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } }));
+    yield* t.push("r1");
+    const { maxAttempts } = defaultFactorifyConfig.retry;
+    for (let n = 1; n <= maxAttempts; n += 1) {
+      const run = yield* t.take("r1");
+      yield* run.startStep("clip");
+      yield* run.step(`clip##job-${n}`);
+      const reply = yield* run.finishStep("clip", failed("job_failed"), { retryable: true });
+      expect(reply.next).toBe(n < maxAttempts ? "retry" : "continue");
+      if (n < maxAttempts) yield* run.retry("clip", { signature: "job_failed", message: "The model fell over" });
+      later(defaultFactorifyConfig.retry.maxIntervalSec * 1000);
+      yield* t.register("w1");
+    }
   })));
 
   it("gives each step its own attempts, however many attempts earlier steps and waits took", () => Effect.runPromise(Effect.gen(function* () {

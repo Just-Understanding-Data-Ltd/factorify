@@ -1,0 +1,137 @@
+/** Typed workflows that make media on this worker: the real engine and step host, and a provider that costs nothing. */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildSanitizedOAuthEnv, type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
+import type { MediaProvider } from "@tx-agent-kit/media-core";
+import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@tx-agent-kit/media-core/testing";
+import { type AnyWorkflow, generate, step, workflow } from "@tx-agent-kit/sdk";
+import { runWorkflow } from "@tx-agent-kit/sdk/engine";
+import { memoryRun } from "@tx-agent-kit/sdk/testing";
+import { Effect, Schema } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
+import { makeControlPlaneClient } from "./client";
+import type { WorkerRuntimeConfig } from "./executors";
+import { makeLaneKeeper } from "./lane-keeper";
+import { mediaCapabilities } from "./media";
+import { makeSpendLedger } from "./spend-ledger";
+import { makeStepHost } from "./step-host";
+
+const dirs: Array<string> = [];
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+let runs = 0;
+const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig> }) => {
+  const dir = mkdtempSync(join(tmpdir(), "worker-media-"));
+  const runId = `run_media_${process.pid}_${(runs += 1)}`;
+  dirs.push(dir, stageFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
+  const ledger = makeSpendLedger();
+  const { media } = options;
+  const host = makeStepHost({
+    run: { id: runId, factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
+    // Nothing here speaks to a control plane.
+    client: makeControlPlaneClient({ baseUrl: "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
+    runtime: { remotionCacheDir: join(dir, "remotion"), scratchDir: join(dir, "scratch"), artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
+    lanes: makeLaneKeeper([], undefined, mediaCapabilities({ media })),
+    signal: new AbortController().signal,
+    spendLimits: options.spendLimits,
+    ledger,
+    onPlaced: () => undefined,
+  });
+  return {
+    ledger,
+    /** One attempt, with the ledger told of what is saved as workflow-run.ts does. */
+    attempt: (flow: AnyWorkflow, memory: ReturnType<typeof memoryRun>) => {
+      const journal = memory.claim();
+      return Effect.runPromise(
+        runWorkflow(flow, {
+          journal: { ...journal, finishStep: (each) => Effect.tap(journal.finishStep(each), () => Effect.sync(() => ledger.settle(each.name, each.costMillicents))) },
+          host,
+        }),
+      );
+    },
+  };
+};
+
+const options = { version: 1, input: Schema.Null };
+const clip = (prompt: string) => generate({ kind: "video", model: fakeVideo, prompt, durationSec: 4 });
+const Uri = Schema.Struct({ uri: Schema.String });
+
+describe("generate on a worker", () => {
+  it("publishes the file, and the run is charged what the provider said", async () => {
+    const flow = workflow("film", options, () => step("clip", clip("Low tide")));
+    const memory = memoryRun({ workflow: flow, input: null });
+    const { attempt, ledger } = machine({ media: [fakeMedia({ costMillicents: 3500 })] });
+    expect(await attempt(flow, memory)).toMatchObject({ status: "completed" });
+    const outcome = memory.outcome();
+    expect(outcome).toMatchObject({ ok: true, value: { mimeType: "video/mp4", model: "fake/video/large", requestId: "fake-1", costMillicents: 3500 } });
+    const { uri } = Schema.decodeUnknownSync(Uri)(outcome?.ok ? outcome.value : null);
+    const { content } = tinyFile("video");
+    expect(readFileSync(fileURLToPath(uri))).toEqual("bytes" in content ? content.bytes : undefined);
+    expect(ledger.total()).toBe(3500);
+    expect(ledger.owed()).toEqual([]);
+  });
+
+  it("does not let calls made at once pass the run's limit together", async () => {
+    const flow = workflow("film", options, () =>
+      Effect.all([Effect.exit(step("one", clip("Low tide"))), Effect.exit(step("two", clip("High tide")))], { concurrency: "unbounded" }).pipe(Effect.as("done")),
+    );
+    const memory = memoryRun({ workflow: flow, input: null });
+    const provider = fakeMedia();
+    const { attempt, ledger } = machine({ media: [provider], spendLimits: { perRunMaxMillicents: 6000, allowedBilledProviders: [], runSpentMillicents: 0 } });
+    await attempt(flow, memory);
+    expect(provider.paid).toHaveLength(1);
+    expect(memory.entries().find(({ name }) => name === "two")?.outcome).toMatchObject({ ok: false, error: { signature: expect.stringContaining("spend") } });
+    expect(ledger.total()).toBe(4000);
+  });
+
+  it("hands the run to a worker that has the provider", async () => {
+    const flow = workflow("film", options, () => step("clip", clip("Low tide")));
+    const memory = memoryRun({ workflow: flow, input: null });
+    expect(await machine({ media: [] }).attempt(flow, memory)).toMatchObject({ end: "released", reason: "elsewhere" });
+    expect(await machine({ media: [fakeMedia()] }).attempt(flow, memory)).toMatchObject({ status: "completed" });
+  });
+
+  it("reads a reference that an earlier step published to R2", async () => {
+    const asked: Array<string> = [];
+    vi.stubGlobal("fetch", (url: string) => (asked.push(url), Promise.resolve(new Response("a picture"))));
+    const read: Array<string> = [];
+    const { models } = fakeMedia();
+    const reader: MediaProvider = {
+      id: "fake",
+      models,
+      answers: "at-once",
+      generate: ({ request, read: readReference }) =>
+        Effect.gen(function* () {
+          for (const each of request.references) read.push(new TextDecoder().decode(yield* readReference(each)));
+          return tinyFile("video");
+        }),
+    };
+    const picture = { kind: "image", role: "first-frame", uri: "r2://films/runs/1/a.png" } as const;
+    const flow = workflow("film", options, () => step("clip", generate({ kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [picture] })));
+    const r2 = { r2AccountId: "acc", r2Bucket: "films", r2AccessKeyId: "id", r2SecretAccessKey: "s" };
+    const memory = memoryRun({ workflow: flow, input: null });
+    await machine({ media: [reader], runtime: r2 }).attempt(flow, memory);
+    expect(asked[0]).toBe("https://acc.r2.cloudflarestorage.com/films/runs/1/a.png");
+    expect(read).toEqual(["a picture"]);
+  });
+
+  it("can make two files in one step", async () => {
+    const image = generate({ kind: "image", model: fakeImage, prompt: "A crab" });
+    const flow = workflow("film", options, () => step("pictures", Effect.map(Effect.all([image, image]), (made) => made.map(({ uri }) => uri))));
+    const memory = memoryRun({ workflow: flow, input: null });
+    const provider = fakeMedia({ answers: "at-once" });
+    await machine({ media: [provider] }).attempt(flow, memory);
+    expect(provider.paid).toHaveLength(2);
+    expect(memory.outcome()).toMatchObject({ ok: true });
+  });
+});
+
+it("keeps the keys of media providers from agents and commands", () => {
+  expect(buildSanitizedOAuthEnv({ ELEVENLABS_API_KEY: "sk-secret", PATH: "/bin" })).not.toHaveProperty("ELEVENLABS_API_KEY");
+});

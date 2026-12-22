@@ -67,7 +67,7 @@ the run by one worker.
 | INV-WF-007 | The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, or was reported after the lease was lost. (leases) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-008 | When a step fails with a retryable failure and the run has attempts left, the control plane shall save no outcome for it and queue the run again after the retry backoff; the next attempt shall do that step again and keep every finished entry. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-009 | When a step fails and its failure is not retryable, or no attempts are left, the control plane shall save the failure as the step's outcome, and the engine shall give the workflow a StepFailed with the step's name, signature and message, which the workflow may catch. (retries) | integration_test | packages/sdk/src/engine.test.ts |
-| INV-WF-010 | The retry limit shall count only failed and timed-out attempts since the run last finished an entry; an attempt that ended by waiting or by moving to another worker shall not count. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-010 | The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting or by moving to another worker shall not count. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-011 | The engine shall leave a run only when every branch waits, needs another worker or must retry, and every step it started has ended and been reported; it shall leave at most once in an attempt and make no other call for the run after it. (leaving) | integration_test | packages/sdk/src/engine.test.ts |
 | INV-WF-012 | When branches stop for different reasons, the engine shall leave for the first of these that applies: a retry, a worker with other capabilities, a wait. (leaving) | integration_test | packages/sdk/src/engine.test.ts |
 | INV-WF-013 | When a worker leaves a run to wait, the control plane shall check the waits it names in the transaction that takes the run off the worker, and shall queue the run at once if any is ready; an answer that comes later shall queue the run once. No order of answer and leave may leave the run waiting for something it already has. (leaving) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
@@ -112,6 +112,7 @@ the run by one worker.
 | - | A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it. |
 | - | An approval by the factory's rule answers an earlier verdict just as a person's does. |
 | - | A step without needs takes no lane. |
+| - | A step may keep notes, named `<step>##<key>`, while it is under way, such as the id of a job it paid for. They survive a crash, but are no progress for the retry limit, and a run cannot be sent back to one. |
 
 ## Retention
 

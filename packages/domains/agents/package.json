@@ -13,11 +13,11 @@
     "@tx-agent-kit/bandit-arms": "workspace:*",
     "@tx-agent-kit/factory-runs": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "@tx-agent-kit/spend": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@tx-agent-kit/spend": "workspace:*",
     "@tx-agent-kit/testing": "workspace:*"
   }
 }

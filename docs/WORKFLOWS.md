@@ -72,6 +72,7 @@ Some handlers are ready to use:
 | --- | --- |
 | `agent({ prompt, provider?, model?, timeoutSec? })` | Asks a coding agent and answers with its text. The provider is the arm's `provider`, or `claude` |
 | `command(["ffmpeg", "-i", "in.mp4", "out.mp4"], { stdin?, timeoutSec? })` | Runs a program, without a shell, and answers with what it printed |
+| `generate({ kind, model, prompt?, references?, continueFrom?, ... })` | Has a model make an image, a video or sound, publishes it and answers with the file. See [Images, video and sound](#images-video-and-sound) |
 | `publishFile("out.mp4")` | Publishes a file and answers with its address and hash |
 
 An agent takes a slot in the `agent-bridge` lane when you say so: `step("write", { needs: ["agent-bridge"] }, agent(...))`.
@@ -199,6 +200,33 @@ return film; // the film is now the run's result
 
 `publishFile` answers with `{ uri, sha256, mimeType, bytes }`. Files go to your R2 bucket, or without one to the control plane's artifacts folder.
 
+## Images, video and sound
+
+```ts
+import { generate, step } from "@tx-agent-kit/sdk";
+import { elevenMultilingualV2 } from "@tx-agent-kit/media-elevenlabs";
+
+const voice = { voiceId: "your-voice", speed: 1.05 };
+const first = yield* step("first", generate({ kind: "audio", model: elevenMultilingualV2, prompt: opening, options: voice }));
+const second = yield* step(
+  "second",
+  generate({ kind: "audio", model: elevenMultilingualV2, prompt: ending, continueFrom: [first], options: voice }),
+);
+```
+
+It answers with the published file, `{ uri, sha256, mimeType, bytes }`, and with `model`, `requestId` and `costMillicents`.
+
+- **`references`** are files for the model to use. Each has a `kind` (`image`, `video` or `audio`), a `role` that says what it is for, such as `first-frame`, `subject`, `style`, `motion`, `lip-sync` or `voice`, and a `uri` or the `artifact` of an earlier step. Some models also take a `strength` from 0 to 1.
+- **`continueFrom`** carries on from earlier work: what `generate` answered, or the provider's request ids.
+- **`durationSec`, `aspectRatio` and `seed`** are the same for every model that has them. A model's own settings go in `options`, and your editor knows them.
+- **What the model does not take is refused** before anything is spent, with the models of the same provider that do take it. Nothing is left out quietly.
+
+Money is safe across crashes. The provider's id of a job is saved as soon as there is one, so a step that is repeated collects the job it paid for. When a run is sent back to the step, a new job starts. The reviewer's note is not added to the prompt, since a voice would read it out: use `feedback` from `StepContext` if you want it there.
+
+The call is refused if its estimated cost would take the run over its limit. The run is then charged what the provider says it cost, or the estimate when it does not say.
+
+ElevenLabs is the only provider so far: speech, sound effects and music. A worker offers it when it has `ELEVENLABS_API_KEY`, as the capability `media:elevenlabs`. On any other worker the run is handed on to one that has it, and you can say so at once with `step("first", { needs: ["media:elevenlabs"] }, ...)`.
+
 ## When a step fails
 
 - **For now.** The handler fails with `new StepError({ signature, message, retryable: true })`, or a command exits with code 75. The run goes back in its queue and the step is tried again later, up to `max_attempts` in the `[retry]` settings (5 by default). Steps that finished are not repeated. Provider rate limits work this way without your help.
@@ -216,7 +244,7 @@ A failure you caught is saved like a result, so the step fails the same way on e
 
 A finished step never runs again. A step that was under way when a worker crashed **does**. For anything that costs money or that others can see, pass `idempotencyKey` from `StepContext` to the service. It is `<runId>/<step name>`, the same on every try, so the service can tell a repeat from a new request.
 
-Keep each such call in a step of its own. Two paid calls in one step are both repeated when the second one fails.
+`generate` takes care of this itself. Keep each such call in a step of its own. Two paid calls in one step are both repeated when the second one fails.
 
 ## Code between steps
 
@@ -268,7 +296,7 @@ it("writes from the facts it was given", () =>
   ));
 ```
 
-Answer commands with `command` and published files with `file`. `testWorkflow` puts together `memoryRun`, a journal in memory, and `testHost`, a machine that answers from the test. Both are exported too. When the run waits, `test.state()` says for what, and you carry it on with `approve`, `sendBack`, `signal`, `finishChild`, `failChild` or `passTime`. Each one replays the workflow from the top, as a worker would.
+Answer commands with `command`, published files with `file` and `generate` with `media`, which may say the `path`, `requestId` and `costMillicents`. `testWorkflow` puts together `memoryRun`, a journal in memory, and `testHost`, a machine that answers from the test. Both are exported too. When the run waits, `test.state()` says for what, and you carry it on with `approve`, `sendBack`, `signal`, `finishChild`, `failChild` or `passTime`. Each one replays the workflow from the top, as a worker would.
 
 Save it as `verticals/notes/index.test.ts` and run `pnpm vitest run verticals/notes`. The [example's tests](../verticals/example/index.test.ts) cover rework and review.
 
@@ -296,7 +324,7 @@ const worker = Effect.runFork(
 process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
 ```
 
-`loadWorkflows("verticals")`, from the same package, answers with the workflows `factorify worker start` would take, to add yours to. `token`, `name`, `capabilities`, `artifactsRoot` and `r2` are optional. Two workers on one machine need different names. Two different workflows with the same name and version stop the worker from starting.
+`loadWorkflows("verticals")`, from the same package, answers with the workflows `factorify worker start` would take, to add yours to. `token`, `name`, `capabilities`, `artifactsRoot`, `r2`, `elevenLabsApiKey` and `media` (more providers) are optional. Two workers on one machine need different names. Two different workflows with the same name and version stop the worker from starting.
 
 A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. What it may do at once is set in [`FACTORIFY_LANES`](../README.md#start-a-worker).
 

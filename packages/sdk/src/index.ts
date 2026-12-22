@@ -6,6 +6,7 @@ export { type RunInfo, StepContext, type WorkflowRun } from "./runtime";
 export {
   agent,
   command,
+  generate,
   type GivenVerdict,
   judge,
   publishFile,

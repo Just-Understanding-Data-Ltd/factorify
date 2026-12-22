@@ -1,6 +1,6 @@
 /** Reading a typed workflow's run: its journal's entries, in the order they started. */
 import { Schema } from "effect";
-import { type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@tx-agent-kit/sdk/protocol";
+import { isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@tx-agent-kit/sdk/protocol";
 import { parseJsonSafe } from "../lib/format";
 import type { TimelineItem } from "./workflow-history";
 
@@ -23,8 +23,8 @@ export const currentEntries = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<
 export const forgottenEntries = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<RunEntry> =>
   inStartOrder(entries.filter((entry) => entry.status === "forgotten"));
 
-/** Whether a run can go back to this entry: only what finished can be done again. */
-export const canRewindTo = (entry: RunEntry): boolean => entry.status === "completed" || entry.status === "failed";
+/** Whether a run can go back to this entry: only what finished can be done again, and never a step's note by itself. */
+export const canRewindTo = ({ status, name }: RunEntry): boolean => (status === "completed" || status === "failed") && !isNote(name);
 
 /** What going back to `entry` does again besides itself: everything that started after it finished. */
 export const doneAgainWith = (entries: ReadonlyArray<RunEntry>, entry: RunEntry): ReadonlyArray<RunEntry> => {

@@ -1,0 +1,244 @@
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { Effect, Fiber } from "effect";
+import { afterEach, describe, expect, it } from "vitest";
+import { makeMedia, type MediaSite } from "./node";
+import { type JobProgress, type MediaProvider, MediaProviderError } from "./provider";
+import type { MediaRequest, ReferenceFile } from "./request";
+import { type Behaviour, fakeMedia, fakeVideo, mediaProviderContract, memoryNotes, testSite, tinyFile } from "./testing";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const clean of cleanups.splice(0)) clean();
+});
+const tempFolder = () => {
+  const folder = mkdtempSync(join(tmpdir(), "media-"));
+  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+};
+
+const clip: MediaRequest = { kind: "video", model: fakeVideo.name, prompt: "A tide pool", references: [], continueFrom: [], durationSec: 4 };
+const picture: MediaRequest = { kind: "image", model: "fake/image", prompt: "A crab", references: [], continueFrom: [] };
+const head: MediaRequest = {
+  kind: "video",
+  model: "fake/video/talking-head",
+  continueFrom: [],
+  references: [
+    { kind: "image", role: "first-frame", uri: "https://example.com/a.png" },
+    { kind: "audio", role: "lip-sync", uri: "https://example.com/a.wav" },
+  ],
+};
+
+for (const answers of ["later", "at-once"] as const) {
+  mediaProviderContract(`The fake that answers ${answers}`, {
+    provider: (behaviour) => fakeMedia({ answers, behaviour: () => behaviour }),
+    secret: "none",
+    requests: [clip, picture, head],
+  });
+}
+
+/** One step that can be tried again: its notes and folder stay. */
+const stepWith = (provider: MediaProvider, more: Partial<MediaSite<never>> = {}) => {
+  const notes = memoryNotes();
+  const site = testSite({ providers: [provider], folder: tempFolder(), notes, ...more });
+  return { notes, site, folder: site.folder, attempt: (changes: Partial<MediaSite<never>> = {}) => makeMedia({ ...site, ...changes }) };
+};
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+
+describe("a job at a provider that answers later", () => {
+  it("is submitted once, waited for, and charged what it cost in the end", async () => {
+    const states: Array<JobProgress> = [{ state: "running", lookAgainMs: 1 }, { state: "running", lookAgainMs: 1 }, { state: "done" }];
+    const provider = fakeMedia({ costMillicents: 3500, progress: () => states.shift() ?? { state: "done" } });
+    const { attempt, notes, folder } = stepWith(provider);
+    const made = await run(attempt()(clip));
+    expect(made).toMatchObject({ model: "fake/video/large", requestId: "fake-1", costMillicents: 3500 });
+    expect(Buffer.from(readFileSync(join(folder, made.path))).subarray(4, 8).toString()).toBe("ftyp");
+    expect(provider.asked).toEqual(["fake-1", "fake-1", "fake-1"]);
+    expect([...notes.kept.values()].map(({ cost }) => cost?.millicents)).toEqual([4000, -500]);
+    expect(notes.spent()).toBe(3500);
+  });
+
+  it("is collected, not paid for again, by a try after a crash", async () => {
+    const provider = fakeMedia({ costMillicents: 3500, progress: () => ({ state: "running", lookAgainMs: 60_000 }) });
+    const { attempt, notes } = stepWith(provider);
+    const crashed = Effect.runFork(attempt()(clip));
+    await expect.poll(() => provider.asked.length).toBe(1);
+    await run(Fiber.interrupt(crashed));
+
+    const later = { ...provider, poll: () => Effect.succeed<JobProgress>({ state: "done" }) } as const;
+    const made = await run(attempt({ providers: [later], folder: tempFolder() })(clip));
+    expect(made.requestId).toBe("fake-1");
+    // A third try, after the file was made but not published.
+    await run(attempt({ providers: [later] })(clip));
+    expect(provider.paid).toHaveLength(1);
+    expect(notes.spent()).toBe(3500);
+  });
+
+  it("goes on waiting for the same job after a timeout", async () => {
+    const provider = fakeMedia({ progress: () => ({ state: "running" }) });
+    const { attempt } = stepWith(provider);
+    const waiting = () => run(Effect.flip(attempt()(clip, { timeoutSec: 0.05 })));
+    expect(await waiting()).toMatchObject({ signature: "media_timeout", retryable: true });
+    await waiting();
+    expect(provider.paid).toHaveLength(1);
+  });
+
+  it("is given up when the provider says it failed, and a new try starts another", async () => {
+    let failing = true;
+    const provider = fakeMedia({
+      progress: () => (failing ? { state: "failed", message: "The model fell over", retryable: true, costMillicents: 0 } : { state: "done" }),
+    });
+    const { attempt, notes } = stepWith(provider);
+    expect(await run(Effect.flip(attempt()(clip)))).toMatchObject({ signature: "fake_job_failed", message: "The model fell over", retryable: true });
+    expect(notes.spent()).toBe(0);
+    failing = false;
+    expect((await run(attempt()(clip))).requestId).toBe("fake-2");
+    expect(notes.spent()).toBe(4000);
+  });
+});
+
+describe("a job at a provider that answers at once", () => {
+  it("is not paid for again while its file is still here", async () => {
+    const provider = fakeMedia({ answers: "at-once", costMillicents: 250 });
+    const { attempt, notes, folder } = stepWith(provider);
+    const first = await run(attempt()(picture));
+    expect(await run(attempt()(picture))).toEqual(first);
+    expect(provider.paid).toHaveLength(1);
+    // Another machine does not have the file.
+    writeFileSync(join(folder, first.path), "something else");
+    expect((await run(attempt()(picture))).requestId).toBe("fake-2");
+    expect(notes.spent()).toBe(500);
+  });
+
+  it("counts as spent when its answer was lost", async () => {
+    let behaviour: Behaviour = "lost";
+    const { attempt, notes } = stepWith(fakeMedia({ answers: "at-once", behaviour: () => behaviour }));
+    expect(await run(Effect.flip(attempt()(picture)))).toMatchObject({ retryable: true, charged: "maybe" });
+    expect(notes.spent()).toBe(300);
+    behaviour = "works";
+    await run(attempt()(picture));
+    expect(notes.spent()).toBe(600);
+  });
+});
+
+describe("one step that asks more than once", () => {
+  it("gets a file for each ask, and the same ones when it is repeated", async () => {
+    const provider = fakeMedia();
+    const { attempt } = stepWith(provider);
+    const all = (make: ReturnType<typeof attempt>) => run(Effect.all([make(clip), make(clip), make({ ...clip, seed: 5 })], { concurrency: "unbounded" }));
+    const first = await all(attempt());
+    expect(new Set(first.map(({ path }) => path)).size).toBe(3);
+    expect(await all(attempt())).toEqual(first);
+    expect(provider.paid).toHaveLength(3);
+    expect(new Set(provider.paid.map(({ idempotencyKey }) => idempotencyKey)).size).toBe(3);
+  });
+
+  it("starts a new job when it was sent back, though the request is the same", async () => {
+    const provider = fakeMedia();
+    const { attempt } = stepWith(provider);
+    await run(attempt()(clip));
+    await run(attempt({ because: ["Slower, please"] })(clip));
+    await run(attempt({ because: ["Slower, please"] })(clip));
+    expect(provider.paid).toHaveLength(2);
+  });
+});
+
+describe("before anything is spent", () => {
+  it("asks whether the run may, and lets go of the money when the call was not made", async () => {
+    const held: Array<string> = [];
+    const provider = fakeMedia({ behaviour: () => "busy" });
+    const { attempt } = stepWith(provider, {
+      hold: ({ providerId, estimatedMillicents }) => Effect.sync(() => void held.push(`${providerId} ${estimatedMillicents}`)),
+      release: () => Effect.sync(() => void held.push("released")),
+    });
+    await run(Effect.flip(attempt()(clip)));
+    expect(held).toEqual(["fake 4000", "released"]);
+  });
+
+  it("keeps the money aside when the job was paid for but could not be noted", async () => {
+    const released: Array<string> = [];
+    const down = new MediaProviderError({ signature: "journal_unavailable", message: "No answer", retryable: true, charged: "no" });
+    const provider = fakeMedia();
+    const folder = tempFolder();
+    const release = (key: string) => Effect.sync(() => void released.push(key));
+    const make = (once: MediaSite<MediaProviderError>["notes"]["once"]) =>
+      makeMedia<MediaProviderError>({ ...testSite({ providers: [provider], folder }), release, notes: { read: () => Effect.succeedNone, once } });
+    await run(Effect.flip(make((_, work) => Effect.andThen(work, Effect.fail(down)))(clip)));
+    expect([provider.paid.length, released.length]).toEqual([1, 0]);
+    await run(Effect.flip(make(() => Effect.fail(down))(clip)));
+    expect([provider.paid.length, released.length]).toEqual([1, 1]);
+  });
+
+  it("refuses a model or a provider that is not there", async () => {
+    const provider = fakeMedia();
+    const { attempt } = stepWith(provider);
+    expect(await run(Effect.flip(attempt()({ ...clip, model: "fake/video/huge" })))).toMatchObject({
+      _tag: "MediaRefused",
+      problems: [{ about: "model", modelsThatDo: ["fake/video/large", "fake/video/talking-head"] }],
+    });
+    expect(await run(Effect.flip(attempt()({ ...clip, model: "acme/one" })))).toMatchObject({ _tag: "MediaUnavailable", provider: "acme" });
+    expect(provider.paid).toEqual([]);
+  });
+});
+
+describe("files", () => {
+  it("are fetched from where the provider left them; one that is gone is not asked for again", async () => {
+    let status = 200;
+    let jobs = 0;
+    const server = createServer((_, res) => res.writeHead(status).end("the video"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => server.close());
+    const address = server.address();
+    const url = `http://127.0.0.1:${typeof address === "object" ? address?.port : ""}/v.mp4?signature=s3cret`;
+    const provider: MediaProvider = {
+      id: "fake",
+      models: fakeMedia().models,
+      answers: "later",
+      submit: () => Effect.sync(() => ({ requestId: `job-${(jobs += 1)}` })),
+      poll: () => Effect.succeed({ state: "done" }),
+      collect: () => Effect.succeed({ content: { url }, mimeType: "video/mp4" }),
+    };
+    const { attempt, folder } = stepWith(provider);
+    const made = await run(attempt()(clip));
+    expect(readFileSync(join(folder, made.path), "utf8")).toBe("the video");
+    status = 403;
+    const gone = await run(Effect.flip(attempt()(clip)));
+    expect(gone).toMatchObject({ signature: "media_file_gone", retryable: false });
+    expect(gone.message).not.toContain("s3cret");
+    status = 200;
+    expect((await run(attempt()(clip))).requestId).toBe("job-2");
+  });
+
+  it("given as references are read from where they are, and must still be what was published", async () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, "a.txt"), "hello");
+    const read: Array<string> = [];
+    const fake = fakeMedia({ answers: "at-once" });
+    const provider: MediaProvider = {
+      id: fake.id,
+      models: fake.models,
+      answers: "at-once",
+      generate: ({ read: readReference, request }) =>
+        Effect.gen(function* () {
+          for (const reference of request.references) read.push(new TextDecoder().decode(yield* readReference(reference)));
+          return tinyFile("video");
+        }),
+    };
+    const uri = pathToFileURL(join(folder, "a.txt")).href;
+    const style = (more: Partial<ReferenceFile>): MediaRequest => ({ ...clip, references: [{ kind: "image", role: "style", uri, ...more }] });
+    const { attempt } = stepWith(provider, {
+      readFile: (other) =>
+        other === "store://b"
+          ? Effect.succeed(Buffer.from("stored"))
+          : Effect.fail(new MediaProviderError({ signature: "reference_unreadable", message: "No such file", retryable: false, charged: "no" })),
+    });
+    await run(attempt()(style({})));
+    await run(attempt()(style({ uri: "data:text/plain,inline" })));
+    await run(attempt()(style({ uri: "store://b" })));
+    expect(read).toEqual(["hello", "inline", "stored"]);
+    expect(await run(Effect.flip(attempt()(style({ sha256: "0".repeat(64) }))))).toMatchObject({ signature: "reference_unreadable", charged: "no" });
+  });
+});

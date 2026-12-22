@@ -97,7 +97,7 @@ invariants:
     subsystem: retries
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-010
-    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished an entry; an attempt that ended by waiting or by moving to another worker shall not count."
+    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting or by moving to another worker shall not count."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -235,6 +235,7 @@ edge_cases:
   - "A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it."
   - "An approval by the factory's rule answers an earlier verdict just as a person's does."
   - "A step without needs takes no lane."
+  - "A step may keep notes, named `<step>##<key>`, while it is under way, such as the id of a job it paid for. They survive a crash, but are no progress for the retry limit, and a run cannot be sent back to one."
 
 retention: |
   Entries follow the journal's retention in task-dispatch-invariants (INV-DISPATCH-024).
