@@ -10,6 +10,7 @@ import { placeOf, saidUpTo, withConversation } from "./agent-threads";
 import { type AgentSession, type AgentThread, type ClaimedRun, type ControlPlaneClient, patiently, type ProviderCredential, type RunHierarchy } from "./client";
 import type { ExecutionOutcome } from "./runtime-config";
 import { setupOf } from "./instance-models";
+import { programEnvironment } from "./machine-share";
 import { thisHost } from "./oauth-driver";
 
 const TURN_TIMEOUT_MS = 180_000;
@@ -50,6 +51,8 @@ interface AgentTurn {
   /** Set when the turn is a stage's own work: its prompt goes to the agent as written. */
   readonly stage?:
     | (WantedSettings & {
+        /** Whether the stage has the GPU, so that the agent's own commands need not wait for it. */
+        readonly holdsGpu?: boolean | undefined;
         readonly timeoutMs: number;
         readonly model: string | undefined;
         readonly tools?: ReadonlyArray<TurnTool> | undefined;
@@ -245,7 +248,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
         history: said,
         workspacePath,
         setup,
-        host: thisHost(),
+        host: { ...thisHost(), env: programEnvironment(turn.stage?.holdsGpu === true) },
         onOutput: (output) => log.add(output),
       });
     };

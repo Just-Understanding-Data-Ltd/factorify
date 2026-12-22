@@ -177,6 +177,8 @@ export const makeQueueKeeper = (
 
   return {
     has,
+    /** Whether a step that has room for these is on the GPU. */
+    takesGpu: (needs: ReadonlyArray<string>): boolean => queuesOf(needs).some(isOnGpu),
     available,
     /**
      * Room for a step for as long as the scope is open, in all of its queues at once or in none, so that two

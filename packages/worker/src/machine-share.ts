@@ -78,6 +78,16 @@ export const machineFolder = (env: Environment = process.env): string => {
   return chosen ? resolve(chosen) : join(isAbsolute(state) ? state : join(homedir(), ".local", "state"), "factorify", "machine");
 };
 
+/**
+ * This process's environment, for a program it runs for a step. One that has the GPU already must not wait for it
+ * again, and the folder is named because some agents are given another HOME.
+ */
+export const programEnvironment = (holdsGpu: boolean): Environment => ({
+  ...process.env,
+  FACTORIFY_MACHINE_DIR: machineFolder(),
+  FACTORIFY_HOLDS_GPU: holdsGpu ? "1" : undefined,
+});
+
 const isAlive = (pid: number): boolean => {
   try {
     return process.kill(pid, 0);

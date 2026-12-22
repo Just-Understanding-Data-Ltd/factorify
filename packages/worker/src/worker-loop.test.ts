@@ -84,6 +84,7 @@ const breaks: Engine = () => Effect.die(new Error("ENOSPC: no space left on devi
 const toolsOf = ({ host }: Parameters<Engine>[1]) =>
   host.tools({
     name: "tea",
+    needs: [],
     run: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] },
     runSpentMillicents: 0,
     feedback: undefined,
