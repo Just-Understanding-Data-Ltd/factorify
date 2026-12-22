@@ -45,55 +45,34 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     const { trigger, signingSecretOnce } = await readJson(whRes, WebhookCreated);
     expect(signingSecretOnce.startsWith("whsec_")).toBe(true);
 
+    const deliver = (body: string, signature: string, deliveryId?: string) =>
+      fetch(`${base}${trigger.ingestPath}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-factorify-signature": signature, ...(deliveryId ? { "x-delivery-id": deliveryId } : {}) },
+        body,
+      });
+
     // 2. Reject invalid HMAC signature
     const payloadStr = JSON.stringify({ event: "post.published", data: { title: "Quadratic Equations" } });
-    const badSig = await fetch(`${base}${trigger.ingestPath}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-factorify-signature": "sha256=0000" },
-      body: payloadStr,
-    });
+    const badSig = await deliver(payloadStr, "sha256=0000");
     expect(badSig.status).toBe(401);
 
     // 3. Accept valid HMAC signature & enqueue run
     const validSig = signWebhookPayload(payloadStr, signingSecretOnce);
-    const goodRes = await fetch(`${base}${trigger.ingestPath}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-factorify-signature": validSig,
-        "x-delivery-id": "deliv-101",
-      },
-      body: payloadStr,
-    });
+    const goodRes = await deliver(payloadStr, validSig, "deliv-101");
     expect(goodRes.status).toBe(201);
     const goodData = await readJson(goodRes, Schema.Struct({ status: Schema.String, runId: Schema.String }));
     expect(goodData.status).toBe("enqueued");
     expect(goodData.runId).toBeTruthy();
 
     // 4. Deduplicate replay of same delivery ID
-    const dupRes = await fetch(`${base}${trigger.ingestPath}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-factorify-signature": validSig,
-        "x-delivery-id": "deliv-101",
-      },
-      body: payloadStr,
-    });
+    const dupRes = await deliver(payloadStr, validSig, "deliv-101");
     expect(dupRes.status).toBe(200);
     expect((await readJson(dupRes, Delivery)).status).toBe("duplicate");
 
     // 5. Filter out non-matching event
     const filteredBody = JSON.stringify({ event: "post.draft", data: { title: "Ignore me" } });
-    const filtRes = await fetch(`${base}${trigger.ingestPath}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-factorify-signature": signWebhookPayload(filteredBody, signingSecretOnce),
-        "x-delivery-id": "deliv-102",
-      },
-      body: filteredBody,
-    });
+    const filtRes = await deliver(filteredBody, signWebhookPayload(filteredBody, signingSecretOnce), "deliv-102");
     expect(filtRes.status).toBe(200);
     expect((await readJson(filtRes, Delivery)).status).toBe("filtered");
 
