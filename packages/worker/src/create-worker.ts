@@ -45,6 +45,8 @@ export interface WorkerOptions {
   readonly hostSlug?: string | undefined;
   readonly pollIntervalMs?: number | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
+  /** How often a held run's lease is renewed, which is also how soon a cancellation is noticed; 30 seconds by default. */
+  readonly leaseRenewIntervalMs?: number | undefined;
   readonly shutdownGraceMs?: number | undefined;
   /** Where files go when this worker has its own way into R2. */
   readonly r2?: R2Settings | undefined;
@@ -119,6 +121,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
               pollIntervalMs: options.pollIntervalMs ?? 3000,
               heartbeatIntervalMs: options.heartbeatIntervalMs ?? 15_000,
               runtime,
+              ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
               ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
               runWorkflow: engine,
             }).pipe(Effect.mapError(startError(url))),

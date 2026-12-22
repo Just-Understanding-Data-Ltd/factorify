@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sweepControlPlane } from "@tx-agent-kit/application/control-plane";
 import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";
@@ -82,7 +83,9 @@ export const testServers = () => {
       await Effect.runPromise(srv.close());
     };
     cleanups.push(close);
-    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close };
+    /** What the server does by itself every few seconds. */
+    const sweep = Effect.suspend(() => sweepControlPlane(srv, new Date()));
+    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close, sweep };
   };
 
   /** A folder of verticals holding one factory of JSON stages, `example-editorial`. */

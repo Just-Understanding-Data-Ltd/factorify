@@ -1,0 +1,99 @@
+/** `factorify worker start` as a process of its own, against a real control plane. */
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { e2e, linesOf, WORKER_TOKEN } from "@tx-agent-kit/worker/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const { tempDir, openLab, fakeClaude } = e2e();
+const CLI = fileURLToPath(new URL("./factorify-cli.ts", import.meta.url));
+
+const killing: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const kill of killing.splice(0)) await kill();
+});
+
+/** Start the command, and answer once it takes work. It reads no settings and no login of this machine. */
+const startWorker = (url: string, verticals: string, name: string): Promise<{ readonly kill: () => Promise<void> }> =>
+  new Promise((resolve, reject) => {
+    const home = tempDir();
+    const worker = spawn(process.execPath, ["--import", "tsx", CLI, "worker", "start", "--name", name, "--lanes", "agent-bridge=2"], {
+      env: {
+        PATH: process.env["PATH"],
+        HOME: home,
+        FACTORIFY_URL: url,
+        FACTORIFY_CONFIG_PATH: join(home, "config.toml"),
+        FACTORIFY_VERTICALS_DIR: verticals,
+        FACTORIFY_WORKER_TOKEN: WORKER_TOKEN,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const ended = new Promise<void>((done) => worker.once("exit", () => done()));
+    const kill = () => {
+      worker.kill("SIGKILL");
+      return ended;
+    };
+    killing.push(kill);
+    let output = "";
+    const read = (chunk: Buffer) => {
+      output += chunk.toString();
+      if (/^Worker .* takes /m.test(output)) resolve({ kill });
+    };
+    worker.stdout.on("data", read);
+    worker.stderr.on("data", read);
+    void ended.then(() => reject(new Error(`The worker ended: ${output}`)));
+  });
+
+describe("factorify worker start, as a process", () => {
+  it("killed during parallel steps, leaves a run that another worker takes on, repeating only what had not finished", async () => {
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const dir = tempDir();
+    const did = join(dir, "did");
+    const go = join(dir, "go");
+    const lab = await openLab(verticals);
+    await lab.push("crashes", "run_crash", { did, go });
+    const first = await startWorker(lab.base, verticals, "first");
+    await vi.waitFor(async () => expect([...(await lab.journal("run_crash"))].sort()).toEqual(["quick: completed", "slow-1: running", "slow-2: running"]), {
+      timeout: 20_000,
+    });
+    await vi.waitFor(() => expect([...linesOf(did)].sort()).toEqual(["quick", "slow-1", "slow-2"]), { timeout: 20_000 });
+    await first.kill();
+    // Nobody told the control plane, so the run stays leased until the lease runs out.
+    expect(await lab.view("run_crash")).toMatchObject({ status: "running", attempts: 1 });
+    await startWorker(lab.base, verticals, "second");
+    await lab.lapse("run_crash");
+    await vi.waitFor(() => expect(linesOf(did)).toHaveLength(5), { timeout: 20_000 });
+    writeFileSync(go, "");
+    await lab.until("run_crash", "passed");
+    expect([...linesOf(did)].sort()).toEqual(["last", "quick", "slow-1", "slow-1", "slow-2", "slow-2"]);
+    expect((await lab.entry("run_crash", "quick")).attempt).toBe(1);
+    expect((await lab.entry("run_crash", "last")).attempt).toBe(2);
+  }, 90_000);
+
+  it("carries the example from the queue to the article a person approved", async () => {
+    const asked = fakeClaude(`
+      if (asked.includes("Judge the article")) return JSON.stringify(asked.includes("Second go") ? { score: 92, blockers: 0, problems: [] } : { score: 60, blockers: 0, problems: ["Say why it matters"] });
+      if (asked.includes("List the facts")) return "The moon pulls the sea.";
+      return asked.includes("Say why it matters") ? "# Second go" : "# First go";`);
+    // The folder as a deployment has it, but without whatever else is in this checkout.
+    const verticals = tempDir();
+    symlinkSync(fileURLToPath(new URL("../../../verticals/example", import.meta.url)), join(verticals, "example"));
+    const lab = await openLab(verticals);
+    await lab.push("example-editorial", "run_article", {}, "Why tides turn");
+    await startWorker(lab.base, verticals, "writer");
+    await lab.until("run_article", "waiting-human-review");
+    expect(linesOf(asked)).toHaveLength(5);
+    expect(linesOf(asked)[1]).toContain('titled \\"Why tides turn\\"');
+    await lab.review("run_article", { decision: "approved" });
+    await lab.until("run_article", "passed");
+    expect(await lab.journal("run_article")).toEqual(
+      ["research", "draft-1", "eval-1", "draft-2", "eval-2", "human-review", "publish"].map((name) => `${name}: completed`),
+    );
+    const article = "# Second go\n";
+    const sha256 = createHash("sha256").update(article).digest("hex");
+    expect(await lab.download("run_article", sha256)).toBe(article);
+    expect((await lab.entry("run_article", "publish")).outcome).toMatchObject({ ok: true, value: { uri: expect.stringMatching(/\/publish-article-\w+\.md$/), sha256 } });
+  }, 90_000);
+});

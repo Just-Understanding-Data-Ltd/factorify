@@ -80,6 +80,13 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@factorify/control-plane':
+        specifier: workspace:*
+        version: link:../control-plane
+      '@tx-agent-kit/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
 
   apps/control-plane:
     dependencies:
