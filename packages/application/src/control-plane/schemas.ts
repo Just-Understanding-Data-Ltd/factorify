@@ -76,6 +76,8 @@ export const WorkerRegisterInputSchema = Schema.Struct({
   version: Schema.optional(Schema.String),
   /** The typed workflows it can carry out, each `name@version`. It is given no run of any other workflow. */
   workflows: Schema.optional(Schema.Array(Schema.String)),
+  /** True from a worker that was already running and only changed what it offers: if it was drained, it stays drained. */
+  refresh: Schema.optional(Schema.Boolean),
 });
 export type WorkerRegisterInput = typeof WorkerRegisterInputSchema.Type;
 

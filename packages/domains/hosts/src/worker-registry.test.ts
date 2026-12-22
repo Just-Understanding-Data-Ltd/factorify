@@ -97,6 +97,20 @@ describe("worker registry", () => {
     expect(samples.map((s) => s.cwnd).sort()).toEqual([1, 1, 3]);
   });
 
+  it("keeps a drained worker drained when it only changes what it offers, until it starts again", async () => {
+    const { db, registry } = setup();
+    await run(registry.register(register));
+    await run(registry.drain("w1"));
+    await run(registry.register({ ...register, capabilities: ["video", "agent:codex"], refresh: true }));
+    expect((await run(registry.list()))[0]).toMatchObject({ status: "draining", capabilities_json: '["video","agent:codex"]' });
+
+    await run(registry.register(register));
+    expect(workerStatus(db, "w1")).toBe("online");
+    markWorkerOffline(db, "w1");
+    await run(registry.register({ ...register, refresh: true }));
+    expect(workerStatus(db, "w1")).toBe("online");
+  });
+
   it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {
     const { db, registry } = setup();
     expect(await run(registry.heartbeat("ghost", { inFlight: 0 }))).toBe(false);

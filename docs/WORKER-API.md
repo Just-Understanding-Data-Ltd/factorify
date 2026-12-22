@@ -1886,6 +1886,16 @@ Response: 200
           "type": "null"
         }
       ]
+    },
+    "refresh": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

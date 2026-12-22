@@ -110,6 +110,25 @@ describe("createWorker", () => {
     await without.stop();
   });
 
+  it("says that it was already running when it registers an agent added since", async () => {
+    let providers: ReadonlyArray<Schema.Json> = [];
+    const { cp, stop, until } = await shift({
+      answers: (operation) =>
+        operation === "providers"
+          ? { body: { providers } }
+          : operation === "resolve"
+            ? { body: { providerId: "router", authMode: "api_key", apiKey: "sk-router", baseUrl: "http://127.0.0.1:9" } }
+            : undefined,
+      options: { heartbeatIntervalMs: 30 },
+    });
+    providers = [{ providerId: "router", protocol: "openai-compat", enabled: true, binaryPath: null, updatedAt: "1" }];
+    await until(() => expect(cp.sent("register")).toHaveLength(2));
+    const [first, second] = cp.sent("register");
+    expect(first).not.toHaveProperty("refresh");
+    expect(second).toMatchObject({ capabilities: ["agent", "gpu", "agent:router"], refresh: true });
+    await stop();
+  });
+
   // @spec INV-WF-025
   it.each([
     ["the token is refused", { status: 401 }, {}, "token_refused"],

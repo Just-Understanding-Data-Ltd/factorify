@@ -258,6 +258,8 @@ export const makeControlPlaneClient = (cfg: {
       readonly version: string;
       /** The typed workflows it can carry out, as `name@version`. */
       readonly workflows?: ReadonlyArray<string>;
+      /** It was already running, and only changed what it offers: when it was drained, it stays drained. */
+      readonly refresh?: boolean;
     }) => post("/v1/workers/register", { workerId: cfg.workerId, ...params }),
 
     heartbeat: (params: {

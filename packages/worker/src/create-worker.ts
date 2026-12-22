@@ -124,6 +124,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
             maxConcurrency: lanes.reduce((sum, { max }) => sum + max, 0),
             version: "1.0.0",
             workflows: registry.keys,
+            refresh: true,
           }),
       });
       yield* offer.look;

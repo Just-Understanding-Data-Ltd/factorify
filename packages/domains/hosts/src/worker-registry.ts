@@ -22,6 +22,8 @@ export interface WorkerRegistration {
   readonly version?: string | undefined;
   /** The typed workflows it can carry out, each `name@version`. */
   readonly workflows?: ReadonlyArray<string> | undefined;
+  /** It was already running, and only changed what it offers. */
+  readonly refresh?: boolean | undefined;
 }
 
 /** What a worker reports on each heartbeat; an omitted measurement keeps the last one reported. */
@@ -121,11 +123,15 @@ export const removeWorker = (db: ControlPlaneSqlite, workerId: string): void => 
   db.delete(workers).where(eq(workers.worker_id, workerId)).run();
 };
 
+/** Online, unless an operator drained it. */
+const KEEP_DRAINING = sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`;
+
 /** The worker registry service on the control-plane database. */
 export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
   /**
-   * Register a worker, or refresh a registration: a repeat brings it back online with the new
-   * host, name, capabilities, workflows, concurrency and version, keeping its registration time and counters.
+   * Register a worker, or register it again with the new host, name, capabilities, workflows,
+   * concurrency and version, keeping its registration time and counters. A worker that starts comes
+   * online; one that was running all along (`refresh`) stays drained when it was.
    */
   register: (input: WorkerRegistration): Effect.Effect<void, WorkerRegistryError> =>
     attempt("run", () => {
@@ -142,7 +148,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
       } as const;
       db.insert(workers)
         .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
-        .onConflictDoUpdate({ target: workers.worker_id, set: refreshed })
+        .onConflictDoUpdate({ target: workers.worker_id, set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : refreshed })
         .run();
     }),
 
@@ -159,7 +165,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
           const updated = tx
             .update(workers)
             .set({
-              status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`,
+              status: KEEP_DRAINING,
               in_flight: beat.inFlight,
               ...(beat.cwnd !== undefined ? { cwnd: beat.cwnd } : {}),
               ...(beat.rttEwmaMs !== undefined ? { rtt_ewma_ms: beat.rttEwmaMs } : {}),
