@@ -5,9 +5,9 @@
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, listRunEntries } from "@tx-agent-kit/factory-runs";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { CriterionResultSchema, type RunEntry } from "@tx-agent-kit/sdk/protocol";
+import { ATTEMPT_ACTIVITY_KIND, listRunEntries } from "@factorify/factory-runs";
+import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
+import { CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
 import { type ArmObjectives, harvestGoldenFewShots } from "./gepa";
 import { endedAt } from "./proposals";
 
@@ -81,7 +81,6 @@ const RunRows = Schema.Array(
 type FinishedRun = (typeof RunRows.Type)[number];
 
 const RemarkRows = Schema.Array(Schema.Struct({ verdict: Schema.String, note: Schema.NullOr(Schema.String), tags_json: Schema.String, created_at: Schema.String }));
-const decodeTags = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 /** What people said about a run other than that it is good, a review's decisions included. */
 const remarksOn = (db: ControlPlaneSqlite, runId: string) =>
@@ -90,7 +89,7 @@ const remarksOn = (db: ControlPlaneSqlite, runId: string) =>
   ).map(({ verdict, note, tags_json, created_at }) => ({
     verdict,
     at: created_at,
-    text: [note?.trim() ?? "", ...Option.getOrElse(decodeTags(tags_json), () => []).map((tag) => `#${tag}`)].filter(Boolean).join(" "),
+    text: [note?.trim() ?? "", ...Option.getOrElse(decodeStrings(tags_json), () => []).map((tag) => `#${tag}`)].filter(Boolean).join(" "),
   }));
 
 const decodeVerdict = Schema.decodeUnknownOption(

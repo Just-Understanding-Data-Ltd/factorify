@@ -4,7 +4,6 @@
  * are those of any run. Nothing here changes an active arm, or makes one active: that is for a person or a
  * benchmark. It takes the switch in config.toml and `improve` on the factory (docs/SETTINGS.md).
  */
-import { createHash, randomUUID } from "node:crypto";
 import {
   ArmProposalSchema,
   collectProposalEvidence,
@@ -17,19 +16,19 @@ import {
   lastProposedAt,
   latestProposal,
   measureArms,
-  parseJsonObject,
   unsettledProposals,
   withInstructions,
-} from "@tx-agent-kit/bandit-arms";
-import { hashRunConfig } from "@tx-agent-kit/factories";
-import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope } from "@tx-agent-kit/factory-runs";
-import { someWorkerOffers } from "@tx-agent-kit/hosts";
-import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@tx-agent-kit/optimizer";
-import { ensureIntakeQueue } from "@tx-agent-kit/queues";
-import { ImproveSchema } from "@tx-agent-kit/sdk/factory-settings";
-import { workflowKey } from "@tx-agent-kit/sdk/protocol";
-import { type Agent, agentCapability, choose } from "@tx-agent-kit/sdk/settings";
+} from "@factorify/bandit-arms";
+import { hashRunConfig } from "@factorify/factories";
+import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@factorify/factory-runs";
+import { someWorkerOffers } from "@factorify/hosts";
+import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@factorify/optimizer";
+import { ensureIntakeQueue } from "@factorify/queues";
+import { ImproveSchema } from "@factorify/sdk/factory-settings";
+import { workflowKey } from "@factorify/sdk/protocol";
+import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
+import { newHexId, parseJsonObject } from "@factorify/runtime";
 import { checkArmAgents, declaredAgents } from "./arm-agents";
 import type { BanditArmRow, FactoryRow } from "./db/rows";
 import { writeVerticalPlugin } from "./plugins";
@@ -103,7 +102,7 @@ export const proposalOf = (arm: BanditArmRow) =>
   );
 
 /** The instructions an agent is given under an arm. */
-const instructionsUnder = (arm: Schema.JsonObject, agent: Agent): string =>
+const instructionsUnder = (arm: Schema.JsonObject, agent: NamedAgent): string =>
   Result.match(choose(arm, { agent }), { onFailure: () => "", onSuccess: ({ instructions = "" }) => instructions });
 
 /** The rules the new instructions must respect: the rubric's criteria, and what the factory asks to keep. */
@@ -182,10 +181,10 @@ const planProposal = (
 
 /** Queue the run that carries the proposal out, with its factory and queue. Joins the caller's transaction. */
 const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date) => {
-  const runId = `run_gepa_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const runId = newHexId("run_gepa");
   const runConfig = { ...input, factoryId: PROPOSAL_FACTORY_ID, armId: "default", priority: "normal", schemaVersion: "1.0.0" };
   const runConfigSha256 = hashRunConfig(runConfig);
-  const inputSha256 = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const inputSha256 = sha256Hex(JSON.stringify(input));
   ensureIntakeQueue(db.orm, { id: PROPOSAL_QUEUE_ID, maxConcurrency: 1, cwnd: 1, ssthresh: 1, updatedAt: now.toISOString() });
   writeVerticalPlugin(db, optimizerPlugin);
   insertQueuedRootRun(db.orm, {

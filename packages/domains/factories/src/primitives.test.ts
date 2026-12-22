@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeBenchmarkComparison } from "./benchmark";
-import { readJsonPath, type JsonVal } from "./json-path";
+import type { Schema } from "effect";
+import { readJsonPath } from "./json-path";
 import {
   mapWebhookToFactoryPayload,
   matchesWebhookFilters,
@@ -10,7 +11,7 @@ import {
 
 describe("Signed Webhook Triggers & Offline Benchmark Comparison", () => {
   it("verifies HMAC-SHA256 webhook signatures, evaluates filters, and maps typed payloads", () => {
-    const parsed: Record<string, JsonVal> = {
+    const parsed: Record<string, Schema.Json> = {
       event: "issue.created",
       severity: "fatal",
       data: { title: "Fix crash" },
@@ -39,7 +40,7 @@ describe("Signed Webhook Triggers & Offline Benchmark Comparison", () => {
   });
 
   it("resolves payload paths through own JSON properties only", () => {
-    const payload: Record<string, JsonVal> = { labels: ["bug", "p1"], data: {} };
+    const payload: Record<string, Schema.Json> = { labels: ["bug", "p1"], data: {} };
     expect(readJsonPath(payload, "labels.1")).toBe("p1");
     expect(readJsonPath(payload, "labels.length")).toBe(2);
     expect(readJsonPath(payload, "labels.01")).toBeUndefined();

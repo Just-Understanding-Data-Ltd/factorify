@@ -1,8 +1,8 @@
 /** What runs earn their arms, by the reward formula of their factory if it has one. Everything here joins the caller's transaction. */
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@tx-agent-kit/sdk/factory-settings";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@factorify/sdk/factory-settings";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { rewardOf } from "./metrics";
 import { factoryEvents, runMetrics } from "./schema";
 

@@ -18,7 +18,7 @@ new RuleTester({ cwd: root }).run("effect-ui", rule, {
       code: `
         import { Effect } from "effect";
         import * as UI from "effect/ui";
-        import { controlPlaneCatalog } from "@tx-agent-kit/application/control-plane/catalog";
+        import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
         export const view = UI;
       `,
     },

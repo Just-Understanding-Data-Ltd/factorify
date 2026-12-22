@@ -1,5 +1,5 @@
 /** `--name value` and `--name=value` arguments, or the sentence that says which one is wrong. */
-export type Flags =
+type Flags =
   | { readonly ok: true; readonly values: ReadonlyMap<string, string> }
   | { readonly ok: false; readonly message: string };
 

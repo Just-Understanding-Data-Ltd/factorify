@@ -10,8 +10,8 @@ import {
   REASONING_LEVELS,
   reasoningOption,
   usageEvents,
-} from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider, installedStatus, makeIsolatedHome } from "@tx-agent-kit/provider-core/node";
+} from "@factorify/provider-core";
+import { type CliAgent, cliProvider, installedStatus, makeIsolatedHome } from "@factorify/provider-core/node";
 import { antigravityInfo } from "./info";
 
 const EFFORT = "effort";
@@ -70,7 +70,8 @@ const linkEntries = (from: string, to: string): void => {
 
 export const antigravityAgent: CliAgent = {
   info: antigravityInfo,
-  capabilities: { resume: true, fork: false, models: true },
+  // Its tool servers are listed in one settings file for all turns, which can hold neither a turn's own address nor its token.
+  capabilities: { resume: true, fork: false, models: true, tools: false },
   bin: "agy",
   homeVariable: undefined,
   chosenModel: (model) => chosenModel(model, /^(?:acp|agy|gemini):/, "gemini-2.5-pro"),

@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { Effect, Schema } from "effect";
-import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { newId } from "@factorify/runtime";
 import { type AnnotationCreateInput, ControlPlaneError } from "../schemas";
 import { AnnotationRow, BanditArmRow, FactoryRow, RubricRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -13,7 +13,7 @@ const decodeActiveArms = Schema.decodeUnknownSync(
 const Total = Schema.Struct({ total: Schema.NullOr(Schema.Number) });
 const ProviderSpend = Schema.Struct({ provider_id: Schema.String, cost_kind: Schema.String, total_millicents: Schema.Number });
 
-export interface SpendSummary {
+interface SpendSummary {
   readonly dailyUtcMillicents: number;
   readonly totalMillicents: number;
   readonly byProvider: ReadonlyArray<typeof ProviderSpend.Type>;
@@ -36,7 +36,7 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
         const run = decodeRunFactory(db.raw.prepare(`SELECT factory_id FROM factory_runs WHERE id = ?`).get(input.runId));
         if (!run) return { _tag: "RunNotFound" as const };
         if (run.factory_id !== input.factoryId) return { _tag: "FactoryMismatch" as const, runFactoryId: run.factory_id };
-        const id = `ann_${randomUUID().slice(0, 12)}`;
+        const id = newId("ann");
         const ts = nowIso();
         db.raw
           .prepare(
@@ -100,7 +100,7 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
       readonly optimizer?: string;
       readonly configJson: string;
     }) => {
-      const id = `arm_${randomUUID().slice(0, 12)}`;
+      const id = newId("arm");
       const ts = nowIso();
       return db
         .run(
@@ -154,31 +154,6 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
         }
         return { updatedArms, decayFactor: factor };
       }),
-
-    recordSpend: (params: {
-      readonly runId?: string;
-      readonly queueId?: string;
-      readonly factoryId?: string;
-      readonly providerId: string;
-      readonly costKind: "billed" | "subscription-equivalent";
-      readonly millicents: number;
-      readonly unitsJson?: string;
-    }) =>
-      db.run(
-        `INSERT INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          `spd_${randomUUID().slice(0, 12)}`,
-          params.runId ?? null,
-          params.queueId ?? null,
-          params.factoryId ?? null,
-          params.providerId,
-          params.costKind,
-          params.millicents,
-          params.unitsJson ?? "{}",
-          nowIso(),
-        ],
-      ),
 
     getSpendSummary: (): Effect.Effect<SpendSummary, ControlPlaneError> =>
       Effect.gen(function* () {

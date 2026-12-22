@@ -1,28 +1,17 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { reasoningOption } from "@tx-agent-kit/provider-core/model";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { reasoningOption } from "@factorify/provider-core/model";
+import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { registerVerticalPlugin } from "../plugins";
 import { addStagesFactory } from "../run-workflow/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { createBanditArm, evaluateFunnel, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
 import { listFactories } from "./factories";
 import { listProviderQuotas, upsertProviderQuota } from "./quotas";
-import { fixedConfigStore, openUseCaseTestDeps, parseJson } from "./testing";
+import { fixedConfigStore, openUseCaseTestDeps } from "./testing";
 
-// The use cases run straight against an in-memory database: no HTTP server, no ports.
-const setup = async (config: FactorifyConfig = defaultFactorifyConfig) => {
-  const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
-  return { db, deps, events };
-};
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-
-const failureOf = async <A, E>(effect: Effect.Effect<A, E>): Promise<string> => {
-  const exit = await Effect.runPromiseExit(effect);
-  expect(exit._tag).toBe("Failure");
-  return JSON.stringify(exit);
-};
+const setup = (config?: FactorifyConfig) => run(openUseCaseTestDeps(fixedConfigStore(config)));
 
 const arm = (factoryId: string, slug: string, configJson = "{}") => ({ factoryId, slug, configJson });
 
@@ -45,15 +34,15 @@ describe("bandit use cases", () => {
 
   it("refuses an arm whose config is not a JSON object, or without a slug", async () => {
     const { db, deps } = await setup();
-    expect(await failureOf(createBanditArm.run(deps, arm("f1", "a", "not json")))).toContain(
+    expect((await failureOf(createBanditArm.run(deps, arm("f1", "a", "not json")))).message).toContain(
       "configJson must be valid JSON object",
     );
     for (const configJson of ["[1,2]", "null", "7"]) {
-      expect(await failureOf(createBanditArm.run(deps, arm("f1", "a", configJson)))).toContain(
+      expect((await failureOf(createBanditArm.run(deps, arm("f1", "a", configJson)))).message).toContain(
         "configJson must be a JSON object",
       );
     }
-    expect(await failureOf(createBanditArm.run(deps, arm("f1", "  ")))).toContain("factoryId and slug are required");
+    expect((await failureOf(createBanditArm.run(deps, arm("f1", "  ")))).message).toContain("factoryId and slug are required");
     db.raw.close();
   });
 
@@ -128,10 +117,10 @@ describe("bandit use cases", () => {
     expect(await run(deps.instrumentation.countsByType())).toContainEqual({ event_type: "bandit_arm_selected", cnt: 1 });
 
     await run(setBanditArmStatus.run(deps, { armId: created.arm.id, status: "retired" }));
-    expect(await failureOf(selectBanditArm.run(deps, { factoryId: "f1", pacingEnabled: false }))).toContain(
+    expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1", pacingEnabled: false }))).message).toContain(
       "No active bandit arms",
     );
-    expect(await failureOf(setBanditArmStatus.run(deps, { armId: "missing", status: "active" }))).toContain("not_found");
+    expect((await failureOf(setBanditArmStatus.run(deps, { armId: "missing", status: "active" }))).code).toBe("not_found");
     db.raw.close();
   });
 
@@ -145,7 +134,7 @@ describe("bandit use cases", () => {
       expect(paced.selected.arm.id).toBe(codex.arm.id);
     }
     await run(upsertProviderQuota.run(deps, { providerId: "codex", weeklyRemainingPct: 0 }));
-    expect(await failureOf(selectBanditArm.run(deps, { factoryId: "f1", seed: 1, pacingEnabled: true }))).toContain(
+    expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1", seed: 1, pacingEnabled: true }))).message).toContain(
       "every provider is at its reserve floor",
     );
     db.raw.close();
@@ -156,7 +145,7 @@ describe("bandit use cases", () => {
     const { db, deps } = await setup(pacingOn);
     await run(createBanditArm.run(deps, arm("f1", "claude-writer")));
     await run(upsertProviderQuota.run(deps, { providerId: "claude", weeklyRemainingPct: 0 }));
-    expect(await failureOf(selectBanditArm.run(deps, { factoryId: "f1", seed: 1 }))).toContain("reserve floor");
+    expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1", seed: 1 }))).message).toContain("reserve floor");
     db.raw.close();
   });
 

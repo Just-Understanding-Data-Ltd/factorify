@@ -1,21 +1,21 @@
-import { agentSessions, providerCredentials } from "@tx-agent-kit/agents/schema";
-import { PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
+import { agentSessions, providerCredentials } from "@factorify/agents/schema";
+import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { OPEN_RUN_STATUSES, openReviewGate } from "@tx-agent-kit/factory-runs";
+import { OPEN_RUN_STATUSES, openReviewGate } from "@factorify/factory-runs";
 import { addFactories, openWorkflowTest, type WorkflowTest } from "../run-workflow/testing";
 import { spawnChildRun } from "../use-cases/runs";
 import { cancelRun } from "../use-cases/run-control";
 import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import type { SqliteDb } from "./sqlite";
+import { openTestDb } from "../use-cases/testing";
 
 const now = "2026-01-01T00:00:00.000Z";
 
 describe("a database from before the Agent Client Protocol providers", () => {
   // Antigravity's rows say "acp" there. Left so, its sessions and settings would belong to no provider.
   it("has its Antigravity rows renamed, once, with all else left as it was", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
+    const db = await Effect.runPromise(openTestDb());
     db.orm
       .insert(providerCredentials)
       .values([

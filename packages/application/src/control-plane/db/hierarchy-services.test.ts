@@ -1,23 +1,12 @@
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeAgentTranscripts } from "@tx-agent-kit/agents";
-import { makeRunHierarchy } from "@tx-agent-kit/factory-runs";
-import { parseJson } from "../use-cases/testing";
-import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import { makeAgentTranscripts } from "@factorify/agents";
+import { makeRunHierarchy } from "@factorify/factory-runs";
+import { failureOf, parseJson, run } from "@factorify/testing/testing";
+import { openTestDb } from "../use-cases/testing";
+import type { SqliteDb } from "./sqlite";
 
 // The run hierarchy and transcript services against the control plane's real DDL, including the
 // tables they read through interim SQL (artifacts, agent_sessions).
-
-const migrated = async (): Promise<SqliteDb> => {
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
-  return db;
-};
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-
-const failure = async <A, E>(effect: Effect.Effect<A, E>): Promise<E> => Effect.runPromise(Effect.flip(effect));
 
 const addArtifact = (db: SqliteDb, id: string, runId: string, mimeType: string): void => {
   db.raw
@@ -57,7 +46,7 @@ const leaseRun = (db: SqliteDb, runId: string, workerId: string, attempt: number
 
 describe("run hierarchy service", () => {
   it("numbers a stage's attempts and keeps the stored fields an update leaves out", async () => {
-    const db = await migrated();
+    const db = await run(openTestDb());
     const hierarchy = makeRunHierarchy(db.orm);
     const base = { stageId: "generate", activityName: "render" } as const;
     leaseRun(db, "run_a", "w1", 1);
@@ -81,7 +70,7 @@ describe("run hierarchy service", () => {
 
 describe("agent transcript service", () => {
   it("resolves a message's attachments and refuses unknown, foreign or unsupported ones", async () => {
-    const db = await migrated();
+    const db = await run(openTestDb());
     const transcripts = makeAgentTranscripts(db.orm);
     addArtifact(db, "art_png", "run_a", "image/png");
     addArtifact(db, "art_pdf", "run_a", "application/pdf");
@@ -108,7 +97,7 @@ describe("agent transcript service", () => {
       [["art_pdf"], 'Attachment "art_pdf" has unsupported MIME type "application/pdf"'],
       [Array.from({ length: 21 }, () => "art_png"), "At most 20 attachments are allowed per turn"],
     ] as const) {
-      expect(await failure(transcripts.recordMessage("run_a", { ...turn, attachmentIds: ids }))).toMatchObject({
+      expect(await failureOf(transcripts.recordMessage("run_a", { ...turn, attachmentIds: ids }))).toMatchObject({
         code: "bad_request",
         message,
       });
@@ -118,7 +107,7 @@ describe("agent transcript service", () => {
   });
 
   it("reads a forked session through its parent's turns up to the fork point", async () => {
-    const db = await migrated();
+    const db = await run(openTestDb());
     const transcripts = makeAgentTranscripts(db.orm);
     addSession(db, "parent", "run_a", "2026-12-01T00:00:00.000Z");
     addSession(db, "child", "run_a", "2026-12-02T00:00:00.000Z", { parent: "parent", turn: 1 });
@@ -133,11 +122,11 @@ describe("agent transcript service", () => {
   });
 
   it("refuses a stream item id another run already uses", async () => {
-    const db = await migrated();
+    const db = await run(openTestDb());
     const transcripts = makeAgentTranscripts(db.orm);
     const item = { itemId: "itm_1", sessionId: "s1", stageId: "edit", itemType: "reasoning" } as const;
     await run(transcripts.upsertStreamItem("run_a", item));
-    expect(await failure(transcripts.upsertStreamItem("run_b", item))).toMatchObject({
+    expect(await failureOf(transcripts.upsertStreamItem("run_b", item))).toMatchObject({
       code: "conflict",
       message: 'Stream item "itm_1" belongs to another run',
     });
@@ -145,7 +134,7 @@ describe("agent transcript service", () => {
   });
 
   it("compacts the run's latest session from its last reported token usage", async () => {
-    const db = await migrated();
+    const db = await run(openTestDb());
     const transcripts = makeAgentTranscripts(db.orm);
     addSession(db, "old", "run_a", "2026-12-01T00:00:00.000Z");
     addSession(db, "new", "run_a", "2026-12-02T00:00:00.000Z");

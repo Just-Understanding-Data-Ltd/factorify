@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isRetryableStatus } from "@tx-agent-kit/application/control-plane/worker";
+import { isRetryableStatus } from "@factorify/application/control-plane/worker";
 import { Effect, Option, Schema } from "effect";
 import { type ControlPlaneClient, patiently } from "./client";
 

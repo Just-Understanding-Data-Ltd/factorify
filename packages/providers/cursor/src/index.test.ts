@@ -1,4 +1,4 @@
-import { acpSetting, acpStandIn, describeProvider, failureOf, tryTurn } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, describeProvider, failureOf, tryTurn } from "@factorify/provider-testing";
 import { describe, expect, it } from "vitest";
 import { cursorProvider, readStatus } from "./index";
 

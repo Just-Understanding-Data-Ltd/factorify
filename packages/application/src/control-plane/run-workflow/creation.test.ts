@@ -1,8 +1,8 @@
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { signWebhookPayload } from "@tx-agent-kit/factories";
-import { pinnedWorkflow } from "@tx-agent-kit/factory-runs";
+import { signWebhookPayload } from "@factorify/factories";
+import { pinnedWorkflow } from "@factorify/factory-runs";
 import { runMigrations } from "../db/migrations";
 import { openSqliteDb } from "../db/sqlite";
 import { checkVerticalPlugin, registerVerticalPlugin } from "../plugins";
@@ -177,7 +177,7 @@ const Columns = Schema.Array(Schema.Struct({ name: Schema.String }));
 const NEW_COLUMNS = {
   factory_runs: ["required_capabilities", "arm_reward"],
   factories: ["workflow_name", "workflow_version", "agents_json"],
-  workers: ["workflows_json"],
+  workers: ["workflows_json", "load_json"],
   workflow_journal: [
     "kind",
     "started_seq",

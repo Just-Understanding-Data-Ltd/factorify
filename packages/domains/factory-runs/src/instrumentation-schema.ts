@@ -88,6 +88,7 @@ export type FactoryEventType = typeof FactoryEventTypeSchema.Type;
 
 export const FactoryEventSourceSchema = Schema.Literals([
   "control-plane",
+  // Any worker. Stored with every event and sent by older workers, so the name stays.
   "studio-worker",
   "cli",
   "workbench",

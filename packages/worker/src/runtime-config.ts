@@ -1,5 +1,6 @@
 /** What the parts of a worker share: where files go, who makes media, and how an attempt ended. */
-import type { MediaProvider } from "@tx-agent-kit/media-core";
+import type { R2S3Config } from "@factorify/application/control-plane/worker";
+import type { MediaProvider } from "@factorify/media-core";
 
 /** How an attempt, or one agent's turn, ended. */
 export interface ExecutionOutcome {
@@ -16,16 +17,8 @@ export interface ExecutionOutcome {
 
 export interface WorkerRuntimeConfig {
   readonly media?: ReadonlyArray<MediaProvider>;
-  readonly r2AccountId?: string;
-  readonly r2Bucket?: string;
-  readonly r2AccessKeyId?: string;
-  readonly r2SecretAccessKey?: string;
+  /** Where files are published, when this worker has its own way into R2. */
+  readonly r2?: R2S3Config;
   /** The control plane's artifacts folder, when this worker shares its disk: where files go without R2. */
   readonly artifactsRoot?: string;
 }
-
-/** Where files are published; null unless every R2 setting is there. */
-export const r2ConfigOf = (cfg: WorkerRuntimeConfig) =>
-  cfg.r2AccountId && cfg.r2Bucket && cfg.r2AccessKeyId && cfg.r2SecretAccessKey
-    ? { accountId: cfg.r2AccountId, bucket: cfg.r2Bucket, accessKeyId: cfg.r2AccessKeyId, secretAccessKey: cfg.r2SecretAccessKey }
-    : null;

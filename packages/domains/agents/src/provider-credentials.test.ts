@@ -1,10 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
-import type { SecretsCipher } from "@tx-agent-kit/runtime";
+import type { SecretsCipher } from "@factorify/runtime";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { makeProviderCredentials } from "./provider-credentials";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 import { createProviderOAuthFlowsFactory } from "./testing";
@@ -18,14 +16,9 @@ const cipher: SecretsCipher = {
 };
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, providerCredentials);
-  createTable(raw, providerOAuthFlows);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(providerCredentials, providerOAuthFlows);
   return { db, service: makeProviderCredentials(db, cipher) };
 };
-
-const run = Effect.runPromise;
 
 describe("provider credentials service", () => {
   it("seeds the built-in providers once and keeps an operator's changes on reseed", async () => {
@@ -34,7 +27,7 @@ describe("provider credentials service", () => {
     await run(service.updateProvider("codex", { displayName: "My Codex", enabled: false }));
     await run(service.ensureDefaults());
     const providers = await run(service.listProviders());
-    expect(providers.map((p) => p.providerId).sort()).toEqual(["agy", "claude", "codex", "cursor", "kiro", "openai-compat", "opencode", "pi"]);
+    expect(providers.map((p) => p.providerId).sort()).toEqual(["agy", "claude", "codex", "cursor", "kiro", "openai-compat", "opencode", "pi", "t3"]);
     expect(providers.find((p) => p.providerId === "codex")).toMatchObject({
       displayName: "My Codex",
       enabled: false,

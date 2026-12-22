@@ -7,7 +7,7 @@ import type { RunInfo, WorkflowRun } from "./runtime";
 import { outcomeOf, type SavedAs, savedJson, savedWith } from "./values";
 
 // A string rather than a symbol, so a plugin that loaded its own copy of this package is still recognised.
-const TypeId = "~@tx-agent-kit/sdk/Workflow";
+const TypeId = "~@factorify/sdk/Workflow";
 
 type EngineServices = WorkflowRun | WorkflowEngine.WorkflowEngine | WorkflowEngine.WorkflowInstance;
 

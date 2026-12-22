@@ -14,7 +14,7 @@ const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const clean of cleanups.splice(0)) clean();
 });
-const tempFolder = () => {
+const tempDir = () => {
   const folder = mkdtempSync(join(tmpdir(), "media-"));
   cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
   return folder;
@@ -52,7 +52,7 @@ for (const answers of ["later", "at-once"] as const) {
 /** One step that can be tried again: its notes and folder stay. */
 const stepWith = (provider: MediaProvider, more: Partial<MediaSite<never>> = {}) => {
   const notes = memoryNotes();
-  const site = testSite({ providers: [provider], folder: tempFolder(), notes, ...more });
+  const site = testSite({ providers: [provider], folder: tempDir(), notes, ...more });
   return { notes, site, folder: site.folder, attempt: (changes: Partial<MediaSite<never>> = {}) => makeMedia({ ...site, ...changes }) };
 };
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
@@ -78,7 +78,7 @@ describe("a job at a provider that answers later", () => {
     await run(Fiber.interrupt(crashed));
 
     const later = { ...provider, poll: () => Effect.succeed<JobProgress>({ state: "done" }) } as const;
-    const made = await run(attempt({ providers: [later], folder: tempFolder() })(clip));
+    const made = await run(attempt({ providers: [later], folder: tempDir() })(clip));
     expect(made.requestId).toBe("fake-1");
     // A third try, after the file was made but not published.
     await run(attempt({ providers: [later] })(clip));
@@ -230,7 +230,7 @@ describe("before anything is spent", () => {
     const released: Array<string> = [];
     const down = new MediaProviderError({ signature: "journal_unavailable", message: "No answer", retryable: true, charged: "no" });
     const provider = fakeMedia();
-    const folder = tempFolder();
+    const folder = tempDir();
     const release = (key: string) => Effect.sync(() => void released.push(key));
     const make = (once: MediaSite<MediaProviderError>["notes"]["once"]) =>
       makeMedia<MediaProviderError>({ ...testSite({ providers: [provider], folder }), release, notes: { read: () => Effect.succeedNone, once } });
@@ -277,7 +277,7 @@ describe("files", () => {
   });
 
   it("given as references are read from where they are, and must still be what was published", async () => {
-    const folder = tempFolder();
+    const folder = tempDir();
     writeFileSync(join(folder, "a.txt"), "hello");
     const read: Array<string> = [];
     const fake = fakeMedia({ answers: "at-once" });

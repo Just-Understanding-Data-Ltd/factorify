@@ -3,13 +3,10 @@
  * pacing weight that slows bandit selection of arms on a provider near its reserve floor.
  */
 import { Effect } from "effect";
-import type { ProviderQuota, ProviderQuotaError } from "@tx-agent-kit/agents";
-import { computeProviderPacingWeight, type ProviderQuotaSnapshot } from "@tx-agent-kit/bandit-arms";
-import { ControlPlaneError } from "../schemas";
-import { useCase } from "../use-case";
+import type { ProviderQuota } from "@factorify/agents";
+import { computeProviderPacingWeight, type ProviderQuotaSnapshot } from "@factorify/bandit-arms";
+import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/quotas";
-
-export const fromQuotaError = ({ code, message }: ProviderQuotaError) => new ControlPlaneError({ code, message });
 
 export const toQuotaSnapshot = (row: ProviderQuota): ProviderQuotaSnapshot => ({
   providerId: row.provider_id,
@@ -25,7 +22,7 @@ export const listProviderQuotas = useCase({
   run: (deps) =>
     Effect.gen(function* () {
       const config = deps.configStore.getConfig().providerPacing;
-      const quotas = yield* deps.providerQuotas.list().pipe(Effect.mapError(fromQuotaError));
+      const quotas = yield* deps.providerQuotas.list().pipe(Effect.mapError(fromDomainError));
       const weights = quotas.map((row) => computeProviderPacingWeight(toQuotaSnapshot(row), config));
       return { config, quotas, weights };
     }),
@@ -36,7 +33,7 @@ export const upsertProviderQuota = useCase({
   deps: ["configStore", "providerQuotas"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      const quota = yield* deps.providerQuotas.upsert(input).pipe(Effect.mapError(fromQuotaError));
+      const quota = yield* deps.providerQuotas.upsert(input).pipe(Effect.mapError(fromDomainError));
       const weight = computeProviderPacingWeight(toQuotaSnapshot(quota), deps.configStore.getConfig().providerPacing);
       return { ok: true as const, quota, weight };
     }),

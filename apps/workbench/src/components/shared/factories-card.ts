@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { workflowKey } from "@factorify/sdk/protocol";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";

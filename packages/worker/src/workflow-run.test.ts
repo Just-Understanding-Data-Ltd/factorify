@@ -1,10 +1,10 @@
 /** What is left to report after one attempt, by how it ended. */
-import type { RunJournal } from "@tx-agent-kit/sdk";
-import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
+import type { RunJournal } from "@factorify/sdk";
+import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "./client";
-import { makeLaneKeeper } from "./lane-keeper";
+import { makeQueueKeeper } from "./queue-keeper";
 import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
 import { runWorkflowAttempt } from "./workflow-run";
@@ -20,7 +20,7 @@ const attempt = async (engine: typeof runWorkflow, answers: (operation: string) 
       runWorkflow: engine,
       client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "w1" }),
       runtime: {},
-      lanes: makeLaneKeeper([]),
+      queues: makeQueueKeeper([]),
       signal,
       spendLimits: undefined,
       owedSpend: makeOwedSpendStore(cp.url, "w1"),

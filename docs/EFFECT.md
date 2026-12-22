@@ -8,7 +8,7 @@ Effects run in apps, at the edge of the process: an HTTP handler, a CLI command,
 
 ## Services
 
-A domain service is a function that takes what it needs and returns its methods, for example `makeQueueAndon(...)`. The control plane builds them all once, in `deps.ts`. Rules that only calculate stay ordinary functions.
+A domain service is a function that takes what it needs and returns its methods, for example `makeQueueAndonService(...)`. The control plane builds them all once, in `deps.ts`. Rules that only calculate stay ordinary functions.
 
 Use a `Context.Service` where code deep inside needs something only its caller can know, as a workflow's steps need the run under way (`packages/sdk/src/runtime.ts`). Where there are several real implementations, pass them in as values of one interface, like the media providers (`packages/media/core/src/provider.ts`).
 
@@ -45,21 +45,19 @@ Rows come out of Drizzle already typed. Their schemas are derived with `drizzle-
 
 ## Tests
 
-Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@tx-agent-kit/testing` fills the columns a test doesn't care about, and each domain exports its own from `/testing`.
+Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports its own from `/testing`.
 
-## Strict TypeScript and Effect 4 editor/CI diagnostics
+## Checks
 
-Root `tsconfig.json` enables `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax`, and loads pinned `@effect/language-service` for the entire workspace. Select the workspace TypeScript version in your editor. `.vscode/settings.json` configures the SDK location and prompt for both older and newer VS Code settings names. Other tsserver-based editors must load the workspace TypeScript plugins.
+| Command | What it runs |
+| --- | --- |
+| `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax` |
+| `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
+| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles and who owns a table |
+| `pnpm lint:effect` | The Effect language service's diagnostics. A warning fails it |
 
-`pnpm lint` runs Oxlint with its type-aware rules (`--deny-warnings`), project invariants (`pnpm lint:project`), and the official Effect diagnostics CLI (`pnpm lint:effect`). `pnpm lint:effect` fails on any error or warning. Plain `pnpm type-check` runs `tsc --noEmit` separately. The full-workspace diagnostics process uses a 4 GiB heap allowance. No compiler patch or prepare hook modifies TypeScript or the shared pnpm store.
+`pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics; the few that are off are for Effect 3. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
 
-The policy promotes Effect v4 correctness and anti-pattern diagnostics to `"error"`:
-- Core correctness: `floatingEffect`, `missingEffectContext`, `missingEffectError`, `missingLayerContext`, `missingReturnYieldStar`, `missingStarInYieldEffectGen`, `leakingRequirements`, `anyUnknownInErrorContext`, `effectFnImplicitAny`, `classSelfMismatch`, `duplicatePackage`, `outdatedApi`, `outdatedEffectCodegen`, `overriddenSchemaConstructor`, `unsupportedServiceAccessors`.
-- Anti-patterns and v4 safety: `catchUnfailableEffect`, `deterministicKeys`, `effectFnIife`, `effectGenUsesAdapter`, `effectInFailure`, `effectInVoidSuccess`, `extendsNativeError`, `globalConsoleInEffect`, `globalErrorInEffectCatch`, `globalErrorInEffectFailure`, `instanceOfSchema`, `layerMergeAllWithDependencies`, `lazyPromiseInEffectSync`, `multipleEffectProvide`, `nestedEffectGenYield`, `redundantSchemaTagIdentifier`, `returnEffectInGen`, `runEffectInsideEffect`, `schemaStructWithTag`, `serviceNotAsClass`, `strictEffectProvide`, `tryCatchInEffectGen`, `unknownInEffectCatch`, `unnecessaryFailYieldableError`, `unsafeEffectTypeAssertion`.
-- V3-only diagnostics (`nonObjectEffectServiceType`, `schemaSyncInEffect`, `scopeInLayerEffect`, `missingEffectServiceDependency`, `schemaUnionOfLiterals`) stay `"off"`.
-
-A regression in `packages/tooling/lint/effect-diagnostics.test.ts` checks enabled diagnostic names against the installed package's v4 support table, verifies CLI failure/pass behavior, and verifies tsserver parity.
+To see them in an editor, let it use the workspace's TypeScript. `.vscode/settings.json` does that for VS Code.
 
 No code suppresses a diagnostic, tests included. A test that needs one to appear writes its program to a temporary folder and runs the checker on it, as `effect-diagnostics.test.ts` does.
-
-Upstream reference: [Effect language-service configuration and diagnostic support](https://github.com/Effect-TS/language-service).

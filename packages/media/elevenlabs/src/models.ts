@@ -2,7 +2,7 @@
  * ElevenLabs' models, as its docs and API reference describe them (elevenlabs.io/docs, read December 2026).
  * Prices are those of elevenlabs.io/pricing/api; the API reports the real cost of speech and sound effects.
  */
-import { type AnyMediaModel, defineModel, type MediaModelFacts, type ModelRequest } from "@tx-agent-kit/media-core";
+import { type AnyMediaModel, defineModel, type MediaModelFacts, type ModelRequest } from "@factorify/media-core";
 import { Schema } from "effect";
 
 export const ELEVENLABS = "elevenlabs";
@@ -111,7 +111,7 @@ export const elevenFlashV25 = speech({ id: "eleven_flash_v2_5", maxChars: 40_000
 /** English only. */
 export const elevenFlashV2 = speech({ id: "eleven_flash_v2", maxChars: 30_000, millicentsPerChar: 4, continues: STITCHES, options: flash });
 
-export const SOUND_SECONDS = { min: 0.5, max: 30 };
+const SOUND_SECONDS = { min: 0.5, max: 30 };
 const SOUND_MILLICENTS_PER_SECOND = 200;
 export const soundOptions = Schema.Struct({
   loop: Schema.optionalKey(Schema.Boolean),
@@ -132,7 +132,7 @@ export const elevenSoundV3 = defineModel({
   family,
 });
 
-export const MUSIC_MILLICENTS_PER_SECOND = 250;
+const MUSIC_MILLICENTS_PER_SECOND = 250;
 export const musicOptions = Schema.Struct({
   /** No singing. */
   instrumental: Schema.optionalKey(Schema.Boolean),
@@ -153,5 +153,5 @@ const music = (id: string) =>
 export const elevenMusicV25 = music("music_v2_5");
 export const elevenMusicV2 = music("music_v2");
 
-export const speechModels = [elevenV4, elevenV3, elevenMultilingualV2, elevenFlashV25, elevenFlashV2];
+const speechModels = [elevenV4, elevenV3, elevenMultilingualV2, elevenFlashV25, elevenFlashV2];
 export const elevenLabsModels: ReadonlyArray<AnyMediaModel> = [...speechModels, elevenSoundV3, elevenMusicV25, elevenMusicV2];

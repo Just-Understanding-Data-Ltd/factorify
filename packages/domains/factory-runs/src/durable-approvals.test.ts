@@ -1,15 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { run } from "@factorify/testing/testing";
 import { holdRunForReview } from "./control-plane-runs";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { findEntry, finishEntry, startEntry } from "./run-entries";
 import { RUN_STATUSES } from "./run-state-machine";
-import { codeOf, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits } from "./testing";
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>) => run(codeOf(effect));
+import { failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits, signalsOf } from "./testing";
 
 const AT = "2026-12-21T00:00:00.000Z";
 
@@ -20,12 +18,6 @@ const GateRows = Schema.Array(Schema.Struct({ gate_id: Schema.String, status: Sc
 const gatesOf = (raw: DatabaseSync, runId: string) =>
   Schema.decodeUnknownSync(GateRows)(
     raw.prepare(`SELECT gate_id, status FROM approval_gates WHERE run_id = ? ORDER BY rowid`).all(runId),
-  );
-
-const SignalRows = Schema.Array(Schema.Struct({ signal_name: Schema.String, status: Schema.String }));
-const signalsOf = (raw: DatabaseSync, runId: string) =>
-  Schema.decodeUnknownSync(SignalRows)(
-    raw.prepare(`SELECT signal_name, status FROM workflow_signals WHERE run_id = ? ORDER BY rowid`).all(runId),
   );
 
 const annotationCount = (raw: DatabaseSync, runId: string) =>
@@ -67,7 +59,7 @@ describe("deciding a gate whose run moved on", () => {
     expect(runState(raw, "r1")).toMatchObject({ status: "queued", human_verdict: null });
     expect(annotationCount(raw, "r1")).toBe(0);
     expect(gatesOf(raw, "r1")).toEqual([{ gate_id: "first", status: "superseded" }]);
-    expect(signalsOf(raw, "r1")).toEqual([{ signal_name: "human_approval:first", status: "timed_out" }]);
+    expect(signalsOf(raw, "r1")).toMatchObject([{ signal_name: "human_approval:first", status: "timed_out" }]);
     // Superseded is final: asking again is still a conflict and still changes nothing.
     expect(await failureCode(workflow.resolveApprovalGate(first, decision))).toBe("conflict");
     expect(runState(raw, "r1").status).toBe("queued");
@@ -91,7 +83,7 @@ describe("deciding a gate whose run moved on", () => {
     expect(runState(raw, "r1")).toMatchObject({ status: "queued", human_verdict: null });
     expect(annotationCount(raw, "r1")).toBe(0);
     expect(gatesOf(raw, "r1")).toEqual([{ gate_id: "first", status: "superseded" }]);
-    expect(signalsOf(raw, "r1")).toEqual([{ signal_name: "human_approval:first", status: "timed_out" }]);
+    expect(signalsOf(raw, "r1")).toMatchObject([{ signal_name: "human_approval:first", status: "timed_out" }]);
   });
 
   // @spec INV-DUR-017

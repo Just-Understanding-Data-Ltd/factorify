@@ -2,10 +2,9 @@
  * Run metrics on the control-plane SQLite database: outcome metrics (views, conversion, a score)
  * observed for a run, credited to the run's factory and arm.
  */
-import { randomUUID } from "node:crypto";
 import { asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { runMetrics } from "./schema";
 
 export type RunMetric = typeof runMetrics.$inferSelect;
@@ -36,7 +35,7 @@ export const insertRunMetric = (
   metric: { readonly runId: string; readonly factoryId: string; readonly armId: string; readonly input: RunMetricInput },
 ): string => {
   const { runId, factoryId, armId, input } = metric;
-  const id = `met_${randomUUID().slice(0, 12)}`;
+  const id = newId("met");
   db.insert(runMetrics)
     .values({
       id,

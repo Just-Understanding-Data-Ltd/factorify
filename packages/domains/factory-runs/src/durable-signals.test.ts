@@ -1,16 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { TERMINAL_RUN_STATUSES, transitionRun } from "./run-state-machine";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { runActivities } from "./schema";
 import {
-  codeOf,
-  createControlPlaneTable,
+  failureCode,
   holdAtReview,
   openDurableWorkflowDb,
   runState,
@@ -18,9 +17,6 @@ import {
   seedRun,
   signalLimits,
 } from "./testing";
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>) => run(codeOf(effect));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -262,7 +258,6 @@ describe("signals on a finished run", () => {
   it("times out the waiting signals of a run that reaches a terminal status, on every terminal path", async () => {
     for (const { path, from, to, end } of TERMINAL_PATHS) {
       const { raw, db } = openDurableWorkflowDb();
-      createControlPlaneTable(raw, runActivities);
       seedRun(raw, { id: "r1", status: from });
       seedRun(raw, { id: "r2", status: "running" });
       // Only r1 is old enough for the run timeout.

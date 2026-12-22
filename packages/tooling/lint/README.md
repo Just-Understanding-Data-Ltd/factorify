@@ -15,24 +15,24 @@ pnpm exec vitest run --project lint
 
 | Rule | Keeps true |
 | --- | --- |
-| `agent-kit/import-boundaries` | Apps and the worker use the application layer, which uses domains. The worker has no database. Packages are used through their public entries. Browser code stays off the server |
-| `agent-kit/workspace-escape` | No relative import reaches into another package |
-| `agent-kit/domain-schema` | Tables are declared in their domain's `schema.ts`, with a literal name |
-| `agent-kit/domain-layout` | No speculative ports, repositories or controllers folders inside a domain |
-| `agent-kit/no-raw-sql` | No SQLite driver or hand-written SQL outside domains |
-| `agent-kit/no-raw-db-outside-domains` | No Drizzle queries outside domains |
-| `agent-kit/effect-core` | Domains and the application layer don't throw, use `async`, make Promises or run Effects |
-| `agent-kit/validated-input` | No `unknown`, `Schema.Unknown` or `Schema.Any` |
-| `agent-kit/effect-platform-io` | The CLI uses Effect's file system and processes, not Node's |
-| `agent-kit/effect-ui` | The workbench has no React, calls the API through its one client, and disables a `Button` through its `props` |
-| `agent-kit/datatable-url-state` | Table sorting, filters and pages live in the URL |
-| `agent-kit/no-hidden-any` | No library call that answers `any` or believes a type argument: `JSON.parse`, `.json()`, `Reflect.*`, `Object.assign`, `new Proxy`, `sql<T>`, bare `vi.fn()` |
-| `agent-kit/no-type-predicate` | No written `x is T` or `asserts`, which TypeScript believes whatever the body does |
-| `agent-kit/no-overloads` | No overloads, which TypeScript compares only loosely with the body |
-| `agent-kit/no-invented-types` | No `declare`, namespaces, `!` after a name, or type parameter that only the answer mentions |
-| `agent-kit/no-jsdoc-casts` | The same for types written in the comments of a `.mjs` file |
-| `agent-kit/no-skipped-tests` | No test that is skipped, runs alone or is meant to fail |
-| `agent-kit/max-file-lines` | 800 lines of code in a module, 2,000 in a test or an app's entry |
+| `factorify/import-boundaries` | Apps and the worker use the application layer, which uses domains. The worker has no database. Packages are used through their public entries. Browser code stays off the server |
+| `factorify/workspace-escape` | No relative import reaches into another package |
+| `factorify/domain-schema` | Tables are declared in their domain's `schema.ts`, with a literal name |
+| `factorify/domain-layout` | No speculative ports, repositories or controllers folders inside a domain |
+| `factorify/no-raw-sql` | No SQLite driver or hand-written SQL outside domains |
+| `factorify/no-raw-db-outside-domains` | No Drizzle queries outside domains |
+| `factorify/effect-core` | Domains and the application layer don't throw, use `async`, make Promises or run Effects |
+| `factorify/validated-input` | No `unknown`, `Schema.Unknown` or `Schema.Any` |
+| `factorify/effect-platform-io` | The CLI uses Effect's file system and processes, not Node's |
+| `factorify/effect-ui` | The workbench has no React, calls the API through its one client, and disables a `Button` through its `props` |
+| `factorify/datatable-url-state` | Table sorting, filters and pages live in the URL |
+| `factorify/no-hidden-any` | No library call that answers `any` or believes a type argument: `JSON.parse`, `.json()`, `Reflect.*`, `Object.assign`, `new Proxy`, `sql<T>`, bare `vi.fn()` |
+| `factorify/no-type-predicate` | No written `x is T` or `asserts`, which TypeScript believes whatever the body does |
+| `factorify/no-overloads` | No overloads, which TypeScript compares only loosely with the body |
+| `factorify/no-invented-types` | No `declare`, namespaces, `!` after a name, or type parameter that only the answer mentions |
+| `factorify/no-jsdoc-casts` | The same for types written in the comments of a `.mjs` file |
+| `factorify/no-skipped-tests` | No test that is skipped, runs alone or is meant to fail |
+| `factorify/max-file-lines` | 800 lines of code in a module, 2,000 in a test or an app's entry |
 | `typescript/*` | No `any`, type assertions (except `as const`) or `!`, and with type information (`oxlint-tsgolint`) no use of a value whose type is a hidden `any` |
 
 Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed.

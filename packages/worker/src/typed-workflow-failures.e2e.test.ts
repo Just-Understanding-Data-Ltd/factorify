@@ -1,6 +1,6 @@
 /** What goes wrong with a run, end to end: steps that fail, stop, or lose their worker, and code that changes. */
 import { join } from "node:path";
-import { agent, command, humanReview, step, StepContext, workflow } from "@tx-agent-kit/sdk";
+import { agent, command, humanReview, step, StepContext, workflow } from "@factorify/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";
@@ -8,7 +8,7 @@ import { e2e, linesOf, node } from "./testing";
 const { tempDir, pluginOf, openLab, fakeClaude } = e2e();
 
 const Nothing = Schema.Struct({});
-const lanes = "agent=1";
+const queues = { agent: 1 };
 
 /** Notes that it ran, and the first `failures` times fails in a way that may pass. */
 const flaky = (did: string, failures: number) =>
@@ -37,7 +37,7 @@ describe("a step that fails", () => {
       config: "[retry]\ninitial_interval_sec = 1\nbackoff_coefficient = 2\nmax_attempts = 5\n",
     });
     await lab.push("uploads", "run_upload");
-    await lab.work("one", { workflows: [upload], lanes });
+    await lab.work("one", { workflows: [upload], queues });
     await lab.until("run_upload", "passed");
     expect((await lab.entry("run_upload", "send")).outcome).toEqual({ ok: true, value: "done at try 3" });
     expect(await lab.view("run_upload")).toMatchObject({ attempts: 3 });
@@ -53,7 +53,7 @@ describe("a step that fails", () => {
     const upload = workflow("upload", { version: 1, input: Nothing }, () => step("send", flaky(did, 99)));
     const lab = await openLab(pluginOf({ id: "uploads", workflow: upload }), { config: "[retry]\ninitial_interval_sec = 0\nmax_attempts = 3\n" });
     await lab.push("uploads", "run_upload");
-    await lab.work("one", { workflows: [upload], lanes });
+    await lab.work("one", { workflows: [upload], queues });
     await lab.until("run_upload", "failed");
     const { attempts, last_error } = await lab.view("run_upload");
     expect(attempts).toBe(3);
@@ -72,7 +72,7 @@ describe("a step that fails", () => {
     );
     const lab = await openLab(pluginOf({ id: "essays", workflow: essay }));
     await lab.push("essays", "run_essay");
-    await lab.work("one", { workflows: [essay], lanes });
+    await lab.work("one", { workflows: [essay], queues });
     await lab.until("run_essay", "passed");
     expect(linesOf(asked)).toHaveLength(2);
     expect(linesOf(asked)[0]).toContain("Answer only with JSON that fits this JSON Schema");
@@ -103,7 +103,7 @@ describe("a step that fails", () => {
     );
     const lab = await openLab(pluginOf({ id: "pairs", workflow: pair }));
     await lab.push("pairs", "run_pair");
-    await lab.work("one", { workflows: [pair], lanes });
+    await lab.work("one", { workflows: [pair], queues });
     await lab.until("run_pair", "failed");
     expect(await lab.view("run_pair")).toMatchObject({ cost_millicents: 19, attempts: 1 });
     expect((await lab.entries("run_pair")).map(({ name, costMillicents, outcome }) => [name, costMillicents ?? 0, outcome?.ok]).sort()).toEqual([
@@ -121,7 +121,7 @@ describe("a step that is under way", () => {
     const long = workflow("long", { version: 1, input: Nothing }, () => Effect.andThen(step("film", endless(did, 30)), step("send", Effect.succeed("sent"))));
     const lab = await openLab(pluginOf({ id: "films", workflow: long }));
     await lab.push("films", "run_long");
-    await lab.work("one", { workflows: [long], lanes });
+    await lab.work("one", { workflows: [long], queues });
     await vi.waitFor(() => expect(linesOf(did)).toEqual(["up"]), { timeout: 20_000 });
     await lab.post("/v1/runs/run_long/cancel", { reason: "Changed our minds" });
     await lab.until("run_long", "cancelled");
@@ -150,9 +150,9 @@ describe("a step that is under way", () => {
     );
     const lab = await openLab(pluginOf({ id: "films", workflow: film }));
     await lab.push("films", "run_film");
-    await lab.work("one", { workflows: [film], lanes });
+    await lab.work("one", { workflows: [film], queues });
     await vi.waitFor(() => expect(linesOf(did)).toEqual(["up"]), { timeout: 20_000 });
-    await lab.work("two", { workflows: [film], lanes });
+    await lab.work("two", { workflows: [film], queues });
     // Worker one takes nothing new, or it could be the one to get the run again.
     await lab.post(`/v1/workers/${(await lab.view("run_film")).leased_by_worker}/drain`, {});
     // Worker one renews all the time, so the lease may need to run out more than once before it is taken back.
@@ -188,7 +188,7 @@ describe("a workflow that changes", () => {
 
     const before = await openLab(pluginOf({ id: "notes", workflow: noteV1 }));
     await before.push("notes", "run_old");
-    const worker = await before.work("one", { workflows: [noteV1], lanes });
+    const worker = await before.work("one", { workflows: [noteV1], queues });
     await before.until("run_old", "waiting-human-review");
     await Effect.runPromise(Fiber.interrupt(worker));
     await before.close();
@@ -196,14 +196,14 @@ describe("a workflow that changes", () => {
     const lab = await openLab(pluginOf({ id: "notes", workflow: note, previousWorkflows: [noteV1] }), { dir: before.dir });
     await lab.push("notes", "run_new");
     await lab.review("run_old", { decision: "approved" });
-    const forgetful = await lab.work("one", { workflows: [note], lanes });
+    const forgetful = await lab.work("one", { workflows: [note], queues });
     await lab.until("run_new", "passed");
     expect((await lab.entries("run_new")).map(({ name }) => name)).toEqual(["send-by-mail"]);
     // A worker without version 1 is not given the old run.
     expect(await lab.view("run_old")).toMatchObject({ status: "queued", attempts: 1 });
     await Effect.runPromise(Fiber.interrupt(forgetful));
 
-    await lab.work("one", { workflows: [note, noteV1], lanes });
+    await lab.work("one", { workflows: [note, noteV1], queues });
     await lab.until("run_old", "passed");
     expect((await lab.entries("run_old")).map(({ name }) => name)).toEqual(["write", "approve", "send-by-post"]);
     expect(linesOf(asked)).toHaveLength(1);

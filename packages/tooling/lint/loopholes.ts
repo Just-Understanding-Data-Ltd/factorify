@@ -82,7 +82,7 @@ export const checkOxlintConfig = (text: string, ownRules: ReadonlyArray<string>)
   if (options?.typeAware !== true) {
     failures.push('.oxlintrc.json: the rules that find a hidden `any` need types. Keep options.typeAware set to true.');
   }
-  for (const rule of [...LINT_RULES, ...ownRules.map((name) => `agent-kit/${name}`)]) {
+  for (const rule of [...LINT_RULES, ...ownRules.map((name) => `factorify/${name}`)]) {
     if (!(rule in rules)) failures.push(`.oxlintrc.json: ${rule} is missing. Put it back as "error".`);
   }
   for (const [rule, setting] of Object.entries(rules)) {

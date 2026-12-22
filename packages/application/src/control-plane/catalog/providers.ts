@@ -1,4 +1,4 @@
-import { OptionDescriptorSchema, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
+import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
 import { Schema } from "effect";
 import { contract } from "./contract";
 

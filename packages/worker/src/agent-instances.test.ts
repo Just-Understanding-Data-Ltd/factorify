@@ -1,17 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { workerQueue } from "@factorify/application/control-plane/worker";
+import { run, tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { makeOffer } from "./agent-instances";
 import { type ProviderCredential, type ProviderInstance, WorkerClientError } from "./client";
 import { fakeProgram } from "./test-support";
-
-const folders: Array<string> = [];
-afterEach(() => {
-  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
-});
 
 const instance = (providerId: string, protocol: string, more: Partial<ProviderInstance> = {}): ProviderInstance => ({
   providerId,
@@ -23,12 +17,9 @@ const instance = (providerId: string, protocol: string, more: Partial<ProviderIn
 });
 
 /** A machine that has only `claude`, and a control plane whose list of instances a test may change. */
-const worker = (lanes: string) => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-agents-"));
-  folders.push(dir);
+const worker = (queue: string) => {
+  const dir = tempDir();
   fakeProgram(dir, "claude", ["exit 0"]);
-  const parsed = parseLanes(lanes);
-  if (!parsed.ok) throw new Error(parsed.message);
   const plane: { instances: ReadonlyArray<ProviderInstance> | undefined; keys: Readonly<Record<string, string>> } = { instances: [], keys: {} };
   const read: Array<string> = [];
   const registered: Array<ReadonlyArray<string>> = [];
@@ -42,18 +33,17 @@ const worker = (lanes: string) => {
       },
     },
     host: { env: { PATH: dir }, home: dir, isolatedHome: join(dir, "isolated") },
-    lanes: parsed.lanes,
+    queues: [workerQueue(queue, 2)],
     others: ["editor"],
     registerAgain: (capabilities) => Effect.sync(() => void registered.push([...capabilities])),
   });
   return { plane, read, registered, offer };
 };
-const run = <A>(effect: Effect.Effect<A>) => Effect.runPromise(effect);
 
 describe("the agents a worker offers", () => {
   // @spec INV-WF-036
   it("are the instances that are on, set up, and have their program on this machine", async () => {
-    const { plane, offer } = worker("agent=2");
+    const { plane, offer } = worker("agent");
     plane.instances = [
       instance("claude", "claude-agent-rpc"),
       instance("claude-b", "claude-agent-rpc"),
@@ -70,8 +60,8 @@ describe("the agents a worker offers", () => {
   });
 
   // @spec INV-WF-036
-  it("are none without a lane for agents", async () => {
-    const { plane, offer, read } = worker("gpu=1");
+  it("are none without a queue for agents", async () => {
+    const { plane, offer, read } = worker("gpu");
     plane.instances = [instance("claude", "claude-agent-rpc")];
     await run(offer.look);
     expect(offer.capabilities).toEqual(["editor"]);
@@ -79,7 +69,7 @@ describe("the agents a worker offers", () => {
   });
 
   it("are registered again when they change, and only then", async () => {
-    const { plane, offer, read, registered } = worker("agent=2");
+    const { plane, offer, read, registered } = worker("agent");
     plane.instances = [instance("claude", "claude-agent-rpc")];
     await run(offer.look);
     await run(offer.keepUp);

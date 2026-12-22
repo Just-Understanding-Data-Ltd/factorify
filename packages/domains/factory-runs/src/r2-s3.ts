@@ -50,7 +50,7 @@ const unescapeXml = (s: string): string =>
     .replaceAll("&quot;", '"')
     .replaceAll("&apos;", "'");
 
-/** Single DRY SigV4 signer for Cloudflare R2 S3 API (zero AWS SDK bloat). */
+/** Sign a request to R2's S3 API (AWS Signature Version 4). */
 export const buildR2SignedRequest = (params: {
   readonly cfg: R2S3Config;
   readonly method: "GET" | "PUT" | "DELETE" | "HEAD";
@@ -67,20 +67,13 @@ export const buildR2SignedRequest = (params: {
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const host = `${params.cfg.accountId}.r2.cloudflarestorage.com`;
-  const encodedKey = params.key
-    ? params.key
-        .split("/")
-        .map((seg) => encodeRfc3986(seg))
-        .join("/")
-    : "";
+  const encodedKey = params.key.split("/").map(encodeRfc3986).join("/");
   const canonicalUri = encodedKey ? `/${params.cfg.bucket}/${encodedKey}` : `/${params.cfg.bucket}`;
 
-  const canonicalQuery = params.query
-    ? Object.entries(params.query)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
-        .join("&")
-    : "";
+  const canonicalQuery = Object.entries(params.query ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+    .join("&");
 
   const payloadHash = params.payloadSha256 ?? sha256Hex(params.payload ?? Buffer.alloc(0));
   const canonicalHeaders =
@@ -126,41 +119,49 @@ export const buildR2SignedRequest = (params: {
   return { url: fullUrl, headers };
 };
 
-export const putR2Buffer = (params: {
+/** Runs a request, with what goes wrong as the operation's own error. */
+const r2Attempt = <A>(operation: string, work: (interrupted: AbortSignal) => Promise<A>): Effect.Effect<A, R2S3Error> =>
+  Effect.tryPromise({
+    try: work,
+    catch: (err) => new R2S3Error({ operation, message: err instanceof Error ? err.message : String(err) }),
+  });
+
+/** Lets go of a body nobody reads, so that its connection is free again. */
+const drop = (res: Response): void => void res.body?.cancel().catch(() => undefined);
+
+interface PutTarget {
   readonly cfg: R2S3Config;
   readonly key: string;
-  readonly body: Buffer;
   readonly contentType: string;
-}): Effect.Effect<
+}
+
+/** Upload a body with this hash, which R2 refuses if it does not match. */
+const putR2 = (
+  { cfg, key, contentType }: PutTarget,
+  payloadSha256: string,
+  send: (interrupted: AbortSignal) => Promise<Pick<RequestInit, "body" | "signal">>,
+): Effect.Effect<{ readonly key: string; readonly uri: string }, R2S3Error> =>
+  Effect.gen(function* () {
+    const req = buildR2SignedRequest({ cfg, method: "PUT", key, payloadSha256, contentType });
+    const res = yield* r2Attempt("PUT", (interrupted) =>
+      send(interrupted).then((init) => fetch(req.url, { method: "PUT", headers: req.headers, ...init })),
+    );
+    drop(res);
+    if (!res.ok) return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
+    return { key, uri: `r2://${cfg.bucket}/${key}` };
+  });
+
+export const putR2Buffer = (
+  params: PutTarget & { readonly body: Buffer },
+): Effect.Effect<
   { readonly key: string; readonly uri: string; readonly sha256: string; readonly bytes: number },
   R2S3Error
-> =>
-  Effect.gen(function* () {
-    const sha256 = sha256Hex(params.body);
-    const req = buildR2SignedRequest({
-      cfg: params.cfg,
-      method: "PUT",
-      key: params.key,
-      payload: params.body,
-      contentType: params.contentType,
-    });
-    const res = yield* Effect.tryPromise({
-      try: () =>
-        fetch(req.url, {
-          method: "PUT",
-          headers: req.headers,
-          body: new Uint8Array(params.body),
-          signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS),
-        }),
-      catch: (err) =>
-        new R2S3Error({ operation: "PUT", message: err instanceof Error ? err.message : String(err) }),
-    });
-    void res.body?.cancel().catch(() => undefined);
-    if (!res.ok) {
-      return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
-    }
-    return { key: params.key, uri: `r2://${params.cfg.bucket}/${params.key}`, sha256, bytes: params.body.byteLength };
-  });
+> => {
+  const sha256 = sha256Hex(params.body);
+  return putR2(params, sha256, () =>
+    Promise.resolve({ body: new Uint8Array(params.body), signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
+  ).pipe(Effect.map((stored) => ({ ...stored, sha256, bytes: params.body.byteLength })));
+};
 
 /** The slowest transfer worth waiting for, on top of the usual timeout. */
 const MIN_BYTES_PER_MS = 500;
@@ -169,43 +170,14 @@ const MIN_BYTES_PER_MS = 500;
 const transferSignal = (interrupted: AbortSignal, bytes: number): AbortSignal =>
   AbortSignal.any([interrupted, AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS + Math.ceil(bytes / MIN_BYTES_PER_MS))]);
 
-/**
- * Upload a file without reading it into memory. `sha256` and `bytes` are what the caller measured;
- * R2 refuses a body that does not match the hash.
- */
-export const putR2File = (params: {
-  readonly cfg: R2S3Config;
-  readonly key: string;
-  readonly path: string;
-  readonly sha256: string;
-  readonly bytes: number;
-  readonly contentType: string;
-}): Effect.Effect<{ readonly key: string; readonly uri: string }, R2S3Error> =>
-  Effect.gen(function* () {
-    const req = buildR2SignedRequest({
-      cfg: params.cfg,
-      method: "PUT",
-      key: params.key,
-      payloadSha256: params.sha256,
-      contentType: params.contentType,
-    });
-    const res = yield* Effect.tryPromise({
-      // A blob of a file knows its length, which R2 needs, and is read as it is sent.
-      try: (interrupted) =>
-        openAsBlob(params.path).then((body) =>
-          fetch(req.url, {
-            method: "PUT",
-            headers: req.headers,
-            body,
-            signal: transferSignal(interrupted, params.bytes),
-          }),
-        ),
-      catch: (err) => new R2S3Error({ operation: "PUT", message: err instanceof Error ? err.message : String(err) }),
-    });
-    void res.body?.cancel().catch(() => undefined);
-    if (!res.ok) return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
-    return { key: params.key, uri: `r2://${params.cfg.bucket}/${params.key}` };
-  });
+/** Upload a file without reading it into memory. `sha256` and `bytes` are what the caller measured. */
+export const putR2File = (
+  params: PutTarget & { readonly path: string; readonly sha256: string; readonly bytes: number },
+): Effect.Effect<{ readonly key: string; readonly uri: string }, R2S3Error> =>
+  // A blob of a file knows its length, which R2 needs, and is read as it is sent.
+  putR2(params, params.sha256, (interrupted) =>
+    openAsBlob(params.path).then((body) => ({ body, signal: transferSignal(interrupted, params.bytes) })),
+  );
 
 /**
  * The hash of the bytes R2 gives back for a key, or undefined when it has no such object. `bytes` is
@@ -219,21 +191,19 @@ export const sha256OfR2Object = (params: {
   Effect.gen(function* () {
     const req = buildR2SignedRequest({ cfg: params.cfg, method: "GET", key: params.key });
     const hash = createHash("sha256");
-    const status = yield* Effect.tryPromise({
-      try: (interrupted) =>
-        fetch(req.url, { headers: req.headers, signal: transferSignal(interrupted, params.bytes) }).then((res) =>
-          res.ok && res.body
-            ? res.body.pipeTo(new WritableStream({ write: (chunk) => void hash.update(chunk) })).then(() => 200)
-            : (res.body?.cancel() ?? Promise.resolve()).then(() => res.status),
-        ),
-      catch: (err) => new R2S3Error({ operation: "GET", message: err instanceof Error ? err.message : String(err) }),
-    });
+    const status = yield* r2Attempt("GET", (interrupted) =>
+      fetch(req.url, { headers: req.headers, signal: transferSignal(interrupted, params.bytes) }).then((res) =>
+        res.ok && res.body
+          ? res.body.pipeTo(new WritableStream({ write: (chunk) => void hash.update(chunk) })).then(() => 200)
+          : (res.body?.cancel() ?? Promise.resolve()).then(() => res.status),
+      ),
+    );
     if (status === 200) return hash.digest("hex");
     if (status === 404) return undefined;
     return yield* new R2S3Error({ operation: "GET", message: `R2 GET returned HTTP ${status}` });
   });
 
-/** Stream R2 GET or HEAD response without buffering full MP4s into RAM (headers-only timeout so long video streams never cut off). */
+/** Open an object as a stream. Only the wait for its headers is timed, so a long video is never cut off. */
 export const openR2ObjectStream = (params: {
   readonly cfg: R2S3Config;
   readonly key: string;
@@ -247,41 +217,32 @@ export const openR2ObjectStream = (params: {
     readonly contentLength: string | null;
   },
   R2S3Error
-> =>
-  Effect.tryPromise({
-    try: () => {
-      const method = params.method ?? "GET";
-      const signed = buildR2SignedRequest({
-        cfg: params.cfg,
-        method,
-        key: params.key,
-        ...(params.rangeHeader ? { rangeHeader: params.rangeHeader } : {}),
-      });
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 30_000);
-      return fetch(signed.url, {
-        method,
-        headers: signed.headers,
-        signal: ctrl.signal,
+> => {
+  const method = params.method ?? "GET";
+  return r2Attempt(method, () => {
+    const signed = buildR2SignedRequest({
+      cfg: params.cfg,
+      method,
+      key: params.key,
+      ...(params.rangeHeader ? { rangeHeader: params.rangeHeader } : {}),
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30_000);
+    return fetch(signed.url, { method, headers: signed.headers, signal: ctrl.signal })
+      .then((res) => {
+        if (method === "HEAD") drop(res);
+        return {
+          status: res.status,
+          body: method === "HEAD" ? null : res.body,
+          contentRange: res.headers.get("content-range"),
+          contentLength: res.headers.get("content-length"),
+        };
       })
-        .then((res) => {
-          if (method === "HEAD") void res.body?.cancel().catch(() => undefined);
-          return {
-            status: res.status,
-            body: method === "HEAD" ? null : res.body,
-            contentRange: res.headers.get("content-range"),
-            contentLength: res.headers.get("content-length"),
-          };
-        })
-        .finally(() => {
-          clearTimeout(timer);
-        });
-    },
-    catch: (err) =>
-      new R2S3Error({ operation: params.method ?? "GET", message: err instanceof Error ? err.message : String(err) }),
+      .finally(() => clearTimeout(timer));
   });
+};
 
-export const parseListObjectsV2Xml = (xml: string): ReadonlyArray<ListedR2Object> => {
+const parseListObjectsV2Xml = (xml: string): ReadonlyArray<ListedR2Object> => {
   const out: Array<ListedR2Object> = [];
   const blockRe = /<Contents>([\s\S]*?)<\/Contents>/g;
   for (const match of xml.matchAll(blockRe)) {
@@ -301,21 +262,18 @@ export const parseListObjectsV2Page = (xml: string): {
   readonly isTruncated: boolean;
   readonly nextContinuationToken: string | null;
 } => {
-  const objects = parseListObjectsV2Xml(xml);
-  const isTruncated = /<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml);
   const tokenRaw = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1];
   return {
-    objects,
-    isTruncated,
+    objects: parseListObjectsV2Xml(xml),
+    isTruncated: /<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml),
     nextContinuationToken: tokenRaw ? unescapeXml(tokenRaw) : null,
   };
 };
 
-/** Paginates ListObjectsV2 until IsTruncated is false (up to 50 pages / 50k objects). */
+/** The objects under a prefix, at most 50 pages (50,000) of them. */
 export const listR2Objects = (params: {
   readonly cfg: R2S3Config;
   readonly prefix: string;
-  readonly maxKeys?: number;
 }): Effect.Effect<ReadonlyArray<ListedR2Object>, R2S3Error> =>
   Effect.gen(function* () {
     const all: Array<ListedR2Object> = [];
@@ -324,26 +282,19 @@ export const listR2Objects = (params: {
     for (let pageIdx = 0; pageIdx < 50; pageIdx += 1) {
       const query: Record<string, string> = {
         "list-type": "2",
-        "max-keys": String(params.maxKeys ?? 1000),
+        "max-keys": "1000",
         prefix: params.prefix,
         ...(token ? { "continuation-token": token } : {}),
       };
       const req = buildR2SignedRequest({ cfg: params.cfg, method: "GET", key: "", query });
-      const res = yield* Effect.tryPromise({
-        try: () => fetch(req.url, { headers: req.headers, signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
-        catch: (err) =>
-          new R2S3Error({ operation: "LIST", message: err instanceof Error ? err.message : String(err) }),
-      });
+      const res = yield* r2Attempt("LIST", () =>
+        fetch(req.url, { headers: req.headers, signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
+      );
       if (!res.ok) {
         return yield* new R2S3Error({ operation: "LIST", message: `R2 LIST returned HTTP ${res.status}` });
       }
-      const xml = yield* Effect.tryPromise({
-        try: () => res.text(),
-        catch: (err) =>
-          new R2S3Error({ operation: "LIST", message: err instanceof Error ? err.message : String(err) }),
-      });
-      const parsed = parseListObjectsV2Page(xml);
-      for (const obj of parsed.objects) all.push(obj);
+      const parsed = parseListObjectsV2Page(yield* r2Attempt("LIST", () => res.text()));
+      all.push(...parsed.objects);
       if (!parsed.isTruncated || !parsed.nextContinuationToken) break;
       token = parsed.nextContinuationToken;
     }
@@ -357,13 +308,11 @@ export const deleteR2Object = (params: {
 }): Effect.Effect<void, R2S3Error> =>
   Effect.gen(function* () {
     const req = buildR2SignedRequest({ cfg: params.cfg, method: "DELETE", key: params.key });
-    const res = yield* Effect.tryPromise({
-      try: () => fetch(req.url, { method: "DELETE", headers: req.headers, signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
-      catch: (err) =>
-        new R2S3Error({ operation: "DELETE", message: err instanceof Error ? err.message : String(err) }),
-    });
-    void res.body?.cancel().catch(() => undefined);
-    if (!res.ok && res.status !== 204 && res.status !== 404) {
+    const res = yield* r2Attempt("DELETE", () =>
+      fetch(req.url, { method: "DELETE", headers: req.headers, signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS) }),
+    );
+    drop(res);
+    if (!res.ok && res.status !== 404) {
       return yield* new R2S3Error({ operation: "DELETE", message: `R2 DELETE returned HTTP ${res.status}` });
     }
   });

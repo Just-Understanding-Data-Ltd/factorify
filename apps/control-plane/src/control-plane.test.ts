@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
-import { buildR2SignedRequest } from "@tx-agent-kit/application/control-plane";
-import { articleWorker, Enqueued, must, readJson, testServers } from "./test-http";
+import { buildR2SignedRequest } from "@factorify/application/control-plane";
+import { must } from "@factorify/testing/testing";
+import { articleWorker, Enqueued, readJson, testServers } from "./test-http";
 
 describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, AnnotationView)", () => {
   const { boot } = testServers();
@@ -155,7 +156,7 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
     expect(metRes.status).toBe(201);
 
     await fetch(`${base}/v1/queues/editorial-q/pause`, { method: "POST" });
-    // 9. Andon Cord: 3 consecutive identical worker failures auto-pause the queue + raise an alert
+    // 9. Three identical failures in a row raise an alert, and the queue goes on
     const push3 = await readJson(
       fetch(`${base}/v1/queues/andon-q/push`, {
         method: "POST",
@@ -170,18 +171,17 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
       }),
       Enqueued,
     );
-    let triggered = false;
     for (const pushedId of push3.enqueued) {
       const job = must(await worker.claim(), "a claimed run");
       expect(job.id).toBe(pushedId);
       await worker.call("finish-run", job.id, job.attempts, {
         outcome: { ok: false, error: { signature: "chromium_oom", message: "OOM in render" } },
       });
-      triggered = (await Effect.runPromise(srv.execRepo.getQueue("andon-q")))?.status === "paused";
     }
-    expect(triggered).toBe(true);
     const qAfter = await Effect.runPromise(srv.execRepo.getQueue("andon-q"));
-    expect(qAfter?.status).toBe("paused");
+    expect(qAfter).toMatchObject({ status: "active", consecutive_failures: 3 });
+    const { alerts } = await readJson(fetch(`${base}/v1/alerts`), Schema.Struct({ alerts: Schema.Array(Schema.Struct({ title: Schema.String })) }));
+    expect(alerts.map(({ title }) => title)).toEqual(['Queue "andon-q" keeps failing the same way']);
 
     // 10. SQLite VACUUM INTO backup + integrity_check + R2 SigV4 signer
     const backup = await Effect.runPromise(srv.db.vacuumBackup(join(dir, "backup.db")));

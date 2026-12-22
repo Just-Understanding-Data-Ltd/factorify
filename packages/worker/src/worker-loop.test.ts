@@ -1,19 +1,19 @@
 /** The claim loop against a control plane that goes away, refuses and changes its mind. */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { lane } from "@tx-agent-kit/application/control-plane/worker";
-import { memoryNotes } from "@tx-agent-kit/media-core/testing";
-import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
+import { workerQueue } from "@factorify/application/control-plane/worker";
+import { memoryNotes } from "@factorify/media-core/testing";
+import { fakeClaude as putClaude } from "@factorify/provider-testing";
+import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
-import { startStudioWorker, type StudioWorkerOptions } from "./worker-loop";
+import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
+import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
 const fake = fakeControlPlanes();
 const stopping: Array<() => Promise<void>> = [];
-const dirs: Array<string> = [];
 const strays: Array<number> = [];
 afterEach(async () => {
   for (const stop of stopping.splice(0)) await stop();
@@ -21,7 +21,6 @@ afterEach(async () => {
   for (const pid of strays.splice(0)) {
     if (isAlive(pid)) process.kill(-pid, "SIGKILL");
   }
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const isAlive = (pid: number): boolean => {
@@ -39,7 +38,7 @@ interface Shift {
   readonly jobs: ReadonlyArray<ReturnType<typeof claimedRun>>;
   readonly engine: Engine;
   readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
-  readonly options?: Partial<StudioWorkerOptions>;
+  readonly options?: Partial<WorkerLoopOptions>;
 }
 
 /** A worker given these jobs, one with each claim. An operator's message waits for the step "tea" of every run. */
@@ -57,13 +56,13 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     return undefined;
   });
   const worker = await Effect.runPromise(
-    startStudioWorker({
+    startWorker({
       controlPlaneUrl: cp.url,
       bearerToken: "t",
       workerId: "w1",
       hostSlug: "studio",
       name: "Studio",
-      lanes: [lane("agent", 1)],
+      queues: [workerQueue("agent", 1)],
       capabilities: ["agent:claude"],
       workflows: await Effect.runPromise(workflowRegistry([tea])),
       runWorkflow: engine,
@@ -85,27 +84,29 @@ const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interv
 const finished: Engine = (_, { journal }) => Effect.as(journal.finish({ outcome: { ok: true, value: "done" } }), { end: "finished", status: "passed" });
 const putDown: Engine = () => Effect.succeed({ end: "released", reason: "waiting", status: "waiting" });
 const breaks: Engine = () => Effect.die(new Error("ENOSPC: no space left on device, write"));
+/** The tools of a step "tea". */
+const toolsOf = ({ host }: Parameters<Engine>[1]) =>
+  host.tools({
+    name: "tea",
+    run: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] },
+    runSpentMillicents: 0,
+    feedback: undefined,
+    notes: memoryNotes(),
+    report: { addCost: () => Effect.void, setSession: () => Effect.void },
+  });
 /** The step "tea" asks an agent, and the run ends with its answer. */
 const asksAnAgent: Engine = (flow, machine) =>
   Effect.gen(function* () {
-    const { askAgent } = yield* machine.host.tools({
-      name: "tea",
-      run: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] },
-      runSpentMillicents: 0,
-      feedback: undefined,
-      notes: memoryNotes(),
-      report: { addCost: () => Effect.void, setSession: () => Effect.void },
-    });
+    const { askAgent } = yield* toolsOf(machine);
     yield* askAgent({ instanceId: "claude", prompt: "Make tea" });
     return yield* finished(flow, machine);
   }).pipe(Effect.catchTag("StepError", Effect.die));
 
 /** A `claude` that writes its process id to `pid`, then carries out these lines. */
 const fakeClaude = (...lines: ReadonlyArray<string>) => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-loop-"));
-  dirs.push(dir);
+  const dir = tempDir();
   const pidFile = join(dir, "pid");
-  fakeProgram(dir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', `echo $$ > '${pidFile}'`, ...lines]);
+  putClaude(dir, [`echo $$ > '${pidFile}'`, ...lines]);
   vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
   return {
     dir,
@@ -173,12 +174,12 @@ describe("stopping a worker", () => {
     expect(operations().slice(operations().lastIndexOf("deregister"))).not.toContain("register");
   }, 30_000);
 
-  it("claims no other run before the first has taken its lanes", async () => {
+  it("claims no other run before the first has taken its room", async () => {
     const { cp } = await shift({
       jobs: [claimedRun("run_a"), claimedRun("run_b"), claimedRun("run_c")],
       // It takes none for now, so how much room it leaves is not known yet.
       engine: () => Effect.never,
-      options: { lanes: [lane("agent", 3)], pollIntervalMs: 10 },
+      options: { queues: [workerQueue("agent", 3)], pollIntervalMs: 10 },
     });
     await until(() => expect(cp.sent("claim")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -285,14 +286,7 @@ describe("what a stopped step had cost", () => {
     (end: Engine): Engine =>
     (flow, machine) =>
       Effect.gen(function* () {
-        const { addCost } = yield* machine.host.tools({
-          name: "tea",
-          run: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] },
-          runSpentMillicents: 0,
-          feedback: undefined,
-          notes: memoryNotes(),
-          report: { addCost: () => Effect.void, setSession: () => Effect.void },
-        });
+        const { addCost } = yield* toolsOf(machine);
         yield* addCost({ millicents: 40 });
         return yield* end(flow, machine);
       }).pipe(Effect.catchTag("StepError", Effect.die));

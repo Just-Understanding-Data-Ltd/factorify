@@ -4,10 +4,9 @@
  * asks for whatever it waits on, and lets go of the run or finishes it. Every call is one
  * transaction that first checks the lease, so an attempt that lost it can change nothing.
  */
-import { randomUUID } from "node:crypto";
 import { Effect, Option, Schema } from "effect";
-import type { FactorifyConfig } from "@tx-agent-kit/config";
-import { evaluateApprovalGate } from "@tx-agent-kit/factories";
+import type { FactorifyConfig } from "@factorify/config";
+import { evaluateApprovalGate } from "@factorify/factories";
 import {
   addEntryCost,
   attemptsUsed,
@@ -47,7 +46,7 @@ import {
   transitionEvents,
   transitionRun,
   type WorkflowRun,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
 import {
   type AskWaitInput,
   type AskWaitReply,
@@ -69,16 +68,17 @@ import {
   type StopStepReply,
   type Wait,
   type WorkflowRef,
-} from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/sdk/protocol";
 import type { EventBus, R2S3Config } from "../adapters";
 import { storeRunText } from "../artifacts";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../db/sqlite";
 import type { Instrumentation } from "../instrumentation";
+import { decodeJson, isJsonObject, newHexId } from "@factorify/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
-import { fromDomainError } from "../use-case";
+import { fromDomainError, refuse } from "../use-case";
 
 /** A timer past this is a mistake, and its wake time would no longer compare as text. */
 const MAX_TIMER_MS = 10 * 365 * 86_400_000;
@@ -92,14 +92,10 @@ const decodeManifest = Schema.decodeUnknownOption(
     }),
   ),
 );
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
-const isJsonObject = Schema.is(Schema.JsonObject);
 
 /** A run's input. A child run also keeps the text it was given, because its payload holds objects only. */
 const inputOf = (manifest: Option.Option.Value<ReturnType<typeof decodeManifest>> | undefined): Schema.Json =>
   Option.getOrElse(decodeJson(manifest?.payloadJson), () => manifest?.payload ?? {});
-
-const refuse = (code: ControlPlaneError["code"], message: string) => new ControlPlaneError({ code, message });
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -115,7 +111,7 @@ type LeaveDecision =
   | { readonly status: string; readonly events: ReadonlyArray<FactoryEventEnvelope>; readonly reviews: ReadonlyArray<string> }
   | { readonly complete: WorkerCompleteInput };
 
-export interface RunWorkflowDeps {
+interface RunWorkflowDeps {
   readonly db: SqliteDb;
   readonly instrumentation: Instrumentation;
   readonly bus: EventBus;
@@ -323,7 +319,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           maxBlockers: 0,
         },
       },
-      { rubricScore0to100: verdict?.score, blockerCount: verdict?.blockers ?? 0, deterministicPassed: true },
+      { rubricScore0to100: verdict?.score, blockerCount: verdict?.blockers ?? 0 },
     );
   };
 
@@ -355,7 +351,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       }
       case "child": {
         // A child of its own for each start, so a step that is done again does not get the old child back.
-        const childRunId = `run_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+        const childRunId = newHexId("run");
         const row = startEntry(orm, { ...entry, childRunId });
         const refused = (message: string) => {
           finishEntry(orm, row, { outcome: { ok: false, error: { signature: "child_refused", message } }, at });

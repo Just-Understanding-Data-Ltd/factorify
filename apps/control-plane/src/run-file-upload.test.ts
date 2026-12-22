@@ -2,14 +2,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { fakeR2Config, openFakeR2 } from "@tx-agent-kit/testing/testing";
+import { fakeR2Config, must, openFakeR2 } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { must, readJson, testServers } from "./test-http";
+import { readJson, Refused, testServers } from "./test-http";
 
 const token = "worker-secret-token";
 const Stored = Schema.Struct({ uri: Schema.String, sha256: Schema.String, mimeType: Schema.String, bytes: Schema.Number });
-const Refused = Schema.Struct({ error: Schema.String, code: Schema.String });
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -168,7 +167,7 @@ describe("files a worker sends for a run it holds", () => {
     const puts: Array<{ url: string; sha: string | null; body: string }> = [];
     const realFetch = globalThis.fetch;
     const { send, raw, files } = await boot({
-      r2Config: { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" },
+      r2Config: fakeR2Config,
     });
     vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -220,7 +219,6 @@ describe("files a worker sends for a run it holds", () => {
       [read(`file://${folder}/none.mp4`), 404],
     ] as const;
     for (const [answer, status] of refusals) expect((await answer).status).toBe(status);
-    await r2.close();
   });
 
   it("answers with an error of the server, which a worker tries again on, when a file is in R2 and it has no R2 settings", async () => {

@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, memberName, staticString } from "../context.mjs";
+import { fileContext, importedName, isTestFile, memberName, staticString } from "../context.mjs";
 
 const ALLOWED_SCHEMA_PATH =
   /^packages\/domains\/[^/]+\/src\/schema\.ts$/;
@@ -21,7 +21,7 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    if (/\.test\.[cm]?tsx?$/.test(path)) return {};
+    if (isTestFile(path)) return {};
     const factories = new Set(),
       namespaces = new Set();
     for (const node of context.sourceCode.ast.body) {
@@ -33,12 +33,7 @@ const rule = {
       for (const binding of node.specifiers) {
         if (binding.type === "ImportNamespaceSpecifier")
           namespaces.add(binding.local.name);
-        if (
-          binding.type === "ImportSpecifier" &&
-          (binding.imported.type === "Identifier"
-            ? binding.imported.name
-            : binding.imported.value) === "sqliteTable"
-        )
+        if (importedName(binding) === "sqliteTable")
           factories.add(binding.local.name);
       }
     }

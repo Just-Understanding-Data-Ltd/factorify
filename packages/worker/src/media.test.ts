@@ -1,21 +1,21 @@
 /** Typed workflows that make media on this worker: the real engine and step host, and a provider that costs nothing. */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ClaimSpendLimits, runFolderPath } from "@tx-agent-kit/application/control-plane/worker";
-import type { MediaProvider } from "@tx-agent-kit/media-core";
-import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@tx-agent-kit/media-core/testing";
-import { buildSanitizedOAuthEnv } from "@tx-agent-kit/provider-core/node";
-import { type AnyWorkflow, generate, generateMedia, step, workflow } from "@tx-agent-kit/sdk";
-import { runWorkflow } from "@tx-agent-kit/sdk/engine";
-import { memoryRun } from "@tx-agent-kit/sdk/testing";
+import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/control-plane/worker";
+import type { MediaProvider } from "@factorify/media-core";
+import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core/testing";
+import { buildSanitizedOAuthEnv } from "@factorify/provider-core/node";
+import { type AnyWorkflow, generate, generateMedia, step, workflow } from "@factorify/sdk";
+import { runWorkflow } from "@factorify/sdk/engine";
+import { memoryRun } from "@factorify/sdk/testing";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
-import { makeLaneKeeper } from "./lane-keeper";
+import { makeQueueKeeper } from "./queue-keeper";
 import { mediaCapabilities, mediaFromEnv } from "./media";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
@@ -30,9 +30,9 @@ afterEach(() => {
 
 let runs = 0;
 const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig>; readonly url?: string }) => {
-  const dir = mkdtempSync(join(tmpdir(), "worker-media-"));
+  const dir = tempDir();
   const runId = `run_media_${process.pid}_${(runs += 1)}`;
-  dirs.push(dir, runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
+  dirs.push(runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
   const ledger = makeSpendLedger();
   const { media } = options;
   const host = makeStepHost({
@@ -40,7 +40,7 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
     // Without a control plane a file has no labels, and nothing else is missing.
     client: makeControlPlaneClient({ baseUrl: options.url ?? "http://127.0.0.1:1", bearerToken: "", workerId: "w1" }),
     runtime: { artifactsRoot: join(dir, "artifacts"), media, ...options.runtime },
-    lanes: makeLaneKeeper([], undefined, mediaCapabilities(media)),
+    queues: makeQueueKeeper([], { unlimited: mediaCapabilities(media) }),
     signal: new AbortController().signal,
     spendLimits: options.spendLimits,
     ledger,
@@ -128,9 +128,9 @@ describe("generate on a worker", () => {
     };
     const picture = { kind: "image", role: "first-frame", uri: "r2://films/runs/1/a.png" } as const;
     const flow = workflow("film", options, () => generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [picture] }));
-    const r2 = { r2AccountId: "acc", r2Bucket: "films", r2AccessKeyId: "id", r2SecretAccessKey: "s" };
+    const r2 = { accountId: "acc", bucket: "films", accessKeyId: "id", secretAccessKey: "s" };
     const memory = memoryRun({ workflow: flow, input: null });
-    await machine({ media: [reader], runtime: r2 }).attempt(flow, memory);
+    await machine({ media: [reader], runtime: { r2 } }).attempt(flow, memory);
     expect(asked[0]).toBe("https://acc.r2.cloudflarestorage.com/films/runs/1/a.png");
     expect(read).toEqual(["a picture"]);
   });

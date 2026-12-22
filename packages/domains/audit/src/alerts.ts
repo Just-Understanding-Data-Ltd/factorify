@@ -3,10 +3,9 @@
  * condition (the same andon signature on a queue) raises one alert per cooldown, listed for the
  * workbench and acknowledged by an operator.
  */
-import { randomUUID } from "node:crypto";
 import { and, desc, eq, gt } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { alerts } from "./schema";
 
 export type Alert = typeof alerts.$inferSelect;
@@ -60,7 +59,7 @@ export const makeAlerts = (db: ControlPlaneSqlite) => ({
             .limit(1)
             .get();
           if (recent) return { inserted: false, id: null };
-          const id = `alt_${randomUUID().slice(0, 12)}`;
+          const id = newId("alt");
           tx.insert(alerts)
             .values({
               id,

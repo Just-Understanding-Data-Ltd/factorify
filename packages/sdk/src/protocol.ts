@@ -8,7 +8,7 @@
  * Every call names the worker, the run and the attempt it claimed. The control plane refuses a call
  * whose lease has moved on with a conflict, and the worker then drops the attempt.
  */
-import { ReasoningLevelSchema, TurnSettingsSchema } from "@tx-agent-kit/provider-core/model";
+import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
 import { Schema } from "effect";
 
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
@@ -147,6 +147,14 @@ export const AgentChoiceSchema = Schema.Struct({
 });
 export type AgentChoice = typeof AgentChoiceSchema.Type;
 
+/** Who a step asked. */
+export const AskedAgentSchema = Schema.Struct({
+  ...AgentChoiceSchema.fields,
+  /** The names of the tools the step gave it; absent when it gave none. */
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type AskedAgent = typeof AskedAgentSchema.Type;
+
 /**
  * A conversation up to one answer, and who holds it. It never changes: carrying it on answers with a new
  * thread, so going back to an earlier one leaves out what was said since.
@@ -171,7 +179,7 @@ export const FinishStepInputSchema = Schema.Struct({
   providerId: Schema.optional(Schema.String),
   sessionId: Schema.optional(Schema.String),
   /** Who the step asked, with the settings they were given: one for each question, in order. */
-  agents: Schema.optional(Schema.Array(AgentChoiceSchema)),
+  agents: Schema.optional(Schema.Array(AskedAgentSchema)),
   /** The file the step published, if any. */
   artifact: Schema.optional(ArtifactSchema),
   /** For an eval step: its verdict on the run's work. */
@@ -295,7 +303,7 @@ export const RunEntrySchema = Schema.Struct({
   wakeAt: Schema.NullOr(Schema.String),
   childRunId: Schema.NullOr(Schema.String),
   /** Who the step asked, with the settings they were given: one for each question, in order. */
-  agents: Schema.optional(Schema.Array(AgentChoiceSchema)),
+  agents: Schema.optional(Schema.Array(AskedAgentSchema)),
   /** What a review asks the reviewer to look at. */
   show: Schema.optional(Schema.Json),
 });

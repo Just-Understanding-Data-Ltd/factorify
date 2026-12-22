@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/provider-pi",
+  "name": "@factorify/provider-pi",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,10 +9,11 @@
     "./info": "./src/info.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/provider-core": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/provider-testing": "workspace:*"
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@factorify/provider-testing": "workspace:*"
   }
 }

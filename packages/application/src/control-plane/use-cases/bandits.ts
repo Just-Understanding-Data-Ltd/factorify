@@ -3,7 +3,7 @@
  * each arm's credible interval with the kill-and-spawn verdict, selects an arm (paced by provider
  * quota when pacing is on), decays old evidence, retires arms and asks for a GEPA proposal.
  */
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import {
   computeBetaCredibleInterval95,
   computeFunnelAttribution,
@@ -17,23 +17,18 @@ import {
   stampArmConfig,
   toBanditState,
   type TwoLevelArmState,
-} from "@tx-agent-kit/bandit-arms";
-import { factoryPassMark } from "@tx-agent-kit/factory-runs";
+} from "@factorify/bandit-arms";
+import { factoryPassMark } from "@factorify/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
+import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";
-import { fromQuotaError, toQuotaSnapshot } from "./quotas";
+import { toQuotaSnapshot } from "./quotas";
 
 /** Posts an arm must have before kill-and-spawn may retire it. */
 const FREEZE_WINDOW_POSTS = 20;
-
-const badRequest = (message: string) => new ControlPlaneError({ code: "bad_request", message });
-
-const isJsonObject = Schema.is(Schema.JsonObject);
-
-const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
 export const listBandits = useCase({
   ...contract.listBandits,
@@ -108,16 +103,16 @@ export const createBanditArm = useCase({
     Effect.gen(function* () {
       const slug = input.slug.trim();
       const factoryId = input.factoryId.trim();
-      if (!slug || !factoryId) return yield* badRequest("factoryId and slug are required");
-      const config = yield* decodeJson(input.configJson.trim() || "{}").pipe(
-        Effect.mapError(() => badRequest("configJson must be valid JSON object")),
+      if (!slug || !factoryId) return yield* refuse("bad_request", "factoryId and slug are required");
+      const config = yield* Effect.fromOption(decodeJson(input.configJson.trim() || "{}")).pipe(
+        Effect.mapError(() => refuse("bad_request", "configJson must be valid JSON object")),
       );
-      if (!isJsonObject(config)) return yield* badRequest("configJson must be a JSON object");
+      if (!isJsonObject(config)) return yield* refuse("bad_request", "configJson must be a JSON object");
       const factory = yield* deps.telRepo.getFactory(factoryId);
       // A factory without a workflow has yet to say which agents it has.
       if (factory && factory.workflow_name !== null) {
         const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
-        yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError(badRequest));
+        yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError((why) => refuse("bad_request", why)));
       }
       const { configJson, configHash } = stampArmConfig(config, { role: input.role ?? "explore", createdBy: "operator" });
       const arm = yield* deps.telRepo.createBanditArm({
@@ -163,7 +158,7 @@ export const selectBanditArm = useCase({
       const pacing = deps.configStore.getConfig().providerPacing;
       const seed = input.seed !== undefined ? { seed: input.seed } : {};
       if (input.pacingEnabled ?? pacing.enabled) {
-        const quotas = (yield* deps.providerQuotas.list().pipe(Effect.mapError(fromQuotaError))).map(toQuotaSnapshot);
+        const quotas = (yield* deps.providerQuotas.list().pipe(Effect.mapError(fromDomainError))).map(toQuotaSnapshot);
         const paced = selectArmWithProviderPacing({ arms, quotas, config: { ...pacing, enabled: true }, ...seed });
         if (!paced) {
           return yield* new ControlPlaneError({

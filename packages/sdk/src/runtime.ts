@@ -33,7 +33,7 @@ export class StepContext extends Context.Service<
     readonly addCost: StepReport["addCost"];
     readonly tools: StepTools;
   }
->()("@tx-agent-kit/sdk/runtime/StepContext") {}
+>()("@factorify/sdk/runtime/StepContext") {}
 
 export interface Produced {
   readonly value: Schema.Json;
@@ -56,4 +56,4 @@ export class WorkflowRun extends Context.Service<
     readonly step: (step: NamedStep) => Effect.Effect<Schema.Json, StepFailed>;
     readonly wait: (wait: Wait) => Effect.Effect<Schema.Json, StepFailed>;
   }
->()("@tx-agent-kit/sdk/runtime/WorkflowRun") {}
+>()("@factorify/sdk/runtime/WorkflowRun") {}

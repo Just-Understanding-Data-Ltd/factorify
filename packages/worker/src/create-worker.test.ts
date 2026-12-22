@@ -1,10 +1,10 @@
 /** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { fakeMedia, memoryNotes } from "@tx-agent-kit/media-core/testing";
-import { step, StepContext, workflow } from "@tx-agent-kit/sdk";
-import { runWorkflow } from "@tx-agent-kit/sdk/engine";
+import { fakeMedia, memoryNotes } from "@factorify/media-core/testing";
+import { step, StepContext, workflow } from "@factorify/sdk";
+import { runWorkflow } from "@factorify/sdk/engine";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
@@ -14,16 +14,9 @@ import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from
 
 const fake = fakeControlPlanes();
 const workers: Array<Fiber.Fiber<never, { readonly message: string }>> = [];
-const dirs: Array<string> = [];
 afterEach(async () => {
   for (const worker of workers.splice(0)) await Effect.runPromise(Fiber.interrupt(worker));
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-const tempDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-"));
-  dirs.push(dir);
-  return dir;
-};
 
 type Engine = typeof runWorkflow;
 
@@ -54,7 +47,7 @@ const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
       url: cp.url,
       token: "secret",
       workflows: [tea],
-      lanes: "agent=1,gpu=1",
+      queues: { agent: 1, gpu: 1 },
       name: "Kitchen",
       hostSlug: "desk.local",
       pollIntervalMs: 20,
@@ -88,12 +81,20 @@ const completions = (cp: { readonly sent: (operation: string) => ReadonlyArray<S
 describe("createWorker", () => {
   it("registers what it can do and works until it is stopped", async () => {
     const { cp, started, stop } = await shift({ options: { capabilities: ["editor", "gpu"] } });
-    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], lanes: ["agent=1", "gpu=1"], capabilities: ["editor"] });
+    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], queues: ["agent=1@provider", "gpu=1@gpu"], capabilities: ["editor"] });
     expect(cp.sent("register")).toMatchObject([
       { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1", "factorify-gepa@1"] },
     ]);
     expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
     await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"] }));
+    expect(cp.sent("heartbeat")[0]).toMatchObject({
+      load: {
+        queues: [
+          { name: "agent", resource: "provider", limit: 1, slots: 1, running: 0, waiting: 0 },
+          { name: "gpu", resource: "gpu", limit: 1, slots: 1, running: 0, waiting: 0 },
+        ],
+      },
+    });
     await stop();
     expect(cp.sent("deregister")).toHaveLength(1);
     const claims = cp.sent("claim").length;
@@ -136,7 +137,7 @@ describe("createWorker", () => {
     ["the token is refused", { status: 401 }, {}, "token_refused"],
     ["the control plane does not take it", { status: 400, body: { error: "old worker" } }, {}, "refused"],
     ["two workflows share a name and version", undefined, { workflows: [tea, { ...tea }] }, "duplicate_workflow"],
-    ["its lanes make no sense", undefined, { lanes: "agent=lots" }, "invalid_lanes"],
+    ["its queues make no sense", undefined, { queues: { agent: 0 } }, "invalid_queues"],
   ] as const)("does not start when %s", async (_, answer, options, reason) => {
     const { worker, cp } = await shift({ answers: (operation) => (operation === "register" ? answer : undefined), options });
     expect(Exit.findErrorOption(await Effect.runPromise(Fiber.await(worker)))).toMatchObject({ value: { reason } });
@@ -168,7 +169,7 @@ describe("a run of a typed workflow", () => {
     expect(completions(cp)).toEqual([]);
   });
 
-  it("leaves lanes to other runs, and the worker claims beside it", async () => {
+  it("leaves room to other runs, and the worker claims beside it", async () => {
     const running = new Set<string>();
     const { cp, until } = await shift({
       jobs: [claimedRun("run_a"), claimedRun("run_b")],

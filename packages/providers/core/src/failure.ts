@@ -1,4 +1,4 @@
-import { TurnFailure, type TurnFailureReason, type TurnImage } from "./contract";
+import { TurnFailure, type TurnFailureReason, type TurnImage, type TurnTool } from "./contract";
 
 export const isRateLimitMsg = (text: string): boolean =>
   /rate.?limit|429|quota.?exceeded|usage limit|hit your (usage )?limit|overloaded/i.test(text);
@@ -22,3 +22,7 @@ export const turnFailure = (reason: TurnFailureReason, message: string, details:
 /** Why a provider that takes no images cannot run a turn that has some. */
 export const imagesRefused = (displayName: string, images: ReadonlyArray<TurnImage> | undefined): TurnFailure | undefined =>
   images?.length ? turnFailure("failed", `${displayName} takes no images`) : undefined;
+
+/** Why an agent that cannot be lent tools cannot run a turn that has some. Without them it would answer as if it had looked. */
+export const toolsRefused = (displayName: string, tools: ReadonlyArray<TurnTool> | undefined): TurnFailure | undefined =>
+  tools?.length ? turnFailure("unsupported", `${displayName} cannot be given the tools of a step (${tools.map(({ name }) => name).join(", ")})`) : undefined;

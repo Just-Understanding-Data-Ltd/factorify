@@ -1,6 +1,6 @@
 /** What each configured provider offers on this machine, told to the control plane for the workbench to show. */
-import type { ProviderHost, ProviderSetup } from "@tx-agent-kit/provider-core";
-import { providerForProtocol } from "@tx-agent-kit/provider-registry";
+import { type ProviderHost, type ProviderSetup, untilAborted } from "@factorify/provider-core";
+import { providerForProtocol } from "@factorify/provider-registry";
 import { Clock, Effect } from "effect";
 import type { ControlPlaneClient, ProviderCredential, ProviderInstanceRef } from "./client";
 
@@ -47,17 +47,11 @@ export const makeModelReporter = (
       Effect.catchDefect((defect) => Effect.logError(`Could not list the models of ${providerId}`, String(defect))),
     );
 
-  const stopped = Effect.callback<void>((resume) => {
-    const stop = () => resume(Effect.void);
-    stopping.addEventListener("abort", stop, { once: true });
-    return Effect.sync(() => stopping.removeEventListener("abort", stop));
-  });
-
   return (instances) =>
     Effect.suspend(() => {
       if (busy || stopping.aborted) return Effect.void;
       busy = true;
       // Two at a time: this is not what the machine is for.
-      return Effect.forEach(instances, report, { concurrency: 2, discard: true }).pipe(Effect.raceFirst(stopped), Effect.ensuring(Effect.sync(() => (busy = false))));
+      return Effect.forEach(instances, report, { concurrency: 2, discard: true }).pipe(Effect.raceFirst(untilAborted(stopping)), Effect.ensuring(Effect.sync(() => (busy = false))));
     });
 };

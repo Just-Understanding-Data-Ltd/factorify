@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/application",
+  "name": "@factorify/application",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -11,27 +11,27 @@
     "./control-plane/worker": "./src/control-plane/worker.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/agents": "workspace:*",
-    "@tx-agent-kit/annotations": "workspace:*",
-    "@tx-agent-kit/audit": "workspace:*",
-    "@tx-agent-kit/auth": "workspace:*",
-    "@tx-agent-kit/bandit-arms": "workspace:*",
-    "@tx-agent-kit/config": "workspace:*",
-    "@tx-agent-kit/factories": "workspace:*",
-    "@tx-agent-kit/factory-runs": "workspace:*",
-    "@tx-agent-kit/hosts": "workspace:*",
-    "@tx-agent-kit/optimizer": "workspace:*",
-    "@tx-agent-kit/provider-core": "workspace:*",
-    "@tx-agent-kit/provider-registry": "workspace:*",
-    "@tx-agent-kit/queues": "workspace:*",
-    "@tx-agent-kit/rubrics": "workspace:*",
-    "@tx-agent-kit/runtime": "workspace:*",
-    "@tx-agent-kit/sdk": "workspace:*",
-    "@tx-agent-kit/spend": "workspace:*",
+    "@factorify/agents": "workspace:*",
+    "@factorify/annotations": "workspace:*",
+    "@factorify/audit": "workspace:*",
+    "@factorify/auth": "workspace:*",
+    "@factorify/bandit-arms": "workspace:*",
+    "@factorify/config": "workspace:*",
+    "@factorify/factories": "workspace:*",
+    "@factorify/factory-runs": "workspace:*",
+    "@factorify/hosts": "workspace:*",
+    "@factorify/optimizer": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
+    "@factorify/provider-registry": "workspace:*",
+    "@factorify/queues": "workspace:*",
+    "@factorify/rubrics": "workspace:*",
+    "@factorify/runtime": "workspace:*",
+    "@factorify/sdk": "workspace:*",
+    "@factorify/spend": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/testing": "workspace:*"
+    "@factorify/testing": "workspace:*"
   }
 }

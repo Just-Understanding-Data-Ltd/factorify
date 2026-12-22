@@ -1,13 +1,13 @@
 /** Making images, video and audio for a run's steps, with the providers this worker has keys for. */
-import { buildR2SignedRequest, type ClaimSpendLimits, isRetryableStatus, paidCallRefusal } from "@tx-agent-kit/application/control-plane/worker";
-import { callProvider, mediaCapability, type MediaProvider, MediaProviderError } from "@tx-agent-kit/media-core";
-import { makeMedia, type MediaFailure } from "@tx-agent-kit/media-core/node";
-import { elevenLabs } from "@tx-agent-kit/media-elevenlabs";
-import { StepError, type StepNotes, type StepTools } from "@tx-agent-kit/sdk";
-import { noteName, type OpenRun } from "@tx-agent-kit/sdk/protocol";
+import { buildR2SignedRequest, type ClaimSpendLimits, isRetryableStatus, paidCallRefusal } from "@factorify/application/control-plane/worker";
+import { callProvider, mediaCapability, type MediaProvider, MediaProviderError } from "@factorify/media-core";
+import { makeMedia, type MediaFailure } from "@factorify/media-core/node";
+import { elevenLabs } from "@factorify/media-elevenlabs";
+import { StepError, type StepNotes, type StepTools } from "@factorify/sdk";
+import { noteName, type OpenRun } from "@factorify/sdk/protocol";
 import { Effect, Redacted } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
-import { r2ConfigOf, type WorkerRuntimeConfig } from "./runtime-config";
+import type { WorkerRuntimeConfig } from "./runtime-config";
 import type { SpendLedger } from "./spend-ledger";
 
 /** The providers whose key is in this environment. */
@@ -44,9 +44,9 @@ const readPublished =
         Effect.mapError(({ status, message }) => unreadable(`This worker cannot read ${uri}: ${message}`, isRetryableStatus(status))),
       );
     }
-    const cfg = r2ConfigOf(runtime);
+    const cfg = runtime.r2;
     const prefix = `r2://${cfg?.bucket}/`;
-    if (cfg === null || !uri.startsWith(prefix)) return unreadable(`This worker cannot read ${uri}`);
+    if (cfg === undefined || !uri.startsWith(prefix)) return unreadable(`This worker cannot read ${uri}`);
     return Effect.suspend(() => callProvider({ provider: "r2", ...buildR2SignedRequest({ cfg, method: "GET", key: uri.slice(prefix.length) }) })).pipe(
       Effect.map(({ bytes }) => bytes),
     );
@@ -63,7 +63,7 @@ export const mediaTool = (job: {
   readonly notes: StepNotes;
   readonly spendLimits: ClaimSpendLimits | undefined;
   readonly ledger: SpendLedger;
-  /** A provider had no room: the lanes in use take less for a while. */
+  /** A provider had no room: the queues in use take less for a while. */
   readonly onRateLimit: () => void;
 }): StepTools["generateMedia"] => {
   const { runtime, run, client, step, folder, feedback, notes, spendLimits, ledger, onRateLimit } = job;

@@ -1,10 +1,10 @@
 /** A run whose files moved to R2 after it closed, and which a person then sends back to a step that uses one. */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { MediaProvider } from "@tx-agent-kit/media-core";
-import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@tx-agent-kit/media-core/testing";
-import { generate, step, workflow } from "@tx-agent-kit/sdk";
-import { fakeR2Config, openFakeR2 } from "@tx-agent-kit/testing/testing";
+import type { MediaProvider } from "@factorify/media-core";
+import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core/testing";
+import { generate, step, workflow } from "@factorify/sdk";
+import { fakeR2Config, openFakeR2 } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 import { e2e } from "./testing";
@@ -33,7 +33,7 @@ it.each(["sends its files", "shares the folder"])("does a step again with a pict
   };
   const dir = tempDir();
   const artifactsRoot = join(dir, "artifacts");
-  const worker = { workflows: [film], media: [provider], lanes: "agent=1", ...(how === "shares the folder" ? { artifactsRoot } : {}) };
+  const worker = { workflows: [film], media: [provider], queues: { agent: 1 }, ...(how === "shares the folder" ? { artifactsRoot } : {}) };
   const verticals = pluginOf({ id: "films", workflow: film });
 
   const before = await openLab(verticals, { dir });
@@ -62,7 +62,6 @@ it.each(["sends its files", "shares the folder"])("does a step again with a pict
   expect(read.map((bytes) => Buffer.from(bytes))).toEqual([picture, picture]);
   expect((await after.entry("run_film", "still")).artifact?.uri).toBe(still?.uri);
   expect(existsSync(join(artifactsRoot, "run_film", "attempt-1"))).toBe(false);
-  await r2.close();
 }, 60_000);
 
 const Finished = Schema.fromJsonString(
@@ -85,7 +84,7 @@ it("ends again with a file that has moved, and records it once, where it is", as
   vi.stubGlobal("fetch", r2.fetch);
   const dir = tempDir();
   const verticals = pluginOf({ id: "posters", workflow: poster });
-  const worker = { workflows: [poster], media: [fakeMedia()], lanes: "agent=1" };
+  const worker = { workflows: [poster], media: [fakeMedia()], queues: { agent: 1 } };
   const before = await openLab(verticals, { dir });
   await before.push("posters", "run_poster");
   await before.work("one", worker);
@@ -103,5 +102,4 @@ it("ends again with a file that has moved, and records it once, where it is", as
   await lab.work("two", worker);
   await lab.until("run_poster", "passed");
   expect(await finished()).toEqual(moved);
-  await r2.close();
 }, 60_000);

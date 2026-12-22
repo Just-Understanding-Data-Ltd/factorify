@@ -5,7 +5,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { type AdaptiveSettings, applyCompletion, applyCongestion, type CongestionSignal, currentLimit, type LimitState } from "./adaptive";
 
 export interface IntakeQueueDefaults {
@@ -24,11 +24,27 @@ export const ensureIntakeQueue = (db: ControlPlaneSqlite, queue: IntakeQueueDefa
       ${queue.updatedAt})`);
 };
 
-/** How many of a queue's runs may run at once: its own limit while queues are `adaptive`, else its maximum. */
+/** What decides how much of a queue may run at once, besides the queue's own numbers. */
+export interface QueueRules {
+  readonly adaptive: boolean;
+  /** After this many identical failures in a row a queue runs one at a time, until one passes or fails otherwise. */
+  readonly repeatedFailures: number;
+}
+
+/**
+ * How many of a queue's runs may run at once: its own limit while queues are `adaptive`, else its maximum. A
+ * failure never stops a queue, but one that keeps coming back slows it to one run, so that whatever is
+ * broken does not cost all the runs behind it, and the first one that passes brings it back.
+ */
 export const queueLimit = (
-  { min_concurrency, max_concurrency, cwnd }: { readonly min_concurrency: number; readonly max_concurrency: number; readonly cwnd: number },
-  adaptive: boolean,
-): number => (adaptive ? currentLimit({ minConcurrency: min_concurrency, maxConcurrency: max_concurrency, cwnd }) : max_concurrency);
+  queue: { readonly min_concurrency: number; readonly max_concurrency: number; readonly cwnd: number; readonly consecutive_failures: number },
+  { adaptive, repeatedFailures }: QueueRules,
+): number => {
+  if (queue.consecutive_failures >= Math.max(1, repeatedFailures)) return Math.min(1, queue.max_concurrency);
+  return adaptive
+    ? currentLimit({ minConcurrency: queue.min_concurrency, maxConcurrency: queue.max_concurrency, cwnd: queue.cwnd })
+    : queue.max_concurrency;
+};
 
 const QueueAdmissionRows = Schema.Array(
   Schema.Struct({
@@ -36,6 +52,7 @@ const QueueAdmissionRows = Schema.Array(
     min_concurrency: Schema.Number,
     max_concurrency: Schema.Number,
     cwnd: Schema.Number,
+    consecutive_failures: Schema.Number,
     spend_cap_millicents: Schema.NullOr(Schema.Number),
     running: Schema.Number,
     /** Billed since midnight, and what the runs under way may still bill. */
@@ -44,22 +61,22 @@ const QueueAdmissionRows = Schema.Array(
 );
 
 /**
- * Whether a queue may lease one more run: it is active, fewer than max_concurrency of its runs are
- * running (or fewer than its own limit, when queues are `adaptive`), and its billed spend since `dayStartIso` (UTC midnight), with what its running runs may still
+ * Whether a queue may lease one more run: it is active, fewer of its runs are running than `queueLimit`
+ * allows, and its billed spend since `dayStartIso` (UTC midnight), with what its running runs may still
  * spend under `perRunCapMillicents`, is below spend_cap_millicents. A NULL cap is no cap; a cap of 0
  * admits nothing.
  */
 export const queueAdmitsClaim = (
   db: ControlPlaneSqlite,
   queueId: string,
-  { dayStartIso, perRunCapMillicents, adaptive }: {
+  { dayStartIso, perRunCapMillicents, rules }: {
     readonly dayStartIso: string;
     readonly perRunCapMillicents: number | null;
-    readonly adaptive: boolean;
+    readonly rules: QueueRules;
   },
 ): boolean => {
   const [queue] = Schema.decodeUnknownSync(QueueAdmissionRows)(
-    db.all(sql`SELECT q.status, q.min_concurrency, q.max_concurrency, q.cwnd, q.spend_cap_millicents,
+    db.all(sql`SELECT q.status, q.min_concurrency, q.max_concurrency, q.cwnd, q.consecutive_failures, q.spend_cap_millicents,
         (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running,
         (SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
           WHERE s.queue_id = q.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})
@@ -67,7 +84,7 @@ export const queueAdmitsClaim = (
             WHERE r.queue_id = q.id AND r.status = 'running') AS spent
       FROM queues q WHERE q.id = ${queueId}`),
   );
-  if (!queue || queue.status !== "active" || queue.running >= queueLimit(queue, adaptive)) return false;
+  if (!queue || queue.status !== "active" || queue.running >= queueLimit(queue, rules)) return false;
   return queue.spend_cap_millicents === null || queue.spent < queue.spend_cap_millicents;
 };
 

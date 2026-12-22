@@ -4,13 +4,13 @@
  * bandit's trials. Runs and arms are read, and the promoted arm written, through their owning
  * domains inside the same BEGIN IMMEDIATE transaction.
  */
-import { randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
-import { activateArm, findArmFactoryId, listFactoryArms } from "@tx-agent-kit/bandit-arms";
-import { factoryPassMark, findRunForBenchmark } from "@tx-agent-kit/factory-runs";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { BenchmarkComparisonMatrix, computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";
+import { activateArm, findArmFactoryId, listFactoryArms } from "@factorify/bandit-arms";
+import { factoryPassMark, findRunForBenchmark } from "@factorify/factory-runs";
+import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { BenchmarkComparisonMatrix } from "./benchmark-schema";
+import { computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";
 import { benchmarkCases, benchmarkRuns, benchmarkSuites } from "./schema";
 
 export type BenchmarkSuite = typeof benchmarkSuites.$inferSelect;
@@ -56,7 +56,6 @@ const RECENT_REPLAYS = 15;
 const decodeArmIds = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeMatrix = Schema.decodeUnknownSync(Schema.fromJsonString(BenchmarkComparisonMatrix));
 
-const newId = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
 
 const IMMEDIATE = { behavior: "immediate" } as const;
 
@@ -92,7 +91,7 @@ const resolveSuite = (
   return tx
     .insert(benchmarkSuites)
     .values({
-      id: newId("bench"),
+      id: newHexId("bench", 10),
       name: `${run.factory_id} Golden Benchmark`,
       factory_id: run.factory_id,
       description: "Frozen production runs used for side-by-side offline arm comparison.",
@@ -180,7 +179,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
         return tx
           .insert(benchmarkSuites)
           .values({
-            id: newId("bench"),
+            id: newHexId("bench", 10),
             name: input.name.trim(),
             factory_id: input.factoryId.trim(),
             description: input.description?.trim() ?? "",
@@ -232,7 +231,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
         const addedCase = tx
           .insert(benchmarkCases)
           .values({
-            id: newId("bcase"),
+            id: newHexId("bcase", 10),
             suite_id: suite.id,
             source_run_id: run.id,
             title: run.title || run.id,
@@ -305,7 +304,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
         const cells = cases.flatMap((c) => selectedArms.map((arm) => estimateReplayCellFromLiveArmMean(c, arm, passMark)));
         const matrix = computeBenchmarkComparison(cells, suite.baseline_arm_id);
         const now = new Date().toISOString();
-        const runId = newId("brun");
+        const runId = newHexId("brun", 10);
         tx.insert(benchmarkRuns)
           .values({
             id: runId,

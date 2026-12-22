@@ -8,7 +8,7 @@ A vertical is a plugin with your own factories: their workflows, prompts, rubric
 Each vertical is a folder with an `index.ts` (or `index.mjs`) that exports its plugin:
 
 ```ts
-import { defineFactory, definePlugin } from "@tx-agent-kit/sdk";
+import { defineFactory, definePlugin } from "@factorify/sdk";
 
 export default definePlugin({
   id: "my-work",
@@ -17,7 +17,7 @@ export default definePlugin({
 });
 ```
 
-`definePlugin` checks the types of everything in it. The control plane reads the factories, rubrics and arms, and workers carry out the workflows, so both must have your vertical and both must be restarted after you change it. Set `FACTORIFY_VERTICALS_DIR` to keep verticals in another folder.
+`definePlugin` checks the types of everything in it. The control plane reads the factories, rubrics and arms, and workers carry out the workflows, so both must have your vertical and both must be restarted after you change it. Set `FACTORIFY_VERTICALS_DIR` to keep verticals in another folder, such as one [in a project of your own](../docs/WORKFLOWS.md#in-a-project-of-your-own).
 
 [Writing workflows](../docs/WORKFLOWS.md) explains how to write and test one.
 

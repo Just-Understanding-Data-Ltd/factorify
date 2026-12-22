@@ -1,6 +1,6 @@
 /** What a run's stages cost: the spend ledger, and the totals kept on the run and on its arm. */
 import { sql } from "drizzle-orm";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 
 export interface RunSpend {
   readonly runId: string;

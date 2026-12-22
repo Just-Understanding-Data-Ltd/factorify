@@ -11,11 +11,14 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 | `FACTORIFY_SQLITE_PATH`, `FACTORIFY_CONFIG_PATH` | control plane | Where the database and settings live |
 | `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
+| `FACTORIFY_SECRETS_KEY` | control plane | The key that encrypts saved provider keys and webhook secrets, as 64 hex characters. Default: the file `~/.config/factorify/secrets.key`, made at the first start. With another key, what is already saved cannot be read |
 | `FACTORIFY_URL` | CLI | The control plane to talk to |
 | `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for. Default `http://127.0.0.1:4310` |
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
-| `FACTORIFY_LANES` | worker | How much of each kind of work it does at once |
+| `FACTORIFY_QUEUES` | worker | [How much of each kind of work](#worker-queues) it does at once |
+| `FACTORIFY_WORKER_NAME` | worker | Tells two workers on one machine apart. It is part of the worker's id |
+| `FACTORIFY_HOST_SLUG` | worker | The machine's name, shown for the worker and part of its id. Default: the host name |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |
 | `ELEVENLABS_API_KEY` | worker | Lets it make speech, sound effects and music |
 | `RESEND_API_KEY` | control plane | Emails alerts, once both `[alerts]` addresses are set |
@@ -27,13 +30,37 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 - Give each person, script or worker its own token instead of sharing those two: `pnpm factorify cp serviceAccounts.create --name ci --role operator` (or `--role worker`). It is shown once, and `serviceAccounts.revoke` stops it at once.
 - Save provider keys on the workbench's Providers page, where they are encrypted at rest. An agent is never given a key that Factorify finds in the machine's environment. The exception is `ELEVENLABS_API_KEY`, which a worker reads from its environment to make sound. Do not put secrets in `config.toml`.
 
-## Lanes
+## Worker queues
 
-`FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders at once. The worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
+A worker queue says how much of one kind of work a worker does at once, and what that work uses up. This is one heavy GPU job, four agents and three renders:
 
-## Queues that find their own limit
+```sh
+FACTORIFY_QUEUES="gpu:heavy=1@gpu:20gb,agent=4,render=3@general"
+```
 
-Without this, a queue takes up to its `max_concurrency` runs at once. Turned on, each queue finds how many it can take, as TCP finds how fast it can send:
+In a script that is `queues: { "gpu:heavy": { slots: 1, resource: "gpu", memoryGb: 20 }, agent: 4, render: { slots: 3, resource: "general" } }`. A step asks for a queue by its name, in `needs`.
+
+- **Slots**, the number after `=`, are the most tasks that ever run at once. The worker runs fewer while there is no room for more.
+- **The resource**, after `@`, is what the tasks use up: `gpu`, `general` (this machine's processor and memory) or `provider` (a rate limit elsewhere, as for agents and media APIs). Without one, a name that starts with `gpu` is `gpu`, one that starts with `agent` or `media:` is `provider`, and any other is `general`.
+- **The memory**, after `:`, is what one task takes of the GPU's own memory, or of the machine's for any other queue and where the GPU shares it, as on a Mac. It is optional.
+
+Without `FACTORIFY_QUEUES` a worker has `gpu:heavy=1`, `gpu:light=2`, `render=3` and `agent-bridge=4`, which is another name for `agent`.
+
+### How a worker fills the machine
+
+Every 15 seconds the worker looks at the machine, and decides for each resource, not for each queue, whether one more task fits. All queues that use the GPU share it, as all `general` ones share the processor. Each provider's rate limit is one queue's own.
+
+- **It starts low**: one task on the GPU, two for the processor. While a reading shows room, one more may start, so that the next reading shows what that one did. On the GPU that counts anew from what runs now. An agent or media queue starts with all its slots.
+- **The longest wait goes first.** When that task does not fit, a smaller one behind it may go. After five minutes no other takes its room any more, so its turn comes. This also holds for a run that waits on the control plane, when it is the first in line there.
+- **Memory is counted** where tasks say what they take: together they stay within 95% of the GPU's own memory, or within the machine's memory less what it keeps free (a quarter, at most 32 GB). Where a task on the GPU does not say, another joins only while less than 60% of the GPU's memory is used. A task that is larger than all there is runs alone.
+- **When a resource is full**, half as many tasks may run on it for the next minute, over all its queues together. What runs is never stopped.
+- **A queue never stops.** One task may always run when its resource runs nothing else, whatever was read.
+
+The GPU's load is read on macOS, from an NVIDIA GPU, and from an AMD GPU on Linux. Where it cannot be read, as for an Intel GPU on Linux, the GPU's tasks run one after the other. A machine with several GPUs is planned for as if it had one, with the load of the busiest and the memory of the smallest.
+
+## Run queues that find their own limit
+
+A run queue is where runs wait on the control plane. Without this, a queue takes up to its `max_concurrency` runs at once. Turned on, each queue finds how many it can take, as TCP finds how fast it can send:
 
 ```toml
 [adaptive_queues]
@@ -47,7 +74,7 @@ slow_step_factor = 0
 - **It grows** by one with every good run while the queue is full, starting at one. Once something has been too much, it takes `grow_after_runs` good runs. It never passes `max_concurrency`.
 - **It shrinks** to `shrink_factor` of what it was when a run fails because of a rate limit, an overloaded or unreachable service, a timeout or a lack of memory. A bad answer, a low score, a spend limit or a cancellation does not shrink it, and neither does a run that fails because its child run did: the child has already counted.
 - **It then stays** where it is for `cooldown_sec`. Runs that had started before it shrank do not shrink it again.
-- **It does not pause** for such a failure while the run will be tried again. Without adaptive queues, `andon_consecutive_failures` runs that meet the same rate limit pause their queue. With them, the queue runs less at once instead, and only a run that fails for good counts towards the pause.
+- **It does not count** such a failure as one of `andon_consecutive_failures` identical ones while the run will be tried again.
 
 `slow_step_factor = 3` also shrinks a queue when a run's steps took three times as long as they usually do for that factory and arm. It needs five earlier runs that passed to compare with. Use it only for factories whose steps always take about as long: where some films are short and others long, the long ones would keep the limit low. It is `0`, which is off, unless you set it.
 
@@ -65,7 +92,7 @@ max_per_day = 3      # for all factories together, by UTC day
 every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after every 20 finished runs
 ```
 
-The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-from-runs-that-went-wrong), which names the agents.
+The second is [`improve` on the factory](WORKFLOWS.md#trying-other-agents), which names the agents.
 
 Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
 

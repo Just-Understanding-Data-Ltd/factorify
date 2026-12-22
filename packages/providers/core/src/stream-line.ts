@@ -55,38 +55,15 @@ const RawUsage = Schema.Struct({
   output_tokens: lenient(Schema.Number),
   cache_read_input_tokens: lenient(Schema.Number),
   cache_creation_input_tokens: lenient(Schema.Number),
-  cached_input_tokens: lenient(Schema.Number),
   thinking_tokens: lenient(Schema.Number),
   cache_read_tokens: lenient(Schema.Number),
   total_tokens: lenient(Schema.Number),
-  input: lenient(Schema.Number),
-  output: lenient(Schema.Number),
-  cacheRead: lenient(Schema.Number),
-  cacheWrite: lenient(Schema.Number),
-  reasoning: lenient(Schema.Number),
-  totalTokens: lenient(Schema.Number),
-  cost: lenient(Schema.Struct({ total: lenient(Schema.Number) })),
 });
 type RawUsage = typeof RawUsage.Type;
-
-const RawContentBlock = Schema.Struct({
-  type: lenient(Schema.String),
-  id: lenient(Schema.String),
-  name: lenient(Schema.String),
-  text: lenient(Schema.String),
-  thinking: lenient(Schema.String),
-  input: lenient(Schema.Record(Schema.String, Schema.Json)),
-});
 
 const RawJsonObj = Schema.Struct({
   type: lenient(Schema.String),
   event: lenient(Schema.String),
-  subtype: lenient(Schema.String),
-  is_error: lenient(Schema.Boolean),
-  total_cost_usd: lenient(Schema.Number),
-  id: lenient(Schema.String),
-  session_id: lenient(Schema.String),
-  thread_id: lenient(Schema.String),
   conversation_id: lenient(Schema.String),
   result: lenient(
     Schema.Union([
@@ -112,49 +89,10 @@ const RawJsonObj = Schema.Struct({
       usage: lenient(RawUsage),
     }),
   ),
-  assistantMessageEvent: lenient(
-    Schema.Struct({
-      type: lenient(Schema.String),
-      delta: lenient(Schema.String),
-      contentIndex: lenient(Schema.Number),
-    }),
-  ),
   error: lenient(Schema.Union([Schema.Struct({ message: lenient(Schema.String) }), Schema.String])),
   text: lenient(Schema.String),
-  delta: lenient(
-    Schema.Union([
-      Schema.String,
-      Schema.Struct({
-        type: lenient(Schema.String),
-        text: lenient(Schema.String),
-        thinking: lenient(Schema.String),
-      }),
-    ]),
-  ),
-  item: lenient(
-    Schema.Struct({
-      id: lenient(Schema.String),
-      type: lenient(Schema.String),
-      text: lenient(Schema.String),
-      command: lenient(Schema.String),
-      aggregated_output: lenient(Schema.String),
-      exit_code: lenient(Schema.Number),
-      status: lenient(Schema.String),
-    }),
-  ),
-  message: lenient(
-    Schema.Union([
-      Schema.String,
-      Schema.Struct({
-        role: lenient(Schema.String),
-        content: lenient(Schema.Union([Schema.String, Schema.Array(RawContentBlock)])),
-        usage: lenient(RawUsage),
-        stopReason: lenient(Schema.String),
-        errorMessage: lenient(Schema.String),
-      }),
-    ]),
-  ),
-  usage: lenient(RawUsage),
+  delta: lenient(Schema.String),
+  message: lenient(Schema.String),
 });
 
 export type AgentLine = typeof RawJsonObj.Type;
@@ -164,6 +102,8 @@ const decodeAgentLine = Schema.decodeUnknownOption(RawJsonObj);
 
 export const classifyToolType = (toolName: string): NormalizedStreamEvent["itemType"] => {
   const lower = toolName.toLowerCase();
+  // Its name is its author's choice, and says nothing of its kind.
+  if (lower.startsWith("mcp__")) return "mcp_tool_call";
   if (lower.includes("bash") || lower.includes("command") || lower.includes("shell") || lower.includes("exec")) {
     return "command_execution";
   }
@@ -186,16 +126,10 @@ export const usageEvents = (turnId: string, u: RawUsage | undefined): ReadonlyAr
   if (!u) return [];
   const used =
     u.total_tokens ??
-    u.totalTokens ??
-    (u.input_tokens ?? u.input ?? 0) +
-      (u.cache_creation_input_tokens ?? u.cacheWrite ?? 0) +
-      // Codex's cached_input_tokens are part of input_tokens (OpenAI semantics); Claude's
-      // cache_read_input_tokens and pi's cacheRead are not, so only those are added.
-      (u.cache_read_input_tokens ?? (u.cached_input_tokens !== undefined ? 0 : (u.cache_read_tokens ?? u.cacheRead ?? 0))) +
-      (u.output_tokens ?? u.output ?? 0);
+    (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? u.cache_read_tokens ?? 0) + (u.output_tokens ?? 0);
   if (used <= 0) return [];
-  const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? u.cache_read_tokens ?? u.cacheRead;
-  const reasoning = u.thinking_tokens ?? u.reasoning;
+  const cached = u.cache_read_input_tokens ?? u.cache_read_tokens;
+  const reasoning = u.thinking_tokens;
   return [{
     itemId: `${turnId}_usage`,
     itemType: "token_usage",
@@ -242,30 +176,17 @@ export const failureLine = (turnId: string, seq: number, message: string): LineE
 
 /** The provider's id for the conversation, under whichever name its lines give it. */
 const nativeSessionIdOf = (line: AgentLine): string | undefined =>
-  line.session_id ||
-  line.thread_id ||
   line.conversation_id ||
   line.step_update?.conversation_id ||
   (typeof line.result === "object" ? line.result.conversation_id : undefined) ||
-  (line.type === "session" ? line.id : undefined) ||
   undefined;
 
 const errorTextOf = ({ error, message }: AgentLine): string =>
-  (typeof error === "string" ? error : error?.message) || (typeof message === "string" ? message : "") || "Agent turn failed";
+  (typeof error === "string" ? error : error?.message) || message || "Agent turn failed";
 
-/** A bare piece of text or thinking, for lines no provider claims. */
-const looseDelta = (line: AgentLine, turnId: string, seq: number): LineEvents => {
-  const thinking = typeof line.delta === "object" && !line.delta.text ? line.delta.thinking : undefined;
-  if (thinking) {
-    return {
-      events: [
-        { itemId: `${turnId}_think_${seq}`, itemType: "reasoning", status: "inProgress", title: "Reasoning", detailText: thinking, appendDelta: true },
-      ],
-    };
-  }
-  const text = typeof line.delta === "string" ? line.delta : (line.delta?.text ?? line.text);
-  return text ? { assistantDelta: text, events: [messageEvent(turnId, text, { append: true })] } : { events: [] };
-};
+/** A bare piece of text, for lines no provider claims. */
+const looseDelta = ({ text, delta = text }: AgentLine, turnId: string): LineEvents =>
+  delta ? { assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true })] } : { events: [] };
 
 /**
  * Read one line of an agent CLI's NDJSON output as stream events. `readLine` knows the CLI's own
@@ -289,11 +210,9 @@ export const readStreamLine = (
   const agentLine = decoded.value;
   const nativeSessionId = nativeSessionIdOf(agentLine);
   const said =
-    agentLine.type === "error" || agentLine.type === "turn.failed"
-      ? failureLine(turnId, seq, errorTextOf(agentLine))
-      : readLine(agentLine, turnId, seq);
+    agentLine.type === "error" ? failureLine(turnId, seq, errorTextOf(agentLine)) : readLine(agentLine, turnId, seq);
   return {
     ...(nativeSessionId ? { nativeSessionId } : {}),
-    ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId, seq)),
+    ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId)),
   };
 };

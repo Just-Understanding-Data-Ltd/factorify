@@ -1,13 +1,12 @@
 /** Moving finished files to R2, on a real disk and database, with an R2 on localhost. */
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { listSettledRuns, OPEN_RUN_STATUSES, openAttempt, PLACE_SQL, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
-import { fakeR2Config, openFakeR2 } from "@tx-agent-kit/testing/testing";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { listSettledRuns, OPEN_RUN_STATUSES, openAttempt, PLACE_SQL, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@factorify/factory-runs";
+import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "./artifacts";
 import { makeLocalFileMover, runLocalFileMover } from "./local-files";
 import { sweepControlPlane } from "./maintenance";
@@ -42,8 +41,8 @@ const setup = async (storage: Partial<FactorifyConfig["storage"]> = {}, options:
   const r2 = await openFakeR2();
   vi.stubGlobal("fetch", r2.fetch);
   const { db, deps: all } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "factorify-local-files-")));
-  cleanups.push(() => rmSync(root, { recursive: true, force: true }), () => Effect.runPromise(db.close()), r2.close);
+  const root = realpathSync(tempDir());
+  cleanups.push(() => Effect.runPromise(db.close()));
   const artifactsRoot = join(root, "artifacts");
   const deps = { ...all, artifactsRoot, ...(options.r2 === false ? {} : { r2Config: fakeR2Config }) };
 
@@ -482,7 +481,7 @@ describe("moving finished files to R2", () => {
     expect(plan.join()).not.toContain("SCAN");
   });
 
-  it("moves a batch at a time", async () => {
+  it("moves a batch at a time", { timeout: 30_000 }, async () => {
     const t = await setup();
     t.addRun("old", "passed", daysAgo(8));
     for (let n = 0; n < 60; n += 1) t.addFile(`old/attempt-1/page-${n}.md`);

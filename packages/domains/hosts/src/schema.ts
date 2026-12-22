@@ -9,7 +9,7 @@ import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core
  * declarations list the columns only, and a Drizzle baseline migration would have to add the direction.
  */
 
-/** A studio worker: its host, capacity, last reported resources and liveness. */
+/** A worker: its host, capacity, last reported resources and liveness. */
 export const workers = sqliteTable("workers", {
   worker_id: text("worker_id").primaryKey(),
   host_slug: text("host_slug").notNull(),
@@ -31,6 +31,8 @@ export const workers = sqliteTable("workers", {
   last_heartbeat_at: text("last_heartbeat_at").notNull(),
   /** JSON array of the typed workflows it can carry out, each `name@version`. */
   workflows_json: text("workflows_json").notNull().default("[]"),
+  /** The last `WorkerLoad` it reported since it started; null for an older worker, which reports none. */
+  load_json: text("load_json"),
 });
 
 /** One heartbeat a worker sent, kept as a short rolling history per worker. */

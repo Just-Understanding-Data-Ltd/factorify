@@ -10,19 +10,19 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 
 ## Layers
 
-`packages/domains/*` → `packages/application` → `apps/*`, one way only (`agent-kit/import-boundaries`). `packages/sdk` stands apart: it depends on Effect alone, and a vertical needs nothing else of ours.
+`packages/domains/*` → `packages/application` → `apps/*`, one way only (`factorify/import-boundaries`). `packages/sdk` stands apart: it depends on Effect alone, and a vertical needs nothing else of ours.
 
 - **Domains** own their tables, rules and queries. Another domain imports a domain's root, `/schema` or `/api`; `/api` holds only what is safe in a browser. Tests may also use `/testing`.
 - **The application layer** holds one use case per operation. The HTTP routes, MCP tools, `factorify cp` commands and API reference are all derived from its catalog, so add a use case, not a route.
 - **Apps** are thin: transport, process start-up and platform calls. They never import a domain.
 - **The SDK** (`packages/sdk`) is what workflows are written with, and the engine that runs them. Only it imports `effect/workflow`. Workers and the control plane share its `/protocol`.
-- **The worker** (`packages/worker`) carries runs out: `createWorker`. It stands where an app does: it uses the application layer's `/control-plane/worker` entry, never a domain or the database. `apps/studio-worker` and `factorify worker start` only load the plugins and start it. It connects out to the control plane, which alone starts runs: nothing calls a worker.
+- **The worker** (`packages/worker`) carries runs out: `createWorker`. It stands where an app does: it uses the application layer's `/control-plane/worker` entry, never a domain or the database. `factorify worker start` only loads the plugins and starts it. It connects out to the control plane, which alone starts runs: nothing calls a worker.
 - **Agent providers** (`packages/providers/*`) each run one agent behind the contract in `provider-core`. Only the worker runs them, through `provider-registry`; everything else uses their names (`provider-registry/catalog`) and the shape of a model's settings (`provider-core/model`). [Adding one](docs/ARCHITECTURE.md#agent-providers) needs no change outside `packages/providers`.
 - Prefer fewer layers. No ports, repositories or services for a single use case.
 
 ## Rules
 
-- **Database access is Drizzle, in the owning domain.** No SQLite driver, hand-written SQL or hand-decoded rows elsewhere (`agent-kit/no-raw-sql`).
+- **Database access is Drizzle, in the owning domain.** No SQLite driver, hand-written SQL or hand-decoded rows elsewhere (`factorify/no-raw-sql`).
 - **No `any`, `as` (except `as const`), `!` or `unknown`**, in tests too. Prove a type with a schema decode or a narrowing check.
 - **Fix a type or lint error, never hide it.** These are errors as well: comments that disable a rule or a diagnostic, `JSON.parse` and `.json()` (decode the text with `Schema.fromJsonString`), written `x is T` guards (let TypeScript infer them, or use `Schema.is`), overloads, `declare`, `.d.ts` files, type parameters that only the answer mentions, and skipped tests. [docs/EFFECT.md](docs/EFFECT.md#no-way-round-the-type-checker) says what to write instead.
 - **Expected failures are typed Effect failures.** No `throw`, `async` functions or `new Promise` in domains or the application layer, and Effects run only in apps and tests.
@@ -30,7 +30,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 - **Workflows live in verticals**, as code: `verticals/<name>/`. Outside a step, a workflow only decides: no clock, no randomness, no side effects, because that code runs again on every replay. Changing one that has runs under way means a new version.
 - **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a step gains a setting that isn't secret.
 - **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent steps use each CLI's own login.
-- Before adding a helper, look for one. Keep modules under 800 lines of code (`agent-kit/max-file-lines`).
+- Before adding a helper, look for one. Keep modules under 800 lines of code (`factorify/max-file-lines`).
 - No em dashes in code, docs or interface text.
 
 ## Invariants

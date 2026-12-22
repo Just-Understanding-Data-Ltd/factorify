@@ -6,8 +6,8 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { isNote } from "@tx-agent-kit/sdk/protocol";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { isNote } from "@factorify/sdk/protocol";
 import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
 import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedePendingApprovals } from "./stale-run-work";
@@ -21,7 +21,7 @@ import {
   type RunStatus,
 } from "./run-state-machine";
 import { pinnedWorkflow } from "./run-version-pin";
-import { recordRunScore, recordSentBack } from "./run-progress";
+import { recordDecidedGate, recordRunScore } from "./run-progress";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 
 export interface RunResetPlan {
@@ -190,7 +190,16 @@ export const applyRunReset = (
       supersedePendingApprovals(db, runId, params.at);
       const step = plan.sentBackTo;
       if (step !== undefined && params.note !== undefined) {
-        recordSentBack(db, { runId, factoryId: plan.factoryId, gateId: step, toStage: step, note: params.note, by: params.actor, at: params.at });
+        recordDecidedGate(db, {
+          runId,
+          factoryId: plan.factoryId,
+          gateId: step,
+          decision: "rewind",
+          toStage: step,
+          note: params.note,
+          by: params.actor,
+          at: params.at,
+        });
       }
       return detail;
     },

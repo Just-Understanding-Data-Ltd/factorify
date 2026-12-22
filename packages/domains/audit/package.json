@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/audit",
+  "name": "@factorify/audit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,11 +10,11 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/runtime": "workspace:*",
+    "@factorify/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/testing": "workspace:*"
+    "@factorify/testing": "workspace:*"
   }
 }

@@ -1,8 +1,14 @@
 /** An adaptive queue's limit after one of its attempts ended: what the attempt says, and the event of a change. */
-import type { FactorifyConfig } from "@tx-agent-kit/config";
-import { appendFactoryEvent, attemptStartedAt, failedByChild, type FactoryEventEnvelope, makeFactoryEventEnvelope, stepPace } from "@tx-agent-kit/factory-runs";
-import { adjustQueueLimit, classifyErrorSignal, type CongestionSignal, isSlow } from "@tx-agent-kit/queues";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { FactorifyConfig } from "@factorify/config";
+import { appendFactoryEvent, attemptStartedAt, failedByChild, type FactoryEventEnvelope, makeFactoryEventEnvelope, stepPace } from "@factorify/factory-runs";
+import { adjustQueueLimit, classifyErrorSignal, type CongestionSignal, isSlow, type QueueRules } from "@factorify/queues";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+
+/** What the operator's settings say about how much of a queue may run at once. */
+export const queueRules = ({ adaptiveQueues, alerts }: FactorifyConfig): QueueRules => ({
+  adaptive: adaptiveQueues.enabled,
+  repeatedFailures: alerts.andonConsecutiveFailures,
+});
 
 /**
  * What a run's failure says about how much the outside can take. A child run's failure has told its own
@@ -18,7 +24,7 @@ export const overloadSignal = (
   return signal !== undefined && signature !== undefined && !retryable && failedByChild(db, runId, signature) ? undefined : signal;
 };
 
-export interface QueueAttempt {
+interface QueueAttempt {
   readonly runId: string;
   readonly attempt: number;
   readonly factoryId: string;

@@ -1,4 +1,4 @@
-import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
+import type { RunEntry } from "@factorify/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
 import { Badge } from "@wb/components/ui/badge";

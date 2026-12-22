@@ -9,7 +9,7 @@ import { Effect, Option, Schedule, Schema, Semaphore } from "effect";
 import { callProvider, isPassingStatus } from "./http";
 import { type MediaRefused, refusal } from "./model";
 import { type MediaJob, type MediaMimeType, type MediaOutput, type MediaProvider, MediaProviderError, type SubmittedJob } from "./provider";
-import { type MediaRequest, providerOf, type ReferenceFile } from "./request";
+import { type MadeMedia, type MediaRequest, providerOf, type ReferenceFile } from "./request";
 
 /** This machine has no key for the provider. Another one may. */
 export class MediaUnavailable extends Schema.TaggedError<MediaUnavailable>()("MediaUnavailable", {
@@ -17,15 +17,6 @@ export class MediaUnavailable extends Schema.TaggedError<MediaUnavailable>()("Me
   message: Schema.String,
   provider: Schema.String,
 }) {}
-
-export interface MadeFile {
-  /** Within the site's folder. */
-  readonly path: string;
-  /** `<provider>/<model id>`. */
-  readonly model: string;
-  readonly requestId?: string;
-  readonly costMillicents: number;
-}
 
 /** What is kept, once and with its cost, while a step is under way. A step that is repeated finds it again. */
 export interface JobNotes<E> {
@@ -261,7 +252,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
     provider: Extract<MediaProvider, { readonly answers: "later" }>,
     job: SubmittedJob,
     estimate: number,
-  ): Effect.Effect<Pick<MadeFile, "path" | "costMillicents">, MediaProviderError | E> =>
+  ): Effect.Effect<Pick<MadeMedia, "path" | "costMillicents">, MediaProviderError | E> =>
     Effect.gen(function* () {
       const settle = (costMillicents: number | undefined): Effect.Effect<void, E> =>
         costMillicents === undefined || Math.ceil(costMillicents) === estimate
@@ -292,7 +283,7 @@ export const makeMedia = <E>(site: MediaSite<E>) => {
       return { path, costMillicents: output.costMillicents === undefined ? estimate : Math.ceil(output.costMillicents) };
     });
 
-  return (request: MediaRequest, { timeoutSec = 3600 }: { readonly timeoutSec?: number | undefined } = {}): Effect.Effect<MadeFile, MediaFailure | E> =>
+  return (request: MediaRequest, { timeoutSec = 3600 }: { readonly timeoutSec?: number | undefined } = {}): Effect.Effect<MadeMedia, MediaFailure | E> =>
     Effect.gen(function* () {
       const provider = providers.find(({ id }) => id === providerOf(request.model));
       if (provider === undefined) {

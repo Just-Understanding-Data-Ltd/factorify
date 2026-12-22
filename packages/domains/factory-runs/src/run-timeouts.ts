@@ -9,7 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { closeRunScope } from "./run-scope";
 import { CLEAR_RUN_LEASE, OPEN_RUN_STATUSES, RUN_STATUSES, transitionRun } from "./run-state-machine";
@@ -32,8 +32,8 @@ export interface RunTimeoutResult {
 }
 
 /** The actor and reason a run timeout records. */
-export const RUN_TIMEOUT_ACTOR = "system:run_timeout";
-export const RUN_TIMEOUT_REASON = "execution_timeout";
+const RUN_TIMEOUT_ACTOR = "system:run_timeout";
+const RUN_TIMEOUT_REASON = "execution_timeout";
 
 const ExpiredRows = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.Literals(RUN_STATUSES) }));
 
@@ -57,10 +57,7 @@ export const timeOutExpiredRuns = (
                 FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'run_reset'), r.created_at)),
                 '+' || r.execution_timeout_sec || ' seconds') AS deadline
               FROM factory_runs r
-              WHERE r.execution_timeout_sec IS NOT NULL AND r.status IN (${sql.join(
-                OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-                sql`, `,
-              )})
+              WHERE r.execution_timeout_sec IS NOT NULL AND r.status IN ${OPEN_RUN_STATUSES}
             )
             WHERE deadline <= ${at}
             ORDER BY deadline ASC, id ASC

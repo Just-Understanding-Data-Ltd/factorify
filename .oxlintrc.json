@@ -13,14 +13,14 @@
     "./packages/tooling/lint/plugin.mjs"
   ],
   "rules": {
-    "agent-kit/import-boundaries": "error",
-    "agent-kit/effect-core": "error",
-    "agent-kit/domain-schema": "error",
-    "agent-kit/domain-layout": "error",
-    "agent-kit/validated-input": "error",
-    "agent-kit/workspace-escape": "error",
-    "agent-kit/no-raw-db-outside-domains": "error",
-    "agent-kit/no-raw-sql": [
+    "factorify/import-boundaries": "error",
+    "factorify/effect-core": "error",
+    "factorify/domain-schema": "error",
+    "factorify/domain-layout": "error",
+    "factorify/validated-input": "error",
+    "factorify/workspace-escape": "error",
+    "factorify/no-raw-db-outside-domains": "error",
+    "factorify/no-raw-sql": [
       "error",
       {
         "legacy": [
@@ -34,14 +34,14 @@
         ]
       }
     ],
-    "agent-kit/effect-ui": "error",
-    "agent-kit/effect-platform-io": "error",
-    "agent-kit/max-file-lines": "error",
-    "agent-kit/datatable-url-state": "error",
-    "agent-kit/no-hidden-any": "error",
-    "agent-kit/no-invented-types": "error",
-    "agent-kit/no-jsdoc-casts": "error",
-    "agent-kit/no-overloads": [
+    "factorify/effect-ui": "error",
+    "factorify/effect-platform-io": "error",
+    "factorify/max-file-lines": "error",
+    "factorify/datatable-url-state": "error",
+    "factorify/no-hidden-any": "error",
+    "factorify/no-invented-types": "error",
+    "factorify/no-jsdoc-casts": "error",
+    "factorify/no-overloads": [
       "error",
       {
         "reviewed": [
@@ -50,8 +50,8 @@
         ]
       }
     ],
-    "agent-kit/no-skipped-tests": "error",
-    "agent-kit/no-type-predicate": [
+    "factorify/no-skipped-tests": "error",
+    "factorify/no-type-predicate": [
       "error",
       {
         "reviewed": [

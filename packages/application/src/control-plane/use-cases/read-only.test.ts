@@ -4,17 +4,10 @@ import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import type { ControlPlaneDeps } from "../use-case";
-import {
-  addBenchmarkCase,
-  controlPlaneUseCases,
-  createBenchmark,
-  createWebhook,
-  startProviderOAuth,
-  testWebhook,
-} from "./index";
+import { addBenchmarkCase, createBenchmark, createWebhook, startProviderOAuth, testWebhook } from "./index";
 import { getAnnotationView, saveAnnotationView } from "./annotations";
 import { getWorkflowView, saveWorkflowView } from "./factories";
-import { openUseCaseTestDeps } from "./testing";
+import { execute, openUseCaseTestDeps } from "./testing";
 
 // INV-DISPATCH-023: a GET reads. Every catalog entry served with GET runs against a database seeded
 // through the write use cases, and no table may change: same row count, same content hash.
@@ -37,12 +30,6 @@ const snapshot = (db: SqliteDb): Readonly<Record<string, string>> => {
 /** The tables whose snapshot differs. */
 const changedTables = (before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>) =>
   [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((table) => before[table] !== after[table]);
-
-const execute = (deps: ControlPlaneDeps, id: string, raw: object) => {
-  const useCase = controlPlaneUseCases.find((candidate) => candidate.id === id);
-  if (!useCase) throw new Error(`No use case ${id}`);
-  return useCase.execute(deps, raw);
-};
 
 /** Run a write use case for seeding; it must succeed. */
 const seed = (deps: ControlPlaneDeps, id: string, raw: object) => Effect.runPromise(Effect.asVoid(execute(deps, id, raw)));
@@ -71,7 +58,7 @@ const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, 
 /** What the server does at boot before it serves anything. */
 const boot = (deps: ControlPlaneDeps) =>
   Effect.runPromise(
-    Effect.all([deps.execRepo.ensureQueue("default", "intake", 4), deps.providerCredentials.ensureDefaults()]),
+    Effect.all([deps.execRepo.ensureQueue("default", 4), deps.providerCredentials.ensureDefaults()]),
   );
 
 const BASE_IDS = {

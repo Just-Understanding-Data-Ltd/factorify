@@ -1,4 +1,4 @@
-import { testWorkflow } from "@tx-agent-kit/sdk/testing";
+import { testWorkflow } from "@factorify/sdk/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { article, articleV1, plugin } from "./index";

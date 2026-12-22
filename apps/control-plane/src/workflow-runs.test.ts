@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { readJson, testServers } from "./test-http";
+import { postJson, readJson, testServers } from "./test-http";
 
 const WORKFLOW_VERTICAL = `export const plugin = {
   id: "wire", name: "Wire", version: "1",
@@ -25,7 +25,7 @@ describe("typed workflow operations over HTTP", () => {
     writeFileSync(join(verticalsDir, "wire", "index.mjs"), WORKFLOW_VERTICAL);
     const { base } = await boot({ verticalsDir });
     const post = (path: string, body: object) =>
-      fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      postJson(`${base}${path}`, body);
     const call = (path: string, body: object) =>
       readJson(post(`/v1/workers/w1/${path}`, { runId: "r1", attempt: 1, ...body }), Schema.Json);
 

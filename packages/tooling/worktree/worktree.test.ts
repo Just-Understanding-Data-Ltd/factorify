@@ -28,7 +28,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(main, { recursive: true, force: true }));
 
-describe("parallel worktrees", () => {
+// Each test runs git many times, which takes seconds on a busy machine.
+describe("parallel worktrees", { timeout: 30_000 }, () => {
   it("gives worktrees set up at the same moment different ports", async () => {
     const paths = ["feat/a", "feat/b", "feat/c", "feat/d"].map((branch) => addWorktree(main, branch, "HEAD"));
     const ports = (await Promise.all(paths.map((path) => setupWorktree(path, settings)))).map((entry) => entry.port);

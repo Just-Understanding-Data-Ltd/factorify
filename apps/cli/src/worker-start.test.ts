@@ -1,10 +1,10 @@
 /** `factorify worker start` against a control plane that only answers as each test says. */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { e2e, WORKER_TOKEN } from "@tx-agent-kit/worker/testing";
+import { e2e, WORKER_TOKEN } from "@factorify/worker/testing";
+import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
 import { runWorkerCommand } from "./worker-start";
@@ -17,14 +17,13 @@ afterEach(async () => {
 
 /** A project folder with one workflow, an agent program on its PATH, and settings of its own. */
 const project = () => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-start-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir();
   const plugin = (name: string, code: string) => {
     mkdirSync(join(dir, "verticals", name), { recursive: true });
     writeFileSync(join(dir, "verticals", name, "index.mjs"), code);
   };
-  // The key is how @tx-agent-kit/sdk marks a workflow; a plugin outside the repository cannot import it here.
-  plugin("news", `export const plugin = { factories: [{ workflow: { name: "article", version: 2, "~@tx-agent-kit/sdk/Workflow": () => undefined }, previousWorkflows: [{ name: "article", version: 1, "~@tx-agent-kit/sdk/Workflow": () => undefined }, "not one"] }] };`);
+  // The key is how @factorify/sdk marks a workflow; a plugin outside the repository cannot import it here.
+  plugin("news", `export const plugin = { factories: [{ workflow: { name: "article", version: 2, "~@factorify/sdk/Workflow": () => undefined }, previousWorkflows: [{ name: "article", version: 1, "~@factorify/sdk/Workflow": () => undefined }, "not one"] }] };`);
   mkdirSync(join(dir, "bin"));
   writeFileSync(join(dir, "bin", "claude"), "#!/bin/sh\n");
   chmodSync(join(dir, "bin", "claude"), 0o755);
@@ -78,15 +77,41 @@ describe("factorify worker start", () => {
   it("registers the workflows it found, says so in one line, and ends well when stopped", async () => {
     const { env } = project();
     const cp = await controlPlane("from-env");
-    const result = await run(["--lanes", "agent=2", "--name", "Kitchen"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
+    const result = await run(["--queues", "agent=2", "--name", "Kitchen"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
     expect(result).toMatchObject({ exitCode: 0, stderr: "", stdout: "Worker stopped\n" });
     expect(result.lines.filter((line) => line.startsWith("Worker "))).toEqual([
-      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(lanes: agent=2; agents: claude\\)`)),
+      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(queues: agent=2@provider; agents: claude\\)`)),
     ]);
     // It answers only once the control plane knows the worker is gone.
     expect(cp.paths.filter((path) => path.endsWith("/deregister"))).toHaveLength(1);
     expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-env"]);
     expect(cp.registered[0]?.body).toContain("article");
+  });
+
+  it("reads who it is and how often it asks from the environment, for a machine that is set up once", async () => {
+    const { env } = project();
+    const cp = await controlPlane();
+    const { lines } = await run([], { ...env, FACTORIFY_WORKER_ID: "studio-one", FACTORIFY_WORKER_NAME: "Render box", FACTORIFY_HOST_SLUG: "studio", FACTORIFY_POLL_MS: "250", FACTORIFY_HEARTBEAT_MS: " " }, cp.url);
+    expect(lines.at(-1)).toMatch(/^Worker studio-one takes /);
+    expect(cp.registered[0]?.body).toContain('"hostSlug":"studio"');
+    expect(cp.registered[0]?.body).toContain('"name":"Render box"');
+    await run(["--name", "Kitchen"], { ...env, FACTORIFY_WORKER_NAME: "Render box" }, cp.url);
+    expect(cp.registered[1]?.body).toContain('"name":"Kitchen"');
+  });
+
+  it("refuses an interval that would make it ask without a pause, or never", async () => {
+    const { env } = project();
+    const cp = await controlPlane();
+    for (const [name, value] of [
+      ["FACTORIFY_POLL_MS", "3s"],
+      ["FACTORIFY_POLL_MS", "0"],
+      ["FACTORIFY_HEARTBEAT_MS", "-5"],
+      ["FACTORIFY_HEARTBEAT_MS", "999"],
+    ] as const) {
+      const { exitCode, stderr } = await run([], { ...env, [name]: value }, cp.url);
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain(`${name} must be a whole number of milliseconds`);
+    }
   });
 
   it("takes the token from the flag, then the environment, then the file the settings name", async () => {
@@ -111,23 +136,18 @@ describe("factorify worker start", () => {
   });
 
   it("sends finished files to its own R2, past the control plane", async () => {
-    const elsewhere = globalThis.fetch;
-    const sent: Array<string> = [];
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-      if (url.hostname !== "acc.r2.cloudflarestorage.com") return elsewhere(input, init);
-      sent.push(url.pathname);
-      return Promise.resolve(new Response(""));
-    });
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
     cleanups.push(() => void vi.unstubAllGlobals());
     const { env } = project();
     const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
     const lab = await openLab(verticals);
     await lab.push("pages", "run_page");
-    const r2 = { R2_ACCOUNT_ID: "acc", R2_BUCKET: "films", R2_ACCESS_KEY_ID: "id", R2_SECRET_ACCESS_KEY: "secret" };
+    const { accountId, bucket, accessKeyId, secretAccessKey } = fakeR2Config;
+    const settings = { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey };
     const stopping = new AbortController();
     const worker = runWorkerCommand(["start", "--verticals", verticals], {
-      env: { ...env, ...r2, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
+      env: { ...env, ...settings, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
       baseUrl: lab.base,
       print: () => undefined,
       stop: stopping.signal,
@@ -136,8 +156,8 @@ describe("factorify worker start", () => {
     stopping.abort();
     await worker;
     const { artifact } = await lab.entry("run_page", "page");
-    expect(artifact?.uri).toMatch(/^r2:\/\/films\/runs\/run_page\/attempt-1\//);
-    expect(sent).toEqual([artifact?.uri.replace("r2:/", "")]);
+    expect(artifact?.uri).toMatch(/^r2:\/\/media\/runs\/run_page\/attempt-1\//);
+    expect(r2.uploads()).toEqual([artifact?.uri.replace("r2://media/", "")]);
   }, 30_000);
 
   it("starts without a token when the settings cannot be read, and says so", async () => {
@@ -190,10 +210,18 @@ describe("factorify worker start", () => {
     expect(lines[2]).toContain("agents: none");
   });
 
-  it("refuses lanes and options it cannot read", async () => {
+  it("refuses the old name of its queues, which would leave it with the default ones", async () => {
+    const { env } = project();
+    const { exitCode, stderr } = await run([], { ...env, FACTORIFY_LANES: "gpu=1" });
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("FACTORIFY_LANES is now FACTORIFY_QUEUES");
+  });
+
+  it("refuses queues and options it cannot read", async () => {
     const { env } = project();
     const cp = await controlPlane();
-    expect((await run(["--lanes", "gpu"], env, cp.url)).stderr).toContain("Lanes:");
+    expect((await run(["--queues", "gpu"], env, cp.url)).stderr).toContain("Worker queues:");
+    expect((await run([], { ...env, FACTORIFY_QUEUES: "gpu=0" }, cp.url)).stderr).toContain("Worker queues:");
     for (const [args, problem] of [
       [["--tokn", "x"], "Unknown option: --tokn"],
       [["--name"], "--name needs a value"],

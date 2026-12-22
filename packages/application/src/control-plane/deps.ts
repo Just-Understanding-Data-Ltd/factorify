@@ -1,19 +1,19 @@
-import { makeServiceAccounts } from "@tx-agent-kit/auth";
-import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@tx-agent-kit/agents";
-import { makeAnnotationViews } from "@tx-agent-kit/annotations";
-import { makeAlerts } from "@tx-agent-kit/audit";
-import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@tx-agent-kit/factories";
+import { makeServiceAccounts } from "@factorify/auth";
+import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@factorify/agents";
+import { makeAnnotationViews } from "@factorify/annotations";
+import { makeAlerts } from "@factorify/audit";
+import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@factorify/factories";
 import {
   makeRunArtifacts,
   makeRunEnrichments,
   makeRunHierarchy,
   makeRunMetrics,
   makeRunSpans,
-} from "@tx-agent-kit/factory-runs";
-import { makeWorkerRegistry } from "@tx-agent-kit/hosts";
+} from "@factorify/factory-runs";
+import { makeWorkerRegistry } from "@factorify/hosts";
 import { type EventBus, makeResendNotifier, type R2S3Config } from "./adapters";
 import { makeBackupRunner } from "./backup";
-import type { SecretsCipher } from "@tx-agent-kit/runtime";
+import type { SecretsCipher } from "@factorify/runtime";
 import type { ConfigStore } from "./config-store";
 import { makeEnterpriseRepo } from "./db/enterprise-repo";
 import { makeExecutionRepo } from "./db/execution-repo";
@@ -27,7 +27,7 @@ import type { ControlPlaneDeps } from "./use-case";
 import { makeSqliteWorkflowOrchestrator } from "./workflow-engine";
 
 /** What the host supplies: open resources and configuration. Everything else is built from them. */
-export interface ControlPlaneResources {
+interface ControlPlaneResources {
   /** A migrated control-plane database. */
   readonly db: SqliteDb;
   /** Its file path (`:memory:` for none), whose size runtime metrics report. */

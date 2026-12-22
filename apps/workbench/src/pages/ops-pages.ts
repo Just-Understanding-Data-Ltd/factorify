@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Command, Head, UiSchema } from "effect/ui";
+import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
 import { CopyableId } from "@wb/components/shared/copyable-id";
@@ -7,18 +7,15 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
 import type { AuditRow, FactoryEventRow, SessionRow } from "@wb/domain/types";
 import { fmtDateTime, fmtShortTime } from "@wb/lib/format";
-import { AuditLogQuery, EventsLogQuery, RefreshTagsCommand, SessionsListQuery } from "@wb/queries";
-import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/routes";
+import { AuditLogQuery, EventsLogQuery, SessionsListQuery } from "@wb/queries";
+import { navigatePush, navigateTable, openRun, WorkbenchRoute } from "@wb/routes";
 
 const EventsMsg = UiSchema.TaggedEnum({
-  Refresh: {},
-  SearchChanged: { value: Schema.String },
-  SortChanged: { key: Schema.String, dir: Schema.Literals(["asc", "desc"]) },
-  NextPage: { cursor: Schema.String },
-  PrevPage: {},
+  TableChanged: { change: TableChange },
+  PageTurned: { next: Schema.NullOr(Schema.String) },
   OpenRun: { runId: Schema.String },
 });
 
@@ -44,42 +41,20 @@ export const EventsPage = Html.component({
   head: () => [Head.title("Events Stream · Factorify")],
   update: ($, msg) =>
     EventsMsg.match(msg, {
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "events" }).pipe(Command.asNoop)),
-      SearchChanged: ({ value }) =>
-        $.run(navigateReplace(WorkbenchRoute.Events({ search: mergeUrlSearch($.props, { q: value }) }))),
-      SortChanged: ({ key, dir }) =>
-        $.run(navigateReplace(WorkbenchRoute.Events({ search: mergeUrlSearch($.props, { sort: key, dir }) }))),
-      NextPage: ({ cursor }) =>
-        $.evolve({ history: [...$.model.history, $.props.cursor ?? ""] }).run(
-          navigatePush(WorkbenchRoute.Events({ search: mergeUrlSearch($.props, { cursor }) })),
-        ),
-      PrevPage: () => {
-        const prev = $.model.history.at(-1) ?? "";
-        return $.evolve({ history: $.model.history.slice(0, -1) }).run(
-          navigatePush(WorkbenchRoute.Events({ search: mergeUrlSearch($.props, { cursor: prev || null }) })),
-        );
+      TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Events({ search: mergeUrlSearch($.props, change.search) }))),
+      PageTurned: ({ next }) => {
+        const { history, cursor } = turnPage($.model.history, $.props.cursor, next);
+        return $.evolve({ history }).run(navigatePush(WorkbenchRoute.Events({ search: mergeUrlSearch($.props, { cursor }) })));
       },
-      OpenRun: ({ runId }) => $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
+      OpenRun: ({ runId }) => $.run(openRun(runId)),
     }),
   view: (h, model) => {
-    const tableUrl = readTableUrlState(h.props, { sortKey: "ts", sortDir: "desc" });
     return h.div.class("space-y-4").children(
       h.h1.class("text-xl font-semibold tracking-tight").children("Instrumentation Events"),
       QueryView(h, h.queries.page, {
         emptyTitle: "No events logged yet",
         isEmpty: (p) => p.events.length === 0,
         render: (p) => {
-          const q = tableUrl.q.trim().toLowerCase();
-          const filtered = q
-            ? p.events.filter(
-                (e) =>
-                  e.event_type.toLowerCase().includes(q) ||
-                  e.actor.toLowerCase().includes(q) ||
-                  (e.run_id ?? "").toLowerCase().includes(q) ||
-                  (e.stage_id ?? "").toLowerCase().includes(q),
-              )
-            : p.events;
-
           const columns: ReadonlyArray<DataTableColumn<FactoryEventRow, typeof EventsMsg.Type>> = [
             {
               id: "ts",
@@ -123,27 +98,13 @@ export const EventsPage = Html.component({
           ];
 
           return DataTable(h, {
-            rows: filtered,
+            rows: p.events,
             rowKey: (e) => e.event_id,
             columns,
-            search: {
-              value: tableUrl.q,
-              placeholder: "Filter by event type, actor, run...",
-              onInput: (value) => EventsMsg.SearchChanged({ value }),
-            },
-            sort: {
-              sortKey: tableUrl.sortKey,
-              sortDir: tableUrl.sortDir,
-              onSort: (key, dir) => EventsMsg.SortChanged({ key, dir }),
-            },
-            pagination: {
-              mode: "cursor",
-              shownCount: filtered.length,
-              hasPrev: model.history.length > 0,
-              hasNext: p.hasMore && Boolean(p.nextCursor),
-              onPrev: EventsMsg.PrevPage(),
-              onNext: EventsMsg.NextPage({ cursor: p.nextCursor ?? "" }),
-            },
+            search: { placeholder: "Filter by event type, actor, run...", words: (e) => [e.event_type, e.actor, e.run_id, e.stage_id] },
+            url: readTableUrlState(h.props, "ts"),
+            onChange: (change) => EventsMsg.TableChanged({ change }),
+            cursor: { history: model.history, page: p, onTurn: (next) => EventsMsg.PageTurned({ next }) },
           });
         },
       }),
@@ -152,11 +113,7 @@ export const EventsPage = Html.component({
 });
 
 const SessionsMsg = UiSchema.TaggedEnum({
-  Refresh: {},
-  SearchChanged: { value: Schema.String },
-  SortChanged: { key: Schema.String, dir: Schema.Literals(["asc", "desc"]) },
-  PageChanged: { page: Schema.Number },
-  PageSizeChanged: { pageSize: Schema.Number },
+  TableChanged: { change: TableChange },
   OpenSessionInWorkflow: { runId: Schema.String, stageId: Schema.NullOr(Schema.String), sessionId: Schema.String },
 });
 
@@ -179,15 +136,7 @@ export const SessionsPage = Html.component({
   head: () => [Head.title("Agent Sessions · Factorify")],
   update: ($, msg) =>
     SessionsMsg.match(msg, {
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "sessions" }).pipe(Command.asNoop)),
-      SearchChanged: ({ value }) =>
-        $.run(navigateReplace(WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, { q: value, page: null }) }))),
-      SortChanged: ({ key, dir }) =>
-        $.run(navigateReplace(WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, { sort: key, dir, page: null }) }))),
-      PageChanged: ({ page }) =>
-        $.run(navigatePush(WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, { page }) }))),
-      PageSizeChanged: ({ pageSize }) =>
-        $.run(navigateReplace(WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, { pageSize, page: null }) }))),
+      TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, change.search) }))),
       OpenSessionInWorkflow: ({ runId, stageId, sessionId }) =>
         $.run(
           navigatePush(
@@ -196,24 +145,12 @@ export const SessionsPage = Html.component({
         ),
     }),
   view: (h) => {
-    const tableUrl = readTableUrlState(h.props, { sortKey: "status", sortDir: "asc", pageSize: 25 });
     return h.div.class("space-y-4").children(
       h.h1.class("text-xl font-semibold tracking-tight").children("Canonical <-> Native Agent Sessions"),
       QueryView(h, h.queries.sessions, {
         emptyTitle: "No agent sessions recorded yet",
         isEmpty: (rows) => rows.length === 0,
         render: (rows) => {
-          const q = tableUrl.q.trim().toLowerCase();
-          const filtered = q
-            ? rows.filter(
-                (s) =>
-                  s.session_id.toLowerCase().includes(q) ||
-                  s.protocol.toLowerCase().includes(q) ||
-                  s.provider_id.toLowerCase().includes(q) ||
-                  (s.run_id ?? "").toLowerCase().includes(q),
-              )
-            : rows;
-
           const columns: ReadonlyArray<DataTableColumn<SessionRow, typeof SessionsMsg.Type>> = [
             {
               id: "session_id",
@@ -270,27 +207,12 @@ export const SessionsPage = Html.component({
           ];
 
           return DataTable(h, {
-            rows: filtered,
+            rows,
             rowKey: (s) => s.session_id,
             columns,
-            search: {
-              value: tableUrl.q,
-              placeholder: "Filter sessions by ID, protocol, provider, run...",
-              onInput: (value) => SessionsMsg.SearchChanged({ value }),
-            },
-            sort: {
-              sortKey: tableUrl.sortKey,
-              sortDir: tableUrl.sortDir,
-              onSort: (key, dir) => SessionsMsg.SortChanged({ key, dir }),
-            },
-            pagination: {
-              mode: "offset",
-              page: tableUrl.page,
-              pageSize: tableUrl.pageSize,
-              totalCount: filtered.length,
-              onPageChange: (page) => SessionsMsg.PageChanged({ page }),
-              onPageSizeChange: (pageSize) => SessionsMsg.PageSizeChanged({ pageSize }),
-            },
+            search: { placeholder: "Filter sessions by ID, protocol, provider, run...", words: (s) => [s.session_id, s.protocol, s.provider_id, s.run_id] },
+            url: readTableUrlState(h.props, "status", "asc"),
+            onChange: (change) => SessionsMsg.TableChanged({ change }),
           });
         },
       }),
@@ -299,11 +221,8 @@ export const SessionsPage = Html.component({
 });
 
 const AuditMsg = UiSchema.TaggedEnum({
-  Refresh: {},
-  SearchChanged: { value: Schema.String },
-  SortChanged: { key: Schema.String, dir: Schema.Literals(["asc", "desc"]) },
-  NextPage: { cursor: Schema.String },
-  PrevPage: {},
+  TableChanged: { change: TableChange },
+  PageTurned: { next: Schema.NullOr(Schema.String) },
 });
 
 export const AuditPage = Html.component({
@@ -324,40 +243,19 @@ export const AuditPage = Html.component({
   head: () => [Head.title("Audit Log · Factorify")],
   update: ($, msg) =>
     AuditMsg.match(msg, {
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "audit" }).pipe(Command.asNoop)),
-      SearchChanged: ({ value }) =>
-        $.run(navigateReplace(WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, { q: value }) }))),
-      SortChanged: ({ key, dir }) =>
-        $.run(navigateReplace(WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, { sort: key, dir }) }))),
-      NextPage: ({ cursor }) =>
-        $.evolve({ history: [...$.model.history, $.props.cursor ?? ""] }).run(
-          navigatePush(WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, { cursor }) })),
-        ),
-      PrevPage: () => {
-        const prev = $.model.history.at(-1) ?? "";
-        return $.evolve({ history: $.model.history.slice(0, -1) }).run(
-          navigatePush(WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, { cursor: prev || null }) })),
-        );
+      TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, change.search) }))),
+      PageTurned: ({ next }) => {
+        const { history, cursor } = turnPage($.model.history, $.props.cursor, next);
+        return $.evolve({ history }).run(navigatePush(WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, { cursor }) })));
       },
     }),
   view: (h, model) => {
-    const tableUrl = readTableUrlState(h.props, { sortKey: "ts", sortDir: "desc" });
     return h.div.class("space-y-4").children(
       h.h1.class("text-xl font-semibold tracking-tight").children("Immutable Audit Log"),
       QueryView(h, h.queries.page, {
         emptyTitle: "No audit records yet",
         isEmpty: (p) => p.items.length === 0,
         render: (p) => {
-          const q = tableUrl.q.trim().toLowerCase();
-          const filtered = q
-            ? p.items.filter(
-                (a) =>
-                  a.action.toLowerCase().includes(q) ||
-                  a.actor.toLowerCase().includes(q) ||
-                  a.resource_id.toLowerCase().includes(q),
-              )
-            : p.items;
-
           const columns: ReadonlyArray<DataTableColumn<AuditRow, typeof AuditMsg.Type>> = [
             {
               id: "ts",
@@ -389,27 +287,13 @@ export const AuditPage = Html.component({
           ];
 
           return DataTable(h, {
-            rows: filtered,
+            rows: p.items,
             rowKey: (a) => a.id,
             columns,
-            search: {
-              value: tableUrl.q,
-              placeholder: "Filter audit records by action, actor, resource...",
-              onInput: (value) => AuditMsg.SearchChanged({ value }),
-            },
-            sort: {
-              sortKey: tableUrl.sortKey,
-              sortDir: tableUrl.sortDir,
-              onSort: (key, dir) => AuditMsg.SortChanged({ key, dir }),
-            },
-            pagination: {
-              mode: "cursor",
-              shownCount: filtered.length,
-              hasPrev: model.history.length > 0,
-              hasNext: p.hasMore && Boolean(p.nextCursor),
-              onPrev: AuditMsg.PrevPage(),
-              onNext: AuditMsg.NextPage({ cursor: p.nextCursor ?? "" }),
-            },
+            search: { placeholder: "Filter audit records by action, actor, resource...", words: (a) => [a.action, a.actor, a.resource_id] },
+            url: readTableUrlState(h.props, "ts"),
+            onChange: (change) => AuditMsg.TableChanged({ change }),
+            cursor: { history: model.history, page: p, onTurn: (next) => AuditMsg.PageTurned({ next }) },
           });
         },
       }),

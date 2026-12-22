@@ -1,20 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { tempDir } from "@factorify/testing/testing";
+import { describe, expect, it } from "vitest";
 import { sweepStaleScratch } from "./scratch-sweep";
-
-const dirs: Array<string> = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-});
 
 describe("scratch sweep", () => {
   // Job folders kept after an R2 failure and per-run agent workspaces were never removed,
   // so the Studio's disk filled over time.
   it("removes folders untouched for longer than the cutoff and keeps the rest", () => {
-    const root = mkdtempSync(join(tmpdir(), "factorify-sweep-"));
-    dirs.push(root);
+    const root = tempDir();
     const now = Date.now();
     const old = join(root, "factorify-job-old");
     const fresh = join(root, "factorify-job-fresh");
@@ -37,8 +31,7 @@ describe("scratch sweep", () => {
   });
 
   it("keeps an old folder that has a recently changed file inside", () => {
-    const root = mkdtempSync(join(tmpdir(), "factorify-sweep-"));
-    dirs.push(root);
+    const root = tempDir();
     const now = Date.now();
     const ws = join(root, "run_active");
     mkdirSync(join(ws, "nested"), { recursive: true });

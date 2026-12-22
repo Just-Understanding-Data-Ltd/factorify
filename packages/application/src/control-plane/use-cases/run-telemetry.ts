@@ -3,14 +3,12 @@
  * workflow DAG with journal and sessions, and the outcome metrics recorded against it.
  */
 import { Effect } from "effect";
-import { correctArmReward } from "@tx-agent-kit/bandit-arms";
-import { insertRunMetric, rescoreRun, settleRunReward, toOtlpExport } from "@tx-agent-kit/factory-runs";
-import { SCORE_METRIC } from "@tx-agent-kit/sdk/factory-settings";
-import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { correctArmReward } from "@factorify/bandit-arms";
+import { insertRunMetric, rescoreRun, settleRunReward, toOtlpExport } from "@factorify/factory-runs";
+import { SCORE_METRIC } from "@factorify/sdk/factory-settings";
+import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/run-telemetry";
-
-const runNotFound = (runId: string) => new ControlPlaneError({ code: "not_found", message: `Run "${runId}" not found` });
+import { requireRun } from "./runs";
 
 export const listRuns = useCase({
   ...contract.listRuns,
@@ -56,11 +54,10 @@ export const recordRunMetric = useCase({
   deps: ["db", "execRepo", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* deps.execRepo.getRun(runId);
-      if (!run) return yield* runNotFound(runId);
+      const run = yield* requireRun(deps.execRepo, runId);
       const isScore = input.metricKey === SCORE_METRIC;
       if (isScore && !(input.value >= 0 && input.value <= 100)) {
-        return yield* new ControlPlaneError({ code: "bad_request", message: "A run's score is a number from 0 to 100" });
+        return yield* refuse("bad_request", "A run's score is a number from 0 to 100");
       }
       const { orm } = deps.db;
       const id = yield* deps.db.withImmediateTx(() => {

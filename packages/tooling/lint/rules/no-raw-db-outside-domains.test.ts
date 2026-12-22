@@ -35,7 +35,7 @@ new RuleTester({ cwd: root }).run("no-raw-db-outside-domains", rule, {
     { filename: useCase, code: "import { drizzle } from 'drizzle-orm/node-sqlite'; drizzle(raw).select().from(notes);" },
     { filename: useCase, code: "import { drizzle } from 'drizzle-orm/node-sqlite'; const handle = drizzle(raw); handle.insert(notes).values(row);" },
     { filename: useCase, code: "import { drizzle } from 'drizzle-orm/node-sqlite'; const handle = drizzle(raw); handle.transaction((write) => write.delete(notes));" },
-    { filename: useCase, code: "import { notes } from '@tx-agent-kit/notes/schema'; db.delete(notes).where(eq(notes.id, id));" },
+    { filename: useCase, code: "import { notes } from '@factorify/notes/schema'; db.delete(notes).where(eq(notes.id, id));" },
     { filename: app, code: "import { drizzle } from 'drizzle-orm/node-sqlite'; const client = drizzle(raw); client.delete(items);" },
   ].map((example) => ({ ...example, errors: [{ messageId: "rawDb" }] })),
 });

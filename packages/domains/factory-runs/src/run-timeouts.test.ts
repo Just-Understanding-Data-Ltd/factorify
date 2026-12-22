@@ -1,10 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { run } from "@factorify/testing/testing";
 import { requestRunCancel } from "./run-cancellation";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { runActivities } from "./schema";
-import { createControlPlaneTable, openDurableWorkflowDb } from "./testing";
+import { eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const HOUR = 3_600_000;
 const NOW = new Date("2026-03-10T12:00:00.000Z");
@@ -12,67 +11,12 @@ const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * HOUR).toISO
 /** The execution timeout the seeded runs carry unless they opt out: 72 h. */
 const TIMEOUT_SEC = 72 * 3600;
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+/** A run with the default timeout, unless it names another. */
+const seed = (raw: DatabaseSync, run: Parameters<typeof seedRun>[1]): void => seedRun(raw, { timeoutSec: TIMEOUT_SEC, ...run });
 
-const openDb = () => {
-  const opened = openDurableWorkflowDb();
-  createControlPlaneTable(opened.raw, runActivities);
-  return opened;
-};
+const timeoutEventsOf = (raw: DatabaseSync, runId: string) => eventsOf(raw, runId).filter(({ type }) => type === "run_timed_out");
 
-const seed = (
-  raw: DatabaseSync,
-  run: {
-    readonly id: string;
-    readonly status: string;
-    readonly createdAt: string;
-    readonly parent?: string;
-    /** The run's execution timeout in seconds; null for none. */
-    readonly timeoutSec?: number | null;
-  },
-): void => {
-  const worker = run.status === "running" ? "w1" : null;
-  raw
-    .prepare(
-      `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         leased_by_worker, lease_expires_at, attempts, parent_run_id, execution_timeout_sec, created_at, updated_at)
-       VALUES (?, 'f1', 'q1', 'Run', ?, '{}', ?, 'render', ?, ?, 1, ?, ?, ?, ?)`,
-    )
-    .run(
-      run.id,
-      `sha_${run.id}`,
-      run.status,
-      worker,
-      worker ? "2099-01-01T00:00:00Z" : null,
-      run.parent ?? null,
-      run.timeoutSec === undefined ? TIMEOUT_SEC : run.timeoutSec,
-      run.createdAt,
-      run.createdAt,
-    );
-};
-
-const RunRow = Schema.Struct({ status: Schema.String, leased_by_worker: Schema.NullOr(Schema.String) });
-const runRow = (raw: DatabaseSync, id: string) =>
-  Schema.decodeUnknownSync(RunRow)(
-    raw.prepare(`SELECT status, leased_by_worker FROM factory_runs WHERE id = ?`).get(id),
-  );
-
-const EventRows = Schema.Array(
-  Schema.Struct({ event_type: Schema.String, actor: Schema.String, payload_json: Schema.String }),
-);
-const EventPayload = Schema.fromJsonString(
-  Schema.Struct({ fromStatus: Schema.String, toStatus: Schema.String, kind: Schema.String, reason: Schema.String }),
-);
-const timeoutEventsOf = (raw: DatabaseSync, runId: string) =>
-  Schema.decodeUnknownSync(EventRows)(
-    raw
-      .prepare(
-        `SELECT event_type, actor, payload_json FROM factory_events WHERE run_id = ? AND event_type = 'run_timed_out'`,
-      )
-      .all(runId),
-  ).map(({ actor, payload_json }) => ({ actor, ...Schema.decodeUnknownSync(EventPayload)(payload_json) }));
-
-const sweep = (db: ReturnType<typeof openDb>["db"], batchSize = 100) =>
+const sweep = (db: ReturnType<typeof openDurableWorkflowDb>["db"], batchSize = 100) =>
   run(timeOutExpiredRuns(db, { now: NOW, batchSize }));
 
 const OPEN = ["queued", "running", "sleeping", "paused", "waiting-human-review"] as const;
@@ -80,7 +24,7 @@ const OPEN = ["queued", "running", "sleeping", "paused", "waiting-human-review"]
 describe("run timeouts", () => {
   // @spec INV-DUR-010
   it("times out every open run past its own execution timeout, whatever it is doing, off its worker, with reason execution_timeout", async () => {
-    const { raw, db } = openDb();
+    const { raw, db } = openDurableWorkflowDb();
     for (const status of OPEN) {
       seed(raw, { id: `old-${status}`, status, createdAt: hoursAgo(73) });
       // Exactly at its deadline: the timeout has been reached.
@@ -97,8 +41,8 @@ describe("run timeouts", () => {
 
     expect([...out.timedOutRunIds].sort()).toEqual(OPEN.flatMap((status) => [`old-${status}`, `due-${status}`]).sort());
     for (const status of OPEN) {
-      expect(runRow(raw, `old-${status}`)).toEqual({ status: "timed_out", leased_by_worker: null });
-      expect(timeoutEventsOf(raw, `old-${status}`)).toEqual([
+      expect(runState(raw, `old-${status}`)).toMatchObject({ status: "timed_out", leased_by_worker: null });
+      expect(timeoutEventsOf(raw, `old-${status}`)).toMatchObject([
         {
           actor: "system:run_timeout",
           fromStatus: status,
@@ -107,12 +51,12 @@ describe("run timeouts", () => {
           reason: "execution_timeout",
         },
       ]);
-      expect(runRow(raw, `due-${status}`).status).toBe("timed_out");
-      expect(runRow(raw, `young-${status}`).status).toBe(status);
-      expect(runRow(raw, `unbounded-${status}`).status).toBe(status);
+      expect(runState(raw, `due-${status}`).status).toBe("timed_out");
+      expect(runState(raw, `young-${status}`).status).toBe(status);
+      expect(runState(raw, `unbounded-${status}`).status).toBe(status);
     }
     for (const status of ["passed", "failed", "rejected", "cancelled", "terminated", "timed_out"]) {
-      expect(runRow(raw, `done-${status}`).status).toBe(status);
+      expect(runState(raw, `done-${status}`).status).toBe(status);
       expect(timeoutEventsOf(raw, `done-${status}`)).toEqual([]);
     }
     expect(await sweep(db)).toEqual({ timedOutRunIds: [], events: [] });
@@ -120,7 +64,7 @@ describe("run timeouts", () => {
 
   // @spec INV-DUR-010
   it("counts a resumed run's age from its latest reset", async () => {
-    const { raw, db } = openDb();
+    const { raw, db } = openDurableWorkflowDb();
     seed(raw, { id: "resumed", status: "queued", createdAt: hoursAgo(200) });
     // Anything else that happened to a run does not give it more time.
     seed(raw, { id: "busy", status: "running", createdAt: hoursAgo(200) });
@@ -137,14 +81,14 @@ describe("run timeouts", () => {
       )
       .run(hoursAgo(10));
     await sweep(db);
-    expect(runRow(raw, "resumed").status).toBe("queued");
-    expect(runRow(raw, "busy").status).toBe("timed_out");
+    expect(runState(raw, "resumed").status).toBe("queued");
+    expect(runState(raw, "busy").status).toBe("timed_out");
   });
 
   // @spec INV-DUR-010
   // @spec INV-DUR-008
   it("closes a timed-out run's scope: its open activities are cancelled and the runs below it asked to cancel", async () => {
-    const { raw, db } = openDb();
+    const { raw, db } = openDurableWorkflowDb();
     seed(raw, { id: "parent", status: "running", createdAt: hoursAgo(80) });
     seed(raw, { id: "child", status: "queued", parent: "parent", createdAt: hoursAgo(1) });
     seed(raw, { id: "busy", status: "running", parent: "parent", createdAt: hoursAgo(1) });
@@ -172,9 +116,9 @@ describe("run timeouts", () => {
       output_json: JSON.stringify({ outcome: "timed_out" }),
     });
     expect(out.timedOutRunIds).toEqual(["parent"]);
-    expect(raw.prepare(`SELECT status FROM run_activities WHERE id = 'a1'`).get()).toEqual({ status: "cancelled" });
-    expect(runRow(raw, "child").status).toBe("cancelled");
-    expect(runRow(raw, "busy")).toEqual({ status: "running", leased_by_worker: "w1" });
+    expect(raw.prepare(`SELECT status FROM run_activities WHERE id = 'a1'`).get()).toMatchObject({ status: "cancelled" });
+    expect(runState(raw, "child").status).toBe("cancelled");
+    expect(runState(raw, "busy")).toMatchObject({ status: "running", leased_by_worker: "w1" });
     expect(raw.prepare(`SELECT signal_name, status FROM workflow_signals WHERE run_id = 'busy'`).all()).toEqual([
       { signal_name: "__cancel", status: "delivered" },
     ]);
@@ -187,7 +131,7 @@ describe("run timeouts", () => {
 
   // @spec INV-DUR-010
   it("times out at most a batch per call, earliest deadline first", async () => {
-    const { raw, db } = openDb();
+    const { raw, db } = openDurableWorkflowDb();
     for (const [id, hours] of [
       ["c", 80],
       ["a", 100],
@@ -197,7 +141,7 @@ describe("run timeouts", () => {
     }
     const first = await sweep(db, 2);
     expect(first.timedOutRunIds).toEqual(["a", "b"]);
-    expect(runRow(raw, "c").status).toBe("queued");
+    expect(runState(raw, "c").status).toBe("queued");
     // A run cancelled meanwhile is never timed out afterwards.
     await run(requestRunCancel(db, { runId: "c", actor: "alice", at: NOW.toISOString() }));
     expect((await sweep(db)).timedOutRunIds).toEqual([]);

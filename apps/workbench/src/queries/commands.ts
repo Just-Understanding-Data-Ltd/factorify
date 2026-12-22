@@ -1,14 +1,7 @@
-import { AgentProtocolSchema } from "@tx-agent-kit/application/control-plane/schemas";
-import {
-  Effect,
-  Schema,
-} from "effect";
-import {
-  Command,
-} from "effect/ui";
-import {
-  WorkbenchApiError,
-} from "@wb/domain/errors";
+import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
+import { Effect, Layer, Schema } from "effect";
+import { Command } from "effect/ui";
+import { WorkbenchApiError } from "@wb/domain/errors";
 import {
   AnnotationViewConfigSchema,
   ApiAckResponseSchema,
@@ -20,9 +13,7 @@ import {
   WorkflowDetailViewConfigSchema,
   type AttachmentRef,
 } from "@wb/domain/types";
-import {
-  ControlPlaneClient,
-} from "@wb/lib/api-client";
+import { ControlPlaneClient } from "@wb/lib/api-client";
 import {
   AnnotateTag,
   AuditTag,
@@ -59,23 +50,7 @@ export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.createSchedule({
-          name: args.name,
-          factoryId: args.factoryId,
-          cronExpr: args.cronExpr,
-          ...(args.queueId ? { queueId: args.queueId } : {}),
-          ...(args.armId ? { armId: args.armId } : {}),
-          ...(args.timezone ? { timezone: args.timezone } : {}),
-          ...(args.overlapPolicy ? { overlapPolicy: args.overlapPolicy } : {}),
-          ...(args.batchSize !== undefined ? { batchSize: args.batchSize } : {}),
-          ...(args.payloadJson ? { payloadJson: args.payloadJson } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.createSchedule));
 }
 
 export class UpdateScheduleCommand extends Command.Service<UpdateScheduleCommand>()(
@@ -83,31 +58,14 @@ export class UpdateScheduleCommand extends Command.Service<UpdateScheduleCommand
   {
     args: {
       scheduleId: Schema.String,
-      status: Schema.optional(Schema.Literals(["active", "paused"])),
-      cronExpr: optStr,
-      timezone: optStr,
-      overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
-      batchSize: optNum,
+      status: Schema.Literals(["active", "paused"]),
     },
     success: ApiAckResponseSchema,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.updateSchedule({
-          scheduleId: args.scheduleId,
-          ...(args.status !== undefined ? { status: args.status } : {}),
-          ...(args.cronExpr !== undefined ? { cronExpr: args.cronExpr } : {}),
-          ...(args.timezone !== undefined ? { timezone: args.timezone } : {}),
-          ...(args.overlapPolicy !== undefined ? { overlapPolicy: args.overlapPolicy } : {}),
-          ...(args.batchSize !== undefined ? { batchSize: args.batchSize } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.updateSchedule));
 }
 
 export class TriggerScheduleCommand extends Command.Service<TriggerScheduleCommand>()(
@@ -119,12 +77,7 @@ export class TriggerScheduleCommand extends Command.Service<TriggerScheduleComma
     invalidates: () => [SchedulesTag, WorkflowsTag, QueueTag, DashboardTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) => api.triggerSchedule(args.scheduleId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => (args) => api.triggerSchedule(args.scheduleId)));
 }
 
 export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand>()(
@@ -136,12 +89,7 @@ export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) => api.deleteSchedule(args.scheduleId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => (args) => api.deleteSchedule(args.scheduleId)));
 }
 
 export class RefreshTagsCommand extends Command.Service<RefreshTagsCommand>()("workbench/RefreshTags", {
@@ -164,20 +112,15 @@ export class UploadAttachmentsCommand extends Command.Service<UploadAttachmentsC
     error: WorkbenchApiError,
   },
 ) {
-  static readonly layer = this.toLayer(
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ runId, files }) =>
     Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ runId, files }) =>
-        Effect.gen(function* () {
-          const uploaded: Array<AttachmentRef> = [];
-          for (const f of files) {
-            const res = yield* api.uploadAttachment(runId, f);
-            uploaded.push(res.attachment);
-          }
-          return uploaded;
-        });
-    }),
-  );
+      const uploaded: Array<AttachmentRef> = [];
+      for (const f of files) {
+        const res = yield* api.uploadAttachment(runId, f);
+        uploaded.push(res.attachment);
+      }
+      return uploaded;
+    })));
 }
 
 export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("workbench/CreateQueue", {
@@ -191,12 +134,7 @@ export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("w
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) => api.createQueue(args);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.createQueue));
 }
 
 export class QueueActionCommand extends Command.Service<QueueActionCommand>()("workbench/QueueAction", {
@@ -208,12 +146,7 @@ export class QueueActionCommand extends Command.Service<QueueActionCommand>()("w
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ queueId, action }) => api.queueAction(queueId, action);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ queueId, action }) => api.queueAction(queueId, action)));
 }
 
 export class PushCsvCommand extends Command.Service<PushCsvCommand>()("workbench/PushCsv", {
@@ -226,12 +159,7 @@ export class PushCsvCommand extends Command.Service<PushCsvCommand>()("workbench
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, WorkflowsTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ queueId, factoryId, csvText }) => api.pushCsv(queueId, factoryId, csvText);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ queueId, factoryId, csvText }) => api.pushCsv(queueId, factoryId, csvText)));
 }
 
 export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", {
@@ -240,12 +168,7 @@ export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("w
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ workerId }) => api.drainWorker(workerId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ workerId }) => api.drainWorker(workerId)));
 }
 
 export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workbench/AckAlert", {
@@ -254,12 +177,7 @@ export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workben
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ alertId }) => api.ackAlert(alertId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ alertId }) => api.ackAlert(alertId)));
 }
 
 export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workbench/BackupDb", {
@@ -267,12 +185,7 @@ export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workben
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, AuditTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return () => api.backupDb();
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.backupDb()));
 }
 
 export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()(
@@ -287,12 +200,7 @@ export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCom
     invalidates: () => [RunDetailTag, FactoriesTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) => api.saveWorkflowView(args.factoryId, args.config);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => (args) => api.saveWorkflowView(args.factoryId, args.config)));
 }
 
 export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()(
@@ -304,12 +212,7 @@ export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewC
     invalidates: () => [RunDetailTag, FactoriesTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) => api.resetWorkflowView(args.factoryId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => (args) => api.resetWorkflowView(args.factoryId)));
 }
 
 export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {
@@ -329,24 +232,7 @@ export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workb
   error: WorkbenchApiError,
   invalidates: () => [RunDetailTag, WorkflowsTag, SessionsTag, QueueTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.resumeRun({
-          runId: args.runId,
-          ...(args.fromStage ? { fromStage: args.fromStage } : {}),
-          ...(args.invalidateDownstream !== undefined ? { invalidateDownstream: args.invalidateDownstream } : {}),
-          ...(args.note ? { note: args.note } : {}),
-          ...(args.mode ? { mode: args.mode } : {}),
-          ...(args.prompt ? { prompt: args.prompt } : {}),
-          ...(args.attachmentIds ? { attachmentIds: args.attachmentIds } : {}),
-          ...(args.sessionId ? { sessionId: args.sessionId } : {}),
-          ...(args.forkFromTurn !== undefined ? { forkFromTurn: args.forkFromTurn } : {}),
-          ...(args.protocol ? { protocol: args.protocol } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.resumeRun));
 }
 
 export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSignalCommand>()(
@@ -356,7 +242,6 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
       runId: Schema.String,
       signalName: Schema.String,
       payloadJson: optStr,
-      sender: optStr,
       note: optStr,
       wakeRun: Schema.optional(Schema.Boolean),
     },
@@ -365,20 +250,7 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
     invalidates: () => [RunDetailTag, DashboardTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.sendWorkflowSignal({
-          runId: args.runId,
-          signalName: args.signalName,
-          ...(args.payloadJson !== undefined ? { payloadJson: args.payloadJson } : {}),
-          ...(args.sender !== undefined ? { sender: args.sender } : {}),
-          ...(args.note !== undefined ? { note: args.note } : {}),
-          ...(args.wakeRun !== undefined ? { wakeRun: args.wakeRun } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.sendWorkflowSignal));
 }
 
 export class CompactSessionCommand extends Command.Service<CompactSessionCommand>()(
@@ -394,17 +266,7 @@ export class CompactSessionCommand extends Command.Service<CompactSessionCommand
     invalidates: () => [RunDetailTag, SessionsTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.compactSession({
-          runId: args.runId,
-          ...(args.sessionId ? { sessionId: args.sessionId } : {}),
-          ...(args.stageId ? { stageId: args.stageId } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.compactSession));
 }
 
 export class SubmitVerdictCommand extends Command.Service<SubmitVerdictCommand>()(
@@ -425,29 +287,24 @@ export class SubmitVerdictCommand extends Command.Service<SubmitVerdictCommand>(
     invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        args.approvalId
-          ? api.resolveApproval({
-              approvalId: args.approvalId,
-              decision: args.decision,
-              reviewer: args.reviewer,
-              ...(args.note ? { note: args.note } : {}),
-              tags: args.tags,
-            })
-          : api.recordAnnotation({
-              runId: args.runId,
-              factoryId: args.factoryId,
-              // Without a gate to rewind, "needs edit" is recorded as the verdict it stands for.
-              verdict: args.verdict === "needs-edit" ? "rewind" : args.verdict,
-              reviewer: args.reviewer,
-              ...(args.note ? { note: args.note } : {}),
-              tags: args.tags,
-            });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => (args) =>
+    args.approvalId
+      ? api.resolveApproval({
+          approvalId: args.approvalId,
+          decision: args.decision,
+          reviewer: args.reviewer,
+          note: args.note,
+          tags: args.tags,
+        })
+      : api.recordAnnotation({
+          runId: args.runId,
+          factoryId: args.factoryId,
+          // Without a gate to rewind, "needs edit" is recorded as the verdict it stands for.
+          verdict: args.verdict === "needs-edit" ? "rewind" : args.verdict,
+          reviewer: args.reviewer,
+          note: args.note,
+          tags: args.tags,
+        })));
 }
 
 export class SaveAnnotationViewCommand extends Command.Service<SaveAnnotationViewCommand>()(
@@ -462,12 +319,7 @@ export class SaveAnnotationViewCommand extends Command.Service<SaveAnnotationVie
     invalidates: () => [AnnotateTag, RunDetailTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ factoryId, config }) => api.saveAnnotationView(factoryId, config);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId, config }) => api.saveAnnotationView(factoryId, config)));
 }
 
 export class ResetAnnotationViewCommand extends Command.Service<ResetAnnotationViewCommand>()(
@@ -479,12 +331,7 @@ export class ResetAnnotationViewCommand extends Command.Service<ResetAnnotationV
     invalidates: () => [AnnotateTag, RunDetailTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ factoryId }) => api.resetAnnotationView(factoryId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.resetAnnotationView(factoryId)));
 }
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {
@@ -493,16 +340,7 @@ export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()(
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.sampleBanditArm({
-          factoryId: args.factoryId,
-          ...(args.pacingEnabled !== undefined ? { pacingEnabled: args.pacingEnabled } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.sampleBanditArm));
 }
 
 export class DecayBanditsCommand extends Command.Service<DecayBanditsCommand>()("workbench/DecayBandits", {
@@ -511,12 +349,7 @@ export class DecayBanditsCommand extends Command.Service<DecayBanditsCommand>()(
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ factoryId }) => api.decayBandits(factoryId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.decayBandits(factoryId)));
 }
 
 export class UpsertProviderQuotaCommand extends Command.Service<UpsertProviderQuotaCommand>()(
@@ -525,26 +358,13 @@ export class UpsertProviderQuotaCommand extends Command.Service<UpsertProviderQu
     args: {
       providerId: Schema.String,
       weeklyRemainingPct: Schema.Number,
-      weeklyResetAt: optStr,
-      reserveFloorPct: optNum,
     },
     success: ApiAckResponseSchema,
     error: WorkbenchApiError,
     invalidates: () => [BanditsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.upsertProviderQuota({
-          providerId: args.providerId,
-          weeklyRemainingPct: args.weeklyRemainingPct,
-          ...(args.weeklyResetAt !== undefined ? { weeklyResetAt: args.weeklyResetAt } : {}),
-          ...(args.reserveFloorPct !== undefined ? { reserveFloorPct: args.reserveFloorPct } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.upsertProviderQuota));
 }
 
 export class CreateBanditArmCommand extends Command.Service<CreateBanditArmCommand>()(
@@ -564,20 +384,7 @@ export class CreateBanditArmCommand extends Command.Service<CreateBanditArmComma
     invalidates: () => [BanditsTag, FactoriesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.createBanditArm({
-          factoryId: args.factoryId,
-          slug: args.slug,
-          configJson: args.configJson,
-          ...(args.role !== undefined ? { role: args.role } : {}),
-          ...(args.status !== undefined ? { status: args.status } : {}),
-          ...(args.parentArmId !== undefined ? { parentArmId: args.parentArmId } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.createBanditArm));
 }
 
 export class TriggerGepaCommand extends Command.Service<TriggerGepaCommand>()("workbench/TriggerGepa", {
@@ -586,12 +393,7 @@ export class TriggerGepaCommand extends Command.Service<TriggerGepaCommand>()("w
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ factoryId }) => api.triggerGepa(factoryId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.triggerGepa(factoryId)));
 }
 
 export class SetBanditArmStatusCommand extends Command.Service<SetBanditArmStatusCommand>()("workbench/SetBanditArmStatus", {
@@ -600,10 +402,34 @@ export class SetBanditArmStatusCommand extends Command.Service<SetBanditArmStatu
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) => api.setBanditArmStatus(args);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.setBanditArmStatus));
 }
+
+export const CommandsLayer = Layer.mergeAll(
+  CreateScheduleCommand.layer,
+  UpdateScheduleCommand.layer,
+  TriggerScheduleCommand.layer,
+  DeleteScheduleCommand.layer,
+  RefreshTagsCommand.layer,
+  UploadAttachmentsCommand.layer,
+  CreateQueueCommand.layer,
+  QueueActionCommand.layer,
+  PushCsvCommand.layer,
+  DrainWorkerCommand.layer,
+  AckAlertCommand.layer,
+  BackupDbCommand.layer,
+  SaveWorkflowViewCommand.layer,
+  ResetWorkflowViewCommand.layer,
+  ResumeRunCommand.layer,
+  SendWorkflowSignalCommand.layer,
+  CompactSessionCommand.layer,
+  SubmitVerdictCommand.layer,
+  SaveAnnotationViewCommand.layer,
+  ResetAnnotationViewCommand.layer,
+  SampleBanditCommand.layer,
+  DecayBanditsCommand.layer,
+  UpsertProviderQuotaCommand.layer,
+  CreateBanditArmCommand.layer,
+  TriggerGepaCommand.layer,
+  SetBanditArmStatusCommand.layer,
+);

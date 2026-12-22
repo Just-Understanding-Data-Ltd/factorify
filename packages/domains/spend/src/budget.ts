@@ -22,16 +22,13 @@ export interface SpendPreflightResult {
   readonly trippedCap: "provider-blocked" | "per-run" | "per-queue" | "daily-utc" | null;
 }
 
+const ALLOWED: SpendPreflightResult = { allowed: true, reason: null, trippedCap: null };
+
 export const checkAiSpendPreflight = (
   cfg: AiSpendCapConfig,
   input: SpendPreflightInput,
 ): SpendPreflightResult => {
-  if (cfg.enforced === false) {
-    return { allowed: true, reason: null, trippedCap: null };
-  }
-  if (input.costKind === "subscription-equivalent" || input.estimatedMillicents <= 0) {
-    return { allowed: true, reason: null, trippedCap: null };
-  }
+  if (cfg.enforced === false || input.costKind === "subscription-equivalent" || input.estimatedMillicents <= 0) return ALLOWED;
   if (cfg.allowedBilledProviders.length > 0 && !cfg.allowedBilledProviders.includes(input.providerId)) {
     return {
       allowed: false,
@@ -69,5 +66,5 @@ export const checkAiSpendPreflight = (
       trippedCap: "daily-utc",
     };
   }
-  return { allowed: true, reason: null, trippedCap: null };
+  return ALLOWED;
 };

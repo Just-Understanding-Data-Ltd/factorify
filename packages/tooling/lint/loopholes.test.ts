@@ -80,13 +80,13 @@ it("reports a rule that is lowered, given options, removed, or turned off for so
   const rules = Schema.decodeUnknownSync(Schema.JsonObject)(config["rules"]);
   const withRules = (changed: Schema.JsonObject) => checkOxlintConfig(JSON.stringify({ ...config, rules: { ...rules, ...changed } }), ownRules);
   const { "typescript/no-explicit-any": _removed, ...without } = rules;
-  expect(withRules({ "agent-kit/effect-core": "warn" })).toHaveLength(1);
+  expect(withRules({ "factorify/effect-core": "warn" })).toHaveLength(1);
   expect(withRules({ "typescript/no-explicit-any": ["error", { ignoreRestArgs: true }] })).toHaveLength(1);
   expect(withRules({ "typescript/consistent-type-assertions": "error" })).toHaveLength(1);
   expect(withRules({ "eslint/no-debugger": "off" })).toHaveLength(1);
-  expect(withRules({ "agent-kit/no-overloads": ["error", { reviewed: ["a.ts#a", "b.ts#b", "c.ts#c"] }] })[0]).toContain("more than the 2 reviewed");
+  expect(withRules({ "factorify/no-overloads": ["error", { reviewed: ["a.ts#a", "b.ts#b", "c.ts#c"] }] })[0]).toContain("more than the 2 reviewed");
   expect(checkOxlintConfig(JSON.stringify({ ...config, rules: without }), ownRules)[0]).toContain("no-explicit-any is missing");
-  expect(checkOxlintConfig(read(".oxlintrc.json"), [...ownRules, "new-rule"])[0]).toContain("agent-kit/new-rule is missing");
+  expect(checkOxlintConfig(read(".oxlintrc.json"), [...ownRules, "new-rule"])[0]).toContain("factorify/new-rule is missing");
   for (const key of ["overrides", "ignorePatterns", "extends", "categories"]) {
     expect(checkOxlintConfig(JSON.stringify({ ...config, [key]: [] }), ownRules), key).toHaveLength(1);
   }

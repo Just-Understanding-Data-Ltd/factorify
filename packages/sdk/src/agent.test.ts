@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { Agent, agent, type AgentAnswer, type AgentOptions, type AgentThread, askAgent, judge, step, type StepContext, type StepError, workflow } from "./index";
 import { testWorkflow } from "./testing";
+import type { Whom } from "./settings";
 
 const run = Effect.runPromise;
 const options = { version: 1, input: Schema.Null };
@@ -101,7 +102,7 @@ describe("agent", () => {
 
 describe("who is asked", () => {
   /** Whom a step asks, and what it needs of its worker. */
-  const asked = (step: Omit<AgentOptions<never>, "prompt" | "returns" | "thread">, arm: Schema.JsonObject = {}) =>
+  const asked = (step: Exclude<Whom, { readonly thread: AgentThread }>, arm: Schema.JsonObject = {}) =>
     Effect.gen(function* () {
       const needs: Array<string> = [];
       const test = yield* testWorkflow(

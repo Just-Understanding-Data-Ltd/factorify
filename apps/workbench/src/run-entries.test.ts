@@ -4,7 +4,7 @@ import { describeWaits } from "./domain/run-waiting";
 import { buildTimelineBars } from "./domain/workflow-history";
 import { entry, worker, workflowRunData } from "./testing/fixtures";
 import type { RunRow, WorkerRow } from "./domain/types";
-import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
+import type { RunEntry } from "@factorify/sdk/protocol";
 
 const names = (entries: ReadonlyArray<RunEntry>) => entries.map(({ name }) => name);
 

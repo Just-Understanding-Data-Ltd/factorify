@@ -1,13 +1,13 @@
 /** What an arm sets for its factory's agents, checked before a run is given that arm. */
-import type { PublicProviderView } from "@tx-agent-kit/agents";
-import { settingsFor } from "@tx-agent-kit/provider-core/model";
-import { type Agent, AgentSchema, choicesSetBy } from "@tx-agent-kit/sdk/settings";
+import type { PublicProviderView } from "@factorify/agents";
+import { settingsFor } from "@factorify/provider-core/model";
+import { AgentSchema, choicesSetBy, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 
 const decodeAgents = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AgentSchema)));
 
 /** The agents a factory's row declares. */
-export const declaredAgents = (agentsJson: string): ReadonlyArray<Agent> => Option.getOrElse(decodeAgents(agentsJson), () => []);
+export const declaredAgents = (agentsJson: string): ReadonlyArray<NamedAgent> => Option.getOrElse(decodeAgents(agentsJson), () => []);
 
 /**
  * Fails with why the arm cannot be used: it names an agent the factory does not declare, or a setting that
@@ -15,7 +15,7 @@ export const declaredAgents = (agentsJson: string): ReadonlyArray<Agent> => Opti
  * checked, and the worker checks the settings before a question is asked.
  */
 export const checkArmAgents = (
-  agents: ReadonlyArray<Agent>,
+  agents: ReadonlyArray<NamedAgent>,
   arm: Schema.JsonObject,
   providers: ReadonlyArray<PublicProviderView>,
 ): Effect.Effect<void, string> =>

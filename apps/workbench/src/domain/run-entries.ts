@@ -1,6 +1,6 @@
 /** Reading a typed workflow's run: its journal's entries, in the order they started. */
 import { Option, Schema } from "effect";
-import { type CriterionResult, CriterionResultSchema, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@tx-agent-kit/sdk/protocol";
+import { type CriterionResult, CriterionResultSchema, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@factorify/sdk/protocol";
 import { parseJsonSafe } from "../lib/format";
 import type { TimelineItem } from "./workflow-history";
 

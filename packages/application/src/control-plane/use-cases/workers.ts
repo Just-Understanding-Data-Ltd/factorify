@@ -1,11 +1,12 @@
 /**
- * Studio workers: registration, liveness, leases, claiming runs and reporting how attempts ended. Every
+ * Workers: registration, liveness, leases, claiming runs and reporting how attempts ended. Every
  * worker RPC needs the worker Bearer token; an operator may also drain a worker from the workbench.
  */
 import { Effect, Schema } from "effect";
 import { clampLeaseTtlSec, ControlPlaneError } from "../schemas";
 import { CallerSchema, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/workers";
+import { queueRules } from "../queue-limit";
 import type { ClaimSpendLimits } from "../worker-runtime";
 
 export const listWorkers = useCase({
@@ -137,26 +138,29 @@ export const claimRun = useCase({
   deps: ["execRepo", "instrumentation", "configStore"],
   run: (deps, { workerId, available }) =>
     Effect.gen(function* () {
-      const { spend, workers, adaptiveQueues } = deps.configStore.getConfig();
-      const claimed = yield* deps.execRepo.claimNextRun(workerId, {
+      const config = deps.configStore.getConfig();
+      const { spend, workers } = config;
+      const { claimed, passedOver } = yield* deps.execRepo.claimNextRun(workerId, {
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
         dailySpendCapMillicents: spend.enforced ? spend.dailyUtcMaxMillicents : null,
         perRunCapMillicents: spend.enforced ? spend.perRunMaxMillicents : null,
-        adaptiveQueues: adaptiveQueues.enabled,
+        queueRules: queueRules(config),
         available,
         now: new Date(),
       });
-      if (!claimed) return { job: null };
+      // The worker keeps room for a run that it has let others pass for long.
+      const waits = passedOver ? { passedOver } : {};
+      if (!claimed) return { job: null, ...waits };
       // The run_claimed event (attempt and lease TTL) committed with the claim.
       deps.instrumentation.announce(claimed.event);
-      if (!spend.enforced) return { job: claimed.job };
+      if (!spend.enforced) return { job: claimed.job, ...waits };
       // The worker checks these before each paid call; only it knows what a call will cost.
       const spendLimits: ClaimSpendLimits = {
         perRunMaxMillicents: spend.perRunMaxMillicents,
         allowedBilledProviders: spend.allowedBilledProviders,
         runSpentMillicents: claimed.job.cost_millicents,
       };
-      return { job: claimed.job, spendLimits };
+      return { job: claimed.job, ...waits, spendLimits };
     }),
 });
 

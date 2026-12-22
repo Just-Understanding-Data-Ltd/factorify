@@ -1,11 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
-import { closeWaitingMessages } from "@tx-agent-kit/agents";
-import { makeAlerts } from "@tx-agent-kit/audit";
-import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
+import { Effect, Schema } from "effect";
+import { closeWaitingMessages } from "@factorify/agents";
+import { makeAlerts } from "@factorify/audit";
+import { resolveRunArm } from "@factorify/bandit-arms";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { hashRunConfig } from "@factorify/factories";
 import {
   attemptsUsed,
   factoryRefusal,
@@ -22,10 +21,12 @@ import {
   rewardForPassing,
   nextNotBefore,
   SAFE_RUN_ID_RULE,
+  sha256Hex,
   spawnChildRun,
   transitionRun,
   UNSUCCESSFUL_RUN_STATUSES,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
+import { newId, parseJsonObject } from "@factorify/runtime";
 import type { AlertNotifier, EventBus } from "./adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { ExecutionRepo } from "./db/execution-repo";
@@ -37,14 +38,6 @@ import { completionFailureKind } from "./worker-runtime";
 import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
 
 const MAX_BATCH_ITEMS = 500;
-
-const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
-
-const decodePayloadObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
-
-/** An item's payload as an object of JSON values; anything else (invalid JSON, an array, a scalar) is empty. */
-const safeParsePayload = (raw: string): { readonly [key: string]: RunConfigValue } =>
-  Option.getOrElse(decodePayloadObject(raw), () => ({}));
 
 /** The fields of the completing run that the completion reads. */
 const CompletingRunRows = Schema.Array(
@@ -118,13 +111,12 @@ export const parseCsvToItems = (
   return out;
 };
 
-export interface QueueAndonDeps {
+interface QueueAndonDeps {
   readonly db: SqliteDb;
   readonly execRepo: ExecutionRepo;
   readonly instrumentation: Instrumentation;
   readonly bus: EventBus;
   readonly notifier: AlertNotifier;
-  readonly andonThreshold?: number;
   /** The live config.toml; the built-in defaults when absent (tests). */
   readonly getConfig?: () => FactorifyConfig;
 }
@@ -162,11 +154,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           }
         }
 
-        yield* deps.execRepo.ensureQueue(queueId, "intake", 4);
+        yield* deps.execRepo.ensureQueue(queueId, 4);
         const ts = new Date().toISOString();
         const priority = body.priority ?? "normal";
 
-        const items = body.items.map((item) => ({ ...item, hash: sha256(`${body.factoryId}::${item.title}::${item.payloadJson}`) }));
+        const items = body.items.map((item) => ({ ...item, hash: sha256Hex(`${body.factoryId}::${item.title}::${item.payloadJson}`) }));
         const result = yield* deps.db.withImmediateTx(() => {
           const refusal = factoryRefusal(deps.db.orm, body.factoryId);
           if (refusal !== undefined) return { kind: "refused" as const, message: refusal };
@@ -208,12 +200,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               duplicateRunIds.push(String(existing["id"]));
               continue;
             }
-            const runId = item.runId ?? `run_${randomUUID().slice(0, 12)}`;
+            const runId = item.runId ?? newId("run");
             // The arm's config travels with the run so the worker applies the arm's treatment.
             const { armId, config: armConfig } = resolveRunArm(deps.db.orm, body.factoryId, body.armId ?? "auto");
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
-              ...safeParsePayload(item.payloadJson),
+              ...parseJsonObject(item.payloadJson),
               factoryId: body.factoryId,
               armId,
               priority,
@@ -228,7 +220,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               runConfig,
               runConfigSha256,
               config: armConfig,
-              payload: safeParsePayload(item.payloadJson),
+              payload: parseJsonObject(item.payloadJson),
             });
             insertQueuedRootRun(deps.db.orm, {
               id: runId,
@@ -318,7 +310,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
         const { alerts, retry, adaptiveQueues } = config();
-        const andonThreshold = deps.andonThreshold ?? alerts.andonConsecutiveFailures;
+        const andonThreshold = Math.max(1, alerts.andonConsecutiveFailures);
         const ts = new Date().toISOString();
 
         const outcome = yield* deps.db.withImmediateTx(() => {
@@ -479,33 +471,35 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
           let andonTriggered = false;
           let andonSig = "";
+          let failuresInARow = 0;
           if (input.ok) {
             deps.db.raw
               .prepare(`UPDATE queues SET consecutive_failures = 0, last_failure_sig = NULL, updated_at = ? WHERE id = ?`)
               .run(ts, run.queue_id);
           } else if (nextStatus === "queued" && signal !== undefined) {
             // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
-            // counting them would pause the queue before that can help. The last try of each still counts.
+            // counting them would slow the queue to one run before that can help. The last try of each still counts.
           } else if (nextStatus !== "cancelled" && failureKind !== "aborted") {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
-            // failure, so it never pauses the queue. Repeated spend refusals do: each would fail the
-            // next run too, and pausing keeps the rest of the queue from burning down.
+            // failure, so it never slows the queue. Repeated spend refusals do: each would fail the
+            // next run too, and one run at a time keeps the rest of the queue from burning down.
             const sig = `${input.stageId}:${input.errorSignature ?? input.errorMessage ?? "unknown"}`;
             const [q] = Schema.decodeUnknownSync(AndonRows)(
               deps.db.orm.all(sql`SELECT consecutive_failures, last_failure_sig FROM queues WHERE id = ${run.queue_id}`),
             );
             const nextCount = q && q.last_failure_sig === sig ? q.consecutive_failures + 1 : 1;
-            const pause = nextCount >= andonThreshold;
             deps.db.raw
               .prepare(
                 `UPDATE queues
-                 SET consecutive_failures = ?, last_failure_sig = ?, status = CASE WHEN ? THEN 'paused' ELSE status END, updated_at = ?
+                 SET consecutive_failures = ?, last_failure_sig = ?, updated_at = ?
                  WHERE id = ?`,
               )
-              .run(nextCount, sig, pause ? 1 : 0, ts, run.queue_id);
-            if (pause) {
+              .run(nextCount, sig, ts, run.queue_id);
+            // The queue goes on, one run at a time (queueLimit), so this says it again as the failures go on.
+            if (nextCount % andonThreshold === 0) {
               andonTriggered = true;
               andonSig = sig;
+              failuresInARow = nextCount;
             }
           }
           const limitChanged = saysHowMuch
@@ -530,6 +524,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             attemptClosed,
             andonTriggered,
             andonSig,
+            failuresInARow,
           };
         });
 
@@ -543,7 +538,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           });
         }
 
-        const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig } = outcome;
+        const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig, failuresInARow } = outcome;
         deps.instrumentation.announce(attemptClosed);
         // The parent's child settlement, the children's parent-close and a new queue limit were recorded with the transition.
         for (const related of relatedEvents) deps.instrumentation.announce(related);
@@ -557,8 +552,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         });
 
         if (andonTriggered) {
-          const alertTitle = `Andon cord pulled on queue "${run.queue_id}"`;
-          const alertDetail = `${andonThreshold} consecutive identical failures (${andonSig})`;
+          const alertTitle = `Queue "${run.queue_id}" keeps failing the same way`;
+          const alertDetail = `${failuresInARow} failures in a row (${andonSig}). It runs one at a time until one passes.`;
           const res = yield* alertLog.raiseDeduped({
             dedupeKey: `andon:${run.queue_id}:${andonSig}`,
             kind: "dlq_threshold",
@@ -574,7 +569,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             queueId: run.queue_id,
             factoryId: run.factory_id,
             runId: input.runId,
-            payload: { signature: andonSig, alertId: res.id },
+            payload: { signature: andonSig, failures: failuresInARow, alertId: res.id },
           });
           deps.bus.emit("andon.triggered", {
             queueId: run.queue_id,

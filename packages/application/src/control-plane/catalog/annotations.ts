@@ -1,8 +1,7 @@
 import { Schema } from "effect";
 import { AnnotationCreateInputSchema, AnnotationViewConfigSchema } from "../schemas";
 import { contract } from "./contract";
-
-const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
+import { FactoryIdInput } from "./factories";
 
 export const listAnnotations = contract({
   id: "annotations.list",

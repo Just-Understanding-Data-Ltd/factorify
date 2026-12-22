@@ -30,7 +30,9 @@ and task-dispatch-invariants (claims, leases, retry backoff).
   journal, runs the others and decides when to let go of the run.
 - packages/application/src/control-plane/run-workflow: the only writer of the journal. Each call
   from a worker is one transaction.
-- packages/domains/hosts/src/lanes.ts: lanes, and how a lane's limit follows the host's load.
+- packages/domains/hosts/src/worker-queues.ts: worker queues, and what each uses up.
+- packages/domains/hosts/src/resource-plan.ts: when a task may start, decided for each resource.
+- packages/worker/src/queue-keeper.ts: what a worker's queues hold, and who waits for them in which order.
 - packages/worker/src: claims runs, speaks to the control plane, and does the steps.
 
 ## One attempt
@@ -44,6 +46,12 @@ and task-dispatch-invariants (claims, leases, retry backoff).
 An entry is one named thing a workflow does: a step, an eval, a review, a timer, a signal or a child
 run. It is finished once its outcome, a value or an error, is in the journal. An attempt is one claim of
 the run by one worker.
+
+A run queue is where runs wait on the control plane. A worker queue is how much of one kind of work a
+worker does at once, and names the resource its tasks use up: the GPU, the machine's processor and
+memory (`general`), or a provider's rate limit. The queues of one worker that use the GPU share it, as
+those that use the processor do. A provider's rate limit is one queue's own. A task is a step that holds,
+or waits for, a slot in each of its worker queues.
 
 ## Data Model
 
@@ -87,13 +95,13 @@ the run by one worker.
 | INV-WF-027 | When the workflow returns a value, the control plane shall end the run as passed, unless the last eval that finished turned the work down (a score below the pass mark, or a blocker) and no review was approved after it: then it shall end the run as failed, naming that eval, its score and the pass mark. (ending) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-028 | When the workflow fails, the control plane shall end the run as failed with the error's signature and message and shall not retry it. (ending) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-029 | When a run's cancellation was requested, the engine shall start no other step and shall stop the ones under way, and the control plane shall end the run as cancelled whatever the attempt reports. (ending) | integration_test | packages/worker/src/create-worker.test.ts |
-| INV-WF-030 | A worker shall never run more steps of one capability at once than that lane's limit. A step shall hold room in its lanes only while its handler runs, so a run that waits holds none. (lanes) | integration_test | packages/worker/src/lane-keeper.test.ts |
-| INV-WF-031 | A step that needs several capabilities shall take room in all of its lanes at once or in none, so two runs can never each hold what the other needs. (lanes) | integration_test | packages/worker/src/lane-keeper.test.ts |
-| INV-WF-032 | A lane's limit shall stay between one and its ceiling, rise by one only while all its slots are in use and the host has room, and halve when what it is bound by is full: memory for every lane, then the GPU, the processor or a provider's rate limit. (lanes) | integration_test | packages/domains/hosts/src/lanes.test.ts |
+| INV-WF-030 | A worker shall never run more steps of one capability at once than its worker queue has slots. A step shall hold room in its queues only while its handler runs, so a run that waits holds none. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
+| INV-WF-031 | A step that needs several capabilities shall take room in all of its worker queues at once or in none, so two runs can never each hold what the other needs. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
+| INV-WF-032 | A resource's limit on tasks at once shall stay between one and the slots of its queues. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
 | INV-WF-033 | A published file shall be stored under its run, attempt and step, so neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the bytes that were stored. (files) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-034 | A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable. (files) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-035 | A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change. (agents) | integration_test | packages/worker/src/step-host.test.ts |
-| INV-WF-036 | A worker shall register `agent:<instanceId>` for an instance only while it has a lane for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one lane, unless the instance has its own. (agents) | integration_test | packages/worker/src/agent-instances.test.ts |
+| INV-WF-036 | A worker shall register `agent:<instanceId>` for an instance only while it has a worker queue for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one queue, unless the instance has its own. (agents) | integration_test | packages/worker/src/agent-instances.test.ts |
 | INV-WF-037 | A score shall be optional: a run whose workflow finishes without a verdict passes, and a review of an `auto_approve` factory approves it, unless the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status. (checks) | integration_test | packages/application/src/control-plane/use-cases/run-telemetry.test.ts |
 | INV-WF-038 | A replay shall hand out finished entries one at a time in the order they finished, and an attempt shall be told of a wait that ended before any step that finished after it, so a race has the same winner every time. (engine) | integration_test | packages/sdk/src/order.test.ts |
 | INV-WF-039 | When a worker cannot renew a run's lease, it shall stop the run once the time it was last granted has passed, with every program the run started. (leases) | integration_test | packages/worker/src/worker-loop.test.ts |
@@ -107,6 +115,15 @@ the run by one worker.
 | INV-WF-051 | The control plane shall move only regular files that it finds, without following a link, in the attempt and attachment folders of a run that is closed and has no open run in its tree, and never a file that another run or record names but for its case or the way its letters are composed. It shall check this before it reads the file and again in the transaction that updates the records. (files) | integration_test | packages/application/src/control-plane/local-files.test.ts |
 | INV-WF-052 | A published file that moved to R2 shall be served at the address it had, and a step that is given its journalled `file://` address as a reference shall still read it, also when the run was sent back after it closed. When the run ends with that file again, it shall not be recorded a second time. A control plane without the settings that reach the file shall say where it is, as an error of the server. (files) | integration_test | packages/worker/src/moved-files.e2e.test.ts |
 | INV-WF-053 | While move_local_files_to_r2 is off, or R2 is not set up, the control plane shall leave every local file and its records as they are. (files) | integration_test | packages/application/src/control-plane/local-files.test.ts |
+| INV-WF-054 | An agent that a step gives tools shall be able to call them while it answers, with input that was checked against the tool's schema first. When the input does not fit, or the tool fails or crashes, the agent shall be told why and the step shall go on. A replay of a finished step shall call none of them again. (engine) | integration_test | packages/sdk/src/tool.test.ts |
+| INV-WF-055 | The tools of an agent shall come from the workflow's code alone, whatever the arm: an arm shall not set them, and of each tool only its name shall be kept, in the factory's listing and with the step that gave it. A step that carries a conversation on shall give the agent only its own tools. Two tools with one name shall fail the step before anything is asked. (agents) | integration_test | packages/sdk/src/tool.test.ts |
+| INV-WF-056 | When an agent cannot be given tools, a step that gives it some shall fail before the agent is started, naming the agent and the tools. An agent's program that answered without having looked at its tools shall fail the step too. (agents) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-057 | The tools of a turn shall be served to its agent's program on this machine's own address only, for as long as the turn lasts, and to nobody without that turn's token, which shall never be in an argument or a file. The agent shall be allowed these tools and nothing else that it is not allowed without them. When the turn ends, the server and every call under way shall end with it. (agents) | integration_test | packages/providers/testing/src/contract.ts |
+| INV-WF-060 | Whether a task may start shall be decided for its resource as a whole. For each reading that shows room on the GPU at most one task more than ran then shall start, whichever queue it is of, so that the next reading shows what it did. Of those that wait and may start, the one that has waited longest shall go first, and one behind it may go when that one does not fit. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-061 | A task shall start beside others of its resource only while the memory they say they take, with its own, is within what there is: 95% of the GPU's own memory, or the host's less the share it keeps free, which the GPU's tasks count against too when it has no memory of its own. When one on the GPU has not said, the last reading of its memory shall decide. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-062 | When a task has waited five minutes, no other shall take the room it needs until it has started, also when its run waits on the control plane as the first in line. Of several queues it needs, the room shall be kept in one after the other, the GPU last. A task that is larger than the memory there is shall run alone. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-063 | A worker queue shall never stop: while its resource runs nothing else, one task of it may start whatever was read, also when nothing could be read, unless the place is kept for one that has waited too long. (worker-queues) | integration_test | packages/domains/hosts/src/resource-plan.test.ts |
+| INV-WF-064 | A worker shall name to the control plane, as `available`, only the capabilities whose next task may start at once, so a queue with a free slot on a resource without room is left out. Until the control plane has answered, no step shall take room. (worker-queues) | integration_test | packages/worker/src/queue-keeper.test.ts |
 
 ## Failure Modes
 
@@ -127,7 +144,7 @@ the run by one worker.
 | - | A timer, signal or child run that was forgotten starts again: the timer runs from the beginning, the signal has to be sent again, and a new child run is created. |
 | - | A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it. |
 | - | An approval by the factory's rule answers an earlier verdict just as a person's does. |
-| - | A step without needs takes no lane. |
+| - | A step without needs takes no room in a worker queue. |
 | - | A step may keep notes, named `<step>##<key>`, while it is under way, such as the id of a job it paid for. They survive a crash, but are no progress for the retry limit, and a run cannot be sent back to one. |
 
 ## Retention
@@ -143,6 +160,6 @@ Every test that proves an invariant carries a `// @spec INV-WF-NNN` comment on t
 The engine is tested against the in-memory journal, with no server. The control plane's half is tested
 through its use cases on a real SQLite database. The worker's tests run its real loop against the real
 control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
-script. The lane rules are pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
+script. The plan for a resource is pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
 carry whole runs from the queue to their end, the latter with `factorify worker start` as a process that is
 killed.

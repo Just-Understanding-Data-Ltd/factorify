@@ -1,32 +1,25 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeFactoryEventEnvelope } from "@tx-agent-kit/application/control-plane/worker";
-import { Claimed, Enqueued, must, readJson, testServers } from "./test-http";
+import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
+import { must } from "@factorify/testing/testing";
+import { Claimed, Enqueued, postJson, readJson, testServers } from "./test-http";
 
 describe("Hardening and instrumentation", () => {
   const { boot } = testServers();
 
   it("enforces lease fencing (409), approval double-resolve (409), runId allowlist (400), CSRF (401), bad cursor (400), and full immutable event telemetry", async () => {
     const { srv, base } = await boot({ workerBearerToken: "hard-tok" });
-    const wAuth = { Authorization: "Bearer hard-tok", "Content-Type": "application/json" };
+    const wAuth = { Authorization: "Bearer hard-tok" };
 
     // 1. Rejects path-traversal runId with 400
-    const badRunId = await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        factoryId: "example-editorial",
-        items: [{ runId: "../../etc/passwd", title: "Evil", payloadJson: "{}" }],
-      }),
+    const badRunId = await postJson(`${base}/v1/queues/default/push`, {
+      factoryId: "example-editorial",
+      items: [{ runId: "../../etc/passwd", title: "Evil", payloadJson: "{}" }],
     });
     expect(badRunId.status).toBe(400);
     // A bare ".." passed the old character check and named the parent folder or R2 prefix.
     for (const runId of ["..", "."]) {
-      const dotRunId = await fetch(`${base}/v1/queues/default/push`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ factoryId: "example-editorial", items: [{ runId, title: "Dots", payloadJson: "{}" }] }),
-      });
+      const dotRunId = await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId, title: "Dots", payloadJson: "{}" }] });
       expect(dotRunId.status, runId).toBe(400);
     }
 
@@ -38,15 +31,11 @@ describe("Hardening and instrumentation", () => {
     expect(csrfRes.status).toBe(401);
 
     // 3. Rejects unauthenticated POST /v1/sessions with 401, accepts Bearer 200
-    const unauthSess = await fetch(`${base}/v1/sessions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sessionId: "s1",
-        protocol: "acp",
-        providerId: "antigravity",
-        nativeSessionId: "nat-1",
-      }),
+    const unauthSess = await postJson(`${base}/v1/sessions`, {
+      sessionId: "s1",
+      protocol: "acp",
+      providerId: "antigravity",
+      nativeSessionId: "nat-1",
     });
     expect(unauthSess.status).toBe(401);
 
@@ -56,13 +45,9 @@ describe("Hardening and instrumentation", () => {
 
     // 5. Enqueue valid run -> emits run_created + queue_batch_pushed
     const pushOut = await readJson(
-      fetch(`${base}/v1/queues/default/push`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          factoryId: "example-editorial",
-          items: [{ runId: "run_fence_1", title: "Fence Test", payloadJson: "{\"topic\":\"fence\"}" }],
-        }),
+      postJson(`${base}/v1/queues/default/push`, {
+        factoryId: "example-editorial",
+        items: [{ runId: "run_fence_1", title: "Fence Test", payloadJson: "{\"topic\":\"fence\"}" }],
       }),
       Enqueued,
     );
@@ -70,27 +55,15 @@ describe("Hardening and instrumentation", () => {
 
     // 6. Register 2 workers, w1 claims run_fence_1, w2 tries to complete -> 409 conflict!
     for (const wid of ["w1", "w2"]) {
-      await fetch(`${base}/v1/workers/register`, {
-        method: "POST",
-        headers: wAuth,
-        body: JSON.stringify({ workerId: wid, hostSlug: "h1", name: wid, capabilities: ["render"], workflows: ["article@1"] }),
-      });
+      await postJson(`${base}/v1/workers/register`, { workerId: wid, hostSlug: "h1", name: wid, capabilities: ["render"], workflows: ["article@1"] }, wAuth);
     }
     const claim = await readJson(
-      fetch(`${base}/v1/workers/w1/claim`, {
-        method: "POST",
-        headers: wAuth,
-        body: "{}",
-      }),
+      postJson(`${base}/v1/workers/w1/claim`, {}, wAuth),
       Claimed,
     );
     expect(claim.job?.id).toBe("run_fence_1");
 
-    const stealComplete = await fetch(`${base}/v1/workers/w2/complete`, {
-      method: "POST",
-      headers: wAuth,
-      body: JSON.stringify({ runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 100 }),
-    });
+    const stealComplete = await postJson(`${base}/v1/workers/w2/complete`, { runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 100 }, wAuth);
     expect(stealComplete.status).toBe(409);
 
     // 7. Operator drain works without worker bearer token (200)
@@ -98,17 +71,9 @@ describe("Hardening and instrumentation", () => {
     expect(drainOp.status).toBe(200);
 
     // 8. Owner w1 completes -> 200; duplicate complete -> 409 (zero double billing!)
-    const ownerComplete = await fetch(`${base}/v1/workers/w1/complete`, {
-      method: "POST",
-      headers: wAuth,
-      body: JSON.stringify({ runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 500, costMillicents: 1000 }),
-    });
+    const ownerComplete = await postJson(`${base}/v1/workers/w1/complete`, { runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 500, costMillicents: 1000 }, wAuth);
     expect(ownerComplete.status).toBe(200);
-    const dupComplete = await fetch(`${base}/v1/workers/w1/complete`, {
-      method: "POST",
-      headers: wAuth,
-      body: JSON.stringify({ runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 500, costMillicents: 1000 }),
-    });
+    const dupComplete = await postJson(`${base}/v1/workers/w1/complete`, { runId: "run_fence_1", attempt: claim.job?.attempts, stageId: "publish", ok: true, durationMs: 500, costMillicents: 1000 }, wAuth);
     expect(dupComplete.status).toBe(409);
 
     // 9. Worker ingests standardized instrumentation event via POST /v1/events/ingest
@@ -120,11 +85,7 @@ describe("Hardening and instrumentation", () => {
       workerId: "w1",
       payload: { bytesFreed: 42000 },
     });
-    const ingestRes = await fetch(`${base}/v1/events/ingest`, {
-      method: "POST",
-      headers: wAuth,
-      body: JSON.stringify(workerEvt),
-    });
+    const ingestRes = await postJson(`${base}/v1/events/ingest`, workerEvt, wAuth);
     expect(ingestRes.status).toBe(201);
 
     // 10. Query standardized GET /v1/events/log & GET /v1/events/schema & verify SQLite immutability trigger

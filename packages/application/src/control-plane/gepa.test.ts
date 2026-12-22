@@ -1,12 +1,11 @@
 /** Proposals on a real control plane: what they learn from, what limits them, and the arm they end as. */
-import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { pruneClosedRunHistory } from "@tx-agent-kit/factory-runs";
-import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@tx-agent-kit/optimizer";
+import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { pruneClosedRunHistory } from "@factorify/factory-runs";
+import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@factorify/optimizer";
 import { Effect, Result, Schema } from "effect";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { run, tempDir } from "@factorify/testing/testing";
 import { runMigrations } from "./db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
@@ -19,7 +18,6 @@ import { listFactories } from "./use-cases/factories";
 import { cancelRun } from "./use-cases/run-control";
 import { getRun, resumeRun } from "./use-cases/runs";
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const NOW = new Date();
 
 const open: Array<WorkflowTest> = [];
@@ -348,18 +346,13 @@ describe("what limits proposals", () => {
 
   // @spec INV-GEPA-004
   it("makes one when two control planes on one database are asked at once", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "factorify-gepa-"));
-    try {
-      const path = join(folder, "control-plane.db");
-      const a = await news({ enabled: true }, {}, path);
-      const b = await news({ enabled: true }, {}, path);
-      await a.article("bad", 40);
-      const said = await Promise.all([a, b, a, b].map((test) => test.refused()));
-      expect(said.filter((one) => one.startsWith("asked"))).toHaveLength(1);
-      expect(a.proposals()).toBe(1);
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
+    const path = join(tempDir(), "control-plane.db");
+    const a = await news({ enabled: true }, {}, path);
+    const b = await news({ enabled: true }, {}, path);
+    await a.article("bad", 40);
+    const said = await Promise.all([a, b, a, b].map((test) => test.refused()));
+    expect(said.filter((one) => one.startsWith("asked"))).toHaveLength(1);
+    expect(a.proposals()).toBe(1);
   });
 
   // @spec INV-GEPA-004

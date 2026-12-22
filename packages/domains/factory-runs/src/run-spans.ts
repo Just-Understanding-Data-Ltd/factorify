@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { deriveW3cTraceId } from "./instrumentation";
 import { runSpans } from "./schema";
 
@@ -78,7 +78,7 @@ export const makeRunSpans = (db: ControlPlaneSqlite) => ({
       return db
         .insert(runSpans)
         .values({
-          id: `spn_${randomUUID().slice(0, 12)}`,
+          id: newId("spn"),
           trace_id: deriveW3cTraceId(input.runId),
           span_id: newSpanId(),
           parent_span_id: input.parentSpanId ?? null,

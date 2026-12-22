@@ -5,10 +5,10 @@ import { Button } from "@wb/components/ui/button";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
 import { Textarea } from "@wb/components/ui/textarea";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import type { EntrySignals } from "@wb/domain/run-entries";
 import type { WorkflowSignalRow } from "@wb/domain/types";
-import { fmtShortTime, parseJsonSafe } from "@wb/lib/format";
+import { fmtShortTime, isJson, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SendIcon, WavesIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
@@ -24,16 +24,6 @@ export const SignalModalStateSchema = Schema.Struct({
 });
 export type SignalModalState = typeof SignalModalStateSchema.Type;
 
-export const initialSignalModalState: SignalModalState = {
-  open: false,
-  signalName: "human_approval",
-  payloadJson: JSON.stringify({ decision: "approved", reviewer: "operator" }, null, 2),
-  note: "",
-  wakeRun: true,
-  sending: false,
-  error: null,
-};
-
 interface SignalPreset {
   readonly id: string;
   readonly label: string;
@@ -42,15 +32,24 @@ interface SignalPreset {
   readonly wakeRun: boolean;
 }
 
-const rewindPayload = (rewindToStage: string): string =>
-  JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage }, null, 2);
+const reviewPayload = (answer: { readonly decision: string; readonly reviewer: string; readonly rewindToStage?: string }) => JSON.stringify(answer, null, 2);
 
 const APPROVE: SignalPreset = {
   id: "approve",
   label: "human_approval (approve)",
   signalName: "human_approval",
-  payloadJson: JSON.stringify({ decision: "approved", reviewer: "operator" }, null, 2),
+  payloadJson: reviewPayload({ decision: "approved", reviewer: "operator" }),
   wakeRun: true,
+};
+
+export const initialSignalModalState: SignalModalState = {
+  open: false,
+  signalName: APPROVE.signalName,
+  payloadJson: APPROVE.payloadJson,
+  note: "",
+  wakeRun: true,
+  sending: false,
+  error: null,
 };
 
 /** What a run can be sent: each signal it waits for, and an approval when it waits for a review. */
@@ -87,11 +86,7 @@ export const SendSignalModal = <Msg>(
     /** What the run waits for, and where a review may send it back to. */
     readonly entrySignals: EntrySignals;
     readonly onClose: Msg;
-    readonly onSelectPreset: (signalName: string, payloadJson: string, wakeRun: boolean) => Msg;
-    readonly onSignalNameInput: (value: string) => Msg;
-    readonly onPayloadInput: (value: string) => Msg;
-    readonly onNoteInput: (value: string) => Msg;
-    readonly onToggleWakeRun: Msg;
+    readonly onChange: (state: SignalModalState) => Msg;
     readonly onSubmit: Msg;
   },
 ) => {
@@ -99,14 +94,9 @@ export const SendSignalModal = <Msg>(
   const { entrySignals } = opts;
   const presets = entrySignalPresets(entrySignals);
 
-  let jsonError: string | null = null;
-  if (opts.state.payloadJson.trim().length > 0) {
-    try {
-      JSON.parse(opts.state.payloadJson);
-    } catch {
-      jsonError = "Payload must be valid JSON";
-    }
-  }
+  const jsonError = opts.state.payloadJson.trim() === "" || isJson(opts.state.payloadJson) ? null : "Payload must be valid JSON";
+  /** What is sent has changed, so what was said against it no longer counts. */
+  const redraft = (change: Partial<Pick<SignalModalState, "signalName" | "payloadJson" | "wakeRun">>) => opts.onChange({ ...opts.state, ...change, error: null });
 
   return FormModal(h, {
     open: opts.state.open,
@@ -121,7 +111,6 @@ export const SendSignalModal = <Msg>(
             "A signal gives a run something it waits for, as JSON. One sent early is kept until the run asks for it. A review is answered with human_approval, once it waits.",
           ),
 
-          // Quick Presets
           h.div.class("space-y-1.5").children(
             h.div.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children(
               presets.length === 0 ? "This run waits for no signal" : "This run waits for",
@@ -139,20 +128,19 @@ export const SendSignalModal = <Msg>(
                         : "border-border/70 bg-zinc-900/80 text-muted-foreground hover:text-foreground hover:border-border",
                     ),
                   )
-                  .on("click", () => opts.onSelectPreset(preset.signalName, preset.payloadJson, preset.wakeRun))
+                  .on("click", () => redraft({ signalName: preset.signalName, payloadJson: preset.payloadJson, wakeRun: preset.wakeRun }))
                   .children(preset.label),
               ),
             ),
           ),
 
-          // Inputs
           h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
             h.div.class("space-y-1").children(
               h.label.class("text-[11px] text-muted-foreground font-medium").children("Signal Name"),
               Input(h, {
                 class: "h-8 font-mono text-xs bg-zinc-950",
                 props: { value: opts.state.signalName },
-                onUpdate: ({ value }) => opts.onSignalNameInput(value),
+                onUpdate: ({ value }) => redraft({ signalName: value }),
               }).attr("placeholder", "The name the workflow waits for"),
             ),
             entrySignals.awaitsReview
@@ -162,12 +150,12 @@ export const SendSignalModal = <Msg>(
                     size: "sm",
                     class: "w-full font-mono text-xs",
                     value: parseJsonSafe(RewindPayloadSchema, opts.state.payloadJson, {}).rewindToStage ?? "",
-                    onChange: ({ value }) => opts.onSelectPreset("human_approval", rewindPayload(value), true),
+                    onChange: ({ value }) => redraft({ signalName: APPROVE.signalName, payloadJson: reviewPayload({ decision: "rewind", reviewer: "operator", rewindToStage: value }), wakeRun: true }),
                   })
                     .attr("aria-label", "Rewind to")
                     .children(
                       NativeSelectOption(h).attr("value", "").children("Pick a finished entry"),
-                      entrySignals.rewindTo.map((name) => NativeSelectOption(h).key(name).attr("value", name).children(name)),
+                      nativeSelectOptions(h, entrySignals.rewindTo),
                     ),
                 )
               : null,
@@ -181,7 +169,7 @@ export const SendSignalModal = <Msg>(
             Textarea(h, {
               class: "min-h-[96px] font-mono text-xs bg-zinc-950",
               props: { value: opts.state.payloadJson },
-              onUpdate: ({ value }) => opts.onPayloadInput(value),
+              onUpdate: ({ value }) => redraft({ payloadJson: value }),
             }).attr("placeholder", '{"decision": "approved", "reviewer": "operator"}'),
           ),
 
@@ -190,7 +178,7 @@ export const SendSignalModal = <Msg>(
             Input(h, {
               class: "h-8 text-xs bg-zinc-950",
               props: { value: opts.state.note },
-              onUpdate: ({ value }) => opts.onNoteInput(value),
+              onUpdate: ({ value }) => opts.onChange({ ...opts.state, note: value }),
             }).attr("placeholder", "Why this signal was sent..."),
           ),
 
@@ -199,7 +187,7 @@ export const SendSignalModal = <Msg>(
               .attrs({ type: "checkbox" })
               .prop("checked", opts.state.wakeRun)
               .class("accent-sky-500 rounded")
-              .on("change", () => opts.onToggleWakeRun),
+              .on("change", () => opts.onChange({ ...opts.state, wakeRun: !opts.state.wakeRun })),
             h.span.children("Wake the run if it is paused or waits for a review"),
           ),
 
@@ -221,7 +209,6 @@ export const SendSignalModal = <Msg>(
               ),
           ),
 
-          // Signal Log for this run
           h.div.class("border-t border-border/60 pt-3 space-y-2").children(
             h.div.class("flex items-center justify-between").children(
               h.span.class("text-[11px] uppercase tracking-wider text-muted-foreground font-medium").children(
@@ -252,13 +239,11 @@ export const SendSignalModal = <Msg>(
                             sig.status === "waiting"
                               ? Button(h, { variant: "outline", size: "xs", class: "h-5 px-1.5 text-[10px]" })
                                   .on("click", () =>
-                                    opts.onSelectPreset(
-                                      sig.signal_name,
-                                      sig.signal_name.startsWith("human_approval")
-                                        ? JSON.stringify({ decision: "approved", reviewer: "operator" }, null, 2)
-                                        : "{}",
-                                      true,
-                                    ),
+                                    redraft({
+                                      signalName: sig.signal_name,
+                                      payloadJson: sig.signal_name.startsWith("human_approval") ? APPROVE.payloadJson : "{}",
+                                      wakeRun: true,
+                                    }),
                                   )
                                   .children("Fill")
                               : null,

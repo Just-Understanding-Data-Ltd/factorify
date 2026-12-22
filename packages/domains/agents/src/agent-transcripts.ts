@@ -3,12 +3,11 @@
  * (a forked session reads through to the turns it was forked from), the live items an agent
  * streams, and compacting a session's context.
  */
-import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, isNotNull, lte, max } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { resolveRunAttachments } from "@tx-agent-kit/factory-runs";
-import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { resolveRunAttachments } from "@factorify/factory-runs";
+import { currentProtocol } from "@factorify/provider-registry/catalog";
+import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { findRunSession } from "./agent-sessions";
 import { agentMessages, agentStreamItems } from "./schema";
 
@@ -82,7 +81,6 @@ const MAX_FORK_CHAIN = 16;
 
 const IMMEDIATE = { behavior: "immediate" } as const;
 
-const newId = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
 /** The highest turn index recorded in a run's session, or undefined when it has none. */
 export const lastTurnIndex = (db: ControlPlaneSqlite, runId: string, sessionId: string): number | undefined =>
@@ -121,7 +119,7 @@ export const closeWaitingMessages = (db: ControlPlaneSqlite, runId: string, at: 
   const waiting = [...new Map(messages.map((message) => [message.stage_id, message])).values()].filter(awaitsAnswer);
   for (const { session_id, stage_id } of waiting) {
     insertAgentMessage(db, {
-      id: newId("msg"),
+      id: newHexId("msg"),
       session_id,
       run_id: runId,
       stage_id,
@@ -217,7 +215,7 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
           return { ok: false as const, error: new AgentTranscriptError({ code: "bad_request", message: resolved.message }) };
         }
         const value = insertAgentMessage(tx, {
-          id: newId("msg"),
+          id: newHexId("msg"),
           session_id: input.sessionId,
           run_id: runId,
           stage_id: input.stageId,
@@ -261,7 +259,7 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
     attempt("tx", () =>
       db.transaction((tx) => {
         const ts = new Date().toISOString();
-        const id = input.itemId ?? newId("itm");
+        const id = input.itemId ?? newHexId("itm");
         const stored = tx.select().from(agentStreamItems).where(eq(agentStreamItems.id, id)).get();
         if (stored && stored.run_id !== runId) {
           return {
@@ -365,7 +363,7 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
         const item = tx
           .insert(agentStreamItems)
           .values({
-            id: newId("cmp"),
+            id: newHexId("cmp"),
             run_id: runId,
             session_id: sessionId,
             stage_id: stageId,

@@ -22,9 +22,8 @@ packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true
 apps/control-plane        HTTP routes, MCP and the workbench's files
-apps/studio-worker        Starts a worker from the environment, as a service
 apps/workbench            The web interface, written with effect/ui
-apps/cli                  The factorify command
+apps/cli                  The factorify command, which also starts a worker
 verticals/<name>          Your own factories, git-ignored apart from the example
 ```
 
@@ -33,7 +32,7 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 | `factories` | What a factory is: its workflow, schedules, webhooks, benchmarks, saved views |
 | `factory-runs` | Runs and everything recorded about one: status, attempts, journal, signals, approvals, artifacts, events, spans |
 | `queues` | Where runs wait, and how many run at once |
-| `hosts` | Workers, their heartbeats and their lanes |
+| `hosts` | Workers, their heartbeats and their worker queues |
 | `agents` | Agent providers, their sign-ins and quotas, sessions and transcripts |
 | `rubrics`, `annotations` | How work is scored, by machine and by people |
 | `bandit-arms` | Variants of a factory's settings, and which to try next |
@@ -48,11 +47,12 @@ A use case names the services it needs with `Pick<ControlPlaneDeps, ...>`, so a 
 
 ## Agent providers
 
-A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Cursor, Kiro, OpenCode, or any service with OpenAI's chat completions API. All keep the contract in `packages/providers/core/src/contract.ts`:
+A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Cursor, Kiro, OpenCode, T3 Code (which runs the agents set up in it), or any service with OpenAI's chat completions API. All keep the contract in `packages/providers/core/src/contract.ts`:
 
 - **`runTurn`** starts, continues or forks a conversation. It hands on what the agent says as one kind of event, and answers with the text, the tokens used and the cost, or fails with a `TurnFailure` that says why and whether another try may help. Interrupting it ends the agent and every program it started.
 - **`signIn`** says whether the agent is signed in, and how to do so.
 - **`models`** lists what an instance offers, as the program or service itself says, without a turn. Settings belong to a model: each has its own list of descriptors, a choice or a switch. One of them may have the role `reasoning`, which a turn's `reasoning` sets, because agents name that differently.
+- **`tools`** of a turn are functions the agent may call. A program is lent them by a small MCP server on 127.0.0.1 with a token of its own, which ends with the turn (`tool-server.ts`). A provider without the capability refuses such a turn.
 - **`isPresent`** says whether its program is on this machine, and **`capabilities`** what it can do. Callers check these, never a provider's id.
 
 A row of `provider_credentials` is an *instance*: a provider's protocol with a sign-in or key, home and address of its own. A step names an instance. The worker finds its provider by the protocol, and tells the control plane which models each instance on its machine offers. The control plane serves that with the provider as `offered`.
@@ -62,9 +62,9 @@ A turn is checked against its own model before its prompt is sent, and a setting
 ### Adding one
 
 1. Make `packages/providers/<name>` with an `info.ts` (its id, name, protocol and default model, as plain data) and an `index.ts`. The id and protocol are stored, so they never change.
-   - A program started once per turn: pass its command, how to read a line of its output and how it signs in to `cliProvider` (`provider-core/node`).
+   - A program started once per turn: pass its command, how to read a line of its output and how it signs in to `cliProvider` (`provider-core/node`). One that is talked to while its turn runs, as pi is in its RPC mode, has `hear` in place of `readLine`: it reads a line, may answer it, and says when the turn is over.
    - A program that speaks the [Agent Client Protocol](https://agentclientprotocol.com): pass its command to `acpProvider` (`provider-acp`), with the `safeguards` that keep it from acting unasked. Its models and settings come from its sessions.
-   - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` is one.
+   - Anything else: write an `AgentProvider`. `packages/providers/claude` runs its program through its vendor's SDK, `packages/providers/openai-compat` calls a service, and `packages/providers/t3` a server on the worker's machine. `packages/providers/codex` talks to `codex app-server` in the types that Codex makes of its own protocol: after a Codex update, run `pnpm --filter @factorify/provider-codex generate:protocol` and fix what no longer compiles.
 2. Name each setting's real flag or field in `turn`, and list the models with `listModels`. Check them against the program's `--help` or its current documentation, and leave out what you cannot confirm.
 3. Call `describeProvider` (`provider-testing`) from its test with a recording of what the real agent prints. It checks everything above, including that no secret of the machine reaches the agent. Tests start no real agent and use no network: `provider-testing/src/no-agents.ts` runs before every test file and leaves only the programs it names on `PATH`, with an empty home.
 4. Add it to `packages/providers/registry`: its info to `catalog.ts` and itself to `index.ts`. The types hold the two together.

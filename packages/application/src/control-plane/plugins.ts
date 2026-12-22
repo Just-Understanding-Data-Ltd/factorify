@@ -1,8 +1,9 @@
 import { Effect, Option, Result, Schema } from "effect";
-import type { PublicProviderView } from "@tx-agent-kit/agents";
-import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
-import { type Improve, ImproveSchema, RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
+import type { PublicProviderView } from "@factorify/agents";
+import { applyVerticalAnnotationView } from "@factorify/annotations";
+import { type Improve, ImproveSchema, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
+import { isJsonObject, parseJsonObject } from "@factorify/runtime";
 import {
   AnnotationViewConfigSchema,
   ControlPlaneError,
@@ -31,8 +32,6 @@ const decodeView = Schema.decodeUnknownOption(AnnotationViewConfigSchema);
 const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
 const decodeRubric = Schema.decodeUnknownOption(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownOption(VerticalArmSpecSchema);
-
-const isJsonObject = Schema.is(Schema.JsonObject);
 
 const jsonField = (item: Schema.Json, key: string): Schema.Json | undefined =>
   isJsonObject(item) ? item[key] : undefined;
@@ -227,13 +226,11 @@ export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugi
 export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): Effect.Effect<ReturnType<typeof writeVerticalPlugin>, ControlPlaneError> =>
   db.withImmediateTx(() => writeVerticalPlugin(db, plugin));
 
-export interface LoadedVerticalPlugin {
+interface LoadedVerticalPlugin {
   readonly pluginId: string;
   readonly factoriesCount: number;
   readonly warnings: ReadonlyArray<string>;
 }
-
-const decodeArmConfig = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 
 /** The plugin without the arms that its factories' agents cannot run with, each named in a warning. */
 const withoutUnusableArms = (
@@ -246,7 +243,7 @@ const withoutUnusableArms = (
     const arms = yield* Effect.filter(plugin.arms, (arm) => {
       const factory = plugin.factories.find(({ id }) => id === arm.factoryId);
       if (!factory?.workflow) return Effect.succeed(true);
-      const config = Option.getOrElse(decodeArmConfig(arm.configJson), () => ({}));
+      const config = parseJsonObject(arm.configJson);
       return checkArmAgents(factory.agents ?? [], config, providers).pipe(
         Effect.match({
           onSuccess: () => true,

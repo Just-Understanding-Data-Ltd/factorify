@@ -1,13 +1,6 @@
-import {
-  Effect,
-  Schema,
-} from "effect";
-import {
-  Query,
-} from "effect/ui";
-import {
-  WorkbenchApiError,
-} from "@wb/domain/errors";
+import { Layer, Schema } from "effect";
+import { Query } from "effect/ui";
+import { WorkbenchApiError } from "@wb/domain/errors";
 import {
   ApprovalRowSchema,
   AuditPageSchema,
@@ -22,9 +15,7 @@ import {
   SessionRowSchema,
   WorkflowHierarchyDataSchema,
 } from "@wb/domain/types";
-import {
-  ControlPlaneClient,
-} from "@wb/lib/api-client";
+import { ControlPlaneClient } from "@wb/lib/api-client";
 import {
   AnnotateTag,
   AuditTag,
@@ -46,12 +37,7 @@ export class DashboardQuery extends Query.Service<DashboardQuery>()("workbench/D
   staleTime: "10 seconds",
   tags: [DashboardTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return () => api.loadDashboard();
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.loadDashboard()));
 }
 
 export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/Schedules", {
@@ -60,12 +46,7 @@ export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/S
   staleTime: "10 seconds",
   tags: [SchedulesTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return () => api.listSchedules();
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.listSchedules()));
 }
 
 export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/Factories", {
@@ -74,12 +55,7 @@ export class FactoriesQuery extends Query.Service<FactoriesQuery>()("workbench/F
   staleTime: "1 minute",
   tags: [FactoriesTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return () => api.listFactories();
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.listFactories()));
 }
 
 /** The latest run of a factory whose runs are a typed workflow's, to show what the workflow does. */
@@ -90,12 +66,7 @@ export class FactoryShapeQuery extends Query.Service<FactoryShapeQuery>()("workb
   staleTime: "10 seconds",
   tags: [DashboardTag, WorkflowsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ factoryId }) => api.getLatestWorkflowRun(factoryId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.getLatestWorkflowRun(factoryId)));
 }
 
 export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/Approvals", {
@@ -104,12 +75,7 @@ export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/A
   staleTime: "10 seconds",
   tags: [AnnotateTag, QueueTag, DashboardTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return () => api.listApprovals();
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.listApprovals()));
 }
 
 export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/RunsList", {
@@ -129,23 +95,7 @@ export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/Run
   staleTime: "10 seconds",
   tags: [WorkflowsTag, QueueTag, AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.listRuns({
-          ...(args.factoryId ? { factoryId: args.factoryId } : {}),
-          ...(args.status ? { status: args.status } : {}),
-          ...(args.bucket ? { bucket: args.bucket } : {}),
-          ...(args.stage ? { stage: args.stage } : {}),
-          ...(args.search ? { search: args.search } : {}),
-          ...(args.cursor ? { cursor: args.cursor } : {}),
-          ...(args.rootsOnly !== undefined ? { rootsOnly: args.rootsOnly } : {}),
-          ...(args.unannotatedOnly !== undefined ? { unannotatedOnly: args.unannotatedOnly } : {}),
-          ...(args.limit !== undefined ? { limit: args.limit } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.listRuns));
 }
 
 export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery>()(
@@ -158,16 +108,7 @@ export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery
     tags: [RunDetailTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.getWorkflowHierarchy({
-          runId: args.runId,
-          ...(args.sessionId ? { sessionId: args.sessionId } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.getWorkflowHierarchy));
 }
 
 export class RunDetailQuery extends Query.Service<RunDetailQuery>()("workbench/RunDetail", {
@@ -177,12 +118,7 @@ export class RunDetailQuery extends Query.Service<RunDetailQuery>()("workbench/R
   staleTime: "10 seconds",
   tags: [RunDetailTag, AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ runId }) => api.getRunDetail(runId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ runId }) => api.getRunDetail(runId)));
 }
 
 export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandits", {
@@ -192,12 +128,7 @@ export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandi
   staleTime: "15 seconds",
   tags: [BanditsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ factoryId }) => api.loadBandits(factoryId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.loadBandits(factoryId)));
 }
 
 export class EventsLogQuery extends Query.Service<EventsLogQuery>()("workbench/EventsLog", {
@@ -207,16 +138,7 @@ export class EventsLogQuery extends Query.Service<EventsLogQuery>()("workbench/E
   staleTime: "10 seconds",
   tags: [EventsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.listEvents({
-          ...(args.eventType ? { eventType: args.eventType } : {}),
-          ...(args.cursor ? { cursor: args.cursor } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.listEvents));
 }
 
 export class SessionsListQuery extends Query.Service<SessionsListQuery>()("workbench/SessionsList", {
@@ -226,12 +148,7 @@ export class SessionsListQuery extends Query.Service<SessionsListQuery>()("workb
   staleTime: "10 seconds",
   tags: [SessionsTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ runId }) => api.listSessions(runId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ runId }) => api.listSessions(runId)));
 }
 
 export class AuditLogQuery extends Query.Service<AuditLogQuery>()("workbench/AuditLog", {
@@ -241,12 +158,20 @@ export class AuditLogQuery extends Query.Service<AuditLogQuery>()("workbench/Aud
   staleTime: "15 seconds",
   tags: [AuditTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ cursor }) => api.listAudit(cursor);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ cursor }) => api.listAudit(cursor)));
 }
 
-// --- Commands ---
+export const ReadQueriesLayer = Layer.mergeAll(
+  DashboardQuery.layer,
+  SchedulesQuery.layer,
+  FactoriesQuery.layer,
+  FactoryShapeQuery.layer,
+  ApprovalsQuery.layer,
+  RunsListQuery.layer,
+  WorkflowHierarchyQuery.layer,
+  RunDetailQuery.layer,
+  BanditsQuery.layer,
+  EventsLogQuery.layer,
+  SessionsListQuery.layer,
+  AuditLogQuery.layer,
+);

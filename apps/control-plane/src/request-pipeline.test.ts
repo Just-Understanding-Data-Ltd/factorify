@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeFactoryEventEnvelope } from "@tx-agent-kit/application/control-plane/worker";
+import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
 import { readJson, testServers } from "./test-http";
 
 const { boot } = testServers();
@@ -11,7 +11,6 @@ const cliEvent = () =>
   JSON.stringify(makeFactoryEventEnvelope({ eventType: "run_created", source: "cli", actor: "cli:test", payload: {} }));
 
 describe("control-plane request pipeline", () => {
-  // The check used to live in one route file's preamble, so it held only for routes served after it.
   it("refuses a cross-site state change on every kind of route before any handler runs", async () => {
     const { srv, base } = await start();
     const crossSite = { "Sec-Fetch-Site": "cross-site", "Content-Type": "application/json" };
@@ -28,7 +27,7 @@ describe("control-plane request pipeline", () => {
       expect(res.status, `${method} ${path}`).toBe(401);
       expect(await readJson(res, Schema.Json), `${method} ${path}`).toMatchObject({ code: "unauthorized" });
     }
-    const queues = await Effect.runPromise(srv.execRepo.listQueues());
+    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.map((q) => q.id)).toEqual(["default"]);
     expect(queues[0]?.status).toBe("active");
     expect(await Effect.runPromise(srv.schedules.listSchedules())).toEqual([]);
@@ -69,7 +68,7 @@ describe("control-plane request pipeline", () => {
       body: JSON.stringify({ queueId: "other" }),
     });
     expect(await readJson(res, Schema.Json)).toEqual({ ok: true, queueId: "default", status: "paused" });
-    const queues = await Effect.runPromise(srv.execRepo.listQueues());
+    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.find((q) => q.id === "default")?.status).toBe("paused");
   });
 });

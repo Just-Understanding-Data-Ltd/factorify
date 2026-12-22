@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { AGENT_PROTOCOLS, currentProtocol, PROVIDER_CATALOG } from "./catalog";
+import { AGENT_PROTOCOLS, currentProtocol, infoForProtocol, PROVIDER_CATALOG } from "./catalog";
 import { AGENT_PROVIDERS, providerById, providerForProtocol } from "./index";
 
 describe("the built-in providers", () => {
@@ -17,6 +17,13 @@ describe("the built-in providers", () => {
     expect(providerForProtocol("carrier-pigeon")).toBeUndefined();
   });
 
+  // The workbench shows the sentence in place of a button that could only fail.
+  it("each say how to sign in when nobody can start that from the workbench", () => {
+    for (const { info, signIn } of AGENT_PROVIDERS) {
+      expect([info.id, infoForProtocol(info.protocol)?.signInElsewhere !== undefined]).toEqual([info.id, signIn?.login === undefined]);
+    }
+  });
+
   // Databases hold these. Changing one would leave its sessions and keys without a provider.
   it("keep the names that databases, factories and older workers know them by", () => {
     const named = [
@@ -25,6 +32,8 @@ describe("the built-in providers", () => {
       ["agy", "acp"],
       ["pi", "pi-rpc"],
       ["openai-compat", "openai-compat"],
+      // What the SDK turns an agent with type "t3" into.
+      ["t3", "t3-mcp"],
     ] as const;
     for (const [id, protocol] of named) expect(providerForProtocol(protocol)?.info.id).toBe(id);
     expect(currentProtocol("acp")).toBe("agy-stream-json");
@@ -41,5 +50,6 @@ describe("the built-in providers", () => {
       if (provider.signIn) expect((await Effect.runPromise(provider.signIn.status(host))).oauthStatus, provider.info.id).not.toBe("authenticated");
     }
     expect(readdirSync(homedir())).toEqual([]);
+    expect(process.env["T3CODE_HOME"]).toBeUndefined();
   });
 });

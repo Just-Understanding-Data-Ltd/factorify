@@ -1,8 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import {
   findRunSession,
   latestRunSession,
@@ -14,14 +12,9 @@ import { agentSessions, agentThreads } from "./schema";
 import { createAgentSessionsFactory, createAgentThreadsFactory } from "./testing";
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, agentSessions);
-  createTable(raw, agentThreads);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(agentSessions, agentThreads);
   return { db, sessions: makeAgentSessions(db) };
 };
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const upsert = {
   sessionId: "ses_1",
@@ -137,8 +130,7 @@ describe("agent sessions", () => {
   });
 
   it("reports a database failure as a db_error", async () => {
-    const raw = new DatabaseSync(":memory:");
-    const exit = await Effect.runPromiseExit(makeAgentSessions(drizzle({ client: raw })).get("ses_1"));
+    const exit = await Effect.runPromiseExit(makeAgentSessions(openTestDb().db).get("ses_1"));
     expect(JSON.stringify(exit)).toContain('"code":"db_error"');
   });
 });

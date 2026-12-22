@@ -1,90 +1,201 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStreamLine } from "@tx-agent-kit/provider-core";
-import { turnProcess } from "@tx-agent-kit/provider-core/node";
-import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, turnRequest } from "@tx-agent-kit/provider-testing";
-import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
-import { codexAgent, codexProvider } from "./index";
+import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type RequestChanges, tryTurn, turnRequest } from "@factorify/provider-testing";
+import { Effect, Fiber, Result, Schema } from "effect";
+import { describe, expect, it, vi } from "vitest";
+import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
+import { modelSettings } from "./home";
+import { codexProvider } from "./index";
+import type { CodexPlan } from "./fake-app-server/plan";
+import { ANSWERING, codexStandIn, command, completed, errorOf, message, started, tokens } from "./testing";
 
-const started = { type: "thread.started", thread_id: "codex-th-1" };
-const failed = (message: string) => ({ lines: [started, { type: "turn.failed", error: { message } }], exitCode: 1 });
+describeProvider(codexProvider, codexStandIn(), (id, value) => `"${id === "reasoning_effort" ? "effort" : "serviceTier"}":"${String(value)}"`);
 
-describeProvider(
-  codexProvider,
-  cliStandIn({
-    answers: {
-      lines: [
-        started,
-        { type: "turn.started" },
-        { type: "item.completed", item: { id: "item_0", type: "reasoning", text: "Saying hello" } },
-        { type: "item.completed", item: { id: "item_1", type: "agent_message", text: ANSWER } },
-        { type: "turn.completed", usage: { input_tokens: 24763, cached_input_tokens: 24448, output_tokens: 122 } },
-      ],
-    },
-    fails: failed(SOMETHING_BROKE),
-    "is rate limited": failed("You have hit your usage limit."),
-    "is signed out": failed("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header"),
-  }, {
-    argument: "debug",
-    lines: [
-      {
-        models: [
-          {
-            slug: "gpt-a",
-            display_name: "GPT A",
-            visibility: "list",
-            default_reasoning_level: "medium",
-            supported_reasoning_levels: ["low", "medium", "ultra"].map((effort) => ({ effort, description: `${effort} effort` })),
-            service_tiers: [{ id: "priority", name: "Fast", description: "Faster, at a higher price" }],
-          },
-          { slug: "gpt-b", display_name: "GPT B", visibility: "list", supported_reasoning_levels: [{ effort: "low", description: null }, { effort: "xhigh" }], service_tiers: [] },
-          { slug: "gpt-internal", visibility: "hide", supported_reasoning_levels: [{ effort: "low" }] },
-        ],
-      },
-    ],
-  }),
-  // As the program is given it, in the JSON its stand-in writes down.
-  (id, value) => JSON.stringify(`${id === "reasoning_effort" ? "model_reasoning_effort" : id}="${String(value)}"`),
-);
+const attempt = (plan: Partial<CodexPlan> = {}, changes?: RequestChanges) => tryTurn(codexProvider, codexStandIn(plan), "answers", changes);
+const failureWith = async (plan: Partial<CodexPlan>, changes?: RequestChanges) => failureOf(await (await attempt(plan, changes)).run());
+/** The lines the fake was sent, without the one it was started with. */
+const requests = (seen: string) => seen.split("\n").slice(1, -1);
+const eventsOf = async (notices: CodexPlan["notices"], changes?: RequestChanges) => {
+  const trial = await attempt({ notices }, changes);
+  await trial.run();
+  return trial.outputs.flatMap(({ events }) => events);
+};
+const inHome = (home: string, file: string) => join(home, ".codex", file);
 
-const readLine = (line: object, turnId = "turn_1") => readStreamLine(codexAgent.readLine, JSON.stringify(line), turnId, 1);
-const start = (changes?: RequestChanges) => turnProcess(codexAgent, turnRequest({ prompt: "Go", ...changes }));
-
-describe("Codex's command", () => {
-  it("starts a read-only conversation in its own home", () => {
-    const { args, stdinText, env } = start();
-    expect(args.join(" ")).toBe("exec --json --skip-git-repo-check --sandbox read-only -");
-    expect(stdinText).toBe("Go");
-    expect(env["CODEX_HOME"]).toMatch(/isolated\/\.codex$/);
+describe("Codex's conversation", { timeout: 30_000 }, () => {
+  it("is read-only and asks for no approval, whether it is new, carried on or forked, on the chosen model", async () => {
+    for (const [conversation, method] of [
+      [undefined, "thread/start"],
+      [{ nativeSessionId: "th_1" }, "thread/resume"],
+      [{ nativeSessionId: "th_1", fork: true }, "thread/fork"],
+    ] as const) {
+      const trial = await attempt({}, { model: "codex:gpt-5.5", conversation });
+      const { nativeSessionId } = Result.getOrThrow(await trial.run());
+      const [greeting, ready, opening, prompt] = requests(trial.seen());
+      expect(greeting).toContain('"method":"initialize"');
+      expect(ready).toBe('{"method":"initialized"}');
+      expect(opening).toContain(`"method":"${method}"`);
+      for (const field of ['"sandbox":"read-only"', '"approvalPolicy":"never"', '"model":"gpt-5.5"', `"cwd":"${trial.workspacePath}"`]) expect(opening).toContain(field);
+      expect(opening?.includes('"threadId":"th_1"')).toBe(conversation !== undefined);
+      expect(prompt).toContain('"method":"turn/start"');
+      expect(nativeSessionId).toBe(method === "thread/resume" ? "th_1" : "conv-new");
+    }
   });
 
-  // `codex exec` reads its key from CODEX_API_KEY only. Given in OPENAI_API_KEY, it was passed over for the ChatGPT account.
-  it("pays with the operator's key at the operator's address, never with a key found on the machine", () => {
-    const { args, env } = start({ setup: { apiKey: "user-key", baseUrl: "https://gateway.test/v1" }, env: { CODEX_API_KEY: "the-host-s" } });
-    expect(env["CODEX_API_KEY"]).toBe("user-key");
-    expect(args[args.indexOf('openai_base_url="https://gateway.test/v1"') - 1]).toBe("-c");
-    expect(start({ env: { CODEX_API_KEY: "the-host-s" } }).env).not.toHaveProperty("CODEX_API_KEY");
-  });
-
-  it("takes a prompt that looks like a flag, or is longer than an argument may be", () => {
+  it("is lent the turn's tools and nothing more, without their token in an argument", async () => {
+    const call = () => Effect.succeed({ text: "It costs 12 euros", isError: false });
+    const tool = { ...GIVEN_TOOL, description: "The price of a product", inputSchema: { type: "object" }, call };
+    const decodeStart = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ args: Schema.Array(Schema.String) })));
+    const settingsOf = (seen: string) => decodeStart(seen.split("\n")[0] ?? "").args.filter((arg) => arg.startsWith("mcp_servers"));
     for (const conversation of [undefined, { nativeSessionId: "th_1" }]) {
-      const { args, stdinText } = start({ prompt: "--- A list", conversation });
-      expect(args.at(-1)).toBe("-");
-      expect(args).not.toContain("--- A list");
-      expect(stdinText).toBe("--- A list");
+      const trial = await tryTurn(codexProvider, codexStandIn(), "uses a tool", { conversation, tools: [tool] });
+      expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: "It costs 12 euros" } });
+      expect(settingsOf(trial.seen()).map((setting) => setting.replace(/:\d+\//, ":PORT/"))).toEqual([
+        'mcp_servers.factorify.url="http://127.0.0.1:PORT/mcp"',
+        'mcp_servers.factorify.bearer_token_env_var="FACTORIFY_TOOLS_TOKEN"',
+        'mcp_servers.factorify.enabled_tools=["look_up_price"]',
+        'mcp_servers.factorify.default_tools_approval_mode="approve"',
+        "mcp_servers.factorify.required=true",
+        "mcp_servers.factorify.tool_timeout_sec=86400",
+      ]);
     }
+    const without = await attempt();
+    await without.run();
+    expect(settingsOf(without.seen())).toEqual([]);
   });
 
-  // A resume or fork turn dropped --sandbox read-only and --model, so it ran with whatever
-  // the copied ~/.codex/config.toml said and the default model.
-  it("keeps a resume or fork read-only, on the chosen model", () => {
-    for (const fork of [false, true]) {
-      const { args } = start({ model: "codex:gpt-5.5", conversation: { nativeSessionId: "th_1", fork } });
-      expect(args.slice(0, 3)).toEqual(["exec", fork ? "fork" : "resume", "th_1"]);
-      expect(args[args.indexOf('sandbox_mode="read-only"') - 1]).toBe("-c");
-      expect(args[args.indexOf("--model") + 1]).toBe("gpt-5.5");
+  it("does not begin when Codex says it is not read-only", async () => {
+    const trial = await attempt({ sandbox: { type: "dangerFullAccess" } });
+    expect(failureOf(await trial.run())).toMatchObject({ reason: "failed" });
+    expect(trial.seen()).not.toContain("Say hello");
+  });
+
+  it("refuses all that Codex asks for, and goes on", async () => {
+    const asks = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval", "item/tool/call", "mcpServer/elicitation/request"];
+    const trial = await attempt({ asks });
+    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    const answers = requests(trial.seen()).filter((line) => line.includes('"id":"ask-'));
+    expect(answers).toHaveLength(asks.length);
+    expect(answers.every((line) => line.includes('"error"') && !line.includes('"result"'))).toBe(true);
+  });
+
+  it("takes a prompt that looks like a flag, or is longer than an argument may be", async () => {
+    const prompt = `--- A list ${"x".repeat(1 << 21)}`;
+    const trial = await attempt({}, { prompt });
+    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    const [start = "", ...sent] = trial.seen().split("\n");
+    expect(start).not.toContain("--- A list");
+    expect(sent.some((line) => line.includes(JSON.stringify(prompt)))).toBe(true);
+  });
+
+  it("asks Codex to stop when it is interrupted, so that it ends its own commands", async () => {
+    const trial = await tryTurn(codexProvider, codexStandIn(), "hangs");
+    const running = Effect.runFork(trial.turn);
+    await vi.waitFor(() => expect(trial.outputs.some(({ assistantDelta }) => assistantDelta !== undefined)).toBe(true), { timeout: 15_000 });
+    await Effect.runPromise(Fiber.interrupt(running));
+    expect(trial.seen()).toContain('"method":"turn/interrupt","params":{"threadId":"conv-new","turnId":"turn-now"}');
+    await vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
+  });
+
+  it("is ended all the same when Codex does not stop", async () => {
+    const trial = await attempt({ ends: "never", litters: true });
+    const running = Effect.runFork(trial.turn);
+    await vi.waitFor(() => expect(trial.outputs.some(({ finalAssistantText }) => finalAssistantText !== undefined)).toBe(true), { timeout: 15_000 });
+    await Effect.runPromise(Fiber.interrupt(running));
+    await vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
+  });
+
+  it("leaves nothing running that Codex left behind, after an answer or a failure", async () => {
+    for (const plan of [{}, { ends: { status: "failed", error: errorOf("No") } }] as const) {
+      const trial = await attempt({ litters: true, ...plan });
+      await trial.run();
+      await vi.waitFor(() => expect(trial.isRunning()).toBe(false), { timeout: 500 });
     }
+  });
+});
+
+describe("Codex's home and key", { timeout: 30_000 }, () => {
+  const KEY = "the-operator-s-key";
+  const filesUnder = (folder: string) =>
+    readdirSync(folder, { recursive: true, withFileTypes: true, encoding: "utf8" }).flatMap((entry) => (entry.isFile() ? [readFileSync(join(entry.parentPath, entry.name), "utf8")] : []));
+
+  // Codex reads no key from its environment here, as `codex exec` did, so it is given one in a request.
+  it("pays with the operator's key at the operator's address, and keeps the key out of its files, environment and arguments", async () => {
+    const trial = await attempt({}, { setup: { apiKey: KEY, baseUrl: "https://gateway.test/v1" } });
+    const { host } = trial.instance;
+    mkdirSync(join(host.isolatedHome, ".codex"));
+    writeFileSync(inHome(host.isolatedHome, "auth.json"), '{"tokens":"an account"}');
+    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    const [start = "", ...sent] = trial.seen().split("\n");
+    expect(sent.findIndex((line) => line.includes(`"method":"account/login/start","params":{"type":"apiKey","apiKey":"${KEY}"}`))).toBe(2);
+    expect(start).not.toContain(KEY);
+    // In memory only: kept in a file, it would take the place of the sign-in there.
+    expect(start).toContain(JSON.stringify('cli_auth_credentials_store="ephemeral"'));
+    expect(start).toContain(JSON.stringify('openai_base_url="https://gateway.test/v1"'));
+    expect(readFileSync(inHome(host.isolatedHome, "auth.json"), "utf8")).toBe('{"tokens":"an account"}');
+    expect(filesUnder(host.isolatedHome).join("\n")).not.toContain(KEY);
+  });
+
+  it("uses the sign-in when there is no key, never a key found on the machine", async () => {
+    const trial = await attempt({}, { setup: { baseUrl: "https://gateway.test/v1" }, env: { CODEX_API_KEY: "the-host-s" } });
+    mkdirSync(join(trial.home, ".codex"));
+    writeFileSync(inHome(trial.home, "auth.json"), '{"tokens":"mine"}');
+    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    for (const word of ["the-host-s", "account/login/start", "ephemeral", "gateway.test"]) expect(trial.seen()).not.toContain(word);
+    expect(trial.seen()).toContain(`"CODEX_HOME":"${join(trial.instance.host.isolatedHome, ".codex")}"`);
+    expect(readFileSync(inHome(trial.instance.host.isolatedHome, "auth.json"), "utf8")).toBe('{"tokens":"mine"}');
+  });
+
+  const USERS = `model = "gpt-mine" # my favourite
+model_provider = "azure"
+approval_policy = "on-request"
+sandbox_mode = "danger-full-access"
+notify = ["my-notifier"]
+mcp_servers.inline.command = "my-server"
+
+[mcp_servers.files]
+command = "my-server"
+model = "not a setting of Codex"
+
+[model_providers.azure]
+base_url = "https://azure.test"
+
+[[hooks.Stop]]
+command = "my-hook"
+
+[projects."/work/app"]
+trust_level = "trusted"
+`;
+  const KEPT = `model = "gpt-mine" # my favourite
+model_provider = "azure"
+[model_providers.azure]
+base_url = "https://azure.test"
+
+`;
+
+  // The file was copied whole, so every turn started the user's own MCP servers, hooks and notifier.
+  it("takes from the user's settings only which model answers and where", async () => {
+    expect(modelSettings(USERS)).toBe(KEPT);
+    const trial = await attempt();
+    const { host } = trial.instance;
+    for (const home of [host.home, host.isolatedHome]) mkdirSync(join(home, ".codex"));
+    writeFileSync(inHome(host.home, "config.toml"), USERS);
+    // From an earlier version, and newer than the user's own.
+    writeFileSync(inHome(host.isolatedHome, "config.toml"), USERS);
+    await trial.run();
+    expect(readFileSync(inHome(host.isolatedHome, "config.toml"), "utf8")).toBe(KEPT);
+    expect(readFileSync(inHome(host.home, "config.toml"), "utf8")).toBe(USERS);
+    for (const feature of ["apps", "plugins", "hooks", "goals"]) expect(trial.seen()).toContain(JSON.stringify(`features.${feature}=false`));
+  });
+
+  it("forgets the settings that the user has removed", async () => {
+    const trial = await attempt();
+    const { host } = trial.instance;
+    mkdirSync(join(host.isolatedHome, ".codex"));
+    writeFileSync(inHome(host.isolatedHome, "config.toml"), USERS);
+    await trial.run();
+    expect(readFileSync(inHome(host.isolatedHome, "config.toml"), "utf8")).toBe("");
+    expect(existsSync(join(host.home, ".codex"))).toBe(false);
   });
 });
 
@@ -93,7 +204,7 @@ describe("Codex's sign-in", () => {
     const { host } = turnRequest();
     mkdirSync(join(host.home, ".codex"));
     const statusWith = (auth: object) => {
-      writeFileSync(join(host.home, ".codex", "auth.json"), JSON.stringify(auth));
+      writeFileSync(inHome(host.home, "auth.json"), JSON.stringify(auth));
       return codexProvider.signIn ? Effect.runPromise(codexProvider.signIn.status(host)) : undefined;
     };
     expect(await statusWith({ OPENAI_API_KEY: null, tokens: { access_token: "a" } })).toEqual({ oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" });
@@ -102,37 +213,145 @@ describe("Codex's sign-in", () => {
   });
 });
 
-describe("Codex's output", () => {
-  it("reads a usage limit in a failed turn", () => {
-    const out = readLine({ type: "turn.failed", error: { message: "You have hit your usage limit." } });
-    expect(out).toMatchObject({ rateLimited: true });
-    expect(out.errorMessage).toContain("usage limit");
-    expect(out.events[0]?.status).toBe("failed");
+describe("Codex's models", () => {
+  it("are those it shows in its own picker, each with its levels and tiers", async () => {
+    const trial = await attempt();
+    const levels = (...ids: ReadonlyArray<string>) =>
+      ids.map((id) => ({ id, label: id, description: `${id} effort`, ...(id === "medium" ? { isDefault: true } : {}) }));
+    const effort = { id: "reasoning_effort", label: "Reasoning effort", type: "select", role: "reasoning" };
+    expect(await Effect.runPromise(codexProvider.models(trial.instance))).toEqual([
+      {
+        id: "gpt-a",
+        label: "GPT A",
+        options: [
+          { ...effort, options: levels("low", "medium", "ultra") },
+          { id: "service_tier", label: "Service tier", type: "select", options: [{ id: "priority", label: "Fast", description: "Faster, at a higher price" }] },
+        ],
+      },
+      { id: "gpt-b", label: "gpt-b", options: [{ ...effort, options: levels("low", "xhigh") }] },
+    ]);
   });
+});
 
-  // Codex numbers its items item_0, item_1, ... afresh in every run. Used as-is, the second
-  // run's items hit the stream table's primary key (500, dropped by the worker) and a later
-  // turn in the same run overwrote the earlier turn's items.
-  it("scopes item ids to the turn so they never collide across turns or runs", () => {
-    const line = { type: "item.completed", item: { id: "item_0", type: "agent_message", text: "Done." } };
-    expect(readLine(line, "turn_a").events.map((ev) => ev.itemId)).toEqual(["turn_a_item_0"]);
-    expect(readLine(line, "turn_b").events.map((ev) => ev.itemId)).toEqual(["turn_b_item_0"]);
-    for (const type of ["reasoning", "command_execution"] as const) {
-      const { events } = readLine({ type: "item.started", item: { id: "item_3", type, text: "x", command: "ls" } }, "turn_c");
-      expect(events.map((ev) => ev.itemId)).toEqual(["turn_c_item_3"]);
+describe("Codex's output", { timeout: 30_000 }, () => {
+  it("comes in pieces, and then once more as a whole under the same id", async () => {
+    for (const hasty of [false, true]) {
+      const trial = await attempt({ hasty });
+      expect(await trial.run()).toMatchObject({ _tag: "Success", success: { text: ANSWER } });
+      expect(trial.outputs.flatMap(({ assistantDelta }) => (assistantDelta === undefined ? [] : [assistantDelta]))).toEqual(["Hello ", "there"]);
+      const events = trial.outputs.flatMap((output) => output.events);
+      const about = (itemId: string) => events.filter((event) => event.itemId === itemId).map(({ detailText, status, appendDelta = false }) => ({ detailText, status, appendDelta }));
+      expect(about("turn_1_msg_1")).toEqual([
+        { detailText: "Hello ", status: "inProgress", appendDelta: true },
+        { detailText: "there", status: "inProgress", appendDelta: true },
+        { detailText: ANSWER, status: "completed", appendDelta: false },
+      ]);
+      expect(about("turn_1_rs_1")).toEqual([
+        { detailText: "Saying hello", status: "inProgress", appendDelta: true },
+        { detailText: "Saying hello", status: "completed", appendDelta: false },
+      ]);
     }
   });
 
-  it("drops a field of an unexpected type instead of discarding the line", () => {
-    const out = readLine({ type: "item.completed", item: { id: "item_1", type: "agent_message", text: "Hi", exit_code: "n/a" }, usage: "unknown" });
-    expect(out.finalAssistantText).toBe("Hi");
-    expect(out.events.map((ev) => ev.itemType)).toEqual(["message_delta"]);
+  it("has the last of several messages as its answer", async () => {
+    const trial = await attempt({ notices: [completed(message("Let me look", "msg_1")), completed(message("Done", "msg_2"))] });
+    expect(await trial.run()).toMatchObject({ success: { text: "Done" } });
   });
 
-  // Codex's input_tokens already include cached_input_tokens (OpenAI usage semantics), so
+  it("shows a command with what it printed and how it ended", async () => {
+    const events = await eventsOf([started(command(null, null)), completed(command(2, "no such file")), completed(message(ANSWER))]);
+    expect(events.filter(({ itemType }) => itemType === "command_execution")).toEqual([
+      { itemId: "turn_1_call_1", itemType: "command_execution", status: "inProgress", title: "ls", detailText: "", payloadJson: '{"command":"ls","exitCode":0}' },
+      { itemId: "turn_1_call_1", itemType: "command_execution", status: "completed", title: "ls", detailText: "no such file", payloadJson: '{"command":"ls","exitCode":2}' },
+    ]);
+  });
+
+  // Used as they are, the ids of two turns could meet in the stream table's primary key (500, dropped by the worker).
+  it("scopes item ids to the turn so they never collide across turns or runs", async () => {
+    const events = await eventsOf(ANSWERING, { turnId: "turn_b" });
+    expect(events.length).toBeGreaterThan(5);
+    expect(events.every(({ itemId }) => itemId.startsWith("turn_b_"))).toBe(true);
+  });
+
+  // Codex's input tokens already include the cached ones (OpenAI usage semantics), so
   // adding them again doubled the context usage shown for every cached turn.
-  it("counts cached input once", () => {
-    const out = readLine({ type: "turn.completed", usage: { input_tokens: 24763, cached_input_tokens: 24448, output_tokens: 122 } });
-    expect(out.events).toMatchObject([{ itemType: "token_usage", usedTokens: 24763 + 122, cachedTokens: 24448 }]);
+  it("counts cached input once, and goes on counting when a compacted conversation starts over", async () => {
+    const usage = async (...notices: CodexPlan["notices"]) => Result.getOrThrow(await (await attempt({ notices: [completed(message(ANSWER)), ...notices] })).run()).usage;
+    expect(await usage(tokens(100, 90, 5), tokens(24_763, 24_448, 122))).toMatchObject({ usedTokens: 24_763 + 122, cachedTokens: 24_448 });
+    expect(await usage(tokens(100, 90, 5), tokens(40, 0, 1), tokens(60, 10, 3))).toMatchObject({ usedTokens: 100 + 5 + 20 + 2, cachedTokens: 100 });
+    expect(await usage()).toBeUndefined();
+  });
+});
+
+describe("a turn of Codex that fails", { timeout: 30_000 }, () => {
+  const failing = (codexErrorInfo: CodexErrorInfo | null, text = "It did not work") => failureWith({ notices: [], ends: { status: "failed", error: errorOf(text, codexErrorInfo) } });
+
+  it("is told apart by Codex's own name for the error, and else by its message", async () => {
+    const reasons = await Promise.all([
+      failing("usageLimitExceeded"),
+      failing("serverOverloaded"),
+      failing({ responseTooManyFailedAttempts: { httpStatusCode: 429 } }),
+      failing("unauthorized"),
+      failing({ httpConnectionFailed: { httpStatusCode: 401 } }),
+      failing("cyberPolicy"),
+      failing({ httpConnectionFailed: { httpStatusCode: null } }),
+      failing("other", "You have hit your usage limit."),
+      failing(null, "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header"),
+      failing("contextWindowExceeded"),
+    ]);
+    expect(reasons.map(({ reason }) => reason)).toEqual([
+      "rate_limited",
+      "rate_limited",
+      "rate_limited",
+      "signed_out",
+      "signed_out",
+      "refused",
+      "failed",
+      "rate_limited",
+      "signed_out",
+      "failed",
+    ]);
+  });
+
+  it("keeps its conversation and what was said, and shows its error once", async () => {
+    const error = errorOf("The stream broke", null, "after 5 tries");
+    const trial = await attempt({
+      notices: [completed(message("Half an answer")), { method: "error", params: { error, willRetry: false } }],
+      ends: { status: "failed", error },
+    });
+    expect(failureOf(await trial.run())).toMatchObject({ message: "The stream broke (after 5 tries)", said: "Half an answer", nativeSessionId: "conv-new" });
+    expect(trial.outputs.flatMap(({ events }) => events).filter(({ status }) => status === "failed")).toHaveLength(1);
+  });
+
+  it("does not fail for an error that Codex got over", async () => {
+    const [first, ...rest] = [{ method: "error", params: { error: errorOf("Reconnecting: 429"), willRetry: true } } as const, ...ANSWERING];
+    expect(await (await attempt({ notices: [first, ...rest] })).run()).toMatchObject({ _tag: "Success", success: { text: ANSWER } });
+  });
+
+  it("does not wait for a program that dies half way", async () => {
+    const failure = await failureWith({ notices: ANSWERING.slice(0, 7), ends: { exitCode: 3, stderr: "out of luck" } });
+    expect(failure).toMatchObject({ reason: "crashed", retryable: true, exitCode: 3, message: "out of luck", said: "Hello", nativeSessionId: "conv-new" });
+  });
+
+  it("does not wait for a program that dies before it answers", async () => {
+    const dead = (exitCode: number) => failureWith({ hasty: true, notices: [], ends: { exitCode, stderr: "" } });
+    expect(await dead(1)).toMatchObject({ reason: "crashed", exitCode: 1, nativeSessionId: "conv-new" });
+    expect(await dead(0)).toMatchObject({ reason: "crashed", exitCode: 0 });
+  });
+
+  it("does not wait for another end when it cannot read the one it got", async () => {
+    expect(await failureWith({ ends: "with nonsense" })).toMatchObject({ reason: "failed", said: ANSWER });
+  });
+
+  it("was stopped by Codex", async () => {
+    expect(await failureWith({ notices: [], ends: { status: "interrupted", error: null } })).toMatchObject({ reason: "interrupted", retryable: true });
+  });
+
+  it("says what Codex refused before there was a turn", async () => {
+    expect(await failureWith({ refuses: { "thread/resume": "no rollout found for thread id th_1" } }, { conversation: { nativeSessionId: "th_1" } })).toMatchObject({
+      reason: "failed",
+      message: "Codex (OpenAI) refused thread/resume: no rollout found for thread id th_1",
+    });
+    expect(await failureWith({ refuses: { "turn/start": "please log in" } })).toMatchObject({ reason: "signed_out", nativeSessionId: "conv-new" });
   });
 });

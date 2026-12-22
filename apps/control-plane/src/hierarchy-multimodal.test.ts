@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import {
   makeSqliteWorkflowOrchestrator,
   openSqliteDb,
   runMigrations,
-} from "@tx-agent-kit/application/control-plane";
-import { articleWorker, Claimed, must, readJson, testServers } from "./test-http";
+} from "@factorify/application/control-plane";
+import { must } from "@factorify/testing/testing";
+import { articleWorker, Claimed, postJson, readJson, testServers } from "./test-http";
 
 const PNG_1X1 = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",
@@ -37,11 +38,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(cfgJson.config.providerPacing.enabled).toBe(false);
 
     // Create a new queue -> no spend cap by default, persisted to SQLite & synced to config.toml
-    const qRes = await fetch(`${base}/v1/queues`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: "video-render", kind: "resource", maxConcurrency: 2 }),
-    });
+    const qRes = await postJson(`${base}/v1/queues`, { id: "video-render", kind: "resource", maxConcurrency: 2 });
     expect(qRes.status).toBe(201);
     const qJson = await readJson(
       qRes,
@@ -64,101 +61,67 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     const { base } = await boot({ workerBearerToken: "test-worker-secret" });
 
     // Push two root runs
-    const pushRes = await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        factoryId: "example-editorial",
-        items: [
-          { runId: "run_root_1", title: "Root Workflow", payloadJson: '{"topic":"alpha"}' },
-          { runId: "run_other_1", title: "Other Workflow", payloadJson: '{"topic":"beta"}' },
-        ],
-      }),
+    const pushRes = await postJson(`${base}/v1/queues/default/push`, {
+      factoryId: "example-editorial",
+      items: [
+        { runId: "run_root_1", title: "Root Workflow", payloadJson: '{"topic":"alpha"}' },
+        { runId: "run_other_1", title: "Other Workflow", payloadJson: '{"topic":"beta"}' },
+      ],
     });
     expect(pushRes.status).toBe(200);
 
     // worker-1 claims the root, so it holds the lease its activity writes name.
-    const workerAuth = { "Content-Type": "application/json", Authorization: "Bearer test-worker-secret" };
-    await fetch(`${base}/v1/workers/register`, {
-      method: "POST",
-      headers: workerAuth,
-      body: JSON.stringify({ workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }),
-    });
-    const claimed = await readJson(fetch(`${base}/v1/workers/worker-1/claim`, { method: "POST", headers: workerAuth, body: "{}" }), Claimed);
+    const workerAuth = { Authorization: "Bearer test-worker-secret" };
+    await postJson(`${base}/v1/workers/register`, { workerId: "worker-1", hostSlug: "studio", name: "Studio", capabilities: [], workflows: ["article@1"] }, workerAuth);
+    const claimed = await readJson(postJson(`${base}/v1/workers/worker-1/claim`, {}, workerAuth), Claimed);
     expect(claimed.job).toMatchObject({ id: "run_root_1", attempts: 1 });
 
     // Spawn child & grandchild sub-workflows
-    const childRes = await fetch(`${base}/v1/runs/run_root_1/children`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        parentStageId: "generate",
-        factoryId: "example-editorial",
-        runId: "run_child_1",
-        title: "Scene 1 Sub-Workflow",
-        payloadJson: '{"scene":1}',
-      }),
+    const childRes = await postJson(`${base}/v1/runs/run_root_1/children`, {
+      parentStageId: "generate",
+      factoryId: "example-editorial",
+      runId: "run_child_1",
+      title: "Scene 1 Sub-Workflow",
+      payloadJson: '{"scene":1}',
     });
     expect(childRes.status).toBe(201);
     const childJson = await readJson(childRes, Schema.Struct({ depth: Schema.Number, rootRunId: Schema.String }));
     expect(childJson.depth).toBe(1);
     expect(childJson.rootRunId).toBe("run_root_1");
 
-    const grandRes = await fetch(`${base}/v1/runs/run_child_1/children`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        parentStageId: "render",
-        factoryId: "example-editorial",
-        runId: "run_grand_1",
-        title: "Clip 1A Grandchild",
-        payloadJson: '{"clip":"1a"}',
-      }),
+    const grandRes = await postJson(`${base}/v1/runs/run_child_1/children`, {
+      parentStageId: "render",
+      factoryId: "example-editorial",
+      runId: "run_grand_1",
+      title: "Clip 1A Grandchild",
+      payloadJson: '{"clip":"1a"}',
     });
     expect(grandRes.status).toBe(201);
 
     // Record Temporal-style activities for the claimed attempt (one failed, then one completed)
-    const act1 = await fetch(`${base}/v1/runs/run_root_1/activities`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer test-worker-secret",
-      },
-      body: JSON.stringify({
-        stageId: "generate",
-        activityName: "generate-script",
-        activityKind: "agent",
-        status: "failed",
-        workerId: "worker-1",
-        attempt: 1,
-        failureJson: '{"message":"timeout"}',
-      }),
-    });
+    const act1 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
+      stageId: "generate",
+      activityName: "generate-script",
+      activityKind: "agent",
+      status: "failed",
+      workerId: "worker-1",
+      attempt: 1,
+      failureJson: '{"message":"timeout"}',
+    }, { Authorization: "Bearer test-worker-secret" });
     expect(act1.status).toBe(200);
-    const act2 = await fetch(`${base}/v1/runs/run_root_1/activities`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer test-worker-secret",
-      },
-      body: JSON.stringify({
-        stageId: "generate",
-        activityName: "generate-script",
-        activityKind: "agent",
-        status: "completed",
-        workerId: "worker-1",
-        attempt: 1,
-        durationMs: 1240,
-        outputJson: '{"ok":true}',
-      }),
-    });
+    const act2 = await postJson(`${base}/v1/runs/run_root_1/activities`, {
+      stageId: "generate",
+      activityName: "generate-script",
+      activityKind: "agent",
+      status: "completed",
+      workerId: "worker-1",
+      attempt: 1,
+      durationMs: 1240,
+      outputJson: '{"ok":true}',
+    }, { Authorization: "Bearer test-worker-secret" });
     expect(act2.status).toBe(200);
     // The attempt finishes, so the operator can resume the run below.
-    const done = await fetch(`${base}/v1/workers/worker-1/complete`, {
-      method: "POST",
-      headers: workerAuth,
-      body: JSON.stringify({ runId: "run_root_1", attempt: 1, stageId: "generate", ok: true, durationMs: 1300 }),
-    });
+    const done = await postJson(`${base}/v1/workers/worker-1/complete`, { runId: "run_root_1", attempt: 1, stageId: "generate", ok: true, durationMs: 1300 }, workerAuth);
     expect(done.status).toBe(200);
 
     // Upload valid PNG & MP4 attachments
@@ -198,47 +161,32 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(spoofRes.status).toBe(400);
 
     // Reject cross-run attachment IDOR
-    const idorRes = await fetch(`${base}/v1/runs/run_other_1/resume`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "resume",
-        prompt: "steal attachment",
-        attachmentIds: [pngJson.attachment.artifactId],
-      }),
+    const idorRes = await postJson(`${base}/v1/runs/run_other_1/resume`, {
+      mode: "resume",
+      prompt: "steal attachment",
+      attachmentIds: [pngJson.attachment.artifactId],
     });
     expect(idorRes.status).toBe(400);
     expect(await idorRes.text()).toContain(pngJson.attachment.artifactId);
 
     // Seed canonical <-> native session mapping
-    const sessRes = await fetch(`${base}/v1/sessions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer test-worker-secret",
-      },
-      body: JSON.stringify({
-        sessionId: "ses_canon_1",
-        runId: "run_root_1",
-        stageId: "generate",
-        protocol: "claude-agent-rpc",
-        providerId: "claude",
-        nativeSessionId: "claude-uuid-999",
-        status: "paused",
-      }),
-    });
+    const sessRes = await postJson(`${base}/v1/sessions`, {
+      sessionId: "ses_canon_1",
+      runId: "run_root_1",
+      stageId: "generate",
+      protocol: "claude-agent-rpc",
+      providerId: "claude",
+      nativeSessionId: "claude-uuid-999",
+      status: "paused",
+    }, { Authorization: "Bearer test-worker-secret" });
     expect(sessRes.status).toBe(200);
 
     // Multimodal Resume (preserves canonical + native session ID)
-    const resumeRes = await fetch(`${base}/v1/runs/run_root_1/resume`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "resume",
-        sessionId: "ses_canon_1",
-        prompt: "Use the attached reference frame and clip pacing",
-        attachmentIds: [pngJson.attachment.artifactId, mp4Json.attachment.artifactId],
-      }),
+    const resumeRes = await postJson(`${base}/v1/runs/run_root_1/resume`, {
+      mode: "resume",
+      sessionId: "ses_canon_1",
+      prompt: "Use the attached reference frame and clip pacing",
+      attachmentIds: [pngJson.attachment.artifactId, mp4Json.attachment.artifactId],
     });
     expect(resumeRes.status).toBe(200);
     const resumeJson = await readJson(
@@ -250,15 +198,11 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(resumeJson.attachmentCount).toBe(2);
 
     // Multimodal Fork (creates child canonical session linked to parent)
-    const forkRes = await fetch(`${base}/v1/runs/run_root_1/resume`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "fork",
-        sessionId: "ses_canon_1",
-        forkFromTurn: 0,
-        prompt: "Try an alternate hook from turn 0",
-      }),
+    const forkRes = await postJson(`${base}/v1/runs/run_root_1/resume`, {
+      mode: "fork",
+      sessionId: "ses_canon_1",
+      forkFromTurn: 0,
+      prompt: "Try an alternate hook from turn 0",
     });
     expect(forkRes.status).toBe(200);
     const forkJson = await readJson(
@@ -304,58 +248,42 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(hgJson.breadcrumb.map((b) => b.id)).toEqual(["run_root_1", "run_child_1", "run_grand_1"]);
 
     // T3-style live streaming items (delta append + tool call + context compaction)
-    const st1 = await fetch(`${base}/v1/runs/run_root_1/stream-events`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer test-worker-secret" },
-      body: JSON.stringify({
-        itemId: "itm_msg_1",
-        sessionId: "ses_canon_1",
-        stageId: "generate",
-        protocol: "claude-agent-rpc",
-        itemType: "message_delta",
-        status: "inProgress",
-        detailText: "Analyzing ",
-        usedTokens: 64000,
-        maxTokens: 200000,
-      }),
-    });
+    const st1 = await postJson(`${base}/v1/runs/run_root_1/stream-events`, {
+      itemId: "itm_msg_1",
+      sessionId: "ses_canon_1",
+      stageId: "generate",
+      protocol: "claude-agent-rpc",
+      itemType: "message_delta",
+      status: "inProgress",
+      detailText: "Analyzing ",
+      usedTokens: 64000,
+      maxTokens: 200000,
+    }, { Authorization: "Bearer test-worker-secret" });
     expect(st1.status).toBe(200);
-    const st2 = await fetch(`${base}/v1/runs/run_root_1/stream-events`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer test-worker-secret" },
-      body: JSON.stringify({
-        itemId: "itm_msg_1",
-        sessionId: "ses_canon_1",
-        stageId: "generate",
-        itemType: "message_delta",
-        status: "completed",
-        detailText: "hook pacing.",
-        appendDelta: true,
-      }),
-    });
+    const st2 = await postJson(`${base}/v1/runs/run_root_1/stream-events`, {
+      itemId: "itm_msg_1",
+      sessionId: "ses_canon_1",
+      stageId: "generate",
+      itemType: "message_delta",
+      status: "completed",
+      detailText: "hook pacing.",
+      appendDelta: true,
+    }, { Authorization: "Bearer test-worker-secret" });
     expect(st2.status).toBe(200);
     const st2Json = await readJson(st2, Schema.Struct({ item: Schema.Struct({ detail_text: Schema.String }) }));
     expect(st2Json.item.detail_text).toBe("Analyzing hook pacing.");
 
-    const cmpRes = await fetch(`${base}/v1/runs/run_root_1/compact`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: "ses_canon_1", stageId: "generate" }),
-    });
+    const cmpRes = await postJson(`${base}/v1/runs/run_root_1/compact`, { sessionId: "ses_canon_1", stageId: "generate" });
     expect(cmpRes.status).toBe(200);
     const cmpJson = await readJson(cmpRes, Schema.Struct({ beforeTokens: Schema.Number, afterTokens: Schema.Number }));
     expect(cmpJson.beforeTokens).toBe(64000);
     expect(cmpJson.afterTokens).toBeLessThan(64000);
 
     // Provider quota pacing endpoints
-    const pqPost = await fetch(`${base}/v1/bandits/provider-quotas`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        providerId: "claude",
-        weeklyRemainingPct: 80,
-        weeklyResetAt: "2026-12-28T00:00:00Z",
-      }),
+    const pqPost = await postJson(`${base}/v1/bandits/provider-quotas`, {
+      providerId: "claude",
+      weeklyRemainingPct: 80,
+      weeklyResetAt: "2026-12-28T00:00:00Z",
     });
     expect(pqPost.status).toBe(200);
     const pqGet = await fetch(`${base}/v1/bandits/provider-quotas`);

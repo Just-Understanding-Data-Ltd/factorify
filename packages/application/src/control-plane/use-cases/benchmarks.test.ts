@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { makeBenchmarks } from "@tx-agent-kit/factories";
+import { makeBenchmarks } from "@factorify/factories";
 import { describe, expect, it } from "vitest";
 import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import {
@@ -13,9 +13,8 @@ import {
 } from "./benchmarks";
 import { failureCode, openUseCaseTestDb } from "./testing";
 
-// The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async () => {
-  const testDb = await Effect.runPromise(openUseCaseTestDb);
+  const testDb = await Effect.runPromise(openUseCaseTestDb());
   testDb.db.raw.exec(
     `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
      VALUES ('demo-fac', 'Demo Factory', '1.0.0', 'video/mp4', 'article', 1, 'rubric-default', datetime('now'));

@@ -1,14 +1,14 @@
 /**
- * The studio worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
+ * The worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
  * packages/worker calls. The worker keeps no policy of its own: which control-plane failures it
  * retries, when it renews a lease, how long it may take to stop, what it
  * reports for an aborted attempt, which folder a run's steps work in and which operator turn
  * is pending are all decided here.
  */
 import { join } from "node:path";
-import { isSafeRunId } from "@tx-agent-kit/factory-runs";
-import { AGENT_KILL_GRACE_MS } from "@tx-agent-kit/provider-core";
-import { checkAiSpendPreflight } from "@tx-agent-kit/spend";
+import { isSafeRunId } from "@factorify/factory-runs";
+import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
+import { checkAiSpendPreflight } from "@factorify/spend";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
@@ -43,12 +43,12 @@ export const nextRenewDelayMs = (configuredIntervalMs: number, grantedTtlSec: nu
   grantedTtlSec === undefined ? configuredIntervalMs : Math.min(configuredIntervalMs, (grantedTtlSec * 1_000) / 3);
 
 /** launchd sends SIGKILL this long after SIGTERM unless the plist sets ExitTimeOut. */
-export const LAUNCHD_STOP_TIMEOUT_MS = 20_000;
+const LAUNCHD_STOP_TIMEOUT_MS = 20_000;
 
 const STOP_MARGIN_MS = 1_000;
 const STOP_CALL_TIMEOUT_MS = 2_000;
 
-export interface ShutdownBudget {
+interface ShutdownBudget {
   /** Request timeout for telling the control plane the worker is draining. */
   readonly drainTimeoutMs: number;
   /** How long in-flight jobs may finish before they are aborted. */
@@ -122,7 +122,7 @@ export const completionFailureKind = (errorSignature: string | undefined): "stag
       : "stage";
 
 /** The completion the worker sends for an attempt it aborted. */
-export interface AbortedAttemptReport {
+interface AbortedAttemptReport {
   readonly runId: string;
   readonly attempt: number;
   readonly stageId: string;

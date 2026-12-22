@@ -3,7 +3,7 @@
  * per-factory layout of the annotation screen.
  */
 import { Effect } from "effect";
-import { computeJudgeAlignment } from "@tx-agent-kit/rubrics";
+import { computeJudgeAlignment } from "@factorify/rubrics";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/annotations";
 

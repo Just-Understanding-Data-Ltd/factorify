@@ -1,32 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { evaluateApprovalGate } from "./approval-gate";
+import { evaluateApprovalGate, type ApprovalGateConfig } from "./approval-gate";
+
+const auto = (autoApproveIf: ApprovalGateConfig["autoApproveIf"], score: number | undefined, blockerCount = 0) =>
+  evaluateApprovalGate({ mode: "auto_approve", ...(autoApproveIf ? { autoApproveIf } : {}) }, { rubricScore0to100: score, blockerCount }).action;
 
 describe("the factory's approval rule", () => {
-  it("evaluates auto_approve vs needs_human_approve deterministically", () => {
-    const autoPass = evaluateApprovalGate(
-      {
-        mode: "auto_approve",
-        autoApproveIf: { minRubricScore: 85, maxBlockers: 0, requireDeterministicPass: true },
-        fallbackOnConditionFail: "needs_human_approve",
-      },
-      { rubricScore0to100: 91, blockerCount: 0, deterministicPassed: true },
-    );
-    expect(autoPass.action).toBe("auto_approved");
-
-    const fallbackHuman = evaluateApprovalGate(
-      {
-        mode: "auto_approve",
-        autoApproveIf: { minRubricScore: 85, maxBlockers: 0, requireDeterministicPass: true },
-        fallbackOnConditionFail: "needs_human_approve",
-      },
-      { rubricScore0to100: 78, blockerCount: 1, deterministicPassed: true },
-    );
-    expect(fallbackHuman.action).toBe("needs_human_approve");
+  it("passes work that reaches the score with no blockers, and asks a person about the rest", () => {
+    const rule = { minRubricScore: 85, maxBlockers: 0 };
+    expect(auto(rule, 91)).toBe("auto_approved");
+    expect(auto(rule, 78)).toBe("needs_human_approve");
+    expect(auto(rule, 91, 1)).toBe("needs_human_approve");
   });
 
-  it("auto_approve passes unscored work unless the gate names a score to reach", () => {
-    const unscored = { rubricScore0to100: undefined, blockerCount: 0, deterministicPassed: true };
-    expect(evaluateApprovalGate({ mode: "auto_approve", autoApproveIf: { maxBlockers: 0 } }, unscored).action).toBe("auto_approved");
-    expect(evaluateApprovalGate({ mode: "auto_approve", autoApproveIf: { minRubricScore: 80 } }, unscored).action).toBe("needs_human_approve");
+  it("always asks a person when the factory's reviews are a person's", () => {
+    expect(evaluateApprovalGate({ mode: "needs_human_approve" }, { rubricScore0to100: 100, blockerCount: 0 }).action).toBe("needs_human_approve");
+  });
+
+  it("passes unscored work unless the rule names a score to reach", () => {
+    expect(auto({ maxBlockers: 0 }, undefined)).toBe("auto_approved");
+    expect(auto({ minRubricScore: 80 }, undefined)).toBe("needs_human_approve");
   });
 });

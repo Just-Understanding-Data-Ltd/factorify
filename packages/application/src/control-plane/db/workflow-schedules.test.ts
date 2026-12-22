@@ -1,25 +1,22 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeWorkflowSchedules } from "@tx-agent-kit/factories";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { makeWorkflowSchedules } from "@factorify/factories";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { must } from "@factorify/testing/testing";
 import { tickSchedules } from "../maintenance";
+import { queueRules } from "../queue-limit";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
-import { runMigrations } from "./migrations";
-import { openSqliteDb, type SqliteDb } from "./sqlite";
+import type { SqliteDb } from "./sqlite";
+import { openTestDb } from "../use-cases/testing";
 
 // The factories domain's schedule service against the live control-plane DDL: overlap policies
 // read the runs a schedule created from factory_runs.
 
-const must = <A>(value: A | null | undefined, what: string): A => {
-  if (value === null || value === undefined) throw new Error(`Expected ${what}`);
-  return value;
-};
-
 const CATCH_UP_WINDOW_SEC = 3600;
 
 const openDb = async (): Promise<SqliteDb> => {
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
+  const db = await Effect.runPromise(openTestDb());
   await Effect.runPromise(addFactories(db, "example-editorial"));
   return db;
 };
@@ -245,8 +242,7 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   it("treats a batch as still running while any of its runs is active", async () => {
-    // Only the batch's last run id was checked. If it finished first, the next tick fired a
-    // new batch on top of runs still in flight, and cancel_other left them running.
+    // The last run of a batch may finish before the others.
     const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);
     for (const policy of ["skip", "cancel_other"] as const) {
@@ -310,7 +306,7 @@ describe("workflow schedules on the control-plane database", () => {
       deps.workerRegistry.register({ workerId: "w1", hostSlug: "studio", name: "w1", capabilities: [], workflows: ["article@1"], maxConcurrency: 4 }),
     );
     const job = must(
-      await Effect.runPromise(deps.execRepo.claimNextRun("w1", { leaseTtlSec: 3600, dailySpendCapMillicents: null, now: new Date() })),
+      (await Effect.runPromise(deps.execRepo.claimNextRun("w1", { leaseTtlSec: 3600, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now: new Date() }))).claimed,
       "a claimed run",
     ).job;
     const [sleeping, queued] = earlier.filter((id) => id !== job.id);

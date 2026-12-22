@@ -1,12 +1,24 @@
 /** Opening a conversation with an agent and choosing its settings: everything before the prompt. */
-import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, type TurnSettings } from "@tx-agent-kit/provider-core";
+import type { AgentRequestMethod, AgentRequestParamsByMethod, InitializeRequest, NewSessionRequest } from "@agentclientprotocol/sdk";
+import { chosenModel, type TurnFailure, turnFailure, type TurnLog, reasonOf, type TurnSettings } from "@factorify/provider-core";
+import type { AgentRefusal } from "@factorify/provider-core/node";
 import { Effect, Option, type Schema } from "effect";
 import type { AcpAgent } from "./index";
-import { type AgentRefusal, type Connection, errorText } from "./connection";
+import { type Connection, errorText } from "./connection";
 import { choicesOf, modelOption } from "./settings";
-import { AUTH_REQUIRED, type ConfigOption, configOptionsOf, decodeCreated, decodeInitialized, decodeOpened, type OpenedSession, PROTOCOL_VERSION } from "./wire";
+import { AUTH_REQUIRED, type ConfigOption, configOptionsOf, decodeCreated, decodeInitialized, type OpenedSession, openedSession, PROTOCOL_VERSION } from "./wire";
 
 const SIGN_IN_TIMEOUT = "15 seconds";
+
+const WHO_WE_ARE: InitializeRequest = {
+  protocolVersion: PROTOCOL_VERSION,
+  // It works with its own tools, in its own sandbox: ours are not offered.
+  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+  clientInfo: { name: "factorify", version: "1" },
+};
+
+/** Where a conversation works, and the tool servers it is given. */
+const surroundings = (cwd: string) => ({ cwd, mcpServers: [] }) satisfies NewSessionRequest;
 
 export interface Session {
   readonly id: string;
@@ -18,22 +30,23 @@ const failureFrom =
   ({ info }: AcpAgent, log: TurnLog) =>
   (cause: AgentRefusal | TurnFailure): TurnFailure => {
     if (cause._tag === "TurnFailure") return cause;
-    const message = errorText(cause.error);
-    if (cause.error.code === AUTH_REQUIRED) return turnFailure("signed_out", `${info.displayName} is not signed in: ${message}`, log.facts());
+    const message = errorText(cause);
+    if (cause.code === AUTH_REQUIRED) return turnFailure("signed_out", `${info.displayName} is not signed in: ${message}`, log.facts());
     return turnFailure(reasonOf(message) ?? "failed", `${info.displayName} refused ${cause.method}: ${message}`, log.facts());
   };
 
 export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
   const { displayName } = agent.info;
   const refused = failureFrom(agent, log);
-  const ask = (method: string, params: Schema.JsonObject) => link.request(method, params).pipe(Effect.mapError(refused));
-  const strange = (method: string) => turnFailure("failed", `${displayName} gave an answer to ${method} that the protocol does not have`);
+  const ask = <M extends AgentRequestMethod>(method: M, params: AgentRequestParamsByMethod[M]) => link.request(method, params).pipe(Effect.mapError(refused));
+  const understood = <A>(method: AgentRequestMethod, answer: Option.Option<A>): Effect.Effect<A, TurnFailure> =>
+    Option.isSome(answer) ? Effect.succeed(answer.value) : turnFailure("failed", `${displayName} gave an answer to ${method} that the protocol does not have`);
 
   /** Try to open a conversation, naming the sign-in method if the agent wants that first. */
-  const open = (method: string, params: Schema.JsonObject): Effect.Effect<Schema.Json, TurnFailure> =>
+  const open = <M extends AgentRequestMethod>(method: M, params: AgentRequestParamsByMethod[M]): Effect.Effect<Schema.Json, TurnFailure> =>
     link.request(method, params).pipe(
       Effect.catchTag("AgentRefusal", (refusal) => {
-        if (refusal.error.code !== AUTH_REQUIRED || agent.authMethodId === undefined) return Effect.fail(refusal);
+        if (refusal.code !== AUTH_REQUIRED || agent.authMethodId === undefined) return Effect.fail(refusal);
         return link.request("authenticate", { methodId: agent.authMethodId }).pipe(
           // Signed out, it may wait for somebody to sign in, and nobody will.
           Effect.timeoutOrElse({ duration: SIGN_IN_TIMEOUT, orElse: () => Effect.fail(refusal) }),
@@ -46,16 +59,7 @@ export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
 
   /** Say who we are, and learn what the agent can do. */
   const greet = Effect.gen(function* () {
-    const initialized = decodeInitialized(
-      yield* ask("initialize", {
-        protocolVersion: PROTOCOL_VERSION,
-        // It works with its own tools, in its own sandbox: ours are not offered.
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-        clientInfo: { name: "factorify", version: "1" },
-      }),
-    );
-    if (Option.isNone(initialized)) return yield* strange("initialize");
-    const { protocolVersion, agentCapabilities } = initialized.value;
+    const { protocolVersion, agentCapabilities } = yield* understood("initialize", decodeInitialized(yield* ask("initialize", WHO_WE_ARE)));
     if (protocolVersion !== PROTOCOL_VERSION) {
       return yield* turnFailure("failed", `${displayName} speaks version ${protocolVersion} of the Agent Client Protocol, not ${PROTOCOL_VERSION}`);
     }
@@ -64,14 +68,13 @@ export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
 
   const start = (cwd: string): Effect.Effect<Session, TurnFailure> =>
     Effect.gen(function* () {
-      const created = decodeCreated(yield* open("session/new", { cwd, mcpServers: [] }));
-      if (Option.isNone(created)) return yield* strange("session/new");
-      return { id: created.value.sessionId, options: configOptionsOf(created.value), modes: created.value.modes };
+      const created = yield* understood("session/new", decodeCreated(yield* open("session/new", surroundings(cwd))));
+      return { id: created.sessionId, options: configOptionsOf(created), modes: created.modes };
     });
 
   const reopen = (method: "session/resume" | "session/load", id: string, cwd: string): Effect.Effect<Session, TurnFailure> =>
     Effect.gen(function* () {
-      const opened = Option.getOrElse(decodeOpened(yield* open(method, { cwd, mcpServers: [], sessionId: id })), (): OpenedSession => ({}));
+      const opened = openedSession(yield* open(method, { ...surroundings(cwd), sessionId: id }));
       return { id, options: configOptionsOf(opened), modes: opened.modes };
     });
 
@@ -79,9 +82,9 @@ export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
 
   /** The session with a setting changed. Changing one may change which others there are. */
   const choose = (session: Session, id: string, value: string | boolean): Effect.Effect<Session, TurnFailure> =>
-    ask("session/set_config_option", { sessionId: session.id, configId: id, value, ...(typeof value === "boolean" ? { type: "boolean" } : {}) }).pipe(
+    ask("session/set_config_option", { sessionId: session.id, configId: id, ...(typeof value === "boolean" ? { value, type: "boolean" } : { value }) }).pipe(
       Effect.map((answer) => {
-        const now = configOptionsOf(Option.getOrElse(decodeOpened(answer), (): OpenedSession => ({})));
+        const now = configOptionsOf(openedSession(answer));
         if (now.length > 0) return { ...session, options: now };
         // An answer without the settings: it did as asked. Those of the model before say nothing about a new one.
         const isModel = modelOption(session.options)?.id === id;
@@ -131,5 +134,5 @@ export const sessionsOf = (agent: AcpAgent, link: Connection, log: TurnLog) => {
       if (undone) return yield* missing(undone);
     });
 
-  return { ask, strange, greet, start, reopen, choose, chooseModel, applySettings, applySafeguards };
+  return { ask, understood, greet, start, reopen, choose, chooseModel, applySettings, applySafeguards };
 };

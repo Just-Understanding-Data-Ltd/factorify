@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, memberName, staticString } from "../context.mjs";
+import { fileContext, importedName, isTestFile, memberName, staticString } from "../context.mjs";
 
 const DB_METHODS = new Set(["select", "insert", "update", "delete"]);
 const DB_HANDLE_NAME = /^(?:db|tx|database)$/i;
@@ -24,7 +24,7 @@ const rule = {
       path.startsWith("packages/application/") || path.startsWith("apps/");
     if (
       !inScope ||
-      /\.test\.[cm]?tsx?$/.test(path) ||
+      isTestFile(path) ||
       path.endsWith("/testing.ts")
     ) {
       return {};
@@ -41,17 +41,12 @@ const rule = {
       if (
         source === "drizzle-orm" ||
         source.startsWith("drizzle-orm/") ||
-        /^@tx-agent-kit\/[^/]+\/schema$/.test(source)
+        /^@factorify\/[^/]+\/schema$/.test(source)
       ) {
         hasDrizzleContext = true;
       }
       for (const specifier of node.specifiers) {
-        if (specifier.type !== "ImportSpecifier") continue;
-        const imported =
-          specifier.imported.type === "Identifier"
-            ? specifier.imported.name
-            : specifier.imported.value;
-        if (source.startsWith("drizzle-orm/") && imported === "drizzle") {
+        if (source.startsWith("drizzle-orm/") && importedName(specifier) === "drizzle") {
           dbConstructors.add(specifier.local.name);
           hasDrizzleContext = true;
         }
@@ -62,27 +57,13 @@ const rule = {
     const dbVars = new Set();
 
     /** @param {import('../types.ts').AstNode | null | undefined} expr */
-    const isDbConstructorCall = (expr) => {
-      if (!expr) return false;
-      if (
-        expr.type === "CallExpression" &&
-        expr.callee.type === "Identifier" &&
-        dbConstructors.has(expr.callee.name)
-      ) {
-        return true;
-      }
-      return false;
-    };
+    const isDbConstructorCall = (expr) =>
+      expr?.type === "CallExpression" && expr.callee.type === "Identifier" && dbConstructors.has(expr.callee.name);
 
     /** @param {import('../types.ts').AstNode | null | undefined} receiver */
     const isDbReceiver = (receiver) => {
-      if (!receiver) return false;
-      if (isDbConstructorCall(receiver)) return true;
-      if (receiver.type === "Identifier") {
-        if (dbVars.has(receiver.name)) return true;
-        if (hasDrizzleContext && DB_HANDLE_NAME.test(receiver.name)) return true;
-      }
-      return false;
+      if (receiver?.type !== "Identifier") return isDbConstructorCall(receiver);
+      return dbVars.has(receiver.name) || (hasDrizzleContext && DB_HANDLE_NAME.test(receiver.name));
     };
 
     return {

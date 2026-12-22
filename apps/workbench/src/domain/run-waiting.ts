@@ -1,6 +1,6 @@
 /** What a run of a typed workflow waits for, in words. */
 import { Schema } from "effect";
-import { type RunEntry, workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { type RunEntry, workflowKey } from "@factorify/sdk/protocol";
 import { fmtDateTime, parseJsonSafe } from "../lib/format";
 import { currentEntries, valueText } from "./run-entries";
 import { isRunOver } from "./run-status";

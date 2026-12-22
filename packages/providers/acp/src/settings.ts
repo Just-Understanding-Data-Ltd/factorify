@@ -1,5 +1,5 @@
 /** The settings of a session: which of an agent's own a turn may choose, and which it may never. */
-import type { OptionDescriptor } from "@tx-agent-kit/provider-core";
+import type { OptionDescriptor } from "@factorify/provider-core";
 import type { ConfigChoice, ConfigOption } from "./wire";
 
 /**

@@ -22,11 +22,10 @@
  * Writes to factory_runs and annotations go through their domains' interim functions, inside the
  * same BEGIN IMMEDIATE transaction.
  */
-import { randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
-import { Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
+import { Effect, Option } from "effect";
+import { decodeJson, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import type { RunEntry } from "@factorify/sdk/protocol";
 import {
   applyApprovalDecision,
   type ApprovalDecision,
@@ -41,6 +40,7 @@ import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { holdsRunLease } from "./run-attempts";
 import { TERMINAL_RUN_STATUSES, transitionEvents } from "./run-state-machine";
 import { listRunEntries } from "./run-entries";
+import { consumeSignal, insertSignal, oldestSignal } from "./run-scope";
 import { answerWait, answerWithSignal, dueTimers } from "./run-waits";
 import { approvalGates, workflowJournal, workflowSignals } from "./schema";
 
@@ -56,7 +56,7 @@ export interface SignalLimits {
 }
 
 /** Signal names with this prefix belong to the control plane (a cancel request); clients may not send or await them. */
-export const RESERVED_SIGNAL_PREFIX = "__";
+const RESERVED_SIGNAL_PREFIX = "__";
 
 const reservedNameError = (signalName: string): DurableWorkflowError | undefined =>
   signalName.trim().startsWith(RESERVED_SIGNAL_PREFIX)
@@ -98,8 +98,6 @@ export interface AwaitSignalResult {
 const IMMEDIATE = { behavior: "immediate" } as const;
 
 const nowIso = () => new Date().toISOString();
-
-const newId = (prefix: "sig" | "wfj") => `${prefix}_${randomUUID().slice(0, 12)}`;
 
 const attempt = sqliteAttempt((failure) => new DurableWorkflowError(failure));
 
@@ -152,20 +150,6 @@ const signalNameMatches = (signalName: string): SQL | undefined =>
     ? or(eq(workflowSignals.signal_name, signalName), like(workflowSignals.signal_name, `${HUMAN_APPROVAL_SIGNAL}:%`))
     : eq(workflowSignals.signal_name, signalName);
 
-const oldestSignal = (
-  db: ControlPlaneSqlite,
-  runId: string,
-  name: SQL | undefined,
-  status: WorkflowSignal["status"],
-): WorkflowSignal | undefined =>
-  db
-    .select()
-    .from(workflowSignals)
-    .where(and(eq(workflowSignals.run_id, runId), name, eq(workflowSignals.status, status)))
-    .orderBy(asc(workflowSignals.created_at), asc(sql`rowid`))
-    .limit(1)
-    .get();
-
 /** Signals a run holds that are not yet consumed or timed out. */
 const openSignalCount = (db: ControlPlaneSqlite, runId: string): number =>
   db
@@ -189,50 +173,18 @@ const deliverSignal = (
   },
   at: string,
 ): WorkflowSignal => {
-  if (waiting) {
-    const delivered: WorkflowSignal = {
-      ...waiting,
-      status: "delivered",
-      payload_json: params.payloadJson,
-      sender: params.sender,
-      note: params.note ?? waiting.note,
-      stage_id: params.stageId ?? waiting.stage_id,
-      delivered_at: at,
-      request_id: params.requestId,
-    };
-    db.update(workflowSignals)
-      .set({
-        status: delivered.status,
-        payload_json: delivered.payload_json,
-        sender: delivered.sender,
-        note: delivered.note,
-        stage_id: delivered.stage_id,
-        delivered_at: at,
-        request_id: delivered.request_id,
-      })
-      .where(eq(workflowSignals.id, waiting.id))
-      .run();
-    return delivered;
-  }
-  const id = newId("sig");
-  const buffered: WorkflowSignal = {
-    id,
-    run_id: params.runId,
-    stage_id: params.stageId ?? null,
-    signal_name: params.signalName,
-    deferred_token: `signal:${params.runId}:${params.signalName}:${id}`,
+  const sent = {
     status: "delivered",
     payload_json: params.payloadJson,
     sender: params.sender,
-    note: params.note,
-    approval_id: null,
-    created_at: at,
+    note: params.note ?? waiting?.note,
+    stage_id: params.stageId ?? waiting?.stage_id,
     delivered_at: at,
-    consumed_at: null,
     request_id: params.requestId,
-  };
-  db.insert(workflowSignals).values(buffered).run();
-  return buffered;
+  } as const;
+  return waiting
+    ? db.update(workflowSignals).set(sent).where(eq(workflowSignals.id, waiting.id)).returning().get()
+    : insertSignal(db, { ...sent, run_id: params.runId, signal_name: params.signalName, created_at: at });
 };
 
 /**
@@ -301,35 +253,21 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
         const name = params.signalName.trim();
         const delivered = oldestSignal(tx, params.runId, signalNameMatches(name), "delivered");
         if (delivered) {
-          tx.update(workflowSignals)
-            .set({ status: "consumed", consumed_at: at })
-            .where(eq(workflowSignals.id, delivered.id))
-            .run();
+          consumeSignal(tx, delivered.id, at);
           return { status: "resolved", signal: { ...delivered, status: "consumed", consumed_at: at } };
         }
 
-        const waiting = oldestSignal(tx, params.runId, eq(workflowSignals.signal_name, name), "waiting");
-        if (waiting) return { status: "waiting", signal: waiting };
-
-        const id = newId("sig");
-        const waiter: WorkflowSignal = {
-          id,
-          run_id: params.runId,
-          stage_id: params.stageId ?? null,
-          signal_name: name,
-          deferred_token: `signal:${params.runId}:${name}:${id}`,
-          status: "waiting",
-          payload_json: "{}",
-          sender: "workflow",
-          note: null,
-          approval_id: null,
-          created_at: at,
-          delivered_at: null,
-          consumed_at: null,
-          request_id: null,
-        };
-        tx.insert(workflowSignals).values(waiter).run();
-        return { status: "waiting", signal: waiter };
+        const waiting =
+          oldestSignal(tx, params.runId, eq(workflowSignals.signal_name, name), "waiting") ??
+          insertSignal(tx, {
+            run_id: params.runId,
+            stage_id: params.stageId,
+            signal_name: name,
+            status: "waiting",
+            sender: "workflow",
+            created_at: at,
+          });
+        return { status: "waiting", signal: waiting };
       }, IMMEDIATE),
     ).pipe(Effect.flatMap(failOnRefusal));
   },
@@ -353,12 +291,9 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       const reserved = reservedNameError(signalName);
       if (reserved) return yield* reserved;
       const payloadJson = params.payloadJson?.trim() ? params.payloadJson.trim() : "{}";
-      yield* Effect.try({
-        try: () => {
-          JSON.parse(payloadJson);
-        },
-        catch: () => new DurableWorkflowError({ code: "bad_request", message: "payloadJson must be valid JSON" }),
-      });
+      if (Option.isNone(decodeJson(payloadJson))) {
+        return yield* new DurableWorkflowError({ code: "bad_request", message: "payloadJson must be valid JSON" });
+      }
       const payloadBytes = new TextEncoder().encode(payloadJson).byteLength;
       if (payloadBytes > params.limits.signalPayloadMaxBytes) {
         return yield* new DurableWorkflowError({

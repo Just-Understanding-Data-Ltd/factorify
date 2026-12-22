@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/annotations",
+  "name": "@factorify/annotations",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,11 +10,11 @@
     "./schema": "./src/schema.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/runtime": "workspace:*",
+    "@factorify/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/testing": "workspace:*"
+    "@factorify/testing": "workspace:*"
   }
 }

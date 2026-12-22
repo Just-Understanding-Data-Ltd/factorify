@@ -19,14 +19,14 @@ export interface ProcessEnd {
 /** The input of a program that is talked to while it runs. */
 export interface ProcessInput {
   readonly write: (text: string) => void;
-  /** Close its input, which tells it that nothing more will come. */
+  /** Close its input, which tells it that nothing more will come. It is stopped if it stays. */
   readonly end: () => void;
 }
 
 /**
  * Run a program to its end in its own process group, handing on each piece of its output. A timeout
  * or an abort stops the whole group: SIGTERM first, then SIGKILL if anything still holds on, so a
- * program that ignores SIGTERM (or a child keeping stdout open) cannot keep its job, lease and lane.
+ * program that ignores SIGTERM (or a child keeping stdout open) cannot keep its job, lease and slot.
  * Null when the attempt was aborted before the program could start.
  */
 export const runProcess = (run: {
@@ -87,6 +87,7 @@ export const runProcess = (run: {
 
     // A child that exits before reading its input raises EPIPE here; its exit status reports the failure.
     child.stdin.on("error", () => undefined);
+    let leaving: ReturnType<typeof setTimeout> | undefined;
     if (run.process.stdinText !== undefined) child.stdin.write(run.process.stdinText);
     if (run.onStart === undefined) child.stdin.end();
     else {
@@ -94,7 +95,10 @@ export const runProcess = (run: {
         write: (text) => {
           if (child.stdin.writable) child.stdin.write(text);
         },
-        end: () => child.stdin.end(),
+        end: () => {
+          child.stdin.end();
+          leaving ??= setTimeout(() => stopChild(child), AGENT_KILL_GRACE_MS);
+        },
       });
     }
 
@@ -120,8 +124,9 @@ export const runProcess = (run: {
     const end = (exitCode: number | null, message: string) => {
       clearTimeout(timer);
       clearTimeout(leftBehind);
-      // Something it started may have outlived it by ignoring SIGTERM.
-      if (killTimer !== undefined) signalGroup(child, "SIGKILL");
+      clearTimeout(leaving);
+      // Something it started may have outlived it, by ignoring SIGTERM or because the program just left it there.
+      signalGroup(child, "SIGKILL");
       clearTimeout(killTimer);
       spawned.release();
       resume(Effect.succeed({ exitCode, timedOut, stderr: message }));

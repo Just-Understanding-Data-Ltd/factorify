@@ -1,9 +1,9 @@
-import { acpSetting, acpStandIn, describeProvider, failureOf, tryTurn } from "@tx-agent-kit/provider-testing";
+import { acpSetting, acpStandIn, describeProvider, failureOf, type SessionConfigOption, tryTurn } from "@factorify/provider-testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { kiroProvider, readStatus } from "./index";
 
-const autopilot = { id: "autopilot", name: "Autopilot", category: "model_config", type: "select", currentValue: "on", options: [{ value: "on", name: "On" }, { value: "off", name: "Off" }] };
+const autopilot: SessionConfigOption = { id: "autopilot", name: "Autopilot", category: "model_config", type: "select", currentValue: "on", options: [{ value: "on", name: "On" }, { value: "off", name: "Off" }] };
 const standIn = acpStandIn({ settings: [autopilot] });
 
 describeProvider(kiroProvider, standIn, acpSetting);

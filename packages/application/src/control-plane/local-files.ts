@@ -14,7 +14,7 @@ import {
   publishedFileAt,
   publishedPath,
   removeEmptiedFolders,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 

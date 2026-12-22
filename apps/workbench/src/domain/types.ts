@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import {
   AnnotationViewConfigSchema,
   AttachmentRefSchema,
+  BenchmarkComparisonMatrix,
+  WebhookFilterRuleSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
@@ -10,9 +12,9 @@ import {
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
-} from "@tx-agent-kit/application/control-plane/schemas";
-import { OptionDescriptorSchema, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
-import { RunEntrySchema, WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+} from "@factorify/application/control-plane/schemas";
+import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
+import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 
@@ -351,6 +353,8 @@ export const RuntimeMetricsSchema = Schema.Struct({
 const ProviderPacingConfigSchema = Schema.Struct({ enabled: Schema.Boolean, reserveFloorPct: Schema.Number });
 
 export const ControlPlaneConfigSnapshotSchema = Schema.Struct({
+  /** After how many identical failures in a row a queue is slowed to one run at a time. */
+  alerts: Schema.Struct({ andonConsecutiveFailures: Schema.Number }),
   spend: Schema.Struct({
     enforced: Schema.Boolean,
     perRunMaxMillicents: NullableNumber,
@@ -588,13 +592,6 @@ export const ProviderCredentialViewSchema = Schema.Struct({
 });
 export type ProviderCredentialView = typeof ProviderCredentialViewSchema.Type;
 
-const WebhookFilterRuleViewSchema = Schema.Struct({
-  path: Schema.String,
-  op: Schema.Literals(["eq", "neq", "in", "contains", "exists"]),
-  value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)])),
-});
-export type WebhookFilterRuleView = typeof WebhookFilterRuleViewSchema.Type;
-
 export const WebhookTriggerViewSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -604,7 +601,7 @@ export const WebhookTriggerViewSchema = Schema.Struct({
   secretHint: Schema.String,
   signatureHeader: Schema.String,
   idempotencyHeader: Schema.String,
-  filterRules: Schema.Array(WebhookFilterRuleViewSchema),
+  filterRules: Schema.Array(WebhookFilterRuleSchema),
   enabled: Schema.Boolean,
   totalDeliveries: Schema.Number,
   matchedDeliveries: Schema.Number,
@@ -615,17 +612,21 @@ export const WebhookTriggerViewSchema = Schema.Struct({
 });
 export type WebhookTriggerView = typeof WebhookTriggerViewSchema.Type;
 
-export const BenchmarkSuiteSummarySchema = Schema.Struct({
+const BenchmarkSuiteSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   factory_id: Schema.String,
   description: Schema.String,
   baseline_arm_id: NullableString,
+  created_at: Schema.String,
+  updated_at: Schema.String,
+});
+
+export const BenchmarkSuiteSummarySchema = Schema.Struct({
+  ...BenchmarkSuiteSchema.fields,
   caseCount: Schema.Number,
   runCount: Schema.Number,
   lastWinnerArmId: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
 });
 export type BenchmarkSuiteSummary = typeof BenchmarkSuiteSummarySchema.Type;
 
@@ -641,48 +642,8 @@ const BenchmarkCaseViewSchema = Schema.Struct({
   created_at: Schema.String,
 });
 
-const BenchmarkCellViewSchema = Schema.Struct({
-  caseId: Schema.String,
-  caseTitle: Schema.String,
-  armId: Schema.String,
-  armSlug: Schema.String,
-  rubricScore: Schema.Number,
-  passed: Schema.Boolean,
-  costMillicents: Schema.Number,
-  durationMs: Schema.Number,
-  notes: Schema.optionalKey(Schema.String),
-});
-
-const BenchmarkArmSummaryViewSchema = Schema.Struct({
-  armId: Schema.String,
-  armSlug: Schema.String,
-  caseCount: Schema.Number,
-  avgScore: Schema.Number,
-  deltaVsBaseline: Schema.Number,
-  passRate: Schema.Number,
-  totalCostMillicents: Schema.Number,
-  avgDurationMs: Schema.Number,
-  isBaseline: Schema.Boolean,
-  isWinner: Schema.Boolean,
-});
-
-const BenchmarkMatrixViewSchema = Schema.Struct({
-  baselineArmId: NullableString,
-  winnerArmId: NullableString,
-  armSummaries: Schema.Array(BenchmarkArmSummaryViewSchema),
-  cells: Schema.Array(BenchmarkCellViewSchema),
-});
-
 export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
-  suite: Schema.Struct({
-    id: Schema.String,
-    name: Schema.String,
-    factory_id: Schema.String,
-    description: Schema.String,
-    baseline_arm_id: NullableString,
-    created_at: Schema.String,
-    updated_at: Schema.String,
-  }),
+  suite: BenchmarkSuiteSchema,
   cases: Schema.Array(BenchmarkCaseViewSchema),
   runs: Schema.Array(
     Schema.Struct({
@@ -692,7 +653,7 @@ export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
       winnerArmId: NullableString,
       startedAt: Schema.String,
       completedAt: Schema.String,
-      matrix: BenchmarkMatrixViewSchema,
+      matrix: BenchmarkComparisonMatrix,
     }),
   ),
 });
@@ -734,7 +695,7 @@ export const BenchmarkCaseAddedSchema = Schema.Struct({
 export const BenchmarkRunResultSchema = Schema.Struct({
   ok: Schema.Boolean,
   runId: Schema.String,
-  matrix: BenchmarkMatrixViewSchema,
+  matrix: BenchmarkComparisonMatrix,
 });
 export const BenchmarkPromoteResultSchema = Schema.Struct({
   ok: Schema.Boolean,

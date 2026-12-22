@@ -1,5 +1,5 @@
 // @ts-check
-import { memberName, staticString } from "../context.mjs";
+import { importedName, memberName, staticString } from "../context.mjs";
 
 const BANNED_SCHEMA_PROPS = new Set(["Unknown", "Any"]);
 
@@ -25,24 +25,15 @@ export default {
       if (node.type !== "ImportDeclaration") continue;
       const source = staticString(node.source);
       for (const specifier of node.specifiers) {
-        if (
-          source === "effect" &&
-          specifier.type === "ImportSpecifier" &&
-          specifier.imported.type === "Identifier" &&
-          specifier.imported.name === "Schema"
-        )
+        const name = importedName(specifier) ?? "";
+        if (source === "effect" && name === "Schema")
           schemaNames.add(specifier.local.name);
         if (
           source === "effect/Schema" &&
           specifier.type === "ImportNamespaceSpecifier"
         )
           schemaNames.add(specifier.local.name);
-        if (
-          source === "effect/Schema" &&
-          specifier.type === "ImportSpecifier" &&
-          specifier.imported.type === "Identifier" &&
-          BANNED_SCHEMA_PROPS.has(specifier.imported.name)
-        )
+        if (source === "effect/Schema" && BANNED_SCHEMA_PROPS.has(name))
           context.report({ node: specifier, messageId: "schema" });
       }
     }

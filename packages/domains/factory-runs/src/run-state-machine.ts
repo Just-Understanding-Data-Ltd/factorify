@@ -15,7 +15,7 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import type { WorkflowSignal } from "./durable-workflow";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
@@ -86,7 +86,7 @@ const PARENT_CLOSED = "parent_closed";
  * The legal transitions other than a reset or a retirement. A terminal status has none: nothing but a reset moves
  * a finished run.
  */
-export const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunStatus> } = {
+const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunStatus> } = {
   queued: ["running", "cancelled", "terminated", "timed_out"],
   running: ["queued", "passed", "failed", "waiting-human-review", "sleeping", "cancelled", "terminated", "timed_out"],
   sleeping: ["queued", "cancelled", "terminated", "timed_out"],
@@ -281,13 +281,7 @@ type OpenChild = (typeof OpenChildRows)["Type"][number];
 const openChildrenOf = (db: ControlPlaneSqlite, parentIds: ReadonlyArray<string>): ReadonlyArray<OpenChild> =>
   Schema.decodeUnknownSync(OpenChildRows)(
     db.all(sql`SELECT id, parent_close_policy FROM factory_runs
-      WHERE parent_run_id IN (${sql.join(
-        parentIds.map((id) => sql`${id}`),
-        sql`, `,
-      )}) AND status IN (${sql.join(
-        OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-        sql`, `,
-      )})
+      WHERE parent_run_id IN ${parentIds} AND status IN ${OPEN_RUN_STATUSES}
       ORDER BY created_at, id`),
   );
 

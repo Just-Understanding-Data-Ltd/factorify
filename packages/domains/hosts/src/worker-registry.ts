@@ -1,17 +1,19 @@
 /**
- * The studio worker registry on the control-plane SQLite database: registration, heartbeats with a
+ * The worker registry on the control-plane SQLite database: registration, heartbeats with a
  * short rolling history, draining and removal. Claiming and lease reclaim run inside the caller's
  * transaction on factory_runs and use the free functions here for the worker side.
  */
-import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { workerHeartbeats, workers } from "./schema";
+import { type WorkerLoad, WorkerLoadSchema } from "./worker-load";
 
-export type Worker = typeof workers.$inferSelect;
+type WorkerRow = typeof workers.$inferSelect;
+/** A worker as it is listed: its row, with its load read. */
+export type Worker = Omit<WorkerRow, "load_json"> & { readonly load: WorkerLoad | null };
 export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;
-export type WorkerStatus = Worker["status"];
+export type WorkerStatus = WorkerRow["status"];
 
 export interface WorkerRegistration {
   readonly workerId: string;
@@ -34,6 +36,8 @@ export interface WorkerBeat {
   readonly ramFreeGb?: number | undefined;
   readonly swapUsedMb?: number | undefined;
   readonly diskFreeGb?: number | undefined;
+  /** Its queues, processor and GPU. */
+  readonly load?: WorkerLoad | undefined;
 }
 
 export class WorkerRegistryError extends Data.TaggedError("WorkerRegistryError")<{
@@ -46,11 +50,9 @@ const HEARTBEAT_SAMPLES_KEPT = 120;
 /** Samples across all workers that the dashboard charts. */
 const HEARTBEAT_HISTORY_LIMIT = 60;
 
-const attempt = sqliteAttempt((failure) => new WorkerRegistryError(failure));
+const decodeLoad = Schema.decodeUnknownOption(Schema.fromJsonString(WorkerLoadSchema));
 
-/** The worker's status, or undefined when it is not registered. Joins the caller's transaction. */
-export const workerStatus = (db: ControlPlaneSqlite, workerId: string): WorkerStatus | undefined =>
-  db.select({ status: workers.status }).from(workers).where(eq(workers.worker_id, workerId)).get()?.status;
+const attempt = sqliteAttempt((failure) => new WorkerRegistryError(failure));
 
 /** What claim checks about a worker: its registration and how many leases it already holds. */
 export interface WorkerClaimProfile {
@@ -64,8 +66,6 @@ export interface WorkerClaimProfile {
   readonly runningLeases: number;
 }
 
-const decodeNames = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
-const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
 
 /**
  * The worker's claim profile, or undefined when it is not registered. factory_runs has no Drizzle
@@ -84,15 +84,12 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
     .where(eq(workers.worker_id, workerId))
     .get();
   if (!worker) return undefined;
-  const [leases] = Schema.decodeUnknownSync(CountRows)(
-    db.all(sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
-  );
   return {
     status: worker.status,
-    capabilities: Option.getOrElse(decodeNames(worker.capabilities_json), () => []),
-    workflows: Option.getOrElse(decodeNames(worker.workflows_json), () => []),
+    capabilities: Option.getOrElse(decodeStrings(worker.capabilities_json), () => []),
+    workflows: Option.getOrElse(decodeStrings(worker.workflows_json), () => []),
     maxConcurrency: worker.max_concurrency,
-    runningLeases: leases?.n ?? 0,
+    runningLeases: countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE leased_by_worker = ${workerId} AND status = 'running'`),
   };
 };
 
@@ -105,8 +102,8 @@ export const someWorkerOffers = (db: ControlPlaneSqlite, { workflow, capability 
     .all()
     .some(
       (worker) =>
-        Option.exists(decodeNames(worker.capabilities), (names) => names.includes(capability)) &&
-        Option.exists(decodeNames(worker.workflows), (names) => names.includes(workflow)),
+        Option.exists(decodeStrings(worker.capabilities), (names) => names.includes(capability)) &&
+        Option.exists(decodeStrings(worker.workflows), (names) => names.includes(workflow)),
     );
 
 /**
@@ -157,7 +154,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
       } as const;
       db.insert(workers)
         .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
-        .onConflictDoUpdate({ target: workers.worker_id, set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : refreshed })
+        .onConflictDoUpdate({ target: workers.worker_id, set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, load_json: null } })
         .run();
     }),
 
@@ -181,6 +178,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
               ...(beat.ramFreeGb !== undefined ? { ram_free_gb: beat.ramFreeGb } : {}),
               ...(beat.swapUsedMb !== undefined ? { swap_used_mb: beat.swapUsedMb } : {}),
               ...(beat.diskFreeGb !== undefined ? { disk_free_gb: beat.diskFreeGb } : {}),
+              ...(beat.load !== undefined ? { load_json: JSON.stringify(beat.load) } : {}),
               last_heartbeat_at: ts,
             })
             .where(eq(workers.worker_id, workerId))
@@ -189,7 +187,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
 
           tx.insert(workerHeartbeats)
             .values({
-              id: `hb_${randomUUID().slice(0, 10)}`,
+              id: newId("hb", 10),
               worker_id: workerId,
               in_flight: beat.inFlight,
               cwnd: beat.cwnd ?? 1,
@@ -231,7 +229,12 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
   /** Every registered worker, by status, then host, then id. */
   list: (): Effect.Effect<ReadonlyArray<Worker>, WorkerRegistryError> =>
     attempt("all", () =>
-      db.select().from(workers).orderBy(asc(workers.status), asc(workers.host_slug), asc(workers.worker_id)).all(),
+      db
+        .select()
+        .from(workers)
+        .orderBy(asc(workers.status), asc(workers.host_slug), asc(workers.worker_id))
+        .all()
+        .map(({ load_json, ...worker }) => ({ ...worker, load: Option.getOrNull(decodeLoad(load_json)) })),
     ),
 
   /** The latest heartbeat samples across all workers, oldest first. */

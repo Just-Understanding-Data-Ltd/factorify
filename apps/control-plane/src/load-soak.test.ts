@@ -1,6 +1,7 @@
 import { Schema } from "effect";
+import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Claimed, Enqueued, must, readJson, testServers } from "./test-http";
+import { Claimed, Enqueued, postJson, readJson, testServers } from "./test-http";
 
 describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
   const { boot } = testServers();
@@ -13,19 +14,15 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     const workerIds = ["soak-w1", "soak-w2", "soak-w3", "soak-w4"];
     const regStatuses = await Promise.all(
       workerIds.map((wid) =>
-        fetch(`${base}/v1/workers/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            workerId: wid,
-            hostSlug: "soak-host",
-            name: wid,
-            capabilities: ["render:video", "agent:bridge"],
-            workflows: ["article@1"],
-            // Enough leases between them for all 40 claims (a worker never exceeds its own limit).
-            maxConcurrency: 10,
-          }),
-        }).then(async (r) => {
+        postJson(`${base}/v1/workers/register`, {
+          workerId: wid,
+          hostSlug: "soak-host",
+          name: wid,
+          capabilities: ["render:video", "agent:bridge"],
+          workflows: ["article@1"],
+          // Enough leases between them for all 40 claims (a worker never exceeds its own limit).
+          maxConcurrency: 10,
+        }, { Authorization: `Bearer ${token}` }).then(async (r) => {
           await r.text();
           return r.status;
         }),
@@ -34,25 +31,17 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     expect(regStatuses.every((s) => s === 200)).toBe(true);
 
     // The default queue admits 40 running runs, so its max_concurrency does not cap the claims.
-    const queueRes = await fetch(`${base}/v1/queues`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: "default", maxConcurrency: 40 }),
-    });
+    const queueRes = await postJson(`${base}/v1/queues`, { id: "default", maxConcurrency: 40 });
     expect(queueRes.status).toBeLessThan(300);
     await queueRes.text();
 
     // Seed an initial 40 runs so competing claims immediately race alongside incoming pushes
-    const seedRes = await fetch(`${base}/v1/queues/default/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        factoryId: "example-editorial",
-        items: Array.from({ length: 40 }, (_, i) => ({
-          title: `Soak Seed ${i}`,
-          payloadJson: JSON.stringify({ seed: i }),
-        })),
-      }),
+    const seedRes = await postJson(`${base}/v1/queues/default/push`, {
+      factoryId: "example-editorial",
+      items: Array.from({ length: 40 }, (_, i) => ({
+        title: `Soak Seed ${i}`,
+        payloadJson: JSON.stringify({ seed: i }),
+      })),
     });
     expect(seedRes.status).toBe(200);
     await seedRes.text();
@@ -60,16 +49,12 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     // 2. TRUE OVERLAPPING WAVE: concurrent pushes + competing claims + multi-page keyset cursor reads + event ingests!
     const pushWave = Promise.all(
       Array.from({ length: 10 }, (_, batchIdx) =>
-        fetch(`${base}/v1/queues/default/push`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            factoryId: "example-editorial",
-            items: Array.from({ length: 4 }, (_, itemIdx) => ({
-              title: `Soak Wave B${batchIdx}-I${itemIdx}`,
-              payloadJson: JSON.stringify({ batchIdx, itemIdx }),
-            })),
-          }),
+        postJson(`${base}/v1/queues/default/push`, {
+          factoryId: "example-editorial",
+          items: Array.from({ length: 4 }, (_, itemIdx) => ({
+            title: `Soak Wave B${batchIdx}-I${itemIdx}`,
+            payloadJson: JSON.stringify({ batchIdx, itemIdx }),
+          })),
         }).then(async (r) => ({ status: r.status, count: (await readJson(r, Enqueued)).enqueued.length })),
       ),
     );
@@ -77,11 +62,7 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     const claimWave = Promise.all(
       Array.from({ length: 40 }, (_, i) => {
         const wid = must(workerIds[i % workerIds.length], "a worker id");
-        return fetch(`${base}/v1/workers/${wid}/claim`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ capabilities: ["render:video", "agent:bridge"] }),
-        }).then(async (r) => ({ status: r.status, jobId: (await readJson(r, Claimed)).job?.id ?? null }));
+        return postJson(`${base}/v1/workers/${wid}/claim`, { capabilities: ["render:video", "agent:bridge"] }, { Authorization: `Bearer ${token}` }).then(async (r) => ({ status: r.status, jobId: (await readJson(r, Claimed)).job?.id ?? null }));
       }),
     );
 
@@ -107,18 +88,14 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
 
     const ingestWave = Promise.all(
       Array.from({ length: 80 }, (_, idx) =>
-        fetch(`${base}/v1/events/ingest`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            eventId: `evt_soak_${idx % 40}`,
-            schemaVersion: "1.0.0",
-            eventType: "ui_page_viewed",
-            occurredAt: new Date().toISOString(),
-            source: "workbench",
-            actor: "soak-tester",
-            payload: { idx },
-          }),
+        postJson(`${base}/v1/events/ingest`, {
+          eventId: `evt_soak_${idx % 40}`,
+          schemaVersion: "1.0.0",
+          eventType: "ui_page_viewed",
+          occurredAt: new Date().toISOString(),
+          source: "workbench",
+          actor: "soak-tester",
+          payload: { idx },
         }).then(async (r) => {
           await r.text();
           return r.status;

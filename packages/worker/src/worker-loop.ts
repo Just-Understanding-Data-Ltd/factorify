@@ -5,34 +5,35 @@ import {
   abortedAttemptReport,
   type AttemptAbortReason,
   isRetryableStatus,
-  type Lane,
   leaseRenewalAbort,
   nextRenewDelayMs,
   shutdownBudget,
-} from "@tx-agent-kit/application/control-plane/worker";
+  type WorkerQueue,
+  workerQueueText,
+} from "@factorify/application/control-plane/worker";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
-import { makeLaneKeeper } from "./lane-keeper";
-import { runWorkflow, type WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
+import { makeQueueKeeper } from "./queue-keeper";
+import { runWorkflow, type WorkflowRegistry } from "@factorify/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
 import { makeOwedSpendStore, OWED_SPEND_ROOT } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
 
-/** How long a run may keep the next claim waiting for its first step to take its lanes. */
+/** How long a run may keep the next claim waiting for its first step to take room. */
 const PLACING_TIMEOUT_MS = 1_000;
 
 const NO_WORKFLOWS: WorkflowRegistry = { keys: [], find: () => undefined };
 
-export interface StudioWorkerOptions {
+export interface WorkerLoopOptions {
   readonly controlPlaneUrl: string;
   readonly bearerToken: string;
   readonly workerId: string;
   readonly hostSlug: string;
   readonly name: string;
   /** What this worker can do, and how much of each at once. */
-  readonly lanes: ReadonlyArray<Lane>;
+  readonly queues: ReadonlyArray<WorkerQueue>;
   /** What else it can do, without a limit of its own. */
   readonly capabilities?: ReadonlyArray<string>;
   /** The typed workflows it can carry out. */
@@ -50,7 +51,7 @@ export interface StudioWorkerOptions {
   readonly completeRetryBaseMs?: number;
 }
 
-export const startStudioWorker = (opts: StudioWorkerOptions) =>
+export const startWorker = (opts: WorkerLoopOptions) =>
   Effect.gen(function* () {
     const client = makeControlPlaneClient({
       baseUrl: opts.controlPlaneUrl,
@@ -63,14 +64,13 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
     let draining = false;
     let inFlight = 0;
     let claiming = false;
-    const maxConcurrency = opts.lanes.reduce((sum, { max }) => sum + max, 0);
-    const lanes = makeLaneKeeper(
-      opts.lanes,
-      ({ capability }, from, to) => {
-        process.stdout.write(`Lane ${capability}: ${from} -> ${to}\n`);
-      },
+    const maxConcurrency = opts.queues.reduce((sum, { slots }) => sum + slots, 0);
+    const queues = makeQueueKeeper(opts.queues, {
       unlimited,
-    );
+      onBackOff: (resource, from, to) => {
+        process.stdout.write(`No room (${resource}): ${from} -> ${to} tasks at once\n`);
+      },
+    });
     const readHostLoad = makeHostLoadReader();
     const activeAborts = new Set<(reason: AttemptAbortReason) => void>();
     // A job stopped by shutdown still holds its lease, so it reports its spend once deregister
@@ -83,7 +83,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       client.register({
         hostSlug: opts.hostSlug,
         name: opts.name,
-        capabilities: [...opts.lanes.map(({ capability }) => capability), ...unlimited],
+        capabilities: [...opts.queues.map(({ name }) => name), ...unlimited],
         maxConcurrency,
         version: "1.0.0",
         ...(workflows.keys.length > 0 ? { workflows: workflows.keys } : {}),
@@ -101,7 +101,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
     yield* client
       .emitEvent({
         eventType: "worker_booted",
-        payload: { hostSlug: opts.hostSlug, lanes: opts.lanes.map(({ capability, max }) => `${capability}=${max}`).join(",") },
+        payload: { hostSlug: opts.hostSlug, queues: opts.queues.map(workerQueueText).join(",") },
       })
       .pipe(Effect.ignore);
 
@@ -109,14 +109,21 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       if (heartbeatRunning) return Effect.void;
       heartbeatRunning = true;
       const load = readHostLoad();
-      lanes.adjust(load, Date.now());
+      queues.look(load);
       return client
         .heartbeat({
           inFlight,
-          cwnd: lanes.totals().limit,
+          cwnd: queues.limit(),
           ramFreeGb: load.ramFreeGb,
           swapUsedMb: load.swapUsedMb,
           diskFreeGb: load.diskFreeGb,
+          load: {
+            queues: queues.report(),
+            cpuBusy: load.cpuBusy,
+            gpuBusy: load.gpuBusy,
+            gpuMemoryFull: load.gpuMemoryFull,
+            gpuMemoryTotalGb: load.gpuMemoryTotalGb,
+          },
         })
         .pipe(
           // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
@@ -160,7 +167,8 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
 
     const pollOnce = (): Effect.Effect<void> => {
       // One claim at a time: the next one asks with the room this one leaves.
-      if (draining || claiming || inFlight >= maxConcurrency) return Effect.void;
+      if (draining || claiming) return Effect.void;
+      if (inFlight >= maxConcurrency) return Effect.sync(queues.takeNoRuns);
       claiming = true;
       // Counted before the claim, so stop() waits for a job whose claim is still being answered.
       inFlight += 1;
@@ -183,9 +191,9 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       let gotWork = false;
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
       return Effect.gen(function* () {
-        // The run itself holds no lane: its steps take their own.
-        const claimed = yield* lanes.askWithRoom((available) =>
-          client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null, spendLimits: undefined }))),
+        // The run itself holds no room: its steps take their own.
+        const claimed = yield* queues.claimWithRoom((available) =>
+          client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null }))),
         );
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
@@ -242,7 +250,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           runWorkflow: opts.runWorkflow ?? runWorkflow,
           client,
           runtime: opts.runtime,
-          lanes,
+          queues,
           signal: abortCtrl.signal,
           spendLimits: claimed.spendLimits,
           owedSpend,
@@ -295,7 +303,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         yield* reportOwed("lease_lost", owed);
       }).pipe(
         // Whatever breaks outside the workflow is logged: it must never end the worker.
-        Effect.catchDefect((defect) => Effect.logError("Studio worker job step failed unexpectedly", String(defect))),
+        Effect.catchDefect((defect) => Effect.logError("A job step failed unexpectedly", String(defect))),
         Effect.ensuring(
           Effect.sync(() => {
             stopRenewing();
@@ -327,6 +335,12 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
     void sweepScratch();
     const sweepTimer = setInterval(() => void sweepScratch(), 6 * 3600 * 1000);
 
+    /** Wait until no more than this many jobs are in flight, or the time is up. */
+    const untilAtMost = (count: () => number, deadlineMs: number) =>
+      Effect.gen(function* () {
+        while (inFlight > count() && Date.now() < deadlineMs) yield* Effect.sleep("100 millis");
+      });
+
     return {
       pollOnce,
       stop: () =>
@@ -337,14 +351,11 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           stopAside.abort();
           oauthManager.stopAll();
           clearInterval(heartbeatTimer);
+          queues.takeNoRuns();
           // Every step is bounded so the whole stop fits the service manager's stop timeout.
           const budget = shutdownBudget(opts.shutdownGraceMs);
           yield* client.drain(budget.drainTimeoutMs).pipe(Effect.ignore);
-          // Bounded graceful wait for in-flight jobs; abort stragglers before deregistering
-          const graceUntil = Date.now() + budget.graceMs;
-          while (inFlight > 0 && Date.now() < graceUntil) {
-            yield* Effect.sleep("100 millis");
-          }
+          yield* untilAtMost(() => 0, Date.now() + budget.graceMs);
           for (const abortAttempt of activeAborts) {
             abortAttempt("shutdown");
           }
@@ -352,14 +363,10 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           // Let the aborted jobs end (their CLIs are killed, SIGKILL included) before the process
           // exits. A job holding spend to report waits for deregister, so it does not hold this up.
           const abortedUntil = Date.now() + budget.abortWaitMs;
-          while (inFlight > awaitingDeregister && Date.now() < abortedUntil) {
-            yield* Effect.sleep("100 millis");
-          }
+          yield* untilAtMost(() => awaitingDeregister, abortedUntil);
           yield* client.deregister(budget.deregisterTimeoutMs).pipe(Effect.ignore);
           yield* Deferred.succeed(deregistered, undefined);
-          while (inFlight > 0 && Date.now() < abortedUntil) {
-            yield* Effect.sleep("100 millis");
-          }
+          yield* untilAtMost(() => 0, abortedUntil);
         }),
     };
   });

@@ -3,10 +3,9 @@
  * images and clips an operator uploaded to it. The free functions take the caller's Drizzle handle,
  * so they join its transaction.
  */
-import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
 import { artifacts } from "./schema";
 
@@ -61,14 +60,13 @@ const ATTACHMENT_MIME_TYPES: ReadonlySet<string> = new Set([
   "video/webm",
 ]);
 
-const newArtifactId = (): string => `art_${randomUUID().slice(0, 12)}`;
 
 /** Record an artifact against a run at `at`, in the caller's transaction. */
 export const recordArtifact = (db: ControlPlaneSqlite, input: RunArtifactInput, at: string): RunArtifact =>
   db
     .insert(artifacts)
     .values({
-      id: input.id ?? newArtifactId(),
+      id: input.id ?? newId("art"),
       run_id: input.runId,
       filename: input.filename,
       mime_type: input.mimeType,
@@ -151,7 +149,7 @@ export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at:
 };
 
 /** One artifact of a run, or undefined when the run has no artifact with that id. */
-export const findRunArtifact = (db: ControlPlaneSqlite, runId: string, artifactId: string): RunArtifact | undefined =>
+const findRunArtifact = (db: ControlPlaneSqlite, runId: string, artifactId: string): RunArtifact | undefined =>
   db
     .select()
     .from(artifacts)

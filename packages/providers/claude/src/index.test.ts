@@ -1,67 +1,171 @@
-import { type AgentProcess, type ReasoningLevel, readStreamLine } from "@tx-agent-kit/provider-core";
-import { turnProcess } from "@tx-agent-kit/provider-core/node";
-import { ANSWER, cliStandIn, describeProvider, failureOf, type RequestChanges, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
-import { describe, expect, it } from "vitest";
-import { claudeAgent, claudeProvider } from "./index";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import type { ModelInfo, SDKAssistantMessage, SDKMessage, SDKPartialAssistantMessage, SDKResultError, SDKResultSuccess, SDKSystemMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ReasoningLevel, TurnOutput } from "@factorify/provider-core";
+import {
+  ANSWER,
+  claudeStandIn,
+  describeProvider,
+  failureOf,
+  fakeClaude,
+  type RequestChanges,
+  type Scene,
+  SOMETHING_BROKE,
+  type StandIn,
+  tryTurn,
+  turnRequest,
+} from "@factorify/provider-testing";
+import { Effect, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { claudeProvider } from "./index";
+import { messageReader } from "./messages";
 
-const init = { type: "system", subtype: "init", session_id: "claude-uuid-1", tools: ["Read"] };
-const result = (fields: object) => ({ type: "result", session_id: "claude-uuid-1", ...fields });
-const standIn = cliStandIn({
-  answers: {
-    lines: [
-      init,
-      {
-        type: "assistant",
-        session_id: "claude-uuid-1",
-        message: { role: "assistant", content: [{ type: "text", text: ANSWER }], usage: { input_tokens: 100, output_tokens: 20 } },
-      },
-      result({ subtype: "success", is_error: false, result: ANSWER, total_cost_usd: 0.0123, usage: { input_tokens: 100, output_tokens: 20 } }),
-    ],
-  },
-  fails: { lines: [init, result({ subtype: "error_during_execution", is_error: true, result: SOMETHING_BROKE })], exitCode: 1 },
-  "is rate limited": { lines: [init, result({ subtype: "success", is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
-  "is signed out": { lines: [init, result({ subtype: "success", is_error: true, result: "Not logged in · Please run /login" })], exitCode: 1 },
-}, {
-  argument: "--input-format",
-  lines: [
-    { type: "system", subtype: "ui_invalidate" },
-    {
-      type: "control_response",
-      response: {
-        subtype: "success",
-        request_id: "models",
-        response: {
-          models: [
-            { value: "sonnet", resolvedModel: "claude-sonnet-9", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
-            { value: "opus", resolvedModel: "claude-opus-9", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["high", "xhigh", "max"] },
-            { value: "haiku", displayName: "Haiku" },
-          ],
-        },
-      },
-    },
-  ],
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
+
+type Message = SDKAssistantMessage["message"];
+type Block = Message["content"][number];
+type Usage = SDKResultSuccess["usage"];
+
+const place = { uuid: "00000000-0000-4000-8000-000000000001", session_id: "claude-uuid-1" } as const;
+const usage: Usage = {
+  input_tokens: 100,
+  output_tokens: 20,
+  cache_creation_input_tokens: 0,
+  cache_read_input_tokens: 0,
+  cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 },
+  fallback_credit: null,
+  inference_geo: "",
+  iterations: [],
+  output_tokens_details: { thinking_tokens: 0 },
+  server_tool_use: { web_fetch_requests: 0, web_search_requests: 0 },
+  service_tier: "standard",
+  speed: "standard",
+};
+const init: SDKSystemMessage = {
+  ...place,
+  type: "system",
+  subtype: "init",
+  apiKeySource: "none",
+  claude_code_version: "2.1.355",
+  cwd: "/",
+  tools: ["Read"],
+  mcp_servers: [],
+  model: "claude-sonnet-9",
+  permissionMode: "dontAsk",
+  slash_commands: [],
+  output_style: "default",
+  skills: [],
+  plugins: [],
+};
+const assistant = (content: ReadonlyArray<Block>, more: Partial<Usage> = {}, parent: string | null = null): SDKAssistantMessage => ({
+  ...place,
+  type: "assistant",
+  parent_tool_use_id: parent,
+  message: {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    model: "claude-sonnet-9",
+    content: [...content],
+    container: null,
+    context_management: null,
+    diagnostics: null,
+    stop_details: null,
+    stop_reason: null,
+    stop_sequence: null,
+    usage: { ...usage, ...more },
+  },
+});
+const text = (said: string): Block => ({ type: "text", text: said, citations: null });
+const thinking = (thought: string): Block => ({ type: "thinking", thinking: thought, signature: "s" });
+const ls: Block = { type: "tool_use", id: "tool_1", name: "Bash", input: { command: "ls -la", opts: { all: [true] } } };
+
+const lookUp: Block = { type: "tool_use", id: "tool_2", name: "mcp__factorify__look_up_price", input: { sku: "A1" } };
+
+const spent = { duration_ms: 1, duration_api_ms: 1, num_turns: 1, stop_reason: null, total_cost_usd: 0, usage, modelUsage: {}, permission_denials: [] };
+const result = (fields: Partial<SDKResultSuccess>): SDKResultSuccess => ({ ...place, ...spent, type: "result", subtype: "success", is_error: false, result: "", ...fields });
+const brokeOff = (errors: ReadonlyArray<string>): SDKResultError => ({ ...place, ...spent, type: "result", subtype: "error_max_turns", is_error: true, errors: [...errors] });
+
+type StreamEvent = SDKPartialAssistantMessage["event"];
+const piece = (event: StreamEvent, parent: string | null = null): SDKPartialAssistantMessage => ({ ...place, type: "stream_event", event, parent_tool_use_id: parent });
+const writes = (said: string, parent: string | null = null) => piece({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: said } }, parent);
+const thinks = (thought: string) => piece({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: thought, estimated_tokens: null } });
+
+const MODELS: ReadonlyArray<ModelInfo> = [
+  { value: "sonnet", resolvedModel: "claude-sonnet-9", displayName: "Sonnet", description: "", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
+  { value: "opus", resolvedModel: "claude-opus-9", displayName: "Opus", description: "", supportsEffort: true, supportedEffortLevels: ["high", "xhigh", "max"] },
+  { value: "haiku", displayName: "Haiku", description: "" },
+];
+const standIn = claudeStandIn(
+  {
+    answers: { lines: [init, writes("Hello "), writes("there"), assistant([text(ANSWER)]), result({ result: ANSWER, total_cost_usd: 0.0123 })] },
+    "uses a tool": { lines: [init, assistant([lookUp]), assistant([text(ANSWER)]), result({ result: ANSWER })] },
+    fails: { lines: [init, brokeOff([SOMETHING_BROKE])], exitCode: 1 },
+    "is rate limited": { lines: [init, result({ is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
+    "is signed out": { lines: [init, result({ is_error: true, result: "Not logged in \u00b7 Please run /login" })], exitCode: 1 },
+  },
+  MODELS,
+);
 
 describeProvider(claudeProvider, standIn, (_id, value) => `"--effort","${String(value)}"`);
 
-const readLine = (line: object, seq = 1) => readStreamLine(claudeAgent.readLine, JSON.stringify(line), "turn_1", seq);
-const start = (changes?: RequestChanges): AgentProcess => turnProcess(claudeAgent, turnRequest({ prompt: "Go", ...changes }));
+/** A program that prints these messages for its prompt and then does as the script says. */
+const saying = (messages: ReadonlyArray<SDKMessage>, ...script: ReadonlyArray<string>) => (_scene: Scene, dir: string): StandIn =>
+  fakeClaude(dir, ["cat > /dev/null", "cat << 'END'", ...messages.map((message) => JSON.stringify(message)), "END", ...script]);
 
-describe("Claude Code's command", { timeout: 30_000 }, () => {
-  it("starts, resumes and forks a conversation, away from the user's settings", () => {
-    expect(start()).toMatchObject({ bin: "claude", stdinText: "Go\n" });
-    const flags = (fork?: boolean) => start(fork === undefined ? {} : { conversation: { nativeSessionId: "n-1", fork } }).args.join(" ");
-    expect(flags()).toContain("--setting-sources");
-    expect(flags()).not.toContain("--resume");
-    expect(flags(false)).toMatch(/--resume n-1$/);
-    expect(flags(true)).toMatch(/--resume n-1 --fork-session$/);
+const decodeStart = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ args: Schema.Array(Schema.String), env: Schema.Record(Schema.String, Schema.String) })));
+/** What the program of a turn was started with, and what it was sent. */
+const start = async (changes: RequestChanges = {}) => {
+  const trial = await tryTurn(claudeProvider, standIn, "answers", { prompt: "Go", ...changes });
+  await trial.run();
+  const [first = "", ...sent] = trial.seen().trim().split("\n");
+  return { ...decodeStart(first), sent };
+};
+
+describe("Claude Code's program", { timeout: 30_000 }, () => {
+  it("is started without the user's settings, hooks, commands and servers, and may do only what needs no permission", async () => {
+    const { args, sent } = await start({ model: "claude-cli:auto" });
+    expect(args.join(" ")).toBe(
+      "--output-format stream-json --verbose --input-format stream-json --model=sonnet --setting-sources= --strict-mcp-config " +
+        '--permission-mode=dontAsk --include-partial-messages --disable-slash-commands --settings {"disableAllHooks":true}',
+    );
+    // The SDK would otherwise put an empty system prompt in the place of Claude Code's own.
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatch(/"request":\{"subtype":"initialize"\}/);
+    expect(sent[1]).toContain('"text":"Go"');
   });
 
-  it("is as it always was for a turn without settings", () => {
-    expect(start({ model: "claude-cli:auto", reasoning: undefined, options: {} }).args.join(" ")).toBe(
-      '-p --output-format stream-json --verbose --setting-sources  --settings {"disableAllHooks":true} --permission-mode dontAsk ' +
-        '--disable-slash-commands --strict-mcp-config --mcp-config {"mcpServers":{}} --model sonnet',
-    );
+  it("is allowed the turn's tools and nothing more, and no argument holds their token", async () => {
+    const tool = (name: string) => ({ name, description: "", inputSchema: {}, call: () => Effect.succeed({ text: "", isError: false }) });
+    const { args, env } = await start({ tools: [tool("look_up"), tool("note")] });
+    const server = {
+      type: "http",
+      url: "${FACTORIFY_TOOLS_URL}",
+      headers: { Authorization: "Bearer ${FACTORIFY_TOOLS_TOKEN}" },
+      timeout: 86_400_000,
+      alwaysLoad: true,
+    };
+    const { args: bare } = await start();
+    expect(args.filter((arg) => !bare.includes(arg))).toEqual([
+      "--allowedTools=mcp__factorify__look_up,mcp__factorify__note",
+      "--mcp-config",
+      JSON.stringify({ mcpServers: { factorify: server } }),
+    ]);
+    expect(env["FACTORIFY_TOOLS_TOKEN"]).toMatch(/.{40}/);
+    expect(args.join(" ")).not.toContain(env["FACTORIFY_TOOLS_TOKEN"]);
+    // It would otherwise answer without a tool that takes over two minutes.
+    expect(env["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"]).toBe("0");
+  });
+
+  it("starts, resumes and forks a conversation", async () => {
+    const flags = async (fork?: boolean) => (await start(fork === undefined ? {} : { conversation: { nativeSessionId: "n-1", fork } })).args.join(" ");
+    expect(await flags()).not.toMatch(/--resume|--fork-session/);
+    expect(await flags(false)).toContain("--resume=n-1");
+    expect(await flags(false)).not.toContain("--fork-session");
+    expect(await flags(true)).toMatch(/--resume=n-1.*--fork-session/);
   });
 
   it("checks a model by its full name too, and its default when none is named", async () => {
@@ -75,13 +179,23 @@ describe("Claude Code's command", { timeout: 30_000 }, () => {
     expect(await reasonFor("haiku", "low")).toMatch(/does not let its reasoning be set/);
   });
 
-  it("uses the program, settings folder, key and address the operator set, and no key of the host's", () => {
-    const setup = { binaryPath: "/opt/claude-2", homePath: "/srv/claude-b", apiKey: " user-key ", baseUrl: "https://gateway.example/v1" };
-    expect(start({ setup, env: { ANTHROPIC_API_KEY: "host" } })).toMatchObject({
-      bin: "/opt/claude-2",
-      env: { CLAUDE_CONFIG_DIR: "/srv/claude-b", ANTHROPIC_API_KEY: "user-key", ANTHROPIC_BASE_URL: "https://gateway.example/v1" },
-    });
-    expect(start({ env: { ANTHROPIC_API_KEY: "host", PATH: "/usr/bin" } }).env).toEqual({ PATH: "/usr/bin" });
+  it("gets the settings folder, key and address the operator set, and nothing else that the worker has", async () => {
+    // The SDK runs in the worker, so what it adds must not come from there.
+    vi.stubEnv("A_SECRET_OF_THE_WORKER", "secret");
+    vi.stubEnv("ANTHROPIC_API_KEY", "of the worker");
+    const setup = { homePath: "/srv/claude-b", apiKey: " user-key ", baseUrl: "https://gateway.example/v1" };
+    const set = { CLAUDE_CONFIG_DIR: "/srv/claude-b", ANTHROPIC_API_KEY: "user-key", ANTHROPIC_BASE_URL: "https://gateway.example/v1" };
+    expect((await start({ setup, env: { ANTHROPIC_API_KEY: "host" } })).env).toMatchObject(set);
+    const { env } = await start({ env: { ANTHROPIC_API_KEY: "host", LANG: "C" } });
+    const fromSystem = ["PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
+    expect(Object.keys(env).filter((name) => !fromSystem.includes(name)).sort()).toEqual([
+      "BUN_ENABLE_CRASH_REPORTING",
+      "CLAUDE_AGENT_SDK_VERSION",
+      "CLAUDE_CODE_ENTRYPOINT",
+      "CLAUDE_CODE_SDK_READS_SESSION_STATE",
+      "LANG",
+      "PATH",
+    ]);
   });
 
   it("signs in with the operator's program and folder, and opens no page on the worker", () => {
@@ -90,69 +204,125 @@ describe("Claude Code's command", { timeout: 30_000 }, () => {
     expect(login).toMatchObject({ bin: "/opt/claude-2", args: ["auth", "login"], env: { CLAUDE_CONFIG_DIR: "/srv/claude-b", BROWSER: "echo" } });
     expect(login?.env).not.toHaveProperty("ANTHROPIC_API_KEY");
   });
-});
 
-describe("Claude Code's output", () => {
-  it("reads thinking, tool calls, text and cached usage", () => {
-    const out = readLine({
-      type: "assistant",
-      session_id: "claude-uuid-123",
-      message: {
-        content: [
-          { type: "thinking", thinking: "Inspecting stage output first." },
-          { type: "tool_use", id: "tool_1", name: "Bash", input: { command: "ls -la" } },
-          { type: "text", text: "Stage looks healthy." },
-        ],
-        usage: { input_tokens: 100, cache_creation_input_tokens: 500, cache_read_input_tokens: 400, output_tokens: 20 },
-      },
+  it("that dies half way fails the turn with what it had said, and why", async () => {
+    const trial = await tryTurn(claudeProvider, saying([init, writes("Half "), writes("an ans")], "echo 'out of memory' >&2", "exit 3"), "answers");
+    expect(failureOf(await trial.run())).toMatchObject({
+      reason: "crashed",
+      retryable: true,
+      exitCode: 3,
+      said: "Half an ans",
+      message: "out of memory",
+      nativeSessionId: "claude-uuid-1",
     });
-    expect(out.nativeSessionId).toBe("claude-uuid-123");
-    expect(out.finalAssistantText).toBe("Stage looks healthy.");
-    expect(out.events.map((e) => e.itemType)).toEqual(["reasoning", "command_execution", "message_delta", "token_usage"]);
-    expect(out.events[3]?.usedTokens).toBe(1020);
-    expect(out.events[3]?.cachedTokens).toBe(400);
   });
 
-  it("keeps nested tool input values", () => {
-    const input = { command: "ls", opts: { all: [true] } };
-    const out = readLine({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input }] } });
-    expect(out.events.map((ev) => ev.title)).toEqual(["ls"]);
-    expect(out.events.map((ev) => ev.detailText)).toEqual([JSON.stringify(input, null, 2)]);
+  it("that is no Claude Code at all fails the turn, and the list of models", async () => {
+    const trial = await tryTurn(claudeProvider, standIn, "answers", { setup: { binaryPath: "/usr/bin/false" } });
+    expect(failureOf(await trial.run())).toMatchObject({ reason: "crashed", exitCode: 1 });
+    expect(await Effect.runPromise(Effect.flip(claudeProvider.models(trial.instance)))).toMatchObject({ reason: "crashed", message: "Claude Code did not list its models" });
+  });
+
+  it("that never answers is not waited for when it is asked for its models", async () => {
+    const trial = await tryTurn(claudeProvider, standIn, "answers");
+    rmSync(join(trial.setup.binaryPath ?? "", "..", "introduction"));
+    const failure = await Effect.gen(function* () {
+      const asking = yield* Effect.forkChild(Effect.flip(claudeProvider.models(trial.instance)));
+      yield* Effect.promise(() => vi.waitFor(() => expect(trial.seen()).toContain("initialize"), { timeout: 10_000 }));
+      yield* TestClock.adjust("20 seconds");
+      return yield* Fiber.join(asking);
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+    expect(failure).toMatchObject({ reason: "crashed", retryable: true });
+    expect(trial.isRunning()).toBe(false);
+  });
+});
+
+/** What a turn's messages come to, one output each. */
+const readAll = (...messages: ReadonlyArray<SDKMessage>): ReadonlyArray<TurnOutput> => messages.map(messageReader("turn_1"));
+const readOne = (message: SDKMessage): TurnOutput => messageReader("turn_1")(message);
+/** The thoughts and text a turn's events leave, as the transcript puts them together. */
+const shown = (outputs: ReadonlyArray<TurnOutput>) => {
+  const items = new Map<string, string>();
+  for (const { itemId, itemType, detailText, appendDelta } of outputs.flatMap(({ events }) => events)) {
+    if (itemType === "reasoning" || itemType === "message_delta") items.set(itemId, appendDelta ? `${items.get(itemId) ?? ""}${detailText}` : detailText);
+  }
+  return [...items.values()];
+};
+
+describe("Claude Code's messages", () => {
+  it("are handed on piece by piece as they are written, and come to the same text", () => {
+    const thought = [thinks("Look "), thinks("first."), assistant([thinking("Look first.")])];
+    const said = [writes("Let me "), writes("look."), assistant([text("Let me look.")]), assistant([ls])];
+    const outputs = readAll(...thought, ...said, thinks("Fine."), assistant([thinking("Fine.")]), writes("All "), writes("good."));
+    const events = outputs.flatMap((output) => output.events).filter(({ itemType }) => itemType === "reasoning" || itemType === "message_delta");
+    expect(events.map(({ detailText, appendDelta }) => `${appendDelta ? "+" : "="}${detailText}`)).toEqual([
+      "+Look ",
+      "+first.",
+      "=Look first.",
+      "=Let me ",
+      "+look.",
+      "=Let me look.",
+      "+Fine.",
+      "=Fine.",
+      "=All ",
+      "+good.",
+    ]);
+    expect(shown(outputs)).toEqual(["Look first.", "All good.", "Fine."]);
+    expect(outputs.map(({ assistantDelta = "" }) => assistantDelta).join("")).toBe("Let me look.All good.");
+  });
+
+  it("start over when an answer that broke off is started again", () => {
+    const again = piece({ type: "message_start", message: assistant([]).message });
+    expect(shown(readAll(writes("Half an"), again, writes("A whole "), writes("answer")))).toEqual(["A whole answer"]);
+  });
+
+  it("of an agent that this one started show its tools, and are not the answer", () => {
+    const outputs = readAll(writes("From below", "tool_0"), assistant([text("From below"), ls], {}, "tool_0"));
+    expect(outputs.map(({ finalAssistantText, assistantDelta }) => finalAssistantText ?? assistantDelta)).toEqual([undefined, undefined]);
+    expect(outputs.flatMap(({ events }) => events.map(({ itemId }) => itemId))).toEqual(["tool_1"]);
+  });
+
+  it("tell thinking, tool calls, text and cached usage", () => {
+    const out = readOne(assistant([thinking("Inspecting stage output first."), ls, text("Stage looks healthy.")], { cache_creation_input_tokens: 500, cache_read_input_tokens: 400 }));
+    expect(out).toMatchObject({ nativeSessionId: "claude-uuid-1", finalAssistantText: "Stage looks healthy." });
+    expect(out.events.map((e) => e.itemType)).toEqual(["reasoning", "command_execution", "message_delta", "token_usage"]);
+    expect(out.events[1]).toMatchObject({ title: "ls -la", detailText: JSON.stringify({ command: "ls -la", opts: { all: [true] } }, null, 2) });
+    expect(out.events[3]).toMatchObject({ usedTokens: 1020, cachedTokens: 400 });
+  });
+
+  it("do not judge a tool of a server's by its name", () => {
+    const itemType = (name: string) => readOne(assistant([{ type: "tool_use", id: "t1", name, input: {} }])).events[0]?.itemType;
+    expect(["mcp__factorify__write_note", "WebSearch"].map(itemType)).toEqual(["mcp_tool_call", "web_search"]);
   });
 
   // A failed turn is {"type":"result","is_error":true}; it was read as the assistant's answer, so
   // a usage-limit turn was never flagged as a rate limit.
-  it("flags a usage-limit result as a rate-limited failed turn, not an answer", () => {
-    const out = readLine(result({ subtype: "success", is_error: true, result: "Claude AI usage limit reached|1766300000" }));
+  it("tell a usage limit from an answer", () => {
+    const out = readOne(result({ is_error: true, result: "Claude AI usage limit reached|1766300000" }));
     expect(out).toMatchObject({ turnFailed: true, rateLimited: true });
     expect(out.errorMessage).toContain("usage limit");
     expect(out.finalAssistantText).toBeUndefined();
-    expect(out.events.find((e) => e.itemType === "message_delta")).toBeUndefined();
-    expect(out.events.some((e) => e.status === "failed")).toBe(true);
+    expect(out.events.map(({ itemType, status }) => [itemType, status])).toEqual([["dynamic_tool_call", "failed"], ["token_usage", "completed"]]);
   });
 
-  it("flags any other error result as a failed turn, and leaves a normal one alone", () => {
-    const failed = readLine(result({ subtype: "error_max_turns", is_error: true }));
-    expect(failed).toMatchObject({ turnFailed: true });
-    expect(failed.errorMessage).toContain("error_max_turns");
-    expect(failed.rateLimited).toBeUndefined();
-    const fine = readLine(result({ subtype: "success", is_error: false, result: "Done." }));
+  it("say why any other turn failed, and leave one that did not alone", () => {
+    expect(readOne(brokeOff([]))).toMatchObject({ turnFailed: true, errorMessage: "Agent turn failed (error_max_turns)" });
+    expect(readOne(brokeOff(["Too many", "turns"]))).toMatchObject({ turnFailed: true, errorMessage: "Too many\nturns" });
+    const fine = readOne(result({ result: "Done." }));
     expect(fine.turnFailed).toBeUndefined();
     expect(fine.finalAssistantText).toBe("Done.");
   });
 
-  it("fails a turn that Claude Code says failed after it had begun to answer", async () => {
-    const text = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Half an ans" }] } };
-    const broken = cliStandIn({ answers: { lines: [init, text, result({ is_error: true, result: SOMETHING_BROKE })] }, fails: { lines: [] }, "is rate limited": { lines: [] }, "is signed out": { lines: [] } });
-    const trial = await tryTurn(claudeProvider, broken, "answers");
+  it("fail a turn that had begun to answer", async () => {
+    const trial = await tryTurn(claudeProvider, saying([init, assistant([text("Half an ans")]), result({ is_error: true, result: SOMETHING_BROKE })]), "answers");
     const failure = failureOf(await trial.run());
     expect(failure).toMatchObject({ reason: "failed", said: "Half an ans" });
     expect(failure.message).toContain(SOMETHING_BROKE);
   });
 
-  it("reports what a turn cost, whether it answered or not", async () => {
+  it("say what a turn cost, whether it answered or not", async () => {
     const trial = await tryTurn(claudeProvider, standIn, "answers");
     expect(await trial.run()).toMatchObject({ success: { costMillicents: 1230, nativeSessionId: "claude-uuid-1" } });
-    expect(readLine(result({ is_error: true, result: "x", total_cost_usd: 0.000001 })).costMillicents).toBe(1);
+    expect(readOne(result({ is_error: true, result: "x", total_cost_usd: 0.000001 })).costMillicents).toBe(1);
   });
 });

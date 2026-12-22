@@ -25,7 +25,7 @@ import {
 import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type AgentChoice, type Artifact, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
+import { type Artifact, type AskedAgent, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -41,7 +41,7 @@ type Blocked =
 type Next = { readonly outcome: EntryOutcome } | { readonly blocked: Blocked };
 
 const isEntryName = Schema.is(EntryNameSchema);
-const InsideStep = Context.Reference<boolean>("@tx-agent-kit/sdk/attempt/InsideStep", { defaultValue: () => false });
+const InsideStep = Context.Reference<boolean>("@factorify/sdk/attempt/InsideStep", { defaultValue: () => false });
 
 const mistake = (message: string) => Effect.die(new WorkflowMistake({ message }));
 
@@ -296,7 +296,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
   /** Steps that have room or wait for it here. */
   let staying = 0;
   /**
-   * With nothing else of this run under way, a full lane hands the run on instead of keeping it here.
+   * With nothing else of this run under way, a full worker queue hands the run on instead of keeping it here.
    * Decided one step at a time: of several parallel steps the first gets room, and the others wait for it.
    */
   const takeRoom = (needs: ReadonlyArray<string>): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> =>
@@ -330,7 +330,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let providerId: string | undefined;
       let sessionId: string | undefined;
       let artifact: Artifact | undefined;
-      const agents: Array<AgentChoice> = [];
+      const agents: Array<AskedAgent> = [];
       const report: StepReport = {
         addCost: (cost) =>
           Effect.sync(() => {
@@ -357,10 +357,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
               folder: tools.folder,
               askAgent: (ask) =>
                 Effect.suspend(() => {
-                  const place = agents.push(choiceOf(ask)) - 1;
+                  const lent = ask.tools ? { tools: ask.tools.map(({ name }) => name) } : {};
+                  const place = agents.push({ ...choiceOf(ask), ...lent }) - 1;
                   return Effect.tap(tools.askAgent(ask), ({ thread }) =>
                     Effect.sync(() => {
-                      agents[place] = choiceOf(thread);
+                      agents[place] = { ...choiceOf(thread), ...lent };
                     }),
                   );
                 }),

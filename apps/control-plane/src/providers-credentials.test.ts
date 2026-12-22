@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { sweepControlPlane } from "@tx-agent-kit/application/control-plane";
-import { readJson, testServers } from "./test-http";
+import { sweepControlPlane } from "@factorify/application/control-plane";
+import { postJson, readJson, testServers } from "./test-http";
 
 const ProviderStatuses = Schema.Struct({
   providers: Schema.Array(
@@ -17,7 +17,7 @@ const ProviderStatuses = Schema.Struct({
 
 const OAuthFlow = Schema.Struct({ flow: Schema.Struct({ flowId: Schema.String, status: Schema.String }) });
 
-const worker = { "content-type": "application/json", authorization: "Bearer test-worker-secret" };
+const worker = { authorization: "Bearer test-worker-secret" };
 
 describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () => {
   const servers = testServers();
@@ -55,19 +55,11 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     expect(JSON.stringify(updBody)).not.toContain(fakeKey);
 
     // 3. Unauthenticated caller cannot resolve decrypted key
-    const unauthResolve = await fetch(`${base}/v1/workers/credentials/resolve`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ providerId: "codex" }),
-    });
+    const unauthResolve = await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" });
     expect(unauthResolve.status).toBe(401);
 
     // 4. Authenticated worker resolves decrypted BYOK key
-    const authResolve = await fetch(`${base}/v1/workers/credentials/resolve`, {
-      method: "POST",
-      headers: worker,
-      body: JSON.stringify({ providerId: "codex" }),
-    });
+    const authResolve = await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, worker);
     expect(authResolve.status).toBe(200);
     const resolved = await readJson(
       authResolve,
@@ -77,75 +69,47 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     expect(resolved.apiKey).toBe(fakeKey);
 
     // 5. Add a custom provider instance & delete it
-    const addRes = await fetch(`${base}/v1/providers`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        providerId: "openrouter-fast",
-        displayName: "OpenRouter Fast",
-        protocol: "openai-compat",
-        authMode: "api_key",
-        apiKey: "sk-or-v1-test9999",
-        baseUrl: "https://openrouter.ai/api/v1",
-        defaultModel: "anthropic/claude-3.5-haiku",
-      }),
+    const addRes = await postJson(`${base}/v1/providers`, {
+      providerId: "openrouter-fast",
+      displayName: "OpenRouter Fast",
+      protocol: "openai-compat",
+      authMode: "api_key",
+      apiKey: "sk-or-v1-test9999",
+      baseUrl: "https://openrouter.ai/api/v1",
+      defaultModel: "anthropic/claude-3.5-haiku",
     });
     expect(addRes.status).toBe(201);
     const delRes = await fetch(`${base}/v1/providers/openrouter-fast`, { method: "DELETE" });
     expect(delRes.status).toBe(200);
 
     // 6. T3-style OAuth sign-in flow: start -> worker poll -> URL/code -> user code -> authenticated
-    const startRes = await fetch(`${base}/v1/providers/claude/oauth/start`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ authMethod: "claudeai" }),
-    });
+    const startRes = await postJson(`${base}/v1/providers/claude/oauth/start`, { authMethod: "claudeai" });
     expect(startRes.status).toBe(201);
     const { flow } = await readJson(startRes, OAuthFlow);
     expect(flow.status).toBe("pending");
 
-    const poll1 = await fetch(`${base}/v1/workers/oauth/poll`, {
-      method: "POST",
-      headers: worker,
-      body: JSON.stringify({ workerId: "studio-1" }),
-    });
+    const poll1 = await postJson(`${base}/v1/workers/oauth/poll`, { workerId: "studio-1" }, worker);
     const pollData1 = await readJson(
       poll1,
       Schema.Struct({ pendingFlows: Schema.Array(Schema.Struct({ flowId: Schema.String })) }),
     );
     expect(pollData1.pendingFlows[0]?.flowId).toBe(flow.flowId);
 
-    await fetch(`${base}/v1/workers/oauth/update`, {
-      method: "POST",
-      headers: worker,
-      body: JSON.stringify({
-        flowId: flow.flowId,
-        status: "awaiting_code",
-        signInUrl: "https://claude.ai/oauth/authorize?state=abc",
-        detailMessage: "Open claude.ai and paste the one-time code.",
-      }),
-    });
+    await postJson(`${base}/v1/workers/oauth/update`, {
+      flowId: flow.flowId,
+      status: "awaiting_code",
+      signInUrl: "https://claude.ai/oauth/authorize?state=abc",
+      detailMessage: "Open claude.ai and paste the one-time code.",
+    }, worker);
 
-    const codeRes = await fetch(`${base}/v1/providers/claude/oauth/flows/${flow.flowId}/code`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: "ONE_TIME_CODE_123" }),
-    });
+    const codeRes = await postJson(`${base}/v1/providers/claude/oauth/flows/${flow.flowId}/code`, { code: "ONE_TIME_CODE_123" });
     expect(codeRes.status).toBe(200);
 
-    const poll2 = await fetch(`${base}/v1/workers/oauth/poll`, {
-      method: "POST",
-      headers: worker,
-      body: JSON.stringify({ workerId: "studio-1" }),
-    });
+    const poll2 = await postJson(`${base}/v1/workers/oauth/poll`, { workerId: "studio-1" }, worker);
     const pollData2 = await readJson(poll2, Schema.Struct({ submittedCodes: Schema.Json }));
     expect(pollData2.submittedCodes).toEqual([{ flowId: flow.flowId, code: "ONE_TIME_CODE_123" }]);
 
-    await fetch(`${base}/v1/workers/oauth/update`, {
-      method: "POST",
-      headers: worker,
-      body: JSON.stringify({ flowId: flow.flowId, status: "authenticated", detailMessage: "Signed in" }),
-    });
+    await postJson(`${base}/v1/workers/oauth/update`, { flowId: flow.flowId, status: "authenticated", detailMessage: "Signed in" }, worker);
 
     // Clear BYOK key resets codex back to oauth
     const clearRes = await fetch(`${base}/v1/providers/codex/key`, { method: "DELETE" });
@@ -157,24 +121,18 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     expect(cleared.provider.authMode).toBe("oauth");
     expect(cleared.provider.hasApiKey).toBe(false);
   });
-  // Cancelling a sign-in kills the worker's login CLI, whose close handler then reported
-  // "failed": the cancelled flow flipped to failed and an already signed-in provider was marked
-  // unauthenticated. A flow that has ended keeps its final state, and a cancel cannot rewrite it.
+  // Cancelling kills the worker's login CLI, whose close handler then reports a failure.
   it("an ended sign-in flow keeps its final state", async () => {
     const { base } = await boot();
     const update = (body: object) =>
-      fetch(`${base}/v1/workers/oauth/update`, { method: "POST", headers: worker, body: JSON.stringify(body) });
+      postJson(`${base}/v1/workers/oauth/update`, body, worker);
     await update({ providerStatuses: [{ providerId: "claude", oauthStatus: "authenticated" }] });
 
-    const startRes = await fetch(`${base}/v1/providers/claude/oauth/start`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
+    const startRes = await postJson(`${base}/v1/providers/claude/oauth/start`, {});
     const { flow } = await readJson(startRes, OAuthFlow);
-    await fetch(`${base}/v1/workers/oauth/poll`, { method: "POST", headers: worker, body: JSON.stringify({ workerId: "w1" }) });
+    await postJson(`${base}/v1/workers/oauth/poll`, { workerId: "w1" }, worker);
     expect(
-      (await fetch(`${base}/v1/providers/claude/oauth/flows/${flow.flowId}/cancel`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status,
+      (await postJson(`${base}/v1/providers/claude/oauth/flows/${flow.flowId}/cancel`, {})).status,
     ).toBe(200);
     await update({ flowId: flow.flowId, status: "failed", detailMessage: "claude sign-in exited with code 1." });
 
@@ -185,24 +143,22 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
 
     // Cancelling a flow that already signed in does not rewrite it either.
     const second = await readJson(
-      fetch(`${base}/v1/providers/claude/oauth/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
+      postJson(`${base}/v1/providers/claude/oauth/start`, {}),
       OAuthFlow,
     );
     await update({ flowId: second.flow.flowId, status: "authenticated", detailMessage: "Signed in" });
     const cancelled = await readJson(
-      fetch(`${base}/v1/providers/claude/oauth/flows/${second.flow.flowId}/cancel`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
+      postJson(`${base}/v1/providers/claude/oauth/flows/${second.flow.flowId}/cancel`, {}),
       OAuthFlow,
     );
     expect(cancelled.flow.status).toBe("authenticated");
   });
-  // A flow whose worker restarted (or that no worker ever picked up) stayed pending or
-  // awaiting_code forever, and the provider stayed 'pending'. The login CLI gives up after
-  // 5 minutes, so a flow untouched for 10 minutes has ended. The maintenance sweep expires it:
-  // reading it writes nothing (INV-DISPATCH-023).
+  // The login CLI gives up after 5 minutes, so a flow untouched for 10 has ended. The maintenance
+  // sweep expires it: reading it writes nothing (INV-DISPATCH-023).
   it("a sign-in flow nobody finished expires", async () => {
     const { srv, base } = await boot();
     const { flow } = await readJson(
-      fetch(`${base}/v1/providers/claude/oauth/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
+      postJson(`${base}/v1/providers/claude/oauth/start`, {}),
       OAuthFlow,
     );
     const old = new Date(Date.now() - 11 * 60_000).toISOString();
@@ -215,12 +171,11 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     const list = await readJson(fetch(`${base}/v1/providers`), ProviderStatuses);
     expect(list.providers.find((p) => p.providerId === "claude")?.oauthStatus).not.toBe("pending");
   });
-  // agy has no sign-in status command, so the worker's probe reports it "unknown". That report
-  // overwrote the "authenticated" a completed agy sign-in had just set, on every worker start.
+  // agy has no sign-in status command, so the worker's probe reports it "unknown" on every start.
   it("a probe that could not check sign-in does not undo a completed sign-in", async () => {
     const { base } = await boot();
     const update = (body: object) =>
-      fetch(`${base}/v1/workers/oauth/update`, { method: "POST", headers: worker, body: JSON.stringify(body) });
+      postJson(`${base}/v1/workers/oauth/update`, body, worker);
     const agy = async () =>
       (await readJson(fetch(`${base}/v1/providers`), ProviderStatuses)).providers.find((p) => p.providerId === "agy");
 

@@ -1,20 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { drizzle } from "drizzle-orm/node-sqlite";
-import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { makeRunSpans, toOtlpExport, type RunSpan } from "./run-spans";
 import { runSpans } from "./schema";
 import { createRunSpansFactory } from "./testing";
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, runSpans);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(runSpans);
   return { db, spans: makeRunSpans(db) };
 };
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 afterEach(() => {
   vi.useRealTimers();

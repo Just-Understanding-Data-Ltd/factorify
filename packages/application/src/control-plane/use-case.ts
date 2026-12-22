@@ -1,11 +1,11 @@
 import { Effect, Schema } from "effect";
-import type { ServiceAccounts } from "@tx-agent-kit/auth";
-import type { AgentSessions, AgentTranscripts, ProviderCredentials, ProviderQuotas } from "@tx-agent-kit/agents";
-import type { Benchmarks, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@tx-agent-kit/factories";
-import type { RunArtifacts, RunEnrichments, RunHierarchy, RunMetrics, RunSpans } from "@tx-agent-kit/factory-runs";
-import type { AnnotationViews } from "@tx-agent-kit/annotations";
-import type { WorkerRegistry } from "@tx-agent-kit/hosts";
-import type { Alerts } from "@tx-agent-kit/audit";
+import type { ServiceAccounts } from "@factorify/auth";
+import type { AgentSessions, AgentTranscripts, ProviderCredentials, ProviderQuotas } from "@factorify/agents";
+import type { Benchmarks, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@factorify/factories";
+import type { RunArtifacts, RunEnrichments, RunHierarchy, RunMetrics, RunSpans } from "@factorify/factory-runs";
+import type { AnnotationViews } from "@factorify/annotations";
+import type { WorkerRegistry } from "@factorify/hosts";
+import type { Alerts } from "@factorify/audit";
 import type { EventBus, R2S3Config } from "./adapters";
 import type { BackupRunner } from "./backup";
 import type { ConfigStore } from "./config-store";
@@ -26,16 +26,6 @@ import {
   type UseCaseHttp,
   useCaseArea,
   useCaseEffects,
-} from "./catalog/contract";
-
-export {
-  type ControlPlaneAuth,
-  type ControlPlaneHttpMethod,
-  QueryFlag,
-  QueryWholeNumber,
-  type UseCaseContract,
-  type UseCaseEffects,
-  type UseCaseHttp,
 } from "./catalog/contract";
 
 /**
@@ -90,7 +80,7 @@ export type ControlPlaneCaller = typeof CallerSchema.Type;
 
 export const mayActAsWorker = (caller: ControlPlaneCaller): boolean => caller !== "operator";
 
-export interface UseCaseSpec<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object>
+interface UseCaseSpec<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object>
   extends Omit<UseCaseContract, "http" | "input"> {
   readonly http: UseCaseHttp<S>;
   readonly input: Schema.Codec<I, E>;
@@ -130,7 +120,7 @@ export interface UseCaseOutcome {
   readonly httpStatus: number;
 }
 
-export type ControlPlaneUseCase<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object> =
+type ControlPlaneUseCase<K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object> =
   UseCaseSpec<K, I, E, O, S> & RegisteredUseCase;
 
 /** Decode transport input once, before the typed use case runs. */
@@ -176,6 +166,9 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S, S e
   };
 };
 
+/** A failure to yield, or to give `Effect.fail`. */
+export const refuse = (code: ControlPlaneError["code"], message: string): ControlPlaneError => new ControlPlaneError({ code, message });
+
 /** A domain service's failure as the control plane's error, keeping its code. */
 export const fromDomainError = ({ code, message }: Pick<ControlPlaneError, "code" | "message">): ControlPlaneError =>
-  new ControlPlaneError({ code, message });
+  refuse(code, message);

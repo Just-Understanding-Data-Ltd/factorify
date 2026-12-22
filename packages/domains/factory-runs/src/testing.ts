@@ -1,15 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { getTableColumns, getTableName } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
-import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { rowBuilder } from "@tx-agent-kit/testing";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { rowBuilder } from "@factorify/testing";
+import { openTestDb, run } from "@factorify/testing/testing";
 import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
-import { approvalGates, factoryEvents, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
+import { approvalGates, factoryEvents, runActivities, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
@@ -61,45 +59,16 @@ export const createControlPlaneRunsTable = (raw: DatabaseSync): void => {
   raw.exec(CONTROL_PLANE_RUNS_DDL);
 };
 
-const dialect = new SQLiteDialect();
-
 /**
- * Create a control-plane table from its Drizzle definition, unique constraints and indexes
- * (partial-index WHERE clauses included). drizzle-parity.test.ts in the application package holds
- * each definition equal to the live DDL, so the table is the one the control plane creates.
- */
-export const createControlPlaneTable = (raw: DatabaseSync, table: SQLiteTable): void => {
-  const name = getTableName(table);
-  const config = getTableConfig(table);
-  const columns = Object.values(getTableColumns(table)).map((column) => {
-    const dflt = typeof column.default === "string" ? ` DEFAULT '${column.default}'` : "";
-    const constraint = column.primary ? " PRIMARY KEY" : column.notNull ? " NOT NULL" : "";
-    return `${column.name} ${column.getSQLType()}${constraint}${column.isUnique ? " UNIQUE" : ""}${dflt}`;
-  });
-  const uniques = config.uniqueConstraints.map(
-    (unique) => `UNIQUE(${unique.columns.map((column) => column.name).join(", ")})`,
-  );
-  raw.exec(`CREATE TABLE ${name} (${[...columns, ...uniques].join(", ")})`);
-  for (const index of config.indexes) {
-    const on = index.config.columns.flatMap((column) => ("name" in column ? [column.name] : [])).join(", ");
-    const where = index.config.where ? ` WHERE ${dialect.sqlToQuery(index.config.where).sql}` : "";
-    raw.exec(`CREATE ${index.config.unique ? "UNIQUE " : ""}INDEX ${index.config.name} ON ${name}(${on})${where}`);
-  }
-};
-
-/**
- * An in-memory control-plane database for the durable workflow tests. The signal, gate, journal and
- * event tables are created from their Drizzle definitions and factory_runs from the migrated DDL
+ * An in-memory control-plane database for the durable workflow tests. The signal, gate, journal,
+ * event and activity tables are created from their Drizzle definitions and factory_runs from the migrated DDL
  * (drizzle-parity.test.ts in the application package proves both match the live tables).
  * annotations, factories and rubrics have no control-plane Drizzle definition yet, so they get the
  * columns these functions use.
  */
 export const openDurableWorkflowDb = () => {
-  const raw = new DatabaseSync(":memory:");
-  createControlPlaneTable(raw, workflowSignals);
-  createControlPlaneTable(raw, approvalGates);
-  createControlPlaneTable(raw, workflowJournal);
-  createControlPlaneTable(raw, factoryEvents);
+  const opened = openTestDb(workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities);
+  const { raw } = opened;
   createControlPlaneRunsTable(raw);
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite
   // walks it for signal queries, so the order of equal timestamps depends on it.
@@ -119,7 +88,7 @@ export const openDurableWorkflowDb = () => {
     );
     CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL NOT NULL DEFAULT 85);
   `);
-  return { raw, db: drizzle({ client: raw }) };
+  return opened;
 };
 
 /** The control plane's default signal bounds (config [runs]). */
@@ -129,20 +98,34 @@ const RunState = Schema.Struct({
   status: Schema.String,
   current_stage: Schema.String,
   leased_by_worker: Schema.NullOr(Schema.String),
+  lease_expires_at: Schema.NullOr(Schema.String),
   human_verdict: Schema.NullOr(Schema.String),
+  updated_at: Schema.String,
 });
 
+/** A run at its `render` step, held by worker `w1` whatever its status, so that a test sees who lets go of it. */
 export const seedRun = (
   raw: DatabaseSync,
-  run: { readonly id: string; readonly factoryId?: string; readonly status?: string; readonly score?: number | null },
+  run: {
+    readonly id: string;
+    readonly factoryId?: string;
+    readonly status?: string;
+    readonly score?: number;
+    readonly attempts?: number;
+    readonly parent?: string;
+    readonly createdAt?: string;
+    readonly timeoutSec?: number | null;
+  },
 ): void => {
+  const { id, factoryId = "f1", status = "running", score = null, attempts = 0, parent = null, createdAt = "then", timeoutSec = null } = run;
   raw
     .prepare(
       `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         leased_by_worker, lease_expires_at, rubric_score, created_at, updated_at)
-       VALUES (?, ?, 'default', 'Run', 'sha', '{"workflow":{"name":"article","version":1}}', ?, 'render', 'w1', '2099-01-01T00:00:00Z', ?, 'then', 'then')`,
+         leased_by_worker, lease_expires_at, rubric_score, attempts, parent_run_id, execution_timeout_sec, created_at, updated_at)
+       VALUES (?, ?, 'default', 'Run', ?, '{"workflow":{"name":"article","version":1}}', ?, 'render', 'w1', '2099-01-01T00:00:00Z',
+         ?, ?, ?, ?, ?, ?)`,
     )
-    .run(run.id, run.factoryId ?? "f1", run.status ?? "running", run.score ?? null);
+    .run(id, factoryId, `sha_${id}`, status, score, attempts, parent, timeoutSec, createdAt, createdAt);
 };
 
 /**
@@ -166,9 +149,31 @@ export const seededHolder = { workerId: "w1", attempt: 0 } as const;
 
 export const runState = (raw: DatabaseSync, runId: string) =>
   Schema.decodeUnknownSync(RunState)(
-    raw.prepare(`SELECT status, current_stage, leased_by_worker, human_verdict FROM factory_runs WHERE id = ?`).get(runId),
+    raw
+      .prepare(`SELECT status, current_stage, leased_by_worker, lease_expires_at, human_verdict, updated_at FROM factory_runs WHERE id = ?`)
+      .get(runId),
   );
 
+const SignalStates = Schema.Array(
+  Schema.Struct({ signal_name: Schema.String, status: Schema.String, sender: Schema.String, note: Schema.NullOr(Schema.String) }),
+);
+
+/** A run's signals in the order they were recorded. */
+export const signalsOf = (raw: DatabaseSync, runId: string) =>
+  Schema.decodeUnknownSync(SignalStates)(
+    raw.prepare(`SELECT signal_name, status, sender, note FROM workflow_signals WHERE run_id = ? ORDER BY rowid`).all(runId),
+  );
+
+const EventRows = Schema.Array(
+  Schema.Struct({ event_type: Schema.String, actor: Schema.String, payload_json: Schema.fromJsonString(Schema.JsonObject) }),
+);
+
+/** A run's events in append order, each with what its payload says. */
+export const eventsOf = (raw: DatabaseSync, runId: string) =>
+  Schema.decodeUnknownSync(EventRows)(
+    raw.prepare(`SELECT event_type, actor, payload_json FROM factory_events WHERE run_id = ? ORDER BY rowid`).all(runId),
+  ).map(({ event_type, actor, payload_json }) => ({ ...payload_json, type: event_type, actor }));
+
 /** The error code an effect fails with, or "succeeded". */
-export const codeOf = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>): Effect.Effect<string> =>
-  effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" }));
+export const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>): Promise<string> =>
+  run(effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" })));

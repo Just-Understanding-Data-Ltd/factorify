@@ -5,13 +5,24 @@
  */
 export {
   type HostLoad,
-  initialLaneState,
-  type Lane,
-  lane,
-  type LaneState,
-  nextLaneState,
-  parseLanes,
-} from "@tx-agent-kit/hosts/api";
+  initialResourceState,
+  mayStart,
+  nextResourceState,
+  nextToStart,
+  parseWorkerQueues,
+  readWorkerQueues,
+  resourceKey,
+  type ResourceState,
+  type WaitingTask,
+  type WorkerQueue,
+  type WorkerLoad,
+  workerQueue,
+  type WorkerQueueLoad,
+  type WorkerQueueSettings,
+  workerQueueText,
+  type WorkerResource,
+} from "@factorify/hosts/api";
+export type { WorkerOAuthReport } from "@factorify/agents";
 export {
   buildR2SignedRequest,
   type FactoryEventPayloadValue,
@@ -20,9 +31,10 @@ export {
   makeFactoryEventEnvelope,
   probeSingleMediaFile,
   putR2File,
+  type R2S3Config,
   sha256OfFile,
   summarizeProbedItems,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
 export {
   abortedAttemptReport,
   type AttemptAbortReason,

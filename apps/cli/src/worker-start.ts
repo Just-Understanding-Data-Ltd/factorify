@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
-import { controlPlaneContracts as cp, makeControlPlaneClient } from "@tx-agent-kit/application/control-plane/catalog";
-import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@tx-agent-kit/config";
-import { createWorker, findAgents, loadWorkflows, mediaFromEnv, type WorkerStartError } from "@tx-agent-kit/worker";
+import { controlPlaneContracts as cp, makeControlPlaneClient } from "@factorify/application/control-plane/catalog";
+import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
+import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@factorify/worker";
 import { Cause, Effect, FileSystem } from "effect";
 import { readFlags } from "./flags";
 
@@ -26,7 +26,7 @@ export interface CommandResult {
 
 const HEALTH_TIMEOUT_MS = 5_000;
 
-const OPTIONS = ["url", "token", "verticals", "lanes", "name", "artifacts-root"] as const;
+const OPTIONS = ["url", "token", "verticals", "queues", "name", "artifacts-root"] as const;
 
 const usage = [
   "Usage: factorify worker start [options]",
@@ -35,8 +35,9 @@ const usage = [
   "",
   "  --url <url>              The control plane. Default: FACTORIFY_URL, FACTORIFY_CONTROL_PLANE_URL or http://127.0.0.1:4310",
   "  --verticals <folder>     Where your workflows are. Default: FACTORIFY_VERTICALS_DIR or ./verticals",
-  "  --lanes <lanes>          How much it does at once, like gpu=1,agent=4. Default: FACTORIFY_LANES or the built-in ones",
-  "  --name <name>            Give two workers on one machine different names",
+  "  --queues <queues>        How much of each kind of work it does at once, and what that uses up: gpu, general or provider.",
+  "                           Like film=2@gpu:20gb,agent=4,render=3. Default: FACTORIFY_QUEUES or the built-in ones",
+  "  --name <name>            Give two workers on one machine different names. Default: FACTORIFY_WORKER_NAME",
   "  --artifacts-root <path>  The control plane's artifacts folder, when this machine shares it. Default:",
   "                           FACTORIFY_ARTIFACTS_ROOT; without either, finished files are sent to the control plane",
   "",
@@ -44,6 +45,10 @@ const usage = [
   "--token <token> works too, but anyone on this machine can read it in the process list.",
   "Set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to send finished files straight to R2.",
   "Set ELEVENLABS_API_KEY for steps that make speech, sound effects or music.",
+  "FACTORIFY_WORKER_ID and FACTORIFY_HOST_SLUG replace the worker's id and the machine's name, FACTORIFY_POLL_MS and",
+  "FACTORIFY_HEARTBEAT_MS how often it asks for work and says that it is alive.",
+  "",
+  "It ends with 1 when it cannot start, also when no control plane answers yet, so that a service manager starts it again.",
 ].join("\n");
 
 interface WorkerToken {
@@ -74,6 +79,14 @@ const findToken = (flag: string | undefined, env: WorkerCommandContext["env"], p
   );
 };
 
+/** An interval from the environment. Blank leaves it to the worker; a typo must not make it ask without a pause. */
+const intervalFrom = (env: WorkerCommandContext["env"], name: string, least: number) => {
+  const text = env[name]?.trim();
+  if (!text) return Effect.succeed(undefined);
+  const ms = /^\d+$/.test(text) ? Number(text) : 0;
+  return ms >= least && Number.isSafeInteger(ms) ? Effect.succeed(ms) : Effect.fail(`${name} must be a whole number of milliseconds, ${least} or more`);
+};
+
 const refusal = (error: WorkerStartError, url: string, token: WorkerToken | undefined): string =>
   error.reason === "token_refused"
     ? `${token ? `${error.message} from ${token.source}` : `The control plane at ${url} asks for a worker token, and none is set`}. Set FACTORIFY_WORKER_TOKEN to the token it was started with, or to one from 'factorify cp serviceAccounts.create --name <name> --role worker'.`
@@ -83,6 +96,14 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   const fs = yield* FileSystem.FileSystem;
   const url = (flags.get("url") ?? baseUrl).replace(/\/$/, "");
   if (!URL.canParse(url)) return yield* Effect.fail(`Not a URL: ${url}. The control plane's address looks like http://127.0.0.1:4310`);
+
+  const pollIntervalMs = yield* intervalFrom(env, "FACTORIFY_POLL_MS", 250);
+  const heartbeatIntervalMs = yield* intervalFrom(env, "FACTORIFY_HEARTBEAT_MS", 1000);
+
+  if (env["FACTORIFY_LANES"]?.trim()) return yield* Effect.fail("FACTORIFY_LANES is now FACTORIFY_QUEUES. Rename it where you set it.");
+  const queuesText = flags.get("queues") ?? (env["FACTORIFY_QUEUES"]?.trim() || undefined);
+  const queues = queuesText === undefined ? undefined : parseWorkerQueues(queuesText);
+  if (queues?.ok === false) return yield* Effect.fail(`Worker queues: ${queues.message}`);
 
   const folder = resolve(flags.get("verticals") ?? env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
   if (!(yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false)))) {
@@ -94,7 +115,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   }
   for (const problem of problems) print(`Warning: ${problem}`);
 
-  // Registering tries for minutes, for a worker that starts before its control plane. A person wants to know now.
+  // Registering tries for minutes. A person wants to know now, and a service manager starts it again anyway.
   yield* makeControlPlaneClient({ baseUrl: url })
     .call(cp.admin.checkHealth, {}, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) })
     .pipe(
@@ -116,13 +137,17 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
     url,
     token: token?.value,
     workflows,
-    lanes: flags.get("lanes") ?? (env["FACTORIFY_LANES"]?.trim() || undefined),
-    name: flags.get("name"),
+    queues: queues?.settings,
+    id: env["FACTORIFY_WORKER_ID"] || undefined,
+    name: flags.get("name") ?? (env["FACTORIFY_WORKER_NAME"] || undefined),
+    hostSlug: env["FACTORIFY_HOST_SLUG"] || undefined,
+    pollIntervalMs,
+    heartbeatIntervalMs,
     artifactsRoot: artifactsRoot ? resolve(artifactsRoot) : undefined,
     r2: r2FromEnv(env),
     media: mediaFromEnv(env),
     onStarted: (worker) =>
-      print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (lanes: ${worker.lanes.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),
+      print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (queues: ${worker.queues.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),
   })
     .run()
     .pipe(Effect.mapError((error) => refusal(error, url, token)));

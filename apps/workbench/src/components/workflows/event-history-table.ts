@@ -1,14 +1,16 @@
 import type { Html } from "effect/ui/html";
+import { Chevron } from "@wb/components/shared/chevron";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
+import { EmptyNote } from "@wb/components/ui/empty";
 import { Input } from "@wb/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import type { FactoryEventRow } from "@wb/domain/types";
 import { filterEventsByQuery } from "@wb/domain/workflow-history";
 import { fmtShortTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { ChevronDownIcon, ChevronRightIcon, DownloadIcon } from "@wb/lib/icons";
+import { DownloadIcon } from "@wb/lib/icons";
 
 export const EventHistoryTable = <Msg>(
   h: Html.H<Msg>,
@@ -54,9 +56,7 @@ export const EventHistoryTable = <Msg>(
     ),
 
     rows.length === 0
-      ? h.div.class("rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground").children(
-          "No raw instrumentation events recorded for this workflow.",
-        )
+      ? EmptyNote(h, "No raw instrumentation events recorded for this workflow.")
       : Table(h).children(
           TableHeader(h).children(
             TableRow(h).children(
@@ -76,7 +76,7 @@ export const EventHistoryTable = <Msg>(
                 .on("click", () => opts.onToggleEvent(ev.event_id))
                 .children(
                   TableCell(h).children(
-                    Icon(h, open ? ChevronDownIcon : ChevronRightIcon, { class: "size-3.5 text-muted-foreground" }),
+                    Chevron(h, open),
                   ),
                   TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(String(idx + 1)),
                   TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(fmtShortTime(ev.occurred_at)),

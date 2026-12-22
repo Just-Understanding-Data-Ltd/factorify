@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeLocalFileMover, sweepControlPlane } from "@tx-agent-kit/application/control-plane";
+import { makeLocalFileMover, sweepControlPlane } from "@factorify/application/control-plane";
 import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";
@@ -10,11 +10,9 @@ import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index
 export const readJson = async <A, I>(response: Response | Promise<Response>, schema: Schema.Codec<A, I>): Promise<A> =>
   Schema.decodePromise(Schema.fromJsonString(schema))(await (await response).text());
 
-/** The value, or a test failure that says what was missing. */
-export const must = <A>(value: A | null | undefined, what: string): A => {
-  if (value === null || value === undefined) throw new Error(`Expected ${what}`);
-  return value;
-};
+/** POST a JSON body, with `headers` beside its content type. */
+export const postJson = (url: string, body: object, headers: Readonly<Record<string, string>> = {}) =>
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 /** The `enqueued` run ids a queue push answers with. */
 export const Enqueued = Schema.Struct({ enqueued: Schema.Array(Schema.String) });
@@ -23,6 +21,11 @@ export const Enqueued = Schema.Struct({ enqueued: Schema.Array(Schema.String) })
 export const Claimed = Schema.Struct({
   job: Schema.NullOr(Schema.Struct({ id: Schema.String, current_stage: Schema.String, attempts: Schema.Number })),
 });
+
+export const ScheduleCreated = Schema.Struct({ schedule: Schema.Struct({ id: Schema.String }) });
+
+/** The body of a refusal. */
+export const Refused = Schema.Struct({ error: Schema.String, code: Schema.String });
 
 /** A new webhook trigger and its signing secret, shown only in this answer. */
 export const WebhookCreated = Schema.Struct({
@@ -53,11 +56,7 @@ const EXAMPLE_PLUGIN = {
 /** A worker that can carry out `article@1`, as it calls a control plane over HTTP. */
 export const articleWorker = (base: string, workerId: string, token = "") => {
   const post = (path: string, body: object) =>
-    fetch(`${base}/v1/workers/${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
-    });
+    postJson(`${base}/v1/workers/${path}`, body, { Authorization: `Bearer ${token}` });
   const register = (capabilities: ReadonlyArray<string> = []) =>
     post("register", { workerId, hostSlug: workerId, name: workerId, capabilities, workflows: ["article@1"], maxConcurrency: 3 });
   const claim = async () => (await readJson(post(`${workerId}/claim`, {}), Claimed)).job;

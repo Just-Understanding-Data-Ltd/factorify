@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
+import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Claimed, must, readJson, testServers } from "./test-http";
+import { Claimed, postJson, readJson, testServers } from "./test-http";
 
 const ProposedTopics = Schema.Struct({
   accepted: Schema.Array(Schema.JsonObject),
@@ -22,21 +23,17 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
 
     // Propose 7 topics (including 1 duplicate in batch) -> 6 accepted, 1 rejected
     const propRes = await readJson(
-      fetch(`${base}/v1/queues/default/propose-topics`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          factoryId: "example-editorial",
-          topics: [
-            { title: "Topic 1", payloadJson: '{"n":1}' },
-            { title: "Topic 2", payloadJson: '{"n":2}' },
-            { title: "Topic 3", payloadJson: '{"n":3}' },
-            { title: "Topic 4", payloadJson: '{"n":4}' },
-            { title: "Topic 5", payloadJson: '{"n":5}' },
-            { title: "Topic 6", payloadJson: '{"n":6}' },
-            { title: "Topic 1", payloadJson: '{"n":1}' },
-          ],
-        }),
+      postJson(`${base}/v1/queues/default/propose-topics`, {
+        factoryId: "example-editorial",
+        topics: [
+          { title: "Topic 1", payloadJson: '{"n":1}' },
+          { title: "Topic 2", payloadJson: '{"n":2}' },
+          { title: "Topic 3", payloadJson: '{"n":3}' },
+          { title: "Topic 4", payloadJson: '{"n":4}' },
+          { title: "Topic 5", payloadJson: '{"n":5}' },
+          { title: "Topic 6", payloadJson: '{"n":6}' },
+          { title: "Topic 1", payloadJson: '{"n":1}' },
+        ],
       }),
       ProposedTopics,
     );
@@ -46,13 +43,9 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
 
     // Re-proposing Topic 2 rejects as duplicate_existing
     const dupRes = await readJson(
-      fetch(`${base}/v1/queues/default/propose-topics`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          factoryId: "example-editorial",
-          topics: [{ title: "Topic 2", payloadJson: '{"n":2}' }],
-        }),
+      postJson(`${base}/v1/queues/default/propose-topics`, {
+        factoryId: "example-editorial",
+        topics: [{ title: "Topic 2", payloadJson: '{"n":2}' }],
       }),
       ProposedTopics,
     );
@@ -74,57 +67,37 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
     expect(new Set(seenIds).size).toBe(6);
 
     // Worker register -> heartbeat -> claim -> renew-lease -> complete (writes W3C span + analytics)
-    const auth = { Authorization: "Bearer ent-secret", "Content-Type": "application/json" };
-    await fetch(`${base}/v1/workers/register`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({
-        workerId: "w-ent",
-        hostSlug: "studio",
-        name: "Studio Ent",
-        capabilities: ["render"],
-        workflows: ["article@1"],
-      }),
-    });
-    await fetch(`${base}/v1/workers/w-ent/heartbeat`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ inFlight: 1, cwnd: 3, ramFreeGb: 58.5, swapUsedMb: 0, diskFreeGb: 220 }),
-    });
+    const auth = { Authorization: "Bearer ent-secret" };
+    await postJson(`${base}/v1/workers/register`, {
+      workerId: "w-ent",
+      hostSlug: "studio",
+      name: "Studio Ent",
+      capabilities: ["render"],
+      workflows: ["article@1"],
+    }, auth);
+    await postJson(`${base}/v1/workers/w-ent/heartbeat`, { inFlight: 1, cwnd: 3, ramFreeGb: 58.5, swapUsedMb: 0, diskFreeGb: 220 }, auth);
     const claimed = await readJson(
-      fetch(`${base}/v1/workers/w-ent/claim`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({ capabilities: ["render"] }),
-      }),
+      postJson(`${base}/v1/workers/w-ent/claim`, { capabilities: ["render"] }, auth),
       Claimed,
     );
     const runId = must(claimed.job, "a claimed job").id;
 
     const renew = await readJson(
-      fetch(`${base}/v1/workers/w-ent/renew-lease`, {
-        method: "POST",
-        headers: auth,
-        body: JSON.stringify({ runId, attempt: must(claimed.job, "a claimed job").attempts, leaseTtlSec: 120 }),
-      }),
+      postJson(`${base}/v1/workers/w-ent/renew-lease`, { runId, attempt: must(claimed.job, "a claimed job").attempts, leaseTtlSec: 120 }, auth),
       Schema.Struct({ ok: Schema.Boolean, renewed: Schema.Boolean }),
     );
     expect(renew.ok).toBe(true);
     expect(renew.renewed).toBe(true);
 
-    await fetch(`${base}/v1/workers/w-ent/complete`, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({
-        runId,
-        attempt: must(claimed.job, "a claimed job").attempts,
-        stageId: "render",
-        ok: true,
-        durationMs: 4200,
-        costMillicents: 900,
-        rubricScore0to100: 93,
-      }),
-    });
+    await postJson(`${base}/v1/workers/w-ent/complete`, {
+      runId,
+      attempt: must(claimed.job, "a claimed job").attempts,
+      stageId: "render",
+      ok: true,
+      durationMs: 4200,
+      costMillicents: 900,
+      rubricScore0to100: 93,
+    }, auth);
 
     const spansRes = await readJson(
       fetch(`${base}/v1/runs/${runId}/spans`),

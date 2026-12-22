@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStreamLine } from "@tx-agent-kit/provider-core";
-import { turnProcess } from "@tx-agent-kit/provider-core/node";
-import { ANSWER, cliStandIn, describeProvider, failureOf, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { readStreamLine } from "@factorify/provider-core";
+import { turnProcess } from "@factorify/provider-core/node";
+import { ANSWER, cliStandIn, describeProvider, failureOf, SOMETHING_BROKE, tryTurn, turnRequest } from "@factorify/provider-testing";
 import { describe, expect, it } from "vitest";
 import { antigravityAgent, antigravityProvider } from "./index";
 

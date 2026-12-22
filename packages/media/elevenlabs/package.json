@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/media-elevenlabs",
+  "name": "@factorify/media-elevenlabs",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@tx-agent-kit/media-core": "workspace:*",
+    "@factorify/media-core": "workspace:*",
     "effect": "catalog:"
   }
 }

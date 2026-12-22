@@ -1,13 +1,13 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
 import { mkdirSync } from "node:fs";
-import { type ClaimSpendLimits, runFolderPath } from "@tx-agent-kit/application/control-plane/worker";
-import { StepError, type StepHost, type HostTools } from "@tx-agent-kit/sdk";
-import { agentCapability, choiceOf } from "@tx-agent-kit/sdk/settings";
+import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/control-plane/worker";
+import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
+import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
-import type { LaneKeeper } from "./lane-keeper";
+import type { QueueKeeper } from "./queue-keeper";
 import { mediaTool } from "./media";
 import { labelMedia } from "./media-labels";
 import type { SpendLedger } from "./spend-ledger";
@@ -17,15 +17,15 @@ export const makeStepHost = (job: {
   readonly run: ClaimedRun;
   readonly client: ControlPlaneClient;
   readonly runtime: WorkerRuntimeConfig;
-  readonly lanes: LaneKeeper;
+  readonly queues: QueueKeeper;
   readonly signal: AbortSignal;
   readonly spendLimits: ClaimSpendLimits | undefined;
   readonly ledger: SpendLedger;
-  /** Called when a step has been given room, or refused it: the worker's free lanes are known again. */
+  /** Called when a step has been given room, or refused it: what the worker has room for is known again. */
   readonly onPlaced: () => void;
 }): StepHost => {
-  const { run, client, runtime, lanes, signal, spendLimits, ledger, onPlaced } = job;
-  /** The lanes this run's steps hold now, one entry for each hold. */
+  const { run, client, runtime, queues, signal, spendLimits, ledger, onPlaced } = job;
+  /** The worker queues this run's steps hold now, one entry for each hold. */
   const holding: Array<ReadonlyArray<string>> = [];
   /** Messages that a question of this attempt answers or carries on from. */
   const answering = new Set<string>();
@@ -34,7 +34,7 @@ export const makeStepHost = (job: {
     // The SDK has settled who answers, so the arm has no more say.
     const site: WorkSite = { run, stageId: name, arm: {}, folder, client, runtime, signal };
     let asked = 0;
-    const onRateLimit = () => lanes.rateLimited(holding.flat());
+    const onRateLimit = () => queues.rateLimited(holding.flat());
     const record = (spend: Spend): Effect.Effect<void> => {
       const { costMillicents, providerId } = spend;
       if (costMillicents === undefined && providerId === undefined) return Effect.void;
@@ -54,10 +54,10 @@ export const makeStepHost = (job: {
     return {
       folder,
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
-      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, thread, timeoutSec }) =>
+      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, thread, timeoutSec, tools }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);
-          if (!lanes.has(capability)) {
+          if (!queues.has(capability)) {
             return new StepError({ signature: "agent_unavailable", message: `This worker cannot ask the agent "${instanceId}"`, needs: [capability] });
           }
           asked += 1;
@@ -71,6 +71,7 @@ export const makeStepHost = (job: {
             options,
             thread,
             timeoutSec,
+            tools,
             sessionId,
             spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
             onCutShort: record,
@@ -96,11 +97,11 @@ export const makeStepHost = (job: {
 
   return {
     takeRoom: (needs, { wait }) =>
-      lanes.room(needs, wait).pipe(
+      queues.room(needs, wait).pipe(
         Effect.tap((room) => {
           onPlaced();
           if (room === "elsewhere") return Effect.void;
-          // A list of its own, so that two holds of the same lanes are told apart.
+          // A list of its own, so that two holds of the same queues are told apart.
           const held = [...needs];
           return Effect.acquireRelease(
             Effect.sync(() => holding.push(held)),

@@ -1,12 +1,13 @@
 /** Carrying out one claimed attempt at a run of a typed workflow. */
-import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@tx-agent-kit/application/control-plane/worker";
-import type { JournalError } from "@tx-agent-kit/sdk";
-import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
-import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@factorify/application/control-plane/worker";
+import { untilAborted } from "@factorify/provider-core";
+import type { JournalError } from "@factorify/sdk";
+import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@factorify/sdk/engine";
+import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
-import type { LaneKeeper } from "./lane-keeper";
+import type { QueueKeeper } from "./queue-keeper";
 import type { OwedSpendStore } from "./owed-spend";
 import { makeRunJournal } from "./run-journal";
 import { makeSpendLedger } from "./spend-ledger";
@@ -23,14 +24,6 @@ export interface AttemptResult {
   readonly ended?: AttemptAbortReason;
 }
 
-const untilAborted = (signal: AbortSignal): Effect.Effect<"aborted"> =>
-  Effect.callback((resume) => {
-    const stop = () => resume(Effect.succeed("aborted"));
-    if (signal.aborted) return stop();
-    signal.addEventListener("abort", stop, { once: true });
-    return Effect.sync(() => signal.removeEventListener("abort", stop));
-  });
-
 /**
  * Call the workflow from the top against the run's journal. An abort interrupts it: the steps under
  * way are stopped, nothing more is written, and what they had spent is still reported.
@@ -41,7 +34,7 @@ export const runWorkflowAttempt = (job: {
   readonly runWorkflow: typeof runWorkflow;
   readonly client: ControlPlaneClient;
   readonly runtime: WorkerRuntimeConfig;
-  readonly lanes: LaneKeeper;
+  readonly queues: QueueKeeper;
   readonly signal: AbortSignal;
   readonly spendLimits: ClaimSpendLimits | undefined;
   readonly owedSpend: OwedSpendStore;
@@ -98,7 +91,7 @@ export const runWorkflowAttempt = (job: {
         : result(failure(`journal_${reason}`, `The control plane did not take the run on: ${message}`, reason === "unavailable"));
 
     // The loser's steps have stopped by the time the race answers.
-    return Effect.raceFirst(job.runWorkflow(workflow, machine), untilAborted(signal)).pipe(
+    return Effect.raceFirst(job.runWorkflow(workflow, machine), Effect.as(untilAborted(signal), "aborted" as const)).pipe(
       Effect.match({ onSuccess: onEnd, onFailure: onJournalError }),
       Effect.catchDefect((defect) =>
         Effect.succeed(result(failure("worker_defect", defect instanceof Error ? `${defect.name}: ${defect.message}` : String(defect), false))),

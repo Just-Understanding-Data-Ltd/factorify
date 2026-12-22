@@ -2,21 +2,22 @@
 // SQLite harness of its own yet, so its service tests run here next to the migrations.
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeBenchmarks } from "@tx-agent-kit/factories";
+import { makeBenchmarks } from "@factorify/factories";
 import { controlPlaneSchema } from "../db/schema";
 import {
   createBenchmarkCasesFactory,
   createBenchmarkRunsFactory,
   createBenchmarkSuitesFactory,
-} from "@tx-agent-kit/factories/testing";
-import { openUseCaseTestDb } from "./testing";
+} from "@factorify/factories/testing";
+import { failureOf } from "@factorify/testing/testing";
+import { openTestDb } from "./testing";
 
 const { benchmarkCases, benchmarkRuns, benchmarkSuites } = controlPlaneSchema;
 
 const emptyMatrix = { baselineArmId: null, winnerArmId: null, armSummaries: [], cells: [] };
 
 const setup = async () => {
-  const { db } = await Effect.runPromise(openUseCaseTestDb);
+  const db = await Effect.runPromise(openTestDb());
   db.raw.exec(
     `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)
      VALUES ('arm-a1', 'fac-a', 'a1', 'active', 3, 1, '{}', 't0'),
@@ -31,9 +32,6 @@ const setup = async () => {
   );
   return { db, benchmarks: makeBenchmarks(db.orm) };
 };
-
-const failure = <A, E extends { readonly code: string; readonly message: string }>(effect: Effect.Effect<A, E>) =>
-  Effect.runPromise(Effect.flip(effect));
 
 describe("benchmarks service", () => {
   it("lists suites newest first with their case and run counts and the latest winner", async () => {
@@ -124,7 +122,7 @@ describe("benchmarks service", () => {
     const { db, benchmarks } = await setup();
     const suite = await Effect.runPromise(benchmarks.createSuite({ name: " A ", factoryId: "fac-a" }));
     expect(suite).toMatchObject({ name: "A", description: "", baseline_arm_id: null });
-    const error = await failure(benchmarks.addRunToBenchmark({ suiteId: suite.id, runId: "run-b" }));
+    const error = await failureOf(benchmarks.addRunToBenchmark({ suiteId: suite.id, runId: "run-b" }));
     expect(error).toMatchObject({
       code: "bad_request",
       message: `Run run-b is from factory fac-b; suite ${suite.id} benchmarks fac-a`,
@@ -154,9 +152,9 @@ describe("benchmarks service", () => {
   it("promotes only an existing arm of the suite's own factory, making it the baseline", async () => {
     const { db, benchmarks } = await setup();
     const suite = await Effect.runPromise(benchmarks.createSuite({ name: "A", factoryId: "fac-a" }));
-    expect(await failure(benchmarks.promoteWinnerArm("missing", "arm-a2"))).toMatchObject({ code: "not_found" });
-    expect(await failure(benchmarks.promoteWinnerArm(suite.id, "arm-missing"))).toMatchObject({ code: "not_found" });
-    expect(await failure(benchmarks.promoteWinnerArm(suite.id, "arm-b"))).toMatchObject({ code: "bad_request" });
+    expect(await failureOf(benchmarks.promoteWinnerArm("missing", "arm-a2"))).toMatchObject({ code: "not_found" });
+    expect(await failureOf(benchmarks.promoteWinnerArm(suite.id, "arm-missing"))).toMatchObject({ code: "not_found" });
+    expect(await failureOf(benchmarks.promoteWinnerArm(suite.id, "arm-b"))).toMatchObject({ code: "bad_request" });
 
     expect(await Effect.runPromise(benchmarks.promoteWinnerArm(suite.id, "arm-a2"))).toEqual({
       promoted: true,

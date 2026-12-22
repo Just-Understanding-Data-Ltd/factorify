@@ -1,8 +1,8 @@
 /** Kiro: `kiro-cli acp` (https://kiro.dev/docs/cli/acp/). */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { type AcpAgent, acpProvider } from "@tx-agent-kit/provider-acp";
-import type { SignInStatus } from "@tx-agent-kit/provider-core";
+import { type AcpAgent, acpProvider } from "@factorify/provider-acp";
+import type { SignInStatus } from "@factorify/provider-core";
 import { Effect, Option, Schema } from "effect";
 import { kiroInfo } from "./info";
 
@@ -19,12 +19,13 @@ export const readStatus = (code: number, stdout: string): SignInStatus => {
   return { oauthStatus: "authenticated", oauthAccount: account?.email ?? account?.accountType ?? null };
 };
 
-export const kiroAgent: AcpAgent = {
+const kiroAgent: AcpAgent = {
   info: kiroInfo,
   bin: "kiro-cli",
   // Only the v3 engine has the "autopilot" setting. With "cli", Kiro keeps its access tokens to itself.
   args: ["acp", "--agent-engine=v3", "--auth-method=cli"],
   images: true,
+  tools: false,
   homeVariable: "KIRO_HOME",
   keyVariable: "KIRO_API_KEY",
   // A Kiro session starts on autopilot, which asks nobody.

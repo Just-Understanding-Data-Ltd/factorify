@@ -1,38 +1,18 @@
 import { describe, it } from "vitest";
-import { Command, UiSchema } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { reasoningOption } from "@tx-agent-kit/provider-core/model";
-import type { BanditArmRow, BanditsPageData, FactoryRow, ProviderCredentialView } from "./domain/types";
+import { reasoningOption } from "@factorify/provider-core/model";
+import type { BanditsPageData, FactoryRow } from "./domain/types";
 import { CreateBanditArmCommand } from "./queries";
 import { BanditsPage } from "./pages/bandits-page";
+import { anyAnswer, button } from "./testing";
+import { armRow, factoryRow, providerView } from "./testing/fixtures";
 
 const { inside, tag, text } = Locator;
-const { label, role } = HtmlLocator;
-const button = (name: string) => role("button", { name });
-
-const provider = (providerId: string, offered: ProviderCredentialView["offered"]): ProviderCredentialView => ({
-  providerId,
-  displayName: providerId,
-  protocol: "claude",
-  enabled: true,
-  authMode: "oauth",
-  hasApiKey: false,
-  keyHint: null,
-  binaryPath: null,
-  homePath: null,
-  baseUrl: null,
-  defaultModel: null,
-  isBuiltin: false,
-  oauthStatus: "authenticated",
-  oauthAccount: null,
-  updatedAt: "2026-12-22T07:00:00Z",
-  activeOAuthFlow: null,
-  offered: offered ?? null,
-});
+const { label } = HtmlLocator;
 
 const effort = reasoningOption("effort", "Effort", [{ id: "low" }, { id: "high" }]);
-const claude = provider("claude", {
+const claude = providerView("claude", { offered: {
   models: [
     { id: "opus", label: "Opus", isDefault: true, options: [effort, { id: "fastMode", label: "Fast mode", type: "boolean" }] },
     { id: "haiku", label: "Haiku", options: [] },
@@ -40,36 +20,19 @@ const claude = provider("claude", {
   fallbackOptions: [],
   reportedAt: "2026-12-22T07:00:00Z",
   workerId: "studio-1",
-});
+} });
 
-const factory = (over: Partial<FactoryRow> = {}): FactoryRow => ({
-  id: "articles",
-  name: "Articles",
-  version: "1",
-  output_type: "text/markdown",
+const articles: Partial<FactoryRow> = {
   workflow_name: "article",
   workflow_version: 1,
   agents: [{ name: "writer", model: "opus", reasoning: "high" }, { name: "critic" }],
-  ...over,
-});
+};
 
-const arm = (config: object): BanditArmRow => ({
-  id: "arm-1",
-  factory_id: "articles",
-  slug: "dry",
-  status: "active",
-  optimizer: null,
-  config_json: JSON.stringify(config),
-  trials: 0,
-  successes: 0,
-  reward_sum: 0,
-});
-
-const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claude, provider("codex", null)]) => {
+const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claude, providerView("codex", { offered: null })]) => {
   const data: BanditsPageData = {
-    arms: [arm(config)],
+    arms: [armRow({ config_json: JSON.stringify(config) })],
     gepa: { enabled: false, howToEnable: null, factories: [] },
-    factories: [factory(over)],
+    factories: [factoryRow("articles", { ...articles, ...over })],
     providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
     alignment: {},
   };
@@ -77,12 +40,8 @@ const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claud
 };
 const options = (name: string) => tag("option").pipe(inside(label(name)));
 
-const Answered = UiSchema.TaggedEnum({ Answered: {} });
-const answered = () => Answered.Answered();
 const created = (config: object, role: "explore" | "gepa" = "explore") =>
-  CreateBanditArmCommand.make({ factoryId: "articles", slug: "dry-2", role, status: "active", parentArmId: "arm-1", configJson: JSON.stringify(config) }).pipe(
-    Command.match({ onSuccess: answered, onFailure: answered }),
-  );
+  CreateBanditArmCommand.make({ factoryId: "articles", slug: "dry-2", role, status: "active", parentArmId: "arm-1", configJson: JSON.stringify(config) }).pipe(anyAnswer);
 
 describe("the agents of an arm", () => {
   it("are listed with what the arm changes", () => {

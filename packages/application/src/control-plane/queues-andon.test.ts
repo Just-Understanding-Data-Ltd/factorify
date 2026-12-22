@@ -1,13 +1,15 @@
 import type { SQLOutputValue } from "node:sqlite";
 import { Effect, Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
-import { requestRunCancel } from "@tx-agent-kit/factory-runs";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { requestRunCancel } from "@factorify/factory-runs";
+import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { parseCsvToItems } from "./queues-andon";
-import { QueuePushBodySchema, type ControlPlaneError, type WorkerCompleteInput } from "./schemas";
-import { addFactories, openFactoryTestDeps } from "./run-workflow/testing";
-import { fixedConfigStore, parseJson } from "./use-cases/testing";
-import { claimRun, registerWorker } from "./use-cases/workers";
+import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";
+import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";
+import { fixedConfigStore } from "./use-cases/testing";
+import { listQueues } from "./use-cases/queues";
+import { claimRun } from "./use-cases/workers";
 
 describe("parseCsvToItems", () => {
   it("keeps every data row so an oversized CSV reaches the batch limit instead of being cut short", () => {
@@ -46,25 +48,11 @@ describe("parseCsvToItems", () => {
   });
 });
 
-const T0 = Date.parse("2026-06-01T12:00:00.000Z");
 const FACTORY = "example-editorial";
 
 afterEach(() => {
   vi.useRealTimers();
 });
-
-const run = <A>(effect: Effect.Effect<A, ControlPlaneError>) => Effect.runPromise(effect);
-
-/** The code and message an effect fails with, or "succeeded". */
-const failureOf = <A>(effect: Effect.Effect<A, ControlPlaneError>) =>
-  Effect.runPromise(
-    effect.pipe(
-      Effect.match({
-        onFailure: (error) => ({ code: error.code, message: error.message }),
-        onSuccess: () => ({ code: "succeeded", message: "" }),
-      }),
-    ),
-  );
 
 /** A control plane with one online worker "w1" and the default queue, at a fixed clock. */
 const setup = async (config = defaultFactorifyConfig) => {
@@ -72,11 +60,10 @@ const setup = async (config = defaultFactorifyConfig) => {
   vi.setSystemTime(T0);
   const testDb = await run(openFactoryTestDeps(fixedConfigStore(config)));
   const { deps, db } = testDb;
-  await run(deps.execRepo.ensureQueue("default", "intake", 4));
-  await run(registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }));
+  await run(deps.execRepo.ensureQueue("default", 4));
+  await run(registerArticleWorker(deps));
 
-  const push = (runId: string) =>
-    run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ runId, title: runId, payloadJson: "{}" }] }));
+  const push = (runId: string) => run(pushRun(deps, runId));
   const claim = async () => {
     const { job } = await run(claimRun.run(deps, { workerId: "w1" }));
     if (!job) throw new Error("expected a job to claim");
@@ -188,7 +175,7 @@ describe("completeWorkerRun retries", () => {
     expect((await run(complete({ runId: "r1", attempt: 2, ok: true }))).status).toBe("passed");
   });
 
-  it("starts counting failures toward the andon cord again after a success", async () => {
+  it("starts counting identical failures again after a success", async () => {
     const { db, push, claim, complete } = await setup();
     const failures = () => db.raw.prepare(`SELECT consecutive_failures AS n FROM queues WHERE id = 'default'`).get()?.["n"];
     for (const [runId, ok, expected] of [["r1", false, 1], ["r2", false, 2], ["r3", true, 0]] as const) {
@@ -207,7 +194,7 @@ describe("completeWorkerRun retries", () => {
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       const job = await claim();
       expect(job.attempts).toBe(attempt);
-      // A different signature each time, so the andon cord (identical failures in a row) stays in.
+      // A different signature each time, so these are not identical failures in a row.
       const out = await run(complete({ runId: "r1", attempt, ok: false, retryable: true, errorSignature: `flaky ${attempt}` }));
       const after = row("r1");
       if (attempt < 5) {
@@ -240,14 +227,14 @@ describe("completeWorkerRun retries", () => {
     });
   });
 
-  it("still counts a retryable failure toward the andon cord", async () => {
+  it("counts a failure that will be tried again as well", async () => {
     const { push, claim, complete, db } = await setup();
     for (const runId of ["r1", "r2", "r3"]) await push(runId);
     for (let failures = 0; failures < 3; failures += 1) {
       const job = await claim();
       await run(complete({ runId: job.id, attempt: job.attempts, ok: false, retryable: true, errorSignature: "provider_down" }));
     }
-    expect(db.raw.prepare(`SELECT status FROM queues WHERE id = 'default'`).get()).toEqual({ status: "paused" });
+    expect(db.raw.prepare(`SELECT consecutive_failures AS n FROM queues WHERE id = 'default'`).get()).toEqual({ n: 3 });
   });
 
   // @spec INV-DISPATCH-010
@@ -301,7 +288,7 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     return { ...t, arm, queue };
   };
 
-  it("neither pauses the queue nor tries the arm when attempts are cut short by a worker restart", async () => {
+  it("neither slows the queue nor tries the arm when attempts are cut short by a worker restart", async () => {
     const { push, claim, complete, arm, queue } = await withArm();
     for (const runId of ["r1", "r2", "r3"]) {
       await push(runId);
@@ -312,15 +299,44 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     expect(arm()).toEqual({ trials: 0 });
   });
 
-  it("pauses the queue on repeated spend refusals, which would fail every run in it, but blames no arm", async () => {
+  it("counts repeated spend refusals, which would fail every run in the queue, but blames no arm", async () => {
     const { push, claim, complete, arm, queue } = await withArm();
     for (const runId of ["r1", "r2", "r3"]) {
       await push(runId);
       await claim();
       await run(complete({ runId, attempt: 1, ok: false, errorSignature: "spend_refused:provider-blocked" }));
     }
-    expect(queue()).toEqual({ status: "paused", consecutive_failures: 3 });
+    expect(queue()).toEqual({ status: "active", consecutive_failures: 3 });
     expect(arm()).toEqual({ trials: 0 });
+  });
+
+  // @spec INV-DISPATCH-037
+  it("never stops a queue: the same failure again and again slows it to one run, until one passes", async () => {
+    const { deps, db, push, claim, complete, queue } = await withArm();
+    const running = () => db.raw.prepare(`SELECT id FROM factory_runs WHERE status = 'running'`).all().map(({ id }) => String(id));
+    const next = async () => (await run(claimRun.run(deps, { workerId: "w1" }))).job;
+    const shown = async () => (await run(listQueues.run(deps, {}))).queues.map(({ status, limit }) => ({ status, limit }));
+    const alerts = () => db.raw.prepare(`SELECT title FROM alerts`).all().length;
+    for (const runId of ["r1", "r2", "r3", "r4", "r5", "r6", "r7"]) await push(runId);
+    expect(await shown()).toEqual([{ status: "active", limit: 4 }]);
+
+    for (let failures = 1; failures <= 4; failures += 1) {
+      const { id } = await claim();
+      await run(complete({ runId: id, attempt: 1, ok: false, errorSignature: "signed_out" }));
+      expect(queue()).toEqual({ status: "active", consecutive_failures: failures });
+      expect(alerts()).toBe(failures < 3 ? 0 : 1);
+    }
+    expect(await shown()).toEqual([{ status: "active", limit: 1 }]);
+
+    // One goes ahead to see whether it still fails. The others wait for that, and are not lost.
+    await claim();
+    expect(await next()).toBeNull();
+    const [tried = ""] = running();
+    await run(complete({ runId: tried, attempt: 1, ok: true }));
+    expect(await shown()).toEqual([{ status: "active", limit: 4 }]);
+    await claim();
+    await claim();
+    expect(running()).toHaveLength(2);
   });
 
   it("leaves a run that is tried again at the step it was claimed at, whatever its worker names", async () => {

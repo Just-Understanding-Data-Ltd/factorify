@@ -1,27 +1,14 @@
 import { Effect } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
-import { MAX_ENTRY_VALUE_CHARS } from "@tx-agent-kit/sdk/protocol";
+import { describe, expect, it } from "vitest";
+import { defaultFactorifyConfig } from "@factorify/config";
+import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
-import { failed, ok, openWorkflowTest, T0, type WorkflowTest } from "./testing";
+import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
-import { listWorkers } from "../use-cases/workers";
+import { claimRun, listWorkers } from "../use-cases/workers";
 
-let t: WorkflowTest;
-
-beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(T0);
-  t = await Effect.runPromise(openWorkflowTest());
-});
-
-afterEach(() => {
-  t.close();
-  vi.useRealTimers();
-});
-
-const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+useWorkflowTest();
 
 /** Put a run down for another version of the article workflow, or for no workflow at all. */
 const pinTo = (runId: string, version: number | null) =>
@@ -254,9 +241,7 @@ describe("retries", () => {
 
   // @spec INV-WF-009, INV-WF-028
   it("saves the failure once the attempts are used up, and a failure that is not retryable at once", () => Effect.runPromise(Effect.gen(function* () {
-    t.close();
-    // Without this the repeated failures would pause the queue before the attempts run out.
-    t = yield* openWorkflowTest(mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } }));
+    yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
     for (let n = 1; n < maxAttempts; n += 1) {
@@ -278,8 +263,7 @@ describe("retries", () => {
   })));
 
   it("counts a try that only noted a paid job, so that a job which keeps failing is not paid for without end", () => Effect.runPromise(Effect.gen(function* () {
-    t.close();
-    t = yield* openWorkflowTest(mergeFactorifyConfig({ alerts: { ...defaultFactorifyConfig.alerts, andonConsecutiveFailures: 50 } }));
+    yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
     for (let n = 1; n <= maxAttempts; n += 1) {
@@ -367,6 +351,23 @@ describe("claiming", () => {
     expect(yield* t.claim("gpu")).toBeNull();
     expect(yield* t.claim("both", ["gpu"])).toBeNull();
     expect((yield* t.claim("both", ["gpu", "render"]))?.id).toBe("r1");
+  })));
+
+  // @spec INV-WF-062
+  it("tells a worker what the first run in line needs that it had no room for, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.register("gpu", { capabilities: ["film", "thumb"] });
+    const ask = (workerId: string, available: ReadonlyArray<string>) => claimRun.run(t.deps, { workerId, available });
+    for (const [id, needs] of [["r1", "film"], ["r2", "thumb"], ["r3", "render"]] as const) {
+      yield* t.push(id);
+      yield* (yield* t.take(id)).elsewhere("next", [needs]);
+      later(1000);
+    }
+    expect(yield* ask("gpu", ["thumb"])).toMatchObject({ job: { id: "r2" }, passedOver: ["film"] });
+    expect(yield* ask("gpu", [])).toEqual({ job: null, passedOver: ["film"] });
+    // Not what this worker never registered.
+    expect(yield* ask("w1", [])).toEqual({ job: null });
+    expect((yield* ask("gpu", ["film"])).job?.id).toBe("r1");
+    expect(yield* ask("gpu", ["film", "thumb"])).toEqual({ job: null });
   })));
 
   it("gives one run to one of two workers that ask at once", () => Effect.runPromise(Effect.gen(function* () {

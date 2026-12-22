@@ -9,7 +9,7 @@
  *
  * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on.
  */
-import type { MediaKind, MediaRequest } from "@tx-agent-kit/media-core";
+import type { MediaKind, MediaRequest } from "@factorify/media-core";
 import { type Duration, Effect, type Schema } from "effect";
 import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";

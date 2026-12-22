@@ -8,21 +8,19 @@ import {
   makeFactoryEventLog,
   type FactoryEvent,
   type FactoryEventEnvelope,
-  type FactoryEventLogError,
-} from "@tx-agent-kit/factory-runs";
+} from "@factorify/factory-runs";
 import type { EventBus } from "./adapters";
-import { decodeKeysetCursor, encodeKeysetCursor } from "./db/enterprise-repo";
+import { encodeKeysetCursor, readKeysetCursor } from "./db/keyset";
 import type { SqliteDb } from "./db/sqlite";
-import { ControlPlaneError } from "./schemas";
+import type { ControlPlaneError } from "./schemas";
+import { fromDomainError } from "./use-case";
 
 // The event contract, for adapters that publish it (the OpenAPI spec and the docs pages).
 export {
   buildInstrumentationJsonSchema,
   FactoryEventEnvelopeSchema,
   INSTRUMENTATION_SCHEMA_VERSION,
-} from "@tx-agent-kit/factory-runs";
-
-const fromEventLogError = ({ code, message }: FactoryEventLogError) => new ControlPlaneError({ code, message });
+} from "@factorify/factory-runs";
 
 export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
   const eventLog = makeFactoryEventLog(db.orm);
@@ -58,7 +56,7 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
 
   const record = (evt: FactoryEventEnvelope): Effect.Effect<FactoryEventEnvelope, ControlPlaneError> =>
     eventLog.record(evt).pipe(
-      Effect.mapError(fromEventLogError),
+      Effect.mapError(fromDomainError),
       Effect.map(({ event, inserted }) => {
         if (inserted) announce(event);
         return event;
@@ -89,13 +87,10 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
     > =>
       Effect.gen(function* () {
         const { cursor, ...filter } = params;
-        const decoded = cursor ? decodeKeysetCursor(cursor) : null;
-        if (cursor && !decoded) {
-          return yield* new ControlPlaneError({ code: "bad_request", message: "Invalid keyset pagination cursor" });
-        }
+        const after = yield* readKeysetCursor(cursor, "Invalid keyset pagination cursor");
         const { events, hasMore } = yield* eventLog
-          .list({ ...filter, ...(decoded ? { before: { occurredAt: decoded.createdAt, eventId: decoded.id } } : {}) })
-          .pipe(Effect.mapError(fromEventLogError));
+          .list({ ...filter, ...(after ? { before: { occurredAt: after.createdAt, eventId: after.id } } : {}) })
+          .pipe(Effect.mapError(fromDomainError));
         const last = events.at(-1);
         return {
           events,
@@ -104,7 +99,7 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
         };
       }),
 
-    countsByType: () => eventLog.countsByType().pipe(Effect.mapError(fromEventLogError)),
+    countsByType: () => eventLog.countsByType().pipe(Effect.mapError(fromDomainError)),
   };
 };
 

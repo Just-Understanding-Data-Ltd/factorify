@@ -1,8 +1,8 @@
 /** Conversations that a run carries on: what was said in them, and whether the agent itself still has them. */
 import { statSync } from "node:fs";
 import { hostname } from "node:os";
-import type { ChatMessage } from "@tx-agent-kit/provider-core";
-import type { AgentThread } from "@tx-agent-kit/sdk/protocol";
+import type { ChatMessage } from "@factorify/provider-core";
+import type { AgentThread } from "@factorify/sdk/protocol";
 import { Option, Schema } from "effect";
 import type { RunHierarchy } from "./client";
 

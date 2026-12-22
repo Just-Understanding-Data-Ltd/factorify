@@ -34,6 +34,8 @@ process.env["PATH"] = [bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delim
 process.env["HOME"] = home;
 // A real worker keeps its agents' home in the temporary folder, and tests must not write there.
 process.env["TMPDIR"] = temporary;
+// Would lead to the developer's own T3 Code, which runs all the time and has no program to be found by.
+delete process.env["T3CODE_HOME"];
 
 afterAll(() => {
   rmSync(machine, { recursive: true, force: true, maxRetries: 3 });

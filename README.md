@@ -9,7 +9,7 @@ Factorify is a self-hosted control plane, a worker and a web workbench, built on
 ## A workflow
 
 ```typescript
-import { Agent, agent, ArtifactSchema, command, humanReview, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, humanReview, publishFile, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 
 const Writer = Agent("writer", { instanceId: "claude", reasoning: "high" });
@@ -30,6 +30,28 @@ export const film = workflow("film", { version: 1, input: Schema.Struct({ topic:
 If the worker crashes during `render`, the run carries on from `render`: the script is not written or paid for again. If the reviewer sends it back, the writer gets their note and the run repeats from `script`. Waiting for a person takes up no worker.
 
 [Writing workflows](docs/WORKFLOWS.md) covers the rest: typed results, parallel steps, judges, timers, signals, child runs, images, video and sound, versions, and testing without a server.
+
+### Agents and their tools
+
+`instanceId` names the agent that answers: Claude Code, Codex, pi and [others](docs/WORKFLOWS.md#whose-account-answers), on the logins you already have. The model, its reasoning and its other settings can differ for every step. If you use T3 Code, it can [run the agent for you](docs/WORKFLOWS.md#agents-you-run-in-t3-code):
+
+```typescript
+const Reviewer = Agent("reviewer", { type: "t3", instanceId: "codex", model: "gpt-5.5" });
+```
+
+An agent can call functions of yours while it answers:
+
+```typescript
+const lookUpPrice = Tool("look_up_price", {
+  description: "The price of a product",
+  input: Schema.Struct({ sku: Schema.String }),
+  run: ({ sku }) => prices.find(sku), // an Effect that answers with text
+});
+
+yield* agent("offer", { agent: Writer, prompt: "Write an offer for A1.", tools: [lookUpPrice] });
+```
+
+This works with Claude Code, Codex, pi, OpenCode and services with OpenAI's chat API. With [any other agent](docs/WORKFLOWS.md#tools-of-your-own) the step fails and says so.
 
 ## Quick start
 
@@ -66,19 +88,21 @@ A *factory* is a workflow plus what is needed to run it well: a scoring rubric, 
 
 Every folder in `verticals/` except the example is git-ignored, so your prompts and rules stay private. See [verticals](verticals/README.md).
 
+They can also live [in a project of your own](docs/WORKFLOWS.md#in-a-project-of-your-own), with your own worker script.
+
 ## Workers
 
 A worker connects out to the control plane and asks for work, so it can run on any machine that can reach it. `pnpm factorify worker start` takes every workflow in `verticals/`. To choose them in code:
 
 ```typescript
-import { createWorker } from "@tx-agent-kit/worker";
+import { createWorker } from "@factorify/worker";
 
-createWorker({ url: "http://127.0.0.1:4310", workflows: [film], lanes: "agent-bridge=2,gpu:heavy=1" }).run();
+createWorker({ url: "http://127.0.0.1:4310", workflows: [film], queues: { agent: 2, "gpu:heavy": 1 } }).run();
 ```
 
-`run()` is an Effect that works until it is interrupted. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly.
+`run()` is an Effect that works until it is interrupted. [Starting a worker](docs/WORKFLOWS.md#starting-a-worker) shows how to stop it cleanly, and [how to run it as a service](docs/WORKFLOWS.md#run-it-as-a-service).
 
-*Lanes* say how much of each kind of work the worker may do at once. Each number is a ceiling: the worker does less when memory, the processor, the GPU or a provider's rate limit is full.
+A *worker queue* says how much of one kind of work the worker may do at once, and what it uses up: the GPU, the processor and memory, or a provider's rate limit. Each number is a ceiling. Within it the worker [fills the machine](docs/SETTINGS.md#how-a-worker-fills-the-machine), and does less when something is full.
 
 On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`.
 
@@ -91,7 +115,8 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 ```
 
 - **Run:** one item going through a factory's workflow. Its journal holds every finished step.
-- **Queue:** where runs wait. It has its own concurrency limit, and pauses itself after repeated identical failures.
+- **Run queue:** where runs wait. It has its own concurrency limit and never stops by itself: after repeated identical failures you get an alert, and it runs one at a time until a run passes.
+- **Worker queue:** how much of one kind of work a worker does at once, such as two GPU jobs.
 - **Lease:** a worker's time-limited hold on a run. When the worker disappears, another one carries on.
 - **Bandit:** sends more runs to the arms that do better.
 
@@ -101,11 +126,12 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | --- | --- |
 | Typed workflows: steps, parallel steps, [`sleep` and `waitForSignal`](docs/WORKFLOWS.md#waiting) for minutes or months, child runs, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
 | Queues, leases, retries, dead-lettering, cancel, schedules, signed webhooks, CSV import | Working |
-| Agents: Claude Code, Codex, pi and others, with the model and settings chosen per step | Working, through each CLI's own login |
+| Agents: Claude Code, Codex, pi and others, with the model, settings and tools chosen per step | Working, through each agent's own login |
+| Agents that T3 Code runs | New, and tested only against a stand-in for T3. It reports no tokens or cost, and takes no tools |
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |
 | Judges, rework and human review | Working. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#asking-a-person) |
 | Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Agent turns are not metered before they run |
-| Lanes that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its lanes do not grow |
+| Worker queues that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |
 
 ## Switched off until you want it
@@ -135,7 +161,7 @@ defineFactory({
 });
 ```
 
-A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
+A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#run-queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
 
 ## Security
 

@@ -1,4 +1,4 @@
-import { rowBuilder } from "@tx-agent-kit/testing";
+import { rowBuilder } from "@factorify/testing";
 import { benchmarkCases, benchmarkRuns, benchmarkSuites, workflowSchedules } from "./schema";
 
 export const createWorkflowSchedulesFactory = rowBuilder(workflowSchedules);

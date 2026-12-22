@@ -1,14 +1,12 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeEventBus } from "./adapters";
-import { runMigrations } from "./db/migrations";
-import { openSqliteDb } from "./db/sqlite";
 import { makeInstrumentation } from "./instrumentation";
 import type { SseEvent } from "./schemas";
+import { openTestDb } from "./use-cases/testing";
 
 const setup = async () => {
-  const db = await Effect.runPromise(openSqliteDb(":memory:"));
-  await Effect.runPromise(runMigrations(db));
+  const db = await Effect.runPromise(openTestDb());
   const bus = makeEventBus();
   const announced: Array<SseEvent> = [];
   bus.subscribe((event) => announced.push(event));

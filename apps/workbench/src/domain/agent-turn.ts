@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { AgentProtocolSchema } from "@tx-agent-kit/application/control-plane/schemas";
+import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
 
 const isAgentProtocol = Schema.is(AgentProtocolSchema);
 

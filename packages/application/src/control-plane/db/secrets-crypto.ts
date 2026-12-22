@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { SecretsCipher } from "@tx-agent-kit/runtime";
+import type { SecretsCipher } from "@factorify/runtime";
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
 
@@ -66,7 +66,7 @@ const resolveOrCreateKeyBytes = (keyPath?: string): Effect.Effect<Uint8Array, Co
     return fresh;
   });
 
-export const maskSecretKey = (plaintext: string): string => {
+const maskSecretKey = (plaintext: string): string => {
   const trimmed = plaintext.trim();
   if (trimmed.length <= 8) return "••••";
   const prefix = trimmed.slice(0, Math.min(6, trimmed.indexOf("-") > 0 ? trimmed.indexOf("-") + 4 : 4));

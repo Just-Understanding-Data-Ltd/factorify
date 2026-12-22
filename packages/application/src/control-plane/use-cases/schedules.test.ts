@@ -1,40 +1,32 @@
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { failureOf, run } from "@factorify/testing/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { controlPlaneUseCases } from "./index";
 import { createSchedule, deleteSchedule, getSchedule, listSchedules, updateSchedule } from "./schedules";
 import { openUseCaseTestDeps } from "./testing";
 
-// The use cases run straight against an in-memory database: no HTTP server, no ports.
-const setup = async () => {
-  const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps());
-  return { db, deps, events };
-};
+const setup = () => run(openUseCaseTestDeps());
 
 describe("schedule use cases", () => {
   it("creates, reads, pauses and deletes a schedule, auditing each change", async () => {
-    const { db, deps, events } = await setup();
-    const created = await Effect.runPromise(
+    const { db, deps, events, auditFor } = await setup();
+    const created = await run(
       createSchedule.run(deps, { name: "Nightly", factoryId: "example-editorial", cronExpr: "0 3 * * *" }),
     );
     const scheduleId = created.schedule.id;
 
-    const read = await Effect.runPromise(getSchedule.run(deps, { scheduleId }));
+    const read = await run(getSchedule.run(deps, { scheduleId }));
     expect(read.schedule.name).toBe("Nightly");
 
-    const paused = await Effect.runPromise(updateSchedule.run(deps, { scheduleId, status: "paused" }));
+    const paused = await run(updateSchedule.run(deps, { scheduleId, status: "paused" }));
     expect(paused.schedule.status).toBe("paused");
 
-    const listed = await Effect.runPromise(listSchedules.run(deps, {}));
+    const listed = await run(listSchedules.run(deps, {}));
     expect(listed.schedules.map((s) => s.id)).toEqual([scheduleId]);
     expect(listed.presets.length).toBeGreaterThan(0);
 
-    await Effect.runPromise(deleteSchedule.run(deps, { scheduleId }));
-    const audit = db.raw
-      .prepare(`SELECT action FROM audit_log WHERE resource_id = ? ORDER BY rowid`)
-      .all(scheduleId)
-      .map((row) => String(row["action"]));
-    expect(audit).toEqual(["schedule.created", "schedule.updated", "schedule.deleted"]);
+    await run(deleteSchedule.run(deps, { scheduleId }));
+    expect(auditFor(scheduleId)).toEqual(["schedule.created", "schedule.updated", "schedule.deleted"]);
     expect(events.filter((e) => e.type === "schedule.updated").map((e) => e.payload["action"])).toEqual([
       "created",
       "updated",
@@ -45,18 +37,16 @@ describe("schedule use cases", () => {
 
   it("answers not_found for a schedule that does not exist", async () => {
     const { db, deps } = await setup();
-    const exit = await Effect.runPromiseExit(deleteSchedule.run(deps, { scheduleId: "missing" }));
-    expect(exit._tag).toBe("Failure");
-    expect(JSON.stringify(exit)).toContain("not_found");
+    expect((await failureOf(deleteSchedule.run(deps, { scheduleId: "missing" }))).code).toBe("not_found");
     db.raw.close();
   });
 
   it("rejects input that does not match the use case's schema before running it", async () => {
-    const exit = await Effect.runPromiseExit(
+    const refused = await failureOf(
       decodeUseCaseInput(createSchedule.id, createSchedule.input, { name: "No cron", factoryId: "example-editorial" }),
     );
-    expect(JSON.stringify(exit)).toContain("bad_request");
-    expect(JSON.stringify(exit)).toContain("schedules.create");
+    expect(refused.code).toBe("bad_request");
+    expect(refused.message).toContain("schedules.create");
   });
 });
 

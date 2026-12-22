@@ -1,18 +1,15 @@
 /**
- * Providers: the agent CLIs and API endpoints a studio worker runs stages with. An operator adds,
+ * Providers: the agent CLIs and API endpoints a worker runs stages with. An operator adds,
  * edits and removes providers and signs them in; plaintext keys never leave the control plane
  * except to a worker holding the bearer token. Every change is audited and announced on the bus.
  */
 import { Effect } from "effect";
-import type { ProviderCredentialsError } from "@tx-agent-kit/agents";
 import { ControlPlaneError } from "../schemas";
-import { useCase } from "../use-case";
+import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/providers";
 
 const providerNotFound = () => new ControlPlaneError({ code: "not_found", message: "Provider not found" });
 const flowNotFound = () => new ControlPlaneError({ code: "not_found", message: "OAuth flow not found" });
-
-const fromProviderError = ({ code, message }: ProviderCredentialsError) => new ControlPlaneError({ code, message });
 
 /** A provider id is a lower-case slug: anything else becomes a hyphen, trimmed from the ends. */
 const slugProviderId = (raw: string): string =>
@@ -26,14 +23,14 @@ export const resolveWorkerCredentials = useCase({
   ...contract.resolveWorkerCredentials,
   deps: ["providerCredentials"],
   run: (deps, { providerId }) =>
-    deps.providerCredentials.resolveForWorker(providerId).pipe(Effect.mapError(fromProviderError)),
+    deps.providerCredentials.resolveForWorker(providerId).pipe(Effect.mapError(fromDomainError)),
 });
 
 export const pollOAuthFlows = useCase({
   ...contract.pollOAuthFlows,
   deps: ["providerCredentials"],
   run: (deps, { workerId }) =>
-    deps.providerCredentials.pollOAuthFlowsForWorker(workerId).pipe(Effect.mapError(fromProviderError)),
+    deps.providerCredentials.pollOAuthFlowsForWorker(workerId).pipe(Effect.mapError(fromDomainError)),
 });
 
 export const reportOAuthProgress = useCase({
@@ -41,7 +38,7 @@ export const reportOAuthProgress = useCase({
   deps: ["providerCredentials", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      yield* deps.providerCredentials.updateOAuthFlowFromWorker(input).pipe(Effect.mapError(fromProviderError));
+      yield* deps.providerCredentials.updateOAuthFlowFromWorker(input).pipe(Effect.mapError(fromDomainError));
       deps.bus.emit("provider.updated", { flowId: input.flowId ?? null, status: input.status ?? null });
       return { ok: true as const };
     }),
@@ -52,7 +49,7 @@ export const listProviders = useCase({
   deps: ["providerCredentials"],
   run: (deps) =>
     deps.providerCredentials.listProviders().pipe(
-      Effect.mapError(fromProviderError),
+      Effect.mapError(fromDomainError),
       Effect.map((providers) => ({ providers })),
     ),
 });
@@ -81,7 +78,7 @@ export const createProvider = useCase({
           ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
           ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
         })
-        .pipe(Effect.mapError(fromProviderError));
+        .pipe(Effect.mapError(fromDomainError));
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "provider.created",
@@ -101,7 +98,7 @@ export const startProviderOAuth = useCase({
     Effect.gen(function* () {
       const flow = yield* deps.providerCredentials
         .startOAuthFlow(providerId, authMethod ?? "oauth")
-        .pipe(Effect.mapError(fromProviderError));
+        .pipe(Effect.mapError(fromDomainError));
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "provider.oauth_started",
@@ -118,7 +115,7 @@ export const getProviderOAuthFlow = useCase({
   deps: ["providerCredentials"],
   run: (deps, { flowId }) =>
     Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.getOAuthFlow(flowId).pipe(Effect.mapError(fromProviderError));
+      const flow = yield* deps.providerCredentials.getOAuthFlow(flowId).pipe(Effect.mapError(fromDomainError));
       if (!flow) return yield* flowNotFound();
       return { flow };
     }),
@@ -131,7 +128,7 @@ export const submitProviderOAuthCode = useCase({
     Effect.gen(function* () {
       const flow = yield* deps.providerCredentials
         .submitOAuthCode(flowId, code)
-        .pipe(Effect.mapError(fromProviderError));
+        .pipe(Effect.mapError(fromDomainError));
       if (!flow) return yield* flowNotFound();
       return { flow };
     }),
@@ -142,7 +139,7 @@ export const cancelProviderOAuth = useCase({
   deps: ["providerCredentials"],
   run: (deps, { flowId }) =>
     Effect.gen(function* () {
-      const flow = yield* deps.providerCredentials.cancelOAuthFlow(flowId).pipe(Effect.mapError(fromProviderError));
+      const flow = yield* deps.providerCredentials.cancelOAuthFlow(flowId).pipe(Effect.mapError(fromDomainError));
       if (!flow) return yield* flowNotFound();
       return { flow };
     }),
@@ -153,7 +150,7 @@ export const clearProviderApiKey = useCase({
   deps: ["providerCredentials", "enterpriseRepo", "bus"],
   run: (deps, { providerId }) =>
     Effect.gen(function* () {
-      const provider = yield* deps.providerCredentials.clearApiKey(providerId).pipe(Effect.mapError(fromProviderError));
+      const provider = yield* deps.providerCredentials.clearApiKey(providerId).pipe(Effect.mapError(fromDomainError));
       if (!provider) return yield* providerNotFound();
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
@@ -174,7 +171,7 @@ export const updateProvider = useCase({
     Effect.gen(function* () {
       const provider = yield* deps.providerCredentials
         .updateProvider(providerId, changes)
-        .pipe(Effect.mapError(fromProviderError));
+        .pipe(Effect.mapError(fromDomainError));
       if (!provider) return yield* providerNotFound();
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
@@ -199,7 +196,7 @@ export const deleteProvider = useCase({
     Effect.gen(function* () {
       const deleted = yield* deps.providerCredentials
         .deleteCustomProvider(providerId)
-        .pipe(Effect.mapError(fromProviderError));
+        .pipe(Effect.mapError(fromDomainError));
       if (!deleted) {
         return yield* new ControlPlaneError({
           code: "not_found",

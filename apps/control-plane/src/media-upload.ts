@@ -1,18 +1,21 @@
-const textDecoder = new TextDecoder();
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join, resolve, sep } from "node:path";
 import { Effect } from "effect";
 import {
-  ControlPlaneError,
   type ControlPlaneDeps,
+  type ControlPlaneError,
   putR2Buffer,
   type R2S3Config,
+  refuse,
   uploadRunAttachment,
-} from "@tx-agent-kit/application/control-plane";
-import { safeDecodePathSegment } from "./http-security";
-import { type HttpCtx, sendJson } from "./http-ctx";
+} from "@factorify/application/control-plane";
+import { safeDecodePathSegment, sendJson } from "./http-security";
+import type { HttpCtx } from "./http-ctx";
+import { collectBody } from "./request-body";
+
+const textDecoder = new TextDecoder();
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
@@ -28,7 +31,7 @@ const EXT_BY_MIME: Readonly<Record<string, string>> = {
 const normalizeMime = (raw: string | undefined): string =>
   (raw ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 
-export const detectMagicMime = (buf: Buffer): string | null => {
+const detectMagicMime = (buf: Buffer): string | null => {
   if (
     buf.length >= 8 &&
     buf[0] === 0x89 &&
@@ -111,44 +114,7 @@ const extractMultipartFile = (
   return null;
 };
 
-const readRawStream = (req: IncomingMessage, maxBytes: number): Effect.Effect<Buffer, ControlPlaneError> =>
-  Effect.callback<Buffer, ControlPlaneError>((resume) => {
-    const chunks: Array<Buffer> = [];
-    let total = 0;
-    let settled = false;
-    req.on("data", (chunk: Buffer) => {
-      if (settled) return;
-      total += chunk.byteLength;
-      if (total > maxBytes) {
-        settled = true;
-        req.destroy();
-        resume(
-          Effect.fail(
-            new ControlPlaneError({
-              code: "bad_request",
-              message: `Attachment exceeds maximum allowed size (${maxBytes} bytes)`,
-            }),
-          ),
-        );
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (!settled) {
-        settled = true;
-        resume(Effect.succeed(Buffer.concat(chunks)));
-      }
-    });
-    req.on("error", () => {
-      if (!settled) {
-        settled = true;
-        resume(new ControlPlaneError({ code: "bad_request", message: "Attachment upload stream aborted" }));
-      }
-    });
-  });
-
-export interface UploadedAttachment {
+interface UploadedAttachment {
   readonly artifactId: string;
   readonly runId: string;
   readonly filename: string;
@@ -162,7 +128,7 @@ export interface UploadedAttachment {
   readonly mediaUrl: string;
 }
 
-export const receiveAndStoreAttachment = (params: {
+const receiveAndStoreAttachment = (params: {
   readonly req: IncomingMessage;
   readonly runId: string;
   readonly queryFilename?: string;
@@ -180,13 +146,15 @@ export const receiveAndStoreAttachment = (params: {
         : MAX_IMAGE_BYTES;
 
     if (!isMultipart && !EXT_BY_MIME[baseMime]) {
-      return yield* new ControlPlaneError({
-        code: "bad_request",
-        message: `Unsupported attachment Content-Type "${baseMime || "missing"}". Allowed: image/png, image/jpeg, image/webp, video/mp4, video/webm, or multipart/form-data`,
-      });
+      return yield* refuse("bad_request", `Unsupported attachment Content-Type "${baseMime || "missing"}". Allowed: image/png, image/jpeg, image/webp, video/mp4, video/webm, or multipart/form-data`);
     }
 
-    const rawBuf = yield* readRawStream(params.req, initialMax);
+    const rawBuf = yield* collectBody(params.req, {
+      maxBytes: initialMax,
+      cutAfterBytes: initialMax,
+      tooLarge: refuse("bad_request", `Attachment exceeds maximum allowed size (${initialMax} bytes)`),
+      aborted: "Attachment upload stream aborted",
+    });
     let data = rawBuf;
     let declaredMime = baseMime;
     let originalFilename =
@@ -197,10 +165,7 @@ export const receiveAndStoreAttachment = (params: {
     if (isMultipart) {
       const part = extractMultipartFile(rawBuf, contentType);
       if (!part) {
-        return yield* new ControlPlaneError({
-          code: "bad_request",
-          message: "Multipart upload must include a file field with filename",
-        });
+        return yield* refuse("bad_request", "Multipart upload must include a file field with filename");
       }
       data = part.data;
       declaredMime = part.mimeType;
@@ -208,36 +173,35 @@ export const receiveAndStoreAttachment = (params: {
     }
 
     if (data.byteLength === 0) {
-      return yield* new ControlPlaneError({ code: "bad_request", message: "Attachment file is empty" });
+      return yield* refuse("bad_request", "Attachment file is empty");
     }
     if (!EXT_BY_MIME[declaredMime]) {
-      return yield* new ControlPlaneError({
-        code: "bad_request",
-        message: `Unsupported attachment MIME type "${declaredMime}"`,
-      });
+      return yield* refuse("bad_request", `Unsupported attachment MIME type "${declaredMime}"`);
     }
     const maxForMime = declaredMime.startsWith("video/") ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
     if (data.byteLength > maxForMime) {
-      return yield* new ControlPlaneError({
-        code: "bad_request",
-        message: `Attachment exceeds size cap (${maxForMime} bytes for ${declaredMime})`,
-      });
+      return yield* refuse("bad_request", `Attachment exceeds size cap (${maxForMime} bytes for ${declaredMime})`);
     }
 
     const detected = detectMagicMime(data);
     if (!detected || detected !== declaredMime) {
-      return yield* new ControlPlaneError({
-        code: "bad_request",
-        message: `Attachment bytes (${detected ?? "unknown"}) do not match declared Content-Type (${declaredMime})`,
-      });
+      return yield* refuse("bad_request", `Attachment bytes (${detected ?? "unknown"}) do not match declared Content-Type (${declaredMime})`);
     }
 
     const safeOriginal = sanitizeFilename(originalFilename, declaredMime);
     const idSuffix = randomUUID().replace(/-/g, "").slice(0, 12);
     const storedFilename = `att_${idSuffix}-${safeOriginal}`;
-    const sha256 = createHash("sha256").update(data).digest("hex");
-    const artifactId = `art_${idSuffix}`;
-    const mediaUrl = `/v1/artifacts/${encodeURIComponent(params.runId)}/${encodeURIComponent(storedFilename)}`;
+    const stored = (where: Pick<UploadedAttachment, "backend" | "storageKey" | "uri">): UploadedAttachment => ({
+      artifactId: `art_${idSuffix}`,
+      runId: params.runId,
+      filename: storedFilename,
+      originalFilename: safeOriginal,
+      mimeType: declaredMime,
+      bytes: data.byteLength,
+      sha256: createHash("sha256").update(data).digest("hex"),
+      ...where,
+      mediaUrl: `/v1/artifacts/${encodeURIComponent(params.runId)}/${encodeURIComponent(storedFilename)}`,
+    });
 
     if (params.r2Config) {
       const storageKey = `runs/${params.runId}/attachments/${storedFilename}`;
@@ -247,27 +211,9 @@ export const receiveAndStoreAttachment = (params: {
         body: data,
         contentType: declaredMime,
       }).pipe(
-        Effect.mapError(
-          (e) =>
-            new ControlPlaneError({
-              code: "external_error",
-              message: `Failed to upload attachment to R2: ${e.message}`,
-            }),
-        ),
+        Effect.mapError((e) => refuse("external_error", `Failed to upload attachment to R2: ${e.message}`)),
       );
-      return {
-        artifactId,
-        runId: params.runId,
-        filename: storedFilename,
-        originalFilename: safeOriginal,
-        mimeType: declaredMime,
-        bytes: data.byteLength,
-        sha256,
-        backend: "cloudflare-r2",
-        storageKey,
-        uri: `r2://${params.r2Config.bucket}/${storageKey}`,
-        mediaUrl,
-      };
+      return stored({ backend: "cloudflare-r2", storageKey, uri: `r2://${params.r2Config.bucket}/${storageKey}` });
     }
 
     const runDir = resolve(params.artifactsRoot, params.runId, "attachments");
@@ -276,7 +222,7 @@ export const receiveAndStoreAttachment = (params: {
         if (!existsSync(params.artifactsRoot)) mkdirSync(params.artifactsRoot, { recursive: true });
         return realpathSync(params.artifactsRoot);
       },
-      catch: () => new ControlPlaneError({ code: "external_error", message: "Unable to initialize attachments root" }),
+      catch: () => refuse("external_error", "Unable to initialize attachments root"),
     });
     const targetPath = yield* Effect.try({
       try: () => {
@@ -289,25 +235,13 @@ export const receiveAndStoreAttachment = (params: {
         writeFileSync(outFile, data);
         return outFile;
       },
-      catch: () => new ControlPlaneError({ code: "external_error", message: "Failed to persist attachment" }),
+      catch: () => refuse("external_error", "Failed to persist attachment"),
     });
     if (!targetPath) {
-      return yield* new ControlPlaneError({ code: "bad_request", message: "Invalid runId path for attachment" });
+      return yield* refuse("bad_request", "Invalid runId path for attachment");
     }
 
-    return {
-      artifactId,
-      runId: params.runId,
-      filename: storedFilename,
-      originalFilename: safeOriginal,
-      mimeType: declaredMime,
-      bytes: data.byteLength,
-      sha256,
-      backend: "local-fs",
-      storageKey: `${params.runId}/attachments/${storedFilename}`,
-      uri: `file://${targetPath}`,
-      mediaUrl,
-    };
+    return stored({ backend: "local-fs", storageKey: `${params.runId}/attachments/${storedFilename}`, uri: `file://${targetPath}` });
   });
 
 const RUN_ATTACHMENTS_PATH = /^\/v1\/runs\/([^/]+)\/attachments$/;

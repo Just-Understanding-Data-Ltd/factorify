@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import {
   findRunSession,
@@ -7,53 +6,51 @@ import {
   latestRunSession,
   openRunSession,
   reactivateSession,
-} from "@tx-agent-kit/agents";
-import { takeBackArmTrial } from "@tx-agent-kit/bandit-arms";
+} from "@factorify/agents";
+import { takeBackArmTrial } from "@factorify/bandit-arms";
 import {
   applyRunReset,
   makeDurableWorkflow,
   planRunReset,
   resolveRunAttachments,
-  type DurableWorkflowError,
   type SendSignalParams,
   type SignalAwaiter,
   type SignalLimits,
-} from "@tx-agent-kit/factory-runs";
-import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
-import { type ApprovalResolveInput, ControlPlaneError } from "./schemas";
+} from "@factorify/factory-runs";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { newHexId } from "@factorify/runtime";
 import type { SqliteDb } from "./db/sqlite";
-
-const fromWorkflowError = ({ code, message }: DurableWorkflowError) => new ControlPlaneError({ code, message });
+import type { ApprovalResolveInput } from "./schemas";
+import { fromDomainError, refuse } from "./use-case";
 
 /** `signalLimits` reads the configured signal bounds (config [runs]) at each send. */
 export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () => SignalLimits) => {
-  const nowIso = () => new Date().toISOString();
   const durable = makeDurableWorkflow(db.orm);
 
   return {
-    listSignalsForRun: (runId: string) => durable.listSignalsForRun(runId).pipe(Effect.mapError(fromWorkflowError)),
+    listSignalsForRun: (runId: string) => durable.listSignalsForRun(runId).pipe(Effect.mapError(fromDomainError)),
     awaitSignal: (params: {
       readonly runId: string;
       readonly signalName: string;
       readonly stageId?: string;
       readonly awaiter: SignalAwaiter;
     }) =>
-      durable.awaitSignal(params).pipe(Effect.mapError(fromWorkflowError)),
+      durable.awaitSignal(params).pipe(Effect.mapError(fromDomainError)),
     sendSignal: (params: Omit<SendSignalParams, "limits">) =>
-      durable.sendSignal({ ...params, limits: signalLimits() }).pipe(Effect.mapError(fromWorkflowError)),
+      durable.sendSignal({ ...params, limits: signalLimits() }).pipe(Effect.mapError(fromDomainError)),
 
-    listPendingApprovals: () => durable.listPendingApprovals().pipe(Effect.mapError(fromWorkflowError)),
+    listPendingApprovals: () => durable.listPendingApprovals().pipe(Effect.mapError(fromDomainError)),
 
     resolveApprovalGate: (approvalId: string, input: ApprovalResolveInput) =>
-      durable.resolveApprovalGate(approvalId, input).pipe(Effect.mapError(fromWorkflowError)),
+      durable.resolveApprovalGate(approvalId, input).pipe(Effect.mapError(fromDomainError)),
 
-    listJournalForRun: (runId: string) => durable.listJournalForRun(runId).pipe(Effect.mapError(fromWorkflowError)),
+    listJournalForRun: (runId: string) => durable.listJournalForRun(runId).pipe(Effect.mapError(fromDomainError)),
 
     /** What a typed workflow has done and waits for, forgotten entries included. */
-    listEntriesForRun: (runId: string) => durable.listEntriesForRun(runId).pipe(Effect.mapError(fromWorkflowError)),
+    listEntriesForRun: (runId: string) => durable.listEntriesForRun(runId).pipe(Effect.mapError(fromDomainError)),
 
     /** Re-queue sleeping runs whose durable clock is due at `now`, retiring due clocks of runs that moved on. */
-    sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }).pipe(Effect.mapError(fromWorkflowError)),
+    sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }).pipe(Effect.mapError(fromDomainError)),
 
     resumeRunFromStage: (params: {
       readonly runId: string;
@@ -71,7 +68,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
     }) =>
       Effect.gen(function* () {
         const outcome = yield* db.withImmediateTx(() => {
-          const ts = nowIso();
+          const ts = new Date().toISOString();
           const invalidateDownstream = params.invalidateDownstream ?? true;
           // Re-queueing a run a worker holds lets a second worker claim it while the first is
           // still running, which pays for the same paid steps twice: the plan refuses it.
@@ -117,11 +114,17 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
             const protocol = params.protocol ?? existingSession?.protocol ?? "claude-agent-rpc";
             const providerId = params.providerId ?? existingSession?.provider_id ?? "agent-bridge";
 
-            if (mode === "fork") {
-              parentSessionId = existingSession?.session_id ?? null;
-              const parentLastTurn = parentSessionId ? lastTurnIndex(db.orm, params.runId, parentSessionId) : undefined;
-              forkedFromTurn = params.forkFromTurn ?? parentLastTurn ?? 0;
-              sessionId = `ses_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+            if (existingSession && mode === "resume") {
+              sessionId = existingSession.session_id;
+              nativeSessionId = existingSession.native_session_id;
+              reactivateSession(db.orm, sessionId, ts);
+            } else {
+              if (mode === "fork") {
+                parentSessionId = existingSession?.session_id ?? null;
+                const parentLastTurn = parentSessionId ? lastTurnIndex(db.orm, params.runId, parentSessionId) : undefined;
+                forkedFromTurn = params.forkFromTurn ?? parentLastTurn ?? 0;
+              }
+              sessionId = newHexId("ses");
               nativeSessionId = "";
               openRunSession(db.orm, {
                 sessionId,
@@ -134,22 +137,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
                 forkedFromTurn,
                 at: ts,
               });
-            } else if (existingSession) {
-              sessionId = existingSession.session_id;
-              nativeSessionId = existingSession.native_session_id;
-              reactivateSession(db.orm, sessionId, ts);
-            } else {
-              sessionId = `ses_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-              nativeSessionId = "";
-              openRunSession(db.orm, {
-                sessionId,
-                runId: params.runId,
-                stageId: toStage,
-                protocol,
-                providerId,
-                nativeSessionId,
-                at: ts,
-              });
             }
 
             if (params.prompt?.trim() || resolvedAttachments.length > 0) {
@@ -157,7 +144,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
                 mode === "fork" && forkedFromTurn !== null
                   ? forkedFromTurn + 1
                   : (lastTurnIndex(db.orm, params.runId, sessionId) ?? -1) + 1;
-              messageId = `msg_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+              messageId = newHexId("msg");
               insertAgentMessage(db.orm, {
                 id: messageId,
                 session_id: sessionId,
@@ -191,7 +178,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
           };
         });
 
-        if (outcome.kind !== "ok") return yield* new ControlPlaneError({ code: outcome.kind, message: outcome.message });
+        if (outcome.kind !== "ok") return yield* refuse(outcome.kind, outcome.message);
         return { ...outcome.result, resetEvents: outcome.resetEvents };
       }),
   };

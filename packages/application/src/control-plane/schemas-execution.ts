@@ -1,8 +1,17 @@
-import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@tx-agent-kit/provider-registry/catalog";
+import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@factorify/provider-registry/catalog";
 import { Schema } from "effect";
 
 /** The protocols of the built-in providers. "acp" is still taken from callers older than agy-stream-json, and stored as that. */
 export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL]);
+
+export const RunPrioritySchema = Schema.Literals(["high", "normal", "low"]);
+
+/**
+ * Opt-in execution timeout in seconds, as Temporal's WorkflowExecutionTimeout: the run ends
+ * timed_out once this long has passed since its creation (or latest resume), whatever it is doing.
+ * Absent: the run may run and wait for as long as it takes.
+ */
+export const ExecutionTimeoutSecSchema = Schema.optional(Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))));
 
 export const AttachmentRefSchema = Schema.Struct({
   artifactId: Schema.String,
@@ -28,19 +37,14 @@ export const ChildWorkflowSpawnInputSchema = Schema.Struct({
   factoryId: Schema.String,
   queueId: Schema.optional(Schema.String),
   armId: Schema.optional(Schema.String),
-  priority: Schema.optional(Schema.Literals(["high", "normal", "low"])),
+  priority: Schema.optional(RunPrioritySchema),
   runId: Schema.optional(Schema.String),
   title: Schema.String,
   payloadJson: Schema.String,
   allowDuplicate: Schema.optional(Schema.Boolean),
   /** What the child does when this parent closes first; config [runs] parent_close_policy when absent. */
   parentClosePolicy: Schema.optional(Schema.Literals(["terminate", "request_cancel", "abandon"])),
-  /**
-   * Opt-in execution timeout in seconds, as Temporal's WorkflowExecutionTimeout: the run ends
-   * timed_out once this long has passed since its creation (or latest resume), whatever it is doing.
-   * Absent: the run may run and wait for as long as it takes.
-   */
-  executionTimeoutSec: Schema.optional(Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)))),
+  executionTimeoutSec: ExecutionTimeoutSecSchema,
 });
 export type ChildWorkflowSpawnInput = typeof ChildWorkflowSpawnInputSchema.Type;
 
@@ -119,7 +123,7 @@ export const ProviderQuotaUpsertInputSchema = Schema.Struct({
 });
 export type ProviderQuotaUpsertInput = typeof ProviderQuotaUpsertInputSchema.Type;
 
-export const AgentStreamItemTypeSchema = Schema.Literals([
+const AgentStreamItemTypeSchema = Schema.Literals([
   "reasoning",
   "command_execution",
   "file_change",
@@ -134,7 +138,7 @@ export const AgentStreamItemTypeSchema = Schema.Literals([
   "token_usage",
 ]);
 
-export const AgentStreamItemStatusSchema = Schema.Literals([
+const AgentStreamItemStatusSchema = Schema.Literals([
   "inProgress",
   "completed",
   "failed",
@@ -189,12 +193,15 @@ export const AwaitWorkflowSignalInputSchema = Schema.Struct({
   stageId: Schema.optional(Schema.String),
 });
 
-export const ScheduleOverlapPolicySchema = Schema.Literals([
-  "skip",
-  "allow",
-  "buffer_one",
-  "cancel_other",
-]);
+/** What a schedule may leave out, whether it is created or changed. */
+const ScheduleOptions = {
+  timezone: Schema.optional(Schema.String),
+  status: Schema.optional(Schema.Literals(["active", "paused"])),
+  overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
+  batchSize: Schema.optional(Schema.Number),
+  priority: Schema.optional(RunPrioritySchema),
+  payloadJson: Schema.optional(Schema.String),
+};
 
 export const ScheduleCreateInputSchema = Schema.Struct({
   id: Schema.optional(Schema.String),
@@ -203,12 +210,7 @@ export const ScheduleCreateInputSchema = Schema.Struct({
   queueId: Schema.optional(Schema.String),
   armId: Schema.optional(Schema.String),
   cronExpr: Schema.String,
-  timezone: Schema.optional(Schema.String),
-  status: Schema.optional(Schema.Literals(["active", "paused"])),
-  overlapPolicy: Schema.optional(ScheduleOverlapPolicySchema),
-  batchSize: Schema.optional(Schema.Number),
-  priority: Schema.optional(Schema.Literals(["high", "normal", "low"])),
-  payloadJson: Schema.optional(Schema.String),
+  ...ScheduleOptions,
 });
 
 export const ScheduleUpdateInputSchema = Schema.Struct({
@@ -217,12 +219,7 @@ export const ScheduleUpdateInputSchema = Schema.Struct({
   queueId: Schema.optional(Schema.String),
   armId: Schema.optional(Schema.String),
   cronExpr: Schema.optional(Schema.String),
-  timezone: Schema.optional(Schema.String),
-  status: Schema.optional(Schema.Literals(["active", "paused"])),
-  overlapPolicy: Schema.optional(ScheduleOverlapPolicySchema),
-  batchSize: Schema.optional(Schema.Number),
-  priority: Schema.optional(Schema.Literals(["high", "normal", "low"])),
-  payloadJson: Schema.optional(Schema.String),
+  ...ScheduleOptions,
 });
 
 export const BanditArmCreateInputSchema = Schema.Struct({

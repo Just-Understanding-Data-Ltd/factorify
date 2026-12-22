@@ -5,13 +5,10 @@
  * Drizzle definition yet, so these are parameterised Drizzle `sql`, and rows are decoded with a schema.
  */
 import { createHash } from "node:crypto";
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import { OPEN_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-
-const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
-const countOf = (db: ControlPlaneSqlite, query: SQL): number => Schema.decodeUnknownSync(CountRows)(db.all(query))[0]?.n ?? 0;
+import { OPEN_RUN_STATUSES } from "@factorify/factory-runs";
+import { type ControlPlaneSqlite, countOf, isJsonObject } from "@factorify/runtime";
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
 
@@ -103,8 +100,6 @@ export const stampArmConfig = (
   const configHash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
   return { configJson: JSON.stringify({ ...canonical, role: marks.role, configHash, createdBy: marks.createdBy }), configHash };
 };
-
-const isJsonObject = Schema.is(Schema.JsonObject);
 
 /** The parent's settings with other instructions for one agent, and nothing else changed. */
 export const withInstructions = (parent: Schema.JsonObject, agent: string, instructions: string): Schema.JsonObject => {

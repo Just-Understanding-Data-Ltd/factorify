@@ -1,25 +1,17 @@
 import { Effect, Schema } from "effect";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { stepPace, timeOutExpiredRuns } from "@tx-agent-kit/factory-runs";
+import { expect, it } from "vitest";
+import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { stepPace, timeOutExpiredRuns } from "@factorify/factory-runs";
 import { cancelRun } from "../use-cases/run-control";
 import { createQueue, listQueues } from "../use-cases/queues";
-import { failed, ok, openWorkflowTest, T0, type WorkflowTest } from "./testing";
+import { failed, later, ok, T0, t, useWorkflowTest, type WorkflowTest } from "./testing";
 
-let t: WorkflowTest;
 let live: FactorifyConfig["adaptiveQueues"];
 
-beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(T0);
+useWorkflowTest(() => {
   live = { ...defaultFactorifyConfig.adaptiveQueues, enabled: true };
   // Read at each decision, as the operator's file is.
-  t = await Effect.runPromise(openWorkflowTest({ ...defaultFactorifyConfig, get adaptiveQueues() { return live; } }));
-});
-
-afterEach(() => {
-  t.close();
-  vi.useRealTimers();
+  return { ...defaultFactorifyConfig, get adaptiveQueues() { return live; } };
 });
 
 const LimitRow = Schema.Struct({
@@ -35,7 +27,6 @@ const queue = () => Schema.decodeUnknownSync(LimitRow)(row());
 /** Whether the queue has paused itself, and how close it is to that. */
 const failures = () => Schema.decodeUnknownSync(FailuresRow)(row());
 const setLimit = (cwnd: number, ssthresh = cwnd) => t.db.raw.prepare(`UPDATE queues SET cwnd = ?, ssthresh = ? WHERE id = 'default'`).run(cwnd, ssthresh);
-const later = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
 const rateLimited = { signature: "provider_rate_limit_claude", message: "Too many requests" };
 
 /** Claim runs until the queue admits no more. */
@@ -121,11 +112,11 @@ it("shrinks once for a burst of runs that started before it, however long after 
   expect(runs).toHaveLength(8);
   keepLeases();
   for (const run of runs) {
-    later(45);
+    later(45_000);
     yield* run.retry("write", rateLimited);
   }
   expect(queue().cwnd).toBe(4);
-  later(600);
+  later(600_000);
   const [next] = yield* takeAll;
   yield* next?.retry("write", rateLimited) ?? Effect.void;
   expect(queue().cwnd).toBe(2);
@@ -137,10 +128,10 @@ it("goes by the present cooldown_sec, also for a limit that came down before it 
   yield* pushMany(8);
   const [first, second] = yield* takeAll;
   keepLeases();
-  later(10);
+  later(10_000);
   yield* first?.retry("write", rateLimited) ?? Effect.void;
   live = { ...live, cooldownSec: 600 };
-  later(601);
+  later(601_000);
   // Claimed before the limit came down, so it is part of the same burst.
   yield* second?.retry("write", rateLimited) ?? Effect.void;
   expect(queue().cwnd).toBe(4);
@@ -150,13 +141,13 @@ it("goes by the present cooldown_sec, also for a limit that came down before it 
   yield* (yield* t.take("fresh")).finish(failed(rateLimited.signature));
   expect(queue().cwnd).toBe(2);
   live = { ...live, cooldownSec: 60 };
-  later(61);
+  later(61_000);
   yield* t.push("next");
   yield* (yield* t.take("next")).finish(failed(rateLimited.signature));
   expect(queue().cwnd).toBe(1);
 
   live = { ...live, cooldownSec: 1, growAfterRuns: 1 };
-  later(2);
+  later(2_000);
   yield* t.push("good");
   yield* (yield* t.take("good")).finish();
   expect(queue().cwnd).toBe(2);
@@ -173,7 +164,7 @@ const failThroughChild = <A, E>(parentId: string, end: (child: ReturnType<Workfl
     if (!job) return yield* Effect.die("the child run should have been claimed");
     yield* end(t.attemptOf(job.id, job.attempts));
     const { cwnd } = queue();
-    later(100);
+    later(100_000);
     const again = yield* t.take(parentId);
     const [answer] = (yield* again.open()).finished;
     if (!answer || answer.outcome.ok) return yield* Effect.die("the child run should have failed");
@@ -192,7 +183,7 @@ it("shrinks for a child run's failure once: its parent, which fails with it, met
   const late = yield* failThroughChild("p2", ({ runId }) =>
     Effect.sync(() => t.db.raw.prepare(`UPDATE factory_runs SET execution_timeout_sec = 1 WHERE id = ?`).run(runId)).pipe(
       Effect.andThen(Effect.suspend(() => {
-        later(5);
+        later(5_000);
         return timeOutExpiredRuns(t.db.orm, { now: new Date(), batchSize: 10 });
       })),
     ));
@@ -210,8 +201,8 @@ it("shrinks for a child run's failure once: its parent, which fails with it, met
     yield* again ? parent.retry("write", rateLimited) : parent.finish(failed(rateLimited.signature));
     expect(queue().cwnd).toBe(2);
     t.db.raw.exec(`UPDATE factory_runs SET status = 'cancelled' WHERE status = 'queued'`);
-    t.db.raw.exec(`UPDATE queues SET status = 'active', consecutive_failures = 0`);
-    later(100);
+    t.db.raw.exec(`UPDATE queues SET consecutive_failures = 0`);
+    later(100_000);
   }
 })));
 
@@ -227,12 +218,12 @@ it("adjusts at most once for an attempt, even when its end is reported twice", (
   expect(yield* t.code(good.finish())).toBe("conflict");
   expect(queue()).toEqual(grown);
 
-  later(1);
+  later(1_000);
   const bad = yield* t.take("r2");
   yield* bad.finish(failed("command_timeout"));
   const shrunk = queue();
   expect(shrunk.cwnd).toBe(1);
-  later(1);
+  later(1_000);
   expect(yield* t.code(bad.finish(failed("command_timeout")))).toBe("conflict");
   expect(queue()).toEqual(shrunk);
 })));
@@ -273,14 +264,14 @@ it("counts steps that took far longer than they usually do as a signal, also whe
 
   yield* (yield* oneStep("slow", 40_000)).finish();
   expect(queue()).toMatchObject({ cwnd: 4, last_signal: "slow" });
-  later(100);
+  later(100_000);
   const reviewed = yield* oneStep("reviewed", 40_000);
   yield* reviewed.ask({ kind: "review", name: "approve" });
   expect(yield* reviewed.waitFor("approve")).toBe("waiting-human-review");
   expect(queue()).toMatchObject({ cwnd: 2, last_signal: "slow" });
 
   live = { ...live, slowStepFactor: 0 };
-  later(100);
+  later(100_000);
   yield* (yield* oneStep("ignored", 40_000)).finish();
   expect(queue().cwnd).toBe(2);
 })));
@@ -314,7 +305,7 @@ it("keeps the limit within a maximum that is changed, and looks for the new room
 })));
 
 // @spec INV-DISPATCH-036
-it("does not pause for a burst that it can answer by running less at once", () => Effect.runPromise(Effect.gen(function* () {
+it("does not count a burst that it can answer by running less at once", () => Effect.runPromise(Effect.gen(function* () {
   setLimit(8);
   yield* pushMany(8);
   const runs = yield* takeAll;
@@ -325,21 +316,21 @@ it("does not pause for a burst that it can answer by running less at once", () =
   expect(failures()).toEqual({ status: "active", consecutive_failures: 1 });
   expect(queue().cwnd).toBe(4);
   for (const run of runs.slice(6)) yield* run.retry("write", { signature: "renderer_crashed", message: "" });
-  expect(failures()).toEqual({ status: "paused", consecutive_failures: 3 });
+  expect(failures()).toEqual({ status: "active", consecutive_failures: 3 });
 })));
 
 // @spec INV-DISPATCH-036
-it("still pauses when runs fail for good, whatever they failed with", () => Effect.runPromise(Effect.gen(function* () {
+it("counts runs that fail for good, whatever they failed with", () => Effect.runPromise(Effect.gen(function* () {
   setLimit(8);
   yield* pushMany(3);
   for (const run of yield* takeAll) yield* run.finish(failed("command_timeout"));
-  expect(failures().status).toBe("paused");
+  expect(failures().consecutive_failures).toBe(3);
   expect(queue().cwnd).toBe(4);
 })));
 
-it("pauses for a burst of rate limits as before while the switch is off", () => Effect.runPromise(Effect.gen(function* () {
+it("counts a burst of rate limits while the switch is off", () => Effect.runPromise(Effect.gen(function* () {
   live = { ...live, enabled: false };
   yield* pushMany(3);
   for (const run of yield* takeAll) yield* run.retry("write", rateLimited);
-  expect(failures()).toEqual({ status: "paused", consecutive_failures: 3 });
+  expect(failures()).toEqual({ status: "active", consecutive_failures: 3 });
 })));

@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type MediaAsk, mediaRequest, type SendRequest } from "@tx-agent-kit/media-core";
-import { makeMedia } from "@tx-agent-kit/media-core/node";
-import { apiThat, mediaProviderContract, testSite } from "@tx-agent-kit/media-core/testing";
+import { type MediaAsk, mediaRequest, type SendRequest } from "@factorify/media-core";
+import { makeMedia } from "@factorify/media-core/node";
+import { apiThat, mediaProviderContract, testSite } from "@factorify/media-core/testing";
 import { Effect, Redacted, Schema } from "effect";
 import { afterAll, describe, expect, expectTypeOf, it } from "vitest";
 import {

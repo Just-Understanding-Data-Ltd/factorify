@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { Schema } from "effect";
+import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { must, readJson, testServers } from "./test-http";
+import { postJson, readJson, testServers } from "./test-http";
 
 describe("Two-level bandit endpoints and runtime telemetry", () => {
   const { boot } = testServers();
@@ -11,43 +12,27 @@ describe("Two-level bandit endpoints and runtime telemetry", () => {
 
     // Create candidate arm -> promote to active -> Thompson select -> apply 0.95 decay -> retire
     const cand = await readJson(
-      fetch(`${base}/v1/bandits/arms`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          factoryId: "example-editorial",
-          slug: "live-v2",
-          status: "candidate",
-          configJson: "{}",
-        }),
+      postJson(`${base}/v1/bandits/arms`, {
+        factoryId: "example-editorial",
+        slug: "live-v2",
+        status: "candidate",
+        configJson: "{}",
       }),
       Schema.Struct({ arm: Schema.Struct({ id: Schema.String }) }),
     );
 
-    const act = await fetch(`${base}/v1/bandits/${cand.arm.id}/status`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "active" }),
-    });
+    const act = await postJson(`${base}/v1/bandits/${cand.arm.id}/status`, { status: "active" });
     expect(act.status).toBe(200);
 
     const sel = await readJson(
-      fetch(`${base}/v1/bandits/select`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ factoryId: "example-editorial", minShareFloor: 0.1, seed: 7 }),
-      }),
+      postJson(`${base}/v1/bandits/select`, { factoryId: "example-editorial", minShareFloor: 0.1, seed: 7 }),
       Schema.Struct({ ok: Schema.Boolean, selected: Schema.Struct({ arm: Schema.Struct({ id: Schema.String }) }) }),
     );
     expect(sel.ok).toBe(true);
     expect(sel.selected.arm.id).toBeTruthy();
 
     const dec = await readJson(
-      fetch(`${base}/v1/bandits/decay`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ factoryId: "example-editorial", decayFactor: 0.95 }),
-      }),
+      postJson(`${base}/v1/bandits/decay`, { factoryId: "example-editorial", decayFactor: 0.95 }),
       Schema.Struct({ ok: Schema.Boolean, updatedArms: Schema.Number }),
     );
     expect(dec.ok).toBe(true);
@@ -78,21 +63,17 @@ describe("Two-level bandit endpoints and runtime telemetry", () => {
     expect(tplRes.templates.length).toBeGreaterThanOrEqual(3);
 
     const funRes = await readJson(
-      fetch(`${base}/v1/bandits/funnel`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          funnel: {
-            id: "custom-f",
-            name: "Custom Funnel",
-            entryMetricKey: "views",
-            steps: [
-              { stageId: "hook", metricKey: "held", label: "Hold" },
-              { stageId: "cta", metricKey: "clicks", label: "Click | Hold" },
-            ],
-          },
-          metrics: { views: 1000, held: 200, clicks: 100 },
-        }),
+      postJson(`${base}/v1/bandits/funnel`, {
+        funnel: {
+          id: "custom-f",
+          name: "Custom Funnel",
+          entryMetricKey: "views",
+          steps: [
+            { stageId: "hook", metricKey: "held", label: "Hold" },
+            { stageId: "cta", metricKey: "clicks", label: "Click | Hold" },
+          ],
+        },
+        metrics: { views: 1000, held: 200, clicks: 100 },
       }),
       Schema.Struct({
         ok: Schema.Boolean,

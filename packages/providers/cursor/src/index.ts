@@ -1,8 +1,8 @@
 /** Cursor: `cursor-agent acp` (https://cursor.com/docs/cli/acp). */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { type AcpAgent, acpProvider } from "@tx-agent-kit/provider-acp";
-import type { SignInStatus } from "@tx-agent-kit/provider-core";
+import { type AcpAgent, acpProvider } from "@factorify/provider-acp";
+import type { SignInStatus } from "@factorify/provider-core";
 import { Effect } from "effect";
 import { cursorInfo } from "./info";
 
@@ -13,11 +13,12 @@ export const readStatus = (stdout: string): SignInStatus => {
   return account ? { oauthStatus: "authenticated", oauthAccount: account } : { oauthStatus: "unknown", oauthAccount: null };
 };
 
-export const cursorAgent: AcpAgent = {
+const cursorAgent: AcpAgent = {
   info: cursorInfo,
   bin: "cursor-agent",
   args: ["acp"],
   images: true,
+  tools: false,
   homeVariable: "CURSOR_CONFIG_DIR",
   keyVariable: "CURSOR_API_KEY",
   authMethodId: "cursor_login",

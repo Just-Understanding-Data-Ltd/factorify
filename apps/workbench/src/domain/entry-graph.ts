@@ -3,7 +3,7 @@
  * needs which: the graph is read off the journal. An entry comes after everything that finished
  * before it started, and entries that ran at the same time share a column.
  */
-import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
+import type { RunEntry } from "@factorify/sdk/protocol";
 import { currentEntries } from "./run-entries";
 
 export interface EntryNode {
@@ -36,16 +36,16 @@ export interface EntryGraph {
 const NODE_W = 124;
 const NODE_H = 56;
 const COLUMN_GAP = 40;
-const ROW_GAP = 16;
-const LANE_GAP = 40;
+const ENTRY_GAP = 16;
+const ROW_GAP = 40;
 const MARGIN = 32;
 const FRAME_PAD = 8;
 /** How far from an entry a line turns. */
 const TURN = 10;
-/** Columns continue on a new line after this many, so a long run needs no sideways scrolling. */
-const SLOTS_PER_LANE = 7;
+/** Columns continue on a new row after this many, so a long run needs no sideways scrolling. */
+const SLOTS_PER_ROW = 7;
 /** A column of more entries than this is laid out as a block, several entries wide. */
-const MAX_ROWS = 8;
+const MAX_STACKED = 8;
 
 /**
  * The entries each entry directly follows. Of all that finished before it started, one that also
@@ -96,41 +96,41 @@ interface Anchor {
   readonly left: number;
   readonly right: number;
   readonly y: number;
-  readonly laneTop: number;
+  readonly rowTop: number;
 }
 
 const blockSlots = (count: number): number =>
-  count <= MAX_ROWS ? 1 : Math.min(SLOTS_PER_LANE, Math.ceil(count / MAX_ROWS));
+  count <= MAX_STACKED ? 1 : Math.min(SLOTS_PER_ROW, Math.ceil(count / MAX_STACKED));
 
 const blockHeight = (count: number): number => {
   const rows = Math.ceil(count / blockSlots(count));
-  return rows * NODE_H + (rows - 1) * ROW_GAP;
+  return rows * NODE_H + (rows - 1) * ENTRY_GAP;
 };
 
 const place = (columns: ReadonlyArray<ReadonlyArray<RunEntry>>) => {
-  const lanes: Array<Array<{ readonly slot: number; readonly entries: ReadonlyArray<RunEntry> }>> = [];
-  let nextSlot = SLOTS_PER_LANE;
+  const rows: Array<Array<{ readonly slot: number; readonly entries: ReadonlyArray<RunEntry> }>> = [];
+  let nextSlot = SLOTS_PER_ROW;
   for (const entries of columns) {
     const slots = blockSlots(entries.length);
-    if (nextSlot + slots > SLOTS_PER_LANE) {
-      lanes.push([]);
+    if (nextSlot + slots > SLOTS_PER_ROW) {
+      rows.push([]);
       nextSlot = 0;
     }
-    lanes.at(-1)?.push({ slot: nextSlot, entries });
+    rows.at(-1)?.push({ slot: nextSlot, entries });
     nextSlot += slots;
   }
 
   const nodes: Array<EntryNode> = [];
   const frames: Array<EntryFrame> = [];
   const anchors = new Map<string, Anchor>();
-  let laneTop = MARGIN;
-  for (const lane of lanes) {
-    const laneHeight = Math.max(...lane.map(({ entries }) => blockHeight(entries.length)));
-    for (const { slot, entries } of lane) {
+  let rowTop = MARGIN;
+  for (const row of rows) {
+    const rowHeight = Math.max(...row.map(({ entries }) => blockHeight(entries.length)));
+    for (const { slot, entries } of row) {
       const slots = blockSlots(entries.length);
       const height = blockHeight(entries.length);
       const left = MARGIN + slot * (NODE_W + COLUMN_GAP);
-      const top = laneTop + (laneHeight - height) / 2;
+      const top = rowTop + (rowHeight - height) / 2;
       const frame =
         slots === 1
           ? undefined
@@ -143,33 +143,33 @@ const place = (columns: ReadonlyArray<ReadonlyArray<RunEntry>>) => {
       if (frame) frames.push(frame);
       entries.forEach((entry, index) => {
         const box = frame
-          ? { x: left + (index % slots) * (NODE_W + COLUMN_GAP), y: top + Math.floor(index / slots) * (NODE_H + ROW_GAP) }
-          : { x: left, y: top + index * (NODE_H + ROW_GAP) };
+          ? { x: left + (index % slots) * (NODE_W + COLUMN_GAP), y: top + Math.floor(index / slots) * (NODE_H + ENTRY_GAP) }
+          : { x: left, y: top + index * (NODE_H + ENTRY_GAP) };
         const node = { entry, ...box, w: NODE_W, h: NODE_H };
         nodes.push(node);
         const { x, y, w, h } = frame ?? node;
-        anchors.set(entry.name, { left: x, right: x + w, y: y + h / 2, laneTop });
+        anchors.set(entry.name, { left: x, right: x + w, y: y + h / 2, rowTop });
       });
     }
-    laneTop += laneHeight + LANE_GAP;
+    rowTop += rowHeight + ROW_GAP;
   }
-  const slotsUsed = Math.max(...lanes.map((lane) => Math.max(...lane.map(({ slot, entries }) => slot + blockSlots(entries.length)))));
+  const slotsUsed = Math.max(...rows.map((row) => Math.max(...row.map(({ slot, entries }) => slot + blockSlots(entries.length)))));
   return {
     nodes,
     frames,
     anchors,
     width: 2 * MARGIN + slotsUsed * NODE_W + (slotsUsed - 1) * COLUMN_GAP,
-    height: laneTop - LANE_GAP + MARGIN,
+    height: rowTop - ROW_GAP + MARGIN,
   };
 };
 
 const line = (from: Anchor, to: Anchor): string => {
-  if (from.laneTop === to.laneTop) {
+  if (from.rowTop === to.rowTop) {
     const middle = (from.right + to.left) / 2;
     return `M ${from.right} ${from.y} C ${middle} ${from.y}, ${middle} ${to.y}, ${to.left} ${to.y}`;
   }
-  // Onto a later line: down between two columns, back through the space above that line, and in from the left.
-  return `M ${from.right} ${from.y} H ${from.right + TURN} V ${to.laneTop - LANE_GAP / 2} H ${to.left - TURN} V ${to.y} H ${to.left}`;
+  // Onto a later row: down between two columns, back through the space above that row, and in from the left.
+  return `M ${from.right} ${from.y} H ${from.right + TURN} V ${to.rowTop - ROW_GAP / 2} H ${to.left - TURN} V ${to.y} H ${to.left}`;
 };
 
 /** Entries that follow the same several entries share one meeting point, so ten after ten is 20 lines, not 100. */
@@ -198,7 +198,7 @@ const drawPaths = (
       return sources.flatMap((source) => targets.map((target) => line(source, target)));
     }
     const x = first.left - TURN;
-    const meeting = { left: x, right: x, y: mean(targets.map((target) => target.y)), laneTop: first.laneTop };
+    const meeting = { left: x, right: x, y: mean(targets.map((target) => target.y)), rowTop: first.rowTop };
     return [...sources.map((source) => line(source, meeting)), ...targets.map((target) => line(meeting, target))];
   });
 };

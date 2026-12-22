@@ -1,5 +1,5 @@
 /** A workflow for the test that kills its worker: it writes down each step it begins. */
-import { command, definePlugin, step, workflow } from "@tx-agent-kit/sdk";
+import { command, definePlugin, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 
 /** Writes its name in `did`, then ends once the file `go` exists, or at once without one. It outlives a killed worker, but not the test. */

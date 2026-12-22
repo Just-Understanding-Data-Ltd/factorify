@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { type ControlPlaneSqlite, countOf, idsOf } from "@factorify/runtime";
 import {
   CLEAR_RUN_LEASE,
   OPEN_RUN_STATUSES,
@@ -19,7 +19,6 @@ import {
 } from "./run-state-machine";
 import { pinRunManifest } from "./run-version-pin";
 
-const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
 const ArmCountRows = Schema.Array(Schema.Struct({ arm_id: Schema.String, n: Schema.Number }));
 
 /**
@@ -27,14 +26,12 @@ const ArmCountRows = Schema.Array(Schema.Struct({ arm_id: Schema.String, n: Sche
  * included): a batch is in flight until all its runs finish.
  */
 export const activeScheduleRunIds = (db: ControlPlaneSqlite, scheduleId: string): ReadonlyArray<string> =>
-  Schema.decodeUnknownSync(IdRows)(
-    db.all(sql`SELECT id FROM factory_runs
+  idsOf(
+    db,
+    sql`SELECT id FROM factory_runs
       WHERE id LIKE 'run_sched_%' AND json_extract(manifest_json, '$.scheduleId') = ${scheduleId}
-        AND status IN (${sql.join(
-          OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-          sql`, `,
-        )})`),
-  ).map((row) => row.id);
+        AND status IN ${OPEN_RUN_STATUSES}`,
+  );
 
 /** The input hash of a proposed topic: the same topic in another case or spacing is the same topic. */
 export const computeTopicHash = (factoryId: string, title: string, payloadJson: string): string =>
@@ -44,18 +41,14 @@ export const computeTopicHash = (factoryId: string, title: string, payloadJson: 
 
 /** Whether a run with this input hash already exists (the idempotency check for generated runs). */
 export const runExistsForInput = (db: ControlPlaneSqlite, inputSha256: string): boolean =>
-  Schema.decodeUnknownSync(IdRows)(db.all(sql`SELECT id FROM factory_runs WHERE input_sha256 = ${inputSha256} LIMIT 1`))
-    .length > 0;
+  idsOf(db, sql`SELECT id FROM factory_runs WHERE input_sha256 = ${inputSha256} LIMIT 1`).length > 0;
 
 /** Runs handed out but not finished, per arm of a factory: they count toward each arm's share. */
 export const inFlightRunsByArm = (db: ControlPlaneSqlite, factoryId: string): ReadonlyMap<string, number> =>
   new Map(
     Schema.decodeUnknownSync(ArmCountRows)(
       db.all(sql`SELECT arm_id, COUNT(*) AS n FROM factory_runs
-        WHERE factory_id = ${factoryId} AND status IN (${sql.join(
-          OPEN_RUN_STATUSES.map((status) => sql`${status}`),
-          sql`, `,
-        )})
+        WHERE factory_id = ${factoryId} AND status IN ${OPEN_RUN_STATUSES}
         GROUP BY arm_id`),
     ).map((row) => [row.arm_id, row.n] as const),
   );
@@ -175,15 +168,12 @@ export const descendantRuns = (db: ControlPlaneSqlite, runId: string, maxHops: n
       LIMIT 200`),
   );
 
-const CountRows = Schema.Array(Schema.Struct({ cnt: Schema.Number }));
-
 /** How many runs name this run as their parent. */
 export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
-  Schema.decodeUnknownSync(CountRows)(db.all(sql`SELECT COUNT(*) AS cnt FROM factory_runs WHERE parent_run_id = ${runId}`))[0]
-    ?.cnt ?? 0;
+  countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE parent_run_id = ${runId}`);
 
 /** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
-export const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
+const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
 
 /**
  * SQL for the pass mark of the factory_runs row in scope: its factory's default rubric

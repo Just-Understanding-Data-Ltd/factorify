@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeProviderCredentials } from "@tx-agent-kit/agents";
+import { makeProviderCredentials } from "@factorify/agents";
 import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { createSecretsCipher } from "../db/secrets-crypto";
 import {
@@ -19,9 +19,8 @@ import {
 } from "./providers";
 import { failureCode, openUseCaseTestDb } from "./testing";
 
-// The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async () => {
-  const testDb = await Effect.runPromise(openUseCaseTestDb);
+  const testDb = await Effect.runPromise(openUseCaseTestDb());
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
   const deps = {
     providerCredentials: makeProviderCredentials(testDb.db.orm, cipher),

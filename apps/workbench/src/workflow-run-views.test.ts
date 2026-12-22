@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
-import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
+import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
-import { entry, olderRunData, worker, workflowRunData } from "./testing/fixtures";
+import { Answered, anyAnswer, button } from "./testing";
+import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { WorkbenchApiError } from "./domain/errors";
@@ -14,11 +14,10 @@ import { currentStep } from "./domain/run-status";
 import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveAnnotationViewCommand, SendWorkflowSignalCommand, SubmitVerdictCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { AnnotateDetailPanel } from "./pages/annotate-page";
+import { navigatePush, WorkbenchRoute } from "./routes";
 
 const { attr, inside, text } = Locator;
-const { role } = HtmlLocator;
 const row = (key: string) => attr("data-entry", key);
-const button = (name: string | RegExp) => role("button", { name });
 
 const open = (data: WorkflowHierarchyData, props: { readonly tab?: string; readonly stage?: string } = {}) =>
   HtmlScene.start(WorkflowDetailPage, { runId: data.run.id, ...props }).loaded("hierarchy", data);
@@ -37,13 +36,9 @@ const machinery = Locator.make("the words of the machinery", (root) =>
   ),
 );
 
-/** What a command's answer turns into; a scene compares only what was asked. */
-const Answered = UiSchema.TaggedEnum({ Answered: {} });
-const answered = () => Answered.Answered();
-
 /** The request to go back to an entry of run_1, with or without a note. */
 const rewind = (fromStage: string, note?: string) =>
-  ResumeRunCommand.make({ runId: "run_1", fromStage, invalidateDownstream: true, ...(note ? { note } : {}) }).pipe(Command.match({ onSuccess: answered, onFailure: answered }));
+  ResumeRunCommand.make({ runId: "run_1", fromStage, invalidateDownstream: true, ...(note ? { note } : {}) }).pipe(anyAnswer);
 
 /** The answer to a review that sends run_1 back to an entry. */
 const reviewRewind = (rewindToStage: string) =>
@@ -52,7 +47,7 @@ const reviewRewind = (rewindToStage: string) =>
     signalName: "human_approval",
     payloadJson: JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage }, null, 2),
     wakeRun: true,
-  }).pipe(Command.match({ onSuccess: answered, onFailure: answered }));
+  }).pipe(anyAnswer);
 
 const article: ReadonlyArray<RunEntry> = [
   entry("facts", 1, 2, { costMillicents: 12_000 }),
@@ -279,6 +274,15 @@ describe("a run's page", () => {
       .expectHas(reviewRewind("facts"));
   });
 
+  it("shows the child runs of a run that has any, until a person closes them", () => {
+    const [panel, tab] = [button(/child$/), button(/^Parent & Child Runs\s*\d+$/)];
+    const child = text("run_child_1");
+    const parent = open({ ...workflowRunData([]), childrenTree: [{ ...runRow({ id: "run_child_1", parent_run_id: "run_1" }), children: [] }] });
+    parent.expect(child).toExist().click(panel).expect(child).toBeAbsent().click(panel).expect(child).toExist().click(tab).expect(child).toBeAbsent();
+
+    open(workflowRunData([])).expect(panel).toBeAbsent().click(tab).expect(text("This run has started no child runs.")).toExist().click(tab).expect(panel).toBeAbsent();
+  });
+
   it("takes in what the run did since, as the page refetches", () => {
     const scene = open(workflowRunData([entry("facts", 1, null)]));
     scene.expect(row("draft@3")).toBeAbsent();
@@ -345,6 +349,35 @@ describe("the page of a run from before workflows were code", () => {
       .expect(button(/Resume|Rewind|Signal|Spawn/)).toBeAbsent()
       .expect(machinery).toBeAbsent();
   });
+
+  it("opens the child run that an activity started, from the list and from the timeline", () => {
+    const withChild = olderRunData({}, { activities: [{ ...activity, activity_kind: "child_workflow", child_run_id: "run_2" }] });
+    const child = navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_2" }, search: {} }));
+    open(withChild).click(button("Child Run")).expectHas(child);
+    open(withChild, { tab: "timeline" }).click(button(/^completedwrite/)).expectHas(child);
+  });
+
+  it("finds its events by type, step, actor or payload, and says so when there are none", () => {
+    const event: WorkflowHierarchyData["events"][number] = {
+      event_id: "e1", schema_version: "1", event_type: "run.created", occurred_at: "2026-12-21T07:00:00Z", source: "cp", actor: "operator", trace_id: null,
+      run_id: "run_1", factory_id: null, queue_id: null, stage_id: "write", worker_id: null, session_id: null, payload_json: '{"topic":"Tides"}',
+    };
+    const history = open(olderRunData({}, { events: [event, { ...event, event_id: "e2", event_type: "run.passed", actor: "studio-1", stage_id: null, payload_json: "{}" }] }), { tab: "history" });
+    const search = (words: string) => history.type(HtmlLocator.placeholder("Filter event type, step, actor, or payload..."), words);
+    for (const words of ["CREATED", "write", "operator", " tides "]) search(words).expect(text("run.created")).toExist().expect(text("run.passed")).toBeAbsent();
+    search("nothing").expect(text("No raw instrumentation events recorded for this workflow.")).toExist();
+  });
+
+  it("shows the thread of the step that is opened, and every message when that step has none", () => {
+    const message: WorkflowHierarchyData["agentThread"][number] = {
+      id: "m1", session_id: "s1", run_id: "run_1", stage_id: "write", turn_index: 0, role: "assistant", mode: "normal", content_text: "A draft",
+      attachments_json: "[]", metadata_json: "{}", created_at: "2026-12-21T07:00:00Z",
+    };
+    const data = olderRunData({}, { agentThread: [message, { ...message, id: "m2", session_id: "s2", stage_id: "judge", content_text: "A score" }] });
+    const thread = (stage: string) => HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "none", stage }).loaded("hierarchy", data);
+    thread("judge").expect(text("A score")).toExist().expect(text("A draft")).toBeAbsent();
+    thread("render").expect(text("A score")).toExist().expect(text("A draft")).toExist();
+  });
 });
 
 describe("where a run is, in a list", () => {
@@ -354,7 +387,6 @@ describe("where a run is, in a list", () => {
 });
 
 describe("the factories card", () => {
-  const factory = (id: string, over: Partial<FactoryRow>): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", ...over });
   const card = (rows: ReadonlyArray<FactoryRow>) =>
     HtmlScene.start(
       Html.component({ name: "Card", model: Schema.Struct({}), message: Answered }).make({
@@ -367,8 +399,8 @@ describe("the factories card", () => {
 
   it("names a factory's workflow and version, or says that it has none", () => {
     card([
-      factory("articles", { workflow_name: "article", workflow_version: 2 }),
-      factory("clips", { workflow_name: null, workflow_version: null }),
+      factoryRow("articles", { workflow_name: "article", workflow_version: 2 }),
+      factoryRow("clips", { workflow_name: null, workflow_version: null }),
     ])
       .expect(attr("data-factory", "articles")).toHaveText(/workflow article@2/)
       .expect(attr("data-factory", "clips")).toHaveText(/No workflow, so it can take no runs/);

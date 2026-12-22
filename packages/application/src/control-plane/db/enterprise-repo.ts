@@ -1,31 +1,20 @@
-import { randomUUID } from "node:crypto";
 import { Effect, Option, Schema } from "effect";
-import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
-import { hashRunConfig } from "@tx-agent-kit/factories";
-import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@tx-agent-kit/factory-runs";
-import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
+import { resolveRunArm } from "@factorify/bandit-arms";
+import { hashRunConfig } from "@factorify/factories";
+import { computeTopicHash, factoryRefusal, insertQueuedRootRun, RUN_HAS_PENDING_APPROVAL_SQL, RUN_PASS_THRESHOLD_SQL } from "@factorify/factory-runs";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { ensureIntakeQueue } from "@factorify/queues";
+import { decodeJson, newId } from "@factorify/runtime";
 import { ControlPlaneError, type TopicProposalInput } from "../schemas";
+import { keysetPage, readKeysetCursor } from "./keyset";
 import { AuditLogRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
-
-const decodeCursor = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ c: Schema.String, i: Schema.String })));
-
-export const encodeKeysetCursor = (createdAt: string, id: string): string =>
-  Buffer.from(JSON.stringify({ c: createdAt, i: id }), "utf8").toString("base64url");
-
-export const decodeKeysetCursor = (
-  cursor: string,
-): { readonly createdAt: string; readonly id: string } | null => {
-  const parsed = Option.getOrUndefined(decodeCursor(Buffer.from(cursor, "base64url").toString("utf8")));
-  return parsed ? { createdAt: parsed.c, id: parsed.i } : null;
-};
 
 /** A run and how many runs it started. */
 const ListedRun = Schema.Struct({ ...RunRow.fields, child_count: Schema.Number });
 type ListedRun = typeof ListedRun.Type;
 
 const FoundRun = Schema.UndefinedOr(Schema.Struct({ id: Schema.String }));
-const decodePayload = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 
 /** The review queue's buckets, each as the SQL its list filters by and its count sums. */
 const BUCKET_SQL: ReadonlyMap<string, string> = new Map([
@@ -36,6 +25,8 @@ const BUCKET_SQL: ReadonlyMap<string, string> = new Map([
   ["paused", "status IN ('paused', 'failed', 'rejected', 'cancelled', 'terminated', 'timed_out')"],
   ["passed", "status = 'passed'"],
 ]);
+
+const whereAll = (clauses: ReadonlyArray<string>): string => (clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "");
 
 /** GEPA proposals are Factorify's own runs: nobody reviews them, and they say nothing of how the factories do. */
 const NOT_A_PROPOSAL = `factory_id <> '${PROPOSAL_FACTORY_ID}'`;
@@ -116,43 +107,28 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
           baseParams.push(like, like, like);
         }
 
-        const countWhere = baseClauses.length > 0 ? `WHERE ${baseClauses.join(" AND ")}` : "";
         const countRow = yield* db.get(
           Schema.Struct({ cnt: Schema.Number }),
-          `SELECT COUNT(*) as cnt FROM factory_runs ${countWhere}`,
+          `SELECT COUNT(*) as cnt FROM factory_runs ${whereAll(baseClauses)}`,
           baseParams,
         );
 
         const pageClauses = [...baseClauses];
         const pageParams = [...baseParams];
-        if (params.cursor) {
-          const decoded = decodeKeysetCursor(params.cursor);
-          if (!decoded) {
-            return yield* new ControlPlaneError({
-              code: "bad_request",
-              message: "Invalid keyset cursor on /v1/runs",
-            });
-          }
+        const after = yield* readKeysetCursor(params.cursor, "Invalid keyset cursor on /v1/runs");
+        if (after) {
           pageClauses.push("(created_at, id) < (?, ?)");
-          pageParams.push(decoded.createdAt, decoded.id);
+          pageParams.push(after.createdAt, after.id);
         }
-        const pageWhere = pageClauses.length > 0 ? `WHERE ${pageClauses.join(" AND ")}` : "";
         pageParams.push(limit + 1);
 
         const rows = yield* db.all(
           ListedRun,
-          `SELECT factory_runs.*, (SELECT COUNT(*) FROM factory_runs c WHERE c.parent_run_id = factory_runs.id) AS child_count FROM factory_runs ${pageWhere} ORDER BY created_at DESC, id DESC LIMIT ?`,
+          `SELECT factory_runs.*, (SELECT COUNT(*) FROM factory_runs c WHERE c.parent_run_id = factory_runs.id) AS child_count FROM factory_runs ${whereAll(pageClauses)} ORDER BY created_at DESC, id DESC LIMIT ?`,
           pageParams,
         );
-        const hasMore = rows.length > limit;
-        const runs = hasMore ? rows.slice(0, limit) : rows;
-        const last = runs.at(-1);
-        return {
-          runs,
-          nextCursor: hasMore && last ? encodeKeysetCursor(last.created_at, last.id) : null,
-          hasMore,
-          totalCount: Number(countRow?.cnt ?? 0),
-        };
+        const { items: runs, nextCursor, hasMore } = keysetPage(rows, limit);
+        return { runs, nextCursor, hasMore, totalCount: Number(countRow?.cnt ?? 0) };
       }),
 
     recordAudit: (params: {
@@ -166,7 +142,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
         `INSERT INTO audit_log (id, actor, action, resource_type, resource_id, detail_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
-          `aud_${randomUUID().slice(0, 12)}`,
+          newId("aud"),
           params.actor,
           params.action,
           params.resourceType,
@@ -179,37 +155,13 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
     listAuditKeyset: (params: { readonly cursor?: string; readonly limit?: number }) =>
       Effect.gen(function* () {
         const limit = Math.max(1, Math.min(200, params.limit ?? 30));
-        let decoded: { readonly createdAt: string; readonly id: string } | null = null;
-        if (params.cursor) {
-          decoded = decodeKeysetCursor(params.cursor);
-          if (!decoded) {
-            return yield* new ControlPlaneError({
-              code: "bad_request",
-              message: "Invalid keyset cursor on /v1/audit",
-            });
-          }
-        }
-        const rows = decoded
-          ? yield* db.all(
-              AuditLogRow,
-              `SELECT * FROM audit_log
-               WHERE (created_at, id) < (?, ?)
-               ORDER BY created_at DESC, id DESC LIMIT ?`,
-              [decoded.createdAt, decoded.id, limit + 1],
-            )
-          : yield* db.all(
-              AuditLogRow,
-              `SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT ?`,
-              [limit + 1],
-            );
-        const hasMore = rows.length > limit;
-        const items = hasMore ? rows.slice(0, limit) : rows;
-        const last = items.at(-1);
-        return {
-          items,
-          hasMore,
-          nextCursor: hasMore && last ? encodeKeysetCursor(last.created_at, last.id) : null,
-        };
+        const after = yield* readKeysetCursor(params.cursor, "Invalid keyset cursor on /v1/audit");
+        const rows = yield* db.all(
+          AuditLogRow,
+          `SELECT * FROM audit_log ${after ? "WHERE (created_at, id) < (?, ?)" : ""} ORDER BY created_at DESC, id DESC LIMIT ?`,
+          [...(after ? [after.createdAt, after.id] : []), limit + 1],
+        );
+        return keysetPage(rows, limit);
       }),
 
     proposeUniqueTopics: (queueId: string, input: TopicProposalInput) =>
@@ -231,12 +183,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
             `SELECT id FROM factory_runs WHERE factory_id = ? AND LOWER(TRIM(title)) = ? LIMIT 1`,
           );
 
-          db.raw
-            .prepare(
-              `INSERT INTO queues (id, kind, status, min_concurrency, max_concurrency, cwnd, ssthresh, updated_at)
-               VALUES (?, 'intake', 'active', 1, 4, 1, 4, ?) ON CONFLICT(id) DO NOTHING`,
-            )
-            .run(queueId, ts);
+          ensureIntakeQueue(db.orm, { id: queueId, maxConcurrency: 4, cwnd: 1, ssthresh: 4, updatedAt: ts });
           const accepted: Array<{ readonly runId: string; readonly title: string; readonly topicHash: string }> = [];
           const rejected: Array<{
             readonly title: string;
@@ -259,37 +206,37 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
               rejected.push({ title: topic.title, reason: "duplicate_existing", existingRunId: existingRow.id });
               continue;
             }
-          batchHashes.add(topicHash);
-          batchHashes.add(normTitle);
-          const runId = `run_${randomUUID().slice(0, 12)}`;
-          const { armId, config } = resolveRunArm(db.orm, input.factoryId, input.armId ?? "auto");
-          const runConfig = { factoryId: input.factoryId, armId, topicHash, title: topic.title };
-          const runConfigSha256 = hashRunConfig(runConfig);
-          // Text that is not JSON is kept as it is; JSON that is not an object or a list says nothing a run can use.
-          const parsed = Option.getOrElse(decodePayload(topic.payloadJson), () => ({ raw: topic.payloadJson }));
-          const payload = typeof parsed === "object" && parsed !== null ? parsed : {};
-          const manifestJson = JSON.stringify({
-            runId,
-            factoryId: input.factoryId,
-            armId,
-            topicHash,
-            runConfig,
-            runConfigSha256,
-            config,
-            payload,
-          });
-          insertQueuedRootRun(db.orm, {
-            id: runId,
-            factoryId: input.factoryId,
-            queueId,
-            armId,
-            title: topic.title,
-            inputSha256: topicHash,
-            priority: "normal",
-            manifestJson,
-            createdAt: ts,
-          });
-          accepted.push({ runId, title: topic.title, topicHash });
+            batchHashes.add(topicHash);
+            batchHashes.add(normTitle);
+            const runId = newId("run");
+            const { armId, config } = resolveRunArm(db.orm, input.factoryId, input.armId ?? "auto");
+            const runConfig = { factoryId: input.factoryId, armId, topicHash, title: topic.title };
+            const runConfigSha256 = hashRunConfig(runConfig);
+            // Text that is not JSON is kept as it is; JSON that is not an object or a list says nothing a run can use.
+            const parsed = Option.getOrElse(decodeJson(topic.payloadJson), () => ({ raw: topic.payloadJson }));
+            const payload = typeof parsed === "object" && parsed !== null ? parsed : {};
+            const manifestJson = JSON.stringify({
+              runId,
+              factoryId: input.factoryId,
+              armId,
+              topicHash,
+              runConfig,
+              runConfigSha256,
+              config,
+              payload,
+            });
+            insertQueuedRootRun(db.orm, {
+              id: runId,
+              factoryId: input.factoryId,
+              queueId,
+              armId,
+              title: topic.title,
+              inputSha256: topicHash,
+              priority: "normal",
+              manifestJson,
+              createdAt: ts,
+            });
+            accepted.push({ runId, title: topic.title, topicHash });
           }
 
           return { queueId, accepted, rejected };

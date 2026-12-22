@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
@@ -18,12 +18,7 @@ export class ProvidersListQuery extends Query.Service<ProvidersListQuery>()("wor
   staleTime: "3 seconds",
   tags: [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return () => api.listProviders();
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => () => api.listProviders()));
 }
 
 export class CreateProviderCommand extends Command.Service<CreateProviderCommand>()("workbench/CreateProvider", {
@@ -41,54 +36,31 @@ export class CreateProviderCommand extends Command.Service<CreateProviderCommand
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.createProvider({
-          providerId: args.providerId,
-          displayName: args.displayName,
-          protocol: args.protocol,
-          authMode: args.authMode,
-          ...(args.apiKey?.trim() ? { apiKey: args.apiKey.trim() } : {}),
-          ...(args.homePath?.trim() ? { homePath: args.homePath.trim() } : {}),
-          ...(args.baseUrl?.trim() ? { baseUrl: args.baseUrl.trim() } : {}),
-          ...(args.defaultModel?.trim() ? { defaultModel: args.defaultModel.trim() } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.createProvider));
 }
 
 export class UpdateProviderCommand extends Command.Service<UpdateProviderCommand>()("workbench/UpdateProvider", {
   args: {
     providerId: Schema.String,
-    displayName: optStr,
-    enabled: Schema.optional(Schema.Boolean),
-    authMode: Schema.optional(Schema.Literals(["oauth", "api_key"])),
+    authMode: Schema.Literals(["oauth", "api_key"]),
+    /** Only sent to replace the key: one that is set is never shown again. */
     apiKey: optStr,
-    homePath: optStr,
-    baseUrl: optStr,
-    defaultModel: optStr,
+    homePath: Schema.String,
+    baseUrl: Schema.String,
+    defaultModel: Schema.String,
   },
   success: ProviderResponseSchema,
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) =>
-        api.updateProvider(args.providerId, {
-          ...(args.displayName !== undefined ? { displayName: args.displayName } : {}),
-          ...(args.enabled !== undefined ? { enabled: args.enabled } : {}),
-          ...(args.authMode !== undefined ? { authMode: args.authMode } : {}),
-          ...(args.apiKey?.trim() ? { apiKey: args.apiKey.trim() } : {}),
-          ...(args.homePath !== undefined ? { homePath: args.homePath.trim() || null } : {}),
-          ...(args.baseUrl !== undefined ? { baseUrl: args.baseUrl.trim() || null } : {}),
-          ...(args.defaultModel !== undefined ? { defaultModel: args.defaultModel.trim() || null } : {}),
-        });
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId, authMode, apiKey, homePath, baseUrl, defaultModel }) =>
+    api.updateProvider(providerId, {
+      authMode,
+      apiKey,
+      homePath: homePath.trim() || null,
+      baseUrl: baseUrl.trim() || null,
+      defaultModel: defaultModel.trim() || null,
+    })));
 }
 
 export class ClearProviderKeyCommand extends Command.Service<ClearProviderKeyCommand>()("workbench/ClearProviderKey", {
@@ -97,12 +69,7 @@ export class ClearProviderKeyCommand extends Command.Service<ClearProviderKeyCom
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ providerId }) => api.clearProviderApiKey(providerId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId }) => api.clearProviderApiKey(providerId)));
 }
 
 export class DeleteProviderCommand extends Command.Service<DeleteProviderCommand>()("workbench/DeleteProvider", {
@@ -111,12 +78,7 @@ export class DeleteProviderCommand extends Command.Service<DeleteProviderCommand
   error: WorkbenchApiError,
   invalidates: () => [ProvidersTag],
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ providerId }) => api.deleteCustomProvider(providerId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId }) => api.deleteCustomProvider(providerId)));
 }
 
 export class StartProviderOAuthCommand extends Command.Service<StartProviderOAuthCommand>()(
@@ -128,12 +90,7 @@ export class StartProviderOAuthCommand extends Command.Service<StartProviderOAut
     invalidates: () => [ProvidersTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ providerId, authMethod }) => api.startProviderOAuth(providerId, authMethod);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId, authMethod }) => api.startProviderOAuth(providerId, authMethod)));
 }
 
 export class SubmitProviderOAuthCodeCommand extends Command.Service<SubmitProviderOAuthCodeCommand>()(
@@ -145,12 +102,7 @@ export class SubmitProviderOAuthCodeCommand extends Command.Service<SubmitProvid
     invalidates: () => [ProvidersTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ providerId, flowId, code }) => api.submitProviderOAuthCode(providerId, flowId, code);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId, flowId, code }) => api.submitProviderOAuthCode(providerId, flowId, code)));
 }
 
 export class CancelProviderOAuthCommand extends Command.Service<CancelProviderOAuthCommand>()(
@@ -162,10 +114,16 @@ export class CancelProviderOAuthCommand extends Command.Service<CancelProviderOA
     invalidates: () => [ProvidersTag],
   },
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return ({ providerId, flowId }) => api.cancelProviderOAuth(providerId, flowId);
-    }),
-  );
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ providerId, flowId }) => api.cancelProviderOAuth(providerId, flowId)));
 }
+
+export const ProviderQueriesLayer = Layer.mergeAll(
+  ProvidersListQuery.layer,
+  CreateProviderCommand.layer,
+  UpdateProviderCommand.layer,
+  ClearProviderKeyCommand.layer,
+  DeleteProviderCommand.layer,
+  StartProviderOAuthCommand.layer,
+  SubmitProviderOAuthCodeCommand.layer,
+  CancelProviderOAuthCommand.layer,
+);

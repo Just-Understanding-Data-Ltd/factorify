@@ -16,12 +16,13 @@ import {
   locateRunArtifact,
   openR2ObjectStream,
   parseByteRange,
-} from "@tx-agent-kit/application/control-plane";
+  refuse,
+} from "@factorify/application/control-plane";
 import { buildOpenApiSpec, renderInteractiveDocsHtml, renderWorkerApiMarkdown } from "./api-docs";
-import { type HttpCtx, sendJson } from "./http-ctx";
-import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment } from "./http-security";
+import type { HttpCtx } from "./http-ctx";
+import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment, sendJson } from "./http-security";
 
-export interface TransportDeps
+interface TransportDeps
   extends Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
   readonly bus: EventBus;
   /** Open event streams, ended on shutdown. */
@@ -137,7 +138,7 @@ export const sendArtifact = (ctx: HttpCtx, mimeType: string, source: ArtifactSou
         key: source.key,
         method: isHead ? "HEAD" : "GET",
         ...(rangeHeader !== undefined ? { rangeHeader } : {}),
-      }).pipe(Effect.mapError((e) => new ControlPlaneError({ code: "external_error", message: e.message })));
+      }).pipe(Effect.mapError((e) => refuse("external_error", e.message)));
       if (upstream.status !== 200 && upstream.status !== 206) {
         void upstream.body?.cancel().catch(() => undefined);
         // A seek past the end is the player's to handle; only a missing object is a 404, and

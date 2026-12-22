@@ -2,10 +2,10 @@
  * Service accounts of the control plane: named tokens, each an operator's or a worker's, that can be
  * revoked one at a time. A token is shown once, when it is created; the database holds its hash.
  */
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { serviceAccounts } from "./schema";
 
 export type ServiceAccountRole = (typeof serviceAccounts.$inferSelect)["role"];
@@ -72,7 +72,7 @@ export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
             return tx
               .insert(serviceAccounts)
               .values({
-                id: `sa_${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+                id: newHexId("sa"),
                 name,
                 role: input.role,
                 token_sha256: hashToken(tokenOnce),

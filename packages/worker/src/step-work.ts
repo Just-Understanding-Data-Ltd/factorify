@@ -7,17 +7,17 @@ import {
   pendingOperatorTurn,
   putR2File,
   sha256OfFile,
-} from "@tx-agent-kit/application/control-plane/worker";
-import { buildSanitizedOAuthEnv, runProcess } from "@tx-agent-kit/provider-core/node";
-import { providerById, providerForProtocol } from "@tx-agent-kit/provider-registry";
-import type { WantedSettings } from "@tx-agent-kit/provider-core";
-import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS } from "@tx-agent-kit/sdk/protocol";
-import { choiceOf } from "@tx-agent-kit/sdk/settings";
+} from "@factorify/application/control-plane/worker";
+import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
+import { providerById, providerForProtocol } from "@factorify/provider-registry";
+import type { TurnTool, WantedSettings } from "@factorify/provider-core";
+import { type AgentChoice, type AgentThread as CarriedThread, type Artifact, MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
+import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, isAtHand } from "./agent-threads";
-import { type AgentThread, type ClaimedRun, type ControlPlaneClient, patiently, type WorkerClientError } from "./client";
-import { r2ConfigOf, type WorkerRuntimeConfig } from "./runtime-config";
+import { type AgentThread, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import type { WorkerRuntimeConfig } from "./runtime-config";
 
 const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
@@ -77,7 +77,7 @@ const nonBlank = (value: Schema.Json | undefined): string | undefined => (typeof
 const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
 
 /** The operator's message a stage has not answered yet: the last message of its conversations, when a person wrote it. */
-export const waitingOperatorMessage = (thread: AgentThread, stageId: string): AgentThread[number] | undefined => {
+const waitingOperatorMessage = (thread: AgentThread, stageId: string): AgentThread[number] | undefined => {
   const waiting = pendingOperatorTurn(thread.filter((message) => message.stage_id === stageId));
   return waiting?.metadata_json === FACTORY_QUESTION ? undefined : waiting;
 };
@@ -93,6 +93,7 @@ export interface AgentQuestion extends WantedSettings {
   readonly sessionId: string;
   /** A conversation to carry on. What was said in it after the thread's last answer is left out. */
   readonly thread?: CarriedThread | undefined;
+  readonly tools?: ReadonlyArray<TurnTool> | undefined;
   readonly spendLimits: ClaimSpendLimits | undefined;
   /** Claims a message for this question, to answer it or to carry on right after it; false when another question has it. */
   readonly takeWaiting: (message: AgentThread[number]) => boolean;
@@ -205,6 +206,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
           model: sameAgent ? model : undefined,
           ...settings,
+          tools: question.tools,
           replay: isCopy && !(atHand && provider.capabilities.fork),
         },
       });
@@ -310,13 +312,12 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     const sha256 = hashed.success;
     const mimeType = MIME_BY_EXTENSION[extname(real).toLowerCase()] ?? "application/octet-stream";
     const facts = { sha256, mimeType, bytes };
-    const r2 = r2ConfigOf(runtime);
     // The control plane refuses to change a file it has.
     const name = publishedName(stageId, file, sha256.slice(0, 12));
     const published = (artifact: Artifact) => ({ ok: true as const, value: artifact, spend: {} });
 
-    if (r2 !== null) {
-      const sent = yield* putR2File({ cfg: r2, key: `runs/${run.id}/attempt-${run.attempts}/${name}`, path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
+    if (runtime.r2 !== undefined) {
+      const sent = yield* putR2File({ cfg: runtime.r2, key: `runs/${run.id}/attempt-${run.attempts}/${name}`, path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
       return sent._tag === "Success"
         ? published({ uri: sent.success.uri, ...facts })
         : failed({ retryable: true, errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
@@ -338,7 +339,7 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     return uploaded._tag === "Success"
       ? published(uploaded.success)
       : failed({
-          retryable: !uploaded.failure.undecodable && isRetryableStatus(uploaded.failure.status),
+          retryable: isTransient(uploaded.failure),
           errorSignature: "artifact_upload_failed",
           errorMessage: `Could not send "${file}" to the control plane: ${uploaded.failure.message}`,
         });

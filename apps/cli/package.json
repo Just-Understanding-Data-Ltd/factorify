@@ -1,5 +1,5 @@
 {
-  "name": "@tx-agent-kit/cli",
+  "name": "@factorify/cli",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,13 +8,14 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@tx-agent-kit/application": "workspace:*",
-    "@tx-agent-kit/config": "workspace:*",
-    "@tx-agent-kit/worker": "workspace:*",
+    "@factorify/application": "workspace:*",
+    "@factorify/config": "workspace:*",
+    "@factorify/worker": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@factorify/control-plane": "workspace:*",
-    "@tx-agent-kit/sdk": "workspace:*"
+    "@factorify/sdk": "workspace:*",
+    "@factorify/testing": "workspace:*"
   }
 }

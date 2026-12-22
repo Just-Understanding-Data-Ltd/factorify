@@ -215,6 +215,180 @@
                 "type": "null"
               }
             ]
+          },
+          "load": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "queues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "resource": {
+                          "type": "string",
+                          "enum": [
+                            "gpu",
+                            "general",
+                            "provider"
+                          ]
+                        },
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "slots": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "running": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "waiting": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "resource",
+                        "limit",
+                        "slots",
+                        "running",
+                        "waiting"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "cpuBusy": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  },
+                  "gpuBusy": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "gpuMemoryFull": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "gpuMemoryTotalGb": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "queues",
+                  "cpuBusy"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1066,6 +1240,7 @@
                   "cursor-acp",
                   "kiro-acp",
                   "opencode-acp",
+                  "t3-mcp",
                   "openai-compat",
                   "acp"
                 ]
@@ -1544,6 +1719,7 @@
                   "cursor-acp",
                   "kiro-acp",
                   "opencode-acp",
+                  "t3-mcp",
                   "openai-compat",
                   "acp"
                 ]
@@ -1929,6 +2105,7 @@
               "cursor-acp",
               "kiro-acp",
               "opencode-acp",
+              "t3-mcp",
               "openai-compat",
               "acp"
             ]
@@ -3575,6 +3752,12 @@
                           }
                         ]
                       }
+                    },
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -4819,7 +5002,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Control plane liveness, online worker count, and SSE subscriber count",
+        "summary": "Whether the control plane is up, and how many workers are online",
         "description": "Returns live service readiness and active worker/queue/SSE counts.",
         "security": [
           {
@@ -4848,8 +5031,8 @@
         "tags": [
           "Workers"
         ],
-        "summary": "List all registered compute workers and latest AIMD telemetry",
-        "description": "Includes status, capabilities, cwnd, RAM/swap/disk free, and last heartbeat timestamp.",
+        "summary": "List the workers and their latest load",
+        "description": "Includes status, capabilities, cwnd, RAM/swap/disk free, and last heartbeat timestamp. load is what the worker last said of its worker queues, processor and GPU, in the shape of the heartbeat's load, and null when it has said nothing since it started. Shares are from 0 to 1.",
         "security": [
           {
             "operatorBearer": []
@@ -4877,7 +5060,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Register or refresh an outbound worker node",
+        "summary": "Register a worker",
         "description": "Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404. A worker that carries out typed workflows lists them in workflows, each as name@version; it is only offered runs of those.",
         "security": [
           {
@@ -4915,8 +5098,8 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Report live AIMD cwnd, RAM/swap/disk telemetry, and liveness",
-        "description": "Call every 15s. Stores a rolling telemetry sample in worker_heartbeats. Returns 404 if the worker was pruned, instructing it to re-register.",
+        "summary": "Say that the worker is alive, and how loaded it is",
+        "description": "Call every 15s. Stores a rolling telemetry sample in worker_heartbeats, and the latest load on the worker. Returns 404 if the worker was pruned, instructing it to re-register.",
         "security": [
           {
             "workerBearer": []
@@ -4963,7 +5146,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Extend active run lease TTL during long GPU or Remotion jobs",
+        "summary": "Keep hold of a run that is still at work",
         "description": "Extends lease_expires_at by leaseTtlSec (default 90s) for the holder of the named attempt, before the lease expires. The answer carries the granted leaseTtlSec, the new leaseExpiresAt (null when refused) and cancelRequested, true exactly while the run holds a pending cancel request. If renewed is false, the worker must abort the active job immediately; if cancelRequested is true, it stops the stage and completes the attempt, which ends the run cancelled.",
         "security": [
           {
@@ -5011,8 +5194,8 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Atomically claim the next queued run via BEGIN IMMEDIATE lease",
-        "description": "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.",
+        "summary": "Take the next run",
+        "description": "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call. passedOver is what the first run in line needs that this worker registered but left out of `available`: a worker that hears it for long should keep room for that run.",
         "security": [
           {
             "workerBearer": []
@@ -5059,8 +5242,8 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Lease-fenced end of an attempt: artifact record, rubric score, spend, W3C span & events",
-        "description": "Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). Triggers Andon Cord after 3 consecutive identical failures.",
+        "summary": "End an attempt at a run: its result, score and cost",
+        "description": "Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). After 3 identical failures in a row an alert is raised and the queue runs one at a time until a run passes; it never stops by itself.",
         "security": [
           {
             "workerBearer": []
@@ -5110,7 +5293,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Gracefully stop accepting new claims while finishing in-flight work",
+        "summary": "Take no new runs, and finish those under way",
         "description": "Callable by Tailscale operators from the Dashboard or by the worker itself on shutdown.",
         "security": [
           {
@@ -5149,7 +5332,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Deregister worker, clean up heartbeats, and release leased runs immediately",
+        "summary": "Sign the worker off and give its runs back at once",
         "description": "Called on graceful SIGTERM/SIGINT after draining in-flight work. Each released run goes back on its queue after the retry backoff, is dead-lettered at the attempt limit, or ends cancelled when it holds a pending cancel request.",
         "security": [
           {
@@ -5187,7 +5370,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "List all queues with how much runs now, how much may, and Andon failure counters",
+        "summary": "List all queues with how much runs now, how much may, and identical failures in a row",
         "description": "`running` runs of at most `limit` may run at once. With `[adaptive_queues]` on, `adapting` is true, `limit` moves between `min_concurrency` and `max_concurrency`, and `last_signal` says why it last came down. Otherwise `limit` is `max_concurrency`.",
         "security": [
           {
@@ -5214,7 +5397,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "Create or update a queue (no spend cap by default) and sync to config.toml",
+        "summary": "Create or change a queue, and save it in config.toml",
         "description": "Persists the queue in SQLite and appends/updates its [[queues]] entry in config.toml. A new queue has no spend cap unless spendCapMillicents is provided; for an existing id, fields left out keep their current values (send spendCapMillicents: null to remove a cap).",
         "security": [
           {
@@ -5253,7 +5436,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "Bulk enqueue up to 500 JSON items into a queue",
+        "summary": "Queue up to 500 runs",
         "description": "Validates runId allowlist, imprints runConfigSha256, deduplicates by input_sha256 (duplicateRunIds names the existing runs; one that failed, timed out or was cancelled or terminated does not count, so its input can be pushed again), and emits run_created per run. A runId that already exists with another factory or input refuses the whole batch with 409.",
         "security": [
           {
@@ -5302,7 +5485,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "Bulk enqueue up to 500 CSV rows into a queue",
+        "summary": "Queue up to 500 runs from CSV",
         "description": "Parses header-mapped CSV lines safely with null-prototype records and emits run_created per run.",
         "security": [
           {
@@ -5369,7 +5552,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "Deduplicate proposed topics against historical runs and enqueue unique ones",
+        "summary": "Queue the proposed topics that no run has had yet",
         "description": "Hashes factoryId + title + payloadJson to reject intra-batch and historical duplicates; parses payload identically to push.",
         "security": [
           {
@@ -5418,7 +5601,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "Pause queue intake (also supports /resume and /drain)",
+        "summary": "Pause a queue",
         "description": "Prevents workers from claiming queued items from this queue and records audit + queue_paused event.",
         "security": [
           {
@@ -5457,7 +5640,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Index-backed keyset cursor paginated runs (zero OFFSET scans)",
+        "summary": "List runs",
         "description": "Uses SQLite row-value keyset seek (created_at, id) < (?, ?). Returns 400 on malformed cursor.",
         "security": [
           {
@@ -5569,7 +5752,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Fetch single run detail with artifacts, metrics, sessions, spans, events, and view config",
+        "summary": "Read a run with its files, metrics, conversations, trace and events",
         "description": "Complete hydrated inspection payload for one run.",
         "security": [
           {
@@ -5608,7 +5791,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Fetch W3C trace spans for a run (flat waterfall or OTLP/JSON export)",
+        "summary": "Read a run's trace, also as OTLP JSON",
         "description": "Pass ?format=otlp for OpenTelemetry OTLP/JSON export.",
         "security": [
           {
@@ -5806,7 +5989,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Content-hash cached upsert of probed items, transcript, tags, custom-schema features & embeddings",
+        "summary": "Save what was found out about a run's files, such as tags, a transcript or embeddings",
         "description": "Core generic enrichment envelope keyed by (runId, enricherId, artifactSha256, schemaVersion). Partial updates preserve omitted fields. Requires worker Bearer token.",
         "security": [
           {
@@ -5852,7 +6035,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List all content-hash cached enrichments (media probes, tags, transcripts, embeddings) for a run",
+        "summary": "List what was found out about a run's files",
         "description": "Returns array-first probed media item metadata and custom vertical enricher rows.",
         "security": [
           {
@@ -5891,7 +6074,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Find semantically or visually similar past runs via multimodal embedding cosine similarity",
+        "summary": "Find past runs like this one, by their embeddings",
         "description": "Used by topic generators and explore arms to prevent repetitive near-duplicate outputs.",
         "security": [
           {
@@ -5940,7 +6123,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Record a generic metric observation against a run (also supports GET)",
+        "summary": "Record a metric of a run",
         "description": "Accepts manual, export, webhook, api, website, or connector observations. A metric with the key `score`, from 0 to 100, becomes the run's own score, so a run can finish without one and be scored later.",
         "security": [
           {
@@ -5987,7 +6170,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List recorded custom real-world metrics for a run",
+        "summary": "List a run's metrics",
         "description": "Returns generic metric observations (export, website, webhook, api) tied to runId.",
         "security": [
           {
@@ -6026,7 +6209,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Stream final artifact with HTTP Range (206), strict MIME allowlist, and sandbox CSP",
+        "summary": "Read a run's file, or part of it",
         "description": "Supports GET and HEAD streaming from private R2 or confined local artifact storage.",
         "security": [
           {
@@ -6079,7 +6262,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "List all pending DurableDeferred human approval gates",
+        "summary": "List the reviews that wait for a person",
         "description": "Returns suspended runs awaiting human review.",
         "security": [
           {
@@ -6108,7 +6291,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "Resolve a pending DurableDeferred human approval gate (409 on double-resolve)",
+        "summary": "Answer a review (409 when it already has an answer)",
         "description": "Atomically resolves pending gate, records annotation with ai_passed, writes audit_log, and emits approval_resolved.",
         "security": [
           {
@@ -6160,7 +6343,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "Record human annotation verdict & compute judge calibration (also supports GET)",
+        "summary": "Record a person's verdict on a run, and compare it with the judge's",
         "description": "Persists human verdict, tags, and notes; emits annotation_recorded instrumentation event.",
         "security": [
           {
@@ -6197,7 +6380,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "List recorded human annotations (optionally filtered by factoryId)",
+        "summary": "List people's verdicts",
         "description": "Returns verdict history, rubric criterion toggles, and reviewer notes.",
         "security": [
           {
@@ -6237,7 +6420,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "Persist customized Annotation Dashboard layout per factory (also GET and POST /reset)",
+        "summary": "Change how a factory's annotation page is laid out",
         "description": "Stores toggled panels, quick defect tags, verdict hotkeys, autoPlay/autoAdvance, and mobileCompactMode.",
         "security": [
           {
@@ -6284,7 +6467,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "Fetch persisted per-factory Annotation Dashboard layout config",
+        "summary": "Read how a factory's annotation page is laid out",
         "description": "Returns SQLite-persisted AnnotationViewConfig (or factory default preset).",
         "security": [
           {
@@ -6323,7 +6506,7 @@
         "tags": [
           "Instrumentation & Events"
         ],
-        "summary": "Keyset cursor-paginated standardized instrumentation event ledger",
+        "summary": "List the events",
         "description": "Queries immutable factory_events (schemaVersion 1.0.0) covering run_created, run_claimed, run_stage_completed, worker_lease_renewed, and UI events.",
         "security": [
           {
@@ -6408,8 +6591,8 @@
         "tags": [
           "Instrumentation & Events"
         ],
-        "summary": "Ingest a standardized FactoryEventEnvelope from studio-worker, CLI, or Workbench",
-        "description": "Validates against FactoryEventEnvelopeSchema; requires Bearer auth when source is studio-worker.",
+        "summary": "Record an event",
+        "description": "Validates against FactoryEventEnvelopeSchema; requires Bearer auth when source is `studio-worker` (any worker) or `cli`.",
         "security": [
           {
             "workerBearer": []
@@ -6446,7 +6629,7 @@
         "tags": [
           "Instrumentation & Events"
         ],
-        "summary": "Draft 2020-12 JSON Schema for the standardized Factorify instrumentation envelope",
+        "summary": "The JSON Schema of an event",
         "description": "Auto-derived directly from FactoryEventEnvelopeSchema.",
         "security": [
           {
@@ -6475,7 +6658,7 @@
         "tags": [
           "Instrumentation & Events"
         ],
-        "summary": "Live Server-Sent Events (SSE) stream of factory & worker events",
+        "summary": "Follow events as they happen (SSE)",
         "description": "Broadcasts standardized lifecycle events and heartbeats with graceful SIGTERM shutdown.",
         "security": [
           {
@@ -6504,7 +6687,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Upsert canonical SessionStore mapping (also supports GET /v1/sessions and /v1/sessions/{sessionId})",
+        "summary": "Record a conversation of an agent",
         "description": "Maps internal sessionId to native harness IDs (Claude, Codex, ACP, Pi). Requires worker Bearer token.",
         "security": [
           {
@@ -6540,7 +6723,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "List canonical-to-native agent session mappings",
+        "summary": "List the agents' conversations",
         "description": "Maps canonical Factorify sessionId to native harness IDs (Claude UUID, agy conv, Codex thread, pi file).",
         "security": [
           {
@@ -6619,7 +6802,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "List shipped example funnel templates (short-form video, editorial article, lifecycle email)",
+        "summary": "List the example funnel templates",
         "description": "Starting templates users can customize with their own custom metric keys.",
         "security": [
           {
@@ -6648,7 +6831,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Evaluate conditional stage attribution for any user-defined metric funnel + GEPA feedback",
+        "summary": "Find where a funnel of your metrics loses most",
         "description": "Computes P(step[i] | step[i-1]) from arbitrary user-defined custom metrics and identifies the bottleneck stage.",
         "security": [
           {
@@ -6687,7 +6870,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Sample next outer-loop arm via Thompson Sampling with 10% minimum allocation floor",
+        "summary": "Pick the next arm (Thompson Sampling; each arm keeps at least 10%)",
         "description": "Executes two-level outer-loop arm allocation and emits bandit_arm_selected.",
         "security": [
           {
@@ -6726,7 +6909,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Apply weekly drift decay (default 0.95) across active bandit arms",
+        "summary": "Make old results of the active arms count less (by 0.95 unless told otherwise)",
         "description": "Fades older platform-algorithm observations so bandits stay responsive to distribution shift.",
         "security": [
           {
@@ -6765,7 +6948,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Promote a candidate arm to active or retire a dominated arm (Kill-and-Spawn)",
+        "summary": "Make a candidate arm active, or retire an arm",
         "description": "Updates arm status with immutable audit_log and bandit_arm_status_changed event.",
         "security": [
           {
@@ -6814,7 +6997,7 @@
         "tags": [
           "Instrumentation & Events"
         ],
-        "summary": "Control plane p50/p95/p99 HTTP latency, error counts, RSS memory, and SQLite WAL size",
+        "summary": "Read the control plane's own latency, errors, memory and database size",
         "description": "Real-time operational health snapshot for dashboards and alerting.",
         "security": [
           {
@@ -6843,7 +7026,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Aggregated dashboard chart series (hourly throughput, rubric histogram, worker history, event counts)",
+        "summary": "Read the numbers behind the dashboard's charts",
         "description": "Single SQLite round-trip backing Dashboard SVG charts.",
         "security": [
           {
@@ -6872,7 +7055,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Keyset cursor-paginated immutable audit log",
+        "summary": "List the audit log",
         "description": "Protected by SQLite BEFORE UPDATE and BEFORE DELETE immutability triggers.",
         "security": [
           {
@@ -6921,7 +7104,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Run mutex-guarded SQLite WAL VACUUM INTO backup to R2 and prune expired snapshots",
+        "summary": "Back the database up to R2 and remove expired backups",
         "description": "Uses private 0o700 temp directory, PRAGMA integrity_check, and 24 hourly / 30 daily R2 retention.",
         "security": [
           {
@@ -6953,7 +7136,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Auto-generated OpenAPI 3.1.0 specification derived directly from Effect Schemas",
+        "summary": "The OpenAPI 3.1 document",
         "description": "Verified byte-for-byte in CI by apps/control-plane/src/docs-sync.test.ts.",
         "security": [
           {
@@ -6982,7 +7165,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "MCP endpoint: one tool per control-plane use case",
+        "summary": "The MCP endpoint, with a tool for each use case",
         "description": "Stateless streamable-HTTP MCP server with JSON responses. Tools are derived from the use-case catalog; each call runs its use case with the same auth, caller identification and error body as its HTTP route, so worker tools need the worker Bearer token on the MCP request.",
         "security": [
           {
@@ -7011,7 +7194,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Read redacted control plane configuration (spend caps, alerts, retries, limits)",
+        "summary": "Read the settings, without secrets",
         "description": "Returns active Factorify config with all secrets/tokens redacted.",
         "security": [
           {
@@ -7040,7 +7223,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List all loaded factory definitions from core and vertical plugins",
+        "summary": "List the factories",
         "description": "Returns registered factories, their workflows, output types, and approval modes.",
         "security": [
           {
@@ -7069,7 +7252,7 @@
         "tags": [
           "Approvals & Annotations"
         ],
-        "summary": "Reset a factory Annotation Dashboard layout back to its default preset",
+        "summary": "Lay a factory's annotation page out as it was at first",
         "description": "Discards custom layout edits and restores the view the factory's vertical plugin supplies, or the generic default AnnotationViewConfig when it supplies none.",
         "security": [
           {
@@ -7108,7 +7291,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "Resume a paused or draining intake queue",
+        "summary": "Resume a queue",
         "description": "Transitions queue status back to active so workers can resume claiming runs.",
         "security": [
           {
@@ -7147,7 +7330,7 @@
         "tags": [
           "Queues"
         ],
-        "summary": "Drain an intake queue so in-flight runs finish without claiming new work",
+        "summary": "Let a queue's runs finish and start no new ones",
         "description": "Transitions queue status to draining and records immutable audit log.",
         "security": [
           {
@@ -7186,7 +7369,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "List bandit arms with 95% Beta credible intervals and per-factory Kill-and-Spawn recommendations",
+        "summary": "List the arms with how well each does, how sure that is, and which to retire",
         "description": "Evaluates Kill-and-Spawn independently per factory so unrelated factories never cross-compare.",
         "security": [
           {
@@ -7226,7 +7409,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Fetch one canonical agent session mapping by sessionId",
+        "summary": "Read one conversation of an agent",
         "description": "Returns full session metadata for resuming or forking after process restart.",
         "security": [
           {
@@ -7265,7 +7448,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Read current UTC daily cash spend totals and recent spend entries",
+        "summary": "Read today's spend (UTC) and the latest entries",
         "description": "Tracks billed provider spend against Factorify preflight spend caps.",
         "security": [
           {
@@ -7294,7 +7477,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "List Andon Cord and operational alerts",
+        "summary": "List the alerts",
         "description": "Returns active and acknowledged alerts triggered by consecutive failures or health checks.",
         "security": [
           {
@@ -7323,7 +7506,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Acknowledge an active operational alert",
+        "summary": "Acknowledge an alert",
         "description": "Marks the alert acknowledged with timestamp and records an immutable audit entry.",
         "security": [
           {
@@ -7362,7 +7545,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Interactive HTML API documentation portal rendered from live Effect Schemas",
+        "summary": "This API as a web page, with examples",
         "description": "Always in sync with /v1/openapi.json and docs/WORKER-API.md.",
         "security": [
           {
@@ -7391,7 +7574,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Auto-generated Markdown API guide matching docs/WORKER-API.md",
+        "summary": "This page",
         "description": "Plain Markdown reference suitable for coding agents and worker authors.",
         "security": [
           {
@@ -7420,7 +7603,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Fetch Temporal-style workflow hierarchy (breadcrumb, sub-workflows tree, activities, spans, events, agent turns)",
+        "summary": "Read a run with its parents, children, steps and conversations",
         "description": "Single read endpoint backing the run-level Temporal Compact, Timeline, Event History, and DAG views plus the T3 multimodal agent drawer.",
         "security": [
           {
@@ -7477,7 +7660,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Spawn a first-class child sub-workflow linked to a parent run and step",
+        "summary": "Start a child run",
         "description": "Creates a nested child run (up to depth 8) and records a linked child_workflow activity row on the parent run.",
         "security": [
           {
@@ -7526,7 +7709,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List durable Temporal-style activities and attempt history for a run",
+        "summary": "List a run's steps and the attempts at each",
         "description": "Preserves every scheduled/running/failed/completed attempt even after the run is sent back.",
         "security": [
           {
@@ -7572,7 +7755,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Record or update a Temporal-style activity execution row",
+        "summary": "Record an attempt at a step",
         "description": "Called by workers to track attempt count, worker ID, session ID, timing, input/output JSON, and failure details.",
         "security": [
           {
@@ -7620,7 +7803,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List uploaded multimodal image/video attachments for a run",
+        "summary": "List the images and videos attached to a run",
         "description": "Returns stored attachment artifact metadata and streamable /v1/artifacts URLs.",
         "security": [
           {
@@ -7657,7 +7840,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Upload a validated PNG/JPEG/WebP/MP4/WebM attachment for multimodal agent DAG resume",
+        "summary": "Attach an image or video to a run, for its agents to see",
         "description": "Verifies magic bytes against declared Content-Type, enforces 15 MiB image / 100 MiB video limits, and stores in R2 or confined local storage.",
         "security": [
           {
@@ -7823,7 +8006,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List T3-style agent conversation turns for a run or forked session lineage",
+        "summary": "List the messages of a run's conversations",
         "description": "When sessionId is supplied, reconstructs parent session history up to forked_from_turn automatically.",
         "security": [
           {
@@ -7878,7 +8061,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Append an agent conversation turn with optional run-scoped attachment IDs",
+        "summary": "Add a message to a conversation",
         "description": "Persists user, assistant, system, or tool turns in agent_messages.",
         "security": [
           {
@@ -7926,7 +8109,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Read multi-provider weekly quota snapshots and computed bandit pacing weights",
+        "summary": "Read how much of each provider's quota is left",
         "description": "Supports opt-in pacing across multiple coding-model bandit arms to maximize weekly subscription utilization without breaching reserve floors.",
         "security": [
           {
@@ -7953,7 +8136,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Upsert a provider weekly/window quota snapshot for opt-in bandit pacing",
+        "summary": "Record how much of a provider's quota is left",
         "description": "Updates weekly remaining %, 5h window remaining %, reset timestamp, and reserve floor %.",
         "security": [
           {
@@ -7992,7 +8175,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List normalized T3-style client-to-agent streaming work-log, reasoning, tool-call, and compaction items",
+        "summary": "List what a run's agents did as they worked: thoughts, tool calls and output",
         "description": "Returns chronological protocol-agnostic agent stream items, the same for every provider.",
         "security": [
           {
@@ -8047,7 +8230,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Upsert or append a live streaming agent protocol item (reasoning, tool call, file diff, command output, token usage)",
+        "summary": "Record something an agent did as it works",
         "description": "Broadcasts real-time agent.stream SSE events to connected Workbenches and persists structured T3 work-log items.",
         "security": [
           {
@@ -8095,7 +8278,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Compact an agent session context window and insert a T3-style TimelineSystemDivider compaction boundary",
+        "summary": "Shorten an agent's conversation, and mark where",
         "description": "Reduces active context token footprint, records a context_compaction stream boundary, and emits live SSE updates.",
         "security": [
           {
@@ -8144,7 +8327,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List durable workflow signals for a run",
+        "summary": "List the signals sent to a run",
         "description": "Lists waiting, delivered, and consumed DurableDeferred workflow signals (including human_approval signals) for the run.",
         "security": [
           {
@@ -8181,7 +8364,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Send a durable runtime signal to a workflow run",
+        "summary": "Send a run a signal",
         "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId> (409 when no review waits for that decision).",
         "security": [
           {
@@ -8230,7 +8413,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Await or consume a durable runtime signal",
+        "summary": "Take a signal, or wait for it",
         "description": "Worker/workflow endpoint to await a named DurableDeferred signal. Immediately consumes buffered delivered signals or registers a zero-cost waiting token.",
         "security": [
           {
@@ -8278,7 +8461,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List durable Effect Cron workflow schedules",
+        "summary": "List the schedules",
         "description": "Lists all active and paused schedules with Effect Cron-computed upcomingRuns previews and cron presets.",
         "security": [
           {
@@ -8305,7 +8488,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Create a durable workflow schedule",
+        "summary": "Create a schedule",
         "description": "Creates a SQLite-backed cron schedule validated with Effect Cron.parse, supporting overlap policies (skip, allow, buffer_one, cancel_other) and batch sizes.",
         "security": [
           {
@@ -8344,7 +8527,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Update, pause, or resume a workflow schedule",
+        "summary": "Change, pause or resume a schedule",
         "description": "Updates cron expression, timezone, overlap policy, payload, or active/paused status and recomputes next_run_at via Effect Cron.",
         "security": [
           {
@@ -8391,7 +8574,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Delete a workflow schedule",
+        "summary": "Delete a schedule",
         "description": "Removes a schedule from SQLite. Previously triggered workflow runs are preserved.",
         "security": [
           {
@@ -8467,7 +8650,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Trigger a workflow schedule immediately",
+        "summary": "Run a schedule now",
         "description": "Enqueues the schedule batch immediately without waiting for next_run_at.",
         "security": [
           {
@@ -8506,7 +8689,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Create a new bandit arm from typed factory payload inputs",
+        "summary": "Create an arm",
         "description": "Validates a typed JSON payload for a factory, computes a deterministic configHash, creates a new active or candidate bandit arm, and makes it immediately selectable in Schedules and Thompson Sampling.",
         "security": [
           {
@@ -8545,7 +8728,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Get headless workflow detail page view configuration for a factory",
+        "summary": "Read how a factory's run page is laid out",
         "description": "Returns the persisted WorkflowDetailViewConfig (default tab, visible tabs, section order/expansion, action toggles, custom metadata fields, and custom panels) or the default view.",
         "security": [
           {
@@ -8582,7 +8765,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Update headless workflow detail page view configuration for a factory",
+        "summary": "Change how a factory's run page is laid out",
         "description": "Allows any headless consumer, CLI, vertical plugin, or UI to customize individual workflow detail views without changing frontend code.",
         "security": [
           {
@@ -8631,7 +8814,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Reset workflow detail view configuration to defaults",
+        "summary": "Lay a factory's run page out as it was at first",
         "description": "Deletes the custom workflow view override for a factory and restores the default view.",
         "security": [
           {

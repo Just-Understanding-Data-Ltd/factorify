@@ -1,27 +1,24 @@
 /**
  * How busy the host's GPU is. macOS says through `ioreg`, an AMD GPU on Linux through its driver's
  * files, and an NVIDIA GPU through `nvidia-smi`. Intel's Linux driver gives no reading without root,
- * so it stays unknown there, and a GPU lane does not grow on an unknown load.
+ * so it stays unknown there, and then the GPU's tasks run one after the other.
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { HostLoad } from "@factorify/application/control-plane/worker";
 
-/** `memoryFull` is the used share of a GPU's own memory; absent when it shares the host's. */
-export interface GpuLoad {
-  readonly gpuBusy?: number | undefined;
-  readonly gpuMemoryFull?: number | undefined;
-}
+type GpuLoad = Pick<HostLoad, "gpuBusy" | "gpuMemoryFull" | "gpuMemoryTotalGb">;
 
 const SHARED_MEMORY_BELOW_BYTES = 4 * 1024 ** 3;
 
-/** The busiest GPU speaks for the host: nothing here decides which GPU a program picks. */
+/** The busiest GPU speaks for the host, and the smallest memory: nothing here decides which GPU a program picks. */
 const busiest = (gpus: ReadonlyArray<GpuLoad>): GpuLoad => {
-  const highest = (values: ReadonlyArray<number | undefined>) => {
-    const known = values.filter((value) => value !== undefined);
-    return known.length === 0 ? undefined : Math.max(...known);
+  const known = (key: keyof GpuLoad, pick: (...values: ReadonlyArray<number>) => number) => {
+    const values = gpus.map((gpu) => gpu[key]).filter((value) => value !== undefined);
+    return values.length === 0 ? undefined : pick(...values);
   };
-  return { gpuBusy: highest(gpus.map(({ gpuBusy }) => gpuBusy)), gpuMemoryFull: highest(gpus.map(({ gpuMemoryFull }) => gpuMemoryFull)) };
+  return { gpuBusy: known("gpuBusy", Math.max), gpuMemoryFull: known("gpuMemoryFull", Math.max), gpuMemoryTotalGb: known("gpuMemoryTotalGb", Math.min) };
 };
 
 /** The GPU's busy share from `ioreg`, 0 to 1; undefined where there is no such reading. */
@@ -38,6 +35,7 @@ export const parseNvidiaSmi = (csv: string): GpuLoad =>
       return {
         gpuBusy: Number.isFinite(busy) ? busy / 100 : undefined,
         gpuMemoryFull: Number.isFinite(used) && total > 0 ? used / total : undefined,
+        gpuMemoryTotalGb: total > 0 ? total / 1024 : undefined,
       };
     }),
   );
@@ -64,11 +62,13 @@ export const readAmdGpus = (drm = "/sys/class/drm"): GpuLoad => {
       const device = join(drm, card, "device");
       const busy = numberIn(join(device, "gpu_busy_percent"));
       const used = numberIn(join(device, "mem_info_vram_used"));
-      const total = numberIn(join(device, "mem_info_vram_total"));
+      const vram = numberIn(join(device, "mem_info_vram_total"));
+      // A GPU inside the processor is given a small piece of the host's memory and borrows the rest.
+      const total = vram === undefined || vram < SHARED_MEMORY_BELOW_BYTES ? undefined : vram;
       return {
         gpuBusy: busy === undefined ? undefined : busy / 100,
-        // A GPU inside the processor is given a small piece of the host's memory and borrows the rest.
-        gpuMemoryFull: used === undefined || total === undefined || total < SHARED_MEMORY_BELOW_BYTES ? undefined : used / total,
+        gpuMemoryFull: used === undefined || total === undefined ? undefined : used / total,
+        gpuMemoryTotalGb: total === undefined ? undefined : total / 1024 ** 3,
       };
     }),
   );

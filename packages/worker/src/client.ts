@@ -23,8 +23,7 @@ import {
   type StartStepInput,
   type StartStepReply,
   StartStepReplySchema,
-} from "@tx-agent-kit/sdk/protocol";
-import type { OptionDescriptor, ProviderModel } from "@tx-agent-kit/provider-core/model";
+} from "@factorify/sdk/protocol";
 import { Data, Effect, Option, Schedule, Schema } from "effect";
 import {
   type AgentMessageCreateInput,
@@ -34,7 +33,9 @@ import {
   type FactoryEventType,
   isRetryableStatus,
   type SessionUpsertInput,
-} from "@tx-agent-kit/application/control-plane/worker";
+  type WorkerOAuthReport,
+  type WorkerLoad,
+} from "@factorify/application/control-plane/worker";
 
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   readonly endpoint: string;
@@ -45,10 +46,13 @@ export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   readonly undecodable?: true;
 }> {}
 
+/** Whether the same call may succeed later. */
+export const isTransient = ({ status, undecodable }: WorkerClientError): boolean => !undecodable && isRetryableStatus(status);
+
 /** Repeat a call that is safe to repeat through a short outage of the control plane. */
 export const patiently = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, WorkerClientError> =>
   call.pipe(
-    Effect.retry({ schedule: Schedule.exponential("500 millis"), times: 4, while: (err) => !err.undecodable && isRetryableStatus(err.status) }),
+    Effect.retry({ schedule: Schedule.exponential("500 millis"), times: 4, while: isTransient }),
   );
 
 const ClaimedRunSchema = Schema.Struct({
@@ -67,6 +71,8 @@ export type ClaimedRun = typeof ClaimedRunSchema.Type;
 /** spendLimits is present only while the control plane enforces spend (absent from older servers). */
 const ClaimResponseSchema = Schema.Struct({
   job: Schema.NullOr(ClaimedRunSchema),
+  /** What the first run in line needs, when this worker has it but no room for it now (absent from older servers). */
+  passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
   spendLimits: Schema.optionalKey(
     Schema.Struct({
       perRunMaxMillicents: Schema.NullOr(Schema.Number),
@@ -182,7 +188,15 @@ export const makeControlPlaneClient = (cfg: {
 }) => {
   const root = cfg.baseUrl.replace(/\/$/, "");
 
-  const clientError = (endpoint: string, message: string) => new WorkerClientError({ endpoint, message });
+  const own = (path: string): string => `/v1/workers/${encodeURIComponent(cfg.workerId)}/${path}`;
+  const ofRun = (runId: string, path: string): string => `/v1/runs/${encodeURIComponent(runId)}/${path}`;
+
+  /** Fails when no answer comes, or it breaks off. */
+  const heard = <A>(endpoint: string, answer: (interrupted: AbortSignal) => Promise<A>): Effect.Effect<A, WorkerClientError> =>
+    Effect.tryPromise({
+      try: answer,
+      catch: (cause) => new WorkerClientError({ endpoint, message: cause instanceof Error ? cause.message : String(cause) }),
+    });
 
   /** Makes one request and fails with the HTTP status when the control plane refuses it. */
   const request = (
@@ -190,17 +204,15 @@ export const makeControlPlaneClient = (cfg: {
     timeoutMs: number,
     init: () => Promise<{ readonly method: string; readonly headers: Readonly<Record<string, string>>; readonly body?: string | Blob }>,
   ): Effect.Effect<Response, WorkerClientError> =>
-    Effect.tryPromise({
-      try: (interrupted) =>
-        init().then(({ headers, ...rest }) =>
-          fetch(`${root}${path}`, {
-            ...rest,
-            headers: { ...(cfg.bearerToken ? { authorization: `Bearer ${cfg.bearerToken}` } : {}), ...headers },
-            signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]),
-          }),
-        ),
-      catch: (cause) => clientError(path, cause instanceof Error ? cause.message : String(cause)),
-    }).pipe(
+    heard(path, (interrupted) =>
+      init().then(({ headers, ...rest }) =>
+        fetch(`${root}${path}`, {
+          ...rest,
+          headers: { ...(cfg.bearerToken ? { authorization: `Bearer ${cfg.bearerToken}` } : {}), ...headers },
+          signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]),
+        }),
+      ),
+    ).pipe(
       Effect.flatMap((response) =>
         response.ok
           ? Effect.succeed(response)
@@ -224,12 +236,7 @@ export const makeControlPlaneClient = (cfg: {
   /** Decodes a JSON response: the boundary for everything the worker reads. */
   const decoded = <A>(schema: Schema.Decoder<A>, path: string, response: Effect.Effect<Response, WorkerClientError>): Effect.Effect<A, WorkerClientError> =>
     response.pipe(
-      Effect.flatMap((response) =>
-        Effect.tryPromise({
-          try: () => response.text(),
-          catch: (cause) => clientError(path, cause instanceof Error ? cause.message : String(cause)),
-        }),
-      ),
+      Effect.flatMap((response) => heard(path, () => response.text())),
       Effect.flatMap((text) =>
         Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text).pipe(
           Effect.mapError((error) => new WorkerClientError({ endpoint: path, message: `Invalid response: ${error.message}`, undecodable: true })),
@@ -244,7 +251,7 @@ export const makeControlPlaneClient = (cfg: {
   const journal =
     <A, I extends object>(path: string, answer: Schema.Decoder<A>) =>
     (input: I): Effect.Effect<A, WorkerClientError> =>
-      read(answer, `/v1/workers/${encodeURIComponent(cfg.workerId)}/${path}`, input, JOURNAL_TIMEOUT_MS);
+      read(answer, own(path), input, JOURNAL_TIMEOUT_MS);
 
   /** For calls whose response body the worker never reads. */
   const post = (path: string, body: object, timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
@@ -270,19 +277,20 @@ export const makeControlPlaneClient = (cfg: {
       readonly ramFreeGb: number;
       readonly swapUsedMb: number;
       readonly diskFreeGb: number;
-    }) => post(`/v1/workers/${encodeURIComponent(cfg.workerId)}/heartbeat`, params),
+      readonly load: WorkerLoad;
+    }) => post(own("heartbeat"), params),
 
     /** Without leaseTtlSec the control plane renews for its configured [workers] lease TTL. */
     renewLease: (runId: string, attempt: number, leaseTtlSec?: number) =>
       read(
         RenewLeaseResponseSchema,
-        `/v1/workers/${encodeURIComponent(cfg.workerId)}/renew-lease`,
+        own("renew-lease"),
         { runId, attempt, ...(leaseTtlSec !== undefined ? { leaseTtlSec } : {}) },
       ),
 
     /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
     claim: (params: { readonly available: ReadonlyArray<string> }) =>
-      read(ClaimResponseSchema, `/v1/workers/${encodeURIComponent(cfg.workerId)}/claim`, params),
+      read(ClaimResponseSchema, own("claim"), params),
 
     openRun: journal<OpenRun, OpenRunInput>("open-run", OpenRunSchema),
     startStep: journal<StartStepReply, StartStepInput>("start-step", StartStepReplySchema),
@@ -302,7 +310,7 @@ export const makeControlPlaneClient = (cfg: {
       readonly bytes: number;
       readonly mimeType: string;
     }): Effect.Effect<Artifact, WorkerClientError> => {
-      const path = `/v1/workers/${encodeURIComponent(cfg.workerId)}/runs/${encodeURIComponent(file.runId)}/files/${encodeURIComponent(file.name)}?attempt=${file.attempt}`;
+      const path = own(`runs/${encodeURIComponent(file.runId)}/files/${encodeURIComponent(file.name)}?attempt=${file.attempt}`);
       return decoded(
         ArtifactSchema,
         path,
@@ -319,14 +327,9 @@ export const makeControlPlaneClient = (cfg: {
 
     /** The bytes of a published file, by the `file://` address a step was given, wherever the file is now. */
     readPublishedFile: (file: { readonly runId: string; readonly attempt: number; readonly uri: string }): Effect.Effect<Uint8Array, WorkerClientError> => {
-      const path = `/v1/workers/${encodeURIComponent(cfg.workerId)}/runs/${encodeURIComponent(file.runId)}/published-file`;
+      const path = own(`runs/${encodeURIComponent(file.runId)}/published-file`);
       return send(`${path}?${new URLSearchParams({ attempt: String(file.attempt), uri: file.uri })}`, undefined, READ_FILE_TIMEOUT_MS).pipe(
-        Effect.flatMap((response) =>
-          Effect.tryPromise({
-            try: () => response.bytes(),
-            catch: (cause) => clientError(path, cause instanceof Error ? cause.message : String(cause)),
-          }),
-        ),
+        Effect.flatMap((response) => heard(path, () => response.bytes())),
       );
     },
 
@@ -342,22 +345,22 @@ export const makeControlPlaneClient = (cfg: {
       readonly retryable?: boolean;
       readonly costMillicents?: number;
       readonly providerId?: string;
-    }) => post(`/v1/workers/${encodeURIComponent(cfg.workerId)}/complete`, payload),
+    }) => post(own("complete"), payload),
 
-    drain: (timeoutMs: number) => post(`/v1/workers/${encodeURIComponent(cfg.workerId)}/drain`, {}, timeoutMs),
+    drain: (timeoutMs: number) => post(own("drain"), {}, timeoutMs),
 
-    deregister: (timeoutMs: number) => post(`/v1/workers/${encodeURIComponent(cfg.workerId)}/deregister`, {}, timeoutMs),
+    deregister: (timeoutMs: number) => post(own("deregister"), {}, timeoutMs),
 
     upsertSession: (payload: SessionUpsertInput) => post("/v1/sessions", payload),
 
     getRunHierarchy: (runId: string) =>
-      read(RunHierarchySchema, `/v1/runs/${encodeURIComponent(runId)}/hierarchy`),
+      read(RunHierarchySchema, ofRun(runId, "hierarchy")),
 
     postStreamEvent: (runId: string, payload: AgentStreamItemUpsertInput) =>
-      post(`/v1/runs/${encodeURIComponent(runId)}/stream-events`, payload),
+      post(ofRun(runId, "stream-events"), payload),
 
     postAgentMessage: (runId: string, payload: AgentMessageCreateInput) =>
-      post(`/v1/runs/${encodeURIComponent(runId)}/messages`, payload),
+      post(ofRun(runId, "messages"), payload),
 
     upsertEnrichment: (
       runId: string,
@@ -368,7 +371,7 @@ export const makeControlPlaneClient = (cfg: {
         readonly itemsJson?: string;
         readonly featuresJson?: string;
       },
-    ) => post(`/v1/runs/${encodeURIComponent(runId)}/enrichments`, payload),
+    ) => post(ofRun(runId, "enrichments"), payload),
 
     resolveProviderCredential: (providerId: string) =>
       read(ProviderCredentialSchema, "/v1/workers/credentials/resolve", { providerId }),
@@ -378,24 +381,7 @@ export const makeControlPlaneClient = (cfg: {
     pollOAuthFlows: (workerId: string) =>
       read(OAuthPollSchema, "/v1/workers/oauth/poll", { workerId }),
 
-    updateOAuthFlow: (payload: {
-      readonly flowId?: string;
-      readonly status?: "pending" | "awaiting_url" | "awaiting_code" | "authenticated" | "failed" | "cancelled";
-      readonly signInUrl?: string | null;
-      readonly userCode?: string | null;
-      readonly detailMessage?: string | null;
-      readonly providerStatuses?: ReadonlyArray<{
-        readonly providerId: string;
-        readonly oauthStatus: "unknown" | "authenticated" | "unauthenticated" | "pending";
-        readonly oauthAccount?: string | null;
-      }>;
-      readonly workerId?: string;
-      readonly providerModels?: ReadonlyArray<{
-        readonly providerId: string;
-        readonly models: ReadonlyArray<ProviderModel>;
-        readonly fallbackOptions: ReadonlyArray<OptionDescriptor>;
-      }>;
-    }) => post("/v1/workers/oauth/update", payload),
+    updateOAuthFlow: (payload: WorkerOAuthReport) => post("/v1/workers/oauth/update", payload),
 
     emitEvent: (input: {
       readonly eventType: FactoryEventType;

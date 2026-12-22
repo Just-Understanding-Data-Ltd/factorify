@@ -1,16 +1,17 @@
 /** The agents of a factory as an arm sets them: what may be chosen for each, and the arm's config after a choice. */
-import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@tx-agent-kit/provider-core/model";
-import type { AgentChoice } from "@tx-agent-kit/sdk/protocol";
-import { type Agent, AgentSettings, choose } from "@tx-agent-kit/sdk/settings";
+import { findModel, type OptionDescriptor, type ProviderModel, REASONING_LEVELS, type ReasoningLevel } from "@factorify/provider-core/model";
+import type { AgentChoice, AskedAgent } from "@factorify/sdk/protocol";
+import { AgentSettings, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Option, Result, Schema } from "effect";
 import type { BanditArmRow, ProviderCredentialView } from "./types";
 
-/** Who answered besides its name: the instance, the model, and each setting. */
-export const choiceDetails = ({ instanceId, model, reasoning, options = {} }: AgentChoice): ReadonlyArray<string> => [
+/** Who answered besides its name: the instance, the model, each setting, and the tools it was given. */
+export const choiceDetails = ({ instanceId, model, reasoning, options = {}, tools = [] }: AskedAgent): ReadonlyArray<string> => [
   instanceId,
   model ?? "default model",
   ...(reasoning === undefined ? [] : [`reasoning ${reasoning}`]),
   ...Object.entries(options).map(([id, value]) => `${id} ${typeof value === "boolean" ? (value ? "on" : "off") : value}`),
+  ...(tools.length === 0 ? [] : [`tools ${tools.join(", ")}`]),
 ];
 
 const decodeNamed = Schema.decodeUnknownOption(Schema.Record(Schema.String, AgentSettings));
@@ -19,7 +20,7 @@ const decodeOwn = Schema.decodeUnknownOption(AgentSettings);
 const namedSettings = (config: Schema.JsonObject) => Option.getOrElse(decodeNamed(config["agents"]), () => ({}));
 
 /** What the arm itself sets for an agent, or, for a factory that names none, for whoever answers. */
-const settingsIn = (config: Schema.JsonObject, agent: Agent | undefined): AgentSettings => {
+const settingsIn = (config: Schema.JsonObject, agent: NamedAgent | undefined): AgentSettings => {
   if (agent) return new Map(Object.entries<AgentSettings>(namedSettings(config))).get(agent.name) ?? {};
   const { provider, model, reasoning } = config;
   return Option.getOrElse(
@@ -29,7 +30,7 @@ const settingsIn = (config: Schema.JsonObject, agent: Agent | undefined): AgentS
 };
 
 /** The arm's config with other settings for an agent. */
-export const withSettings = (config: Schema.JsonObject, agent: Agent | undefined, settings: AgentSettings): Schema.JsonObject => {
+export const withSettings = (config: Schema.JsonObject, agent: NamedAgent | undefined, settings: AgentSettings): Schema.JsonObject => {
   if (agent) {
     const { agents: _, ...rest } = config;
     const { [agent.name]: __, ...others }: Record<string, AgentSettings> = namedSettings(config);
@@ -42,7 +43,7 @@ export const withSettings = (config: Schema.JsonObject, agent: Agent | undefined
 };
 
 export interface AgentForm {
-  readonly agent: Agent | undefined;
+  readonly agent: NamedAgent | undefined;
   /** What the arm sets. */
   readonly set: AgentSettings;
   /** Who would answer without that. */
@@ -59,7 +60,7 @@ export interface AgentForm {
 
 const FALLBACK: AgentChoice = { instanceId: "claude" };
 
-export const agentForm = (config: Schema.JsonObject, agent: Agent | undefined, providers: ReadonlyArray<ProviderCredentialView>): AgentForm => {
+export const agentForm = (config: Schema.JsonObject, agent: NamedAgent | undefined, providers: ReadonlyArray<ProviderCredentialView>): AgentForm => {
   const under = (arm: Schema.JsonObject): AgentChoice =>
     Result.match(choose(arm, agent ? { agent } : {}), { onFailure: () => FALLBACK, onSuccess: ({ choice }) => choice });
   const set = settingsIn(config, agent);
@@ -103,7 +104,7 @@ export const chooseOption = (set: AgentSettings, option: OptionDescriptor, value
 };
 
 /** What an arm sets for the agents, in a few words, or null when it changes none. */
-export const armAgentsLine = (config: Schema.JsonObject, agents: ReadonlyArray<Agent>): string | null => {
+export const armAgentsLine = (config: Schema.JsonObject, agents: ReadonlyArray<NamedAgent>): string | null => {
   const lines = (agents.length > 0 ? agents : [undefined]).flatMap((agent) => {
     const { instanceId, model, reasoning, options = {}, instructions } = settingsIn(config, agent);
     const parts = [instanceId, model, reasoning, ...Object.entries(options).map(([id, value]) => `${id}=${value}`), instructions === undefined ? undefined : "instructions"];
@@ -113,7 +114,7 @@ export const armAgentsLine = (config: Schema.JsonObject, agents: ReadonlyArray<A
   return lines.length > 0 ? lines.join(", ") : null;
 };
 
-const ROLES = ["baseline", "gepa", "mipro", "explore", "custom"] as const;
+export const ARM_ROLES = ["baseline", "gepa", "mipro", "explore", "custom"] as const;
 
 /** The request for a new arm like `arm` with this config. The control plane stamps its own marks on it. */
 export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObject) => {
@@ -121,9 +122,16 @@ export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObje
   return {
     factoryId: arm.factory_id,
     slug: slug.trim(),
-    role: ROLES.find((each) => each === role) ?? "explore",
+    role: ARM_ROLES.find((each) => each === role) ?? "explore",
     status: arm.status === "candidate" ? "candidate" : "active",
     parentArmId: arm.id,
     configJson: JSON.stringify(settings),
   } as const;
+};
+
+/** What the arm's trials say of it so far: the counts of its Beta distribution, and its mean. */
+export const armBelief = ({ reward_sum: rewards, trials, ci95 }: BanditArmRow) => {
+  const alpha = 1 + Math.max(0, rewards ?? 0);
+  const beta = 1 + Math.max(0, (trials ?? 0) - (rewards ?? 0));
+  return { alpha, beta, mean: ci95 && Number.isFinite(ci95.mean) ? ci95.mean : alpha / (alpha + beta) };
 };
