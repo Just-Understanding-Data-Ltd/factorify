@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { createTable } from "@tx-agent-kit/testing/testing";
 import {
+  currentAddress,
   listRunAttachmentArtifacts,
   makeRunArtifacts,
   MAX_RUN_ATTACHMENTS,
@@ -70,6 +71,19 @@ describe("run artifacts", () => {
     const error = await run(Effect.flip(runArtifacts.record(input({ id: "art_fixed" }))));
     expect(error._tag).toBe("RunArtifactError");
     expect(error.code).toBe("conflict");
+  });
+
+  // @spec INV-WF-052
+  it("knows a file that has moved to R2 by its old address, for the run that made it and for one that returns it", () => {
+    const { db } = setup();
+    const at = "2026-01-01T00:00:00.000Z";
+    const old = "file:///artifacts/run_a/attempt-1/final.mp4";
+    const moved = recordArtifact(db, input({ backend: "cloudflare-r2", storageKey: "runs/run_a/attempt-1/final.mp4", uri: "r2://media/runs/run_a/attempt-1/final.mp4" }), at);
+    expect(recordStepOutput(db, { runId: "run_a", uri: old, sha256: "sha" }, at)).toEqual(moved);
+    expect(recordStepOutput(db, { runId: "run_parent", uri: old, sha256: "sha" }, at)).toMatchObject({ backend: "cloudflare-r2", storage_key: moved.storage_key, uri: moved.uri });
+    expect(currentAddress(db, { uri: old, sha256: "other" })).toBe(old);
+    expect(currentAddress(db, { uri: old.replace("attempt-1", "attempt-2"), sha256: "sha" })).toBe(old.replace("attempt-1", "attempt-2"));
+    expect(db.select().from(artifacts).all()).toHaveLength(2);
   });
 
   it("stores an r2:// stage output in R2 under its key, and anything else locally under its filename", () => {

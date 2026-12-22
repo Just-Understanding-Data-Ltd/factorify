@@ -27,3 +27,15 @@ export const publishedFileAt = (address: string): PublishedFile | undefined => {
 export const publishedPath = ({ runId, folder, name }: PublishedFile): string => `${runId}/${folder}/${name}`;
 
 export const publishedR2Key = (file: PublishedFile): string => `runs/${publishedPath(file)}`;
+
+/** The last three parts of an address, which for a published file are its place. */
+export const placeOf = (address: string): string => address.split("/").filter((part) => part !== "").slice(-3).join("/");
+
+/** Equal for two names that a disk may take for one, as macOS does: whatever their case and however their letters are composed. */
+export const foldName = (name: string): string => name.normalize("NFD").toUpperCase();
+
+const NOT_SLASHES = "replace(uri, '/', '')";
+const withoutLastPart = (address: string): string => `rtrim(rtrim(${address}, ${NOT_SLASHES}), '/')`;
+
+/** `placeOf` a record's `uri` in small letters, in SQL. SQLite only uses an index on it for a query that has the same text. */
+export const PLACE_SQL = `lower(ltrim(substr(uri, length(${withoutLastPart(withoutLastPart(withoutLastPart("uri")))}) + 1), '/'))`;

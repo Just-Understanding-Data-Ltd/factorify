@@ -108,6 +108,35 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Lanes that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its lanes do not grow |
 | Benchmarks | Estimates from past results. No arm is run again |
 
+## Switched off until you want it
+
+These change how your work is run, spend money or remove local files, so each waits for you to turn it on. The first three are in `~/.config/factorify/config.toml`:
+
+```toml
+[adaptive_queues]
+enabled = true                 # each queue finds how many runs at once it can take
+
+[gepa]
+enabled = true                 # an agent proposes better instructions from runs that went wrong
+
+[storage]
+move_local_files_to_r2 = true  # finished files of old runs move to Cloudflare R2
+```
+
+The rest are part of your factory:
+
+```typescript
+judge("eval", { agent: Critic, prompt, by: "criterion" }); // in the workflow: a score for each criterion of the rubric
+
+defineFactory({
+  // ...
+  reward: { scoreWeight: 1, metrics: [{ metric: "signups", weight: 2, fullMarkAt: 50 }] }, // what a run earns its arm
+  improve: { agents: ["writer"] }, // whose instructions GEPA may work on
+});
+```
+
+A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
+
 ## Security
 
 - The control plane listens on `127.0.0.1`, where anyone using the machine is an operator.

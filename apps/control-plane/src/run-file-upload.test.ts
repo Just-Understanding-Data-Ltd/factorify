@@ -222,4 +222,22 @@ describe("files a worker sends for a run it holds", () => {
     for (const [answer, status] of refusals) expect((await answer).status).toBe(status);
     await r2.close();
   });
+
+  it("answers with an error of the server, which a worker tries again on, when a file is in R2 and it has no R2 settings", async () => {
+    const { base, raw } = await boot();
+    raw
+      .prepare(
+        `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)
+         VALUES ('a1', 'run_child', 'clip.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run_child/attempt-1/clip.mp4', 'r2://media/runs/run_child/attempt-1/clip.mp4', 'x', 1, '2026-12-21T00:00:00Z')`,
+      )
+      .run();
+    const uri = "file:///artifacts/run_child/attempt-1/clip.mp4";
+    for (const answer of [
+      await fetch(`${base}/v1/workers/w1/runs/run_a/published-file?${new URLSearchParams({ attempt: "2", uri })}`, { headers: { Authorization: `Bearer ${token}` } }),
+      await fetch(`${base}/v1/artifacts/run_child/clip.mp4`),
+    ]) {
+      expect(answer.status).toBe(500);
+      expect((await readJson(answer, Refused)).error).toBe("The file is in R2 at r2://media/runs/run_child/attempt-1/clip.mp4, and this control plane has no R2 settings");
+    }
+  });
 });

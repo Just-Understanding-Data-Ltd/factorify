@@ -17,6 +17,7 @@ import {
   finishCancelRequest,
   isSafeRunId,
   pendingCancelRequest,
+  currentAddress,
   recordStepOutput,
   rewardForPassing,
   nextNotBefore,
@@ -347,6 +348,10 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               : nextStatus === "failed" && failureKind === "stage"
                 ? 0
                 : null;
+          const artifactUri =
+            input.artifactUri && input.artifactSha256
+              ? currentAddress(deps.db.orm, { uri: input.artifactUri, sha256: input.artifactSha256 })
+              : input.artifactUri;
           const transition = transitionRun(deps.db.orm, {
             runId: input.runId,
             from: ["running"],
@@ -364,7 +369,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               ...(retryAt === null ? { current_stage: input.stageId } : {}),
               rubric_score: sql`COALESCE(${input.rubricScore0to100 ?? null}, rubric_score)`,
               blocker_count: sql`COALESCE(${input.blockerCount ?? null}, blocker_count)`,
-              final_artifact_uri: sql`COALESCE(${input.artifactUri ?? null}, final_artifact_uri)`,
+              final_artifact_uri: sql`COALESCE(${artifactUri ?? null}, final_artifact_uri)`,
               final_artifact_sha256: sql`COALESCE(${input.artifactSha256 ?? null}, final_artifact_sha256)`,
               last_error: input.ok ? null : (input.errorMessage ?? input.errorSignature ?? "stage_failed"),
               ...(nextStatus === "passed" ? { published_at: ts } : {}),

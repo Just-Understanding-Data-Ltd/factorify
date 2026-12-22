@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect, Exit } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@tx-agent-kit/factory-runs";
-import { locateRunArtifact, parseByteRange } from "./artifacts";
+import { locatePublishedPath, locateRunArtifact, parseByteRange } from "./artifacts";
 import { runMigrations } from "./db/migrations";
 import { openSqliteDb } from "./db/sqlite";
 import type { ControlPlaneError } from "./schemas";
@@ -16,7 +16,7 @@ afterEach(() => {
 
 const r2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" };
 
-const setup = async (withR2 = false) => {
+const setup = async (withR2 = false, bucket = "media") => {
   const db = await Effect.runPromise(openSqliteDb(":memory:"));
   await Effect.runPromise(runMigrations(db));
   const root = mkdtempSync(join(tmpdir(), "factorify-artifacts-"));
@@ -28,7 +28,7 @@ const setup = async (withR2 = false) => {
     enrichmentRepo: makeRunEnrichments(db.orm),
     runHierarchy: makeRunHierarchy(db.orm),
     artifactsRoot,
-    ...(withR2 ? { r2Config } : {}),
+    ...(withR2 ? { r2Config: { ...r2Config, bucket } } : {}),
   };
   const addArtifact = (row: Partial<Omit<RunArtifact, "id" | "created_at">> & { readonly filename: string; readonly uri: string }) =>
     Effect.runPromise(
@@ -147,6 +147,31 @@ describe("locateRunArtifact", () => {
     const { deps, addArtifact, close } = await setup(true);
     const artifact = await addArtifact({ filename: "notes.md", backend: "external", uri: "https://example.com/notes.md" });
     expect((await Effect.runPromise(locateRunArtifact(deps, "run1", "notes.md"))).source).toEqual({ kind: "record", artifact });
+    close();
+  });
+});
+
+describe("a file in R2 that this control plane cannot reach", () => {
+  const uri = "r2://media/runs/run1/attempt-1/post.md";
+  // @spec INV-WF-052
+  it.each([
+    ["has no R2 settings", false, "media"],
+    ["uses another bucket, films", true, "films"],
+  ])("says where the file is when the control plane %s", async (why, withR2, bucket) => {
+    const { deps, artifactsRoot, addArtifact, close } = await setup(withR2, bucket);
+    await addArtifact({ filename: "post.md", backend: "cloudflare-r2", storage_key: "runs/run1/attempt-1/post.md", uri });
+    const unreachable = { code: "external_error", message: `The file is in R2 at ${uri}, and this control plane ${why}` };
+    expect(await Effect.runPromise(Effect.flip(locateRunArtifact(deps, "run1", "post.md")))).toMatchObject(unreachable);
+    // The address that the run's journal kept.
+    expect(await Effect.runPromise(Effect.flip(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md"))))).toMatchObject(unreachable);
+    close();
+  });
+
+  it("names R2 when a published file is not on the disk and no record says where it is", async () => {
+    const { deps, artifactsRoot, close } = await setup();
+    const error = await Effect.runPromise(Effect.flip(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md"))));
+    expect(error.code).toBe("not_found");
+    expect(error.message).toContain("no R2 settings");
     close();
   });
 });

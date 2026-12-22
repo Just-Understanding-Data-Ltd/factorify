@@ -23,7 +23,8 @@ const ColumnInfo = Schema.Array(
   }),
 );
 const IndexList = Schema.Array(Schema.Struct({ name: Schema.String, unique: Schema.Number, origin: Schema.String }));
-const IndexInfo = Schema.Array(Schema.Struct({ name: Schema.String }));
+/** An index on an expression has no column name. */
+const IndexInfo = Schema.Array(Schema.Struct({ name: Schema.NullOr(Schema.String) }));
 
 const migrated = async (): Promise<SqliteDb> => {
   const db = await Effect.runPromise(openSqliteDb(":memory:"));
@@ -54,7 +55,7 @@ const drizzleIndexes = (table: SQLiteTable) =>
     .indexes.map((index) => ({
       name: index.config.name,
       unique: index.config.unique ? 1 : 0,
-      columns: index.config.columns.flatMap((column) => ("name" in column ? [column.name] : [])),
+      columns: index.config.columns.map((column) => ("name" in column ? column.name : null)),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 

@@ -1,12 +1,12 @@
 /** Moving finished files to R2, on a real disk and database, with an R2 on localhost. */
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { OPEN_RUN_STATUSES, openAttempt, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
+import { listSettledRuns, OPEN_RUN_STATUSES, openAttempt, PLACE_SQL, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
 import { fakeR2Config, openFakeR2 } from "@tx-agent-kit/testing/testing";
 import { locateRunArtifact } from "./artifacts";
 import { makeLocalFileMover, runLocalFileMover } from "./local-files";
@@ -360,6 +360,126 @@ describe("moving finished files to R2", () => {
     expect(t.r2.requests).toHaveLength(1);
     expect(t.onDisk()).toEqual(["old/attempt-1/post.md"]);
     expect(t.uris()[0]).toMatch(/^file:/);
+  });
+
+  /**
+   * On macOS the two runs have one folder, on Linux two. Either way none of it may move: what a
+   * control plane does must not depend on what it finds out about its disk.
+   */
+  // @spec INV-WF-051
+  it("leaves the files of a run whose id another run has in other letters", async () => {
+    const t = await setup({ localFilesMinFreeGb: 9000 });
+    t.addRun("Post-1", "passed", daysAgo(400));
+    t.addRun("post-1", "running", daysAgo(1));
+    t.addFile("Post-1/attempt-1/closed.md");
+    t.addFile("post-1/attempt-1/open.md");
+    const before = t.onDisk();
+    await t.pass();
+    expect(t.onDisk()).toEqual(before);
+    expect(t.r2.requests).toEqual([]);
+    expect(t.uris().every((uri) => uri.startsWith("file://"))).toBe(true);
+    expect(t.passes()[0]?.problems).toContain("run post-1 has the same folder");
+  });
+
+  // @spec INV-WF-051
+  it("leaves a file when such a run appears during the upload", async () => {
+    const t = await setup();
+    t.addRun("Post-1", "passed", daysAgo(8));
+    t.addFile("Post-1/attempt-1/post.md");
+    t.r2.behaviour.onStored = () => t.addRun("post-1", "queued", daysAgo(0));
+    await t.pass();
+    expect(t.onDisk()).toEqual(["Post-1/attempt-1/post.md"]);
+    expect(t.uris()[0]).toMatch(/^file:/);
+    expect(t.passes()).toMatchObject([{ movedFiles: 0, refusedFiles: 1 }]);
+  });
+
+  // @spec INV-WF-051
+  it.each([
+    ["another case", "clip.md"],
+    ["a letter that Unicode takes for the same", "Mar\u212a.md"],
+  ])("leaves a file that a record names in %s", async (_, recorded) => {
+    const t = await setup();
+    t.addRun("old", "passed", daysAgo(8));
+    const name = recorded === "clip.md" ? "Clip.md" : "Mark.md";
+    const path = t.addFile(`old/attempt-1/${name}`, "same");
+    recordArtifact(t.db.orm, { runId: "old", filename: recorded, mimeType: "text/markdown", backend: "local-fs", storageKey: recorded, uri: `file://${dirname(path)}/${recorded}`, sha256: sha256Hex("same"), bytes: 4, retentionClass: "final" }, daysAgo(8));
+    await t.pass();
+    expect(t.onDisk()).toEqual([`old/attempt-1/${name}`]);
+    expect(t.r2.requests).toEqual([]);
+    expect(t.passes()[0]?.problems).toContain("is the same file");
+  });
+
+  // @spec INV-WF-050
+  it("records a file that nothing named, and serves it without the run's history", async () => {
+    const t = await setup();
+    t.addRun("old", "passed", daysAgo(8));
+    t.addFile("old/attempt-1/slide.png", "a slide", false);
+    // A later attempt returned another file of that name, which is the one to serve.
+    t.addFile("old/attempt-2/post.md", "second");
+    const written = new Date(NOW.getTime() - 31 * 86_400_000);
+    utimesSync(t.addFile("old/attempt-1/post.md", "first", false), written, written);
+    await t.pass();
+    expect(t.onDisk()).toEqual([]);
+    const kept = await Effect.runPromise(t.deps.runArtifacts.listForRun("old"));
+    expect(kept.find(({ filename }) => filename === "slide.png")).toMatchObject({
+      mime_type: "image/png",
+      backend: "cloudflare-r2",
+      uri: "r2://media/runs/old/attempt-1/slide.png",
+      sha256: sha256Hex("a slide"),
+      bytes: 7,
+      retention_class: "final",
+    });
+    expect(kept).toHaveLength(3);
+    expect(await t.served("old", "slide.png")).toMatchObject({ kind: "r2", key: "runs/old/attempt-1/slide.png" });
+    expect(await t.served("old", "post.md")).toMatchObject({ kind: "r2", key: "runs/old/attempt-2/post.md" });
+  });
+
+  // @spec INV-WF-051
+  it("does not read or upload the other files of a run that was opened again", async () => {
+    const t = await setup();
+    t.addRun("old", "failed", daysAgo(8));
+    for (const name of ["a.md", "b.md", "c.md"]) t.addFile(`old/attempt-1/${name}`);
+    t.r2.behaviour.onStored = () => {
+      t.db.raw.exec(`UPDATE factory_runs SET status = 'queued'`);
+      // To read one of them would now be a failure.
+      for (const file of t.onDisk()) chmodSync(join(t.artifactsRoot, file), 0);
+    };
+    await t.pass();
+    expect(t.r2.uploads()).toHaveLength(1);
+    expect(t.onDisk()).toHaveLength(3);
+    // Nothing was refused, so none was read.
+    expect(t.passes()).toEqual([]);
+  });
+
+  it("goes on after a clock that was far ahead has been put right", async () => {
+    const t = await setup();
+    t.addRun("old", "passed", daysAgo(8));
+    for (const name of ["a.md", "b.md"]) t.addFile(`old/attempt-1/${name}`);
+    t.r2.behaviour.refuse = () => 503;
+    await t.pass(later(24 * 365));
+    expect(t.passes()).toMatchObject([{ failedFiles: 1 }]);
+    t.r2.behaviour.refuse = undefined;
+    await t.pass();
+    expect(t.onDisk()).toEqual([]);
+  });
+
+  it("takes little time over a tree of thousands of runs and a long list of records", async () => {
+    const t = await setup();
+    const runs = 5000;
+    t.db.raw.exec("BEGIN");
+    for (let n = 0; n < runs; n += 1) t.addRun(`run-${n}`, "passed", daysAgo(8), n === 0 ? undefined : "run-0");
+    t.db.raw.exec("COMMIT");
+    const ids = Array.from({ length: runs }, (_, n) => `run-${n}`);
+    const started = performance.now();
+    expect(await Effect.runPromise(listSettledRuns(t.db.orm, ids))).toHaveLength(runs);
+    // One tree at a time for each run took seconds.
+    expect(performance.now() - started).toBeLessThan(1000);
+    const plan = t.db.raw
+      .prepare(`EXPLAIN QUERY PLAN SELECT id FROM artifacts WHERE ${PLACE_SQL} = 'x' OR (run_id = 'x' AND ${PLACE_SQL} GLOB 'y')`)
+      .all()
+      .map(({ detail }) => String(detail));
+    expect(plan.join()).toContain("idx_artifacts_place");
+    expect(plan.join()).not.toContain("SCAN");
   });
 
   it("moves a batch at a time", async () => {
