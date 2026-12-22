@@ -213,8 +213,7 @@ export const SendSignalModal = <Msg>(
             Button(h, { variant: "outline", size: "sm" })
               .on("click", () => opts.onClose)
               .children("Cancel"),
-            Button(h, { size: "sm" })
-              .disabled(opts.state.sending || opts.state.signalName.trim().length === 0 || jsonError !== null)
+            Button(h, { size: "sm", props: { disabled: opts.state.sending || opts.state.signalName.trim().length === 0 || jsonError !== null } })
               .on("click", () => opts.onSubmit)
               .children(
                 Icon(h, SendIcon, { class: "size-3.5" }),

@@ -24,6 +24,16 @@ function isBannedLegacyUiImport(specifier) {
   );
 }
 
+/**
+ * True when a chain of calls, such as `Button(h).class("x")`, starts with a `Button(...)`.
+ * @param {import('../types.ts').AstNode | null | undefined} node
+ */
+function startsWithButton(node) {
+  let call = node;
+  while (call?.type === "CallExpression" && call.callee.type === "MemberExpression") call = call.callee.object;
+  return call?.type === "CallExpression" && call.callee.type === "Identifier" && call.callee.name === "Button";
+}
+
 /** @type {import('../types.ts').Rule} */
 const rule = {
   meta: {
@@ -31,13 +41,15 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Enforce Effect UI discipline in apps/workbench/src: ban legacy React/MSW/Faker packages and raw fetch() outside client transports.",
+        "Enforce Effect UI discipline in apps/workbench/src: ban legacy React/MSW/Faker packages, raw fetch() outside client transports, and buttons disabled in a way that has no effect.",
     },
     messages: {
       legacyImport:
         "Legacy UI dependency '{{specifier}}' is disallowed in apps/workbench/src. Use effect/ui and Effect HttpApiClient instead.",
       rawFetch:
         "Do not call raw fetch() directly in UI modules. Route HTTP calls through lib/api-client.ts.",
+      buttonDisabled:
+        "A Button drops .disabled(...), so it would still take clicks. Pass props: { disabled } in its options.",
     },
   },
   create(context) {
@@ -75,8 +87,12 @@ const rule = {
           checkImport(node.arguments[0]);
           return;
         }
-        if (isClientTransport) return;
         const callee = node.callee;
+        if (callee.type === "MemberExpression" && memberName(callee) === "disabled" && startsWithButton(callee.object)) {
+          context.report({ node, messageId: "buttonDisabled" });
+          return;
+        }
+        if (isClientTransport) return;
         if (
           (callee.type === "Identifier" && callee.name === "fetch") ||
           (callee.type === "MemberExpression" &&

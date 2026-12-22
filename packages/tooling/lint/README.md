@@ -24,7 +24,7 @@ pnpm exec vitest run --project lint
 | `agent-kit/effect-core` | Domains and the application layer don't throw, use `async`, make Promises or run Effects |
 | `agent-kit/validated-input` | No `unknown`, `Schema.Unknown` or `Schema.Any` |
 | `agent-kit/effect-platform-io` | The CLI uses Effect's file system and processes, not Node's |
-| `agent-kit/effect-ui` | The workbench has no React, and calls the API through its one client |
+| `agent-kit/effect-ui` | The workbench has no React, calls the API through its one client, and disables a `Button` through its `props` |
 | `agent-kit/datatable-url-state` | Table sorting, filters and pages live in the URL |
 | `agent-kit/no-hidden-any` | No library call that answers `any` or believes a type argument: `JSON.parse`, `.json()`, `Reflect.*`, `Object.assign`, `new Proxy`, `sql<T>`, bare `vi.fn()` |
 | `agent-kit/no-type-predicate` | No written `x is T` or `asserts`, which TypeScript believes whatever the body does |

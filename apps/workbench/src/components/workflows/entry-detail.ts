@@ -137,8 +137,7 @@ export const EntryDetail = <Msg>(
             : null,
           h.div.class("flex flex-wrap items-center justify-end gap-3").children(
             h.span.class("text-[11px] text-muted-foreground").children(rewindHint(opts.entries, entry)),
-            Button(h, { variant: "outline", size: "sm" })
-              .disabled(actions.resuming)
+            Button(h, { variant: "outline", size: "sm", props: { disabled: actions.resuming } })
               .on("click", () => actions.onRewind(entry.name))
               .children(Icon(h, RotateCcwIcon, { class: "size-3.5" }), actions.resuming ? "Rewinding..." : `Rewind to ${entry.name}`),
           ),

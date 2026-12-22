@@ -253,16 +253,13 @@ export const T3PendingApprovalCard = <Msg>(
           )
         : null,
       h.div.class("flex flex-wrap items-center justify-end gap-2").children(
-        Button(h, { variant: "destructive", size: "xs" })
-          .disabled(opts.busy)
+        Button(h, { variant: "destructive", size: "xs", props: { disabled: opts.busy } })
           .on("click", () => opts.onResolve(opts.approval.id, "reject"))
           .children(Icon(h, XIcon, { class: "size-3" }), "Reject"),
-        Button(h, { variant: "outline", size: "xs" })
-          .disabled(opts.busy)
+        Button(h, { variant: "outline", size: "xs", props: { disabled: opts.busy } })
           .on("click", () => opts.onResolve(opts.approval.id, "rewind"))
           .children(Icon(h, RotateCcwIcon, { class: "size-3" }), "Rewind"),
-        Button(h, { size: "xs", class: "bg-emerald-600 hover:bg-emerald-500 text-white" })
-          .disabled(opts.busy)
+        Button(h, { size: "xs", class: "bg-emerald-600 hover:bg-emerald-500 text-white", props: { disabled: opts.busy } })
           .on("click", () => opts.onResolve(opts.approval.id, "approve"))
           .children(Icon(h, CheckIcon, { class: "size-3" }), "Approve"),
       ),

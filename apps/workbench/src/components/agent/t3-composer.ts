@@ -136,12 +136,10 @@ export const T3Composer = <Msg>(
             ),
 
             h.div.class("flex items-center gap-1.5").children(
-              Button(h, { variant: "outline", size: "xs", class: "h-7" })
-                .disabled(opts.submitting || opts.uploading)
+              Button(h, { variant: "outline", size: "xs", class: "h-7", props: { disabled: opts.submitting || opts.uploading } })
                 .on("click", () => opts.onSubmit("fork"))
                 .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Fork"),
-              Button(h, { size: "xs", class: "h-7" })
-                .disabled(opts.submitting || opts.uploading)
+              Button(h, { size: "xs", class: "h-7", props: { disabled: opts.submitting || opts.uploading } })
                 .on("click", () => opts.onSubmit("resume"))
                 .children(
                   Icon(h, SendIcon, { class: "size-3" }),

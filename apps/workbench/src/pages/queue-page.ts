@@ -234,8 +234,7 @@ export const QueuePage = Html.component({
                 props: { value: model.csvDraft },
                 onUpdate: ({ value }) => QueueMsg.CsvDraftChanged({ value }),
               }),
-              Button(h, { size: "sm" })
-                .disabled(model.pushing)
+              Button(h, { size: "sm", props: { disabled: model.pushing } })
                 .on("click", () => QueueMsg.SubmitCsv())
                 .children(model.pushing ? "Pushing..." : "Push Batch"),
             ),

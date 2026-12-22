@@ -219,16 +219,14 @@ export const CustomizeWorkflowViewModal = <Msg>(
       ),
     ),
     footer: h.div.class("w-full flex items-center justify-between gap-2").children(
-      Button(h, { variant: "ghost", size: "sm" })
-        .disabled(opts.state.saving)
+      Button(h, { variant: "ghost", size: "sm", props: { disabled: opts.state.saving } })
         .on("click", () => opts.onReset)
         .children("Reset Default"),
       h.div.class("flex items-center gap-2").children(
         Button(h, { variant: "outline", size: "sm" })
           .on("click", () => opts.onClose)
           .children("Cancel"),
-        Button(h, { size: "sm" })
-          .disabled(opts.state.saving)
+        Button(h, { size: "sm", props: { disabled: opts.state.saving } })
           .on("click", () => opts.onSave)
           .children(opts.state.saving ? "Saving..." : "Save View"),
       ),

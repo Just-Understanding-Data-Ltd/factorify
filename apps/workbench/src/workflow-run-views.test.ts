@@ -174,7 +174,7 @@ describe("a run's page", () => {
       .click(row("draft-1@5"))
       .click(button("Rewind to draft-1"))
       .keepPending(rewind("draft-1"))
-      .click(button("Rewinding..."))
+      .expect(button("Rewinding...")).toBeDisabled()
       .expectExact(rewind("draft-1"));
   });
 
@@ -195,6 +195,12 @@ describe("a run's page", () => {
     HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
       .loaded("detail", { ...reviewed, toReview: [{ name: "approve", text: "The draft to approve" }] })
       .expect(text("The draft to approve")).toExist();
+  });
+
+  it("does not offer the next run when there is none", () => {
+    HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
+      .loaded("detail", { ...reviewed, toReview: [] })
+      .expect(button(/^Skip/)).toBeDisabled();
   });
 
   it("offers the finished entries to a reviewer who sends the run back", () => {

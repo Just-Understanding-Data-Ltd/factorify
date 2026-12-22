@@ -112,8 +112,7 @@ const renderDashboardContent = (
         Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
           pacingEnabled ? "Provider Pacing: ON" : "Provider Pacing: Optional",
         ),
-        Button(h, { variant: "outline", size: "xs" })
-          .disabled(model.busy)
+        Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
           .on("click", () => DashboardMsg.BackupDb())
           .children("Backup DB"),
         Button(h, { variant: "outline", size: "xs" })
@@ -273,8 +272,7 @@ const renderDashboardContent = (
                     props: { value: model.queueConcDraft },
                     onUpdate: ({ value }) => DashboardMsg.QueueConcChanged({ value }),
                   }).attrs({ type: "number", min: "1", max: "64" }),
-                  Button(h, { size: "sm" })
-                    .disabled(model.busy || !model.queueIdDraft.trim())
+                  Button(h, { size: "sm", props: { disabled: model.busy || !model.queueIdDraft.trim() } })
                     .on("click", () => DashboardMsg.SubmitNewQueue())
                     .children("Create"),
                 ),

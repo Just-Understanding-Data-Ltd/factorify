@@ -55,9 +55,8 @@ export const T3ContextBar = <Msg>(
           ? h.span.class("font-mono text-[10px] text-muted-foreground").children(`${usage.toolUses} tool calls`)
           : null,
       ),
-      Button(h, { variant: "outline", size: "xs", class: "h-6 text-[10px] gap-1" })
+      Button(h, { variant: "outline", size: "xs", class: "h-6 text-[10px] gap-1", props: { disabled: opts.compacting } })
         .attrs({ "data-t3-compact-btn": "true" })
-        .disabled(opts.compacting)
         .on("click", () => opts.onCompact)
         .children(
           Icon(h, SparklesIcon, { class: "size-3 text-amber-300" }),

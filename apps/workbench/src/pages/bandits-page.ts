@@ -319,16 +319,13 @@ export const BanditsPage = Html.component({
               ),
             ),
             h.div.class("flex flex-wrap items-center gap-2").children(
-              Button(h, { variant: "outline", size: "xs" })
-                .disabled(model.busy || targetFactoryId === null)
+              Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy || targetFactoryId === null } })
                 .on("click", () => BanditsMsg.SampleArm({ factoryId: targetFactoryId ?? "", pacingEnabled: false }))
                 .children("Sample Thompson"),
-              Button(h, { size: "xs" })
-                .disabled(model.busy || targetFactoryId === null)
+              Button(h, { size: "xs", props: { disabled: model.busy || targetFactoryId === null } })
                 .on("click", () => BanditsMsg.SampleArm({ factoryId: targetFactoryId ?? "", pacingEnabled: true }))
                 .children("Sample Quota-Paced"),
-              Button(h, { variant: "outline", size: "xs" })
-                .disabled(model.busy)
+              Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
                 .on("click", () => BanditsMsg.ApplyDecay())
                 .children("Apply 0.95x Decay"),
             ),
@@ -391,8 +388,7 @@ export const BanditsPage = Html.component({
                       onUpdate: ({ value }) => BanditsMsg.WeeklyPctChanged({ value }),
                     }).attrs({ type: "number", min: "0", max: "100" }),
                   ),
-                  Button(h, { size: "sm" })
-                    .disabled(model.busy)
+                  Button(h, { size: "sm", props: { disabled: model.busy } })
                     .on("click", () => BanditsMsg.SaveQuota())
                     .children("Update Quota"),
                 ),
@@ -442,8 +438,7 @@ export const BanditsPage = Html.component({
                     props: { value: model.gepaSummary },
                     onUpdate: ({ value }) => BanditsMsg.GepaSummaryChanged({ value }),
                   }),
-                  Button(h, { size: "sm" })
-                    .disabled(model.busy || targetFactoryId === null)
+                  Button(h, { size: "sm", props: { disabled: model.busy || targetFactoryId === null } })
                     .on("click", () => BanditsMsg.SubmitGepa({ factoryId: targetFactoryId ?? "" }))
                     .children("Create Candidate"),
                 ),

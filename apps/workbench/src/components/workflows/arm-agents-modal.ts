@@ -112,8 +112,7 @@ export const ArmAgentsModal = <Msg>(
     ),
     footer: h.div.class("flex items-center gap-2").children(
       Button(h, { variant: "outline", size: "sm" }).on("click", () => opts.onClose).children("Cancel"),
-      Button(h, { size: "sm" })
-        .disabled(opts.saving || opts.slug.trim() === "")
+      Button(h, { size: "sm", props: { disabled: opts.saving || opts.slug.trim() === "" } })
         .on("click", () => opts.onSave)
         .children(opts.saving ? "Saving..." : "Save as new arm"),
     ),

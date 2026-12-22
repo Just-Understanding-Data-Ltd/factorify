@@ -38,8 +38,17 @@ new RuleTester({ cwd: root }).run("effect-ui", rule, {
       filename: resolve(root, "apps/control-plane/src/index.ts"),
       code: "import React from 'react'; fetch('/x');",
     },
+    {
+      filename: uiPage,
+      code: "Button(h, { props: { disabled: busy } }).on('click', save); h.input.disabled(busy);",
+    },
   ],
   invalid: [
+    ...["Button(h).disabled(busy);", "Button(h, { size: 'xs' }).class('x').disabled(busy).children('Save');"].map((code) => ({
+      filename: uiPage,
+      code,
+      errors: [{ messageId: "buttonDisabled" }],
+    })),
     ...[
       "import React from 'react';",
       "import { createRoot } from 'react-dom/client';",

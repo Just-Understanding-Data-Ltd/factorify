@@ -248,8 +248,7 @@ export const ArmPayloadSelector = <Msg>(
             Button(h, { variant: "outline", size: "xs" })
               .on("click", () => opts.onToggleBuilder)
               .children("Cancel"),
-            Button(h, { size: "xs" })
-              .disabled(opts.builder.creating || opts.builder.slug.trim().length === 0)
+            Button(h, { size: "xs", props: { disabled: opts.builder.creating || opts.builder.slug.trim().length === 0 } })
               .on("click", () => opts.onCreateArm)
               .children(
                 Icon(h, PlusIcon, { class: "size-3" }),

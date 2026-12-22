@@ -206,12 +206,10 @@ export const DataTable = <Row, Msg>(
                 Badge(h, { variant: "outline", class: "text-[10px] font-mono" }).children("keyset"),
               ),
               h.div.class("flex items-center gap-1.5").children(
-                Button(h, { variant: "outline", size: "xs" })
-                  .disabled(!cursorPage.hasPrev)
+                Button(h, { variant: "outline", size: "xs", props: { disabled: !cursorPage.hasPrev } })
                   .on("click", () => cursorPage.onPrev)
                   .children(Icon(h, ChevronLeftIcon, { class: "size-3.5" }), "Previous"),
-                Button(h, { variant: "outline", size: "xs" })
-                  .disabled(!cursorPage.hasNext)
+                Button(h, { variant: "outline", size: "xs", props: { disabled: !cursorPage.hasNext } })
                   .on("click", () => cursorPage.onNext)
                   .children("Next", Icon(h, ChevronRightIcon, { class: "size-3.5" })),
               ),
@@ -242,12 +240,10 @@ export const DataTable = <Row, Msg>(
                 ),
                 h.div.class("flex items-center gap-1.5").children(
                   h.span.class("font-mono text-[11px] mr-1").children(`Page ${p.page} / ${pageCount}`),
-                  Button(h, { variant: "outline", size: "xs" })
-                    .disabled(p.page <= 1)
+                  Button(h, { variant: "outline", size: "xs", props: { disabled: p.page <= 1 } })
                     .on("click", () => p.onPageChange(Math.max(1, p.page - 1)))
                     .children(Icon(h, ChevronLeftIcon, { class: "size-3.5" }), "Prev"),
-                  Button(h, { variant: "outline", size: "xs" })
-                    .disabled(p.page >= pageCount)
+                  Button(h, { variant: "outline", size: "xs", props: { disabled: p.page >= pageCount } })
                     .on("click", () => p.onPageChange(Math.min(pageCount, p.page + 1)))
                     .children("Next", Icon(h, ChevronRightIcon, { class: "size-3.5" })),
                 ),
