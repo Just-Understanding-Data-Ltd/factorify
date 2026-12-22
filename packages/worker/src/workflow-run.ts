@@ -1,21 +1,15 @@
 /** Carrying out one claimed attempt at a run of a typed workflow. */
-import type { AttemptAbortReason, ClaimSpendLimits } from "@tx-agent-kit/application/control-plane/worker";
+import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@tx-agent-kit/application/control-plane/worker";
 import type { JournalError } from "@tx-agent-kit/sdk";
-import { WorkflowRefSchema, workflowKey } from "@tx-agent-kit/sdk/protocol";
-import { Effect, Option, Schema } from "effect";
+import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
+import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./executors";
 import type { LaneKeeper } from "./lane-keeper";
 import { makeRunJournal } from "./run-journal";
-import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "./sdk-pending";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
-
-const decodeManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ workflow: WorkflowRefSchema })));
-
-/** The workflow a run is pinned to; undefined for a run of JSON stages or a built-in render. */
-export const pinnedWorkflow = (manifestJson: string): typeof WorkflowRefSchema.Type | undefined =>
-  Option.getOrUndefined(decodeManifest(manifestJson))?.workflow;
 
 /** How an attempt ended, for the claim loop to report. */
 export interface AttemptResult {

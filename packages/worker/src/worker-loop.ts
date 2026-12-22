@@ -10,6 +10,7 @@ import {
   type Lane,
   leaseRenewalAbort,
   nextRenewDelayMs,
+  pinnedWorkflow,
   shutdownBudget,
   summarizeProbedItems,
 } from "@tx-agent-kit/application/control-plane/worker";
@@ -19,9 +20,9 @@ import { type ExecutionOutcome, executeClaimedRun, failRunOnDefect, type WorkerR
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeLaneKeeper } from "./lane-keeper";
 import { runPlannedStages } from "./planned-run";
-import { runWorkflow, type WorkflowRegistry } from "./sdk-pending";
+import { runWorkflow, type WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
-import { type AttemptResult, pinnedWorkflow, runWorkflowAttempt } from "./workflow-run";
+import { type AttemptResult, runWorkflowAttempt } from "./workflow-run";
 
 /** How long a workflow run may keep the next claim waiting for its first step to take its lanes. */
 const PLACING_TIMEOUT_MS = 1_000;

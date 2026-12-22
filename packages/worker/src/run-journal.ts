@@ -1,9 +1,8 @@
 /** One claimed attempt's journal, kept by the control plane over HTTP. */
 import { isRetryableStatus } from "@tx-agent-kit/application/control-plane/worker";
-import { JournalError } from "@tx-agent-kit/sdk";
+import { JournalError, type RunJournal } from "@tx-agent-kit/sdk";
 import { Effect, Schedule } from "effect";
 import type { ControlPlaneClient, WorkerClientError } from "./client";
-import type { RunJournal } from "./sdk-pending";
 
 const isTransient = ({ status, undecodable }: WorkerClientError): boolean => !undecodable && isRetryableStatus(status);
 

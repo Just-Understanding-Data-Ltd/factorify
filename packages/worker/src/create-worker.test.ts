@@ -2,11 +2,12 @@
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { workflow } from "@tx-agent-kit/sdk";
+import type { runWorkflow } from "@tx-agent-kit/sdk/engine";
 import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
-import { Effect, Exit, Fiber, type Schema } from "effect";
+import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
-import type { runWorkflow } from "./sdk-pending";
 import { type FakeAnswer, fakeControlPlanes } from "./test-support";
 
 const fake = fakeControlPlanes();
@@ -24,8 +25,8 @@ const tempDir = () => {
 
 type Engine = typeof runWorkflow;
 
-const tea: WorkflowRef = { name: "tea", version: 1 };
-const job = (id: string, workflow = tea) => ({
+const tea = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed("done"));
+const job = (id: string, workflow: WorkflowRef = tea) => ({
   id,
   factory_id: "lab",
   queue_id: "default",
@@ -51,7 +52,7 @@ const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
     const answer = answers?.(operation, body);
     if (answer) return answer;
     if (operation === "claim") return { body: { job: queue.shift() ?? null } };
-    if (operation === "open-run") return { body: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] } };
+    if (operation === "open-run") return { body: { workflow: { name: tea.name, version: tea.version }, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] } };
     if (operation === "start-step") return { body: { next: "run", runSpentMillicents: 0 } };
     if (operation === "finish-step") return { body: { next: "continue", outcome: { ok: true, value: null } } };
     if (operation === "finish-run") return { body: { status: "passed" } };

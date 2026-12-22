@@ -1,6 +1,6 @@
 import { importPluginFiles, type PluginFile } from "@tx-agent-kit/application/control-plane/worker";
+import { type AnyWorkflow, isWorkflow } from "@tx-agent-kit/sdk";
 import { Effect } from "effect";
-import { type AnyWorkflow, isWorkflow } from "./sdk-pending";
 
 /** The workflows that the factories of these plugins name, each once. */
 const workflowsOf = (files: ReadonlyArray<PluginFile>): ReadonlyArray<AnyWorkflow> => {

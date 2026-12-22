@@ -2,10 +2,11 @@
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import type { AnyWorkflow } from "@tx-agent-kit/sdk";
+import { runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { Effect, Schema } from "effect";
 import type { WorkerClientError } from "./client";
 import { r2ConfigOf, type WorkerRuntimeConfig } from "./executors";
-import { type AnyWorkflow, runWorkflow, workflowRegistry } from "./sdk-pending";
 import { startStudioWorker } from "./worker-loop";
 
 /** Why a worker could not start; `message` says what to do about it. */
