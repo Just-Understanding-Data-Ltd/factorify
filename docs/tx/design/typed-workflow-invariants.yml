@@ -82,7 +82,7 @@ invariants:
     subsystem: leases
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
   - id: INV-WF-007
-    rule: "The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, or was reported after the lease was lost."
+    rule: "The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, was stopped before it ended, or was reported after the lease was lost."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts

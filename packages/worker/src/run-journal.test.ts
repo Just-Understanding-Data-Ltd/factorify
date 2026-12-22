@@ -50,6 +50,14 @@ describe("the run's journal over HTTP", () => {
     expect(cp.calls).toHaveLength(1);
   });
 
+  it("tries once to say what a stopped step had cost, because the attempt's end waits for it", async () => {
+    const cp = await fake(() => ({ status: 503 }));
+    const journal = makeRunJournal(makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }), { runId: "run_a", attempt: 1 }, 1);
+    const stopped = { name: "draft", costMillicents: 9, providerId: "p" };
+    expect(await Effect.runPromise(Effect.flip(journal.stopStep(stopped)))).toMatchObject({ reason: "unavailable" });
+    expect(cp.calls).toMatchObject([{ path: "/v1/workers/w1/stop-step", body: { runId: "run_a", attempt: 1, ...stopped } }]);
+  });
+
   it("sends the other operations as the protocol has them", async () => {
     const outcome = { ok: true, value: "hello" } as const;
     const cp = await fake((operation) => ({

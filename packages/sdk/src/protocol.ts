@@ -136,6 +136,21 @@ export const FinishStepReplySchema = Schema.Union([
 ]);
 export type FinishStepReply = typeof FinishStepReplySchema.Type;
 
+/**
+ * What a step had cost when it was stopped before it ended: a sibling failed, a race was lost, or the
+ * attempt is over. It has no outcome, so nothing else about it is saved.
+ */
+export const StopStepInputSchema = Schema.Struct({
+  ...Lease,
+  name: EntryNameSchema,
+  costMillicents: Schema.Number,
+  providerId: Schema.optional(Schema.String),
+});
+export type StopStepInput = typeof StopStepInputSchema.Type;
+/** `recorded` is false when this attempt's cost of the step was recorded before. */
+export const StopStepReplySchema = Schema.Struct({ recorded: Schema.Boolean });
+export type StopStepReply = typeof StopStepReplySchema.Type;
+
 // Waits: anything the run may have to be put down for.
 
 export const WaitSchema = Schema.Union([

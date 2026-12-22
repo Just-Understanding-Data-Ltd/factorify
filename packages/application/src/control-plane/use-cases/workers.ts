@@ -233,6 +233,12 @@ export const finishStep = useCase({
   run: (deps, { workerId, ...input }) => deps.runWorkflow.finishStep(workerId, input),
 });
 
+export const stopStep = useCase({
+  ...contract.stopStep,
+  deps: ["runWorkflow"],
+  run: (deps, { workerId, ...input }) => deps.runWorkflow.stopStep(workerId, input),
+});
+
 export const askWait = useCase({
   ...contract.askWait,
   deps: ["runWorkflow"],
@@ -264,6 +270,7 @@ export const workerUseCases = [
   openRun,
   startStep,
   finishStep,
+  stopStep,
   askWait,
   leaveRun,
   finishRun,

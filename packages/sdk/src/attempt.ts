@@ -307,7 +307,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
       if (Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)) {
         // Ends here, with nothing saved, when a sibling's failure or the end of the attempt stopped the
         // step. Otherwise the handler interrupted itself, which is a failure like any other.
-        yield* Effect.interruptible(Effect.void);
+        const paid = costMillicents !== undefined && costMillicents > 0 ? { name, costMillicents, providerId } : undefined;
+        yield* Effect.interruptible(Effect.void).pipe(
+          // What it had cost by then is spent all the same.
+          Effect.onInterrupt(() => (paid ? Effect.ignore(journal.stopStep(paid)) : Effect.void)),
+        );
       }
       const outcome: EntryOutcome = Exit.isSuccess(exit) ? outcomeOf(exit.value.value) : { ok: false, error: describeFailure(exit.cause) };
       const verdict = Exit.isSuccess(exit) ? exit.value : undefined;

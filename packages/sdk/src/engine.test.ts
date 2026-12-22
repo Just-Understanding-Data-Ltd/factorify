@@ -257,6 +257,45 @@ describe("failures", () => {
       }),
     ));
 
+  it("records what a step had cost when a sibling's failure or a lost race stopped it", () =>
+    run(
+      Effect.gen(function* () {
+        const dear = (name: string) =>
+          step(
+            name,
+            Effect.gen(function* () {
+              const { addCost } = yield* StepContext;
+              yield* addCost({ millicents: 7, providerId: "p" });
+              return yield* Effect.never.pipe(Effect.onInterrupt(() => addCost({ millicents: 2 })));
+            }),
+          );
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            yield* Effect.raceFirst(step("quick", Effect.as(Effect.sleep(5), 1)), dear("loser"));
+            yield* Effect.all([dear("sibling"), failing("bad", false, 5), step("free", Effect.never)], { concurrency: "unbounded" });
+            return 1;
+          }),
+        );
+        const memory = makeRun(flow);
+        const journal = memory.claim();
+        const told: Array<Schema.Json> = [];
+        const listening: RunJournal = {
+          ...journal,
+          stopStep: (stopped) => Effect.andThen(Effect.sync(() => told.push({ ...stopped, providerId: stopped.providerId ?? null })), journal.stopStep(stopped)),
+        };
+        expect(yield* runWorkflow(flow, { journal: listening, host: testHost() })).toMatchObject({ end: "finished", status: "failed" });
+        // One that had cost nothing has nothing to say.
+        expect(told).toEqual([
+          { name: "loser", costMillicents: 9, providerId: "p" },
+          { name: "sibling", costMillicents: 9, providerId: "p" },
+        ]);
+        expect(memory.entries().flatMap((entry) => (entry.costMillicents > 0 ? [[entry.name, entry.costMillicents, entry.outcome]] : []))).toEqual([
+          ["loser", 9, undefined],
+          ["sibling", 9, undefined],
+        ]);
+      }),
+    ));
+
   it("runs only what failed when a failed run is run again", () =>
     run(
       Effect.gen(function* () {
@@ -472,6 +511,7 @@ describe("a crash", () => {
         open: maybe(journal.open),
         startStep: (entry) => maybe(journal.startStep(entry)),
         finishStep: (entry) => maybe(journal.finishStep(entry)),
+        stopStep: (entry) => maybe(journal.stopStep(entry)),
         askWait: (wait) => maybe(journal.askWait(wait)),
         leave: (because) => maybe(journal.leave(because)),
         finish: (result) => maybe(journal.finish(result)),

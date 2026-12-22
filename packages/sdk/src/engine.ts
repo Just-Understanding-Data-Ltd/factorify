@@ -69,7 +69,7 @@ const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effec
  * Run one attempt of a workflow. Interrupting it stops the steps under way and writes nothing more.
  *
  * A step that is stopped because another branch failed, or won a race, keeps no outcome: its entry stays
- * started, and it would run again if the workflow asked for it again. A step whose work was already done
+ * started, and it would run again if the workflow asked for it again. Only what it cost is recorded. A step whose work was already done
  * when that happened is saved.
  */
 export const runWorkflow = (workflow: AnyWorkflow, machine: Machine): Effect.Effect<AttemptEnd, JournalError> =>

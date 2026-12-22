@@ -116,6 +116,20 @@ describe("steps", () => {
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 71, blocker_count: 2, cost_millicents: 120 });
   })));
 
+  it("records what a stopped step had cost, once, and keeps no outcome for it", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("draw");
+    expect(yield* run.stopStep("draw", 25)).toEqual({ recorded: true });
+    expect(yield* run.stopStep("draw", 25)).toEqual({ recorded: false });
+    expect(yield* t.code(run.stopStep("never-started", 3))).toBe("bad_request");
+    expect(t.spendOf("r1")).toBe(28);
+    // The next step is told of it, so a spend cap counts it.
+    expect(yield* run.startStep("next")).toEqual({ next: "run", runSpentMillicents: 28 });
+    expect(yield* t.entries("r1")).toMatchObject([{ name: "draw", status: "running", costMillicents: 25, finishedSeq: null }, { name: "next" }]);
+    expect(t.eventsOf("r1", "run_stage_completed")).toEqual([]);
+  })));
+
   it("refuses a step that was never started, one name for two kinds, and a value too large to keep", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -149,13 +163,18 @@ describe("a lease that moved on", () => {
     expect(yield* t.code(old.finishStep("write", ok("old"), { costMillicents: 30 }))).toBe("conflict");
     expect(yield* t.code(old.finishStep("write", ok("old"), { costMillicents: 30 }))).toBe("conflict");
     expect(t.spendOf("r1")).toBe(30);
+    // The same cost in its other form is still the same cost, and a step nobody else reported counts.
+    expect(yield* t.code(old.stopStep("write", 30))).toBe("conflict");
+    expect(yield* t.code(old.stopStep("draw", 4))).toBe("conflict");
+    expect(t.spendOf("r1")).toBe(34);
     expect(yield* t.code(old.ask({ kind: "timer", name: "t", durationMs: 1 }))).toBe("conflict");
     expect(yield* t.code(old.leave({ reason: "waiting", names: ["t"] }))).toBe("conflict");
     expect(yield* t.code(old.finish(ok()))).toBe("conflict");
     // An attempt this run never had cannot charge it.
     const never = t.attemptOf("r1", 9);
     expect(yield* t.code(never.finishStep("write", ok(), { costMillicents: 500 }))).toBe("conflict");
-    expect(t.spendOf("r1")).toBe(30);
+    expect(yield* t.code(never.stopStep("write", 500))).toBe("conflict");
+    expect(t.spendOf("r1")).toBe(34);
 
     expect(yield* now.finishStep("write", ok("new"))).toEqual({ next: "continue", outcome: ok("new") });
     expect(yield* now.finish()).toBe("passed");

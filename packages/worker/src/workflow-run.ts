@@ -10,6 +10,7 @@ import type { LaneKeeper } from "./lane-keeper";
 import { makeRunJournal } from "./run-journal";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
+import type { Spend } from "./step-work";
 
 /** How an attempt ended, for the claim loop to report. */
 export interface AttemptResult {
@@ -66,11 +67,17 @@ export const runWorkflowAttempt = (job: {
     const ledger = makeSpendLedger();
     ledger.known(job.spendLimits?.runSpentMillicents ?? 0);
     const journal = makeRunJournal(client, { runId: run.id, attempt: run.attempts }, job.retryBaseMs);
+    /** Keep the ledger right about a step's cost, whether or not the control plane took it. */
+    const accounted = <A>(step: Spend & { readonly name: string }, call: Effect.Effect<A, JournalError>): Effect.Effect<A, JournalError> =>
+      call.pipe(
+        Effect.tap(() => Effect.sync(() => ledger.settle(step.name, step.costMillicents))),
+        Effect.tapError(() => Effect.sync(() => ledger.owe(step.name, step))),
+      );
     const machine = {
       journal: {
         ...journal,
-        finishStep: (step: Parameters<typeof journal.finishStep>[0]) =>
-          journal.finishStep(step).pipe(Effect.tap(() => Effect.sync(() => ledger.settle(step.name, step.costMillicents)))),
+        finishStep: (step: Parameters<typeof journal.finishStep>[0]) => accounted(step, journal.finishStep(step)),
+        stopStep: (step: Parameters<typeof journal.stopStep>[0]) => accounted(step, journal.stopStep(step)),
       },
       host: makeStepHost({ ...job, ledger }),
     };
