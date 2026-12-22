@@ -22,6 +22,7 @@ import { makeTelemetryRepo } from "./db/telemetry-repo";
 import { makeInstrumentation } from "./instrumentation";
 import { makeQueueAndonService } from "./queues-andon";
 import { makeRunStages } from "./run-stages";
+import { makeRunWorkflow } from "./run-workflow";
 import { makeRuntimeMetricsTracker } from "./runtime-metrics";
 import type { ControlPlaneDeps } from "./use-case";
 import { makeSqliteWorkflowOrchestrator } from "./workflow-engine";
@@ -60,6 +61,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     notifier: makeResendNotifier(resources.resendApiKey),
     getConfig: configStore.getConfig,
   });
+  const runSpans = makeRunSpans(db.orm);
   return {
     db,
     configStore,
@@ -71,6 +73,16 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     workflow: makeSqliteWorkflowOrchestrator(db, () => configStore.getConfig().runs),
     queueAndon,
     runStages: makeRunStages({ db, instrumentation, queueAndon, artifactsRoot: resources.artifactsRoot, r2Config }),
+    runWorkflow: makeRunWorkflow({
+      db,
+      instrumentation,
+      bus,
+      queueAndon,
+      runSpans,
+      getConfig: configStore.getConfig,
+      artifactsRoot: resources.artifactsRoot,
+      r2Config,
+    }),
     schedules: makeWorkflowSchedules(db.orm),
     webhooks: makeWebhookTriggers(db.orm, secretsCipher),
     providerCredentials: makeProviderCredentials(db.orm, secretsCipher),
@@ -97,6 +109,6 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     workerRegistry: makeWorkerRegistry(db.orm),
     alerts: makeAlerts(db.orm),
     runArtifacts: makeRunArtifacts(db.orm),
-    runSpans: makeRunSpans(db.orm),
+    runSpans,
   };
 };

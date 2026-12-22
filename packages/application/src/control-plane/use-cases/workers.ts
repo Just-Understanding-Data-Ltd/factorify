@@ -215,6 +215,42 @@ export const advanceRun = useCase({
     }),
 });
 
+export const openRun = useCase({
+  ...contract.openRun,
+  deps: ["runWorkflow"],
+  run: (deps, { workerId, ...input }) => deps.runWorkflow.open(workerId, input),
+});
+
+export const startStep = useCase({
+  ...contract.startStep,
+  deps: ["runWorkflow"],
+  run: (deps, { workerId, ...input }) => deps.runWorkflow.startStep(workerId, input),
+});
+
+export const finishStep = useCase({
+  ...contract.finishStep,
+  deps: ["runWorkflow"],
+  run: (deps, { workerId, ...input }) => deps.runWorkflow.finishStep(workerId, input),
+});
+
+export const askWait = useCase({
+  ...contract.askWait,
+  deps: ["runWorkflow"],
+  run: (deps, { workerId, ...input }) => deps.runWorkflow.askWait(workerId, input),
+});
+
+export const leaveRun = useCase({
+  ...contract.leaveRun,
+  deps: ["runWorkflow"],
+  run: (deps, { workerId, ...input }) => deps.runWorkflow.leave(workerId, input),
+});
+
+export const finishRun = useCase({
+  ...contract.finishRun,
+  deps: ["runWorkflow"],
+  run: (deps, { workerId, ...input }) => deps.runWorkflow.finish(workerId, input),
+});
+
 export const workerUseCases = [
   listWorkers,
   registerWorker,
@@ -225,4 +261,10 @@ export const workerUseCases = [
   claimRun,
   advanceRun,
   completeStage,
+  openRun,
+  startStep,
+  finishStep,
+  askWait,
+  leaveRun,
+  finishRun,
 ] as const;

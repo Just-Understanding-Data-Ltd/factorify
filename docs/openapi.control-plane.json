@@ -75,6 +75,19 @@
                 "type": "null"
               }
             ]
+          },
+          "workflows": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1431,7 +1444,14 @@
         "type": "object",
         "properties": {
           "fromStage": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "invalidateDownstream": {
             "anyOf": [
@@ -1556,9 +1576,6 @@
             ]
           }
         },
-        "required": [
-          "fromStage"
-        ],
         "additionalProperties": true
       },
       "RunControlInput": {
@@ -3528,6 +3545,650 @@
           "attempt"
         ]
       },
+      "WorkersOpenRunInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "runId",
+          "attempt"
+        ]
+      },
+      "WorkersStartStepInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "step",
+              "eval"
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "name",
+          "kind"
+        ]
+      },
+      "WorkersFinishStepInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "step",
+              "eval"
+            ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "value": {}
+                },
+                "required": [
+                  "ok",
+                  "value"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "enum": [
+                      false
+                    ]
+                  },
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "signature": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "signature",
+                      "message"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "ok",
+                  "error"
+                ],
+                "additionalProperties": true
+              }
+            ]
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "costMillicents": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "artifact": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "uri": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "mimeType": {
+                    "type": "string"
+                  },
+                  "bytes": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "uri",
+                  "sha256",
+                  "mimeType",
+                  "bytes"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blockers": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "name",
+          "kind",
+          "outcome",
+          "durationMs"
+        ]
+      },
+      "WorkersAskWaitInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "review"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "rewindTo": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "show": {
+                    "anyOf": [
+                      {},
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "timer"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "durationMs": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "durationMs"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "signal"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "child"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "factoryId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "input": {},
+                  "armId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "factoryId",
+                  "title",
+                  "input"
+                ],
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "wait"
+        ]
+      },
+      "WorkersLeaveRunInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "because": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "waiting"
+                    ]
+                  },
+                  "names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "reason",
+                  "names"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "elsewhere"
+                    ]
+                  },
+                  "step": {
+                    "type": "string"
+                  },
+                  "needs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "reason",
+                  "step",
+                  "needs"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "retry"
+                    ]
+                  },
+                  "step": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "signature": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "signature",
+                      "message"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "reason",
+                  "step",
+                  "error"
+                ],
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "because"
+        ]
+      },
+      "WorkersFinishRunInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "value": {}
+                },
+                "required": [
+                  "ok",
+                  "value"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "enum": [
+                      false
+                    ]
+                  },
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "signature": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "signature",
+                      "message"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "ok",
+                  "error"
+                ],
+                "additionalProperties": true
+              }
+            ]
+          },
+          "artifact": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "uri": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "mimeType": {
+                    "type": "string"
+                  },
+                  "bytes": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "Infinity",
+                          "-Infinity",
+                          "NaN"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "uri",
+                  "sha256",
+                  "mimeType",
+                  "bytes"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "outcome"
+        ]
+      },
       "ProvidersResolveCredentialsInput": {
         "type": "object",
         "properties": {
@@ -4074,7 +4735,7 @@
           "Workers"
         ],
         "summary": "Register or refresh an outbound worker node",
-        "description": "Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404.",
+        "description": "Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404. A worker that carries out typed workflows lists them in workflows, each as name@version; it is only offered runs of those.",
         "security": [
           {
             "workerBearer": []
@@ -4208,7 +4869,7 @@
           "Workers"
         ],
         "summary": "Atomically claim the next queued run via BEGIN IMMEDIATE lease",
-        "description": "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Matches stages against the capabilities the worker registered (the body carries none) and skips runs that are still backing off. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.",
+        "description": "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Matches stages against the capabilities the worker registered (the body carries none) and skips runs that are still backing off. A run of a typed workflow is offered only to a worker that registered that workflow and has the capabilities its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.",
         "security": [
           {
             "workerBearer": []
@@ -4892,7 +5553,7 @@
           "Runs & DAG"
         ],
         "summary": "Rewind or resume a run from any DAG node with stage-kind-specific inputs",
-        "description": "fromStage must be in the run's pinned stage list (400 otherwise; 409 while a worker holds the run). Invalidates fromStage + downstream journal checkpoints by default, supersedes pending approvals, and records a run_reset event in the same transaction.",
+        "description": "fromStage must be in the run's pinned stage list, or, for a typed workflow, one of its entries (400 otherwise; 409 while a worker holds the run). A typed workflow forgets that step and everything that started after it finished; without fromStage it forgets only what failed and carries on. Invalidates fromStage + downstream journal checkpoints by default, supersedes pending approvals, and records a run_reset event in the same transaction.",
         "security": [
           {
             "operatorBearer": []
@@ -7773,6 +8434,45 @@
         }
       }
     },
+    "/v1/runs/{runId}/entries": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
     "/v1/service-accounts": {
       "get": {
         "tags": [
@@ -7906,6 +8606,294 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkersAdvanceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/open-run": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Read what a worker needs to carry out the typed workflow of a run it claimed: its input, and every entry already finished.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersOpenRunInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/start-step": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Start a step of a typed workflow: do the work, take the outcome it already has, or stop because the run is being cancelled.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersStartStepInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/finish-step": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersFinishStepInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/ask-wait": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersAskWaitInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/leave-run": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Let go of a run whose workflow waits, needs another worker, or must retry a step.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersLeaveRunInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/finish-run": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "End a run with what its typed workflow returned, or failed with.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersFinishRunInput"
               }
             }
           }

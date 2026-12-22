@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeDurableWorkflow, type DurableWorkflow, type GateVerdict } from "./durable-workflow";
+import type { GateVerdict } from "./approval-gates";
+import { makeDurableWorkflow, type DurableWorkflow } from "./durable-workflow";
 import { RUN_STATUSES } from "./run-state-machine";
 import { workflowJournal } from "./schema";
 import { codeOf, createWorkflowJournalFactory, openDurableWorkflowDb, runState, seedRun, signalLimits } from "./testing";

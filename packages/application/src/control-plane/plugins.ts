@@ -60,6 +60,12 @@ const decodeItems = <A>(
     }),
   );
 
+/** A workflow is code; only its name and version are data, so only those take part in the check below. */
+const workflowAsRef = (key: string, value: object | string | number | boolean | null | undefined) =>
+  key === "workflow" && value instanceof Object && "name" in value && "version" in value
+    ? { name: value.name, version: value.version }
+    : value;
+
 /**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
@@ -70,7 +76,7 @@ export const checkVerticalPlugin = (
   source: string,
   candidate: object | undefined,
 ): { readonly plugin: FactorifyVerticalPlugin | null; readonly warnings: ReadonlyArray<string> } => {
-  const header = decodeHeader(JSON.stringify(candidate ?? null));
+  const header = decodeHeader(JSON.stringify(candidate ?? null, workflowAsRef));
   if (Option.isNone(header)) {
     return {
       plugin: null,
@@ -83,7 +89,7 @@ export const checkVerticalPlugin = (
     factories,
     (item) =>
       Option.map(decodeFactory(item), (factory): VerticalFactorySpec => {
-        const plan = factoryStagePlan(factory.stagesJson);
+        const plan = factoryStagePlan(factory.stagesJson ?? "[]");
         if (plan.kind === "invalid") {
           warnings.push(`${source}: factory ${factory.id} cannot run its stages, so its runs will fail: ${plan.message}`);
         }
@@ -144,8 +150,8 @@ export const registerVerticalPlugin = (
     for (const f of plugin.factories) {
       db.raw
         .prepare(
-          `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              name = excluded.name,
              version = excluded.version,
@@ -155,6 +161,8 @@ export const registerVerticalPlugin = (
              approval_mode = excluded.approval_mode,
              auto_approve_min_score = excluded.auto_approve_min_score,
              plugin_id = excluded.plugin_id,
+             workflow_name = excluded.workflow_name,
+             workflow_version = excluded.workflow_version,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -162,11 +170,13 @@ export const registerVerticalPlugin = (
           f.name,
           f.version,
           f.outputType,
-          f.stagesJson,
+          f.stagesJson ?? "[]",
           f.defaultRubricId,
           f.approvalMode,
           f.autoApproveMinScore ?? 88,
           plugin.id,
+          f.workflow?.name ?? null,
+          f.workflow?.version ?? null,
           ts,
         );
       applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });

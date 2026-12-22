@@ -1,4 +1,12 @@
 import { Schema } from "effect";
+import {
+  AskWaitInputSchema,
+  FinishRunInputSchema,
+  FinishStepInputSchema,
+  LeaveRunInputSchema,
+  OpenRunInputSchema,
+  StartStepInputSchema,
+} from "@tx-agent-kit/sdk/protocol";
 import { WorkerAdvanceInputSchema, WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
 import { contract } from "./contract";
 
@@ -79,4 +87,52 @@ export const completeStage = contract({
   input: Schema.Struct({ ...WorkerCompleteInputSchema.fields, ...WorkerIdInput.fields }),
 });
 
-export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, deregisterWorker, claimRun, advanceRun, completeStage] as const;
+export const openRun = contract({
+  id: "workers.openRun",
+  summary: "Read what a worker needs to carry out the typed workflow of a run it claimed: its input, and every entry already finished.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/open-run" },
+  input: Schema.Struct({ ...OpenRunInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
+export const startStep = contract({
+  id: "workers.startStep",
+  summary: "Start a step of a typed workflow: do the work, take the outcome it already has, or stop because the run is being cancelled.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/start-step" },
+  input: Schema.Struct({ ...StartStepInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
+export const finishStep = contract({
+  id: "workers.finishStep",
+  summary: "Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/finish-step" },
+  input: Schema.Struct({ ...FinishStepInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
+export const askWait = contract({
+  id: "workers.askWait",
+  summary: "Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/ask-wait" },
+  input: Schema.Struct({ ...AskWaitInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
+export const leaveRun = contract({
+  id: "workers.leaveRun",
+  summary: "Let go of a run whose workflow waits, needs another worker, or must retry a step.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/leave-run" },
+  input: Schema.Struct({ ...LeaveRunInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
+export const finishRun = contract({
+  id: "workers.finishRun",
+  summary: "End a run with what its typed workflow returned, or failed with.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/finish-run" },
+  input: Schema.Struct({ ...FinishRunInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
+export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, deregisterWorker, claimRun, advanceRun, completeStage, openRun, startStep, finishStep, askWait, leaveRun, finishRun] as const;

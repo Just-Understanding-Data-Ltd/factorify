@@ -227,5 +227,7 @@ export const RunEntrySchema = Schema.Struct({
   artifact: Schema.NullOr(ArtifactSchema),
   wakeAt: Schema.NullOr(Schema.String),
   childRunId: Schema.NullOr(Schema.String),
+  /** What a review asks the reviewer to look at. */
+  show: Schema.optional(Schema.Json),
 });
 export type RunEntry = typeof RunEntrySchema.Type;

@@ -120,7 +120,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     tag: "Workers",
     summary: "Register or refresh an outbound worker node",
     description:
-      "Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404.",
+      "Idempotently registers a compute worker (GPU, Remotion render-host, or OAuth agent-bridge). Call on boot and only when a heartbeat returns HTTP 404. A worker that carries out typed workflows lists them in workflows, each as name@version; it is only offered runs of those.",
     auth: "worker-bearer",
     requestSchemaName: "WorkerRegisterInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/register -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{"workerId":"worker-01","hostSlug":"compute-node","name":"Compute Node","capabilities":["gpu:heavy","render"],"maxConcurrency":3,"version":"1.0.0"}'`,
@@ -155,7 +155,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     requestBodyRequired: false,
     summary: "Atomically claim the next queued run via BEGIN IMMEDIATE lease",
     description:
-      "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Matches stages against the capabilities the worker registered (the body carries none) and skips runs that are still backing off. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.",
+      "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Matches stages against the capabilities the worker registered (the body carries none) and skips runs that are still backing off. A run of a typed workflow is offered only to a worker that registered that workflow and has the capabilities its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.",
     auth: "worker-bearer",
     requestSchemaName: "WorkerClaimInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/workers/worker-01/claim -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d '{}'`,
@@ -309,7 +309,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     path: "/v1/runs/{runId}/resume",
     tag: "Runs & DAG",
     summary: "Rewind or resume a run from any DAG node with stage-kind-specific inputs",
-    description: "fromStage must be in the run's pinned stage list (400 otherwise; 409 while a worker holds the run). Invalidates fromStage + downstream journal checkpoints by default, supersedes pending approvals, and records a run_reset event in the same transaction.",
+    description: "fromStage must be in the run's pinned stage list, or, for a typed workflow, one of its entries (400 otherwise; 409 while a worker holds the run). A typed workflow forgets that step and everything that started after it finished; without fromStage it forgets only what failed and carries on. Invalidates fromStage + downstream journal checkpoints by default, supersedes pending approvals, and records a run_reset event in the same transaction.",
     auth: "tailscale-operator",
     requestSchemaName: "RunResumeInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/runs/run_abc123/resume -H "Content-Type: application/json" -d '{"fromStage":"render","invalidateDownstream":true,"note":"Retry render","nodeInputsJson":"{}"}'`,
