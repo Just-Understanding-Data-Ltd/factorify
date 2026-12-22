@@ -157,6 +157,22 @@ The control plane also refuses such an arm before it runs: one that names an age
 
 In the workbench, a run shows for each step the agent, the instance, the model and the settings it was given. Under Bandits, **Edit** sets the agents of an arm from the reported models. It saves a new arm, because the results of the old one belong to its settings.
 
+### Better instructions from runs that went wrong
+
+Name the agents whose instructions may be improved, and what must stay as it is:
+
+```ts
+defineFactory({
+  // ...
+  agents: [Researcher, Writer],
+  improve: { agents: ["writer"], keep: ["Answer in Markdown"] },
+});
+```
+
+This does nothing until [GEPA is switched on](SETTINGS.md#better-instructions-gepa). Then an agent can be asked to read recent runs of an arm that were judged below the pass mark, sent back, marked bad by a person, or that failed with a `StepError` of yours. It sees the verdicts, the notes and what the agent wrote, next to a few runs that did well. Crashes, rate limits and spend caps are left out, since no instructions prevent them. The rubric's criteria always stay, so `keep` is for the rest.
+
+The answer is a new candidate arm: the same settings, with new `instructions` for that one agent. With more than one agent in the list, they take turns.
+
 ### An agent inside a larger step
 
 `askAgent` takes the same options without a name, for a handler that does other work too. List the agent in `needs`, so the step goes to a worker that has it:

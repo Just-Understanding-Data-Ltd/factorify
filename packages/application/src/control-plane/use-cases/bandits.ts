@@ -1,22 +1,26 @@
 /**
  * Bandit arms: the treatments a factory's runs are split across. An operator creates arms, reads
  * each arm's credible interval with the kill-and-spawn verdict, selects an arm (paced by provider
- * quota when pacing is on), decays old evidence, retires arms and seeds GEPA candidates.
+ * quota when pacing is on), decays old evidence, retires arms and asks for a GEPA proposal.
  */
-import { createHash } from "node:crypto";
 import { Effect, Schema } from "effect";
 import {
   computeBetaCredibleInterval95,
   computeFunnelAttribution,
+  computeParetoFrontier,
   evaluateKillAndSpawn,
   formatStageAttributionForGepa,
   FUNNEL_TEMPLATES,
+  measureArms,
   selectArmWithProviderPacing,
   selectOuterLoopArm,
+  stampArmConfig,
   toBanditState,
   type TwoLevelArmState,
 } from "@tx-agent-kit/bandit-arms";
+import { factoryPassMark } from "@tx-agent-kit/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
+import { HOW_TO_ENABLE_GEPA, improvedAgents, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";
@@ -33,7 +37,7 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 
 export const listBandits = useCase({
   ...contract.listBandits,
-  deps: ["telRepo", "runMetrics"],
+  deps: ["db", "telRepo", "runMetrics", "configStore"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       const rows = yield* deps.telRepo.listBanditArms(factoryId);
@@ -46,6 +50,9 @@ export const listBandits = useCase({
       const verdicts = new Map(
         [...statesByFactory].map(([id, arms]) => [id, evaluateKillAndSpawn({ arms, freezeWindowPosts: FREEZE_WINDOW_POSTS })]),
       );
+      const frontier = new Set(
+        [...statesByFactory.keys()].flatMap((id) => computeParetoFrontier(measureArms(deps.db.orm, id, factoryPassMark(deps.db.orm, id))).map(({ armId }) => armId)),
+      );
       const arms = states.map(({ row, state }) => {
         const verdict = verdicts.get(row.factory_id);
         return {
@@ -55,6 +62,10 @@ export const listBandits = useCase({
           freezeWindowPosts: FREEZE_WINDOW_POSTS,
           isLeader: verdict?.leaderArmId === row.id,
           recommendedRetire: verdict?.retireArmIds.includes(row.id) ?? false,
+          /** No other active arm beats it on quality, agreement with people, cost and time at once. */
+          onFrontier: frontier.has(row.id),
+          /** What a GEPA candidate changes, and why; null for every other arm. */
+          proposal: proposalOf(row),
         };
       });
       const killAndSpawn = factoryId
@@ -63,7 +74,14 @@ export const listBandits = useCase({
       const metrics = factoryId
         ? yield* deps.runMetrics.listForFactory(factoryId).pipe(Effect.mapError(fromDomainError))
         : [];
-      return { arms, killAndSpawn, metrics };
+      const { enabled } = deps.configStore.getConfig().gepa;
+      const factories = (yield* deps.telRepo.listFactories())
+        .filter(({ id }) => factoryId === undefined || id === factoryId)
+        .flatMap((factory) => {
+          const agents = improvedAgents(factory);
+          return agents.length > 0 ? [{ factoryId: factory.id, agents }] : [];
+        });
+      return { arms, killAndSpawn, metrics, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories } };
     }),
 });
 
@@ -101,15 +119,14 @@ export const createBanditArm = useCase({
         const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
         yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError(badRequest));
       }
-      const canonical = Object.fromEntries(Object.entries(config).sort(([a], [b]) => a.localeCompare(b)));
-      const configHash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
+      const { configJson, configHash } = stampArmConfig(config, { role: input.role ?? "explore", createdBy: "operator" });
       const arm = yield* deps.telRepo.createBanditArm({
         factoryId,
         slug,
         status: input.status ?? "active",
         ...(input.parentArmId ? { parentArmId: input.parentArmId } : {}),
         optimizer: input.optimizer ?? "operator-typed-payload",
-        configJson: JSON.stringify({ ...canonical, role: input.role ?? "explore", configHash, createdBy: "operator" }),
+        configJson,
       });
       if (!arm) {
         return yield* new ControlPlaneError({ code: "db_error", message: "Failed to persist new bandit arm" });
@@ -241,32 +258,8 @@ export const setBanditArmStatus = useCase({
 
 export const triggerGepa = useCase({
   ...contract.triggerGepa,
-  deps: ["telRepo", "enterpriseRepo", "instrumentation", "bus"],
-  run: (deps, input) =>
-    Effect.gen(function* () {
-      const created = yield* deps.telRepo.createCandidateArm({
-        factoryId: input.factoryId,
-        slug: input.slug,
-        ...(input.parentArmId ? { parentArmId: input.parentArmId } : {}),
-        optimizer: "gepa-manual",
-        configJson: JSON.stringify({ mutationSummary: input.mutationSummary, triggeredAt: new Date().toISOString() }),
-      });
-      yield* deps.enterpriseRepo.recordAudit({
-        actor: "operator",
-        action: "gepa.triggered",
-        resourceType: "gepa",
-        resourceId: created.id,
-        detail: { factoryId: input.factoryId, slug: input.slug },
-      });
-      yield* deps.instrumentation.emit({
-        eventType: "gepa_candidate_created",
-        actor: "operator",
-        factoryId: input.factoryId,
-        payload: { armId: created.id, slug: input.slug },
-      });
-      deps.bus.emit("gepa.candidate_created", { factoryId: input.factoryId, armId: created.id });
-      return { ok: true as const, ...created };
-    }),
+  deps: PROPOSAL_DEPS,
+  run: (deps, input) => Effect.map(requestProposal(deps, { ...input, actor: "operator", now: new Date() }), (asked) => ({ ok: true as const, ...asked })),
 });
 
 export const banditUseCases = [

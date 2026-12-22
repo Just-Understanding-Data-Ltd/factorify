@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/application
   - packages/config
+  - packages/optimizer
   - packages/runtime
   - packages/sdk
   - packages/testing

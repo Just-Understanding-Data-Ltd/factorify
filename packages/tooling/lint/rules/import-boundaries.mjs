@@ -14,6 +14,10 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/sdk/protocol",
   // How agents are set and what an arm makes of that. Plain data and pure rules.
   "@tx-agent-kit/sdk/settings",
+  // What a factory may opt in to, as `defineFactory` takes it and the control plane reads it. Schemas only.
+  "@tx-agent-kit/sdk/factory-settings",
+  // The built-in workflow that proposes better instructions, for the control plane that asks and the worker that does it.
+  "@tx-agent-kit/optimizer",
   // Models that make images, video and audio, and the machine side of asking them.
   "@tx-agent-kit/media-core",
   "@tx-agent-kit/media-core/node",
@@ -38,6 +42,8 @@ const BROWSER_ENTRIES = new Set([
   "@tx-agent-kit/provider-core/model",
   "@tx-agent-kit/sdk/protocol",
   "@tx-agent-kit/sdk/settings",
+  // What a factory may opt in to, as `defineFactory` takes it and the control plane reads it. Schemas only.
+  "@tx-agent-kit/sdk/factory-settings",
   "@tx-agent-kit/application/control-plane/schemas",
   "@tx-agent-kit/application/control-plane/catalog",
   "@tx-agent-kit/provider-registry/catalog",

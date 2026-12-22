@@ -31,6 +31,8 @@ import {
   DashboardAnalyticsSchema,
   EventsPageSchema,
   FactoryRowSchema,
+  GepaAskedSchema,
+  GepaStateSchema,
   ProviderCredentialViewSchema,
   ProviderOAuthFlowResponseSchema,
   ProviderPacingSchema,
@@ -262,7 +264,7 @@ const makeClient = () => {
     loadBandits: (factoryId?: string) =>
       Effect.all(
         {
-          bandits: call(Schema.Struct({ arms: Schema.Array(BanditArmRowSchema) }), cp.bandits.listBandits, { factoryId }),
+          bandits: call(Schema.Struct({ arms: Schema.Array(BanditArmRowSchema), gepa: GepaStateSchema }), cp.bandits.listBandits, { factoryId }),
           factories: listFactories(),
           providerPacing: call(ProviderPacingSchema, cp.quotas.listProviderQuotas, {}),
           annotations: call(Schema.Struct({ alignment: AnnotationAlignmentSchema }), cp.annotations.listAnnotations, {}),
@@ -271,6 +273,7 @@ const makeClient = () => {
       ).pipe(
         Effect.map((r): BanditsPageData => ({
           arms: r.bandits.arms,
+          gepa: r.bandits.gepa,
           factories: r.factories,
           providerPacing: r.providerPacing,
           alignment: r.annotations.alignment,
@@ -280,7 +283,8 @@ const makeClient = () => {
     decayBandits: (factoryId?: string) => call(ApiAckResponseSchema, cp.bandits.decayBandits, { factoryId: factoryId || undefined }),
     upsertProviderQuota: (p: Input<typeof cp.quotas.upsertProviderQuota>) => call(ApiAckResponseSchema, cp.quotas.upsertProviderQuota, p),
     createBanditArm: (p: Input<typeof cp.bandits.createBanditArm>) => call(CreateBanditArmResponseSchema, cp.bandits.createBanditArm, p),
-    triggerGepa: (p: Input<typeof cp.bandits.triggerGepa>) => call(ApiAckResponseSchema, cp.bandits.triggerGepa, p),
+    setBanditArmStatus: (p: Input<typeof cp.bandits.setBanditArmStatus>) => call(ApiAckResponseSchema, cp.bandits.setBanditArmStatus, p),
+    triggerGepa: (factoryId: string) => call(GepaAskedSchema, cp.bandits.triggerGepa, { factoryId }),
 
     listProviders: () =>
       call(Schema.Struct({ providers: Schema.Array(ProviderCredentialViewSchema) }), cp.providers.listProviders, {}).pipe(

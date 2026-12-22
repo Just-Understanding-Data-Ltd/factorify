@@ -63,6 +63,8 @@ export const plugin = definePlugin({
       outputType: "text/markdown",
       workflow: article,
       agents: [Researcher, Writer, Critic],
+      // Does nothing until [gepa] is enabled in config.toml.
+      improve: { agents: ["writer"], keep: ["Answer with the article alone, in Markdown"] },
       approvalMode: "needs_human_approve",
       autoApproveMinScore: 90,
       rubric: {

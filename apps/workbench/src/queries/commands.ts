@@ -14,6 +14,7 @@ import {
   ApiAckResponseSchema,
   AttachmentRefSchema,
   CreateBanditArmResponseSchema,
+  GepaAskedSchema,
   ResumeRunResponseSchema,
   ScheduleTriggerResponseSchema,
   WorkflowDetailViewConfigSchema,
@@ -580,11 +581,21 @@ export class CreateBanditArmCommand extends Command.Service<CreateBanditArmComma
 }
 
 export class TriggerGepaCommand extends Command.Service<TriggerGepaCommand>()("workbench/TriggerGepa", {
-  args: {
-    factoryId: Schema.String,
-    slug: Schema.String,
-    mutationSummary: Schema.String,
-  },
+  args: { factoryId: Schema.String },
+  success: GepaAskedSchema,
+  error: WorkbenchApiError,
+  invalidates: () => [BanditsTag, EventsTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ControlPlaneClient;
+      return ({ factoryId }) => api.triggerGepa(factoryId);
+    }),
+  );
+}
+
+export class SetBanditArmStatusCommand extends Command.Service<SetBanditArmStatusCommand>()("workbench/SetBanditArmStatus", {
+  args: { armId: Schema.String, status: Schema.Literals(["active", "retired"]) },
   success: ApiAckResponseSchema,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
@@ -592,7 +603,7 @@ export class TriggerGepaCommand extends Command.Service<TriggerGepaCommand>()("w
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const api = yield* ControlPlaneClient;
-      return (args) => api.triggerGepa(args);
+      return (args) => api.setBanditArmStatus(args);
     }),
   );
 }

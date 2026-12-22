@@ -5,16 +5,17 @@
 | Name | Title | Implements | Status |
 |------|-------|------------|--------|
 | [durable-execution-invariants](design/durable-execution-invariants.md) | Durable execution invariants | - | changing |
+| [gepa-invariants](design/gepa-invariants.md) | GEPA invariants | - | changing |
 | [task-dispatch-invariants](design/task-dispatch-invariants.md) | Task dispatch invariants | - | changing |
 | [typed-workflow-invariants](design/typed-workflow-invariants.md) | Typed workflow invariants | - | changing |
 
 ## Invariant Summary
 
-**Total invariants**: 88
+**Total invariants**: 95
 
 **By enforcement type**:
 
-- integration_test: 87
+- integration_test: 94
 - linter: 1
 
 **By subsystem**:
@@ -42,3 +43,8 @@
 - capabilities: 1
 - ending: 3
 - files: 2
+- switch: 1
+- candidates: 2
+- limits: 1
+- isolation: 1
+- answers: 2

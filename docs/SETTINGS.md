@@ -31,6 +31,22 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 
 `FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders at once. The worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 
+## Better instructions (GEPA)
+
+Factorify can have an agent read the runs that went wrong and write better instructions for one of a factory's agents. It is off, and it costs money, so it takes two switches. The first is in `config.toml`, followed by a restart of the control plane:
+
+```toml
+[gepa]
+enabled = true
+provider = "claude"  # who proposes: the id of a provider instance
+max_per_day = 3      # for all factories together, by UTC day
+every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after every 20 finished runs
+```
+
+The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-from-runs-that-went-wrong), which names the agents.
+
+Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
+
 ## Where finished files go
 
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).

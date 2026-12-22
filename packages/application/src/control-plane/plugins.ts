@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 import type { PublicProviderView } from "@tx-agent-kit/agents";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
+import { ImproveSchema } from "@tx-agent-kit/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
 import {
   AnnotationViewConfigSchema,
@@ -66,6 +67,19 @@ const workflowAsRef = (key: string, value: object | string | number | boolean | 
     ? { name: value.name, version: value.version }
     : value;
 
+const decodeImprove = Schema.decodeUnknownOption(ImproveSchema);
+
+/** A factory without its `improve`, which is checked on its own so that a wrong one never hides the factory. */
+const withoutImprove = (item: Schema.Json): Schema.Json => (isJsonObject(item) ? Object.fromEntries(Object.entries(item).filter(([key]) => key !== "improve")) : item);
+
+/** Why a factory's `improve` cannot be used, or undefined when it can. */
+const improveProblem = (improve: Schema.Json, agents: VerticalFactorySpec["agents"] = []): string | undefined => {
+  const listed = Option.getOrUndefined(decodeImprove(improve));
+  if (!listed) return "has an invalid improve (it takes agents, a list of names, and keep, a list of rules)";
+  const unknown = listed.agents.filter((name) => !agents.some((agent) => agent.name === name));
+  return unknown.length === 0 ? undefined : `has an improve that names "${unknown.join('", "')}", which it does not declare. Its agents: ${agents.map(({ name }) => name).join(", ") || "none"}`;
+};
+
 /**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
@@ -88,7 +102,11 @@ export const checkVerticalPlugin = (
   const checkedFactories = decodeItems(
     factories,
     (item) =>
-      Option.map(decodeFactory(item), (factory): VerticalFactorySpec => {
+      Option.map(decodeFactory(withoutImprove(item)), (core): VerticalFactorySpec => {
+        const improve = Option.getOrUndefined(decodeImprove(jsonField(item, "improve")));
+        const problem = improveProblem(jsonField(item, "improve") ?? { agents: [] }, core.agents);
+        if (problem !== undefined) warnings.push(`${source}: factory ${core.id} ${problem}; nothing will propose improvements to it`);
+        const factory = improve && problem === undefined ? { ...core, improve } : core;
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
         return Option.match(decodeView(view), {

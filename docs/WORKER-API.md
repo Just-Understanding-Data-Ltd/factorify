@@ -502,17 +502,17 @@ Response (200): `{"ok":true,"sessionId":"sess_01"}`
 
 ### `POST /v1/bandits/gepa/trigger`
 
-**Manually trigger GEPA reflective candidate arm creation (also GET /v1/bandits)** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
+**Ask an agent for better instructions for one of a factory's agents (GEPA)** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
 
-Auto-trigger is OFF by default; always creates candidate arms without mutating live prompts.
+Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from.
 
 - **Request Schema:** `GepaTriggerInput`
 
 ```bash
-curl -X POST $FACTORIFY_URL/v1/bandits/gepa/trigger -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","slug":"cand-1","mutationSummary":"Tighter hook"}'
+curl -X POST $FACTORIFY_URL/v1/bandits/gepa/trigger -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","agent":"writer"}'
 ```
 
-Response (201): `{"ok":true,"id":"arm_cand_1"}`
+Response (201): `{"ok":true,"runId":"run_gepa_4f0c1d2e3a4b","factoryId":"example-editorial","parentArmId":"arm-example-baseline","agent":"writer","learntFromRuns":3}`
 
 ### `GET /v1/bandits/funnel-templates`
 
@@ -3984,17 +3984,19 @@ Response: 200
         }
       ]
     },
-    "slug": {
-      "type": "string"
-    },
-    "mutationSummary": {
-      "type": "string"
+    "agent": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
-    "factoryId",
-    "slug",
-    "mutationSummary"
+    "factoryId"
   ],
   "additionalProperties": true
 }
@@ -4464,6 +4466,8 @@ Response: 200
         "andon_triggered",
         "session_upserted",
         "gepa_candidate_created",
+        "gepa_candidate_refused",
+        "gepa_proposal_skipped",
         "bandit_arm_selected",
         "bandit_arm_created",
         "bandit_drift_decayed",

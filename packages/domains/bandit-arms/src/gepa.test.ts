@@ -1,96 +1,52 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildGepaReflectionPrompt,
-  computeParetoFrontier,
-  harvestGoldenFewShots,
-} from "./gepa";
+import { type ArmObjectives, computeParetoFrontier, harvestGoldenFewShots } from "./gepa";
 
-describe("DSPy-inspired GEPA Pareto Evolution & MIPROv2 Few-Shot Bootstrapping", () => {
-  it("retains non-dominated Pareto specialists (quality vs cost/speed) and drops dominated arms", () => {
-    const frontier = computeParetoFrontier([
-      {
-        armId: "a1",
-        slug: "claude-high-quality",
-        parentArmId: null,
-        optimizer: "human",
-        status: "active",
-        quality0to1: 0.94,
-        humanAgreement0to1: 0.9,
-        costUsdPerPass: 0.12,
-        avgWallSec: 900,
-        trials: 12,
-      },
-      {
-        armId: "a2",
-        slug: "gemini-fast-cheap",
-        parentArmId: "a1",
-        optimizer: "gepa",
-        status: "active",
-        quality0to1: 0.89,
-        humanAgreement0to1: 0.85,
-        costUsdPerPass: 0.06,
-        avgWallSec: 620,
-        trials: 10,
-      },
-      {
-        armId: "a3",
-        slug: "strictly-worse-arm",
-        parentArmId: "a1",
-        optimizer: "gepa",
-        status: "candidate",
-        quality0to1: 0.8,
-        humanAgreement0to1: 0.7,
-        costUsdPerPass: 0.15,
-        avgWallSec: 1100,
-        trials: 6,
-      },
-    ]);
-    expect(frontier.map((a) => a.slug)).toEqual([
-      "claude-high-quality",
-      "gemini-fast-cheap",
-    ]);
+const arm = (armId: string, over: Partial<ArmObjectives> = {}): ArmObjectives => ({
+  armId,
+  status: "active",
+  trials: 10,
+  quality0to1: 0.9,
+  humanAgreement0to1: 0.9,
+  costMillicentsPerPass: 100,
+  avgWorkMs: 1_000,
+  ...over,
+});
+const frontier = (...arms: ReadonlyArray<ArmObjectives>) => computeParetoFrontier(arms).map(({ armId }) => armId);
+
+describe("the arms worth improving", () => {
+  it("keeps the good one and the cheap one, best quality first, and drops one that is worse at everything", () => {
+    expect(
+      frontier(
+        arm("cheap", { quality0to1: 0.8, costMillicentsPerPass: 10 }),
+        arm("good"),
+        arm("worse", { quality0to1: 0.7, costMillicentsPerPass: 200 }),
+      ),
+    ).toEqual(["good", "cheap"]);
   });
 
-  it("builds GEPA reflection prompts preserving immutable invariants and injects rich traces", () => {
-    const prompt = buildGepaReflectionPrompt({
-      factorySlug: "example-video-short",
-      parentArmSlug: "claude-v1",
-      signature: {
-        stageId: "build",
-        immutableInvariants: [
-          "Mathematical answer must match verified ground truth",
-          "Never set ANTHROPIC_API_KEY",
-        ],
-        mutableInstructions: "Use bold diagrams and sync cues cleanly.",
-        fewShotDemos: [],
-      },
-      failingTraces: [
-        {
-          runId: "r-42",
-          stageId: "build",
-          rubricScore0to100: 78,
-          failedCriteria: ["cues_sync"],
-          gateError: "vertical-arrow drifted 0.50s",
-          humanNote: "Arrow popped in slightly too late",
-        },
-      ],
-    });
-    expect(prompt).toContain("[IMMUTABLE] Mathematical answer must match verified ground truth");
-    expect(prompt).toContain("vertical-arrow drifted 0.50s");
-    expect(prompt).toContain("Arrow popped in slightly too late");
+  it("leaves out arms that no run uses, or that have no results", () => {
+    const best = { quality0to1: 1 };
+    expect(frontier(arm("active"), arm("retired", { ...best, status: "retired" }), arm("candidate", { ...best, status: "candidate" }), arm("new", { ...best, trials: 0 }))).toEqual(["active"]);
   });
 
-  it("harvests human-approved golden few-shot demos first and excludes human-bad runs", () => {
-    const demos = harvestGoldenFewShots(
-      [
-        { runId: "r1", rubricScore0to100: 95, passed: true, humanVerdict: "bad", summary: "Hallucinated pass" },
-        { runId: "r2", rubricScore0to100: 91, passed: true, humanVerdict: "good", summary: "Net wont fold" },
-        { runId: "r3", rubricScore0to100: 93, passed: true, humanVerdict: null, summary: "Coords rect" },
-        { runId: "r4", rubricScore0to100: 84, passed: false, humanVerdict: "good", summary: "Below threshold" },
-      ],
-      2,
-      88,
-    );
-    expect(demos.map((d) => d.runId)).toEqual(["r2", "r3"]);
+  it("counts what nobody measured as the worst, and keeps arms that are equal", () => {
+    expect(frontier(arm("measured"), arm("unmeasured", { humanAgreement0to1: 0 }))).toEqual(["measured"]);
+    expect(frontier(arm("a", { avgWorkMs: Infinity }), arm("b", { avgWorkMs: Infinity }))).toEqual(["a", "b"]);
+  });
+});
+
+describe("work that shows how it should be done", () => {
+  it("takes what a person liked first, then the best scores, and nothing a person did not like", () => {
+    const runs = [
+      { id: "judge-only", score: 93, humanVerdict: null },
+      { id: "disliked", score: 99, humanVerdict: "bad" },
+      { id: "sent-back", score: 98, humanVerdict: "rewind" },
+      { id: "liked", score: 70, humanVerdict: "good" },
+      { id: "best", score: 95, humanVerdict: null },
+      { id: "poor", score: 84, humanVerdict: null },
+      { id: "unscored", score: null, humanVerdict: null },
+    ];
+    expect(harvestGoldenFewShots(runs, { minScore: 85, max: 2 }).map(({ id }) => id)).toEqual(["liked", "best"]);
+    expect(harvestGoldenFewShots(runs, { minScore: 85, max: 9 }).map(({ id }) => id)).toEqual(["liked", "best", "judge-only"]);
   });
 });

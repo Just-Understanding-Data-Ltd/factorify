@@ -69,6 +69,8 @@
         "andon_triggered",
         "session_upserted",
         "gepa_candidate_created",
+        "gepa_candidate_refused",
+        "gepa_proposal_skipped",
         "bandit_arm_selected",
         "bandit_arm_created",
         "bandit_drift_decayed",
