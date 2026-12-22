@@ -63,7 +63,7 @@ describe("pnpm factorify", () => {
 
   it("keeps the older commands: status, backup-db, bare groups and push-csv", async () => {
     const r = recorder();
-    expect((await runFactorifyCli(["status"], r)).exitCode).toBe(0);
+    expect((await runFactorifyCli(["status", "--json"], r)).exitCode).toBe(0);
     expect(r.sent.map((c) => c.path)).toEqual(["/health", "/v1/workers", "/v1/queues"]);
 
     expect((await runFactorifyCli(["backup-db"], r)).exitCode).toBe(0);
@@ -280,9 +280,17 @@ describe("factorify cp", () => {
     expect(parseJson(r.sent[2]?.body ?? "")).toEqual({ decayFactor: 0.9, factoryId: "f1" });
   });
 
+  it("reads a flag as the use case takes it: as text, or as a number, a flag or a list", async () => {
+    const r = recorder();
+    expect((await runFactorifyCli(["cp", "queues.create", "--id", "7", "--maxConcurrency", "4"], r)).exitCode).toBe(0);
+    expect(parseJson(r.sent[0]?.body ?? "")).toEqual({ id: "7", maxConcurrency: 4 });
+    expect((await runFactorifyCli(["cp", "queues.push", "--queueId", "q", "--factoryId", "f", "--items", '[{"title":"One","payloadJson":"{}"}]'], r)).exitCode).toBe(0);
+    expect(parseJson(r.sent[1]?.body ?? "")).toEqual({ factoryId: "f", items: [{ title: "One", payloadJson: "{}" }] });
+  });
+
   it("answers input the control plane would refuse as it would, without sending it", async () => {
     const r = recorder();
-    const res = await runFactorifyCli(["cp", "bandits.decay", "--decayFactor", "0.9"], r);
+    const res = await runFactorifyCli(["cp", "bandits.decay", "--decayFactor", "much"], r);
     expect(res.exitCode).toBe(1);
     expect(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ error: Schema.String, code: Schema.String })))(res.stdout))
       .toMatchObject({ code: "bad_request" });

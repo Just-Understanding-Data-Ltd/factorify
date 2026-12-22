@@ -7,6 +7,7 @@ import { controlPlaneContracts as cp, makeControlPlaneClient } from "@factorify/
 import { CONTROL_PLANE_DEFAULTS, defaultFactorifyConfig, parseFactorifyConfigToml, r2FromEnv } from "@factorify/config";
 import { createWorker, findAgents, loadWorkflows, mediaFromEnv, parseWorkerQueues, type WorkerStartError } from "@factorify/worker";
 import { Cause, Effect, FileSystem } from "effect";
+import type { CommandResult } from "./commands/command";
 import { readFlags } from "./flags";
 
 export interface WorkerCommandContext {
@@ -16,12 +17,6 @@ export interface WorkerCommandContext {
   readonly print: (line: string) => void;
   /** Without it the worker runs until its process ends. */
   readonly stop?: AbortSignal;
-}
-
-export interface CommandResult {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
 }
 
 const HEALTH_TIMEOUT_MS = 5_000;

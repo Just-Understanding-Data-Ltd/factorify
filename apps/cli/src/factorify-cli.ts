@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem } from "@effect/platform-node";
-import { Effect, FileSystem, Option, type Result, Schema } from "effect";
+import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
 import {
   type ControlPlaneCallOptions,
   type ControlPlaneClientError,
@@ -10,11 +10,29 @@ import {
   type ControlPlaneFetch,
   type ControlPlaneReply,
   findCatalogEntry,
-  makeControlPlaneClient,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
+import { cancel } from "./commands/cancel";
+import { type Command, type CommandResult, printed, runCommand } from "./commands/command";
+import { diagnose } from "./commands/diagnose";
+import { approve, reject, review, sendBack } from "./commands/review";
+import { status } from "./commands/status";
+import { watch } from "./commands/watch";
+import { makeControlPlane } from "./control-plane";
 import { readFlags } from "./flags";
-import { type CommandResult, runWorkerCommand } from "./worker-start";
+import { runWorkerCommand } from "./worker-start";
+
+/** The commands that speak to a person. The others print what the control plane answers. */
+const COMMANDS: ReadonlyMap<string, Command> = new Map([
+  ["status", status],
+  ["diagnose", diagnose],
+  ["review", review],
+  ["approve", approve],
+  ["reject", reject],
+  ["send-back", sendBack],
+  ["cancel", cancel],
+  ["watch", watch],
+]);
 
 interface FactorifyCliOptions {
   readonly baseUrl?: string;
@@ -40,8 +58,6 @@ const getFlag = (args: ReadonlyArray<string>, name: string): string | undefined 
   return val && !val.startsWith("--") ? val : undefined;
 };
 
-/** The command did what it was asked. */
-const printed = (stdout: string): CommandResult => ({ exitCode: 0, stdout: `${stdout}\n`, stderr: "" });
 /** The command was tried and did not work. */
 const failed = (why: string): CommandResult => ({ exitCode: 1, stdout: "", stderr: `${why}\n` });
 /** The command line is wrong, so nothing was tried. */
@@ -88,9 +104,6 @@ const flagMissingValue = (args: ReadonlyArray<string>, name: string): boolean =>
 /** backup-db waits for the whole backup, which can take minutes on a large database. */
 const BACKUP_TIMEOUT_MS = 15 * 60_000;
 
-/** Ordinary calls give up after 30 s; backup-db overrides it. */
-const CALL_TIMEOUT_MS = 30_000;
-
 /** A control-plane answer, or why there was none. */
 type Answer = Result.Result<ControlPlaneReply, ControlPlaneClientError>;
 
@@ -106,26 +119,39 @@ const toCliResult = (answer: Answer): CommandResult => {
   return { exitCode: 1, stdout: `${text}\n`, stderr: reason === "decode" ? "The answer is not JSON, so it is not the control plane's. Is the address right?\n" : "" };
 };
 
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
+
+/** The flags that a use case does not take as the text they are, read as JSON: a number, `true`, a list. */
+const notText = (entry: UseCaseContract, input: Schema.JsonObject, flags: ReadonlyMap<string, string>): Schema.JsonObject => {
+  const read = Schema.decodeUnknownResult(entry.input, { errors: "all" })(input);
+  if (Result.isSuccess(read)) return {};
+  const refused = new Set(issuesOf(read.failure.issue).issues.map(({ path }) => path?.[0]));
+  return Object.fromEntries(
+    [...flags].flatMap(([name, text]) => (refused.has(name) ? Option.toArray(Option.map(decodeJsonOption(text), (value) => [name, value] as const)) : [])),
+  );
+};
+
 /**
  * A use case's input from `--name value` and `--name=value` flags, over the fields of an optional
- * `--json '{...}'` object. Flag values are text.
+ * `--json '{...}'` object.
  */
 const inputFromFlags = (
+  entry: UseCaseContract,
   args: ReadonlyArray<string>,
 ): { readonly _tag: "input"; readonly input: Schema.JsonObject } | { readonly _tag: "usage"; readonly message: string } => {
   const flags = readFlags(args);
   if (!flags.ok) return { _tag: "usage", message: flags.message };
   const { json, ...fields } = Object.fromEntries(flags.values);
-  if (json === undefined) return { _tag: "input", input: fields };
-  const decoded = Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject))(json);
+  const decoded = json === undefined ? Option.some({}) : Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject))(json);
   if (Option.isNone(decoded)) return { _tag: "usage", message: "--json must be a JSON object" };
-  return { _tag: "input", input: { ...decoded.value, ...fields } };
+  const input = { ...decoded.value, ...fields };
+  return { _tag: "input", input: { ...input, ...notText(entry, input, flags.values) } };
 };
 
 const cpUsage = [
   "Usage: factorify cp list [--json]",
   "       factorify cp <use-case-id> [--<field> <value> ...] [--json '{...}']",
-  "Flag values are sent as text; give numbers, booleans and lists in --json.",
+  "A flag is read as the use case takes it: as text, or as a number, true, false or a list in JSON.",
 ].join("\n");
 
 const readTextFile = (path: string): Promise<string> =>
@@ -183,22 +209,14 @@ export const runFactorifyCli = async (
     process.env.FACTORIFY_CONTROL_PLANE_URL ||
     "http://127.0.0.1:4310"
   ).replace(/\/$/, "");
-  const token = opts.bearerToken ?? process.env.FACTORIFY_WORKER_TOKEN ?? "";
-  const operatorToken = opts.operatorToken ?? process.env.FACTORIFY_OPERATOR_TOKEN ?? "";
-  const client = makeControlPlaneClient({ baseUrl, ...(opts.fetchImpl ? { fetch: opts.fetchImpl } : {}) });
-  /** The token a use case asks for; an operator's call without an operator token sends the worker's, if any. */
-  const authFor = (entry: UseCaseContract): Record<string, string> => {
-    const sent = entry.auth === "worker-bearer" ? token : operatorToken || token;
-    return sent ? { Authorization: `Bearer ${sent}` } : {};
-  };
-  const send = <C extends UseCaseContract>(
-    entry: C,
-    input: C["input"]["Encoded"],
-    options: ControlPlaneCallOptions = {},
-  ): Promise<Answer> =>
-    Effect.runPromise(
-      Effect.result(client.call(entry, input, { ...options, headers: { ...authFor(entry), ...options.headers }, signal: options.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) })),
-    );
+  const plane = makeControlPlane({
+    baseUrl,
+    workerToken: opts.bearerToken ?? process.env.FACTORIFY_WORKER_TOKEN ?? "",
+    operatorToken: opts.operatorToken ?? process.env.FACTORIFY_OPERATOR_TOKEN ?? "",
+    fetch: opts.fetchImpl,
+  });
+  const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], options?: ControlPlaneCallOptions): Promise<Answer> =>
+    Effect.runPromise(Effect.result(plane.call(entry, input, options)));
 
   const [group, rawSub, rawTarget] = argv;
   /** What a command is about: a queue, run, worker or skill. */
@@ -208,10 +226,19 @@ export const runFactorifyCli = async (
   if (!group || group === "--help" || group === "-h" || group === "help") {
     return printed(
       [
-        "Factorify Operator CLI (Control Plane + Bundled .agents Skill)",
+        "Every day (<run> is a run's id, or the beginning of one):",
+        "  factorify status                     The control plane, each machine with its version, and the queues",
+        "  factorify diagnose [<run>]           Whether everything is set up, or why a run is not moving",
+        "  factorify watch [<run>]              Follow a run until it is over, or everything",
+        "  factorify review [--factory <id>]    What waits for a person",
+        "  factorify approve <run> [--note <why>]",
+        "  factorify reject <run> [--note <why>]",
+        "  factorify send-back <run> --note <what to change> [--to <step>]",
+        "  factorify cancel <run> [--note <why>]",
+        "They speak to a person. For a script they take --json, and --help says more of each.",
         "",
-        "Commands:",
-        "  factorify status | health",
+        "The rest prints what the control plane answers:",
+        "  factorify health",
         "  factorify backup-db",
         "  factorify queues list",
         "  factorify queues push --queue <id> --factory <fid> --file <items.json|items.csv>",
@@ -231,6 +258,9 @@ export const runFactorifyCli = async (
       ].join("\n"),
     );
   }
+
+  const command = COMMANDS.get(group);
+  if (command) return runCommand(command, argv.slice(1), { env: process.env, plane, print: opts.print ?? (() => undefined), stop: opts.stop });
 
   if (group === "skills" && sub === "install") {
     const targetRoot = resolve(getFlag(argv, "--dir") ?? ".agents/skills");
@@ -272,23 +302,6 @@ export const runFactorifyCli = async (
     return toCliResult(await send(cp.admin.checkHealth, {}));
   }
 
-  if (group === "status") {
-    const parts = await Promise.all([
-      send(cp.admin.checkHealth, {}).then((answer) => ({ label: "Health", answer })),
-      send(cp.workers.listWorkers, {}).then((answer) => ({ label: "Workers", answer })),
-      send(cp.queues.listQueues, {}).then((answer) => ({ label: "Queues", answer })),
-    ]);
-    const anyFailed = parts.some((p) => p.answer._tag === "Failure");
-    const stdout = parts
-      .map(({ label, answer }) =>
-        answer._tag === "Success"
-          ? `${label} (${answer.success.status}): ${answer.success.text}`
-          : `${label} (${answer.failure.status}): ${answer.failure.reason === "transport" ? answer.failure.message : answer.failure.text}`,
-      )
-      .join("\n");
-    return { exitCode: anyFailed ? 1 : 0, stdout: `${stdout}\n`, stderr: "" };
-  }
-
   if (group === "backup-db") {
     // The backup (VACUUM INTO, integrity check, R2 upload) runs inside the request.
     return toCliResult(await send(cp.admin.backupDatabase, {}, { signal: AbortSignal.timeout(BACKUP_TIMEOUT_MS) }));
@@ -317,7 +330,7 @@ export const runFactorifyCli = async (
     }
     const entry = findCatalogEntry(sub);
     if (!entry) return misused(`Unknown use case: ${sub}. Run 'factorify cp list' for every id.`);
-    const parsed = inputFromFlags(argv.slice(2));
+    const parsed = inputFromFlags(entry, argv.slice(2));
     if (parsed._tag === "usage") return misused(`${parsed.message}\n${cpUsage}`);
     return toCliResult(await send(entry, parsed.input));
   }
@@ -458,6 +471,8 @@ if (isDirectExec) {
   const stopping = new AbortController();
   // Only a worker needs time to finish or hand back its runs; any other command ends at once.
   if (process.argv[2] === "worker") for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
+  // Whoever read the output, such as `head`, has had enough.
+  else process.stdout.on("error", () => process.exit(1));
   runFactorifyCli(process.argv.slice(2), { stop: stopping.signal, print: (line) => process.stdout.write(`${line}\n`) }).then(
     (res) => {
       // Ending the process sooner drops what a pipe has not taken yet.
