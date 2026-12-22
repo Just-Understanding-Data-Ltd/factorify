@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ago, counted, dollars, duration, errorText, listed, oneLine, sentence } from "./words";
+import { ago, counted, dollars, duration, endedBy, errorText, listed, oneLine, sentence } from "./words";
 
 it.each([
   [0, "a moment"],
@@ -43,4 +43,12 @@ it("says what went wrong once, and ends a sentence once", () => {
     "it did not say why",
   ]);
   expect([sentence("Too long"), sentence("Too long."), sentence("Why?")]).toEqual(["Too long.", "Too long.", "Why?"]);
+});
+
+it("says who stopped a run: whoever asked for it, not who carried it out", () => {
+  expect(endedBy("operator", { reason: "Too late" })).toEqual({ who: "operator", why: "Too late" });
+  expect(endedBy("operator", {})).toEqual({ who: "operator", why: undefined });
+  expect(endedBy("worker:w1", { reason: "cancel_requested", requestedBy: "alice", requestReason: null })).toEqual({ who: "alice", why: undefined });
+  expect(endedBy("worker:w1", { reason: "cancel_requested", requestedBy: "alice", requestReason: "Too late" })).toEqual({ who: "alice", why: "Too late" });
+  expect(endedBy("alice", { reason: "parent_closed" })).toEqual({ who: "alice", why: "the run above it had ended" });
 });

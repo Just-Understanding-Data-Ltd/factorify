@@ -181,7 +181,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
     queues.map(({ id }) => id),
     { ...claimLimits(config), now: new Date(now) },
   );
-  const { events } = yield* deps.instrumentation.listEventsKeyset({ eventType: "backup_completed", limit: 1 });
+  const { events } = yield* deps.instrumentation.listEventsKeyset({ eventTypes: ["backup_completed"], limit: 1 });
   const [backup] = events;
   const waiting: Finding = {
     code: "runs_without_worker",

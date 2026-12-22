@@ -6522,7 +6522,7 @@
             "name": "eventType",
             "in": "query",
             "required": false,
-            "description": "Filter by canonical eventType (e.g. run_created, run_passed)",
+            "description": "Filter by canonical eventType, or several separated by commas (e.g. run_created,run_passed)",
             "schema": {
               "type": "string"
             }

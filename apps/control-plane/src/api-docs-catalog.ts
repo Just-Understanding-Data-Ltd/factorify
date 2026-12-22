@@ -435,7 +435,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     description: `Queries immutable factory_events (schemaVersion ${INSTRUMENTATION_SCHEMA_VERSION}) covering run_created, run_claimed, run_stage_completed, worker_lease_renewed, and UI events.`,
     auth: "tailscale-operator",
     queryParams: [
-      { name: "eventType", description: "Filter by canonical eventType (e.g. run_created, run_passed)" },
+      { name: "eventType", description: "Filter by canonical eventType, or several separated by commas (e.g. run_created,run_passed)" },
       { name: "runId", description: "Filter by run ID" },
       { name: "factoryId", description: "Filter by factory ID" },
       { name: "workerId", description: "Filter by worker ID" },

@@ -18,7 +18,7 @@ import type { RunRow } from "../db/rows";
 import { ControlPlaneError } from "../schemas";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
 import { type ControlPlaneDeps, fromDomainError } from "../use-case";
-import { ago, duration, errorText, listed, sentence } from "../words";
+import { ago, duration, endedBy, errorText, listed, sentence } from "../words";
 import { lastHeardFrom, nameOf, START_WORKER } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
@@ -99,7 +99,9 @@ const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now
 const howToDecide = (run: Run, review: string, { places, target }: ReturnType<typeof waysBack>, isOneOfMany: boolean): string => {
   const command = (verb: string) => `factorify ${verb} ${run.id}${isOneOfMany ? ` --review ${review}` : ""}`;
   if (places.length === 0) return `Decide it: ${command("approve")}, or ${command("reject")}`;
-  const back = target === undefined ? `Name the step with --to: ${listed(places)}` : `That goes back to "${target}", or with --to to any of ${listed(places)}`;
+  const others = places.filter((place) => place !== target);
+  const elsewhere = others.length === 0 ? "" : `, or with --to to ${listed(others)}`;
+  const back = target === undefined ? `Name the step with --to: ${listed(places)}` : `That goes back to "${target}"${elsewhere}`;
   return `Decide it: ${command("approve")}, ${command("reject")}, or ${command("send-back")} --note "what to change". ${back}.`;
 };
 
@@ -205,12 +207,6 @@ const CLOSING_EVENTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   timed_out: ["run_timed_out"],
 };
 
-/** Reasons that nobody wrote, as a person would say them. */
-const REASONS: Readonly<Record<string, string>> = {
-  parent_closed: "the run above it had ended",
-  parent_sent_back: "the run above it went back to an earlier step",
-};
-
 const decodeReason = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -222,10 +218,8 @@ const decodeReason = Schema.decodeUnknownOption(
 );
 
 const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number) {
-  const pages = yield* Effect.forEach(CLOSING_EVENTS[run.status] ?? [], (eventType) =>
-    deps.instrumentation.listEventsKeyset({ runId: run.id, eventType, limit: 1 }),
-  );
-  const closed = pages.flatMap(({ events }) => events).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).at(-1);
+  const { events } = yield* deps.instrumentation.listEventsKeyset({ runId: run.id, eventTypes: CLOSING_EVENTS[run.status] ?? [], limit: 1 });
+  const [closed] = events;
   const at = closed?.occurred_at ?? run.updated_at;
   const when = ago(at, now);
   switch (run.status) {
@@ -247,10 +241,8 @@ const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number)
       return { code: "rejected", text: `${by} rejected it${place} ${when}${note}`, since: at } satisfies Finding;
     }
     default: {
-      const said = Option.getOrUndefined(decodeReason(closed?.payload_json));
-      const reason = said?.requestReason ?? (said?.reason === "cancel_requested" ? undefined : said?.reason) ?? undefined;
-      const why = reason === undefined ? "." : `: ${sentence(REASONS[reason] ?? reason)}`;
-      return { code: run.status, text: `${said?.requestedBy ?? closed?.actor ?? "somebody"} ${run.status} it ${when}${why}`, since: at } satisfies Finding;
+      const { who, why } = endedBy(closed?.actor ?? "somebody", Option.getOrElse(decodeReason(closed?.payload_json), () => ({})));
+      return { code: run.status, text: `${who} ${run.status} it ${when}${why === undefined ? "." : `: ${sentence(why)}`}`, since: at } satisfies Finding;
     }
   }
 });

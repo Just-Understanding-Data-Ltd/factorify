@@ -321,7 +321,7 @@ describe("a run that waits", () => {
       {
         code: "waits_for_review",
         text: 'It has waited 2 hours for a person to decide "approve". It scored 72, and the pass mark is 80.',
-        todo: 'Decide it: factorify approve r1, factorify reject r1, or factorify send-back r1 --note "what to change". That goes back to "write", or with --to to any of write and judge.',
+        todo: 'Decide it: factorify approve r1, factorify reject r1, or factorify send-back r1 --note "what to change". That goes back to "write", or with --to to judge.',
         since: at(0),
       },
     ]);

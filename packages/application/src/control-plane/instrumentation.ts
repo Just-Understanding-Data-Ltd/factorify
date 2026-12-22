@@ -48,6 +48,7 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
       actor: event.actor,
       runId: event.runId ?? null,
       factoryId: event.factoryId ?? null,
+      queueId: event.queueId ?? null,
       stageId: event.stageId ?? null,
       workerId: event.workerId ?? null,
       ...event.payload,
@@ -75,7 +76,7 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
     announce,
 
     listEventsKeyset: (params: {
-      readonly eventType?: string;
+      readonly eventTypes?: ReadonlyArray<string>;
       readonly runId?: string;
       readonly factoryId?: string;
       readonly workerId?: string;

@@ -213,6 +213,8 @@ describe("event use cases", () => {
     expect((await run(eventLog.run(deps, { ...filter, limit: "-4" }))).events).toHaveLength(3);
     const page = await run(eventLog.run(deps, filter));
     expect(page.countsByType).toContainEqual({ event_type: "ui_page_viewed", cnt: 3 });
+    await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_verdict_clicked"), caller: "operator" }));
+    expect((await run(eventLog.run(deps, { eventType: "ui_verdict_clicked, ui_page_viewed" }))).events).toHaveLength(4);
     close();
   });
 });

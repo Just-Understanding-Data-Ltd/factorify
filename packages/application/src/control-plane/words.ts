@@ -44,6 +44,21 @@ export const errorText = (message: string | undefined, signature: string | undef
   return signature === undefined ? oneLine(message) : `${oneLine(message).replace(/\.$/, "")} (${signature})`;
 };
 
+/** Reasons that the control plane writes itself, as a person would say them. */
+const REASONS: Readonly<Record<string, string>> = {
+  parent_closed: "the run above it had ended",
+  parent_sent_back: "the run above it went back to an earlier step",
+};
+
+/** Who stopped a run, and why when they said so, from what the event says that it closed with. */
+export const endedBy = (
+  actor: string,
+  said: { readonly reason?: string | null | undefined; readonly requestedBy?: string | null | undefined; readonly requestReason?: string | null | undefined },
+): { readonly who: string; readonly why: string | undefined } => {
+  const why = said.requestReason ?? (said.reason === "cancel_requested" ? undefined : said.reason) ?? undefined;
+  return { who: said.requestedBy ?? actor, why: why === undefined ? undefined : (REASONS[why] ?? why) };
+};
+
 /** A worker by its id, with the machine it is on. */
 export const workerName = (workerId: string, host: string): string => `${workerId} (${host})`;
 

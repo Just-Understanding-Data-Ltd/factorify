@@ -123,7 +123,7 @@ const RETENTION_BATCH_SIZE = 200;
  */
 const pruneClosedRunHistoryDaily: MaintenanceSweep = (deps, now) =>
   Effect.gen(function* () {
-    const { events } = yield* deps.instrumentation.listEventsKeyset({ eventType: "run_history_pruned", limit: 1 });
+    const { events } = yield* deps.instrumentation.listEventsKeyset({ eventTypes: ["run_history_pruned"], limit: 1 });
     const lastPass = events[0];
     if (lastPass && Date.parse(lastPass.occurred_at) > now.getTime() - RETENTION_EVERY_MS) return;
     const retainDays = deps.configStore.getConfig().retention.closedRunHistoryDays;
