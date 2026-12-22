@@ -2903,6 +2903,7 @@ Response: 200
             "cursor-acp",
             "kiro-acp",
             "opencode-acp",
+            "t3-mcp",
             "openai-compat",
             "acp"
           ]
@@ -3401,6 +3402,7 @@ Response: 200
             "cursor-acp",
             "kiro-acp",
             "opencode-acp",
+            "t3-mcp",
             "openai-compat",
             "acp"
           ]
@@ -3811,6 +3813,7 @@ Response: 200
         "cursor-acp",
         "kiro-acp",
         "opencode-acp",
+        "t3-mcp",
         "openai-compat",
         "acp"
       ]

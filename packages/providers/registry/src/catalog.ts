@@ -10,6 +10,7 @@ import { kiroInfo } from "@tx-agent-kit/provider-kiro/info";
 import { openAiCompatInfo } from "@tx-agent-kit/provider-openai-compat/info";
 import { openCodeInfo } from "@tx-agent-kit/provider-opencode/info";
 import { piInfo } from "@tx-agent-kit/provider-pi/info";
+import { t3Info } from "@tx-agent-kit/provider-t3/info";
 
 /** Every built-in provider, in the order they are shown. */
 export const PROVIDER_CATALOG = [
@@ -20,6 +21,7 @@ export const PROVIDER_CATALOG = [
   cursorInfo,
   kiroInfo,
   openCodeInfo,
+  t3Info,
   openAiCompatInfo,
 ] as const;
 

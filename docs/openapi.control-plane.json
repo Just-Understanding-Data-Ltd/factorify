@@ -1066,6 +1066,7 @@
                   "cursor-acp",
                   "kiro-acp",
                   "opencode-acp",
+                  "t3-mcp",
                   "openai-compat",
                   "acp"
                 ]
@@ -1544,6 +1545,7 @@
                   "cursor-acp",
                   "kiro-acp",
                   "opencode-acp",
+                  "t3-mcp",
                   "openai-compat",
                   "acp"
                 ]
@@ -1929,6 +1931,7 @@
               "cursor-acp",
               "kiro-acp",
               "opencode-acp",
+              "t3-mcp",
               "openai-compat",
               "acp"
             ]

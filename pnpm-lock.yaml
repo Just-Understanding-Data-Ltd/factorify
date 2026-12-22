@@ -585,9 +585,25 @@ importers:
       '@tx-agent-kit/provider-pi':
         specifier: workspace:*
         version: link:../pi
+      '@tx-agent-kit/provider-t3':
+        specifier: workspace:*
+        version: link:../t3
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+
+  packages/providers/t3:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/providers/testing:
     dependencies:

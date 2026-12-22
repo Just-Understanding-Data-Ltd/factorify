@@ -18,6 +18,7 @@
     "@tx-agent-kit/provider-openai-compat": "workspace:*",
     "@tx-agent-kit/provider-opencode": "workspace:*",
     "@tx-agent-kit/provider-pi": "workspace:*",
+    "@tx-agent-kit/provider-t3": "workspace:*",
     "effect": "catalog:"
   }
 }
