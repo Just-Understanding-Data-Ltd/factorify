@@ -1,6 +1,9 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { readStreamLine } from "@tx-agent-kit/provider-core";
 import { turnProcess } from "@tx-agent-kit/provider-core/node";
 import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, turnRequest } from "@tx-agent-kit/provider-testing";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { codexAgent, codexProvider } from "./index";
 
@@ -82,6 +85,20 @@ describe("Codex's command", () => {
       expect(args[args.indexOf('sandbox_mode="read-only"') - 1]).toBe("-c");
       expect(args[args.indexOf("--model") + 1]).toBe("gpt-5.5");
     }
+  });
+});
+
+describe("Codex's sign-in", () => {
+  it("tells a ChatGPT account from an API key, and from neither", async () => {
+    const { host } = turnRequest();
+    mkdirSync(join(host.home, ".codex"));
+    const statusWith = (auth: object) => {
+      writeFileSync(join(host.home, ".codex", "auth.json"), JSON.stringify(auth));
+      return codexProvider.signIn ? Effect.runPromise(codexProvider.signIn.status(host)) : undefined;
+    };
+    expect(await statusWith({ OPENAI_API_KEY: null, tokens: { access_token: "a" } })).toEqual({ oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" });
+    expect(await statusWith({ auth_mode: "apikey", OPENAI_API_KEY: "sk-1", tokens: null })).toEqual({ oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" });
+    expect(await statusWith({ OPENAI_API_KEY: null, tokens: null })).toEqual({ oauthStatus: "unauthenticated", oauthAccount: null });
   });
 });
 

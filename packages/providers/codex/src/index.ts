@@ -8,6 +8,7 @@ import {
   type OptionDescriptor,
   type ProviderModel,
   reasoningOption,
+  type SignInStatus,
   usageEvents,
 } from "@tx-agent-kit/provider-core";
 import { type CliAgent, cliProvider, makeIsolatedHome, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
@@ -16,6 +17,10 @@ import { codexInfo } from "./info";
 
 const EFFORT = "reasoning_effort";
 const SERVICE_TIER = "service_tier";
+
+const decodeAuth = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+/** What `auth.json` holds for a sign-in with an account. */
+const ACCOUNT = ["tokens", "personal_access_token", "agent_identity"];
 
 const decodeCatalog = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -148,11 +153,13 @@ export const codexAgent: CliAgent = {
     hosts: ["auth.openai.com", "chatgpt.com", "openai.com"],
     command: "codex login",
     status: ({ home }) =>
-      statusFromFile(join(home, ".codex", "auth.json"), (text) =>
-        text.includes("token")
-          ? { oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" }
-          : { oauthStatus: "unauthenticated", oauthAccount: null },
-      ),
+      statusFromFile(join(home, ".codex", "auth.json"), (text): SignInStatus => {
+        const auth = Option.getOrElse(decodeAuth(text), (): Schema.JsonObject => ({}));
+        if (ACCOUNT.some((name) => auth[name])) return { oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" };
+        return auth["OPENAI_API_KEY"]
+          ? { oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" }
+          : { oauthStatus: "unauthenticated", oauthAccount: null };
+      }),
   },
 };
 
