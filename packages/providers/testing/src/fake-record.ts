@@ -18,7 +18,7 @@ export type FakeFile =
   /** Printed instead when it is started with the argument in `listingArgument`, to say which models it has. */
   | "listing"
   | "listingArgument"
-  /** What a test wrote for fake-acp.ts. */
+  /** What a test wrote for fake-acp.ts or fake-talk.ts. */
   | "plan";
 
 export const [, , folder = "", ...args] = process.argv;

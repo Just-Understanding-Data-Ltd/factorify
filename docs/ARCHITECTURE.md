@@ -61,7 +61,7 @@ A turn is checked against its own model before its prompt is sent, and a setting
 ### Adding one
 
 1. Make `packages/providers/<name>` with an `info.ts` (its id, name, protocol and default model, as plain data) and an `index.ts`. The id and protocol are stored, so they never change.
-   - A program started once per turn: pass its command, how to read a line of its output and how it signs in to `cliProvider` (`provider-core/node`).
+   - A program started once per turn: pass its command, how to read a line of its output and how it signs in to `cliProvider` (`provider-core/node`). One that is talked to while its turn runs, as pi is in its RPC mode, has `hear` in place of `readLine`: it reads a line, may answer it, and says when the turn is over.
    - A program that speaks the [Agent Client Protocol](https://agentclientprotocol.com): pass its command to `acpProvider` (`provider-acp`), with the `safeguards` that keep it from acting unasked. Its models and settings come from its sessions.
    - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` calls a service, and `packages/providers/t3` a server on the worker's machine.
 2. Name each setting's real flag or field in `turn`, and list the models with `listModels`. Check them against the program's `--help` or its current documentation, and leave out what you cannot confirm.

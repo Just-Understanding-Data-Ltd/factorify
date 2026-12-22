@@ -59,13 +59,6 @@ const RawUsage = Schema.Struct({
   thinking_tokens: lenient(Schema.Number),
   cache_read_tokens: lenient(Schema.Number),
   total_tokens: lenient(Schema.Number),
-  input: lenient(Schema.Number),
-  output: lenient(Schema.Number),
-  cacheRead: lenient(Schema.Number),
-  cacheWrite: lenient(Schema.Number),
-  reasoning: lenient(Schema.Number),
-  totalTokens: lenient(Schema.Number),
-  cost: lenient(Schema.Struct({ total: lenient(Schema.Number) })),
 });
 type RawUsage = typeof RawUsage.Type;
 
@@ -84,7 +77,6 @@ const RawJsonObj = Schema.Struct({
   subtype: lenient(Schema.String),
   is_error: lenient(Schema.Boolean),
   total_cost_usd: lenient(Schema.Number),
-  id: lenient(Schema.String),
   session_id: lenient(Schema.String),
   thread_id: lenient(Schema.String),
   conversation_id: lenient(Schema.String),
@@ -110,13 +102,6 @@ const RawJsonObj = Schema.Struct({
       thought_delta: lenient(Schema.String),
       tool_name: lenient(Schema.String),
       usage: lenient(RawUsage),
-    }),
-  ),
-  assistantMessageEvent: lenient(
-    Schema.Struct({
-      type: lenient(Schema.String),
-      delta: lenient(Schema.String),
-      contentIndex: lenient(Schema.Number),
     }),
   ),
   error: lenient(Schema.Union([Schema.Struct({ message: lenient(Schema.String) }), Schema.String])),
@@ -149,8 +134,6 @@ const RawJsonObj = Schema.Struct({
         role: lenient(Schema.String),
         content: lenient(Schema.Union([Schema.String, Schema.Array(RawContentBlock)])),
         usage: lenient(RawUsage),
-        stopReason: lenient(Schema.String),
-        errorMessage: lenient(Schema.String),
       }),
     ]),
   ),
@@ -186,16 +169,15 @@ export const usageEvents = (turnId: string, u: RawUsage | undefined): ReadonlyAr
   if (!u) return [];
   const used =
     u.total_tokens ??
-    u.totalTokens ??
-    (u.input_tokens ?? u.input ?? 0) +
-      (u.cache_creation_input_tokens ?? u.cacheWrite ?? 0) +
+    (u.input_tokens ?? 0) +
+      (u.cache_creation_input_tokens ?? 0) +
       // Codex's cached_input_tokens are part of input_tokens (OpenAI semantics); Claude's
-      // cache_read_input_tokens and pi's cacheRead are not, so only those are added.
-      (u.cache_read_input_tokens ?? (u.cached_input_tokens !== undefined ? 0 : (u.cache_read_tokens ?? u.cacheRead ?? 0))) +
-      (u.output_tokens ?? u.output ?? 0);
+      // cache_read_input_tokens are not, so only those are added.
+      (u.cache_read_input_tokens ?? (u.cached_input_tokens !== undefined ? 0 : (u.cache_read_tokens ?? 0))) +
+      (u.output_tokens ?? 0);
   if (used <= 0) return [];
-  const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? u.cache_read_tokens ?? u.cacheRead;
-  const reasoning = u.thinking_tokens ?? u.reasoning;
+  const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? u.cache_read_tokens;
+  const reasoning = u.thinking_tokens;
   return [{
     itemId: `${turnId}_usage`,
     itemType: "token_usage",
@@ -247,7 +229,6 @@ const nativeSessionIdOf = (line: AgentLine): string | undefined =>
   line.conversation_id ||
   line.step_update?.conversation_id ||
   (typeof line.result === "object" ? line.result.conversation_id : undefined) ||
-  (line.type === "session" ? line.id : undefined) ||
   undefined;
 
 const errorTextOf = ({ error, message }: AgentLine): string =>

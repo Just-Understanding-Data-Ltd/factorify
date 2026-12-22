@@ -4,6 +4,7 @@ import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sd
 import type { ProviderInstance, ProviderSetup } from "@tx-agent-kit/provider-core";
 import type { AcpPlan, WrittenPlan } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
+import type { TalkPlan } from "./talk-plan";
 
 export type { SessionConfigOption, SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk";
 
@@ -89,6 +90,24 @@ export const cliStandIn =
       ...(scene === "hangs" ? { hangs: "" } : {}),
       ...(listing ? { listingArgument: listing.argument, listing: text(listing.lines.map((line) => JSON.stringify(line))) } : {}),
     });
+  };
+
+/** What a program that is talked to answers each command with, by the command's `type`. */
+export interface Talk extends Omit<TalkPlan, "answers"> {
+  readonly answers: Readonly<Record<string, ReadonlyArray<object>>>;
+}
+
+/** Stand in for a program that is talked to in JSON lines while its turn runs. */
+export const talkingStandIn =
+  (talks: Readonly<Record<Exclude<Scene, "answers among garbage">, Talk>>) =>
+  (scene: Scene, dir: string): StandIn => {
+    const isGarbled = scene === "answers among garbage";
+    const { answers, ...talk } = talks[isGarbled ? "answers" : scene];
+    const printed = Object.entries(answers).map(([type, lines]): readonly [string, ReadonlyArray<string>] => [
+      type,
+      lines.flatMap((line) => [...(isGarbled ? GARBAGE : []), JSON.stringify(line)]),
+    ]);
+    return program(dir, "fake-talk.ts", { plan: JSON.stringify({ ...talk, answers: Object.fromEntries(printed) } satisfies TalkPlan) });
   };
 
 const say = (text: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text } });
