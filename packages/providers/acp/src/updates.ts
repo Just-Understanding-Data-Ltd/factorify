@@ -1,6 +1,7 @@
+import type { ToolCallStatus, ToolKind } from "@agentclientprotocol/sdk";
 import { type LineEvents, messageEvent, millicentsOf, type NormalizedStreamEvent } from "@tx-agent-kit/provider-core";
 import { Option, type Schema } from "effect";
-import { decodeChunk, decodeToolCall, decodeUpdate, decodeUsage, type ToolCall } from "./wire";
+import { type Chunk, decodeUpdate, type ToolCall, type Usage } from "./wire";
 
 const ITEM_TYPES: Readonly<Record<string, NormalizedStreamEvent["itemType"]>> = {
   execute: "command_execution",
@@ -9,9 +10,12 @@ const ITEM_TYPES: Readonly<Record<string, NormalizedStreamEvent["itemType"]>> = 
   move: "file_change",
   search: "web_search",
   fetch: "web_search",
-};
+} satisfies { readonly [K in ToolKind]?: NormalizedStreamEvent["itemType"] };
 
-const STATUSES: Readonly<Record<string, NormalizedStreamEvent["status"]>> = { completed: "completed", failed: "failed" };
+const STATUSES: Readonly<Record<string, NormalizedStreamEvent["status"]>> = {
+  completed: "completed",
+  failed: "failed",
+} satisfies { readonly [S in ToolCallStatus]?: NormalizedStreamEvent["status"] };
 
 const detailOf = ({ content, rawInput }: ToolCall): string => {
   const said = (content ?? []).flatMap((part) => (part.content?.text ? [part.content.text] : part.path ? [part.path] : []));
@@ -35,27 +39,23 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
   // The protocol says what the whole conversation has cost, so a turn's cost is what it added.
   let costBefore: number | undefined;
 
-  const readMessage = (update: Schema.JsonObject): LineEvents | undefined => {
-    const chunk = Option.getOrUndefined(decodeChunk(update));
-    const text = chunk?.content.text;
+  const readMessage = ({ content: { text }, messageId: of }: Chunk): LineEvents | undefined => {
     if (!text) return undefined;
-    if (chunk?.messageId !== messageId) answer = "";
-    messageId = chunk?.messageId;
+    if (of !== messageId) answer = "";
+    messageId = of;
     answer += text;
     return { assistantDelta: text, finalAssistantText: answer, events: [messageEvent(turnId, text, { append: true })] };
   };
 
-  const readThought = (update: Schema.JsonObject): LineEvents | undefined => {
-    const text = Option.getOrUndefined(decodeChunk(update))?.content.text;
+  const readThought = ({ content: { text } }: Chunk): LineEvents | undefined => {
     if (!text) return undefined;
     return {
       events: [{ itemId: `${turnId}_think`, itemType: "reasoning", status: "inProgress", title: "Thinking", detailText: text, appendDelta: true }],
     };
   };
 
-  const readTool = (update: Schema.JsonObject): LineEvents | undefined => {
-    const changed = Option.getOrUndefined(decodeToolCall(update));
-    if (changed?.toolCallId === undefined) return undefined;
+  const readTool = (changed: ToolCall): LineEvents | undefined => {
+    if (changed.toolCallId === undefined) return undefined;
     // The agent's last message is its answer, and text after a new tool call starts another one.
     if (!tools.has(changed.toolCallId)) answer = "";
     const tool = { ...tools.get(changed.toolCallId), ...changed };
@@ -73,9 +73,7 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
     };
   };
 
-  const readUsage = (update: Schema.JsonObject): LineEvents | undefined => {
-    const usage = Option.getOrUndefined(decodeUsage(update));
-    if (usage === undefined) return undefined;
+  const readUsage = (usage: Usage): LineEvents | undefined => {
     const spent = usage.cost?.currency === "USD" ? usage.cost.amount : undefined;
     if (sessionId === undefined) {
       costBefore = spent ?? costBefore;
@@ -109,12 +107,13 @@ export const makeUpdateReader = (turnId: string): UpdateReader => {
       const decoded = params === undefined ? undefined : Option.getOrUndefined(decodeUpdate(params));
       if (decoded === undefined) return undefined;
       const { update } = decoded;
-      const kind = update["sessionUpdate"];
-      if (kind === "usage_update" && (sessionId === undefined || decoded.sessionId === sessionId)) return readUsage(update);
-      if (decoded.sessionId !== sessionId) return undefined;
-      if (kind === "agent_message_chunk") return readMessage(update);
-      if (kind === "agent_thought_chunk") return readThought(update);
-      return kind === "tool_call" || kind === "tool_call_update" ? readTool(update) : undefined;
+      const isOurs = decoded.sessionId === sessionId;
+      // What its conversation has cost may come before the conversation is open.
+      if (update.sessionUpdate === "usage_update") return isOurs || sessionId === undefined ? readUsage(update) : undefined;
+      if (!isOurs) return undefined;
+      if (update.sessionUpdate === "agent_message_chunk") return readMessage(update);
+      if (update.sessionUpdate === "agent_thought_chunk") return readThought(update);
+      return update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update" ? readTool(update) : undefined;
     },
   };
 };
