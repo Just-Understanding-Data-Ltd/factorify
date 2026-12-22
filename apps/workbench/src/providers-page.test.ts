@@ -1,4 +1,6 @@
+import { Head } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { WorkbenchApiError } from "./domain/errors";
 import { ProvidersPage } from "./pages/providers-page";
@@ -20,5 +22,22 @@ describe("the provider settings", () => {
       .fail(DeleteProviderCommand, new WorkbenchApiError({ status: 500, message: "Busy", path: "/" }));
     scene.expect(apiKey).toHaveValue("");
     expect(scene.pending).toEqual([]);
+  });
+
+  it("name the page in the browser's tab", () => {
+    expect(Story.head(HtmlScene.start(ProvidersPage, {}).current)).toEqual([Head.title("Providers | Factorify")]);
+  });
+
+  it("offer a sign-in only where one can be started from here, and else say how it signs in", () => {
+    const open = (protocol: string) =>
+      HtmlScene.start(ProvidersPage, {}).loaded("providers", [providerView("team", { protocol, authMode: "oauth", isBuiltin: false })]);
+    for (const protocol of ["claude-agent-rpc", "acp", "pi-rpc"]) open(protocol).expect(button("Sign In with OAuth")).toExist();
+    for (const [protocol, sentence] of [
+      ["t3-mcp", "by itself on its first turn"],
+      ["opencode-acp", "opencode auth login"],
+      ["openai-compat", "has no sign-in"],
+    ] as const) {
+      open(protocol).expect(button("Sign In with OAuth")).toBeAbsent().expect(Locator.text(sentence)).toExist();
+    }
   });
 });
