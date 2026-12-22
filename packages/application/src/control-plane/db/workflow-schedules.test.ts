@@ -1,9 +1,11 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { makeWorkflowSchedules } from "@tx-agent-kit/factories";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { must } from "@tx-agent-kit/testing/testing";
 import { tickSchedules } from "../maintenance";
+import { queueRules } from "../queue-limit";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
 import type { SqliteDb } from "./sqlite";
 import { openTestDb } from "../use-cases/testing";
@@ -304,7 +306,7 @@ describe("workflow schedules on the control-plane database", () => {
       deps.workerRegistry.register({ workerId: "w1", hostSlug: "studio", name: "w1", capabilities: [], workflows: ["article@1"], maxConcurrency: 4 }),
     );
     const job = must(
-      await Effect.runPromise(deps.execRepo.claimNextRun("w1", { leaseTtlSec: 3600, dailySpendCapMillicents: null, now: new Date() })),
+      await Effect.runPromise(deps.execRepo.claimNextRun("w1", { leaseTtlSec: 3600, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now: new Date() })),
       "a claimed run",
     ).job;
     const [sleeping, queued] = earlier.filter((id) => id !== job.id);

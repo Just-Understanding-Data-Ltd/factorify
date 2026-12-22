@@ -50,7 +50,7 @@ slow_step_factor = 0
 - **It grows** by one with every good run while the queue is full, starting at one. Once something has been too much, it takes `grow_after_runs` good runs. It never passes `max_concurrency`.
 - **It shrinks** to `shrink_factor` of what it was when a run fails because of a rate limit, an overloaded or unreachable service, a timeout or a lack of memory. A bad answer, a low score, a spend limit or a cancellation does not shrink it, and neither does a run that fails because its child run did: the child has already counted.
 - **It then stays** where it is for `cooldown_sec`. Runs that had started before it shrank do not shrink it again.
-- **It does not pause** for such a failure while the run will be tried again. Without adaptive queues, `andon_consecutive_failures` runs that meet the same rate limit pause their queue. With them, the queue runs less at once instead, and only a run that fails for good counts towards the pause.
+- **It does not count** such a failure as one of `andon_consecutive_failures` identical ones while the run will be tried again.
 
 `slow_step_factor = 3` also shrinks a queue when a run's steps took three times as long as they usually do for that factory and arm. It needs five earlier runs that passed to compare with. Use it only for factories whose steps always take about as long: where some films are short and others long, the long ones would keep the limit low. It is `0`, which is off, unless you set it.
 

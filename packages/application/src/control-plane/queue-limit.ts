@@ -1,8 +1,14 @@
 /** An adaptive queue's limit after one of its attempts ended: what the attempt says, and the event of a change. */
 import type { FactorifyConfig } from "@tx-agent-kit/config";
 import { appendFactoryEvent, attemptStartedAt, failedByChild, type FactoryEventEnvelope, makeFactoryEventEnvelope, stepPace } from "@tx-agent-kit/factory-runs";
-import { adjustQueueLimit, classifyErrorSignal, type CongestionSignal, isSlow } from "@tx-agent-kit/queues";
+import { adjustQueueLimit, classifyErrorSignal, type CongestionSignal, isSlow, type QueueRules } from "@tx-agent-kit/queues";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+
+/** What the operator's settings say about how much of a queue may run at once. */
+export const queueRules = ({ adaptiveQueues, alerts }: FactorifyConfig): QueueRules => ({
+  adaptive: adaptiveQueues.enabled,
+  repeatedFailures: alerts.andonConsecutiveFailures,
+});
 
 /**
  * What a run's failure says about how much the outside can take. A child run's failure has told its own

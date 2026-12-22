@@ -91,7 +91,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 ```
 
 - **Run:** one item going through a factory's workflow. Its journal holds every finished step.
-- **Queue:** where runs wait. It has its own concurrency limit, and pauses itself after repeated identical failures.
+- **Queue:** where runs wait. It has its own concurrency limit and never stops by itself: after repeated identical failures you get an alert, and it runs one at a time until a run passes.
 - **Lease:** a worker's time-limited hold on a run. When the worker disappears, another one carries on.
 - **Bandit:** sends more runs to the arms that do better.
 

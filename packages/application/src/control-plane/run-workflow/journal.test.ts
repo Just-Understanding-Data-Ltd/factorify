@@ -4,7 +4,7 @@ import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { registerVerticalPlugin } from "../plugins";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { resumeRun } from "../use-cases/runs";
-import { factory, failed, later, NEVER_PAUSES, ok, reopen, t, useWorkflowTest } from "./testing";
+import { factory, failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 
 useWorkflowTest();
 
@@ -149,7 +149,7 @@ describe("going back", () => {
 
   // @spec INV-WF-010
   it("gives a step its full number of attempts again after a resume", () => Effect.runPromise(Effect.gen(function* () {
-    yield* reopen(NEVER_PAUSES);
+    yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const attempts = Array.from({ length: defaultFactorifyConfig.retry.maxAttempts }, (_, n) => n);
     const tryAll = Effect.fnUntraced(function* () {
@@ -172,7 +172,7 @@ describe("going back", () => {
 
   // @spec INV-WF-010
   it("does not count the tries an earlier step needed against the next one", () => Effect.runPromise(Effect.gen(function* () {
-    yield* reopen(NEVER_PAUSES);
+    yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const busy = { signature: "http_503", message: "busy" };
     for (let n = 1; n < defaultFactorifyConfig.retry.maxAttempts; n += 1) {

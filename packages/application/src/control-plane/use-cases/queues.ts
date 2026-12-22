@@ -3,6 +3,7 @@
  * proposals) and pausing, resuming or draining them. Every change is audited and announced.
  */
 import { Effect } from "effect";
+import { queueRules } from "../queue-limit";
 import { parseCsvToItems } from "../queues-andon";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, useCase } from "../use-case";
@@ -13,7 +14,7 @@ const QUEUE_ID = /^[a-zA-Z0-9._:-]{1,64}$/;
 export const listQueues = useCase({
   ...contract.listQueues,
   deps: ["execRepo", "configStore"],
-  run: (deps) => deps.execRepo.listQueues(deps.configStore.getConfig().adaptiveQueues.enabled).pipe(Effect.map((queues) => ({ queues }))),
+  run: (deps) => deps.execRepo.listQueues(queueRules(deps.configStore.getConfig())).pipe(Effect.map((queues) => ({ queues }))),
 });
 
 export const createQueue = useCase({
