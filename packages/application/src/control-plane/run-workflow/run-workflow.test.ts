@@ -23,6 +23,10 @@ afterEach(() => {
 
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
+/** Put a run down for another version of the article workflow, or for no workflow at all. */
+const pinTo = (runId: string, version: number | null) =>
+  t.db.raw.prepare(`UPDATE factory_runs SET manifest_json = ? WHERE id = ?`).run(JSON.stringify(version ? { workflow: { name: "article", version } } : {}), runId);
+
 describe("opening a run", () => {
   it("gives the worker the input, arm, rubric and pass mark, and every finished entry on a later attempt", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1", "fac", { topic: "tides" });
@@ -46,9 +50,10 @@ describe("opening a run", () => {
   })));
 
   // @spec INV-WF-006
-  it("refuses a run of stages, a missing run and a worker without the lease", () => Effect.runPromise(Effect.gen(function* () {
-    yield* t.push("r1", "stages");
+  it("refuses a run without a workflow, a missing run and a worker without the lease", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
     const run = yield* t.take("r1");
+    pinTo("r1", null);
     const open = (runId: string, workerId = "w1", attempt = run.attempt) => t.code(t.deps.runWorkflow.open(workerId, { runId, attempt }));
     expect(yield* open("r1")).toBe("bad_request");
     expect(yield* open("nope")).toBe("not_found");
@@ -303,15 +308,19 @@ describe("claiming", () => {
 
   // @spec INV-WF-024
   it("skips runs a worker cannot take without holding back the ones after them", () => Effect.runPromise(Effect.gen(function* () {
-    yield* t.register("stages-only", { workflows: [] });
-    yield* t.push("r1");
-    later(1000);
-    yield* t.push("r2", "stages");
-    expect((yield* t.claim("stages-only"))?.id).toBe("r2");
-    later(1000);
-    yield* t.push("r3", "stages");
+    yield* t.register("next", { workflows: ["article@2"] });
+    for (const id of ["none", "r1", "r2", "r3"]) {
+      yield* t.push(id);
+      later(1000);
+    }
+    pinTo("none", null);
+    pinTo("r2", 2);
+    expect((yield* t.claim("next"))?.id).toBe("r2");
+    expect(yield* t.claim("next")).toBeNull();
     expect((yield* t.claim("w1"))?.id).toBe("r1");
     expect((yield* t.claim("w1"))?.id).toBe("r3");
+    // Nothing could carry out a run without a workflow, so no worker is handed it.
+    expect(yield* t.claim("w1")).toBeNull();
   })));
 
   // @spec INV-WF-026
@@ -465,6 +474,29 @@ describe("control of a run", () => {
     expect(t.runRow("r1").status).toBe("passed");
   })));
 
+  it("closes an operator's message that no step was left to answer, once its workflow has finished", () => Effect.runPromise(Effect.gen(function* () {
+    const say = (sessionId: string, role: string, contentText: string, metadataJson?: string) =>
+      t.deps.agentTranscripts.recordMessage("r1", { sessionId, stageId: sessionId, role, contentText, metadataJson });
+    const lastSaid = (sessionId: string) =>
+      t.deps.agentTranscripts.listMessages("r1", { sessionId }).pipe(Effect.map((messages) => messages.at(-1)));
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* say("draft", "user", "Shorter, please");
+    yield* say("chat", "user", "Hello?");
+    yield* say("chat", "assistant", "Hello.");
+    yield* say("plan", "user", "Plan it", '{"askedBy":"factory"}');
+    // A run that failed can be resumed, and its step then answers.
+    yield* run.finish(failed("bad_key"));
+    expect(yield* lastSaid("draft")).toMatchObject({ role: "user" });
+    yield* resumeRun.run(t.deps, { runId: "r1" });
+    expect(yield* (yield* t.take("r1")).finish()).toBe("passed");
+    const note = yield* lastSaid("draft");
+    expect(note).toMatchObject({ role: "system", turn_index: 1 });
+    expect(note?.content_text).toContain("no step was left to answer");
+    expect(yield* lastSaid("chat")).toMatchObject({ role: "assistant" });
+    expect(yield* lastSaid("plan")).toMatchObject({ role: "user" });
+  })));
+
   it("keeps whom a step asked and with which settings, also when it failed", () => Effect.runPromise(Effect.gen(function* () {
     const agents = [
       { agent: "writer", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true } },
@@ -535,9 +567,11 @@ describe("resuming", () => {
     expect((yield* t.entries("r1")).filter((e) => e.name === "text").map((e) => e.status)).toEqual(["forgotten", "completed"]);
   })));
 
-  it("refuses a run of stages that names no stage", () => Effect.runPromise(Effect.gen(function* () {
-    yield* t.push("r1", "stages");
+  it("refuses a finished run that was made of stages, whether or not it names one", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
     yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
-    expect(yield* t.code(resumeRun.run(t.deps, { runId: "r1" }))).toBe("bad_request");
+    t.db.raw.exec(`UPDATE factory_runs SET manifest_json = '{"stageIds":["write"]}' WHERE id = 'r1'`);
+    for (const from of [{}, { fromStage: "write" }]) expect(yield* t.code(resumeRun.run(t.deps, { runId: "r1", ...from }))).toBe("bad_request");
+    expect(t.runRow("r1").status).toBe("terminated");
   })));
 });

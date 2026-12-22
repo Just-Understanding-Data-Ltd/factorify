@@ -2,14 +2,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { buildR2SignedRequest } from "@tx-agent-kit/application/control-plane";
-import { Claimed, Enqueued, must, readJson, testServers } from "./test-http";
+import { articleWorker, Enqueued, must, readJson, testServers } from "./test-http";
 
 describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, AnnotationView)", () => {
-  const { boot, stagedVerticals } = testServers();
+  const { boot } = testServers();
 
   it("runs full worker lifecycle, CSV bulk push, SessionStore mapping, Approval suspend/resume, AnnotationView customization, Andon Cord, and WAL backup", async () => {
     const { srv, base, dir } = await boot({
-      verticalsDir: stagedVerticals(),
       workerBearerToken: "secret-tok",
     });
 
@@ -26,7 +25,7 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
     // 2. Worker auth + register + heartbeat
     const unauth = await fetch(`${base}/v1/workers/register`, {
       method: "POST",
-      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"] }),
+      body: JSON.stringify({ workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"], workflows: ["article@1"] }),
     });
     expect(unauth.status).toBe(401);
 
@@ -38,6 +37,7 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
         hostSlug: "gpu-worker",
         name: "GPU Worker",
         capabilities: ["gpu:heavy", "render", "agent-bridge"],
+        workflows: ["article@1"],
         maxConcurrency: 3,
       }),
     });
@@ -55,75 +55,39 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
     expect(pushRes.enqueued).toHaveLength(2);
     expect(pushRes.skippedDuplicates).toBe(1);
 
-    // 4. Durable activity memoization survives replay
-    let execCount = 0;
+    // 4. A finished step answers from the journal: it is not done again
     const run1 = must(pushRes.enqueued[0], "an enqueued run");
-    const actA = await Effect.runPromise(
-      srv.workflow.runDurableActivity({
-        runId: run1,
-        activityName: "tts",
-        idempotencyKey: `${run1}:tts:v1`,
-        result: Schema.Struct({ audioUri: Schema.String }),
-        execute: Effect.sync(() => {
-          execCount += 1;
-          return { audioUri: "r2://factorify-artifacts/a.mp3" };
-        }),
-      }),
-    );
-    const actB = await Effect.runPromise(
-      srv.workflow.runDurableActivity({
-        runId: run1,
-        activityName: "tts",
-        idempotencyKey: `${run1}:tts:v1`,
-        result: Schema.Struct({ audioUri: Schema.String }),
-        execute: Effect.sync(() => {
-          execCount += 1;
-          return { audioUri: "should-not-run" };
-        }),
-      }),
-    );
-    expect(execCount).toBe(1);
-    expect(actA.replayed).toBe(false);
-    expect(actB.replayed).toBe(true);
-    expect(actB.value.audioUri).toBe("r2://factorify-artifacts/a.mp3");
+    const worker = articleWorker(base, "studio-1", "secret-tok");
+    expect((await worker.claim())?.id).toBe(run1);
+    const draft = { ok: true, value: "The draft" };
+    expect(await worker.call("start-step", run1, 1, { name: "draft", kind: "step" })).toMatchObject({ next: "run" });
+    await worker.call("finish-step", run1, 1, { name: "draft", kind: "step", outcome: draft, durationMs: 5 });
+    expect(await worker.call("start-step", run1, 1, { name: "draft", kind: "step" })).toEqual({ next: "finished", outcome: draft });
+    // Finishing it a second time answers with what was saved first.
+    expect(
+      await worker.call("finish-step", run1, 1, { name: "draft", kind: "step", outcome: { ok: true, value: "Another" }, durationMs: 5 }),
+    ).toEqual({ next: "continue", outcome: draft });
 
-    // 5. needs_human_approve suspends at zero cost and resumes via POST /v1/approvals/:id/resolve.
-    // Only a running run reaches an approval gate (INV-DUR-016): the worker claims it first.
-    const claimedRun1 = await readJson(
-      fetch(`${base}/v1/workers/studio-1/claim`, {
+    // 5. A review puts the run down without a worker, and POST /v1/approvals/:id/resolve queues it again
+    const review = { wait: { kind: "review", name: "human-review" } };
+    expect(await worker.call("ask-wait", run1, 1, review)).toEqual({ state: "waiting" });
+    expect(await worker.call("leave-run", run1, 1, { because: { reason: "waiting", names: ["human-review"] } })).toEqual({
+      status: "waiting-human-review",
+    });
+    const { approvals } = await readJson(
+      fetch(`${base}/v1/approvals`),
+      Schema.Struct({ approvals: Schema.Array(Schema.Struct({ id: Schema.String, run_id: Schema.String })) }),
+    );
+    expect(approvals.map((gate) => gate.run_id)).toEqual([run1]);
+    const res = await readJson(
+      fetch(`${base}/v1/approvals/${must(approvals[0], "a pending approval").id}/resolve`, {
         method: "POST",
-        headers: { Authorization: "Bearer secret-tok" },
-        body: "{}",
+        body: JSON.stringify({ decision: "approved", reviewer: "reviewer@example.com", note: "Looks sharp" }),
       }),
-      Claimed,
+      Schema.Struct({ ok: Schema.Boolean, nextStatus: Schema.String }),
     );
-    expect(claimedRun1.job?.id).toBe(run1);
-    const gate = await Effect.runPromise(
-      srv.workflow.enterApprovalGate({
-        runId: run1,
-        factoryId: "example-editorial",
-        gateId: "human-review",
-        gate: { mode: "needs_human_approve" },
-        metrics: { rubricScore0to100: 91, blockerCount: 0, deterministicPassed: true },
-      }),
-    );
-    expect(gate.status).toBe("suspended");
-    if (gate.status === "suspended") {
-      const res = await readJson(
-        fetch(`${base}/v1/approvals/${gate.approvalId}/resolve`, {
-          method: "POST",
-          body: JSON.stringify({
-            decision: "approved",
-            reviewer: "reviewer@example.com",
-            note: "Looks sharp",
-          }),
-        }),
-        Schema.Struct({ ok: Schema.Boolean, nextStatus: Schema.String }),
-      );
-      expect(res.ok).toBe(true);
-      // The factory still has its publish stage to do.
-      expect(res.nextStatus).toBe("queued");
-    }
+    // The workflow carries on from the answer.
+    expect(res).toEqual({ ok: true, nextStatus: "queued" });
 
     // 6. Changeable Annotation Dashboard (GET -> PUT -> GET -> Reset)
     const putView = await fetch(`${base}/v1/factories/example-editorial/annotation-view`, {
@@ -208,32 +172,12 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
     );
     let triggered = false;
     for (const pushedId of push3.enqueued) {
-      const claimed = await readJson(
-        fetch(`${base}/v1/workers/studio-1/claim`, {
-          method: "POST",
-          headers: { Authorization: "Bearer secret-tok" },
-          body: "{}",
-        }),
-        Claimed,
-      );
-      const rid = claimed.job?.id ?? pushedId;
-      const comp = await readJson(
-        fetch(`${base}/v1/workers/studio-1/complete`, {
-          method: "POST",
-          headers: { Authorization: "Bearer secret-tok" },
-          body: JSON.stringify({
-            runId: rid,
-            attempt: claimed.job?.attempts,
-            stageId: "render",
-            ok: false,
-            durationMs: 1200,
-            errorSignature: "chromium_oom",
-            errorMessage: "OOM in render",
-          }),
-        }),
-        Schema.Struct({ andonTriggered: Schema.Boolean }),
-      );
-      if (comp.andonTriggered) triggered = true;
+      const job = must(await worker.claim(), "a claimed run");
+      expect(job.id).toBe(pushedId);
+      await worker.call("finish-run", job.id, job.attempts, {
+        outcome: { ok: false, error: { signature: "chromium_oom", message: "OOM in render" } },
+      });
+      triggered = (await Effect.runPromise(srv.execRepo.getQueue("andon-q")))?.status === "paused";
     }
     expect(triggered).toBe(true);
     const qAfter = await Effect.runPromise(srv.execRepo.getQueue("andon-q"));

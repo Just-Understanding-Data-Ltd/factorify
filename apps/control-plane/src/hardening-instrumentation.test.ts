@@ -73,7 +73,7 @@ describe("Hardening and instrumentation", () => {
       await fetch(`${base}/v1/workers/register`, {
         method: "POST",
         headers: wAuth,
-        body: JSON.stringify({ workerId: wid, hostSlug: "h1", name: wid, capabilities: ["render"] }),
+        body: JSON.stringify({ workerId: wid, hostSlug: "h1", name: wid, capabilities: ["render"], workflows: ["article@1"] }),
       });
     }
     const claim = await readJson(
@@ -139,7 +139,6 @@ describe("Hardening and instrumentation", () => {
     const types = evtLog.events.map((e) => e.event_type);
     expect(types).toContain("run_created");
     expect(types).toContain("run_claimed");
-    expect(types).toContain("run_stage_completed");
     expect(types).toContain("run_passed");
     expect(types).toContain("intermediate_evicted");
     expect(evtLog.events.every((e) => e.schema_version === "1.0.0")).toBe(true);

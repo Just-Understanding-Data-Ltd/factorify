@@ -293,12 +293,4 @@ describe("a run of a typed workflow", () => {
     const { cp, until } = await shift({ jobs: [claimedRun("run_a", { name: "coffee", version: 1 })] });
     await until(() => expect(completions(cp)).toMatchObject([{ errorSignature: "workflow_not_loaded", retryable: true }]));
   });
-
-  it("fails at once, and says what to do, when it was made of stages", async () => {
-    const run = { ...claimedRun("run_a"), manifest_json: JSON.stringify({ stagePlan: [{ id: "draft", kind: "generate", run: { command: ["true"] } }] }) };
-    const { cp, until } = await shift({ jobs: [run] });
-    await until(() => expect(completions(cp)).toMatchObject([{ errorSignature: "stages_removed" }]));
-    expect(completions(cp)).not.toMatchObject([{ retryable: true }]);
-    expect(JSON.stringify(completions(cp))).toContain("Queue it again");
-  });
 });

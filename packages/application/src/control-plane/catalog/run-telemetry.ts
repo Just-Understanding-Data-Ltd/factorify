@@ -5,7 +5,7 @@ import { RunIdInput } from "./runs";
 
 export const listRuns = contract({
   id: "runs.list",
-  summary: "Page through runs, newest first, filtered by factory, status, bucket, stage, parent or text.",
+  summary: "Page through runs, newest first, filtered by factory, status, bucket, step, parent or text.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs" },
   input: Schema.Struct({
@@ -31,14 +31,6 @@ export const listRunSpans = contract({
   input: Schema.Struct({ ...RunIdInput.fields, format: Schema.optional(Schema.String) }),
 });
 
-export const getRunDag = contract({
-  id: "runs.getDag",
-  summary: "Read a run with its factory's stages, workflow journal, sessions and spans, to draw its DAG.",
-  auth: "tailscale-operator",
-  http: { method: "GET", path: "/v1/runs/:runId/dag" },
-  input: RunIdInput,
-});
-
 export const listRunMetrics = contract({
   id: "runs.listMetrics",
   summary: "List the outcome metrics recorded against a run.",
@@ -55,4 +47,4 @@ export const recordRunMetric = contract({
   input: Schema.Struct({ ...MetricIngestInputSchema.fields, ...RunIdInput.fields }),
 });
 
-export const runTelemetryContracts = [listRuns, listRunSpans, getRunDag, listRunMetrics, recordRunMetric] as const;
+export const runTelemetryContracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Effect, type Schema } from "effect";
-import { evaluateApprovalGate, type ApprovalGateConfig, type GateMetricsInput } from "@tx-agent-kit/factories";
+import { Effect } from "effect";
 import {
   findRunSession,
   insertAgentMessage,
@@ -13,9 +12,7 @@ import {
   applyRunReset,
   makeDurableWorkflow,
   planRunReset,
-  recordStageOverride,
   resolveRunAttachments,
-  scheduleActivity,
   type DurableWorkflowError,
   type SendSignalParams,
   type SignalAwaiter,
@@ -44,43 +41,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
     sendSignal: (params: Omit<SendSignalParams, "limits">) =>
       durable.sendSignal({ ...params, limits: signalLimits() }).pipe(Effect.mapError(fromWorkflowError)),
 
-    /**
-     * Content-addressed durable activity memoization backed by SQLite WAL.
-     * Re-running after a crash returns the persisted result without re-executing paid work.
-     */
-    runDurableActivity: <A, I>(params: {
-      readonly runId: string;
-      readonly activityName: string;
-      readonly idempotencyKey: string;
-      readonly result: Schema.Codec<A, I>;
-      readonly execute: Effect.Effect<A, ControlPlaneError>;
-    }): Effect.Effect<{ readonly value: A; readonly replayed: boolean }, ControlPlaneError> =>
-      durable
-        .runDurableActivity(params)
-        .pipe(Effect.mapError((err) => (err._tag === "DurableWorkflowError" ? fromWorkflowError(err) : err))),
-
-    /**
-     * Evaluate a needs_human_approve / auto_approve gate.
-     * - auto_approve (passing criteria): resolves immediately without suspending.
-     * - needs_human_approve (or fallback): persists a pending DurableDeferred token in approval_gates
-     *   and suspends the run at zero worker/GPU cost until resumed via resolveApprovalGate.
-     */
-    enterApprovalGate: (params: {
-      readonly runId: string;
-      readonly factoryId: string;
-      readonly gateId: string;
-      readonly gate: ApprovalGateConfig;
-      readonly metrics: GateMetricsInput;
-    }) =>
-      durable
-        .enterApprovalGate({
-          runId: params.runId,
-          factoryId: params.factoryId,
-          gateId: params.gateId,
-          verdict: evaluateApprovalGate(params.gate, params.metrics),
-        })
-        .pipe(Effect.mapError(fromWorkflowError)),
-
     listPendingApprovals: () => durable.listPendingApprovals().pipe(Effect.mapError(fromWorkflowError)),
 
     resolveApprovalGate: (approvalId: string, input: ApprovalResolveInput) =>
@@ -96,11 +56,10 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
 
     resumeRunFromStage: (params: {
       readonly runId: string;
-      /** Optional for a typed workflow, which otherwise carries on where it failed. */
+      /** Without one the run carries on where it failed. */
       readonly fromStage?: string;
       readonly invalidateDownstream?: boolean;
       readonly note?: string;
-      readonly nodeInputsJson?: string;
       readonly mode?: "resume" | "fork";
       readonly prompt?: string;
       readonly attachmentIds?: ReadonlyArray<string>;
@@ -141,7 +100,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
           let sessionId: string | null = null;
           let parentSessionId: string | null = null;
           let nativeSessionId: string | null = null;
-          let parentNativeSessionId: string | null = null;
           let forkedFromTurn: number | null = null;
           let messageId: string | null = null;
 
@@ -155,7 +113,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
 
             if (mode === "fork") {
               parentSessionId = existingSession?.session_id ?? null;
-              parentNativeSessionId = existingSession?.native_session_id ?? null;
               const parentLastTurn = parentSessionId ? lastTurnIndex(db.orm, params.runId, parentSessionId) : undefined;
               forkedFromTurn = params.forkFromTurn ?? parentLastTurn ?? 0;
               sessionId = `ses_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -211,40 +168,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
             }
           }
 
-          const overridePayload =
-            params.nodeInputsJson || hasMultimodalTurn
-              ? JSON.stringify({
-                  resumeMode: mode,
-                  note: params.note ?? null,
-                  sessionId,
-                  parentSessionId,
-                  nativeSessionId,
-                  parentNativeSessionId,
-                  forkedFromTurn,
-                  messageId,
-                  prompt: params.prompt ?? null,
-                  attachments: resolvedAttachments,
-                  nodeInputsRaw: params.nodeInputsJson ?? null,
-                })
-              : null;
-
-          if (overridePayload) {
-            recordStageOverride(db.orm, { runId: params.runId, stageId: toStage, inputJson: overridePayload }, ts);
-          }
-
-          // A workflow's own journal shows what it does next.
-          if (!planned.plan.workflow) {
-            scheduleActivity(db.orm, {
-              runId: params.runId,
-              stageId: toStage,
-              activityName: toStage,
-              activityKind: hasMultimodalTurn ? "agent" : "activity",
-              sessionId,
-              inputJson: overridePayload ?? "{}",
-              at: ts,
-            });
-          }
-
           reactivateQueue(db.orm, planned.plan.queueId, ts);
 
           return {
@@ -259,7 +182,6 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               nativeSessionId,
               messageId,
               attachmentCount: resolvedAttachments.length,
-              hasNodeInputs: Boolean(overridePayload),
             },
             resetEvents: [...reset.relatedEvents, reset.event],
           };

@@ -84,7 +84,7 @@ describe("control-plane client against the HTTP adapter", () => {
 
   it("sends the client's headers, so a worker route needs the token exactly as over plain HTTP", async () => {
     const { base } = await boot({ workerBearerToken: "secret-tok" });
-    const worker = { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"] };
+    const worker = { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"], workflows: ["article@1"] };
     const anonymous = makeControlPlaneClient({ baseUrl: base });
     const refused = await Effect.runPromise(Effect.flip(anonymous.call(cp.workers.registerWorker, worker)));
     expect(refused).toMatchObject({ reason: "status", status: 401, body: { code: "unauthorized" } });

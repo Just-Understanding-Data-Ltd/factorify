@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, isNotNull, lte, max } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { resolveRunAttachments } from "@tx-agent-kit/factory-runs";
 import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
@@ -95,6 +95,44 @@ export const lastTurnIndex = (db: ControlPlaneSqlite, runId: string, sessionId: 
 /** Record a message, in the caller's transaction. */
 export const insertAgentMessage = (db: ControlPlaneSqlite, message: NewAgentMessage): AgentMessage =>
   db.insert(agentMessages).values(message).returning().get();
+
+const NOTHING_LEFT_TO_ANSWER = "The run finished, and no step was left to answer this message. Send the run back to a step to ask it there.";
+
+const decodeFactoryQuestion = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ askedBy: Schema.Literal("factory") })));
+
+/** Whether an operator still waits for an answer to this message, when it is the last one of its step. */
+const awaitsAnswer = (message: AgentMessage): boolean =>
+  message.role === "user" &&
+  // A step asked this one itself.
+  Option.isNone(decodeFactoryQuestion(message.metadata_json)) &&
+  (message.content_text.trim() !== "" || !["", "[]"].includes(message.attachments_json));
+
+/**
+ * Close the messages an operator sent that no step of a finished run answered, with a note that says
+ * so. Joins the caller's transaction. Returns how many it closed.
+ */
+export const closeWaitingMessages = (db: ControlPlaneSqlite, runId: string, at: string): number => {
+  const messages = db
+    .select()
+    .from(agentMessages)
+    .where(eq(agentMessages.run_id, runId))
+    .orderBy(asc(agentMessages.created_at), asc(agentMessages.turn_index))
+    .all();
+  const waiting = [...new Map(messages.map((message) => [message.stage_id, message])).values()].filter(awaitsAnswer);
+  for (const { session_id, stage_id } of waiting) {
+    insertAgentMessage(db, {
+      id: newId("msg"),
+      session_id,
+      run_id: runId,
+      stage_id,
+      turn_index: (lastTurnIndex(db, runId, session_id) ?? -1) + 1,
+      role: "system",
+      content_text: NOTHING_LEFT_TO_ANSWER,
+      created_at: at,
+    });
+  }
+  return waiting.length;
+};
 
 /**
  * The sessions a session's transcript reads through, oldest ancestor first, each with the last

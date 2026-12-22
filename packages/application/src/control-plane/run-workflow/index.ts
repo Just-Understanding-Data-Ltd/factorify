@@ -18,7 +18,7 @@ import {
   factoryPassMark,
   type FactoryEventEnvelope,
   findEntry,
-  findPlannedRun,
+  findWorkflowRun,
   finishDueTimer,
   finishedEntries,
   finishEntry,
@@ -31,13 +31,11 @@ import {
   markAwaited,
   openReviewGate,
   pendingCancelRequest,
-  pinFactoryDefinition,
   pinnedWorkflow,
-  type PlannedRun,
   recordAutoApproval,
   recordRunScore,
   recordRunSpend,
-  recordStageOutput,
+  recordStepOutput,
   registerSignalWaiter,
   restartEntry,
   type RunEntryRow,
@@ -48,6 +46,7 @@ import {
   takeBufferedSignal,
   transitionEvents,
   transitionRun,
+  type WorkflowRun,
 } from "@tx-agent-kit/factory-runs";
 import {
   type AskWaitInput,
@@ -108,7 +107,7 @@ const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | unde
     : undefined;
 };
 
-type LeasedRun = PlannedRun & { readonly runId: string; readonly attempt: number; readonly workflow: WorkflowRef };
+type LeasedRun = WorkflowRun & { readonly runId: string; readonly attempt: number; readonly workflow: WorkflowRef };
 
 /** What a call decided when it does not end the attempt itself: an attempt's end goes through its completion. */
 type LeaveDecision =
@@ -143,7 +142,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     deps.db
       .withImmediateTx(() => {
         const at = new Date().toISOString();
-        const found = findPlannedRun(orm, runId);
+        const found = findWorkflowRun(orm, runId);
         if (!found) return refuse("not_found", `Run "${runId}" not found`);
         const workflow = pinnedWorkflow(found.manifest_json);
         if (!workflow) return refuse("bad_request", `Run "${runId}" does not carry out a workflow`);
@@ -240,11 +239,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const oversize = tooLarge(outcome, `step "${name}"`);
           if (oversize) return oversize;
           if (!outcome.ok && input.retryable === true) {
-            const used = attemptsUsed(orm, { id: runId, attempts: run.attempts, planned: true });
+            const used = attemptsUsed(orm, runId);
             if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, reported: run };
           }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
-          if (artifact) recordStageOutput(orm, { runId, ...artifact }, at);
+          if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
           return { reply: { next: "continue", outcome }, reported: run };
         },
@@ -362,8 +361,6 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           finishEntry(orm, row, { outcome: { ok: false, error: { signature: "child_refused", message } }, at });
           return {};
         };
-        // Nothing would ever carry out a run of a factory that does not exist, and the parent would wait for good.
-        if (!pinFactoryDefinition(orm, wait.factoryId)) return refused(`There is no factory "${wait.factoryId}"`);
         const spawned = spawnChildRun(
           orm,
           {
@@ -488,7 +485,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         return { status: "waiting-human-review", events: [...transitionEvents(held), close("suspended")], reviews };
       });
       if ("complete" in decision) {
-        const { status } = yield* deps.queueAndon.completeWorkerRun(workerId, decision.complete, { stageReported: true });
+        const { status } = yield* deps.queueAndon.completeWorkerRun(workerId, decision.complete);
         return { status };
       }
       for (const event of decision.events) deps.instrumentation.announce(event);
@@ -547,7 +544,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             : {}),
           ...(failure ? { errorSignature: failure.signature, errorMessage: failure.message } : {}),
         },
-        { stageReported: true, ...(outcome.ok ? { value: outcome.value } : {}) },
+        outcome.ok ? { value: outcome.value } : {},
       );
       return { status };
     });

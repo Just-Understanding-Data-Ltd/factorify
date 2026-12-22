@@ -128,8 +128,8 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     const { srv, base } = await boot();
     srv.db.raw
       .prepare(
-        `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('batch-fac', 'Batch Factory', '1.0.0', 'video/mp4', '[{"id":"script","kind":"agent"}]', 'rubric-default', datetime('now'))`,
+        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+         VALUES ('batch-fac', 'Batch Factory', '1.0.0', 'video/mp4', 'article', 1, 'rubric-default', datetime('now'))`,
       )
       .run();
     srv.db.raw

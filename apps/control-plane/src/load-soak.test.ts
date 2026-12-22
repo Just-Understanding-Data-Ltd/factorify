@@ -21,6 +21,7 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
             hostSlug: "soak-host",
             name: wid,
             capabilities: ["render:video", "agent:bridge"],
+            workflows: ["article@1"],
             // Enough leases between them for all 40 claims (a worker never exceeds its own limit).
             maxConcurrency: 10,
           }),

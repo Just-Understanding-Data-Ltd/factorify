@@ -1,10 +1,11 @@
 import { Effect, Fiber } from "effect";
+import { openFactoryTestDeps } from "./run-workflow/testing";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import type { SqliteDb } from "./db/sqlite";
 import { runScheduleTicker, sweepControlPlane } from "./maintenance";
-import { fixedConfigStore, openUseCaseTestDeps } from "./use-cases/testing";
+import { fixedConfigStore } from "./use-cases/testing";
 
 const insertRun = (db: SqliteDb, id: string, status: string, updatedAt: string, leasedBy: string | null = null) =>
   db.raw
@@ -34,7 +35,7 @@ describe("control-plane maintenance", () => {
   // so every later tick used the boot time: a schedule fired at most once per server start.
   it("reads the clock on every schedule tick, so a slot that falls due after boot fires", async () => {
     const program = Effect.gen(function* () {
-      const { db, deps } = yield* openUseCaseTestDeps();
+      const { db, deps } = yield* openFactoryTestDeps();
       yield* deps.schedules.createSchedule({
         id: "sch_after_boot",
         name: "After boot",
@@ -66,7 +67,7 @@ describe("control-plane maintenance", () => {
   // @spec INV-DISPATCH-024
   it("prunes closed-run history from the sweep once a day, with the configured period", async () => {
     const config = { ...defaultFactorifyConfig, retention: { closedRunHistoryDays: 30 } };
-    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
+    const { db, deps } = await Effect.runPromise(openFactoryTestDeps(fixedConfigStore(config)));
     const day1 = new Date("2026-06-01T00:00:00.000Z");
     insertRun(db, "closed-40d", "passed", "2026-04-22T00:00:00.000Z");
     insertRun(db, "closed-20d", "failed", "2026-05-12T00:00:00.000Z");
@@ -99,7 +100,7 @@ describe("control-plane maintenance", () => {
   });
 
   it("keeps the reaper's sweeps and expires sign-ins: stale workers reclaimed, clocks woken, old OAuth flows failed", async () => {
-    const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps());
+    const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
     await Effect.runPromise(deps.providerCredentials.ensureDefaults());
     const flow = await Effect.runPromise(deps.providerCredentials.startOAuthFlow("claude", "oauth"));
     db.raw.prepare(`UPDATE provider_oauth_flows SET updated_at = '2026-01-01T00:00:00.000Z'`).run();
@@ -134,7 +135,7 @@ describe("control-plane maintenance", () => {
 
   // @spec INV-DUR-010
   it("times out only runs whose own execution timeout has passed, whatever they are doing, and announces it", async () => {
-    const { db, deps, events } = await Effect.runPromise(openUseCaseTestDeps());
+    const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
     const now = new Date("2027-06-02T12:00:00.000Z");
     const day = 86_400;
     insertRun(db, "timeout-1d-old", "queued", "2027-06-01T06:00:00.000Z");

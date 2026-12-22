@@ -23,7 +23,7 @@ export const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: st
   Number(
     db.run(sql`INSERT OR IGNORE INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
       VALUES (${`spd_${spend.runId}_a${spend.attempt}_${spend.stageId}`}, ${spend.runId}, ${spend.queue_id}, ${spend.factory_id},
-        ${spend.providerId ?? "elevenlabs"}, 'billed', ${spend.costMillicents}, '{}', ${at})`).changes,
+        ${spend.providerId ?? "unknown"}, 'billed', ${spend.costMillicents}, '{}', ${at})`).changes,
   ) > 0;
 
 /**

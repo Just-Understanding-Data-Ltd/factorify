@@ -30,8 +30,8 @@ const openDb = () => {
   createControlPlaneTable(raw, workflowSignals);
   createControlPlaneTable(raw, workflowJournal);
   createControlPlaneTable(raw, approvalGates);
-  raw.exec(`CREATE TABLE factories (id TEXT PRIMARY KEY, version TEXT NOT NULL, stages_json TEXT NOT NULL, workflow_name TEXT, workflow_version INTEGER)`);
-  raw.prepare(`INSERT INTO factories (id, version, stages_json) VALUES ('f1', '1.0.0', '[{"id":"draft"}]')`).run();
+  raw.exec(`CREATE TABLE factories (id TEXT PRIMARY KEY, version TEXT NOT NULL, workflow_name TEXT, workflow_version INTEGER)`);
+  raw.prepare(`INSERT INTO factories (id, version, workflow_name, workflow_version) VALUES ('f1', '1.0.0', 'article', 1)`).run();
   return { raw, db: drizzle({ client: raw }) };
 };
 

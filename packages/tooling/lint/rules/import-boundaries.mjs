@@ -81,6 +81,7 @@ const rule = {
       provider:
         "A provider builds on @tx-agent-kit/provider-core, or on provider-acp, and on nothing else of ours: not {{specifier}}. Only the registry knows every provider.",
       runner: "Only a worker runs agents: {{specifier}} starts programs. Import the providers' names from @tx-agent-kit/provider-registry/catalog.",
+      workflow: "Only packages/sdk builds on {{specifier}}. Write workflows with @tx-agent-kit/sdk.",
       private: "{{specifier}} is not a public entry of its package.",
       relative: "Import another package through its public entry, not {{specifier}}.",
     },
@@ -109,6 +110,7 @@ const rule = {
         if (owner && !inDomain) return "relative";
         return undefined;
       }
+      if (specifier === "effect/workflow" || specifier.startsWith("effect/workflow/")) return path.startsWith("packages/sdk/") ? undefined : "workflow";
       if (provider !== undefined && specifier.startsWith("@tx-agent-kit/")) return isOpenToProvider(provider, path, specifier) ? undefined : "provider";
       const database = specifier === "drizzle-orm" || specifier.startsWith("drizzle-orm/");
       if (browser && database) return "client";

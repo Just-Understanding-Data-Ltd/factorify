@@ -3,8 +3,12 @@ import { getTableColumns, getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
+import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { rowBuilder } from "@tx-agent-kit/testing";
+import { openReviewGate } from "./approval-gates";
+import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
+import { findEntry, startEntry } from "./run-entries";
 import { approvalGates, factoryEvents, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
@@ -24,7 +28,7 @@ export const CONTROL_PLANE_RUNS_DDL = `CREATE TABLE factory_runs (
   arm_id TEXT NOT NULL DEFAULT 'default',
   title TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued',
-  current_stage TEXT NOT NULL DEFAULT 'script',
+  current_stage TEXT NOT NULL DEFAULT '',
   priority TEXT NOT NULL DEFAULT 'normal',
   input_sha256 TEXT NOT NULL,
   manifest_json TEXT NOT NULL,
@@ -110,7 +114,7 @@ export const openDurableWorkflowDb = () => {
     );
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
-      stages_json TEXT NOT NULL DEFAULT '[]', workflow_name TEXT, workflow_version INTEGER
+      workflow_name TEXT, workflow_version INTEGER
     );
     CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL NOT NULL DEFAULT 85);
   `);
@@ -135,9 +139,25 @@ export const seedRun = (
     .prepare(
       `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
          leased_by_worker, lease_expires_at, rubric_score, created_at, updated_at)
-       VALUES (?, ?, 'default', 'Run', 'sha', '{}', ?, 'render', 'w1', '2099-01-01T00:00:00Z', ?, 'then', 'then')`,
+       VALUES (?, ?, 'default', 'Run', 'sha', '{"workflow":{"name":"article","version":1}}', ?, 'render', 'w1', '2099-01-01T00:00:00Z', ?, 'then', 'then')`,
     )
     .run(run.id, run.factoryId ?? "f1", run.status ?? "running", run.score ?? null);
+};
+
+/**
+ * Put a running run down at a review, as its workflow does: the review is an entry of its journal, and
+ * a gate waits for a reviewer. Returns the gate's approval id, or "" when the run could not be held.
+ */
+export const holdAtReview = (
+  db: ControlPlaneSqlite,
+  review: { readonly runId: string; readonly gateId: string; readonly factoryId?: string; readonly at?: string },
+): string => {
+  const { runId, gateId, factoryId = "f1", at = new Date().toISOString() } = review;
+  if (!holdRunForReview(db, runId, gateId, at).ok) return "";
+  if (!findEntry(db, runId, gateId)) {
+    startEntry(db, { runId, name: gateId, kind: "review", attempt: 1, workerId: "w1", at, wait: { kind: "review", name: gateId } });
+  }
+  return openReviewGate(db, { runId, factoryId, gateId, reason: "Gate requires explicit human approval", at }).approvalId;
 };
 
 /** The worker a running run from `seedRun` is leased to, and the attempt it holds. */

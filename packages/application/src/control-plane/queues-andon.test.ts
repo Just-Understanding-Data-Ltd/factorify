@@ -5,7 +5,8 @@ import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/conf
 import { requestRunCancel } from "@tx-agent-kit/factory-runs";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type ControlPlaneError, type WorkerCompleteInput } from "./schemas";
-import { fixedConfigStore, openUseCaseTestDeps, parseJson } from "./use-cases/testing";
+import { addFactories, openFactoryTestDeps } from "./run-workflow/testing";
+import { fixedConfigStore, parseJson } from "./use-cases/testing";
 import { claimRun, registerWorker } from "./use-cases/workers";
 
 describe("parseCsvToItems", () => {
@@ -69,10 +70,10 @@ const failureOf = <A>(effect: Effect.Effect<A, ControlPlaneError>) =>
 const setup = async (config = defaultFactorifyConfig) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
-  const testDb = await run(openUseCaseTestDeps(fixedConfigStore(config)));
+  const testDb = await run(openFactoryTestDeps(fixedConfigStore(config)));
   const { deps, db } = testDb;
   await run(deps.execRepo.ensureQueue("default", "intake", 4));
-  await run(registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [] }));
+  await run(registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }));
 
   const push = (runId: string) =>
     run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ runId, title: runId, payloadJson: "{}" }] }));
@@ -284,17 +285,17 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     expect(arm()).toEqual({ trials: 0 });
   });
 
-  it("keeps the stage a retried run was claimed at, so its next claim is matched the same way", async () => {
+  it("leaves a run that is tried again at the step it was claimed at, whatever its worker names", async () => {
     const { push, claim, complete, row } = await withArm();
     await push("r1");
     await claim();
     await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503" }));
-    expect(row("r1")).toMatchObject({ status: "queued", current_stage: "queued" });
+    expect(row("r1")).toMatchObject({ status: "queued", current_stage: "" });
   });
 });
 
 describe("runs created from a push or a topic proposal", () => {
-  it("carry the pinned arm's id and settings, count as their own root and start at the queue's placeholder stage", async () => {
+  it("carry the pinned arm's id and settings, count as their own root and are at no step yet", async () => {
     const { deps, db } = await setup();
     db.raw
       .prepare(
@@ -308,7 +309,7 @@ describe("runs created from a push or a topic proposal", () => {
     const runs = db.raw.prepare(`SELECT id, arm_id, root_run_id, current_stage, manifest_json FROM factory_runs ORDER BY rowid`).all();
     expect(runs).toHaveLength(3);
     for (const created of runs) {
-      expect(created).toMatchObject({ arm_id: "arm_1", root_run_id: created["id"], current_stage: "queued" });
+      expect(created).toMatchObject({ arm_id: "arm_1", root_run_id: created["id"], current_stage: "" });
       expect(parseJson(String(created["manifest_json"]))).toMatchObject({ armId: "arm_1", config: { tone: "bold" } });
     }
   });
@@ -383,7 +384,8 @@ describe("pushBatch with explicit run ids", () => {
 
   // @spec INV-DISPATCH-022
   it("refuses the whole batch with conflict naming the id when the existing run has another input or factory", async () => {
-    const { deps, push, runCount } = await setup();
+    const { db, deps, push, runCount } = await setup();
+    await run(addFactories(db, "other-factory"));
     await push("r1");
     const pushItems = (factoryId: string, items: ReadonlyArray<{ readonly runId: string; readonly title: string }>) =>
       failureOf(

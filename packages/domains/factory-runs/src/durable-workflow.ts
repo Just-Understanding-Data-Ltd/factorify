@@ -1,6 +1,6 @@
 /**
  * The durable workflow state of runs on the control-plane SQLite database: named signals, approval
- * gates and the activity journal.
+ * gates and the journal.
  *
  * - A signal sent before anyone waits is buffered as `delivered` and consumed by the next await; an
  *   await before the signal registers a `waiting` row that the send fulfils.
@@ -15,16 +15,15 @@
  *   conflict, and the run's waiting signals timed out when it finished (`transitionRun`).
  * - Awaiting consumes a signal, so only the worker holding the run's lease for its current attempt
  *   may await; any other caller is refused before any signal is read or written.
- * - The journal memoises completed activities by idempotency key (the first completed result wins),
- *   holds a resumed stage's override input, and wakes sleeping runs whose durable clock is due.
- *   Invalidated results and retired clocks stay in the journal; only retention deletes rows.
+ * - The clock sweep finishes the timers of typed workflows that are due and wakes the runs that sleep on
+ *   them. Forgotten entries and retired clocks stay in the journal; only retention deletes rows.
  *
  * Writes to factory_runs and annotations go through their domains' interim functions, inside the
  * same BEGIN IMMEDIATE transaction.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, ne, or, sql, type SQL } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 import {
@@ -32,13 +31,9 @@ import {
   type ApprovalDecision,
   type ApprovalGate,
   checkDecision,
-  type GateEntry,
-  type GateVerdict,
-  recordAutoApproval,
-  suspendForReview,
   withRewindTarget,
 } from "./approval-gates";
-import { markRunPassed, runStatus, wakeHeldRun, wakeSleepingRun } from "./control-plane-runs";
+import { runStatus, wakeHeldRun, wakeSleepingRun } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
 import { HUMAN_APPROVAL_SIGNAL, isHumanApprovalSignal, parseHumanApprovalSignalPayload } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -153,15 +148,6 @@ const awaitRefusal = (
         code: "conflict",
         message: `Worker "${awaiter.workerId}" does not hold run "${runId}" for attempt ${awaiter.attempt}`,
       }));
-
-/** Why a run cannot enter an approval gate: only a running run reaches one (INV-DUR-016). */
-const gateEntryRefusal = (runId: string, currentStatus: string | null): DurableWorkflowError =>
-  currentStatus === null
-    ? new DurableWorkflowError({ code: "not_found", message: `Run "${runId}" not found` })
-    : new DurableWorkflowError({
-        code: "conflict",
-        message: `Run "${runId}" is ${currentStatus}: only a running run can enter an approval gate`,
-      });
 
 /** A plain "human_approval" signal answers any gate's waiter; every other name matches only itself. */
 const signalNameMatches = (signalName: string): SQL | undefined =>
@@ -280,30 +266,6 @@ const pendingGateForSignal = (
     .orderBy(asc(approvalGates.created_at))
     .limit(1)
     .get();
-};
-
-/** Record the input a resumed stage uses instead of its usual one: one override per run and stage, the latest wins. */
-export const recordStageOverride = (
-  db: ControlPlaneSqlite,
-  override: { readonly runId: string; readonly stageId: string; readonly inputJson: string },
-  at: string,
-): void => {
-  db.insert(workflowJournal)
-    .values({
-      id: newId("wfj"),
-      run_id: override.runId,
-      activity_name: override.stageId,
-      idempotency_key: `${override.runId}:${override.stageId}:override`,
-      status: "override-input",
-      result_json: override.inputJson,
-      created_at: at,
-      updated_at: at,
-    })
-    .onConflictDoUpdate({
-      target: workflowJournal.idempotency_key,
-      set: { result_json: override.inputJson, updated_at: at },
-    })
-    .run();
 };
 
 /** The durable workflow service on the control-plane database. */
@@ -494,39 +456,6 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       ).pipe(Effect.flatMap(failOnRefusal));
     }),
 
-  /**
-   * Enter a running run's approval gate. An auto-approval resolves the gate and passes the run at
-   * once; any other verdict suspends the run for a reviewer, with a pending gate and an approval
-   * waiter ("human_approval:<gateId>") that a reviewer's signal or the approvals route resolves.
-   * A run in any other status is a conflict (a missing one not_found) that creates nothing.
-   */
-  enterApprovalGate: (params: {
-    readonly runId: string;
-    readonly factoryId: string;
-    readonly gateId: string;
-    readonly verdict: GateVerdict;
-  }): Effect.Effect<GateEntry, DurableWorkflowError> => {
-    const at = nowIso();
-    const { runId, factoryId, gateId, verdict } = params;
-    if (verdict.action === "auto_approved") {
-      return attempt("tx", () =>
-        db.transaction((tx): GateEntry | DurableWorkflowError => {
-          const passed = markRunPassed(tx, runId, at);
-          if (!passed.ok) return gateEntryRefusal(runId, passed.currentStatus);
-          recordAutoApproval(tx, { runId, factoryId, gateId, reason: verdict.reason, at });
-          return { status: "approved", modeApplied: "auto_approve", reason: verdict.reason };
-        }, IMMEDIATE),
-      ).pipe(Effect.flatMap(failOnRefusal));
-    }
-
-    return attempt("tx", () =>
-      db.transaction((tx): GateEntry | DurableWorkflowError => {
-        const held = suspendForReview(tx, { runId, factoryId, gateId, reason: verdict.reason, at });
-        return held.ok ? held.entry : gateEntryRefusal(runId, held.currentStatus);
-      }, IMMEDIATE),
-    ).pipe(Effect.flatMap(failOnRefusal));
-  },
-
   /** Gates waiting for a reviewer, oldest first. */
   listPendingApprovals: (): Effect.Effect<ReadonlyArray<ApprovalGate>, DurableWorkflowError> =>
     attempt("all", () =>
@@ -593,84 +522,6 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
         return { approvalId, runId: gate.run_id, ...applyApprovalDecision(tx, gate, decision, rewind, at) };
       }, IMMEDIATE),
     ).pipe(Effect.flatMap(failOnRefusal)),
-
-  /**
-   * Run an activity at most once per idempotency key. A completed result in the journal is decoded
-   * with `result` and replayed without executing again (a crash after paid work does not pay twice);
-   * otherwise `execute` runs and its encoded result is journalled. The first completed result wins:
-   * when another execution of the key completed meanwhile, its stored result is kept and returned.
-   */
-  runDurableActivity: <A, I, E>(params: {
-    readonly runId: string;
-    readonly activityName: string;
-    readonly idempotencyKey: string;
-    readonly result: Schema.Codec<A, I>;
-    readonly execute: Effect.Effect<A, E>;
-  }): Effect.Effect<{ readonly value: A; readonly replayed: boolean }, E | DurableWorkflowError> =>
-    Effect.gen(function* () {
-      const resultJson = Schema.fromJsonString(params.result);
-      const replay = (stored: string | null) =>
-        Schema.decodeUnknownEffect(resultJson)(stored).pipe(
-          Effect.map((value) => ({ value, replayed: true })),
-          Effect.mapError(
-            (issue) =>
-              new DurableWorkflowError({
-                code: "db_error",
-                message: `Journal entry "${params.idempotencyKey}" does not hold a valid result: ${issue.message}`,
-              }),
-          ),
-        );
-      const existing = yield* attempt("get", () =>
-        db.select().from(workflowJournal).where(eq(workflowJournal.idempotency_key, params.idempotencyKey)).get(),
-      );
-      if (existing && existing.status === "completed" && existing.result_json !== null) {
-        return yield* replay(existing.result_json);
-      }
-
-      const value = yield* params.execute;
-      const encoded = yield* Schema.encodeEffect(resultJson)(value).pipe(
-        Effect.mapError(
-          (issue) =>
-            new DurableWorkflowError({
-              code: "bad_request",
-              message: `Activity "${params.activityName}" returned a result its schema cannot encode: ${issue.message}`,
-            }),
-        ),
-      );
-      const at = nowIso();
-      // undefined when this execution's result was journalled, else the result that completed first.
-      const earlier = yield* attempt("tx", () =>
-        db.transaction((tx): string | null | undefined => {
-          const written = tx
-            .insert(workflowJournal)
-            .values({
-              id: newId("wfj"),
-              run_id: params.runId,
-              activity_name: params.activityName,
-              idempotency_key: params.idempotencyKey,
-              status: "completed",
-              result_json: encoded,
-              created_at: at,
-              updated_at: at,
-            })
-            .onConflictDoUpdate({
-              target: workflowJournal.idempotency_key,
-              set: { status: "completed", result_json: encoded, updated_at: at },
-              setWhere: ne(workflowJournal.status, "completed"),
-            })
-            .run();
-          if (Number(written.changes) > 0) return undefined;
-          return (
-            tx
-              .select({ result_json: workflowJournal.result_json })
-              .from(workflowJournal)
-              .where(eq(workflowJournal.idempotency_key, params.idempotencyKey))
-              .get()?.result_json ?? null
-          );
-        }, IMMEDIATE),
-      );
-      return earlier === undefined ? { value, replayed: false } : yield* replay(earlier);
-    }),
 
   /** A run's journal, oldest first. */
   listJournalForRun: (runId: string): Effect.Effect<ReadonlyArray<JournalEntry>, DurableWorkflowError> =>

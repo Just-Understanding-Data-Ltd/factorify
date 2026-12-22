@@ -4,10 +4,11 @@ import { mergeFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { spawnChildRun } from "./runs";
-import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
+import { failureCode, fixedConfigStore } from "./testing";
 
 const setup = async (runs: Partial<FactorifyConfig["runs"]> = {}) => {
-  const testDeps = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(mergeFactorifyConfig({ runs }))));
+  const testDeps = await Effect.runPromise(openFactoryTestDeps(fixedConfigStore(mergeFactorifyConfig({ runs }))));
   await Effect.runPromise(
     testDeps.deps.queueAndon.pushBatch("default", {
       factoryId: "example-editorial",

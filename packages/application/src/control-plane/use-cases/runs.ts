@@ -1,6 +1,6 @@
 /**
  * Runs: one run's detail and hierarchy, its sub-workflows, Temporal-style activities and
- * attachments, and resuming or forking it from a stage. Studio workers record activities; an
+ * attachments, and resuming or forking it from a step. Studio workers record activities; an
  * operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
@@ -95,7 +95,6 @@ export const getRunHierarchy = useCase({
   ...contract.getRunHierarchy,
   deps: [
     "execRepo",
-    "telRepo",
     "agentSessions",
     "workflowViews",
     "runSpans",
@@ -109,7 +108,6 @@ export const getRunHierarchy = useCase({
       const run = yield* requireRun(deps.execRepo, runId);
       const limit = Math.max(10, Math.min(1000, positiveWholeNumber(eventLimit, 500)));
       const filter = transcriptFilter({ sessionId });
-      const factory = yield* deps.telRepo.getFactory(run.factory_id);
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId).pipe(Effect.mapError(fromHierarchyError));
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId).pipe(Effect.mapError(fromHierarchyError));
       const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromHierarchyError));
@@ -127,7 +125,6 @@ export const getRunHierarchy = useCase({
         run,
         breadcrumb,
         childrenTree,
-        stagesJson: factory?.stages_json ?? "[]",
         journal,
         activities,
         activitiesByStage: groupActivitiesByStage(activities),
@@ -291,7 +288,6 @@ export const resumeRun = useCase({
         ...(body.fromStage === undefined ? {} : { fromStage: body.fromStage }),
         invalidateDownstream,
         ...(body.note ? { note: body.note } : {}),
-        ...(body.nodeInputsJson ? { nodeInputsJson: body.nodeInputsJson } : {}),
         ...(body.mode ? { mode: body.mode } : {}),
         ...(body.prompt ? { prompt: body.prompt } : {}),
         ...(body.attachmentIds ? { attachmentIds: body.attachmentIds } : {}),

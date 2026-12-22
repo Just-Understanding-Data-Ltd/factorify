@@ -21,7 +21,6 @@ import type { SqliteDb } from "./db/sqlite";
 import { makeTelemetryRepo } from "./db/telemetry-repo";
 import { makeInstrumentation } from "./instrumentation";
 import { makeQueueAndonService } from "./queues-andon";
-import { makeRunStages } from "./run-stages";
 import { makeRunWorkflow } from "./run-workflow";
 import { makeRuntimeMetricsTracker } from "./runtime-metrics";
 import type { ControlPlaneDeps } from "./use-case";
@@ -72,7 +71,6 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     instrumentation,
     workflow: makeSqliteWorkflowOrchestrator(db, () => configStore.getConfig().runs),
     queueAndon,
-    runStages: makeRunStages({ db, instrumentation, queueAndon, artifactsRoot: resources.artifactsRoot, r2Config }),
     runWorkflow: makeRunWorkflow({
       db,
       instrumentation,

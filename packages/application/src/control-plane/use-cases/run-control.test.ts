@@ -4,13 +4,14 @@ import { findCatalogEntry } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { sendRunSignal } from "./workflow-signals";
-import { failureCode, openUseCaseTestDeps } from "./testing";
+import { openFactoryTestDeps } from "../run-workflow/testing";
+import { failureCode } from "./testing";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 /** One run of the example factory, pushed onto the default queue and then put in `status`. */
 const setup = async (status: string) => {
-  const opened = await run(openUseCaseTestDeps());
+  const opened = await run(openFactoryTestDeps());
   const { db, deps } = opened;
   await run(deps.execRepo.ensureQueue("default", "intake", 4));
   await run(

@@ -96,7 +96,7 @@ export const createBanditArm = useCase({
       );
       if (!isJsonObject(config)) return yield* badRequest("configJson must be a JSON object");
       const factory = yield* deps.telRepo.getFactory(factoryId);
-      // A factory of stages has no agents, and reads its arms in its own way.
+      // A factory without a workflow has yet to say which agents it has.
       if (factory && factory.workflow_name !== null) {
         const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
         yield* checkArmAgents(declaredAgents(factory.agents_json), config, providers).pipe(Effect.mapError(badRequest));

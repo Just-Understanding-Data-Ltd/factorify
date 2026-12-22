@@ -83,7 +83,7 @@ const isParentClosePolicy = Schema.is(Schema.Literals(PARENT_CLOSE_POLICIES));
 const PARENT_CLOSED = "parent_closed";
 
 /**
- * The legal transitions other than a reset. A terminal status has none: nothing but a reset moves
+ * The legal transitions other than a reset or a retirement. A terminal status has none: nothing but a reset moves
  * a finished run.
  */
 export const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunStatus> } = {
@@ -102,7 +102,8 @@ export const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunS
 
 /**
  * Why a run moves. `reset` is the operator's resume: it re-queues a run from any status but
- * running, terminal ones included, and is the only way out of a terminal status.
+ * running, terminal ones included, and is the only way out of a terminal status. `retire` ends an
+ * open run that nothing can carry out any more, whatever it was doing.
  */
 export type RunTransitionKind =
   | "claim"
@@ -117,13 +118,18 @@ export type RunTransitionKind =
   | "cancel"
   | "terminate"
   | "timeout"
+  | "retire"
   | "reset";
 
 export const isRunStatus = Schema.is(Schema.Literals(RUN_STATUSES));
 
 /** Whether the table allows `from` to `to` for this kind of transition. */
 export const isLegalRunTransition = (from: RunStatus, to: RunStatus, kind: RunTransitionKind): boolean =>
-  kind === "reset" ? to === "queued" && from !== "running" : RUN_TRANSITIONS[from].includes(to);
+  kind === "reset"
+    ? to === "queued" && from !== "running"
+    : kind === "retire"
+      ? to === "failed" && !isTerminalRunStatus(from)
+      : RUN_TRANSITIONS[from].includes(to);
 
 /** factory_runs columns a transition may set beside status and updated_at. */
 interface RunColumns {

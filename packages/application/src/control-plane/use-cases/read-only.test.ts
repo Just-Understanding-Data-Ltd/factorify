@@ -93,11 +93,11 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     .run();
   db.raw
     .prepare(
-      `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-       VALUES (?, 'Read factory', '1', 'video', '[]', 'rb', '2026-12-01T00:00:00Z')`,
+      `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+       VALUES (?, 'Read factory', '1', 'video', 'article', 1, 'rb', '2026-12-01T00:00:00Z')`,
     )
     .run(IDS.factoryId);
-  await seed(deps, "workers.register", { workerId: "w-read", hostSlug: "studio", name: "Reader", capabilities: [], caller: "worker" });
+  await seed(deps, "workers.register", { workerId: "w-read", hostSlug: "studio", name: "Reader", capabilities: [], workflows: ["article@1"], caller: "worker" });
   await seed(deps, "queues.push", {
     queueId: "default",
     factoryId: IDS.factoryId,

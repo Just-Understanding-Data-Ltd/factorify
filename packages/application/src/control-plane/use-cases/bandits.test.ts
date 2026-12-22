@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { reasoningOption } from "@tx-agent-kit/provider-core/model";
 import { registerVerticalPlugin } from "../plugins";
+import { addStagesFactory } from "../run-workflow/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { createBanditArm, evaluateFunnel, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
 import { listFactories } from "./factories";
@@ -68,10 +69,10 @@ describe("bandit use cases", () => {
         arms: [],
         factories: [
           { ...factory, id: "articles", name: "Articles", workflow: { name: "article", version: 1 }, agents: [{ name: "writer", model: "opus" }] },
-          { ...factory, id: "stages", name: "Stages", stagesJson: "[]" },
         ],
       }),
     );
+    addStagesFactory(db, "old");
     const create = (settings: object, factoryId = "articles") => {
       const configJson = JSON.stringify(settings);
       return run(createBanditArm.run(deps, arm(factoryId, "a", configJson)).pipe(Effect.match({ onSuccess: () => "created", onFailure: ({ code, message }) => `${code}: ${message}` })));
@@ -94,11 +95,11 @@ describe("bandit use cases", () => {
     // A model that is not listed runs, but not with settings nobody can check.
     expect(await writer({ model: "opus-next" })).toBe("created");
     expect(await writer({ model: "opus-next", reasoning: "low" })).toMatch(/does not say which settings "opus-next" takes/);
-    // A factory of stages reads its arms in its own way.
-    expect(await create({ agents: ["anything"], reasoning: "deep" }, "stages")).toBe("created");
+    // A factory without a workflow has yet to say which agents it has.
+    expect(await create({ agents: ["anything"], reasoning: "deep" }, "old")).toBe("created");
 
     const { factories } = await run(listFactories.run(deps, {}));
-    expect(factories.map(({ id, agents }) => ({ id, agents }))).toEqual([{ id: "articles", agents: [{ name: "writer", model: "opus" }] }, { id: "stages", agents: [] }]);
+    expect(factories.map(({ id, agents }) => ({ id, agents }))).toEqual([{ id: "articles", agents: [{ name: "writer", model: "opus" }] }, { id: "old", agents: [] }]);
     db.raw.close();
   });
 

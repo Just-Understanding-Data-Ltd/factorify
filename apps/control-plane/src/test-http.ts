@@ -30,28 +30,41 @@ export const WebhookCreated = Schema.Struct({
   signingSecretOnce: Schema.String,
 });
 
-/** A factory of JSON stages: a draft, a review and a command. */
-const STAGED_PLUGIN = {
+/** A factory whose article is drafted, reviewed by a person and published. */
+const EXAMPLE_PLUGIN = {
   id: "example",
-  name: "Staged example",
+  name: "Example",
   version: "1.0.0",
-  rubrics: [{ id: "staged-rubric", name: "Staged rubric", version: "1.0.0", passThreshold: 85, criteriaJson: "[]" }],
+  rubrics: [{ id: "article-rubric", name: "Article rubric", version: "1.0.0", passThreshold: 85, criteriaJson: "[]" }],
   factories: [
     {
       id: "example-editorial",
-      name: "Staged article",
+      name: "Article",
       version: "1.0.0",
       outputType: "text/markdown",
-      defaultRubricId: "staged-rubric",
+      workflow: { name: "article", version: 1 },
+      defaultRubricId: "article-rubric",
       approvalMode: "needs_human_approve",
-      stagesJson: JSON.stringify([
-        { id: "draft", kind: "generate", run: { agent: { prompt: "Write about {{title}}" } } },
-        { id: "human-review", kind: "human-review", dependsOn: ["draft"], rewindTo: "draft" },
-        { id: "publish", kind: "publish", dependsOn: ["human-review"], run: { command: ["true"] } },
-      ]),
     },
   ],
-  arms: [{ id: "arm-staged", factoryId: "example-editorial", slug: "baseline", status: "active", configJson: "{}" }],
+  arms: [],
+};
+
+/** A worker that can carry out `article@1`, as it calls a control plane over HTTP. */
+export const articleWorker = (base: string, workerId: string, token = "") => {
+  const post = (path: string, body: object) =>
+    fetch(`${base}/v1/workers/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+  const register = (capabilities: ReadonlyArray<string> = []) =>
+    post("register", { workerId, hostSlug: workerId, name: workerId, capabilities, workflows: ["article@1"], maxConcurrency: 3 });
+  const claim = async () => (await readJson(post(`${workerId}/claim`, {}), Claimed)).job;
+  /** One of the calls about a run this worker claimed, such as `start-step`. */
+  const call = (path: string, runId: string, attempt: number, body: object = {}) =>
+    readJson(post(`${workerId}/${path}`, { runId, attempt, ...body }), Schema.Json);
+  return { register, claim, call };
 };
 
 /**
@@ -70,11 +83,26 @@ export const testServers = () => {
     return dir;
   };
 
-  /** Starts a control plane whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
+  /** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`. */
+  const exampleVerticals = (): string => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "example"));
+    writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(EXAMPLE_PLUGIN)};`);
+    return dir;
+  };
+
+  /** Starts a control plane with `example-editorial` whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
   const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
     const { dir = tempDir(), ...overrides } = options;
     const srv = await Effect.runPromise(
-      startControlPlaneServer({ host: "127.0.0.1", port: 0, dbPath: join(dir, "control-plane.db"), secretsKeyPath: join(dir, "secrets.key"), ...overrides }),
+      startControlPlaneServer({
+        host: "127.0.0.1",
+        port: 0,
+        dbPath: join(dir, "control-plane.db"),
+        secretsKeyPath: join(dir, "secrets.key"),
+        verticalsDir: exampleVerticals(),
+        ...overrides,
+      }),
     );
     let open = true;
     const close = async () => {
@@ -88,13 +116,5 @@ export const testServers = () => {
     return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close, sweep };
   };
 
-  /** A folder of verticals holding one factory of JSON stages, `example-editorial`. */
-  const stagedVerticals = (): string => {
-    const dir = tempDir();
-    mkdirSync(join(dir, "example"));
-    writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(STAGED_PLUGIN)};`);
-    return dir;
-  };
-
-  return { boot, tempDir, stagedVerticals };
+  return { boot, tempDir };
 };

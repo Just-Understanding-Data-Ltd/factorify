@@ -1,27 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { GateVerdict } from "./approval-gates";
-import { makeDurableWorkflow, type DurableWorkflow } from "./durable-workflow";
+import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { holdRunForReview } from "./control-plane-runs";
+import { makeDurableWorkflow } from "./durable-workflow";
+import { findEntry, finishEntry, startEntry } from "./run-entries";
 import { RUN_STATUSES } from "./run-state-machine";
-import { workflowJournal } from "./schema";
-import { codeOf, createWorkflowJournalFactory, openDurableWorkflowDb, runState, seedRun, signalLimits } from "./testing";
+import { codeOf, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits } from "./testing";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const failureCode = <A, E extends { readonly code: string }>(effect: Effect.Effect<A, E>) => run(codeOf(effect));
 
-const HUMAN: GateVerdict = { action: "needs_human_approve", reason: "Gate requires explicit human approval" };
-const AUTO: GateVerdict = { action: "auto_approved", reason: "score ok" };
-
-const enter = (workflow: DurableWorkflow, runId: string, gateId: string, verdict: GateVerdict = HUMAN) =>
-  workflow.enterApprovalGate({ runId, factoryId: "f1", gateId, verdict });
-
-/** Suspend a running run at a human gate, returning the gate's approval id. */
-const suspend = async (workflow: DurableWorkflow, runId: string, gateId: string): Promise<string> => {
-  const entry = await run(enter(workflow, runId, gateId));
-  if (entry.status !== "suspended") throw new Error("expected a suspended gate");
-  return entry.approvalId;
-};
+const AT = "2026-12-21T00:00:00.000Z";
 
 const count = (raw: DatabaseSync, sql: string, ...params: Array<string>): number =>
   Schema.decodeUnknownSync(Schema.Struct({ n: Schema.Number }))(raw.prepare(sql).get(...params)).n;
@@ -43,29 +33,22 @@ const annotationCount = (raw: DatabaseSync, runId: string) =>
 
 describe("entering an approval gate", () => {
   // @spec INV-DUR-016
-  it("accepts only a running run, refusing every other status with conflict and creating no gate or waiter", async () => {
+  it("accepts only a running run, leaving every other status as it is and creating no gate or waiter", async () => {
     const { raw, db } = openDurableWorkflowDb();
-    const workflow = makeDurableWorkflow(db);
     for (const status of RUN_STATUSES.filter((candidate) => candidate !== "running")) {
       seedRun(raw, { id: `run_${status}`, status });
-      for (const verdict of [HUMAN, AUTO]) {
-        expect(await failureCode(enter(workflow, `run_${status}`, "final", verdict)), `${status} ${verdict.action}`).toBe(
-          "conflict",
-        );
-      }
-      expect(runState(raw, `run_${status}`).status).toBe(status);
+      expect(holdRunForReview(db, `run_${status}`, "final", AT)).toEqual({ ok: false, currentStatus: status });
+      expect(runState(raw, `run_${status}`)).toMatchObject({ status, current_stage: "render" });
     }
-    expect(await failureCode(enter(workflow, "run_missing", "final"))).toBe("not_found");
+    expect(holdRunForReview(db, "run_missing", "final", AT)).toEqual({ ok: false, currentStatus: null });
     expect(count(raw, `SELECT COUNT(*) AS n FROM approval_gates`)).toBe(0);
     expect(count(raw, `SELECT COUNT(*) AS n FROM workflow_signals`)).toBe(0);
     expect(count(raw, `SELECT COUNT(*) AS n FROM factory_events`)).toBe(0);
 
     seedRun(raw, { id: "held" });
-    expect(await failureCode(enter(workflow, "held", "final"))).toBe("succeeded");
-    expect(runState(raw, "held").status).toBe("waiting-human-review");
-    seedRun(raw, { id: "auto" });
-    expect(await failureCode(enter(workflow, "auto", "final", AUTO))).toBe("succeeded");
-    expect(runState(raw, "auto").status).toBe("passed");
+    holdAtReview(db, { runId: "held", gateId: "final" });
+    expect(runState(raw, "held")).toMatchObject({ status: "waiting-human-review", leased_by_worker: null });
+    expect(gatesOf(raw, "held")).toEqual([{ gate_id: "final", status: "pending" }]);
   });
 });
 
@@ -75,7 +58,7 @@ describe("deciding a gate whose run moved on", () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    const first = await suspend(workflow, "r1", "first");
+    const first = holdAtReview(db, { runId: "r1", gateId: "first" });
     // The run moves on without the first gate being decided (a worker re-queued it, say).
     raw.prepare(`UPDATE factory_runs SET status = 'queued' WHERE id = 'r1'`).run();
 
@@ -95,7 +78,7 @@ describe("deciding a gate whose run moved on", () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    await suspend(workflow, "r1", "first");
+    holdAtReview(db, { runId: "r1", gateId: "first" });
     raw.prepare(`UPDATE factory_runs SET status = 'queued' WHERE id = 'r1'`).run();
 
     const sent = workflow.sendSignal({
@@ -116,10 +99,11 @@ describe("deciding a gate whose run moved on", () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    const first = await suspend(workflow, "r1", "first");
+    finishEntry(db, startEntry(db, { runId: "r1", name: "draft", kind: "step", attempt: 1, workerId: "w1", at: AT }), { outcome: { ok: true, value: "v1" }, at: AT });
+    const first = holdAtReview(db, { runId: "r1", gateId: "first" });
     // A second gate of the same pass: a worker re-entered review before the first was decided.
     raw.prepare(`UPDATE factory_runs SET status = 'running' WHERE id = 'r1'`).run();
-    const second = await suspend(workflow, "r1", "second");
+    const second = holdAtReview(db, { runId: "r1", gateId: "second" });
 
     await run(workflow.resolveApprovalGate(second, { decision: "rewind", reviewer: "ann" }));
     expect(runState(raw, "r1")).toMatchObject({ status: "queued", human_verdict: "rewind" });
@@ -135,23 +119,12 @@ describe("deciding a gate whose run moved on", () => {
   });
 });
 
-const PINNED = JSON.stringify({ stageIds: ["research", "draft", "eval", "review", "publish"] });
-
-/** A completed journal result for each stage, as the run's first pass left them. */
-const journalEveryStage = (db: Parameters<typeof makeDurableWorkflow>[0], runId: string) => {
-  for (const stage of ["research", "draft", "eval", "publish"]) {
-    db.insert(workflowJournal)
-      .values(
-        createWorkflowJournalFactory({
-          run_id: runId,
-          activity_name: stage,
-          idempotency_key: `${runId}:${stage}`,
-          status: "completed",
-          result_json: "{}",
-        }),
-      )
-      .run();
+/** What the run's first pass left: four steps, then the review it waits at. Returns the gate's approval id. */
+const reviewedPass = (db: ControlPlaneSqlite, runId: string): string => {
+  for (const name of ["research", "draft", "eval", "layout"]) {
+    finishEntry(db, startEntry(db, { runId, name, kind: "step", attempt: 1, workerId: "w1", at: AT }), { outcome: { ok: true, value: name }, at: AT });
   }
+  return holdAtReview(db, { runId, gateId: "review" });
 };
 
 const JournalRows = Schema.Array(Schema.Struct({ activity_name: Schema.String, status: Schema.String }));
@@ -162,13 +135,11 @@ const journalOf = (raw: DatabaseSync, runId: string) =>
 
 describe("rewinding a run", () => {
   // @spec INV-DUR-018
-  it("refuses a rewindToStage outside the run's pinned stage list with bad_request, changing nothing", async () => {
+  it("refuses a rewind to a step the run never had with bad_request, changing nothing", async () => {
     const { raw, db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
     seedRun(raw, { id: "r1" });
-    raw.prepare(`UPDATE factory_runs SET manifest_json = ? WHERE id = 'r1'`).run(PINNED);
-    journalEveryStage(db, "r1");
-    const gate = await suspend(workflow, "r1", "review");
+    const gate = reviewedPass(db, "r1");
     const before = { run: runState(raw, "r1"), journal: journalOf(raw, "r1"), signals: signalsOf(raw, "r1") };
 
     const rewind = { decision: "rewind", reviewer: "ann", rewindToStage: "polish" } as const;
@@ -187,16 +158,12 @@ describe("rewinding a run", () => {
   });
 
   // @spec INV-DUR-018
-  it("invalidates the journal results of the target stage and every later stage in the decision's transaction", async () => {
+  it("forgets the target step and everything that came after it in the decision's transaction", async () => {
     for (const via of ["route", "signal"] as const) {
       const { raw, db } = openDurableWorkflowDb();
       const workflow = makeDurableWorkflow(db);
       seedRun(raw, { id: "r1" });
-      raw.prepare(`UPDATE factory_runs SET manifest_json = ? WHERE id = 'r1'`).run(PINNED);
-      journalEveryStage(db, "r1");
-      const gate = await suspend(workflow, "r1", "review");
-      // The factory's live definition no longer has "eval": the run's pinned list still governs.
-      raw.prepare(`INSERT INTO factories (id, version, stages_json) VALUES ('f1', '2', ?)`).run('[{"id":"draft"},{"id":"publish"}]');
+      const gate = reviewedPass(db, "r1");
 
       const rewind = { decision: "rewind", reviewer: "ann", rewindToStage: "eval" } as const;
       if (via === "route") {
@@ -217,19 +184,11 @@ describe("rewinding a run", () => {
         { activity_name: "research", status: "completed" },
         { activity_name: "draft", status: "completed" },
         { activity_name: "eval", status: "invalidated" },
-        { activity_name: "publish", status: "invalidated" },
+        { activity_name: "layout", status: "invalidated" },
+        { activity_name: "review", status: "invalidated" },
       ]);
-      // The freed keys let the rewound stages run again.
-      const replay = await run(
-        workflow.runDurableActivity({
-          runId: "r1",
-          activityName: "eval",
-          idempotencyKey: "r1:eval",
-          result: Schema.Struct({ score: Schema.Number }),
-          execute: Effect.succeed({ score: 91 }),
-        }),
-      );
-      expect(replay, via).toEqual({ value: { score: 91 }, replayed: false });
+      // The freed names let the rewound steps run again.
+      expect(findEntry(db, "r1", "eval"), via).toBeUndefined();
       const [event] = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ payload_json: Schema.String })))(
         raw
           .prepare(`SELECT payload_json FROM factory_events WHERE run_id = 'r1' ORDER BY rowid DESC LIMIT 1`)
@@ -238,7 +197,7 @@ describe("rewinding a run", () => {
       expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(event?.payload_json ?? "{}"), via).toMatchObject({
         fromStatus: "waiting-human-review",
         toStatus: "queued",
-        invalidatedJournalKeys: JSON.stringify(["r1:eval", "r1:publish"]),
+        invalidatedJournalKeys: JSON.stringify(["step:r1:eval", "step:r1:layout", "step:r1:review"]),
       });
     }
   });

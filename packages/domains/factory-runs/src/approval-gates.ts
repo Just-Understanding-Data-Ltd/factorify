@@ -4,20 +4,17 @@
  * one joins the caller's transaction.
  */
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { insertRunVerdictAnnotation } from "@tx-agent-kit/annotations";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { Schema } from "effect";
-import { holdRunForReview, runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
+import { runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
 import { humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
 import { transitionEvents } from "./run-state-machine";
-import { isPlannedRun, pinnedWorkflow, reviewRewindTarget } from "./run-version-pin";
 import { approvalGates, workflowSignals } from "./schema";
-import { neighbourStages, recordStageDone } from "./stage-progress";
 import { supersedeApprovalGate, supersedePendingApprovals } from "./stale-run-work";
 
 export type ApprovalGate = typeof approvalGates.$inferSelect;
@@ -33,33 +30,18 @@ export interface ApprovalDecision {
   readonly criterionOverridesJson?: string | undefined;
 }
 
-/** What an approval decision does to its run. */
+/**
+ * What an approval decision does to its run. An approved review is one more thing finished: the run
+ * goes back to its queue for its workflow to carry on.
+ */
 export const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
   decision === "approved"
-    ? ({ nextStatus: "passed", humanVerdict: "good" } as const)
+    ? ({ nextStatus: "queued", humanVerdict: "good" } as const)
     : decision === "rejected"
       ? ({ nextStatus: "rejected", humanVerdict: "bad" } as const)
       : ({ nextStatus: "queued", humanVerdict: "rewind" } as const);
 
-/** How a factory's gate rule judged the run's metrics; anything but an auto-approval waits for a reviewer. */
-export interface GateVerdict {
-  readonly action: "auto_approved" | "needs_human_approve" | "rejected" | "rewind";
-  readonly reason: string;
-}
-
-export type GateEntry =
-  | { readonly status: "approved"; readonly modeApplied: "auto_approve"; readonly reason: string }
-  | { readonly status: "suspended"; readonly approvalId: string; readonly deferredToken: string; readonly reason: string };
-
-const ManifestRows = Schema.Array(Schema.Struct({ manifest_json: Schema.String }));
-
-/** Whether the run carries out a typed workflow, whose reviews are entries of its journal. */
-const isWorkflowRun = (db: ControlPlaneSqlite, runId: string): boolean =>
-  Schema.decodeUnknownSync(ManifestRows)(db.all(sql`SELECT manifest_json FROM factory_runs WHERE id = ${runId}`)).some(
-    (run) => pinnedWorkflow(run.manifest_json) !== undefined,
-  );
-
-/** The review a typed workflow waits on at this gate, or undefined for a run of stages. */
+/** The review a run's workflow waits on at this gate. */
 const reviewEntry = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">): RunEntryRow | undefined => {
   const row = findEntry(db, gate.run_id, gate.gate_id);
   return row?.kind === "review" ? row : undefined;
@@ -98,23 +80,9 @@ export const applyApprovalDecision = (
     .where(eq(approvalGates.id, gate.id))
     .run();
 
-  // An approved review of a planned run or a workflow is one more thing finished: the run goes back
-  // to its queue for what comes after it, or, after the last one, for a worker to publish and complete it.
-  const { humanVerdict, nextStatus: verdictStatus } = approvalOutcome(input.decision);
+  const { humanVerdict, nextStatus } = approvalOutcome(input.decision);
   const review = reviewEntry(db, gate);
-  const around = review ? undefined : neighbourStages(db, gate.run_id, gate.gate_id);
-  const planned = around !== undefined && isPlannedRun(around.manifestJson);
-  const continues = input.decision === "approved" && (planned || review !== undefined);
-  const nextStatus = continues ? "queued" : verdictStatus;
   if (review) finishReview(db, review, input, at);
-  else if (continues) {
-    recordStageDone(db, {
-      runId: gate.run_id,
-      stageId: gate.gate_id,
-      resultJson: JSON.stringify({ stageId: gate.gate_id, output: input.note ?? "Approved" }),
-      at,
-    });
-  }
   const aiPassed = runAiPassed(db, gate.run_id);
   const cancelledChildren: Array<FactoryEventEnvelope> = [];
   const settled = settleRunVerdict(
@@ -123,13 +91,13 @@ export const applyApprovalDecision = (
       id: gate.run_id,
       status: nextStatus,
       humanVerdict,
-      currentStage: input.decision === "rewind" ? (input.rewindToStage ?? null) : continues ? (around?.next ?? null) : null,
+      currentStage: input.decision === "rewind" ? (input.rewindToStage ?? null) : null,
       reviewer: input.reviewer,
     },
     at,
     () => {
       // A workflow may hold several reviews open. Once one is decided the run moves on, and asks for the rest again.
-      if (review) supersedePendingApprovals(db, gate.run_id, at);
+      supersedePendingApprovals(db, gate.run_id, at);
       if (!rewind) return {};
       const { keys, events } = forgetPlanned(db, rewind, { actor: input.reviewer, at });
       cancelledChildren.push(...events);
@@ -158,14 +126,9 @@ export const withRewindTarget = <D extends Pick<ApprovalDecision, "decision" | "
 ): D => {
   if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
   const review = reviewEntry(db, gate);
-  if (review) {
-    const wait = entryWait(review);
-    const target = (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(liveEntries(db, gate.run_id), review);
-    return target === undefined ? input : { ...input, rewindToStage: target };
-  }
-  const around = neighbourStages(db, gate.run_id, gate.gate_id);
-  if (!around || !isPlannedRun(around.manifestJson)) return input;
-  const target = reviewRewindTarget(around.manifestJson, gate.gate_id) ?? around.previous;
+  if (!review) return input;
+  const wait = entryWait(review);
+  const target = (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(liveEntries(db, gate.run_id), review);
   return target === undefined ? input : { ...input, rewindToStage: target };
 };
 
@@ -174,10 +137,9 @@ export const withRewindTarget = <D extends Pick<ApprovalDecision, "decision" | "
  * of a rewind that forgets finished work.
  * - A gate whose run is no longer waiting for review is superseded, timing out its waiter, and the
  *   decision is refused with conflict, leaving the run and its annotations as they are (INV-DUR-017).
- * - A rewind to a stage is planned as a resume plans its reset (INV-DUR-018): a stage outside the
- *   run's pinned stage list, or a name that is not in a workflow's journal, is bad_request; otherwise
- *   it forgets that stage and what followed it. A rewind naming no stage keeps the run's stage and
- *   forgets nothing; a workflow has nothing to do again then, so it must have a step to go back to.
+ * - A rewind to a step is planned as a resume plans its reset (INV-DUR-018): a name that is not in the
+ *   run's journal is bad_request; otherwise it forgets that step and what followed it. There must be a
+ *   step to go back to, or the run would have nothing to do again.
  */
 export const checkDecision = (
   db: ControlPlaneSqlite,
@@ -195,9 +157,7 @@ export const checkDecision = (
   }
   if (input.decision !== "rewind") return undefined;
   if (input.rewindToStage === undefined) {
-    return isWorkflowRun(db, gate.run_id)
-      ? new DurableWorkflowError({ code: "bad_request", message: `Run "${gate.run_id}" has no step before this review to go back to` })
-      : undefined;
+    return new DurableWorkflowError({ code: "bad_request", message: `Run "${gate.run_id}" has no step before this review to go back to` });
   }
   const planned = planRunReset(db, { runId: gate.run_id, toStage: input.rewindToStage, invalidateDownstream: true });
   return planned.ok ? planned.plan : new DurableWorkflowError({ code: planned.code, message: planned.message });
@@ -232,11 +192,16 @@ export const recordAutoApproval = (db: ControlPlaneSqlite, { runId, factoryId, g
     .run();
 };
 
+export interface OpenedGate {
+  readonly approvalId: string;
+  readonly deferredToken: string;
+}
+
 /**
  * Open a gate a reviewer decides, with the approval waiter ("human_approval:<gateId>") the decision
  * fulfils. The run must already be held. Joins the caller's transaction.
  */
-export const openReviewGate = (db: ControlPlaneSqlite, gate: ReviewGate): GateEntry & { readonly status: "suspended" } => {
+export const openReviewGate = (db: ControlPlaneSqlite, gate: ReviewGate): OpenedGate => {
   const { runId, factoryId, gateId, reason, at } = gate;
   // A run woken while it was held comes back to its review with a new gate; the old one is spent.
   const spent = db
@@ -274,16 +239,5 @@ export const openReviewGate = (db: ControlPlaneSqlite, gate: ReviewGate): GateEn
       created_at: at,
     })
     .run();
-  return { status: "suspended", approvalId, deferredToken, reason };
-};
-
-/** Hold a running run at a review: off its worker, with a pending gate. Joins the caller's transaction. */
-export const suspendForReview = (
-  db: ControlPlaneSqlite,
-  gate: ReviewGate,
-):
-  | { readonly ok: true; readonly entry: GateEntry & { readonly status: "suspended" }; readonly events: ReadonlyArray<FactoryEventEnvelope> }
-  | { readonly ok: false; readonly currentStatus: string | null } => {
-  const held = holdRunForReview(db, gate.runId, gate.gateId, gate.at);
-  return held.ok ? { ok: true, entry: openReviewGate(db, gate), events: transitionEvents(held) } : held;
+  return { approvalId, deferredToken };
 };

@@ -15,8 +15,8 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     // Seed a factory + 2 bandit arms + 1 completed run
     srv.db.raw
       .prepare(
-        `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('demo-fac', 'Demo Factory', '1.0.0', 'video/mp4', '[{"id":"script","kind":"agent"}]', 'rubric-default', datetime('now'))`,
+        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+         VALUES ('demo-fac', 'Demo Factory', '1.0.0', 'video/mp4', 'article', 1, 'rubric-default', datetime('now'))`,
       )
       .run();
     srv.db.raw
@@ -148,8 +148,8 @@ describe("Signed Inbound Webhook Triggers & Offline Replay Benchmarks", () => {
     const { srv, base } = await boot();
     srv.db.raw
       .prepare(
-        `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('auto-fac', 'Auto Factory', '1.0.0', 'video/mp4', '[{"id":"script","kind":"agent"}]', 'rubric-default', datetime('now'))`,
+        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+         VALUES ('auto-fac', 'Auto Factory', '1.0.0', 'video/mp4', 'article', 1, 'rubric-default', datetime('now'))`,
       )
       .run();
     srv.db.raw

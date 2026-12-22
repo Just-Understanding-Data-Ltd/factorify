@@ -6,7 +6,7 @@ import { finishCancelRequest, requestRunCancel, terminateRun } from "./run-cance
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import { runActivities } from "./schema";
-import { codeOf, createControlPlaneTable, openDurableWorkflowDb, signalLimits } from "./testing";
+import { codeOf, createControlPlaneTable, holdAtReview, openDurableWorkflowDb, signalLimits } from "./testing";
 
 const AT = "2026-03-01T10:00:00.000Z";
 
@@ -138,15 +138,7 @@ describe("run cancellation", () => {
     const { raw, db } = openDb();
     seed(raw, { id: "r1", status: "running" });
     const workflow = makeDurableWorkflow(db);
-    const gate = await run(
-      workflow.enterApprovalGate({
-        runId: "r1",
-        factoryId: "f1",
-        gateId: "review",
-        verdict: { action: "needs_human_approve", reason: "score below threshold" },
-      }),
-    );
-    expect(gate.status).toBe("suspended");
+    expect(holdAtReview(db, { runId: "r1", gateId: "review" })).not.toBe("");
     expect(runRow(raw, "r1").status).toBe("waiting-human-review");
 
     await run(cancel(db, "r1"));

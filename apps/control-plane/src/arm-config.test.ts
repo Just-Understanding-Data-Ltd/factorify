@@ -17,8 +17,8 @@ describe("arm config reaches the run", () => {
     const { srv, base } = await boot({ dbPath: ":memory:" });
     srv.db.raw
       .prepare(
-        `INSERT INTO factories (id, name, version, output_type, stages_json, default_rubric_id, updated_at)
-         VALUES ('arm-fac', 'Arm Factory', '1.0.0', 'image/carousel', '[{"id":"render","kind":"render"}]', 'rubric-default', datetime('now'))`,
+        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
+         VALUES ('arm-fac', 'Arm Factory', '1.0.0', 'image/carousel', 'article', 1, 'rubric-default', datetime('now'))`,
       )
       .run();
     srv.db.raw

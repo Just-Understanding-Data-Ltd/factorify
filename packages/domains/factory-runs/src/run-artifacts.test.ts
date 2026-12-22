@@ -9,7 +9,7 @@ import {
   makeRunArtifacts,
   MAX_RUN_ATTACHMENTS,
   recordArtifact,
-  recordStageOutput,
+  recordStepOutput,
   resolveRunAttachments,
   type RunArtifactInput,
 } from "./run-artifacts";
@@ -87,7 +87,7 @@ describe("run artifacts", () => {
   it("stores an r2:// stage output in R2 under its key, and anything else locally under its filename", () => {
     const { db } = setup();
     const at = "2026-01-01T00:00:00.000Z";
-    const inR2 = recordStageOutput(
+    const inR2 = recordStepOutput(
       db,
       { runId: "run_a", uri: "r2://media/runs/run_a/v2/final.mp4", sha256: "s1", mimeType: "video/mp4", bytes: 42 },
       at,
@@ -102,7 +102,7 @@ describe("run artifacts", () => {
       created_at: at,
     });
 
-    const local = recordStageOutput(db, { runId: "run_a", uri: "file:///out/run_a/clip.webm", sha256: "s2" }, at);
+    const local = recordStepOutput(db, { runId: "run_a", uri: "file:///out/run_a/clip.webm", sha256: "s2" }, at);
     expect(local).toMatchObject({
       filename: "clip.webm",
       backend: "local-fs",

@@ -1,13 +1,11 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { queueAdmitsClaim } from "@tx-agent-kit/queues";
-import { capabilitiesWithRoom, stageCapabilities, workerCanRunStage } from "@tx-agent-kit/factories";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
   closeAttempt,
   finishCancelRequest,
-  continuesFromJournal,
   nextNotBefore,
   openAttempt,
   pendingCancelRequest,
@@ -17,7 +15,7 @@ import {
   RUN_PASS_THRESHOLD_SQL,
 } from "@tx-agent-kit/factory-runs";
 import { workflowKey } from "@tx-agent-kit/sdk/protocol";
-import { markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
+import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
 import type { ControlPlaneError } from "../schemas";
 import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -57,7 +55,6 @@ const RunningLeases = Schema.Array(
     current_stage: Schema.String,
     attempts: Schema.Number,
     leased_by_worker: Schema.NullOr(Schema.String),
-    manifest_json: Schema.String,
   }),
 );
 
@@ -67,10 +64,8 @@ const decodeClaimCandidate = Schema.decodeUnknownSync(
     queue_id: Schema.String,
     current_stage: Schema.String,
     attempts: Schema.Number,
-    stages_json: Schema.NullOr(Schema.String),
-    planned: Schema.Number,
-    workflow_name: Schema.NullOr(Schema.String),
-    workflow_version: Schema.NullOr(Schema.Number),
+    workflow_name: Schema.String,
+    workflow_version: Schema.Number,
     required_capabilities: Schema.NullOr(Schema.String),
   }),
 );
@@ -101,7 +96,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   ): LeaseRelease => {
     const at = now.toISOString();
     const running = Schema.decodeUnknownSync(RunningLeases)(
-      db.orm.all(sql`SELECT id, factory_id, queue_id, current_stage, attempts, leased_by_worker, manifest_json
+      db.orm.all(sql`SELECT id, factory_id, queue_id, current_stage, attempts, leased_by_worker
         FROM factory_runs WHERE status = 'running' AND (${where})`),
     );
     const counts = { requeued: 0, dead_lettered: 0, cancelled: 0 };
@@ -109,7 +104,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     for (const run of running) {
       const workerId = run.leased_by_worker ?? "unknown";
       const cancelRequest = pendingCancelRequest(db.orm, run.id);
-      const used = attemptsUsed(db.orm, { id: run.id, attempts: run.attempts, planned: continuesFromJournal(run.manifest_json) });
+      const used = attemptsUsed(db.orm, run.id);
       const outcome =
         cancelRequest !== undefined ? "cancelled" : used >= retry.maxAttempts ? "dead_lettered" : "requeued";
       const result = transitionRun(db.orm, {
@@ -155,12 +150,11 @@ export const makeExecutionRepo = (db: SqliteDb) => {
 
   /**
    * The highest-priority queued run this worker may take now: claimable (no retry backoff left),
-   * on a queue that admits one more run (INV-DISPATCH-008), at a stage whose declared capabilities
-   * the worker registered (INV-DISPATCH-006), as the run was created with. A run of a typed workflow
-   * instead needs a worker that registered that workflow and has the capabilities its next step was
-   * put down for. Runs that fail a check are skipped for the next one.
+   * on a queue that admits one more run (INV-DISPATCH-008), of a workflow the worker registered, and
+   * put down for no capability it lacks (INV-DISPATCH-006). Runs that fail a check are skipped for the
+   * next one. A run without a workflow is never claimed.
    */
-  const nextClaimable = (capabilities: ReadonlyArray<string>, workflows: ReadonlyArray<string>, plannedOnly: boolean, at: string) => {
+  const nextClaimable = (capabilities: ReadonlyArray<string>, workflows: ReadonlyArray<string>, at: string) => {
     const dayStart = utcDayStart(at);
     const admitted = new Map<string, boolean>();
     const queueAdmits = (queueId: string): boolean => {
@@ -173,15 +167,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     const queued = db.raw
       .prepare(
         `SELECT r.id, r.queue_id, r.current_stage, r.attempts,
-           COALESCE(json_extract(r.manifest_json, '$.stagePlan'), f.stages_json) AS stages_json,
-           json_type(r.manifest_json, '$.stagePlan') IS NOT NULL AS planned,
            json_extract(r.manifest_json, '$.workflow.name') AS workflow_name,
            json_extract(r.manifest_json, '$.workflow.version') AS workflow_version,
            r.required_capabilities
          FROM factory_runs r
          JOIN queues q ON q.id = r.queue_id
-         LEFT JOIN factories f ON f.id = r.factory_id
          WHERE r.status = 'queued' AND q.status = 'active' AND (r.not_before IS NULL OR r.not_before <= ?)
+           AND workflow_name IS NOT NULL AND workflow_version IS NOT NULL
          ORDER BY
            CASE r.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
            r.created_at ASC`,
@@ -189,14 +181,9 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       .iterate(at);
     for (const row of queued) {
       const candidate = decodeClaimCandidate(row);
-      const { workflow_name: name, workflow_version: version } = candidate;
-      const workflow = name !== null && version !== null ? workflowKey({ name, version }) : undefined;
-      if (workflow === undefined ? plannedOnly && candidate.planned === 0 : !workflows.includes(workflow)) continue;
-      const required =
-        workflow === undefined
-          ? stageCapabilities(candidate.stages_json ?? "[]", candidate.current_stage)
-          : Option.getOrElse(decodeNeeds(candidate.required_capabilities), () => []);
-      if (queueAdmits(candidate.queue_id) && workerCanRunStage(capabilities, required)) return candidate;
+      if (!workflows.includes(workflowKey({ name: candidate.workflow_name, version: candidate.workflow_version }))) continue;
+      const required = Option.getOrElse(decodeNeeds(candidate.required_capabilities), () => []);
+      if (queueAdmits(candidate.queue_id) && hasCapabilities(capabilities, required)) return candidate;
     }
     return undefined;
   };
@@ -302,7 +289,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
      */
     claimNextRun: (
       workerId: string,
-      params: { readonly leaseTtlSec: number; readonly dailySpendCapMillicents: number | null; readonly plannedOnly?: boolean; readonly available?: ReadonlyArray<string> | undefined; readonly now: Date },
+      params: { readonly leaseTtlSec: number; readonly dailySpendCapMillicents: number | null; readonly available?: ReadonlyArray<string> | undefined; readonly now: Date },
     ): Effect.Effect<ClaimedRun | null, ControlPlaneError> =>
       db
         .withImmediateTx(() => {
@@ -319,7 +306,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
             if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return null;
           }
 
-          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, params.plannedOnly === true, at);
+          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, at);
           if (!candidate) return null;
           const attempt = candidate.attempts + 1;
           const claimed = transitionRun(db.orm, {

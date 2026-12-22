@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { retireStageRuns } from "@tx-agent-kit/factory-runs";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 
@@ -41,7 +42,6 @@ CREATE TABLE IF NOT EXISTS factories (
   name TEXT NOT NULL,
   version TEXT NOT NULL,
   output_type TEXT NOT NULL,
-  stages_json TEXT NOT NULL,
   default_rubric_id TEXT NOT NULL,
   approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve',
   auto_approve_min_score REAL DEFAULT 88,
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS factory_runs (
   arm_id TEXT NOT NULL DEFAULT 'default',
   title TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued',
-  current_stage TEXT NOT NULL DEFAULT 'script',
+  current_stage TEXT NOT NULL DEFAULT '',
   priority TEXT NOT NULL DEFAULT 'normal',
   input_sha256 TEXT NOT NULL,
   manifest_json TEXT NOT NULL,
@@ -698,20 +698,33 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
 
 const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
+const columnsOf = (db: SqliteDb, tableName: string): ReadonlySet<string> =>
+  new Set(decodeTableColumns(db.raw.prepare(`PRAGMA table_info(${tableName})`).all()).map((c) => c.name));
+
 const ensureColumns = (
   db: SqliteDb,
   tableName: string,
   columns: ReadonlyArray<readonly [string, string]>,
 ): Effect.Effect<void, ControlPlaneError> =>
   db.withImmediateTx(() => {
-    const existing = new Set(
-      decodeTableColumns(db.raw.prepare(`PRAGMA table_info(${tableName})`).all()).map((c) => c.name),
-    );
+    const existing = columnsOf(db, tableName);
     for (const [col, def] of columns) {
       if (!existing.has(col)) {
         db.raw.exec(`ALTER TABLE ${tableName} ADD COLUMN ${col} ${def}`);
       }
     }
+  });
+
+/**
+ * Factories were once lists of JSON stages, in the column stages_json. Their open runs end, for
+ * nothing carries them out, and the column goes in the same transaction: whether it is there says
+ * whether this has been done.
+ */
+const removeStages = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+  db.withImmediateTx(() => {
+    if (!columnsOf(db, "factories").has("stages_json")) return;
+    retireStageRuns(db.orm, new Date().toISOString());
+    db.raw.exec(`ALTER TABLE factories DROP COLUMN stages_json`);
   });
 
 /**
@@ -739,4 +752,5 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
     yield* db.exec(POST_MIGRATION_INDEXES);
     yield* db.exec(DATA_REPAIRS);
+    yield* removeStages(db);
   });

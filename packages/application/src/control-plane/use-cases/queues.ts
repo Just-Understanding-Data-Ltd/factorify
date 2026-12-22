@@ -3,7 +3,6 @@
  * proposals) and pausing, resuming or draining them. Every change is audited and announced.
  */
 import { Effect } from "effect";
-import { NEW_RUN_STAGE } from "@tx-agent-kit/factory-runs";
 import { parseCsvToItems } from "../queues-andon";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, useCase } from "../use-case";
@@ -97,7 +96,6 @@ export const proposeTopics = useCase({
           runId: accepted.runId,
           factoryId: body.factoryId,
           queueId,
-          stageId: NEW_RUN_STAGE,
           payload: { title: accepted.title, topicHash: accepted.topicHash, via: "propose-topics" },
         });
       }

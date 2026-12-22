@@ -27,7 +27,6 @@ describe("definePlugin", () => {
           name: "Essay",
           version: "1.0.0",
           outputType: "text/markdown",
-          stagesJson: "[]",
           defaultRubricId: "essay-rubric",
           approvalMode: "needs_human_approve",
           autoApproveMinScore: 70,

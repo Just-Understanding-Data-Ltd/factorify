@@ -283,16 +283,6 @@
                 "type": "null"
               }
             ]
-          },
-          "plannedOnly": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "additionalProperties": true
@@ -492,16 +482,6 @@
             ]
           },
           "sessionId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "stageKind": {
             "anyOf": [
               {
                 "type": "string"
@@ -1478,16 +1458,6 @@
             ]
           },
           "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "nodeInputsJson": {
             "anyOf": [
               {
                 "type": "string"
@@ -3376,197 +3346,6 @@
           "role"
         ]
       },
-      "WorkersAdvanceInput": {
-        "type": "object",
-        "properties": {
-          "runId": {
-            "type": "string"
-          },
-          "attempt": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "Infinity",
-                  "-Infinity",
-                  "NaN"
-                ]
-              }
-            ]
-          },
-          "available": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "finished": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "stageId": {
-                    "type": "string"
-                  },
-                  "output": {
-                    "type": "string",
-                    "maxLength": 262144
-                  },
-                  "artifact": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "uri": {
-                            "type": "string"
-                          },
-                          "sha256": {
-                            "type": "string"
-                          },
-                          "mimeType": {
-                            "type": "string"
-                          },
-                          "bytes": {
-                            "anyOf": [
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "string",
-                                "enum": [
-                                  "Infinity",
-                                  "-Infinity",
-                                  "NaN"
-                                ]
-                              }
-                            ]
-                          }
-                        },
-                        "required": [
-                          "uri",
-                          "sha256",
-                          "mimeType",
-                          "bytes"
-                        ],
-                        "additionalProperties": true
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "score": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "blockers": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "durationMs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      }
-                    ]
-                  },
-                  "costMillicents": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "Infinity",
-                          "-Infinity",
-                          "NaN"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "providerId": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "sessionId": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "stageId",
-                  "output",
-                  "durationMs"
-                ],
-                "additionalProperties": true
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "runId",
-          "attempt"
-        ]
-      },
       "WorkersOpenRunInput": {
         "type": "object",
         "properties": {
@@ -5227,7 +5006,7 @@
           "Workers"
         ],
         "summary": "Atomically claim the next queued run via BEGIN IMMEDIATE lease",
-        "description": "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Matches stages against the capabilities the worker registered (the body carries none) and skips runs that are still backing off. A run of a typed workflow is offered only to a worker that registered that workflow and has the capabilities its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.",
+        "description": "At-most-one winner across concurrent workers. Emits run_claimed instrumentation event. Skips runs that are still backing off. A run is offered only to a worker that registered its workflow at its version, and whose registered capabilities cover those its next step was put down for. Returns {\"job\":null} while the worker is at its max_concurrency, while [spend] enforced = true and today's billed spend has reached daily_utc_max_millicents, or when no queue with room and spend headroom holds a run this worker can serve. While [spend] enforced = true the answer also carries spendLimits (perRunMaxMillicents, allowedBilledProviders, runSpentMillicents), which the worker must check before every paid provider call.",
         "security": [
           {
             "workerBearer": []
@@ -5274,7 +5053,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Lease-fenced stage completion, artifact record, rubric score, spend, W3C span & events",
+        "summary": "Lease-fenced end of an attempt: artifact record, rubric score, spend, W3C span & events",
         "description": "Requires active ownership of the run lease (returns 409 conflict on stale/duplicate completions). Triggers Andon Cord after 3 consecutive identical failures.",
         "security": [
           {
@@ -5715,7 +5494,7 @@
             "name": "stage",
             "in": "query",
             "required": false,
-            "description": "Filter by current stage ID",
+            "description": "Filter by the step a run is at",
             "schema": {
               "type": "string"
             }
@@ -5742,7 +5521,7 @@
             "name": "search",
             "in": "query",
             "required": false,
-            "description": "Escaped substring search on title, id, or stage",
+            "description": "Escaped substring search on title, id, or step",
             "schema": {
               "type": "string"
             }
@@ -5786,45 +5565,6 @@
         ],
         "summary": "Fetch single run detail with artifacts, metrics, sessions, spans, events, and view config",
         "description": "Complete hydrated inspection payload for one run.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "runId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/runs/{runId}/dag": {
-      "get": {
-        "tags": [
-          "Runs & DAG"
-        ],
-        "summary": "Fetch DAG stage definitions, workflow journal checkpoints, sessions, and spans",
-        "description": "Powers the interactive Flow DAG canvas and Trace Tree waterfall.",
         "security": [
           {
             "operatorBearer": []
@@ -5910,8 +5650,8 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Rewind or resume a run from any DAG node with stage-kind-specific inputs",
-        "description": "fromStage must be in the run's pinned stage list, or, for a typed workflow, one of its entries (400 otherwise; 409 while a worker holds the run). A typed workflow forgets that step and everything that started after it finished; without fromStage it forgets only what failed and carries on. Invalidates fromStage + downstream journal checkpoints by default, supersedes pending approvals, and records a run_reset event in the same transaction.",
+        "summary": "Resume a run, or send it back to one of its steps",
+        "description": "fromStage names a step of the run (400 otherwise, and for a run without a workflow; 409 while a worker holds the run). The run forgets that step and everything that started after it finished; without fromStage it forgets only what failed and carries on. Supersedes pending approvals and records a run_reset event in the same transaction.",
         "security": [
           {
             "operatorBearer": []
@@ -7295,7 +7035,7 @@
           "Runs & DAG"
         ],
         "summary": "List all loaded factory definitions from core and vertical plugins",
-        "description": "Returns registered factories, stage DAG definitions, output types, and approval modes.",
+        "description": "Returns registered factories, their workflows, output types, and approval modes.",
         "security": [
           {
             "operatorBearer": []
@@ -7731,7 +7471,7 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Spawn a first-class child sub-workflow linked to a parent run and stage",
+        "summary": "Spawn a first-class child sub-workflow linked to a parent run and step",
         "description": "Creates a nested child run (up to depth 8) and records a linked child_workflow activity row on the parent run.",
         "security": [
           {
@@ -7781,7 +7521,7 @@
           "Runs & DAG"
         ],
         "summary": "List durable Temporal-style activities and attempt history for a run",
-        "description": "Preserves every scheduled/running/failed/completed attempt even after downstream stage rewinds.",
+        "description": "Preserves every scheduled/running/failed/completed attempt even after the run is sent back.",
         "security": [
           {
             "operatorBearer": []
@@ -7804,7 +7544,7 @@
             "name": "stageId",
             "in": "query",
             "required": false,
-            "description": "Optional stage ID filter",
+            "description": "Only those of this step",
             "schema": {
               "type": "string"
             }
@@ -8046,7 +7786,7 @@
             "name": "stageId",
             "in": "query",
             "required": false,
-            "description": "Optional stage ID filter",
+            "description": "Only those of this step",
             "schema": {
               "type": "string"
             }
@@ -8215,7 +7955,7 @@
             "name": "stageId",
             "in": "query",
             "required": false,
-            "description": "Optional stage ID filter",
+            "description": "Only those of this step",
             "schema": {
               "type": "string"
             }
@@ -8992,54 +8732,6 @@
           },
           "400": {
             "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/workers/{workerId}/advance": {
-      "post": {
-        "tags": [
-          "Workers"
-        ],
-        "summary": "Save the stage a worker finished, if any, and answer what it does next with the run: run a stage, let go of it (a review, or a stage for another worker), or stop because it is done.",
-        "description": "Needs the worker Bearer token.",
-        "security": [
-          {
-            "workerBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "workerId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkersAdvanceInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "401": {
-            "description": "Missing or invalid worker Bearer token"
           },
           "404": {
             "description": "Resource not found"

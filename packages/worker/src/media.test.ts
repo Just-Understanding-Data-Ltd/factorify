@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
+import { type ClaimSpendLimits, runFolderPath } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
 import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@tx-agent-kit/media-core/testing";
 import { buildSanitizedOAuthEnv } from "@tx-agent-kit/provider-core/node";
@@ -32,7 +32,7 @@ let runs = 0;
 const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig>; readonly url?: string }) => {
   const dir = mkdtempSync(join(tmpdir(), "worker-media-"));
   const runId = `run_media_${process.pid}_${(runs += 1)}`;
-  dirs.push(dir, stageFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
+  dirs.push(dir, runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
   const ledger = makeSpendLedger();
   const { media } = options;
   const host = makeStepHost({

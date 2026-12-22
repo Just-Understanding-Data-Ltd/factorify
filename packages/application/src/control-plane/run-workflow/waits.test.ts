@@ -63,6 +63,16 @@ describe("reviews", () => {
     expect(yield* again.finish()).toBe("passed");
   })));
 
+  // @spec INV-DUR-016
+  it("is refused to an attempt whose run has moved on, and nothing is asked of a person", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* begin("r1");
+    yield* terminateRun.run(t.deps, { runId: "r1", actor: "alice", reason: "stop" });
+    expect(yield* t.code(run.ask(review("ok")))).toBe("conflict");
+    expect(yield* t.code(run.waitFor("ok"))).toBe("conflict");
+    expect(yield* t.deps.workflow.listPendingApprovals()).toEqual([]);
+    expect(t.runRow("r1").status).toBe("terminated");
+  })));
+
   it("is decided by a human_approval signal too", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* begin("r1");
     yield* run.ask(review("ok"));

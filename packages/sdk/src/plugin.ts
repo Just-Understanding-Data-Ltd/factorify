@@ -119,7 +119,6 @@ export interface VerticalPlugin {
     readonly name: string;
     readonly version: string;
     readonly outputType: OutputType;
-    readonly stagesJson: string;
     readonly defaultRubricId: string;
     readonly approvalMode: "needs_human_approve" | "auto_approve";
     readonly autoApproveMinScore: number;
@@ -162,8 +161,6 @@ export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: P
     name: factory.name,
     version: factory.version ?? FIRST_VERSION,
     outputType: factory.outputType,
-    // The control plane still reads JSON stages from factories that have no workflow.
-    stagesJson: "[]",
     defaultRubricId: rubricId(factory),
     approvalMode: factory.approvalMode ?? "needs_human_approve",
     autoApproveMinScore: factory.autoApproveMinScore ?? factory.rubric.passMark,
