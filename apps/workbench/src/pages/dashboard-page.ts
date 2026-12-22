@@ -6,6 +6,7 @@ import { FactoryFloorGrid } from "@wb/components/shared/factory-floor-grid";
 import { QueryView } from "@wb/components/shell/query-view";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
+import { WorkerLoadView } from "@wb/components/shared/worker-load";
 import { Alert, AlertDescription, AlertTitle } from "@wb/components/ui/alert";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -320,6 +321,7 @@ const renderDashboardContent = (
                           .on("click", () => DashboardMsg.DrainWorker({ workerId: w.worker_id }))
                           .children("Drain")
                       : null,
+                    WorkerLoadView(h, w),
                   ),
               ),
         ),
