@@ -164,10 +164,12 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       // The lease is renewed from claim until completion settles, so a slow or briefly
       // unreachable control plane cannot let it expire while a finished job is being reported.
       let renewTimer: ReturnType<typeof setTimeout> | undefined;
+      let expiryTimer: ReturnType<typeof setTimeout> | undefined;
       let renewing = false;
       const stopRenewing = () => {
         renewing = false;
         clearTimeout(renewTimer);
+        clearTimeout(expiryTimer);
       };
       let gotWork = false;
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -192,13 +194,18 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         // The first renewal goes out at once so the next one is timed from the TTL actually granted.
         let grantedTtlSec: number | undefined;
         const renewLease = (): void => {
+          const askedAt = Date.now();
           void runPromise(
             client.renewLease(job.id, job.attempts).pipe(
               Effect.tap((r) =>
                 Effect.sync(() => {
                   grantedTtlSec = r.leaseTtlSec ?? grantedTtlSec;
                   const abortReason = leaseRenewalAbort(r);
-                  if (abortReason !== undefined) abortAttempt(abortReason);
+                  if (abortReason !== undefined) return abortAttempt(abortReason);
+                  if (!renewing || grantedTtlSec === undefined) return;
+                  // A lease that has run out cannot be renewed: another worker may have the run by then.
+                  clearTimeout(expiryTimer);
+                  expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
                 }),
               ),
               Effect.ignore,
