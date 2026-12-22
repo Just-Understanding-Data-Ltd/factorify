@@ -57,7 +57,7 @@ export const handleRunFileUpload = (
 /** GET /v1/workers/:workerId/runs/:runId/published-file?attempt=N&uri=file://..., for workers only. */
 export const handlePublishedFileRead = (
   ctx: HttpCtx,
-  deps: Pick<ControlPlaneDeps, "db" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "db" | "runArtifacts" | "artifactsRoot" | "r2Config">,
   tokens: ControlPlaneTokens,
 ): Effect.Effect<boolean, ControlPlaneError> =>
   Effect.gen(function* () {

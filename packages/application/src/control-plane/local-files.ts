@@ -30,6 +30,9 @@ const QUIET_MS = 10 * 60_000;
 const R2_PAUSE_MS = 10 * 60_000;
 const TOLD_PROBLEMS = 10;
 
+/** Whether it is less than `forMs` since `at`. A time yet to come does not count: the clock was wrong and has been put right. */
+const isRecent = (at: number | undefined, forMs: number, now: Date): boolean => at !== undefined && at <= now.getTime() && now.getTime() < at + forMs;
+
 const diskError = (why: string) => new ControlPlaneError({ code: "external_error", message: `Could not read the artifacts folder: ${why}` });
 
 /** What is in a folder; nothing when it has gone. */
@@ -56,9 +59,9 @@ interface Tally {
  * the configured minimum, any. Only a file it did not try before, or tried over a day ago, is tried.
  */
 export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effect<void, ControlPlaneError>) => {
-  /** Files that could not be moved, by path, and when to look at each again. */
+  /** Files that could not be moved, by path, and when that was. */
   const setAside = new Map<string, number>();
-  let r2PausedUntil = 0;
+  let r2FailedAt: number | undefined;
   let saidR2IsMissing = false;
 
   const tell = (key: string, title: string, detail: string) =>
@@ -97,12 +100,12 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
         closedAt < oldBefore || localFilesMinFreeGb === 0 ? Effect.succeed(closedAt < oldBefore) : Effect.map(freeGb(root), (free) => free < localFilesMinFreeGb);
 
       const leaveAlone = (path: string, reason: string) => {
-        setAside.set(path, now.getTime() + DAY_MS);
+        setAside.set(path, now.getTime());
         if (tally.problems.length < TOLD_PROBLEMS) tally.problems.push(`${path}: ${reason}`);
       };
       /** What is in one folder of a run. One that cannot be read must not hold the others up. */
       const contents = (path: string) =>
-        (setAside.get(path) ?? 0) > now.getTime()
+        isRecent(setAside.get(path), DAY_MS, now)
           ? Effect.succeed([])
           : entriesOf(join(root, path)).pipe(
               Effect.catch(({ message }) =>
@@ -122,7 +125,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
             const file = entry.isFile() ? publishedFileAt(`${runId}/${folder}/${entry.name}`) : undefined;
             if (!file) continue;
             const path = publishedPath(file);
-            if ((setAside.get(path) ?? 0) > now.getTime()) continue;
+            if (isRecent(setAside.get(path), DAY_MS, now)) continue;
             if (tally.movedFiles + tally.refusedFiles >= FILES_PER_PASS || tally.movedBytes >= BYTES_PER_PASS) return;
             // The runs after this one closed later still.
             if (!(yield* mayMove(closedAt))) return;
@@ -136,7 +139,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
             leaveAlone(path, outcome.reason);
             if (outcome.kind === "failed") {
               tally.failedFiles += 1;
-              r2PausedUntil = now.getTime() + R2_PAUSE_MS;
+              r2FailedAt = now.getTime();
               return;
             }
             tally.refusedFiles += 1;
@@ -161,7 +164,7 @@ export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effe
           "[storage] move_local_files_to_r2 is on, but this control plane has no R2. Set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, or turn it off.",
         );
       }
-      if (now.getTime() < r2PausedUntil || !existsSync(artifactsRoot)) return;
+      if (isRecent(r2FailedAt, R2_PAUSE_MS, now) || !existsSync(artifactsRoot)) return;
       const root = yield* Effect.try({ try: () => realpathSync(artifactsRoot), catch: (err) => diskError(String(err)) });
       const tally: Tally = { movedFiles: 0, movedBytes: 0, refusedFiles: 0, failedFiles: 0, problems: [] };
       // Also when the control plane stops in the middle of a pass, since the files have moved all the same.

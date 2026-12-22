@@ -277,17 +277,17 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/control-plane/run-workflow/reward-formula.test.ts
   - id: INV-WF-050
-    rule: "The control plane shall delete a local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
+    rule: "The control plane shall delete a local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2; a file that no record of its run names shall be recorded then. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/control-plane/local-files.test.ts
   - id: INV-WF-051
-    rule: "The control plane shall move only regular files that it finds, without following a link, in the attempt and attachment folders of a run that is closed and has no open run in its tree, and shall check this again in the transaction that updates the records."
+    rule: "The control plane shall move only regular files that it finds, without following a link, in the attempt and attachment folders of a run that is closed and has no open run in its tree, and never a file that another run or record names but for its case or the way its letters are composed. It shall check this before it reads the file and again in the transaction that updates the records."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/control-plane/local-files.test.ts
   - id: INV-WF-052
-    rule: "A published file that moved to R2 shall be served at the address it had, and a step that is given its journalled `file://` address as a reference shall still read it, also when the run was sent back after it closed."
+    rule: "A published file that moved to R2 shall be served at the address it had, and a step that is given its journalled `file://` address as a reference shall still read it, also when the run was sent back after it closed. When the run ends with that file again, it shall not be recorded a second time. A control plane without the settings that reach the file shall say where it is, as an error of the server."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/moved-files.e2e.test.ts

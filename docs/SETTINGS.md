@@ -83,6 +83,12 @@ local_files_min_free_gb = 50
 
 This takes the files of runs that ended over 30 days ago. While less than 50 GB is free it takes those of any run that has ended, oldest first, until there is room; `0` looks at age alone. A run that is not over keeps its files, and so do its parent and child runs.
 
-Each file is uploaded, read back from R2 and compared. Only when the bytes are the same is the local copy deleted. The file is still served at the same address, and a run that you send back to an earlier step can still use it as a reference. A command or an agent that opens a `file://` address by itself no longer finds it, so leave this off if your workflows do that. Do not set a lifecycle rule on the bucket that deletes `runs/`: once moved, that is the only copy.
+Each file is uploaded, read back from R2 and compared. Only when the bytes are the same is the local copy deleted. The file is still served at the same address, and a run that you send back to an earlier step can still use it as a reference. A command or an agent that opens a `file://` address by itself no longer finds it, so leave this off if your workflows do that.
 
-A file that cannot be moved stays where it is, and an alert on the workbench says why: it is not what was recorded, R2 already has another file under its name, it is over 5 GiB, or R2 refused it. It is tried again a day later. Each pass that moved or left something is a `local_files_moved` event.
+Once moved, the copy in R2 is the only one:
+
+- Do not set a lifecycle rule on the bucket that deletes `runs/`.
+- Give each control plane a bucket of its own. Two that share one keep their files under the same names, `runs/<run id>/...`, and can overwrite each other's.
+- Keep the R2 settings and the bucket, also when you turn this off. Without them the control plane cannot serve the files, and answers with where they are.
+
+A file that cannot be moved stays where it is, and an alert on the workbench says why: it is not what was recorded, R2 already has another file under its name, it is over 5 GiB, R2 refused it, or another run or record has the same name but for its case (`Post-1` and `post-1`), which a Mac keeps in one place. It is tried again a day later. Each pass that moved or left something is a `local_files_moved` event.

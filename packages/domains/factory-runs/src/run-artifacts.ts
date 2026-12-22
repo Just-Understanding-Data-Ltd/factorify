@@ -4,9 +4,10 @@
  * so they join its transaction.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
 import { artifacts } from "./schema";
 
 export type RunArtifact = typeof artifacts.$inferSelect;
@@ -82,20 +83,56 @@ export const recordArtifact = (db: ControlPlaneSqlite, input: RunArtifactInput, 
     .returning()
     .get();
 
+const place = sql.raw(PLACE_SQL);
+
+/**
+ * What was recorded of a published file, newest first, by any run: a parent records what its child
+ * returned as its own. `named` has its address, whatever the path to the artifacts folder was on the
+ * machine that wrote it. `lookalikes` have one that a disk which ignores case takes for the same.
+ */
+export const recordsOfPublished = (
+  db: ControlPlaneSqlite,
+  file: PublishedFile,
+): { readonly named: ReadonlyArray<RunArtifact>; readonly lookalikes: ReadonlyArray<RunArtifact> } => {
+  const path = publishedPath(file);
+  const near = db
+    .select()
+    .from(artifacts)
+    // SQLite only knows the case of ASCII letters, so the run's other names are compared below.
+    .where(sql`(uri LIKE 'file://%' OR uri LIKE 'r2://%')
+      AND (${place} = ${path.toLowerCase()} OR (run_id = ${file.runId} AND ${place} GLOB '*[^ -~]*'))`)
+    .orderBy(desc(artifacts.created_at))
+    .all();
+  return {
+    named: near.filter(({ uri }) => placeOf(uri) === path),
+    lookalikes: near.filter(({ uri }) => placeOf(uri) !== path && foldName(placeOf(uri)) === foldName(path)),
+  };
+};
+
+const recordInR2 = (db: ControlPlaneSqlite, file: PublishedFile, sha256?: string): RunArtifact | undefined =>
+  recordsOfPublished(db, file).named.find((record) => record.uri.startsWith("r2://") && (sha256 === undefined || record.sha256 === sha256));
+
+/** Where a file that a step returned is now. A run's journal keeps its `file://` address after it has moved to R2. */
+export const currentAddress = (db: ControlPlaneSqlite, { uri, sha256 }: Pick<StepOutput, "uri" | "sha256">): string => {
+  const file = uri.startsWith("file://") ? publishedFileAt(uri) : undefined;
+  return (file && recordInR2(db, file, sha256)?.uri) ?? uri;
+};
+
 /**
  * Record a file a step made, in the caller's transaction. An `r2://bucket/key` URI is stored
  * in R2 under its key; any other URI is a local file, keyed by its filename. A file the run already
- * recorded is returned as it is.
+ * recorded is returned as it is, also when it has moved to R2 since.
  */
 export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at: string): RunArtifact => {
+  const uri = currentAddress(db, output);
   const recorded = db
     .select()
     .from(artifacts)
-    .where(and(eq(artifacts.run_id, output.runId), eq(artifacts.uri, output.uri), eq(artifacts.sha256, output.sha256)))
+    .where(and(eq(artifacts.run_id, output.runId), eq(artifacts.uri, uri), eq(artifacts.sha256, output.sha256)))
     .get();
   if (recorded) return recorded;
-  const filename = output.uri.split("/").pop() ?? "output.bin";
-  const inR2 = output.uri.startsWith("r2://");
+  const filename = uri.split("/").pop() ?? "output.bin";
+  const inR2 = uri.startsWith("r2://");
   return recordArtifact(
     db,
     {
@@ -103,8 +140,8 @@ export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at:
       filename,
       mimeType: output.mimeType ?? "application/octet-stream",
       backend: inR2 ? "cloudflare-r2" : "local-fs",
-      storageKey: inR2 ? output.uri.replace(/^r2:\/\/[^/]+\//, "") : filename,
-      uri: output.uri,
+      storageKey: inR2 ? uri.replace(/^r2:\/\/[^/]+\//, "") : filename,
+      uri,
       sha256: output.sha256,
       bytes: output.bytes ?? 0,
       retentionClass: "final",
@@ -181,6 +218,9 @@ export const makeRunArtifacts = (db: ControlPlaneSqlite) => ({
         .limit(1)
         .get(),
     ),
+
+  /** The newest record that says a published file is in R2. */
+  inR2: (file: PublishedFile): Effect.Effect<RunArtifact | undefined, RunArtifactError> => attempt("all", () => recordInR2(db, file)),
 
   /** A run's artifacts, newest first. */
   listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, RunArtifactError> =>

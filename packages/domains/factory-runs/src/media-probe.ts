@@ -74,6 +74,9 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   ".txt": "text/plain",
 };
 
+/** What a file's name says it is. */
+export const mimeTypeOf = (filename: string): string => MIME_BY_EXT[extname(filename).toLowerCase()] ?? "application/octet-stream";
+
 const withinTol = (val: number, target: number, tol = 0.04): boolean => Math.abs(val - target) <= tol;
 
 export const classifyAspectRatio = (width?: number, height?: number): AspectRatioCategory => {
@@ -290,8 +293,7 @@ const readFileHeaderBytes = (filePath: string, maxBytes: number): Uint8Array | n
 export const probeSingleMediaFile = (filePath: string, index: number): Effect.Effect<MediaItemProbe> =>
   Effect.gen(function* () {
     const filename = basename(filePath);
-    const ext = extname(filePath).toLowerCase();
-    const fallbackMime = MIME_BY_EXT[ext] ?? "application/octet-stream";
+    const fallbackMime = mimeTypeOf(filePath);
     const sizeBytes = safeStatFileSize(filePath);
     if (sizeBytes === null) {
       return {

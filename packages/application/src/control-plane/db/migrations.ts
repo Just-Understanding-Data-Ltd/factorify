@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { retireStageRuns } from "@tx-agent-kit/factory-runs";
+import { PLACE_SQL, retireStageRuns } from "@tx-agent-kit/factory-runs";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 
@@ -704,6 +704,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_service_accounts_token ON service_accounts
 const POST_MIGRATION_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_runs_parent ON factory_runs(parent_run_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_runs_root ON factory_runs(root_run_id, depth ASC, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_runs_id_nocase ON factory_runs(id COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_artifacts_place ON artifacts(${PLACE_SQL});
 CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;

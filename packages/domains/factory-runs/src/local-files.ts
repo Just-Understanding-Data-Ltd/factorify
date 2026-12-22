@@ -5,11 +5,13 @@
  */
 import { lstatSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { sql, type SQL } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { mimeTypeOf } from "./media-probe";
 import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } from "./published-file";
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
+import { recordArtifact, recordsOfPublished } from "./run-artifacts";
 import { closedStatusList } from "./run-retention";
 import { artifacts } from "./schema";
 
@@ -23,56 +25,90 @@ const attempt = sqliteAttempt((failure) => new LocalFilesError(failure));
 /** R2 takes no more than this in one upload. */
 const MAX_UPLOAD_BYTES = 5 * 1024 ** 3;
 
+const SettledRunRows = Schema.Array(Schema.Struct({ id: Schema.String, closedAt: Schema.String, twin: Schema.NullOr(Schema.String) }));
+type SettledRun = (typeof SettledRunRows.Type)[number];
+
 /**
- * A closed run `r` whose whole tree is closed too: a parent or child that is still open may yet read
- * the files the run handed it.
+ * Of these runs, those that are closed and whose whole tree is closed too: a parent or child that is
+ * still open may yet read the files the run handed it. `twin` is a run whose id differs only in case, so
+ * that on a disk which ignores case both keep their files in one folder.
+ *
+ * Only the trees of these runs are read, each once. `+` keeps SQLite from starting with every closed run.
  */
-const isSettled = sql`r.status IN (${closedStatusList}) AND NOT EXISTS (
-  SELECT 1 FROM factory_runs relative
-  WHERE (relative.id = COALESCE(r.root_run_id, r.id) OR relative.root_run_id = COALESCE(r.root_run_id, r.id))
-    AND relative.status NOT IN (${closedStatusList}))`;
-
-const SettledRunRows = Schema.Array(Schema.Struct({ id: Schema.String, closedAt: Schema.String }));
-export type SettledRun = (typeof SettledRunRows.Type)[number];
-
 const settledRuns = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): ReadonlyArray<SettledRun> =>
   Schema.decodeUnknownSync(SettledRunRows)(
-    db.all(sql`SELECT r.id AS id, r.updated_at AS closedAt FROM factory_runs r
-      WHERE r.id IN (SELECT value FROM json_each(${JSON.stringify(runIds)})) AND ${isSettled}
-      ORDER BY r.updated_at, r.id`),
+    db.all(sql`WITH asked AS MATERIALIZED (
+        SELECT id, updated_at, COALESCE(root_run_id, id) AS root FROM factory_runs
+        WHERE id IN (SELECT value FROM json_each(${JSON.stringify(runIds)})) AND +status IN (${closedStatusList}))
+      SELECT asked.id AS id, asked.updated_at AS closedAt,
+        (SELECT other.id FROM factory_runs other WHERE other.id COLLATE NOCASE = asked.id AND other.id <> asked.id LIMIT 1) AS twin
+      FROM asked
+      WHERE asked.root NOT IN (
+        SELECT COALESCE(o.root_run_id, o.id) FROM factory_runs o
+        WHERE (o.root_run_id IN (SELECT root FROM asked) OR o.id IN (SELECT root FROM asked)) AND +o.status NOT IN (${closedStatusList}))`),
   );
+
+/** Asked about in one query, so that a disk with very many runs holds nothing else up. */
+const RUNS_PER_QUERY = 1000;
 
 /** Of these names, the runs whose files may move, the one closed longest ago first. */
 export const listSettledRuns = (
   db: ControlPlaneSqlite,
   runIds: ReadonlyArray<string>,
-): Effect.Effect<ReadonlyArray<SettledRun>, LocalFilesError> => attempt("all", () => settledRuns(db, runIds));
+): Effect.Effect<ReadonlyArray<SettledRun>, LocalFilesError> =>
+  Effect.gen(function* () {
+    const found: Array<SettledRun> = [];
+    for (let from = 0; from < runIds.length; from += RUNS_PER_QUERY) {
+      found.push(...(yield* attempt("all", () => settledRuns(db, runIds.slice(from, from + RUNS_PER_QUERY)))));
+      yield* Effect.yieldNow;
+    }
+    return found.sort((a, b) => a.closedAt.localeCompare(b.closedAt) || a.id.localeCompare(b.id));
+  });
 
-/** Whether an address names this file, whatever the path to the artifacts folder was on the machine that wrote it. */
-const names = (column: SQL, file: PublishedFile): SQL => {
-  const tail = `/${publishedPath(file)}`;
-  return sql`(${column} LIKE 'file://%' OR ${column} LIKE 'r2://%') AND substr(${column}, ${-tail.length}) = ${tail}`;
-};
+interface R2Copy {
+  readonly bucket: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly writtenAt: string;
+}
 
-/** What the file was recorded as, by any run: a parent records what its child returned as its own. */
-const recordsOf = (db: ControlPlaneSqlite, file: PublishedFile) =>
-  db.select({ sha256: artifacts.sha256, mimeType: artifacts.mime_type }).from(artifacts).where(names(sql`${artifacts.uri}`, file)).all();
-
-/** Make every record of the file name its copy in R2. */
-const pointToR2 = (db: ControlPlaneSqlite, file: PublishedFile, copy: { readonly bucket: string; readonly sha256: string }): void => {
+/** Make every record of the file name its copy in R2, and make one when its run has none, or nothing would say where it went. */
+const pointToR2 = (db: ControlPlaneSqlite, file: PublishedFile, { bucket, sha256, bytes, writtenAt }: R2Copy): void => {
   const key = publishedR2Key(file);
-  const uri = `r2://${copy.bucket}/${key}`;
-  db.update(artifacts).set({ backend: "cloudflare-r2", storage_key: key, uri }).where(names(sql`${artifacts.uri}`, file)).run();
+  const uri = `r2://${bucket}/${key}`;
+  const { named } = recordsOfPublished(db, file);
+  db.update(artifacts).set({ backend: "cloudflare-r2", storage_key: key, uri }).where(inArray(artifacts.id, named.map(({ id }) => id))).run();
+  if (!named.some((record) => record.run_id === file.runId)) {
+    recordArtifact(
+      db,
+      {
+        runId: file.runId,
+        filename: file.name,
+        mimeType: mimeTypeOf(file.name),
+        backend: "cloudflare-r2",
+        storageKey: key,
+        uri,
+        sha256,
+        bytes,
+        retentionClass: file.folder === "attachments" ? "attachment" : "final",
+      },
+      // Not now, or it would be served in place of a newer file of the same name.
+      writtenAt,
+    );
+  }
+  // A run that ended with the file has a record of it too.
+  const tail = `/${publishedPath(file)}`;
   db.run(sql`UPDATE factory_runs SET final_artifact_uri = ${uri}
-    WHERE ${names(sql`final_artifact_uri`, file)} AND COALESCE(final_artifact_sha256, ${copy.sha256}) = ${copy.sha256}`);
+    WHERE id IN (SELECT value FROM json_each(${JSON.stringify([file.runId, ...named.map((record) => record.run_id)])}))
+      AND substr(final_artifact_uri, ${-tail.length}) = ${tail} AND COALESCE(final_artifact_sha256, ${sha256}) = ${sha256}`);
 };
 
 /** What tells a file apart from itself after a change. Undefined for a link, or for what only a link leads to. */
-const markOf = (path: string): { readonly mark: string; readonly bytes: number; readonly changedMs: number } | undefined => {
+const markOf = (path: string): { readonly mark: string; readonly bytes: number; readonly changedMs: number; readonly writtenAt: string } | undefined => {
   try {
     const stat = lstatSync(path, { bigint: true });
     return stat.isFile() && realpathSync(path) === path
-      ? { mark: [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":"), bytes: Number(stat.size), changedMs: Number(stat.mtimeMs > stat.ctimeMs ? stat.mtimeMs : stat.ctimeMs) }
+      ? { mark: [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":"), bytes: Number(stat.size), changedMs: Number(stat.mtimeMs > stat.ctimeMs ? stat.mtimeMs : stat.ctimeMs), writtenAt: stat.mtime.toISOString() }
       : undefined;
   } catch {
     return undefined;
@@ -99,24 +135,27 @@ export interface MoveLocalFileInput {
   readonly quietSince: Date;
 }
 
+/** What keeps the file on the disk, as far as the database knows. */
+const obstacle = (db: ControlPlaneSqlite, file: PublishedFile, sha256?: string): MoveOutcome | undefined => {
+  const [run] = settledRuns(db, [file.runId]);
+  if (!run) return { kind: "skipped" };
+  if (run.twin !== null) return refused(`on a disk that ignores case, run ${run.twin} has the same folder`);
+  const { named, lookalikes } = recordsOfPublished(db, file);
+  if (lookalikes[0]) return refused(`on a disk that ignores case, ${lookalikes[0].uri} is the same file`);
+  return sha256 !== undefined && named.some((record) => record.sha256 !== sha256) ? refused("its record has another sha256") : undefined;
+};
+
 /** Point the records to R2 and delete the local file, with nothing able to come between the last checks and the deletion. */
 const finishMove = (
   db: ControlPlaneSqlite,
-  { path, file, bucket, sha256, mark, bytes }: {
-    readonly path: string;
-    readonly file: PublishedFile;
-    readonly bucket: string;
-    readonly sha256: string;
-    readonly mark: string;
-    readonly bytes: number;
-  },
+  { path, file, mark, copy }: { readonly path: string; readonly file: PublishedFile; readonly mark: string; readonly copy: R2Copy },
 ): MoveOutcome => {
   const stopped = db.transaction(
     (tx): MoveOutcome | undefined => {
-      if (settledRuns(tx, [file.runId]).length === 0) return { kind: "skipped" };
+      const inTheWay = obstacle(tx, file, copy.sha256);
+      if (inTheWay) return inTheWay;
       if (markOf(path)?.mark !== mark) return refused("it changed while it was being moved");
-      if (recordsOf(tx, file).some((record) => record.sha256 !== sha256)) return refused("its record has another sha256");
-      pointToR2(tx, file, { bucket, sha256 });
+      pointToR2(tx, file, copy);
       return undefined;
     },
     { behavior: "immediate" },
@@ -124,7 +163,7 @@ const finishMove = (
   if (stopped) return stopped;
   try {
     unlinkSync(path);
-    return { kind: "moved", bytes };
+    return { kind: "moved", bytes: copy.bytes };
   } catch (err) {
     return refused(`it is in R2, but the local copy could not be deleted: ${String(err)}`);
   }
@@ -139,22 +178,25 @@ export const moveLocalFile = (
     const path = join(root, publishedPath(file));
     const found = markOf(path);
     if (!found || found.changedMs > quietSince.getTime()) return { kind: "skipped" } as const;
-    const { mark, bytes } = found;
+    const { mark, bytes, writtenAt } = found;
+    // Before the file is read: the run may have been opened since the pass began.
+    const inTheWay = yield* attempt("all", () => obstacle(db, file));
+    if (inTheWay) return inTheWay;
     if (bytes > MAX_UPLOAD_BYTES) return refused("it is larger than the 5 GiB R2 takes in one upload");
     const sha256 = yield* sha256OfFile(path);
-    const records = yield* attempt("all", () => recordsOf(db, file));
-    if (records.some((record) => record.sha256 !== sha256)) return refused("its record has another sha256");
+    const otherFile = yield* attempt("all", () => obstacle(db, file, sha256));
+    if (otherFile) return otherFile;
 
     const object = { cfg: r2, key: publishedR2Key(file), bytes };
     // A pass that was cut off may have uploaded it already.
     const there = yield* sha256OfR2Object(object);
     if (there === undefined) {
-      yield* putR2File({ ...object, path, sha256, contentType: records[0]?.mimeType ?? "application/octet-stream" });
+      yield* putR2File({ ...object, path, sha256, contentType: mimeTypeOf(file.name) });
       if ((yield* sha256OfR2Object(object)) !== sha256) return refused("R2 did not give the same bytes back");
     } else if (there !== sha256) {
       return refused("R2 has a different file under its name");
     }
-    return yield* attempt("tx", () => finishMove(db, { path, file, bucket: r2.bucket, sha256, mark, bytes }));
+    return yield* attempt("tx", () => finishMove(db, { path, file, mark, copy: { bucket: r2.bucket, sha256, bytes, writtenAt } }));
   }).pipe(
     Effect.catchTag("R2S3Error", ({ message }) => Effect.succeed<MoveOutcome>({ kind: "failed", reason: message })),
     Effect.catchIf(
@@ -177,7 +219,8 @@ export const removeEmptiedFolders = (
   run: { readonly root: string; readonly runId: string; readonly folders: ReadonlyArray<string> },
 ): Effect.Effect<void, LocalFilesError> =>
   attempt("all", () => {
-    if (settledRuns(db, [run.runId]).length === 0) return;
+    const [settled] = settledRuns(db, [run.runId]);
+    if (settled?.twin !== null) return;
     const runFolder = join(run.root, run.runId);
     for (const folder of run.folders.filter(isPublishedFolder)) removeIfEmpty(join(runFolder, folder));
     removeIfEmpty(runFolder);

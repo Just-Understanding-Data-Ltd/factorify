@@ -81,7 +81,7 @@ const receive = (
  * Its workflow may have been given the file of any run, such as a child's.
  */
 export const locateForWorker = (
-  deps: Pick<ControlPlaneDeps, "db" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "db" | "runArtifacts" | "artifactsRoot" | "r2Config">,
   { uri, ...lease }: { readonly workerId: string; readonly runId: string; readonly attempt: number; readonly uri: string },
 ): Effect.Effect<ArtifactSource, ControlPlaneError> =>
   Effect.gen(function* () {
