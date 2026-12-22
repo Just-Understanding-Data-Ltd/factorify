@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClaimSpendLimits, pendingOperatorTurn } from "@tx-agent-kit/application/control-plane/worker";
+import { fakeClaude } from "@tx-agent-kit/provider-testing";
 import { must, tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +57,7 @@ interface Conversation {
 const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversation = {}, postDelayMs: (path: string, body: string) => number = () => 0) => {
   const bin = tempDir();
   const workspacePath = tempDir();
-  fakeProgram(bin, "claude", script);
+  fakeClaude(bin, script);
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   const posted: Array<{ readonly path: string; readonly body: string }> = [];
   const { sessions = [], agentThread = [message("s1", 1, "user", "Do it")] } = conversation;
@@ -83,7 +84,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
         return yield* runAgentTurn({ run, client, hierarchy, message: waiting, session: its, workspacePath, ...options });
       }),
     );
-  return { answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
+  return { bin, answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
 };
 
 describe("an agent's turn", () => {
@@ -101,7 +102,8 @@ describe("an agent's turn", () => {
 
   it("reports a CLI that exits before reading its prompt, instead of crashing with EPIPE", async () => {
     // Far larger than a pipe buffer, so the write is still pending when the CLI exits.
-    const { answer } = fakeClaudeTurn(["exit 3"], { agentThread: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
+    const { bin, answer } = fakeClaudeTurn([], { agentThread: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
+    fakeProgram(bin, "claude", ["exit 3"]);
     expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
   });
 
@@ -136,7 +138,7 @@ describe("an agent's turn", () => {
     const { answer, posted } = fakeClaudeTurn([
       "cat > /dev/null",
       `node -e 'process.stderr.write("x".repeat(500000))'`,
-      `echo '{"type":"error","error":"You have hit your usage limit"}'`,
+      `echo '{"type":"result","is_error":true,"result":"You have hit your usage limit"}'`,
       "exit 0",
     ]);
     const outcome = await answer();
@@ -232,7 +234,7 @@ describe("a fork of a conversation", () => {
       ],
     });
     expect(await answer()).toMatchObject({ ok: true });
-    expect(readFileSync(args, "utf8")).toContain("--resume claude-parent-native");
+    expect(readFileSync(args, "utf8")).toContain("--resume=claude-parent-native");
     expect(readFileSync(args, "utf8")).toContain("--fork-session");
   }, 20_000);
 
@@ -256,12 +258,16 @@ describe("a fork of a conversation", () => {
   }, 20_000);
 });
 
+/** A line of sh that prints a piece of the answer. */
+const writes = (text: string) =>
+  `echo '${JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } })}'`;
+
 describe("what a turn streams", () => {
   // Each streamed event was posted without waiting for the one before, so a slow request let
   // later deltas land first (garbled text) and a late delta could append to, or reopen, the
   // final "completed" message.
   it("lands in order, with the final message last", async () => {
-    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", 'for i in 1 2 3 4 5; do echo "line $i"; done'], {}, (path, body) => {
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", ...["", "1 ", "2 ", "3 ", "4 ", "5"].map((n) => writes(`line ${n}`))], {}, (path, body) => {
       const line = path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? /line (\d)/.exec(body) : null;
       return line ? 60 - Number(line[1]) * 10 : 0;
     });
@@ -274,7 +280,7 @@ describe("what a turn streams", () => {
   // The turn waited for slow stream posts and then posted the final message, transcript and
   // session status even if the lease was lost while it waited.
   it("is the last of it when the lease is lost while it drains", async () => {
-    const { answer, transcript } = fakeClaudeTurn(["cat > /dev/null", "echo 'line 1'"], {}, (path, body) =>
+    const { answer, transcript } = fakeClaudeTurn(["cat > /dev/null", writes("line "), writes("1")], {}, (path, body) =>
       path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? 3000 : 0,
     );
     const ctrl = new AbortController();

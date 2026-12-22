@@ -1,7 +1,7 @@
 import type { ToolAnswer } from "@tx-agent-kit/provider-core";
-import { Context, Data, Effect, Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Agent, agent, askAgent, defineFactory, definePlugin, judge, step, StepContext, Tool, workflow } from "./index";
+import { Agent, agent, askAgent, defineFactory, definePlugin, judge, step, StepContext, Tool, type ToolOptions, workflow, type WorkflowRun } from "./index";
 import type { AgentAsk } from "./journal";
 import { testWorkflow } from "./testing";
 
@@ -60,7 +60,7 @@ describe("a tool", () => {
       }),
     ));
 
-  // @spec INV-WF-TOOL-FAILURE-IS-TOLD
+  // @spec INV-WF-054
   it("tells the agent of input that does not fit, a failure and a crash, and the step goes on", () =>
     run(
       Effect.gen(function* () {
@@ -104,18 +104,14 @@ describe("a tool", () => {
       }),
     ));
 
-  it("answers with what its output's schema says, or with text", () => {
-    const base = { description: "", input: Schema.Struct({}) };
-    Tool("a", { ...base, run: () => Effect.succeed("text") });
-    Tool("b", { ...base, output: Schema.Number, run: () => Effect.succeed(3) });
-    // @ts-expect-error a number needs a schema that says so
-    Tool("c", { ...base, run: () => Effect.succeed(3) });
-    // @ts-expect-error not what the schema says
-    Tool("d", { ...base, output: Schema.Number, run: () => Effect.succeed(true) });
-    class Shop extends Context.Service<Shop, { readonly open: boolean }>()("test/Shop") {}
-    // @ts-expect-error a step has no such service to give it
-    Tool("e", { ...base, run: () => Shop.use(({ open }) => Effect.succeed(String(open))) });
-    expectTypeOf(lookUpPrice).toEqualTypeOf<Tool>();
+  it("answers with text, or with what its output's schema says", () => {
+    type Run<O> = ToolOptions<object, object, O, O, never>["run"];
+    expectTypeOf<() => Effect.Effect<string>>().toExtend<Run<never>>();
+    expectTypeOf<() => Effect.Effect<number>>().not.toExtend<Run<never>>();
+    expectTypeOf<() => Effect.Effect<number>>().toExtend<Run<number>>();
+    expectTypeOf<() => Effect.Effect<boolean>>().not.toExtend<Run<number>>();
+    // A step has no such service to give it.
+    expectTypeOf<() => Effect.Effect<string, never, WorkflowRun>>().not.toExtend<Run<never>>();
   });
 });
 
@@ -123,7 +119,7 @@ describe("the tools of an agent", () => {
   const other = Tool("other", { description: "Another", input: Schema.Struct({}), run: () => Effect.succeed("other") });
   const named = (ask: { readonly tools?: ReadonlyArray<{ readonly name: string }> } | undefined) => ask?.tools?.map(({ name }) => name);
 
-  // @spec INV-WF-TOOLS-ARE-CODE
+  // @spec INV-WF-055
   it("come with it whatever the arm, and only their names are kept", () =>
     run(
       Effect.gen(function* () {

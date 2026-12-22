@@ -1,4 +1,4 @@
-/** Agents run as one program per turn: it is given the prompt, prints JSON lines and exits. */
+/** Agents run as one program per turn: it is given the prompt and prints JSON lines, until it exits or says that the turn is over. */
 import { Effect } from "effect";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
@@ -7,8 +7,8 @@ import { imagesRefused, reasonOf, toolsRefused, turnFailure } from "./failure";
 import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderModel, settingsFor, type TurnSettings } from "./model";
-import { type ProcessEnd, runProcess } from "./process";
-import { type AgentLine, type LineEvents, readStreamLine } from "./stream-line";
+import { type ProcessEnd, type ProcessInput, runProcess } from "./process";
+import { type AgentLine, type LineEvents, readStreamLine, type TurnOutput } from "./stream-line";
 import { type ToolServer, withTools } from "./tool-server";
 import { lineReader, makeTurnLog, type TurnLog } from "./turn-log";
 
@@ -31,7 +31,7 @@ export interface CliTurn {
   readonly toolConfig?: string | undefined;
 }
 
-export interface CliAgent extends AgentVariables {
+interface AgentProgram extends AgentVariables {
   readonly info: ProviderInfo;
   readonly capabilities: Omit<ProviderCapabilities, "images">;
   readonly bin: string;
@@ -46,14 +46,30 @@ export interface CliAgent extends AgentVariables {
   };
   readonly fallbackOptions?: ReadonlyArray<OptionDescriptor>;
   readonly turn: (turn: CliTurn) => Pick<AgentProcess, "args" | "stdinText"> & { readonly env?: AgentProcess["env"] };
-  /** What a line of the program's own output says; undefined when the line is not one of its own. */
-  readonly readLine: (line: AgentLine, turnId: string, seq: number) => LineEvents | undefined;
   /** A home for background use, seeded from the user's own; absent when the program needs the real one. */
   readonly isolateHome?: (realHome: string, isolatedHome: string) => IsolatedHome;
 }
 
+/** A program whose turn is over when it exits. */
+export interface CliAgent extends AgentProgram {
+  /** What a line of the program's own output says; undefined when the line is not one of its own. */
+  readonly readLine: (line: AgentLine, turnId: string, seq: number) => LineEvents | undefined;
+}
+
+export interface Heard extends TurnOutput {
+  /** To write back to the program at once. */
+  readonly reply?: string;
+  /** Nothing more will come of this turn. */
+  readonly isOver?: boolean;
+}
+
+/** A program that is talked to: its input stays open after `stdinText`, until it says that the turn is over. */
+export interface TalkingAgent extends AgentProgram {
+  readonly hear: (line: string, turnId: string, seq: number) => Heard;
+}
+
 /** The program that runs one turn, with settings its model is known to take. */
-export const turnProcess = (agent: CliAgent, request: TurnRequest, settings: TurnSettings = {}, tools?: ToolServer): AgentProcess => {
+export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings: TurnSettings = {}, tools?: ToolServer): AgentProcess => {
   const { setup, host, model, prompt, conversation } = request;
   const isolated = agent.isolateHome?.(host.home, host.isolatedHome);
   const apiKey = configuredKey(setup);
@@ -93,8 +109,8 @@ export const crashOf = (displayName: string, bin: string, end: ProcessEnd | null
 };
 
 /** How a turn whose program has ended went. A program can report a usage limit or an error and still exit 0. */
-const turnOutcome = (agent: CliAgent, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure | TurnResult => {
-  if (end === null || end.exitCode !== 0) return crashOf(agent.info.displayName, bin, end, log);
+export const turnOutcome = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure | TurnResult => {
+  if (end === null || end.exitCode !== 0) return crashOf(displayName, bin, end, log);
   const { message, rateLimited, turnFailed } = log.error();
   const facts = log.facts();
   const text = log.answer();
@@ -104,7 +120,16 @@ const turnOutcome = (agent: CliAgent, bin: string, end: ProcessEnd | null, log: 
   }
   if (text) return { ...facts, text };
   const complaint = message || end.stderr.trim();
-  return turnFailure(reasonOf(complaint) ?? "failed", complaint || `${agent.info.displayName} ended without an answer`, { ...facts, exitCode: 0 });
+  return turnFailure(reasonOf(complaint) ?? "failed", complaint || `${displayName} ended without an answer`, { ...facts, exitCode: 0 });
+};
+
+/** The same for a program that says itself when its turn is over: how it leaves after that does not matter. */
+const talkOutcome = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog, isOver: boolean): TurnFailure | TurnResult => {
+  // What it said about the turn comes before any warnings it printed.
+  if (isOver) return turnOutcome(displayName, bin, end && { ...end, exitCode: 0, stderr: log.error().message ? "" : end.stderr }, log);
+  const outcome = turnOutcome(displayName, bin, end, log);
+  if (outcome instanceof TurnFailure) return outcome;
+  return turnFailure("failed", `${displayName} ended before its turn was over`, { ...log.facts(), said: outcome.text, exitCode: 0 });
 };
 
 const LISTING_TIMEOUT_MS = 20_000;
@@ -113,7 +138,7 @@ const LISTING_TIMEOUT_MS = 20_000;
 export const prepared = <A>(displayName: string, prepare: () => A): Effect.Effect<A, TurnFailure> =>
   Effect.try({ try: prepare, catch: (err) => turnFailure("failed", `Could not prepare ${displayName}'s folders: ${String(err)}`) });
 
-const askForModels = (agent: CliAgent, { setup, host }: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
+const askForModels = (agent: AgentProgram, { setup, host }: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
   Effect.gen(function* () {
     const { listModels } = agent;
     if (listModels === undefined) return [];
@@ -132,7 +157,7 @@ const askForModels = (agent: CliAgent, { setup, host }: ProviderInstance): Effec
     );
   });
 
-export const cliProvider = (agent: CliAgent): AgentProvider => {
+export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
   const models = modelsPerInstance((instance) => askForModels(agent, instance));
   const { info, fallbackOptions } = agent;
   const converse = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined) =>
@@ -140,13 +165,27 @@ export const cliProvider = (agent: CliAgent): AgentProvider => {
       const process = yield* prepared(info.displayName, () => turnProcess(agent, request, settings, tools));
       const log = makeTurnLog(request.onOutput);
       let seq = 0;
+      let input: ProcessInput | undefined;
+      let isOver = false;
       const lines = lineReader((line) => {
         seq += 1;
-        log.add(readStreamLine(agent.readLine, line, request.turnId, seq));
+        if ("readLine" in agent) return log.add(readStreamLine(agent.readLine, line, request.turnId, seq));
+        const { reply, isOver: ends, ...output } = agent.hear(line, request.turnId, seq);
+        log.add(output);
+        if (reply !== undefined) input?.write(reply);
+        if (!ends) return;
+        isOver = true;
+        input?.end();
       });
-      const end = yield* runProcess({ process, cwd: request.workspacePath, onStdout: lines.push });
+      const end = yield* runProcess({
+        process,
+        cwd: request.workspacePath,
+        onStdout: lines.push,
+        onStart: "hear" in agent ? (opened) => (input = opened) : undefined,
+      });
       lines.end();
-      const outcome = turnOutcome(agent, process.bin, end, log);
+      const outcome =
+        "hear" in agent ? talkOutcome(info.displayName, process.bin, end, log, isOver) : turnOutcome(info.displayName, process.bin, end, log);
       return outcome instanceof TurnFailure ? yield* outcome : outcome;
     });
   const runTurn = (request: TurnRequest) =>

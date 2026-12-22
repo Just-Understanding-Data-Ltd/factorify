@@ -5,6 +5,7 @@
 import { antigravityInfo } from "@tx-agent-kit/provider-antigravity/info";
 import { claudeInfo } from "@tx-agent-kit/provider-claude/info";
 import { codexInfo } from "@tx-agent-kit/provider-codex/info";
+import type { ProviderInfo } from "@tx-agent-kit/provider-core";
 import { cursorInfo } from "@tx-agent-kit/provider-cursor/info";
 import { kiroInfo } from "@tx-agent-kit/provider-kiro/info";
 import { openAiCompatInfo } from "@tx-agent-kit/provider-openai-compat/info";
@@ -40,3 +41,7 @@ export const LEGACY_ANTIGRAVITY_PROTOCOL = "acp";
 /** The value a protocol is stored under today. */
 export const currentProtocol = (protocol: string): string =>
   protocol === LEGACY_ANTIGRAVITY_PROTOCOL ? antigravityInfo.protocol : protocol;
+
+/** What is known of the provider that speaks a protocol, under its present or its older name. */
+export const infoForProtocol = (protocol: string): ProviderInfo | undefined =>
+  PROVIDER_CATALOG.find((info) => info.protocol === currentProtocol(protocol));

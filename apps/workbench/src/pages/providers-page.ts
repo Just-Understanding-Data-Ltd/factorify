@@ -1,6 +1,6 @@
-import { PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
+import { infoForProtocol, PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
 import { Schedule, Schema, Stream } from "effect";
-import { Subscription, UiSchema, type View } from "effect/ui";
+import { Head, Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
@@ -156,6 +156,7 @@ export const ProvidersPage = Html.component({
     addOpen: false,
     ...NOTHING_TO_ADD,
   }),
+  head: () => [Head.title("Providers | Factorify")],
   subscriptions: () => [
     Subscription.make(
       "workbench/ProvidersPoll",
@@ -283,6 +284,7 @@ export const ProvidersPage = Html.component({
         const form = providerFormDraft(model, selected);
         const activeMode = form.authMode;
         const activeFlow = selected?.activeOAuthFlow ?? null;
+        const signInElsewhere = selected && infoForProtocol(selected.protocol)?.signInElsewhere;
         const authModeTile = (
           mode: ProviderFormDraft["authMode"],
           tile: { readonly title: string; readonly text: string; readonly picked: string; readonly mark: View.Content<typeof ProvidersMsg.Type> },
@@ -393,7 +395,11 @@ export const ProvidersPage = Html.component({
                         ),
                       ),
 
-                      activeMode === "oauth" && selected.protocol !== "openai-compat"
+                      activeMode === "oauth" && signInElsewhere
+                        ? h.div.class("rounded-lg border border-border/70 bg-zinc-900/40 p-4 text-[11px] text-muted-foreground").children(signInElsewhere)
+                        : null,
+
+                      activeMode === "oauth" && !signInElsewhere
                         ? h.div.class("rounded-lg border border-border/70 bg-zinc-900/40 p-4 space-y-3").children(
                             h.div.class("flex flex-wrap items-center justify-between gap-2").children(
                               h.div.children(

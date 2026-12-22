@@ -3,12 +3,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { workerQueue } from "@tx-agent-kit/application/control-plane/worker";
 import { memoryNotes } from "@tx-agent-kit/media-core/testing";
+import { fakeClaude as putClaude } from "@tx-agent-kit/provider-testing";
 import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
+import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
 const fake = fakeControlPlanes();
@@ -105,7 +106,7 @@ const asksAnAgent: Engine = (flow, machine) =>
 const fakeClaude = (...lines: ReadonlyArray<string>) => {
   const dir = tempDir();
   const pidFile = join(dir, "pid");
-  fakeProgram(dir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', `echo $$ > '${pidFile}'`, ...lines]);
+  putClaude(dir, [`echo $$ > '${pidFile}'`, ...lines]);
   vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
   return {
     dir,

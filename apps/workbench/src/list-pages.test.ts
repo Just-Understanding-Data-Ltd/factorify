@@ -3,6 +3,7 @@ import { describe, it } from "vitest";
 import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
+import { WorkbenchApiError } from "./domain/errors";
 import type { AuditRow, BanditsPageData, FactoryEventRow, SessionRow } from "./domain/types";
 import { AnnotatePage } from "./pages/annotate-page";
 import { BanditsPage } from "./pages/bandits-page";
@@ -35,8 +36,9 @@ const runs = {
 };
 
 describe("the queue", () => {
-  const filters = { bucket: "queued", factory: "articles", q: "tide" };
-  const later = { ...filters, cursor: "c1", sort: "run", dir: "asc" };
+  const filters = { bucket: "queued", stage: "draft-1", factory: "articles", q: "tide" };
+  const ordered = { ...filters, sort: "run", dir: "asc" };
+  const later = { ...ordered, cursor: "c1" };
   const open = (props: Partial<typeof later> = {}) => HtmlScene.start(QueuePage, props).loaded("factories", factories).loaded("runs", runs);
 
   it("lists where each run stands, and opens one to annotate or to inspect", () => {
@@ -46,21 +48,27 @@ describe("the queue", () => {
     open().click(button("Refresh")).expectHas(refresh("queue"));
   });
 
-  it("keeps the other filters when one changes, and starts again at the first page", () => {
-    open(later).click(button("Passed")).expectHas(navigatePush(Queue({ search: { ...filters, bucket: "passed" } })));
-    open(later).change(choice("clips"), "clips").expectHas(navigatePush(Queue({ search: { ...filters, factory: "clips" } })));
-    open(later).change(choice("clips"), "").expectHas(navigatePush(Queue({ search: { bucket: "queued", q: "tide" } })));
+  it("keeps the other filters and the order when one changes, and starts again at the first page", () => {
+    open(later).click(button("Passed")).expectHas(navigatePush(Queue({ search: { ...ordered, bucket: "passed" } })));
+    open(later).change(choice("clips"), "clips").expectHas(navigatePush(Queue({ search: { ...ordered, factory: "clips" } })));
+    const { factory: _, ...anyFactory } = ordered;
+    open(later).change(choice("clips"), "").expectHas(navigatePush(Queue({ search: anyFactory })));
     open().change(choice("clips"), "clips").expectHas(navigatePush(Queue({ search: { bucket: "human-approval", factory: "clips" } })));
-    open(later).type(placeholder("Filter by Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Queue({ search: { ...filters, q: "moon" } })));
+    open(later).type(placeholder("Filter by Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Queue({ search: { ...ordered, q: "moon" } })));
   });
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
-    const next = navigatePush(Queue({ search: { ...filters, cursor: "after-run_2" } }));
+    const next = navigatePush(Queue({ search: { ...ordered, cursor: "after-run_2" } }));
     open(later).expect(button("Previous")).toBeDisabled().click(button("Next")).keepPending(next).click(button("Previous"))
-      .expectHas(navigatePush(Queue({ search: { ...filters, cursor: "c1" } })));
-    open(filters).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Queue({ search: filters })));
+      .expectHas(navigatePush(Queue({ search: later })));
+    open(ordered).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Queue({ search: ordered })));
     open(filters).click(button("Step")).expectHas(navigateReplace(Queue({ search: { ...filters, sort: "stage", dir: "asc" } })));
     open(later).click(button("Run")).expectHas(navigateReplace(Queue({ search: { ...later, dir: "desc" } })));
+  });
+
+  it("offers to try again when the runs could not be read", () => {
+    HtmlScene.start(QueuePage, {}).loaded("factories", factories).loadFailed("runs", new WorkbenchApiError({ status: 500, message: "Busy", path: "/" }))
+      .expect(text("Busy")).toExist().click(button("Retry")).expectHas(refresh("queue"));
   });
 
   it("pushes a batch for a factory", () => {
@@ -75,7 +83,8 @@ describe("the queue", () => {
 
 describe("the workflows", () => {
   const filters = { factory: "articles", status: "failed", q: "tide", rootsOnly: "true" };
-  const later = { ...filters, cursor: "c1", sort: "run", dir: "asc" };
+  const ordered = { ...filters, sort: "run", dir: "asc" };
+  const later = { ...ordered, cursor: "c1" };
   const open = (props: Partial<typeof later> = {}) => HtmlScene.start(WorkflowsPage, props).loaded("factories", factories).loaded("runs", runs);
 
   it("lists each run with what it took, and opens one", () => {
@@ -84,19 +93,19 @@ describe("the workflows", () => {
     open().click(button("Refresh")).expectHas(refresh("workflows"));
   });
 
-  it("keeps the other filters when one changes, and starts again at the first page", () => {
-    open(later).change(choice("clips"), "clips").expectHas(navigatePush(Workflows({ search: { ...filters, factory: "clips" } })));
-    open(later).change(choice("passed"), "passed").expectHas(navigatePush(Workflows({ search: { ...filters, status: "passed" } })));
-    open(later).type(placeholder("Search Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Workflows({ search: { ...filters, q: "moon" } })));
-    const { rootsOnly: _, ...withChildren } = filters;
+  it("keeps the other filters and the order when one changes, and starts again at the first page", () => {
+    open(later).change(choice("clips"), "clips").expectHas(navigatePush(Workflows({ search: { ...ordered, factory: "clips" } })));
+    open(later).change(choice("passed"), "passed").expectHas(navigatePush(Workflows({ search: { ...ordered, status: "passed" } })));
+    open(later).type(placeholder("Search Run ID, title, or step..."), " moon ").expectHas(navigateReplace(Workflows({ search: { ...ordered, q: "moon" } })));
+    const { rootsOnly: _, ...withChildren } = ordered;
     open(later).click(button("Without Child Runs")).expectHas(navigatePush(Workflows({ search: withChildren })));
-    open(withChildren).click(button("With Child Runs")).expectHas(navigatePush(Workflows({ search: filters })));
+    open(withChildren).click(button("With Child Runs")).expectHas(navigatePush(Workflows({ search: ordered })));
   });
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
-    const next = navigatePush(Workflows({ search: { ...filters, cursor: "after-run_2" } }));
+    const next = navigatePush(Workflows({ search: { ...ordered, cursor: "after-run_2" } }));
     open(later).expect(button("Previous")).toBeDisabled().click(button("Next")).keepPending(next).click(button("Previous"))
-      .expectHas(navigatePush(Workflows({ search: { ...filters, cursor: "c1" } })));
+      .expectHas(navigatePush(Workflows({ search: later })));
     open(filters).click(button("Started")).expectHas(navigateReplace(Workflows({ search: { ...filters, sort: "started", dir: "asc" } })));
   });
 });

@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Layer, Schema } from "effect";
 import { Command, Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
@@ -87,13 +87,12 @@ export class BenchmarksListQuery extends Query.Service<BenchmarksListQuery>()("w
 
 export class BenchmarkDetailQuery extends Query.Service<BenchmarkDetailQuery>()("workbench/BenchmarkDetail", {
   args: { suiteId: Schema.String },
-  success: Schema.NullOr(BenchmarkSuiteDetailViewSchema),
+  success: BenchmarkSuiteDetailViewSchema,
   error: WorkbenchApiError,
   staleTime: "5 seconds",
   tags: [BenchmarksTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ suiteId }) =>
-    suiteId ? api.getBenchmarkDetail(suiteId).pipe(Effect.orElseSucceed(() => null)) : Effect.succeed(null)));
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ suiteId }) => api.getBenchmarkDetail(suiteId)));
 }
 
 export class CreateBenchmarkSuiteCommand extends Command.Service<CreateBenchmarkSuiteCommand>()(

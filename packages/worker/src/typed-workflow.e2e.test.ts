@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, step, Tool, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";
@@ -93,7 +93,47 @@ describe("a typed workflow, end to end", () => {
     await lab.post("/v1/providers", { providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc" });
     await lab.until("run_letter", "passed");
     expect((await lab.entry("run_letter", "fix")).outcome).toMatchObject({ value: { value: "Answer 2", thread: { agent: "writer", instanceId: "claude-b", model: "opus" } } });
-    expect(linesOf(asked)).toEqual(['"Write about tides\\n"', '"Shorten it\\n"']);
+    expect(linesOf(asked)).toEqual(['"Write about tides"', '"Shorten it"']);
+  }, 60_000);
+
+  // @spec INV-WF-054, INV-WF-055
+  it("lets an agent call the workflow's own function while it answers, once for all replays", async () => {
+    const priced = join(tempDir(), "priced");
+    const lookUpPrice = Tool("look_up_price", {
+      description: "The price of a product",
+      input: Schema.Struct({ sku: Schema.String }),
+      // It works in the step that asks, as any handler does.
+      run: ({ sku }) => command(node("fs.appendFileSync(process.argv[1],process.argv[2]+'\\n');console.log(process.argv[2]+' costs 12 euros')", priced, sku)),
+    });
+    const Writer = Agent("writer", { instanceId: "claude", tools: [lookUpPrice] });
+    fakeClaude(`
+      const headers = { authorization: "Bearer " + process.env.FACTORIFY_TOOLS_TOKEN, "content-type": "application/json", accept: "application/json, text/event-stream" };
+      const ask = async (id, method, params, session = {}) => {
+        const response = await fetch(process.env.FACTORIFY_TOOLS_URL, { method: "POST", headers: { ...headers, ...session }, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) });
+        return { text: await response.text(), session: { "mcp-session-id": response.headers.get("mcp-session-id") } };
+      };
+      const { session } = await ask(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } });
+      const { text: tools } = await ask(2, "tools/list", {}, session);
+      const { text } = await ask(3, "tools/call", { name: "look_up_price", arguments: { sku: "A1" } }, session);
+      return tools.includes("The price of a product") + ": " + /A1 costs [^"\\\\]*/.exec(text);
+    `);
+    const offer = workflow("offer", { version: 1, input: Topic }, () =>
+      Effect.gen(function* () {
+        const draft = yield* agent("draft", { agent: Writer, prompt: "Write an offer" });
+        yield* humanReview("approve");
+        return draft.value;
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "offers", workflow: offer }));
+    await lab.push("offers", "run_offer", { topic: "tea" });
+    await lab.work("one", { workflows: [offer], queues: { agent: 1 } });
+    await lab.until("run_offer", "waiting-human-review");
+    await lab.review("run_offer", { decision: "approved" });
+    await lab.until("run_offer", "passed");
+    const { outcome, agents } = await lab.entry("run_offer", "draft");
+    expect(outcome).toMatchObject({ value: { value: "true: A1 costs 12 euros" } });
+    expect(agents).toMatchObject([{ agent: "writer", instanceId: "claude", tools: ["look_up_price"] }]);
+    expect(linesOf(priced)).toEqual(["A1"]);
   }, 60_000);
 
   // @spec INV-WF-028

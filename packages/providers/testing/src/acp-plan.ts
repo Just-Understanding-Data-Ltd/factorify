@@ -1,4 +1,5 @@
 /** What a test has the fake agent of fake-acp.ts do. Node loads this for each fake, so it takes no more of Effect than Schema. */
+import type * as acp from "@agentclientprotocol/sdk";
 import * as Schema from "effect/Schema";
 
 const Failure = Schema.Struct({ code: Schema.Number, message: Schema.String, data: Schema.optionalKey(Schema.Json) });
@@ -14,7 +15,7 @@ const Setting = Schema.Struct({
 });
 export type Setting = typeof Setting.Type;
 
-const AcpPlan = Schema.Struct({
+const WrittenPlan = Schema.Struct({
   protocolVersion: Schema.Number,
   capabilities: Schema.JsonObject,
   /** Settings a session has whatever its model. */
@@ -31,6 +32,8 @@ const AcpPlan = Schema.Struct({
   opening: Schema.optionalKey(Failure),
   /** Opens a conversation only after "authenticate". */
   wantsAuthentication: Schema.Boolean,
+  /** Sent as session/update before it asks anything of its client. */
+  firstUpdates: Schema.Array(Schema.JsonObject),
   /** Sent as session/update while it works on the prompt. */
   updates: Schema.Array(Schema.JsonObject),
   /** What it asks of its client before it answers. */
@@ -44,8 +47,23 @@ const AcpPlan = Schema.Struct({
     Schema.Literals(["never", "when cancelled"]),
   ]),
 });
-export type AcpPlan = typeof AcpPlan.Type;
-export const decodePlan = Schema.decodeSync(Schema.fromJsonString(AcpPlan));
+/** A plan as the fake reads it: any JSON, for an agent that does not keep to the protocol. */
+export type WrittenPlan = typeof WrittenPlan.Type;
+export const decodePlan = Schema.decodeSync(Schema.fromJsonString(WrittenPlan));
+
+type Asked = acp.ClientRequestParamsByMethod;
+interface InProtocol {
+  readonly capabilities: acp.AgentCapabilities;
+  readonly settings: ReadonlyArray<acp.SessionConfigOption>;
+  readonly session: Partial<acp.NewSessionResponse>;
+  readonly models: Readonly<Record<string, ReadonlyArray<acp.SessionConfigOption>>>;
+  readonly firstUpdates: ReadonlyArray<acp.SessionUpdate>;
+  readonly updates: ReadonlyArray<acp.SessionUpdate>;
+  readonly asks: ReadonlyArray<{ readonly [M in keyof Asked]: { readonly method: M; readonly params: Omit<Asked[M], "sessionId"> } }[keyof Asked]>;
+  readonly ends: Exclude<WrittenPlan["ends"], { readonly stopReason: string }> | acp.PromptResponse;
+}
+/** A plan for an agent that keeps to the protocol, in the types of its SDK. */
+export type AcpPlan = Omit<WrittenPlan, keyof InProtocol> & InProtocol;
 
 export const decodeMessage = Schema.decodeSync(
   Schema.fromJsonString(

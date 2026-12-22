@@ -76,11 +76,9 @@ export const WorkflowsPage = Html.component({
         ]
       : [],
   update: ($, message) => {
-    /** The list with one filter changed. The table's order and page are left out. */
-    const filtered = (change: { readonly [filter: string]: string | undefined }) => {
-      const { factory, status, q, rootsOnly } = $.props;
-      return WorkbenchRoute.Workflows({ search: mergeUrlSearch({ factory, status, q, rootsOnly }, change) });
-    };
+    /** The list with one filter changed, from its first page. */
+    const filtered = (change: { readonly [filter: string]: string | undefined }) =>
+      WorkbenchRoute.Workflows({ search: mergeUrlSearch({ ...$.props, page: undefined, cursor: undefined }, change) });
     return WorkflowsMsg.match(message, {
       Refresh: () => $.run(refresh("workflows")),
       FilterFactory: ({ value }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory: value }))),
