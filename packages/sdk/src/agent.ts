@@ -1,34 +1,11 @@
 /** Agents: who answers a question, what is asked, and how the answer comes back as a typed value. */
-import { type ReasoningLevel, ReasoningLevelSchema, TurnSettingsSchema, type TurnSettings } from "@tx-agent-kit/provider-core/model";
 import { Effect, Option, Result, Schema } from "effect";
 import { StepFailed } from "./failure";
 import { StepError } from "./journal";
-import { type AgentChoice, type AgentThread, AgentThreadSchema } from "./protocol";
+import { type AgentThread, AgentThreadSchema } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
+import { type Agent, choose, type Whom } from "./settings";
 import type { StepOptions } from "./step";
-
-/** The instance that answers when nothing names another. */
-const DEFAULT_INSTANCE = "claude";
-
-/** How an agent is set: by its definition, and by an arm that changes it. */
-export const AgentSettings = Schema.Struct({
-  /** A provider set up under Providers, by its id: its own login, address and default model. */
-  instanceId: Schema.optionalKey(Schema.NonEmptyString),
-  model: Schema.optionalKey(Schema.NonEmptyString),
-  /** How much it thinks, on a scale that all providers share. */
-  reasoning: Schema.optionalKey(ReasoningLevelSchema),
-  /** Settings the model declares, by their ids. */
-  options: Schema.optionalKey(TurnSettingsSchema),
-  /** Said at the start of every conversation with the agent. */
-  instructions: Schema.optionalKey(Schema.String),
-});
-export type AgentSettings = typeof AgentSettings.Type;
-
-/** An agent with a name, which any step can ask and an arm can set differently. */
-export interface Agent<Name extends string = string> extends AgentSettings {
-  readonly name: Name;
-}
-export const Agent = <const Name extends string>(name: Name, settings: AgentSettings = {}): Agent<Name> => ({ ...settings, name });
 
 /** A schema for an agent's answer. */
 export type AnswerSchema = Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never };
@@ -43,96 +20,11 @@ export type AgentAnswer<A> = {
   readonly thread: AgentThread;
 };
 
-/** Whom to ask: a conversation to carry on, which keeps its agent, or else an agent, an instance or neither. */
-type Whom =
-  | {
-      readonly thread: AgentThread;
-      readonly agent?: undefined;
-      readonly instanceId?: undefined;
-      readonly model?: undefined;
-      readonly reasoning?: undefined;
-      readonly options?: undefined;
-    }
-  | {
-      readonly thread?: undefined;
-      readonly agent?: Agent | undefined;
-      readonly instanceId?: string | undefined;
-      readonly model?: string | undefined;
-      readonly reasoning?: ReasoningLevel | undefined;
-      readonly options?: TurnSettings | undefined;
-    };
-
 export type AgentQuestion = Whom & { readonly prompt: string; readonly timeoutSec?: number | undefined };
 
 export type AgentOptions<S extends AnswerSchema> = AgentQuestion & {
   /** The shape of the answer. The agent is told it, and what comes back is checked against it. */
   readonly returns?: S;
-};
-
-// Who answers.
-
-type Layer = { readonly [K in keyof AgentSettings]?: AgentSettings[K] | undefined };
-type Setup = Layer & { readonly instanceId: string };
-
-/**
- * Each setting on its own, from the higher layer when it has it. A model belongs to its instance and options
- * to their model, so naming another leaves those of the lower layer behind.
- */
-const over = (below: Setup, above: Layer): Setup => {
-  const instanceId = above.instanceId ?? below.instanceId;
-  const sameInstance = instanceId === below.instanceId;
-  const model = above.model ?? (sameInstance ? below.model : undefined);
-  return {
-    instanceId,
-    model,
-    reasoning: above.reasoning ?? below.reasoning,
-    options: { ...(sameInstance && model === below.model ? below.options : {}), ...above.options },
-    instructions: above.instructions ?? below.instructions,
-  };
-};
-
-const decodeArm = Schema.decodeUnknownResult(
-  Schema.Struct({
-    provider: Schema.optional(Schema.String),
-    model: Schema.optional(Schema.String),
-    reasoning: Schema.optional(ReasoningLevelSchema),
-    agents: Schema.optional(Schema.Record(Schema.String, AgentSettings)),
-  }),
-  { onExcessProperty: "error" },
-);
-
-/** Only what says who answers and how, without the settings that nothing set. */
-export const choiceOf = ({ agent, instanceId, model, reasoning, options = {} }: Setup & { readonly agent?: string | undefined }): AgentChoice => ({
-  ...(agent === undefined ? {} : { agent }),
-  instanceId,
-  ...(model === undefined ? {} : { model }),
-  ...(reasoning === undefined ? {} : { reasoning }),
-  ...(Object.keys(options).length === 0 ? {} : { options }),
-});
-
-interface Chosen {
-  readonly choice: AgentChoice;
-  readonly instructions?: string | undefined;
-}
-
-/** The step's own options decide first, then what the arm sets for the agent, the agent, the arm's own settings, and the default. */
-const choose = (arm: Schema.JsonObject, whom: Whom): Result.Result<Chosen, StepError> => {
-  if (whom.thread) return Result.succeed({ choice: choiceOf(whom.thread) });
-  return decodeArm({ provider: arm["provider"], model: arm["model"], reasoning: arm["reasoning"], agents: arm["agents"] }).pipe(
-    Result.mapError(({ message }) => new StepError({ signature: "arm_malformed", message: `The arm's settings for agents cannot be used: ${message}` })),
-    Result.map(({ provider, model, reasoning, agents: replacements = {} }) => {
-      const { agent } = whom;
-      const layers: ReadonlyArray<Layer> = [
-        // A blank setting is one that is not set.
-        { instanceId: provider?.trim() || undefined, model: model?.trim() || undefined, reasoning },
-        agent ?? {},
-        (agent && replacements[agent.name]) ?? {},
-        whom,
-      ];
-      const setup = layers.reduce<Setup>(over, { instanceId: DEFAULT_INSTANCE });
-      return { choice: choiceOf({ ...setup, agent: agent?.name }), instructions: setup.instructions };
-    }),
-  );
 };
 
 /** The capabilities a step asks its worker for. An arm that cannot be read is reported by the question itself. */
@@ -170,7 +62,7 @@ const ask = <S extends AnswerSchema>(options: AgentOptions<S>) =>
   StepContext.use(({ arm, feedback, tools }) =>
     Effect.gen(function* () {
       const { returns, prompt, thread, timeoutSec } = options;
-      const { choice, instructions } = yield* Effect.fromResult(choose(arm, options));
+      const { choice, instructions } = yield* Effect.fromResult(Result.mapError(choose(arm, options), (message) => new StepError({ signature: "arm_malformed", message })));
       const previous = feedback?.previous == null ? undefined : Option.match(savedAnswer(feedback.previous), { onNone: () => feedback.previous, onSome: ({ value }) => value });
       const reply = yield* tools.askAgent({
         ...choice,

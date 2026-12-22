@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./engine": "./src/engine.ts",
     "./protocol": "./src/protocol.ts",
+    "./settings": "./src/settings.ts",
     "./testing": "./src/testing.ts"
   },
   "dependencies": {

@@ -27,9 +27,7 @@ export const FactoryPayloadFieldSchema = Schema.Struct({
 export type FactoryPayloadField = typeof FactoryPayloadFieldSchema.Type;
 
 const DeclaredFieldsJsonSchema = Schema.fromJsonString(Schema.Array(FactoryPayloadFieldSchema));
-const GenericConfigRecordJsonSchema = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Null])),
-);
+const ArmConfigJsonSchema = Schema.fromJsonString(Schema.JsonObject);
 
 export const defaultPayloadFieldsForOutputType = (outputType: string): ReadonlyArray<FactoryPayloadField> => {
   const base: Array<FactoryPayloadField> = [
@@ -166,7 +164,7 @@ export const inferPayloadFieldsForFactory = (params: {
   // 3. Discover any additional scalar keys already present on existing arms of this factory
   for (const cfgJson of params.existingArmConfigsJson ?? []) {
     try {
-      const parsed = Schema.decodeUnknownSync(GenericConfigRecordJsonSchema)(cfgJson);
+      const parsed = Schema.decodeUnknownSync(ArmConfigJsonSchema)(cfgJson);
       for (const [key, value] of Object.entries(parsed)) {
         if (RESERVED_ARM_META_KEYS.has(key) || byKey.has(key) || value === null) continue;
         if (typeof value === "number") {
@@ -178,7 +176,7 @@ export const inferPayloadFieldsForFactory = (params: {
         }
       }
     } catch {
-      // Ignore non-flat nested configs cleanly
+      // A config that is not an object declares nothing
     }
   }
 
@@ -187,10 +185,10 @@ export const inferPayloadFieldsForFactory = (params: {
 
 export const summarizeArmPayload = (configJson: string, maxParts = 3): string => {
   try {
-    const parsed = Schema.decodeUnknownSync(GenericConfigRecordJsonSchema)(configJson);
+    const parsed = Schema.decodeUnknownSync(ArmConfigJsonSchema)(configJson);
     const parts: Array<string> = [];
     for (const [k, v] of Object.entries(parsed)) {
-      if (RESERVED_ARM_META_KEYS.has(k) || v === null || v === "" || v === "default") continue;
+      if (RESERVED_ARM_META_KEYS.has(k) || v === null || v === "" || v === "default" || typeof v === "object") continue;
       parts.push(`${k}=${String(v)}`);
       if (parts.length >= maxParts) break;
     }

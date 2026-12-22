@@ -229,7 +229,8 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
     };
     const { execRepo, runtimeMetrics, backup: runBackup } = useCaseDeps;
-    yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
+    // Seeds the built-in providers too.
+    const providers = yield* useCaseDeps.providerCredentials.listProviders().pipe(
       Effect.mapError(({ code, message }) => new ControlPlaneError({ code, message })),
     );
     const activeSseResponses = new Set<ServerResponse>();
@@ -238,7 +239,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
 
     yield* execRepo.ensureQueue("default", "intake", 4);
     if (opts.verticalsDir) {
-      yield* loadVerticalPluginsFromDir(db, opts.verticalsDir);
+      yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
     }
 
     const webDir = opts.webDistDir && existsSync(opts.webDistDir) ? realpathSync(opts.webDistDir) : undefined;

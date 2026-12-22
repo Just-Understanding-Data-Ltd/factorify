@@ -12,6 +12,8 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "dr
 import { Option, Schema } from "effect";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import {
+  type AgentChoice,
+  AgentChoiceSchema,
   type Artifact,
   ArtifactSchema,
   type EntryKind,
@@ -41,6 +43,7 @@ const OutcomeJson = Schema.fromJsonString(EntryOutcomeSchema);
 const decodeOutcome = Schema.decodeUnknownOption(OutcomeJson);
 const encodeOutcome = Schema.encodeSync(OutcomeJson);
 const decodeArtifact = Schema.decodeUnknownOption(Schema.fromJsonString(ArtifactSchema));
+const decodeAgents = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AgentChoiceSchema)));
 const decodeWait = Schema.decodeUnknownOption(Schema.fromJsonString(WaitSchema));
 
 /** A finished entry's outcome, or undefined while it is not finished. */
@@ -128,6 +131,7 @@ export const startEntry = (db: ControlPlaneSqlite, started: StartedEntry): RunEn
     score: null,
     blockers: null,
     artifact_json: null,
+    agents_json: null,
     child_run_id: childRunId ?? null,
     wait_json: wait === undefined ? null : JSON.stringify(wait),
     awaited: null,
@@ -160,6 +164,7 @@ export interface EntryFinish {
   readonly score?: number | undefined;
   readonly blockers?: number | undefined;
   readonly artifact?: Artifact | undefined;
+  readonly agents?: ReadonlyArray<AgentChoice> | undefined;
 }
 
 /** Save how an entry ended. The first outcome stands: false when it had already finished. */
@@ -180,6 +185,7 @@ export const finishEntry = (db: ControlPlaneSqlite, row: RunEntryRow, finish: En
         ...(finish.score === undefined ? {} : { score: finish.score }),
         ...(finish.blockers === undefined ? {} : { blockers: finish.blockers }),
         ...(finish.artifact === undefined ? {} : { artifact_json: JSON.stringify(finish.artifact) }),
+        ...(finish.agents === undefined ? {} : { agents_json: JSON.stringify(finish.agents) }),
       })
       .where(and(eq(workflowJournal.id, row.id), isNull(workflowJournal.finished_seq), ne(workflowJournal.status, "invalidated")))
       .run().changes,
@@ -323,6 +329,7 @@ const ENTRY_STATUS: Readonly<Record<string, RunEntry["status"]>> = {
 export const listRunEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntry> =>
   entriesWhere(db, runId, false).map((row): RunEntry => {
     const wait = entryWait(row);
+    const agents = Option.getOrUndefined(decodeAgents(row.agents_json));
     return {
       name: row.activity_name,
       kind: row.kind,
@@ -342,5 +349,6 @@ export const listRunEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyA
       wakeAt: row.wake_at,
       childRunId: row.child_run_id,
       ...(wait?.kind === "review" && wait.show !== undefined ? { show: wait.show } : {}),
+      ...(agents ? { agents } : {}),
     };
   });

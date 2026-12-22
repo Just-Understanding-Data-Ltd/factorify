@@ -11,7 +11,7 @@
  */
 import type { MediaKind, MediaRequest } from "@tx-agent-kit/media-core";
 import { type Duration, Effect, type Schema } from "effect";
-import { choiceOf } from "./agent";
+import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
 import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type StepTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";

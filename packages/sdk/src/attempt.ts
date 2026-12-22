@@ -22,7 +22,7 @@ import {
   Semaphore,
   Supervisor,
 } from "effect";
-import { choiceOf } from "./agent";
+import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
 import { type AgentChoice, type Artifact, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";

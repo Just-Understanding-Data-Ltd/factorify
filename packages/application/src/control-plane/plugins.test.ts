@@ -57,6 +57,28 @@ const VERTICAL = `export const plugin = {
 `;
 
 describe("vertical plugin loading", () => {
+  it("skips an arm that sets an agent its factory does not declare", async () => {
+    const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
+    dirs.push(root);
+    const arm = (slug: string, agent: string) => ({ id: slug, factoryId: "f", slug, status: "active", configJson: JSON.stringify({ agents: { [agent]: { reasoning: "low" } } }) });
+    const plugin = {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [],
+      factories: [{ id: "f", name: "F", version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, agents: [{ name: "writer" }], defaultRubricId: "rb", approvalMode: "auto_approve" }],
+      arms: [arm("good", "writer"), arm("typo", "writter")],
+    };
+    mkdirSync(join(root, "v"));
+    writeFileSync(join(root, "v", "index.mjs"), `export default ${JSON.stringify(plugin)}`);
+    const db = await Effect.runPromise(openSqliteDb(":memory:"));
+    await Effect.runPromise(runMigrations(db));
+    const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+    expect(loaded?.warnings).toEqual([expect.stringMatching(/arm typo was skipped: .*"writter"/)]);
+    expect(db.raw.prepare(`SELECT id FROM bandit_arms`).all()).toMatchObject([{ id: "good" }]);
+    await Effect.runPromise(db.close());
+  });
+
   it("loads a vertical through a link, as a linked worktree has them", async () => {
     const [root, elsewhere] = ["factorify-verticals-", "factorify-shared-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
     if (root === undefined || elsewhere === undefined) throw new Error("no temp folder");
