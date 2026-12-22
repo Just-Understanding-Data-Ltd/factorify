@@ -55,7 +55,6 @@ const RawUsage = Schema.Struct({
   output_tokens: lenient(Schema.Number),
   cache_read_input_tokens: lenient(Schema.Number),
   cache_creation_input_tokens: lenient(Schema.Number),
-  cached_input_tokens: lenient(Schema.Number),
   thinking_tokens: lenient(Schema.Number),
   cache_read_tokens: lenient(Schema.Number),
   total_tokens: lenient(Schema.Number),
@@ -86,7 +85,6 @@ const RawJsonObj = Schema.Struct({
   total_cost_usd: lenient(Schema.Number),
   id: lenient(Schema.String),
   session_id: lenient(Schema.String),
-  thread_id: lenient(Schema.String),
   conversation_id: lenient(Schema.String),
   result: lenient(
     Schema.Union([
@@ -130,17 +128,6 @@ const RawJsonObj = Schema.Struct({
         thinking: lenient(Schema.String),
       }),
     ]),
-  ),
-  item: lenient(
-    Schema.Struct({
-      id: lenient(Schema.String),
-      type: lenient(Schema.String),
-      text: lenient(Schema.String),
-      command: lenient(Schema.String),
-      aggregated_output: lenient(Schema.String),
-      exit_code: lenient(Schema.Number),
-      status: lenient(Schema.String),
-    }),
   ),
   message: lenient(
     Schema.Union([
@@ -189,12 +176,10 @@ export const usageEvents = (turnId: string, u: RawUsage | undefined): ReadonlyAr
     u.totalTokens ??
     (u.input_tokens ?? u.input ?? 0) +
       (u.cache_creation_input_tokens ?? u.cacheWrite ?? 0) +
-      // Codex's cached_input_tokens are part of input_tokens (OpenAI semantics); Claude's
-      // cache_read_input_tokens and pi's cacheRead are not, so only those are added.
-      (u.cache_read_input_tokens ?? (u.cached_input_tokens !== undefined ? 0 : (u.cache_read_tokens ?? u.cacheRead ?? 0))) +
+      (u.cache_read_input_tokens ?? u.cache_read_tokens ?? u.cacheRead ?? 0) +
       (u.output_tokens ?? u.output ?? 0);
   if (used <= 0) return [];
-  const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? u.cache_read_tokens ?? u.cacheRead;
+  const cached = u.cache_read_input_tokens ?? u.cache_read_tokens ?? u.cacheRead;
   const reasoning = u.thinking_tokens ?? u.reasoning;
   return [{
     itemId: `${turnId}_usage`,
@@ -243,7 +228,6 @@ export const failureLine = (turnId: string, seq: number, message: string): LineE
 /** The provider's id for the conversation, under whichever name its lines give it. */
 const nativeSessionIdOf = (line: AgentLine): string | undefined =>
   line.session_id ||
-  line.thread_id ||
   line.conversation_id ||
   line.step_update?.conversation_id ||
   (typeof line.result === "object" ? line.result.conversation_id : undefined) ||
@@ -289,9 +273,7 @@ export const readStreamLine = (
   const agentLine = decoded.value;
   const nativeSessionId = nativeSessionIdOf(agentLine);
   const said =
-    agentLine.type === "error" || agentLine.type === "turn.failed"
-      ? failureLine(turnId, seq, errorTextOf(agentLine))
-      : readLine(agentLine, turnId, seq);
+    agentLine.type === "error" ? failureLine(turnId, seq, errorTextOf(agentLine)) : readLine(agentLine, turnId, seq);
   return {
     ...(nativeSessionId ? { nativeSessionId } : {}),
     ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId, seq)),
