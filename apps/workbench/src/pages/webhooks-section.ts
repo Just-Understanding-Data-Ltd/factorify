@@ -200,7 +200,7 @@ export const WebhooksSection = Html.component({
                           ),
                         ),
                         h.div.class("flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted-foreground").children(
-                          CopyableId(h, wh.ingestPath, { label: "POST" }),
+                          CopyableId(h, wh.ingestPath, "POST"),
                           h.span.children(`sig: ${wh.signatureHeader} (${wh.secretHint})`),
                           h.span.children(`deliveries: ${wh.matchedDeliveries}/${wh.totalDeliveries}`),
                           wh.lastDeliveryAt ? h.span.children(`last: ${fmtDateTime(wh.lastDeliveryAt)}`) : null,

@@ -4,6 +4,7 @@ import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
+import { computeContextUsage } from "@wb/domain/context-usage";
 import {
   AttachmentRefSchema,
   type AgentMessageRow,
@@ -14,9 +15,9 @@ import {
 import { fmtBytes, fmtShortTime, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, CopyIcon, GitBranchIcon, XIcon } from "@wb/lib/icons";
-import { cn } from "@wb/lib/utils";
+import { cn, copyText } from "@wb/lib/utils";
 import { T3Composer } from "./t3-composer";
-import { computeContextUsage, T3ContextBar } from "./t3-context-bar";
+import { T3ContextBar } from "./t3-context-bar";
 import {
   isWorkLogItem,
   T3PendingApprovalCard,
@@ -163,13 +164,10 @@ export const AgentSessionDrawer = <Msg>(
     opts.sessions[0] ??
     null;
 
-  const stageMessages = activeSession
-    ? opts.messages.filter((m) => m.session_id === activeSession.session_id || m.stage_id === opts.state.stageId)
-    : opts.messages.filter((m) => m.stage_id === opts.state.stageId);
-
-  const stageStream = activeSession
-    ? opts.streamItems.filter((it) => it.session_id === activeSession.session_id || it.stage_id === opts.state.stageId)
-    : opts.streamItems.filter((it) => it.stage_id === opts.state.stageId);
+  const isOfStage = (row: AgentMessageRow | AgentStreamItemRow) =>
+    row.session_id === activeSession?.session_id || row.stage_id === opts.state.stageId;
+  const stageMessages = opts.messages.filter(isOfStage);
+  const stageStream = opts.streamItems.filter(isOfStage);
 
   const hasStageActivity = stageMessages.length > 0 || stageStream.length > 0;
   const filteredMessages = hasStageActivity ? stageMessages : opts.messages;
@@ -199,12 +197,12 @@ export const AgentSessionDrawer = <Msg>(
               .children(Icon(h, XIcon, { class: "size-4" })),
           ),
           h.div.class("flex flex-wrap items-center gap-1.5").children(
-            CopyableId(h, opts.state.runId, { label: "Run" }),
+            CopyableId(h, opts.state.runId, "Run"),
             activeSession
-              ? CopyableId(h, activeSession.session_id, { label: "Session" })
+              ? CopyableId(h, activeSession.session_id, "Session")
               : Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children("New session on send"),
             activeSession?.native_session_id
-              ? CopyableId(h, activeSession.native_session_id, { label: activeSession.protocol })
+              ? CopyableId(h, activeSession.native_session_id, activeSession.protocol)
               : null,
             activeSession?.parent_session_id
               ? Badge(h, {
@@ -310,12 +308,7 @@ export const AgentSessionDrawer = <Msg>(
                     h.span.class("font-mono text-[10px] mr-1").children(fmtShortTime(msg.created_at)),
                     Button(h, { variant: "ghost", size: "icon-xs" })
                       .attr("title", "Copy message")
-                      .on("click", () => {
-                        if (typeof navigator !== "undefined" && navigator.clipboard) {
-                          void navigator.clipboard.writeText(msg.content_text);
-                        }
-                        return undefined;
-                      })
+                      .on("click", () => copyText(msg.content_text))
                       .children(Icon(h, CopyIcon, { class: "size-3" })),
                     opts.readOnly
                       ? null

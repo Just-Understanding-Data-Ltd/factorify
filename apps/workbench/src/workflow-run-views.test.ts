@@ -14,6 +14,7 @@ import { currentStep } from "./domain/run-status";
 import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveAnnotationViewCommand, SendWorkflowSignalCommand, SubmitVerdictCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { AnnotateDetailPanel } from "./pages/annotate-page";
+import { navigatePush, WorkbenchRoute } from "./routes";
 
 const { attr, inside, text } = Locator;
 const row = (key: string) => attr("data-entry", key);
@@ -338,6 +339,35 @@ describe("the page of a run from before workflows were code", () => {
       .expect(text("Step: write")).toExist()
       .expect(button(/Resume|Rewind|Signal|Spawn/)).toBeAbsent()
       .expect(machinery).toBeAbsent();
+  });
+
+  it("opens the child run that an activity started, from the list and from the timeline", () => {
+    const withChild = olderRunData({}, { activities: [{ ...activity, activity_kind: "child_workflow", child_run_id: "run_2" }] });
+    const child = navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_2" }, search: {} }));
+    open(withChild).click(button("Child Run")).expectHas(child);
+    open(withChild, { tab: "timeline" }).click(button(/^completedwrite/)).expectHas(child);
+  });
+
+  it("finds its events by type, step, actor or payload, and says so when there are none", () => {
+    const event: WorkflowHierarchyData["events"][number] = {
+      event_id: "e1", schema_version: "1", event_type: "run.created", occurred_at: "2026-12-21T07:00:00Z", source: "cp", actor: "operator", trace_id: null,
+      run_id: "run_1", factory_id: null, queue_id: null, stage_id: "write", worker_id: null, session_id: null, payload_json: '{"topic":"Tides"}',
+    };
+    const history = open(olderRunData({}, { events: [event, { ...event, event_id: "e2", event_type: "run.passed", actor: "studio-1", stage_id: null, payload_json: "{}" }] }), { tab: "history" });
+    const search = (words: string) => history.type(HtmlLocator.placeholder("Filter event type, step, actor, or payload..."), words);
+    for (const words of ["CREATED", "write", "operator", " tides "]) search(words).expect(text("run.created")).toExist().expect(text("run.passed")).toBeAbsent();
+    search("nothing").expect(text("No raw instrumentation events recorded for this workflow.")).toExist();
+  });
+
+  it("shows the thread of the step that is opened, and every message when that step has none", () => {
+    const message: WorkflowHierarchyData["agentThread"][number] = {
+      id: "m1", session_id: "s1", run_id: "run_1", stage_id: "write", turn_index: 0, role: "assistant", mode: "normal", content_text: "A draft",
+      attachments_json: "[]", metadata_json: "{}", created_at: "2026-12-21T07:00:00Z",
+    };
+    const data = olderRunData({}, { agentThread: [message, { ...message, id: "m2", session_id: "s2", stage_id: "judge", content_text: "A score" }] });
+    const thread = (stage: string) => HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "none", stage }).loaded("hierarchy", data);
+    thread("judge").expect(text("A score")).toExist().expect(text("A draft")).toBeAbsent();
+    thread("render").expect(text("A score")).toExist().expect(text("A draft")).toExist();
   });
 });
 

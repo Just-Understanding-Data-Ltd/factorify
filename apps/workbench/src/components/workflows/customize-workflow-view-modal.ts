@@ -1,3 +1,4 @@
+import { defaultWorkflowDetailViewConfig } from "@tx-agent-kit/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
@@ -7,33 +8,16 @@ import { Textarea } from "@wb/components/ui/textarea";
 import {
   WorkflowDetailViewConfigSchema,
   type WorkflowDetailViewConfig,
+  type WorkflowHierarchyData,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
 import { Settings2Icon } from "@wb/lib/icons";
 
-export const DEFAULT_WORKFLOW_VIEW: WorkflowDetailViewConfig = {
-  defaultTab: "compact",
-  visibleTabs: ["compact", "timeline", "history", "dag"],
-  sections: [
-    { id: "summary", enabled: true, defaultExpanded: true },
-    { id: "input_results", enabled: true, defaultExpanded: false },
-    { id: "relationships", enabled: true, defaultExpanded: true },
-    { id: "pending_activities", enabled: true, defaultExpanded: true },
-    { id: "custom_panels", enabled: true, defaultExpanded: true },
-    { id: "history_tabs", enabled: true, defaultExpanded: true },
-  ],
-  actions: {
-    sendSignal: true,
-    agentThread: true,
-    annotate: true,
-    spawnSubWorkflow: true,
-    resumeFromStage: true,
-  },
-  customMetadataFields: [],
-  customPanels: [],
-};
+/** How a factory's runs are shown: as it says, or in the usual way. */
+export const workflowViewOf = ({ workflowViewConfig, run }: WorkflowHierarchyData): WorkflowDetailViewConfig =>
+  workflowViewConfig ?? defaultWorkflowDetailViewConfig(run.factory_id);
 
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [
   { id: "compact", label: "Entries" },

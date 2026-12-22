@@ -10,7 +10,8 @@ import { Data, Effect, Schema } from "effect";
 import { activateArm, findArmFactoryId, listFactoryArms } from "@tx-agent-kit/bandit-arms";
 import { factoryPassMark, findRunForBenchmark } from "@tx-agent-kit/factory-runs";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { BenchmarkComparisonMatrix, computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";
+import { BenchmarkComparisonMatrix } from "./benchmark-schema";
+import { computeBenchmarkComparison, estimateReplayCellFromLiveArmMean } from "./benchmark";
 import { benchmarkCases, benchmarkRuns, benchmarkSuites } from "./schema";
 
 export type BenchmarkSuite = typeof benchmarkSuites.$inferSelect;

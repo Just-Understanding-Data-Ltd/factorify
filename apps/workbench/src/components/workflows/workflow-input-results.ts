@@ -1,8 +1,7 @@
 import type { Html } from "effect/ui/html";
+import { Chevron } from "@wb/components/shared/chevron";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
 import type { WorkflowHierarchyData } from "@wb/domain/types";
-import { Icon } from "@wb/lib/icon";
-import { ChevronDownIcon, ChevronRightIcon } from "@wb/lib/icons";
 
 /**
  * Temporal-style compact collapsible "Input and Results" accordion bar.
@@ -38,7 +37,7 @@ export const WorkflowInputResultsPanel = <Msg>(
       .on("click", () => opts.onToggle)
       .children(
         h.span.class("inline-flex items-center gap-2 text-xs font-medium text-foreground").children(
-          Icon(h, opts.expanded ? ChevronDownIcon : ChevronRightIcon, { class: "size-3.5 text-muted-foreground" }),
+          Chevron(h, opts.expanded),
           "Input and Results",
         ),
         h.span.class("text-[11px] font-mono text-muted-foreground").children(

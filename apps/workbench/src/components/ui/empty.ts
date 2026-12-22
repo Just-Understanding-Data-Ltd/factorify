@@ -30,3 +30,7 @@ export const EmptyDescription = <Msg>(h: Html.H<Msg>, options: ClassOption = {})
       )
     )
     .attr("data-slot", "empty-description")
+
+/** Why one list or table on a page has nothing in it. */
+export const EmptyNote = <Msg>(h: Html.H<Msg>, text: string) =>
+  h.div.class("rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground").children(text)
