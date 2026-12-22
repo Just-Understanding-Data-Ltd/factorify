@@ -140,6 +140,8 @@ const RawJsonObj = Schema.Struct({
       aggregated_output: lenient(Schema.String),
       exit_code: lenient(Schema.Number),
       status: lenient(Schema.String),
+      tool: lenient(Schema.String),
+      arguments: lenient(Schema.Json),
     }),
   ),
   message: lenient(
@@ -155,6 +157,10 @@ const RawJsonObj = Schema.Struct({
     ]),
   ),
   usage: lenient(RawUsage),
+  toolCallId: lenient(Schema.String),
+  toolName: lenient(Schema.String),
+  args: lenient(Schema.Json),
+  isError: lenient(Schema.Boolean),
 });
 
 export type AgentLine = typeof RawJsonObj.Type;

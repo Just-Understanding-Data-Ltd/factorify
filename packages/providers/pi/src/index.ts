@@ -14,7 +14,18 @@ import {
   type SignInStatus,
   usageEvents,
 } from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider, makeIsolatedHome, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
+import {
+  type CliAgent,
+  cliProvider,
+  makeIsolatedHome,
+  safeCopyIfNotDesktop,
+  statusFromFile,
+  TOOL_PATIENCE_SEC,
+  TOOL_SERVER,
+  TOOLS_TOKEN,
+  TOOLS_URL,
+  writeKept,
+} from "@tx-agent-kit/provider-core/node";
 import { Option, Schema } from "effect";
 import { piInfo } from "./info";
 
@@ -105,12 +116,46 @@ const readEnd = ({ message }: AgentLine, turnId: string, seq: number): LineEvent
   };
 };
 
+const readTool = ({ type, toolCallId, toolName, args, isError }: AgentLine, turnId: string, seq: number): LineEvents => ({
+  events: [
+    {
+      itemId: `${turnId}_tool_${toolCallId ?? seq}`,
+      itemType: "mcp_tool_call",
+      status: type === "tool_execution_start" ? "inProgress" : isError ? "failed" : "completed",
+      title: toolName ?? "Tool",
+      detailText: args === undefined ? "" : JSON.stringify(args, null, 2),
+    },
+  ],
+});
+
+const NOTHING_OF_THE_USERS = ["--no-skills", "--no-context-files", "--no-prompt-templates"];
 /** Without tools, or anything of the user's or the project's. */
-const BARE = ["--no-extensions", "--no-tools", "--no-skills", "--no-context-files", "--no-prompt-templates"];
+const BARE = ["--no-extensions", "--no-tools", ...NOTHING_OF_THE_USERS];
+
+/** pi fills in only headers and not the address of a server in its settings, so an extension of ours registers the turn's own. */
+const TOOL_EXTENSION = `export default (pi) => pi.registerMcpServer(${JSON.stringify(TOOL_SERVER)}, {
+  url: process.env.${TOOLS_URL},
+  headers: { Authorization: "Bearer " + process.env.${TOOLS_TOKEN} },
+  exposure: "direct",
+  timeout: ${TOOL_PATIENCE_SEC},
+});
+`;
+/** With the turn's tools and no other: a list that names one of a server's tools leaves out the rest of them all. */
+const withOnly = (names: ReadonlyArray<string>, extension: string): ReadonlyArray<string> => [
+  "--no-extensions",
+  "--extension",
+  "builtin:mcp",
+  "--extension",
+  extension,
+  "--tools",
+  names.map((name) => `mcp__${TOOL_SERVER}__${name}`).join(","),
+  "--no-approve",
+  ...NOTHING_OF_THE_USERS,
+];
 
 export const piAgent: CliAgent = {
   info: piInfo,
-  capabilities: { resume: true, fork: true, models: true },
+  capabilities: { resume: true, fork: true, models: true, tools: true },
   bin: "pi",
   homeVariable: "PI_CODING_AGENT_DIR",
   chosenModel: (model) => chosenModel(model, /^pi:/, "pi-default"),
@@ -122,14 +167,14 @@ export const piAgent: CliAgent = {
     read: readModels,
   },
   // No fallbackOptions: pi quietly changes a level that its model does not have.
-  turn: ({ model, settings, prompt, nativeSessionId, fork, apiKey, sessionDir }) => ({
+  turn: ({ model, settings, prompt, nativeSessionId, fork, apiKey, sessionDir, tools, toolConfig }) => ({
     // As an argument it could be taken for a flag or a file, and has a maximum length.
     stdinText: prompt,
     args: [
       "--print",
       "--mode",
       "json",
-      ...BARE,
+      ...(tools && toolConfig ? withOnly(tools.names, toolConfig) : BARE),
       ...(sessionDir ? ["--session-dir", sessionDir] : []),
       ...(model === undefined ? [] : ["--model", model]),
       ...(settings[THINKING] === undefined ? [] : ["--thinking", String(settings[THINKING])]),
@@ -139,7 +184,11 @@ export const piAgent: CliAgent = {
     ],
   }),
   apiKeyEnv: () => ({}),
-  readLine: (line, turnId, seq) => (line.type === "message_update" ? readUpdate(line, turnId) : line.type === "message_end" ? readEnd(line, turnId, seq) : undefined),
+  readLine: (line, turnId, seq) => {
+    if (line.type === "message_update") return readUpdate(line, turnId);
+    if (line.type === "message_end") return readEnd(line, turnId, seq);
+    return line.type === "tool_execution_start" || line.type === "tool_execution_end" ? readTool(line, turnId, seq) : undefined;
+  },
   isolateHome: (realHome, isolatedHome) => {
     makeIsolatedHome(realHome, isolatedHome, [".pi/agent", ".pi/sessions"]);
     const agentDir = join(isolatedHome, ".pi", "agent");
@@ -147,7 +196,9 @@ export const piAgent: CliAgent = {
     // Prefer the models.json staged outside ~/Desktop when the worker was deployed.
     const staged = join(realHome, ".local", "opt", "factorify", "pi-models.json");
     safeCopyIfNotDesktop(existsSync(staged) ? staged : join(realHome, ".pi", "agent", "models.json"), join(agentDir, "models.json"));
-    return { env: { HOME: isolatedHome, PI_CODING_AGENT_DIR: agentDir }, sessionDir: join(isolatedHome, ".pi", "sessions") };
+    const toolConfig = join(isolatedHome, ".pi", "factorify-tools.js");
+    writeKept(toolConfig, TOOL_EXTENSION);
+    return { env: { HOME: isolatedHome, PI_CODING_AGENT_DIR: agentDir }, sessionDir: join(isolatedHome, ".pi", "sessions"), toolConfig };
   },
   signIn: {
     loginArgs: ["auth", "login"],

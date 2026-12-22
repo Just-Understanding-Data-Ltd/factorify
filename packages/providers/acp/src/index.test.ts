@@ -11,6 +11,7 @@ const agent: AcpAgent = {
   bin: "example",
   args: ["acp"],
   images: true,
+  tools: false,
   homeVariable: undefined,
   safeguards: [],
   signIn: { hosts: [], command: "example login", status: () => Effect.succeed({ oauthStatus: "unknown", oauthAccount: null }) },

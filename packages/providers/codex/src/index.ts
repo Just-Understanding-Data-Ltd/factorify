@@ -11,7 +11,16 @@ import {
   type SignInStatus,
   usageEvents,
 } from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider, makeIsolatedHome, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
+import {
+  type CliAgent,
+  cliProvider,
+  makeIsolatedHome,
+  safeCopyIfNotDesktop,
+  statusFromFile,
+  TOOL_PATIENCE_SEC,
+  TOOL_SERVER,
+  TOOLS_TOKEN,
+} from "@tx-agent-kit/provider-core/node";
 import { Option, Schema } from "effect";
 import { codexInfo } from "./info";
 
@@ -95,24 +104,51 @@ const readItem = ({ type, item }: AgentLine, turnId: string, seq: number): LineE
       ],
     };
   }
+  if (item.type === "mcp_tool_call") {
+    return {
+      events: [
+        {
+          itemId: itemId(`tool_${seq}`),
+          itemType: "mcp_tool_call",
+          status: item.status === "failed" ? "failed" : status,
+          title: item.tool || "Tool",
+          detailText: JSON.stringify(item.arguments ?? {}, null, 2),
+        },
+      ],
+    };
+  }
   return undefined;
 };
 
 export const codexAgent: CliAgent = {
   info: codexInfo,
-  capabilities: { resume: true, fork: true, models: true },
+  capabilities: { resume: true, fork: true, models: true, tools: true },
   bin: "codex",
   homeVariable: "CODEX_HOME",
   chosenModel: (model) => chosenModel(model, /^codex:/, "gpt-5.4-codex"),
   listModels: { start: { args: ["debug", "models"] }, read: readModels },
   // No fallbackOptions: which levels there are depends on the model.
-  turn: ({ model, settings, prompt, nativeSessionId, fork, baseUrl }) => {
-    const override = (key: string, value: string | boolean | undefined) => (value === undefined ? [] : ["-c", `${key}=${JSON.stringify(value)}`]);
-    const modelArgs = [
+  turn: ({ model, settings, prompt, nativeSessionId, fork, baseUrl, tools }) => {
+    const override = (key: string, value: string | number | boolean | ReadonlyArray<string> | undefined) => (value === undefined ? [] : ["-c", `${key}=${JSON.stringify(value)}`]);
+    const lend = (key: string, value: string | number | boolean | ReadonlyArray<string>) => override(`mcp_servers.${TOOL_SERVER}.${key}`, value);
+    const toolArgs = tools
+      ? [
+          ...lend("url", tools.url),
+          ...lend("bearer_token_env_var", TOOLS_TOKEN),
+          ...lend("enabled_tools", tools.names),
+          // Nobody is there to approve a call, and these are the caller's own.
+          ...lend("default_tools_approval_mode", "approve"),
+          // It does not start without them.
+          ...lend("required", true),
+          ...lend("tool_timeout_sec", TOOL_PATIENCE_SEC),
+        ]
+      : [];
+    const configArgs = [
       ...(model === undefined ? [] : ["--model", model]),
       ...override("model_reasoning_effort", settings[EFFORT]),
       ...override("service_tier", settings[SERVICE_TIER]),
       ...override("openai_base_url", baseUrl),
+      ...toolArgs,
     ];
     return {
       // "-" has it read the prompt from its input: an argument could be taken for a flag, and has a maximum length.
@@ -128,10 +164,10 @@ export const codexAgent: CliAgent = {
             // the copied ~/.codex/config.toml says.
             "-c",
             'sandbox_mode="read-only"',
-            ...modelArgs,
+            ...configArgs,
             "-",
           ]
-        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...modelArgs, "-"],
+        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...configArgs, "-"],
     };
   },
   // Unlike OPENAI_API_KEY, this one goes before a ChatGPT sign-in.

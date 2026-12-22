@@ -13,15 +13,27 @@ import {
   type SignInStatus,
   usageEvents,
 } from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider } from "@tx-agent-kit/provider-core/node";
+import { type CliAgent, cliProvider, type CliTurn, TOOL_PATIENCE_SEC, TOOL_SERVER, TOOLS_TOKEN, TOOLS_URL } from "@tx-agent-kit/provider-core/node";
 import { Effect, Option, Schema } from "effect";
 import { claudeInfo } from "./info";
 
 const DEFAULT_MODEL = "sonnet";
 const EFFORT = "effort";
 
+/** The turn's own tools. Claude Code fills in both variables itself, so that no argument holds the token. */
+const TOOL_CONFIG = {
+  [TOOL_SERVER]: {
+    type: "http",
+    url: `\${${TOOLS_URL}}`,
+    headers: { Authorization: `Bearer \${${TOOLS_TOKEN}}` },
+    timeout: TOOL_PATIENCE_SEC * 1000,
+    // Otherwise it may have to search for them first.
+    alwaysLoad: true,
+  },
+};
+
 /** Keeps the user's settings, hooks, tools and permissions out of it. */
-const ISOLATION = [
+const isolation = (tools?: CliTurn["tools"]): ReadonlyArray<string> => [
   "--setting-sources",
   "",
   "--settings",
@@ -31,7 +43,9 @@ const ISOLATION = [
   "--disable-slash-commands",
   "--strict-mcp-config",
   "--mcp-config",
-  '{"mcpServers":{}}',
+  JSON.stringify({ mcpServers: tools ? TOOL_CONFIG : {} }),
+  // Anything else is still turned down without asking.
+  ...(tools ? ["--allowedTools", tools.names.map((name) => `mcp__${TOOL_SERVER}__${name}`).join(",")] : []),
 ];
 
 const decodeAuthStatus = Schema.decodeUnknownOption(
@@ -129,32 +143,34 @@ const readResult = (line: AgentLine, turnId: string, seq: number): LineEvents =>
 
 export const claudeAgent: CliAgent = {
   info: claudeInfo,
-  capabilities: { resume: true, fork: true, models: true },
+  capabilities: { resume: true, fork: true, models: true, tools: true },
   bin: "claude",
   homeVariable: "CLAUDE_CONFIG_DIR",
   chosenModel: (model) => chosenModel(model, /^claude-cli:/) ?? DEFAULT_MODEL,
   listModels: {
     // With its input closed after this, there is no turn to run.
     start: {
-      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...ISOLATION],
+      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", ...isolation()],
       stdinText: `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`,
     },
     read: readModels,
   },
   // No fallbackOptions: Claude Code runs a level its model does not have as the next one below it.
-  turn: ({ model = DEFAULT_MODEL, settings, prompt, nativeSessionId, fork }) => ({
+  turn: ({ model = DEFAULT_MODEL, settings, prompt, nativeSessionId, fork, tools }) => ({
     args: [
       "-p",
       "--output-format",
       "stream-json",
       "--verbose",
-      ...ISOLATION,
+      ...isolation(tools),
       "--model",
       model,
       ...(settings[EFFORT] === undefined ? [] : ["--effort", String(settings[EFFORT])]),
       ...(nativeSessionId ? ["--resume", nativeSessionId, ...(fork ? ["--fork-session"] : [])] : []),
     ],
     stdinText: `${prompt}\n`,
+    // It would go on without the answer of a tool that takes over two minutes.
+    ...(tools ? { env: { CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0" } } : {}),
   }),
   apiKeyEnv: (apiKey, baseUrl) => ({ ANTHROPIC_API_KEY: apiKey, ...(baseUrl ? { ANTHROPIC_BASE_URL: baseUrl } : {}) }),
   readLine: (line, turnId, seq) =>

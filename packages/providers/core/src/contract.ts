@@ -2,7 +2,7 @@
  * What an agent provider is. A caller runs turns and reads how they went; whether a provider starts a
  * program for each turn, talks to one over a protocol or calls an HTTP API is its own business.
  */
-import { Data, type Effect } from "effect";
+import { Data, type Effect, type Schema } from "effect";
 import type { OptionDescriptor, ProviderModel, WantedSettings } from "./model";
 import type { TurnOutput } from "./stream-line";
 
@@ -26,6 +26,8 @@ export interface ProviderCapabilities {
   readonly images: boolean;
   /** Runs the model a turn names. */
   readonly models: boolean;
+  /** Lets the agent call the tools a turn brings, and nothing more than before. One that cannot fails a turn that has some. */
+  readonly tools: boolean;
 }
 
 /** What the operator set for a provider. */
@@ -63,6 +65,23 @@ export interface TurnImage {
   readonly mimeType: string;
 }
 
+/** What a tool made of a call. An error is for the agent to read, and does not end its turn. */
+export interface ToolAnswer {
+  readonly text: string;
+  readonly isError: boolean;
+}
+
+/** A tool the caller lends the agent for one turn. */
+export interface TurnTool {
+  /** Letters, digits and "_", so that every agent can name it. */
+  readonly name: string;
+  readonly description: string;
+  /** The JSON Schema of an object. */
+  readonly inputSchema: Schema.JsonObject;
+  /** Checks what the agent gave it. Interrupted when the turn ends. */
+  readonly call: (input: Schema.Json) => Effect.Effect<ToolAnswer>;
+}
+
 /** A turn, with the `reasoning` and `options` its model is to use. Absent ones leave the agent as it is. */
 export interface TurnRequest extends ProviderInstance, WantedSettings {
   /** Names the turn's events. */
@@ -74,6 +93,7 @@ export interface TurnRequest extends ProviderInstance, WantedSettings {
   /** What was said before, oldest first, for a provider that keeps no conversation itself. */
   readonly history?: ReadonlyArray<ChatMessage> | undefined;
   readonly images?: ReadonlyArray<TurnImage> | undefined;
+  readonly tools?: ReadonlyArray<TurnTool> | undefined;
   /** The folder the agent works in. It must exist. */
   readonly workspacePath: string;
   /** Told of each piece of output as it arrives, in order. */
@@ -102,7 +122,7 @@ export type TurnFailureReason =
   | "signed_out"
   /** The model or its service would not do what was asked. */
   | "refused"
-  /** The model does not take a setting the turn asked for. The message names what it takes. */
+  /** The model does not take a setting the turn asked for, or the agent takes no tools. The message names what it takes. */
   | "unsupported"
   /** The program ended early, or could not be started. */
   | "crashed"

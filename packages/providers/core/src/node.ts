@@ -3,3 +3,4 @@ export * from "./cli";
 export * from "./environment";
 export * from "./files";
 export * from "./process";
+export * from "./tool-server";

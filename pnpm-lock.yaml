@@ -478,6 +478,9 @@ importers:
 
   packages/providers/core:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.9.0))
       effect:
         specifier: 'catalog:'
         version: 4.2.1

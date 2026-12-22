@@ -13,7 +13,7 @@ describeProvider(openCodeProvider, standIn, acpSetting);
 describe("OpenCode", { timeout: 30_000 }, () => {
   it("is told to ask before it does anything, in settings of its own", () => {
     const { home, isolatedHome } = turnRequest().host;
-    const { env } = openCodeAgent.isolateHome?.(home, isolatedHome) ?? expect.unreachable();
+    const { env } = openCodeAgent.isolateHome?.(home, isolatedHome, false) ?? expect.unreachable();
     expect(readFileSync(join(env["XDG_CONFIG_HOME"] ?? "", "opencode", "opencode.json"), "utf8")).toBe('{"permissions":[{"action":"*","resource":"*","effect":"ask"}]}');
     expect(env).not.toHaveProperty("OPENCODE_DB");
     expect(existsSync(join(home, ".config"))).toBe(false);
@@ -24,7 +24,7 @@ describe("OpenCode", { timeout: 30_000 }, () => {
     const data = join(home, ".local", "share", "opencode");
     mkdirSync(data, { recursive: true });
     writeFileSync(join(data, "opencode.db"), "accounts");
-    expect(openCodeAgent.isolateHome?.(home, isolatedHome).env["OPENCODE_DB"]).toBe(join(data, "opencode.db"));
+    expect(openCodeAgent.isolateHome?.(home, isolatedHome, false).env["OPENCODE_DB"]).toBe(join(data, "opencode.db"));
   });
 
   it("runs the model a turn names", async () => {

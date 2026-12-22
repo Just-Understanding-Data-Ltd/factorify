@@ -10,6 +10,7 @@
     "./node": "./src/node.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   }
 }
