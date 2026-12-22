@@ -141,7 +141,7 @@ base_url = "https://azure.test"
 [[hooks.Stop]]
 command = "my-hook"
 
-[projects."/Users/me"]
+[projects."/work/app"]
 trust_level = "trusted"
 `;
   const KEPT = `model = "gpt-mine" # my favourite
