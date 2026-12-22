@@ -1,6 +1,6 @@
 /** The claim loop against a control plane that goes away, refuses and changes its mind. */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
 import { memoryNotes } from "@factorify/media-core/testing";
@@ -9,6 +9,7 @@ import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlanes, tea } from "./test-support";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
@@ -83,6 +84,7 @@ const breaks: Engine = () => Effect.die(new Error("ENOSPC: no space left on devi
 const toolsOf = ({ host }: Parameters<Engine>[1]) =>
   host.tools({
     name: "tea",
+    needs: [],
     run: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] },
     runSpentMillicents: 0,
     feedback: undefined,
@@ -233,6 +235,43 @@ describe("stopping a worker", () => {
     expect(operations()).not.toContain("renew-lease");
     expect(operations().at(-1)).toBe("deregister");
   }, 30_000);
+});
+
+describe("several workers on one machine", () => {
+  const options = { queues: [workerQueue("gpu", 1)], capabilities: [] };
+
+  // @spec INV-WF-065
+  it("leave each other the GPU, whatever control planes they work for", async () => {
+    let letGo = () => {};
+    const told = new Promise<void>((resolve) => (letGo = resolve));
+    await shift({
+      jobs: [claimedRun("run_a")],
+      engine: (flow, machine) =>
+        Effect.scoped(Effect.andThen(machine.host.takeRoom(["gpu"], { wait: false }), Effect.promise(() => told))).pipe(Effect.andThen(finished(flow, machine))),
+      options,
+    });
+    await until(() => expect(existsSync(machineFolder()) && readdirSync(machineFolder())).toHaveLength(1));
+    const { cp } = await shift({ jobs: [], engine: finished, options });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
+    expect(cp.sent("claim")).not.toContainEqual({ available: ["gpu"] });
+    letGo();
+    await until(() => expect(cp.sent("claim").at(-1)).toEqual({ available: ["gpu"] }));
+  });
+
+  // @spec INV-WF-068
+  it("go on alone when the place they share cannot be used, and say so once", async () => {
+    const file = join(tempDir(), "file");
+    writeFileSync(file, "");
+    vi.stubEnv("FACTORIFY_MACHINE_DIR", file);
+    const printed: Array<string> = [];
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((text) => printed.push(String(text)) > 0);
+    const { cp } = await shift({ jobs: [], engine: finished, options });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
+    write.mockRestore();
+    expect(cp.sent("claim")).toContainEqual({ available: ["gpu"] });
+    expect(cp.sent("claim")).not.toContainEqual({ available: [] });
+    expect(printed.filter((text) => text.includes(file))).toHaveLength(1);
+  });
 });
 
 describe("telling how a run ended", () => {

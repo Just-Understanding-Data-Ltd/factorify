@@ -14,6 +14,7 @@ import {
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
+import { openMachineShare } from "./machine-share";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeQueueKeeper } from "./queue-keeper";
 import { runWorkflow, type WorkflowRegistry } from "@factorify/sdk/engine";
@@ -67,6 +68,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     const maxConcurrency = opts.queues.reduce((sum, { slots }) => sum + slots, 0);
     const queues = makeQueueKeeper(opts.queues, {
       unlimited,
+      machine: openMachineShare({ onTrouble: (message) => void process.stdout.write(`Warning: ${message}\n`) }),
       onBackOff: (resource, from, to) => {
         process.stdout.write(`No room (${resource}): ${from} -> ${to} tasks at once\n`);
       },

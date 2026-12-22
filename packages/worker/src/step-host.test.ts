@@ -11,6 +11,7 @@ import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readJson, testServers } from "@factorify/control-plane/testing";
 import { makeControlPlaneClient } from "./client";
+import { machineFolder } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
@@ -67,10 +68,11 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const open: OpenRun = { workflow: { name: "tea", version: 1 }, title: "Tea", input: {}, arm: options.arm ?? {}, passMark: 80, finished: [] };
   const costs: Array<readonly [string, number, string | undefined]> = [];
   const sessions = new Map<string, string>();
-  const step = async (name: string, runSpentMillicents = 0): Promise<HostTools> => {
+  const step = async (name: string, runSpentMillicents = 0, needs: ReadonlyArray<string> = []): Promise<HostTools> => {
     const tools = await Effect.runPromise(
       host.tools({
         name,
+        needs,
         run: open,
         runSpentMillicents,
         feedback: undefined,
@@ -206,6 +208,22 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     }
   });
 
+  // @spec INV-WF-069
+  it("tells an agent and a command whether their step has the GPU, and where this machine's workers share it", async () => {
+    // As when the worker was itself started by something that had the GPU.
+    vi.stubEnv("FACTORIFY_HOLDS_GPU", "1");
+    fakeClaude(`printf '{"type":"result","result":"%s"}\\n' "$FACTORIFY_HOLDS_GPU $FACTORIFY_MACHINE_DIR"`);
+    const { step } = await claimed({ queues: { agent: 2, film: { slots: 1, resource: "gpu" }, render: 1 } });
+    const told = async (...needs: ReadonlyArray<string>) => {
+      const { askAgent, runCommand } = await step("draft", 0, needs);
+      const { text } = await run(askAgent({ instanceId: "claude", prompt: "one" }));
+      const printed = await run(runCommand({ command: ["/bin/sh", "-c", 'echo "$FACTORIFY_HOLDS_GPU $FACTORIFY_MACHINE_DIR"'] }));
+      return [text.trim(), printed];
+    };
+    expect(await told("agent:claude", "film")).toEqual([`1 ${machineFolder()}`, `1 ${machineFolder()}`]);
+    expect(await told("agent:claude", "render")).toEqual([machineFolder(), machineFolder()]);
+  });
+
   // An unreadable conversation was once taken for one without a waiting message, so the operator who wrote it got no answer.
   it("does not start an agent when it cannot read what the operator wrote", async () => {
     const calls = fakeClaude();
@@ -216,6 +234,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
           {
             run: { id: "run_a", factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
             stageId: "draft",
+            holdsGpu: false,
             arm: {},
             folder: tempDir(),
             client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }),

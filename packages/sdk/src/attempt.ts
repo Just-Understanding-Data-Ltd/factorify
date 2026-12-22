@@ -343,7 +343,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           }),
       };
       const feedback = open.feedback?.step === name ? open.feedback : undefined;
-      const exit = yield* host.tools({ name, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
+      const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
           Effect.provideService(step.perform, StepContext, {
             runId,

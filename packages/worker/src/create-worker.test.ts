@@ -70,7 +70,7 @@ const paidStep = (after: Effect.Effect<never>, name = "voice", command?: readonl
     const run = yield* journal.open;
     yield* journal.startStep({ name, kind: "step" });
     const { runCommand } = yield* host
-      .tools({ name, run, runSpentMillicents: 0, feedback: undefined, notes: memoryNotes(), report: { addCost: () => Effect.void, setSession: () => Effect.void } })
+      .tools({ name, needs: [], run, runSpentMillicents: 0, feedback: undefined, notes: memoryNotes(), report: { addCost: () => Effect.void, setSession: () => Effect.void } })
       .pipe(Effect.orDie);
     yield* runCommand({ command: command ?? ["/bin/echo", '{"costMillicents":40,"providerId":"voice"}'] }).pipe(Effect.orDie);
     return yield* after;

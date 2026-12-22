@@ -138,6 +138,8 @@ export interface StepHost {
   ) => Effect.Effect<"taken" | "elsewhere", never, Scope.Scope>;
   readonly tools: (step: {
     readonly name: string;
+    /** What it was given room for. */
+    readonly needs: ReadonlyArray<string>;
     readonly run: OpenRun;
     readonly runSpentMillicents: number;
     readonly feedback: Feedback | undefined;

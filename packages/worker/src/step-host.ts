@@ -30,9 +30,9 @@ export const makeStepHost = (job: {
   /** Messages that a question of this attempt answers or carries on from. */
   const answering = new Set<string>();
 
-  const toolsFor = ({ name, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
+  const toolsFor = ({ name, needs, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
     // The SDK has settled who answers, so the arm has no more say.
-    const site: WorkSite = { run, stageId: name, arm: {}, folder, client, runtime, signal };
+    const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), arm: {}, folder, client, runtime, signal };
     let asked = 0;
     const onRateLimit = () => queues.rateLimited(holding.flat());
     const record = (spend: Spend): Effect.Effect<void> => {

@@ -120,6 +120,23 @@ describe("branches that cannot go on", () => {
       }),
     ));
 
+  it("tells the machine what each step was given room for", () =>
+    run(
+      Effect.gen(function* () {
+        const told: Array<string> = [];
+        const host = testHost();
+        const tools: StepHost["tools"] = (given) => {
+          told.push(`${given.name}: ${given.needs.join()}`);
+          return host.tools(given);
+        };
+        const flow = workflow("w", options, () =>
+          Effect.andThen(step("render", { needs: ["gpu", "editor"] }, Effect.succeed("clip")), step("title", Effect.succeed("Tides"))),
+        );
+        yield* attemptOf(flow, makeRun(flow), { ...host, tools });
+        expect(told).toEqual(["render: gpu,editor", "title: "]);
+      }),
+    ));
+
   it("asks for room without waiting only when nothing else of the run is under way", () =>
     run(
       Effect.gen(function* () {

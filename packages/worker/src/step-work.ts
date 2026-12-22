@@ -17,6 +17,7 @@ import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, isAtHand } from "./agent-threads";
 import { type AgentThread, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import { programEnvironment } from "./machine-share";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 
 const AGENT_TIMEOUT_SEC = 900;
@@ -44,6 +45,8 @@ export interface WorkSite {
   readonly run: ClaimedRun;
   /** The step the work belongs to. */
   readonly stageId: string;
+  /** Whether that step has the GPU, or a part of it. */
+  readonly holdsGpu: boolean;
   /** The run's arm, whose `provider` and `model` are the defaults for its agents. */
   readonly arm: Schema.JsonObject;
   readonly folder: string;
@@ -203,6 +206,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         spendLimits: question.spendLimits,
         onCutShort: question.onCutShort,
         stage: {
+          holdsGpu: site.holdsGpu,
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
           model: sameAgent ? model : undefined,
           ...settings,
@@ -246,13 +250,18 @@ export const runCommand = (
   },
 ): Effect.Effect<Work<string>> =>
   Effect.gen(function* () {
-    const { run, stageId } = site;
+    const { run, stageId, holdsGpu } = site;
     let output = "";
     const end = yield* runProcess({
       process: {
         bin,
         args,
-        env: { ...buildSanitizedOAuthEnv(process.env), FACTORIFY_RUN_ID: run.id, FACTORIFY_STAGE_ID: stageId, FACTORIFY_ATTEMPT: String(run.attempts) },
+        env: {
+          ...buildSanitizedOAuthEnv(programEnvironment(holdsGpu)),
+          FACTORIFY_RUN_ID: run.id,
+          FACTORIFY_STAGE_ID: stageId,
+          FACTORIFY_ATTEMPT: String(run.attempts),
+        },
         ...(stdin === undefined ? {} : { stdinText: stdin }),
       },
       cwd: site.folder,
