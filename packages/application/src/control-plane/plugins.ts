@@ -27,11 +27,11 @@ const PluginHeaderSchema = Schema.fromJsonString(
   }),
 );
 const decodeHeader = Schema.decodeUnknownOption(PluginHeaderSchema);
-const decodeFactory = Schema.decodeUnknownOption(VerticalFactoryCoreSchema);
+const decodeFactory = Schema.decodeUnknownResult(VerticalFactoryCoreSchema);
 const decodeView = Schema.decodeUnknownOption(AnnotationViewConfigSchema);
 const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
-const decodeRubric = Schema.decodeUnknownOption(VerticalRubricSpecSchema);
-const decodeArm = Schema.decodeUnknownOption(VerticalArmSpecSchema);
+const decodeRubric = Schema.decodeUnknownResult(VerticalRubricSpecSchema);
+const decodeArm = Schema.decodeUnknownResult(VerticalArmSpecSchema);
 
 const jsonField = (item: Schema.Json, key: string): Schema.Json | undefined =>
   isJsonObject(item) ? item[key] : undefined;
@@ -41,20 +41,20 @@ const itemId = (item: Schema.Json, index: number): string => {
   return typeof id === "string" ? id : `#${index}`;
 };
 
-/** Keep the items that decode; name each one that does not. */
+/** Keep the items that decode; name each one that does not, and say why. */
 const decodeItems = <A>(
   items: ReadonlyArray<Schema.Json>,
-  decode: (item: Schema.Json) => Option.Option<A>,
-  describe: (item: Schema.Json, index: number) => string,
+  decode: (item: Schema.Json) => Result.Result<A, { readonly message: string }>,
+  describe: (item: Schema.Json, index: number, why: string) => string,
   warnings: Array<string>,
 ): ReadonlyArray<A> =>
   items.flatMap((item, index) =>
-    Option.match(decode(item), {
-      onNone: () => {
-        warnings.push(describe(item, index));
+    Result.match(decode(item), {
+      onFailure: ({ message }) => {
+        warnings.push(describe(item, index, message.replace(/\s*\n\s*/g, " ")));
         return [];
       },
-      onSome: (value) => [value],
+      onSuccess: (value) => [value],
     }),
   );
 
@@ -101,7 +101,7 @@ export const checkVerticalPlugin = (
   const checkedFactories = decodeItems(
     factories,
     (item) =>
-      Option.map(decodeFactory(item), (core): VerticalFactorySpec => {
+      Result.map(decodeFactory(item), (core): VerticalFactorySpec => {
         /** A setting the factory may opt in to; a wrong one is left out with a warning. */
         const optIn = <A>(key: string, read: (given: Schema.Json) => Result.Result<A, string>, otherwise: string): A | undefined => {
           const given = jsonField(item, key);
@@ -129,22 +129,22 @@ export const checkVerticalPlugin = (
           onSome: (defaultAnnotationView) => ({ ...factory, defaultAnnotationView }),
         });
       }),
-    (item, index) =>
+    (item, index, why) =>
       jsonField(item, "workflow") === undefined
         ? `${source}: factory ${itemId(item, index)} has no workflow, so nothing could carry out its runs, and was skipped`
-        : `${source}: factory ${itemId(item, index)} is not a valid factory and was skipped`,
+        : `${source}: factory ${itemId(item, index)} is not a valid factory and was skipped: ${why}`,
     warnings,
   );
   const checkedRubrics = decodeItems(
     rubrics,
     decodeRubric,
-    (item, index) => `${source}: rubric ${itemId(item, index)} is not a valid rubric and was skipped`,
+    (item, index, why) => `${source}: rubric ${itemId(item, index)} is not a valid rubric and was skipped: ${why}`,
     warnings,
   );
   const checkedArms = decodeItems(
     arms,
     decodeArm,
-    (item, index) => `${source}: arm ${itemId(item, index)} is not a valid arm and was skipped`,
+    (item, index, why) => `${source}: arm ${itemId(item, index)} is not a valid arm and was skipped: ${why}`,
     warnings,
   );
   return {
