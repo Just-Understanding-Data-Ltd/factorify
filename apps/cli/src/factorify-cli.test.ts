@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { tempFolder } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { runFactorifyCli } from "./factorify-cli";
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
@@ -20,7 +20,7 @@ const recorder = (statusFor: (path: string) => number = () => 200) => {
 
 describe("Factorify Operator CLI", () => {
   it("installs the bundled durable-run-config .agents skill into a target project", async () => {
-    const dir = tempFolder();
+    const dir = tempDir();
     const res = await runFactorifyCli(["skills", "install", "--dir", join(dir, ".agents/skills")]);
     expect(res.exitCode).toBe(0);
     const installed = join(dir, ".agents/skills/durable-run-config/SKILL.md");
@@ -29,7 +29,7 @@ describe("Factorify Operator CLI", () => {
   });
 
   it("routes queues push (CSV & JSON), runs list, and bandits decay cleanly to control plane HTTP", async () => {
-    const dir = tempFolder();
+    const dir = tempDir();
     const csvPath = join(dir, "batch.csv");
     writeFileSync(csvPath, "title,topic\nHello,World\n");
 
@@ -76,7 +76,7 @@ describe("pnpm factorify", () => {
     }
     expect(r.sent.slice(-3).map((c) => c.path)).toEqual(["/v1/queues", "/v1/workers", "/v1/runs"]);
 
-    const dir = tempFolder();
+    const dir = tempDir();
     const csv = join(dir, "batch.csv");
     writeFileSync(csv, "title,topic\nHello,World\n");
     expect((await runFactorifyCli(["queues", "push-csv", csv, "morning", "example-short"], r)).exitCode).toBe(0);
@@ -97,7 +97,7 @@ describe("pnpm factorify", () => {
   });
 
   it("lists and shows bundled skills", async () => {
-    const dir = tempFolder();
+    const dir = tempDir();
     mkdirSync(join(dir, "zeta"));
     mkdirSync(join(dir, "alpha"));
     writeFileSync(join(dir, "alpha", "SKILL.md"), "# Alpha skill\n");
@@ -132,7 +132,7 @@ describe("pnpm factorify", () => {
   });
 
   it("queues push sends the --factory flag even when the JSON file names another factory", async () => {
-    const dir = tempFolder();
+    const dir = tempDir();
     const file = join(dir, "items.json");
     writeFileSync(file, JSON.stringify({ factoryId: "example-editorial", items: [{ title: "Rivers", payloadJson: "{}" }] }));
     const r = recorder();
@@ -168,7 +168,7 @@ describe("pnpm factorify", () => {
 
 describe("queues push-csv arguments", () => {
   const run = async (args: ReadonlyArray<string>) => {
-    const dir = tempFolder();
+    const dir = tempDir();
     writeFileSync(join(dir, "b.csv"), "title\nHello\n");
     writeFileSync(join(dir, "b.txt"), "title\nHello\n");
     const r = recorder();
@@ -236,7 +236,7 @@ describe("backup-db timeout", () => {
 
 describe("skills install over an edited copy", () => {
   it("keeps local edits unless --force is given", async () => {
-    const dir = tempFolder();
+    const dir = tempDir();
     const skillsDir = join(dir, ".agents/skills");
     const installed = join(skillsDir, "durable-run-config/SKILL.md");
     expect((await runFactorifyCli(["skills", "install", "--dir", skillsDir])).exitCode).toBe(0);

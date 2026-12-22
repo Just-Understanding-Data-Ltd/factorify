@@ -1,15 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, type AnyColumn } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
-import { Effect } from "effect";
-import { onTestFinished } from "vitest";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
-export { failureOf, run, tempFolder } from "./run";
+export { failureOf, run, tempDir } from "./run";
 
 const defaultClause = ({ default: value }: AnyColumn): string => {
   if (typeof value === "string") return ` DEFAULT '${value}'`;
@@ -46,15 +41,6 @@ export const openTestDb = (...tables: ReadonlyArray<SQLiteTable>) => {
   for (const table of tables) createTable(raw, table);
   return { raw, db: drizzle({ client: raw }) };
 };
-
-/** A folder of the test that asks for it, removed when that test and its `afterEach` hooks are done. */
-export const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-test-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-};
-
-export const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
 
 /** When it was so many minutes ago, as the control plane stores a time. */
 export const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();

@@ -5,7 +5,7 @@ import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflect
 import { Effect, Result, Schema } from "effect";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { run, tempFolder } from "@tx-agent-kit/testing/testing";
+import { run, tempDir } from "@tx-agent-kit/testing/testing";
 import { runMigrations } from "./db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
@@ -346,7 +346,7 @@ describe("what limits proposals", () => {
 
   // @spec INV-GEPA-004
   it("makes one when two control planes on one database are asked at once", async () => {
-    const path = join(tempFolder(), "control-plane.db");
+    const path = join(tempDir(), "control-plane.db");
     const a = await news({ enabled: true }, {}, path);
     const b = await news({ enabled: true }, {}, path);
     await a.article("bad", 40);

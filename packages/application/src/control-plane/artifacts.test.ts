@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@tx-agent-kit/factory-runs";
-import { failureOf, run, tempFolder } from "@tx-agent-kit/testing/testing";
+import { failureOf, run, tempDir } from "@tx-agent-kit/testing/testing";
 import { locatePublishedPath, locateRunArtifact, parseByteRange } from "./artifacts";
 import { failureCode, openTestDb } from "./use-cases/testing";
 
@@ -10,7 +10,7 @@ const r2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secret
 
 const setup = async (withR2 = false, bucket = "media") => {
   const db = await run(openTestDb());
-  const root = tempFolder();
+  const root = tempDir();
   const artifactsRoot = join(root, "artifacts");
   mkdirSync(join(artifactsRoot, "run1"), { recursive: true });
   const deps = {

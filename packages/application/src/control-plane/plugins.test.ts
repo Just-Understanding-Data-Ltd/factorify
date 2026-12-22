@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { makeAnnotationViews } from "@tx-agent-kit/annotations";
-import { tempFolder } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { controlPlaneSchema } from "./db/schema";
 import { importPluginFiles } from "./plugin-files";
 import { checkVerticalPlugin, loadVerticalPluginsFromDir } from "./plugins";
@@ -55,7 +55,7 @@ const writeVertical = (root: string, folder: string, source: string): void => {
 
 describe("vertical plugin loading", () => {
   it("skips an arm that sets an agent its factory does not declare", async () => {
-    const root = tempFolder();
+    const root = tempDir();
     const arm = (slug: string, agent: string) => ({ id: slug, factoryId: "f", slug, status: "active", configJson: JSON.stringify({ agents: { [agent]: { reasoning: "low" } } }) });
     const plugin = {
       id: "v",
@@ -85,7 +85,7 @@ describe("vertical plugin loading", () => {
   });
 
   it("loads a vertical through a link, as a linked worktree has them", async () => {
-    const [root, elsewhere] = [tempFolder(), tempFolder()];
+    const [root, elsewhere] = [tempDir(), tempDir()];
     writeFileSync(join(elsewhere, "index.ts"), VERTICAL);
     symlinkSync(elsewhere, join(root, "linked"), "dir");
     const db = await Effect.runPromise(openTestDb());
@@ -94,7 +94,7 @@ describe("vertical plugin loading", () => {
   });
 
   it("loads the valid parts of a vertical and warns about the broken ones", async () => {
-    const root = tempFolder();
+    const root = tempDir();
     writeVertical(root, "broken", VERTICAL);
     const db = await Effect.runPromise(openTestDb());
 
@@ -157,7 +157,7 @@ describe("vertical plugin loading", () => {
 
   // Otherwise a syntax error in one vertical would keep the whole control plane from starting.
   it("a vertical that fails to import is skipped, and the others still load", async () => {
-    const root = tempFolder();
+    const root = tempDir();
     writeVertical(root, "a-typo", "export const plugin = { id: 'typo', factories: [ };\n");
     writeVertical(root, "b-good", VERTICAL);
     const db = await Effect.runPromise(openTestDb());
@@ -182,7 +182,7 @@ describe("vertical annotation views", () => {
 `;
   };
   const loadVersion = async (db: Parameters<typeof loadVerticalPluginsFromDir>[0], presetName: string | null) => {
-    const root = tempFolder();
+    const root = tempDir();
     writeVertical(root, "v", verticalWithView(presetName));
     await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
   };
@@ -216,7 +216,7 @@ describe("vertical annotation views", () => {
 
 describe("importPluginFiles", () => {
   it("answers each plugin with its problem beside it, and skips folders that hold none", async () => {
-    const dir = tempFolder();
+    const dir = tempDir();
     for (const [name, text] of [
       ["empty", undefined],
       ["broken", "export const plugin = {"],

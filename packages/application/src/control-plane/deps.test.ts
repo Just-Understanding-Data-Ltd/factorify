@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
-import { tempFolder } from "@tx-agent-kit/testing/testing";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { makeEventBus } from "./adapters";
 import { createConfigStore } from "./config-store";
 import { createSecretsCipher } from "./db/secrets-crypto";
@@ -45,7 +45,7 @@ const everyDep = {
 } satisfies Record<keyof ControlPlaneDeps, true>;
 
 const resources = async () => {
-  const dir = tempFolder();
+  const dir = tempDir();
   const db = await Effect.runPromise(openTestDb());
   return {
     db,

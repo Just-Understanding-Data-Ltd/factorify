@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type FactoryEventType, makeFactoryEventEnvelope } from "@tx-agent-kit/factory-runs";
-import { run, tempFolder } from "@tx-agent-kit/testing/testing";
+import { run, tempDir } from "@tx-agent-kit/testing/testing";
 import { createConfigStore } from "../config-store";
 import { backupDatabase, checkHealth } from "./admin";
 import { listApprovals, resolveApproval } from "./approvals";
@@ -25,7 +25,7 @@ import type { ControlPlaneDeps } from "../use-case";
 import { failureCode } from "./testing";
 
 const setup = async (configToml?: string) => {
-  const dir = tempFolder();
+  const dir = tempDir();
   if (configToml !== undefined) writeFileSync(join(dir, "config.toml"), configToml);
   const configStore = await Effect.runPromise(createConfigStore(join(dir, "config.toml")));
   const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps(configStore));
