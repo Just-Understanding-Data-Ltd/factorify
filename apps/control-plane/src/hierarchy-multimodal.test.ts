@@ -4,12 +4,11 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import {
-  makeExecutionRepo,
   makeSqliteWorkflowOrchestrator,
   openSqliteDb,
   runMigrations,
 } from "@tx-agent-kit/application/control-plane";
-import { Claimed, readJson, testServers } from "./test-http";
+import { articleWorker, Claimed, must, readJson, testServers } from "./test-http";
 
 const PNG_1X1 = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",
@@ -18,7 +17,7 @@ const PNG_1X1 = Buffer.from(
 const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32", "hex");
 
 describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.toml & Provider Pacing", () => {
-  const { boot } = testServers();
+  const { boot, exampleVerticals } = testServers();
 
   it("bootstraps documented config.toml (spend caps OFF, enrichment OFF) and syncs newly created queues without spend cap", async () => {
     const { base, dir } = await boot();
@@ -369,10 +368,9 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(pqJson.quotas[0]?.provider_id).toBe("claude");
   });
 
-  it("unifies generic workflow signals (await/deliver, buffer-before-await, and human_approval via signal)", async () => {
+  it("unifies generic workflow signals (await/deliver and buffer-before-await)", async () => {
     const db = await Effect.runPromise(openSqliteDb(":memory:"));
     await Effect.runPromise(runMigrations(db));
-    const execRepo = makeExecutionRepo(db);
     const workflow = makeSqliteWorkflowOrchestrator(db, () => defaultFactorifyConfig.runs);
     const ts = new Date().toISOString();
 
@@ -420,41 +418,38 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     expect(consumed.signal.status).toBe("consumed");
     expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(consumed.signal.payload_json)).toEqual({ feedback: "Keep hook under 2.5s" });
 
-    // 3. Human approval is a typed specialization of generic WorkflowSignal
-    const gate = await Effect.runPromise(
-      workflow.enterApprovalGate({
-        runId: "run_sig_1",
-        factoryId: "example-editorial",
-        gateId: "final_review",
-        gate: { mode: "needs_human_approve" },
-        metrics: { rubricScore0to100: 91, blockerCount: 0, deterministicPassed: true },
-      }),
-    );
-    expect(gate.status).toBe("suspended");
+    await Effect.runPromise(db.close());
+  });
 
-    const signalsBefore = await Effect.runPromise(workflow.listSignalsForRun("run_sig_1"));
-    const approvalWaiter = signalsBefore.find((s) => s.signal_name === "human_approval:final_review");
-    expect(approvalWaiter?.status).toBe("waiting");
-    expect(approvalWaiter?.approval_id).toBe(gate.status === "suspended" ? gate.approvalId : null);
+  it("answers a workflow's review with a human_approval signal: the waiter, the gate and the run move together", async () => {
+    const { srv, base } = await boot({ verticalsDir: exampleVerticals() });
+    const post = (path: string, body: object) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+    await post("/v1/queues/q/push", { factoryId: "example-editorial", items: [{ runId: "r1", title: "Review me", payloadJson: "{}" }] });
+    const worker = articleWorker(base, "w1");
+    await worker.register();
+    await worker.claim();
+    await worker.call("ask-wait", "r1", 1, { wait: { kind: "review", name: "final-review" } });
+    await worker.call("leave-run", "r1", 1, { because: { reason: "waiting", names: ["final-review"] } });
 
-    // Deliver generic "human_approval" signal -> resolves both workflow_signals AND approval_gates AND transitions run!
-    const approvedViaSignal = await Effect.runPromise(
-      workflow.sendSignal({
-        runId: "run_sig_1",
+    const [gate] = await Effect.runPromise(srv.workflow.listPendingApprovals());
+    const approvalId = must(gate, "a pending approval").id;
+    const waiter = (await Effect.runPromise(srv.workflow.listSignalsForRun("r1"))).find((s) => s.signal_name === "human_approval:final-review");
+    expect(waiter).toMatchObject({ status: "waiting", approval_id: approvalId });
+
+    const sent = await Effect.runPromise(
+      srv.workflow.sendSignal({
+        runId: "r1",
         signalName: "human_approval",
         payloadJson: JSON.stringify({ decision: "approved", reviewer: "reviewer-1", note: "Looks crisp" }),
       }),
     );
-    expect(approvedViaSignal.matchedWaiter).toBe(true);
-    expect(approvedViaSignal.resolvedApprovalId).toBe(gate.status === "suspended" ? gate.approvalId : null);
-    expect(approvedViaSignal.nextRunStatus).toBe("passed");
-
-    const runAfter = await Effect.runPromise(execRepo.getRun("run_sig_1"));
-    expect(runAfter?.status).toBe("passed");
-    expect(runAfter?.human_verdict).toBe("good");
-
-    const pendingAfter = await Effect.runPromise(workflow.listPendingApprovals());
-    expect(pendingAfter.length).toBe(0);
-    await Effect.runPromise(db.close());
+    // The review is answered, and the workflow carries on from there.
+    expect(sent).toMatchObject({ matchedWaiter: true, resolvedApprovalId: approvalId, nextRunStatus: "queued" });
+    expect(await Effect.runPromise(srv.execRepo.getRun("r1"))).toMatchObject({ status: "queued", human_verdict: "good" });
+    expect(await Effect.runPromise(srv.workflow.listPendingApprovals())).toEqual([]);
+    expect(await worker.claim()).toMatchObject({ id: "r1", attempts: 2 });
+    expect(await worker.call("open-run", "r1", 2)).toMatchObject({
+      finished: [{ name: "final-review", outcome: { ok: true, value: { by: "reviewer-1", note: "Looks crisp", automatic: false } } }],
+    });
   });
 });
