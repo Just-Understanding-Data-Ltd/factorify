@@ -67,18 +67,26 @@ describe("Pi's models", { timeout: 30_000 }, () => {
 });
 
 describe("Pi's command", () => {
-  const start = (changes?: RequestChanges) => turnProcess(piAgent, turnRequest({ prompt: "Go", ...changes })).args.join(" ");
+  const turn = (changes?: RequestChanges) => turnProcess(piAgent, turnRequest({ prompt: "Go", ...changes }));
+  const start = (changes?: RequestChanges) => turn(changes).args.join(" ");
 
   it("resumes and forks a conversation, with its sessions in the isolated home", () => {
-    expect(start({ conversation: { nativeSessionId: "n-1" } })).toMatch(/--session n-1 Go$/);
-    expect(start({ conversation: { nativeSessionId: "n-1", fork: true } })).toMatch(/--fork n-1 Go$/);
-    expect(start()).toMatch(/--session-dir \S+\/isolated\/\.pi\/sessions /);
+    expect(start({ conversation: { nativeSessionId: "n-1" } })).toMatch(/--session n-1$/);
+    expect(start({ conversation: { nativeSessionId: "n-1", fork: true } })).toMatch(/--fork n-1$/);
+    expect(start()).toMatch(/--session-dir \S+\/isolated\/\.pi\/sessions$/);
   });
 
   it("is as it always was for a turn without settings", () => {
     expect(start().replace(/--session-dir \S+/, "--session-dir X")).toBe(
-      "--print --mode json --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --session-dir X Go",
+      "--print --mode json --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --session-dir X",
     );
+  });
+
+  it("takes a prompt that looks like a flag or a file, or is longer than an argument may be", () => {
+    for (const prompt of ["--- A list", "@handle is my name", "--help"]) {
+      expect(turn({ prompt }).stdinText).toBe(prompt);
+      expect(turn({ prompt }).args).not.toContain(prompt);
+    }
   });
 
   it("takes a key as an argument, and only one that is not blank", () => {

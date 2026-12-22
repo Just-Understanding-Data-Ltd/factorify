@@ -101,14 +101,17 @@ export const codexAgent: CliAgent = {
   chosenModel: (model) => chosenModel(model, /^codex:/, "gpt-5.4-codex"),
   listModels: { start: { args: ["debug", "models"] }, read: readModels },
   // No fallbackOptions: which levels there are depends on the model.
-  turn: ({ model, settings, prompt, nativeSessionId, fork }) => {
+  turn: ({ model, settings, prompt, nativeSessionId, fork, baseUrl }) => {
     const override = (key: string, value: string | boolean | undefined) => (value === undefined ? [] : ["-c", `${key}=${JSON.stringify(value)}`]);
     const modelArgs = [
       ...(model === undefined ? [] : ["--model", model]),
       ...override("model_reasoning_effort", settings[EFFORT]),
       ...override("service_tier", settings[SERVICE_TIER]),
+      ...override("openai_base_url", baseUrl),
     ];
     return {
+      // "-" has it read the prompt from its input: an argument could be taken for a flag, and has a maximum length.
+      stdinText: prompt,
       args: nativeSessionId
         ? [
             "exec",
@@ -121,12 +124,13 @@ export const codexAgent: CliAgent = {
             "-c",
             'sandbox_mode="read-only"',
             ...modelArgs,
-            prompt,
+            "-",
           ]
-        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...modelArgs, prompt],
+        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...modelArgs, "-"],
     };
   },
-  apiKeyEnv: (apiKey, baseUrl) => ({ OPENAI_API_KEY: apiKey, ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}) }),
+  // Unlike OPENAI_API_KEY, this one goes before a ChatGPT sign-in.
+  apiKeyEnv: (apiKey) => ({ CODEX_API_KEY: apiKey }),
   readLine: (line, turnId, seq) =>
     line.type === "item.completed" || line.type === "item.started"
       ? readItem(line, turnId, seq)

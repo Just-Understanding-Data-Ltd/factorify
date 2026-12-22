@@ -38,6 +38,12 @@ describe("Antigravity's command", () => {
     expect(flags(true)).not.toContain("n-1");
   });
 
+  it("never pays with a key found on the machine", () => {
+    const env = { GEMINI_API_KEY: "the-host-s" };
+    expect(turnProcess(antigravityAgent, turnRequest({ env })).env).not.toHaveProperty("GEMINI_API_KEY");
+    expect(turnProcess(antigravityAgent, turnRequest({ env, setup: { apiKey: "user-key" } })).env["GEMINI_API_KEY"]).toBe("user-key");
+  });
+
   it("takes the user's sign-in with it but not their instructions, nor a link into the Desktop", () => {
     const request = turnRequest();
     const { home, isolatedHome } = request.host;

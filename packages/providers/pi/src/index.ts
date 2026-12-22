@@ -113,6 +113,8 @@ export const piAgent: CliAgent = {
   },
   // No fallbackOptions: pi quietly changes a level that its model does not have.
   turn: ({ model, settings, prompt, nativeSessionId, fork, apiKey, sessionDir }) => ({
+    // As an argument it could be taken for a flag or a file, and has a maximum length.
+    stdinText: prompt,
     args: [
       "--print",
       "--mode",
@@ -124,7 +126,6 @@ export const piAgent: CliAgent = {
       // pi names a different variable per model vendor, so the key can only be an argument.
       ...(apiKey ? ["--api-key", apiKey] : []),
       ...(nativeSessionId ? [fork ? "--fork" : "--session", nativeSessionId] : []),
-      prompt,
     ],
   }),
   apiKeyEnv: () => ({}),
