@@ -125,8 +125,8 @@ export const runProcess = (run: {
       clearTimeout(timer);
       clearTimeout(leftBehind);
       clearTimeout(leaving);
-      // Something it started may have outlived it by ignoring SIGTERM.
-      if (killTimer !== undefined) signalGroup(child, "SIGKILL");
+      // Something it started may have outlived it, by ignoring SIGTERM or because the program just left it there.
+      signalGroup(child, "SIGKILL");
       clearTimeout(killTimer);
       spawned.release();
       resume(Effect.succeed({ exitCode, timedOut, stderr: message }));

@@ -55,23 +55,15 @@ const RawUsage = Schema.Struct({
   output_tokens: lenient(Schema.Number),
   cache_read_input_tokens: lenient(Schema.Number),
   cache_creation_input_tokens: lenient(Schema.Number),
-  cached_input_tokens: lenient(Schema.Number),
   thinking_tokens: lenient(Schema.Number),
   cache_read_tokens: lenient(Schema.Number),
   total_tokens: lenient(Schema.Number),
 });
 type RawUsage = typeof RawUsage.Type;
 
-const RawContentBlock = Schema.Struct({
-  type: lenient(Schema.String),
-  text: lenient(Schema.String),
-  thinking: lenient(Schema.String),
-});
-
 const RawJsonObj = Schema.Struct({
   type: lenient(Schema.String),
   event: lenient(Schema.String),
-  thread_id: lenient(Schema.String),
   conversation_id: lenient(Schema.String),
   result: lenient(
     Schema.Union([
@@ -100,30 +92,7 @@ const RawJsonObj = Schema.Struct({
   error: lenient(Schema.Union([Schema.Struct({ message: lenient(Schema.String) }), Schema.String])),
   text: lenient(Schema.String),
   delta: lenient(Schema.String),
-  item: lenient(
-    Schema.Struct({
-      id: lenient(Schema.String),
-      type: lenient(Schema.String),
-      text: lenient(Schema.String),
-      command: lenient(Schema.String),
-      aggregated_output: lenient(Schema.String),
-      exit_code: lenient(Schema.Number),
-      status: lenient(Schema.String),
-      tool: lenient(Schema.String),
-      arguments: lenient(Schema.Json),
-    }),
-  ),
-  message: lenient(
-    Schema.Union([
-      Schema.String,
-      Schema.Struct({
-        role: lenient(Schema.String),
-        content: lenient(Schema.Union([Schema.String, Schema.Array(RawContentBlock)])),
-        usage: lenient(RawUsage),
-      }),
-    ]),
-  ),
-  usage: lenient(RawUsage),
+  message: lenient(Schema.String),
 });
 
 export type AgentLine = typeof RawJsonObj.Type;
@@ -157,14 +126,9 @@ export const usageEvents = (turnId: string, u: RawUsage | undefined): ReadonlyAr
   if (!u) return [];
   const used =
     u.total_tokens ??
-    (u.input_tokens ?? 0) +
-      (u.cache_creation_input_tokens ?? 0) +
-      // Codex's cached_input_tokens are part of input_tokens (OpenAI semantics); Claude's
-      // cache_read_input_tokens are not, so only those are added.
-      (u.cache_read_input_tokens ?? (u.cached_input_tokens !== undefined ? 0 : (u.cache_read_tokens ?? 0))) +
-      (u.output_tokens ?? 0);
+    (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? u.cache_read_tokens ?? 0) + (u.output_tokens ?? 0);
   if (used <= 0) return [];
-  const cached = u.cache_read_input_tokens ?? u.cached_input_tokens ?? u.cache_read_tokens;
+  const cached = u.cache_read_input_tokens ?? u.cache_read_tokens;
   const reasoning = u.thinking_tokens;
   return [{
     itemId: `${turnId}_usage`,
@@ -212,14 +176,13 @@ export const failureLine = (turnId: string, seq: number, message: string): LineE
 
 /** The provider's id for the conversation, under whichever name its lines give it. */
 const nativeSessionIdOf = (line: AgentLine): string | undefined =>
-  line.thread_id ||
   line.conversation_id ||
   line.step_update?.conversation_id ||
   (typeof line.result === "object" ? line.result.conversation_id : undefined) ||
   undefined;
 
 const errorTextOf = ({ error, message }: AgentLine): string =>
-  (typeof error === "string" ? error : error?.message) || (typeof message === "string" ? message : "") || "Agent turn failed";
+  (typeof error === "string" ? error : error?.message) || message || "Agent turn failed";
 
 /** A bare piece of text, for lines no provider claims. */
 const looseDelta = ({ text, delta = text }: AgentLine, turnId: string): LineEvents =>
@@ -247,9 +210,7 @@ export const readStreamLine = (
   const agentLine = decoded.value;
   const nativeSessionId = nativeSessionIdOf(agentLine);
   const said =
-    agentLine.type === "error" || agentLine.type === "turn.failed"
-      ? failureLine(turnId, seq, errorTextOf(agentLine))
-      : readLine(agentLine, turnId, seq);
+    agentLine.type === "error" ? failureLine(turnId, seq, errorTextOf(agentLine)) : readLine(agentLine, turnId, seq);
   return {
     ...(nativeSessionId ? { nativeSessionId } : {}),
     ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId)),

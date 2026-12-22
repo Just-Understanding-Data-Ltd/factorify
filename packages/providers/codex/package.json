@@ -8,6 +8,9 @@
     ".": "./src/index.ts",
     "./info": "./src/info.ts"
   },
+  "scripts": {
+    "generate:protocol": "node scripts/generate-protocol.ts"
+  },
   "dependencies": {
     "@tx-agent-kit/provider-core": "workspace:*",
     "effect": "catalog:"
