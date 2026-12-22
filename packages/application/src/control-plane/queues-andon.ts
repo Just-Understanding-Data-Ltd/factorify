@@ -30,6 +30,7 @@ import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { ExecutionRepo } from "./db/execution-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
+import { adaptQueueLimit } from "./queue-limit";
 import { fromDomainError } from "./use-case";
 import { completionFailureKind } from "./worker-runtime";
 import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
@@ -315,7 +316,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
-        const { alerts, retry } = config();
+        const { alerts, retry, adaptiveQueues } = config();
         const andonThreshold = deps.andonThreshold ?? alerts.andonConsecutiveFailures;
         const ts = new Date().toISOString();
 
@@ -487,12 +488,26 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               andonSig = sig;
             }
           }
+          // One stopped from outside, or refused its spend, says nothing about how much room there is.
+          const limitChanged =
+            nextStatus === "cancelled" || (failureKind !== undefined && failureKind !== "stage")
+              ? []
+              : adaptQueueLimit(deps.db.orm, adaptiveQueues, {
+                  runId: input.runId,
+                  attempt: input.attempt,
+                  factoryId: run.factory_id,
+                  armId: run.arm_id,
+                  queueId: run.queue_id,
+                  workerId,
+                  at: ts,
+                  ended: input.ok ? "passed" : { signature: input.errorSignature, message: input.errorMessage },
+                });
           return {
             kind: "ok" as const,
             run,
             status: nextStatus,
             event: transition.event,
-            relatedEvents: transition.relatedEvents,
+            relatedEvents: [...transition.relatedEvents, ...limitChanged],
             attemptClosed,
             andonTriggered,
             andonSig,
@@ -511,7 +526,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig } = outcome;
         deps.instrumentation.announce(attemptClosed);
-        // The parent's child settlement and the children's parent-close were recorded with the transition.
+        // The parent's child settlement, the children's parent-close and a new queue limit were recorded with the transition.
         for (const related of relatedEvents) deps.instrumentation.announce(related);
         deps.instrumentation.announce(event);
         deps.bus.emit("run.completed", {

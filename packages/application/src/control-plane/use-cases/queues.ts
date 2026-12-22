@@ -12,8 +12,8 @@ const QUEUE_ID = /^[a-zA-Z0-9._:-]{1,64}$/;
 
 export const listQueues = useCase({
   ...contract.listQueues,
-  deps: ["execRepo"],
-  run: (deps) => deps.execRepo.listQueues().pipe(Effect.map((queues) => ({ queues }))),
+  deps: ["execRepo", "configStore"],
+  run: (deps) => deps.execRepo.listQueues(deps.configStore.getConfig().adaptiveQueues.enabled).pipe(Effect.map((queues) => ({ queues }))),
 });
 
 export const createQueue = useCase({

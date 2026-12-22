@@ -1,332 +1,115 @@
-import { Deferred, Effect, Ref } from "effect";
+/**
+ * How many runs at once an adaptive queue takes, found as TCP finds how fast it can send: one more after
+ * good runs while it was full, and a share of it when the outside says it is too much. Pure rules over
+ * what the queue's row holds; control-plane-queues.ts reads and writes the row.
+ */
 
-export type CongestionSignal =
-  | "none"
-  | "rate_limit"
-  | "resource_safety"
-  | "memory_pressure"
-  | "timeout"
-  | "rtt_spike"
-  | "host_offline";
+/** Why a limit came down. */
+export type CongestionSignal = "rate_limit" | "overload" | "memory" | "timeout" | "unreachable" | "slow";
 
-export interface AdaptiveConfig {
+export interface AdaptiveSettings {
+  readonly growAfterRuns: number;
+  readonly shrinkFactor: number;
+  readonly cooldownSec: number;
+}
+
+export interface LimitState {
   readonly minConcurrency: number;
   readonly maxConcurrency: number;
-  readonly initialConcurrency: number;
-  readonly rttGradientThreshold: number;
-  readonly decreaseFactor: number;
-  readonly increaseEveryN: number;
-  readonly cooldownMs: number;
-}
-
-export interface CongestionState {
   readonly cwnd: number;
+  /** Below this the limit grows with every good run: nothing has said yet that so many are too many. */
   readonly ssthresh: number;
-  readonly inFlight: number;
-  readonly rttMinMs: number | null;
-  readonly rttEwmaMs: number | null;
   readonly healthyStreak: number;
-  readonly cooldownUntilMs: number;
-  readonly lastSignal: CongestionSignal;
-  readonly totalCompleted: number;
-  readonly totalCongestions: number;
+  /** The limit stays where it is until then. */
+  readonly cooldownUntil: string | null;
+  readonly lastSignal: string | null;
 }
 
-export const defaultAdaptiveConfig = (
-  overrides: Partial<AdaptiveConfig> = {},
-): AdaptiveConfig => {
-  const minConcurrency = Math.max(0, overrides.minConcurrency ?? 1);
-  const maxConcurrency = Math.max(minConcurrency, overrides.maxConcurrency ?? 4);
-  const initialConcurrency = Math.min(
-    maxConcurrency,
-    Math.max(minConcurrency, overrides.initialConcurrency ?? Math.min(2, maxConcurrency)),
-  );
-  return {
-    minConcurrency,
-    maxConcurrency,
-    initialConcurrency,
-    rttGradientThreshold: overrides.rttGradientThreshold ?? 1.6,
-    decreaseFactor: overrides.decreaseFactor ?? 0.5,
-    increaseEveryN: Math.max(1, overrides.increaseEveryN ?? 3),
-    cooldownMs: Math.max(0, overrides.cooldownMs ?? 15_000),
-  };
-};
+/** The limit in force. The bounds are applied as it is read, so changing them counts at once. */
+export const currentLimit = ({ minConcurrency, maxConcurrency, cwnd }: Pick<LimitState, "minConcurrency" | "maxConcurrency" | "cwnd">): number =>
+  Math.min(maxConcurrency, Math.max(1, minConcurrency, cwnd));
 
-export const initialCongestionState = (
-  config: AdaptiveConfig,
-): CongestionState => ({
-  cwnd: config.initialConcurrency,
-  ssthresh: config.maxConcurrency,
-  inFlight: 0,
-  rttMinMs: null,
-  rttEwmaMs: null,
-  healthyStreak: 0,
-  cooldownUntilMs: 0,
-  lastSignal: "none",
-  totalCompleted: 0,
-  totalCongestions: 0,
-});
-
+/**
+ * The outside said it is too much. Runs that were claimed before the limit last came down say nothing about
+ * the new one, however late they fail, so one burst of failures brings it down once.
+ */
 export const applyCongestion = (
-  state: CongestionState,
-  config: AdaptiveConfig,
-  signal: Exclude<CongestionSignal, "none">,
-  nowMs: number,
-): CongestionState => {
-  const reduced = Math.max(
-    config.minConcurrency,
-    Math.floor(state.cwnd * config.decreaseFactor),
-  );
+  state: LimitState,
+  { shrinkFactor, cooldownSec }: AdaptiveSettings,
+  signal: CongestionSignal,
+  { startedAt, at }: { readonly startedAt: string; readonly at: string },
+): LimitState => {
+  if (state.cooldownUntil !== null) {
+    const cooldownEnd = Date.parse(state.cooldownUntil);
+    const lastShrunk = cooldownEnd - cooldownSec * 1000;
+    if (Date.parse(at) < cooldownEnd || Date.parse(startedAt) <= lastShrunk) return { ...state, healthyStreak: 0 };
+  }
+  const reduced = currentLimit({ ...state, cwnd: Math.floor(currentLimit(state) * shrinkFactor) });
   return {
     ...state,
     cwnd: reduced,
-    ssthresh: Math.max(config.minConcurrency, reduced),
+    ssthresh: reduced,
     healthyStreak: 0,
-    cooldownUntilMs: nowMs + config.cooldownMs,
+    cooldownUntil: new Date(Date.parse(at) + cooldownSec * 1000).toISOString(),
     lastSignal: signal,
-    totalCongestions: state.totalCongestions + 1,
   };
 };
 
+/** A run went well. `running` counts it too: a queue that was not full has not shown that it can take more. */
 export const applyCompletion = (
-  state: CongestionState,
-  config: AdaptiveConfig,
-  rttMs: number,
-  nowMs: number,
-): CongestionState => {
-  const safeRtt = Math.max(1, Math.round(rttMs));
-  const rttMinMs =
-    state.rttMinMs === null ? safeRtt : Math.min(state.rttMinMs, safeRtt);
-  const rttEwmaMs =
-    state.rttEwmaMs === null
-      ? safeRtt
-      : Math.round(state.rttEwmaMs * 0.7 + safeRtt * 0.3);
-
-  // Latency-gradient congestion detection (Vegas/Gradient2 style)
-  if (
-    state.totalCompleted >= 2 &&
-    rttEwmaMs > rttMinMs * config.rttGradientThreshold &&
-    nowMs >= state.cooldownUntilMs
-  ) {
-    const backed = applyCongestion(
-      { ...state, rttMinMs, rttEwmaMs, totalCompleted: state.totalCompleted + 1 },
-      config,
-      "rtt_spike",
-      nowMs,
-    );
-    return backed;
-  }
-
-  const nextCompleted = state.totalCompleted + 1;
-  if (nowMs < state.cooldownUntilMs) {
-    return {
-      ...state,
-      rttMinMs,
-      rttEwmaMs,
-      totalCompleted: nextCompleted,
-    };
-  }
-
-  const nextStreak = state.healthyStreak + 1;
-  const inSlowStart = state.cwnd < state.ssthresh;
-  const threshold = inSlowStart ? Math.min(2, config.increaseEveryN) : config.increaseEveryN;
-
-  if (nextStreak >= threshold && state.cwnd < config.maxConcurrency) {
-    return {
-      ...state,
-      cwnd: Math.min(config.maxConcurrency, state.cwnd + 1),
-      rttMinMs,
-      rttEwmaMs,
-      healthyStreak: 0,
-      lastSignal: "none",
-      totalCompleted: nextCompleted,
-    };
-  }
-
-  return {
-    ...state,
-    rttMinMs,
-    rttEwmaMs,
-    healthyStreak: nextStreak,
-    totalCompleted: nextCompleted,
-  };
+  state: LimitState,
+  { growAfterRuns }: AdaptiveSettings,
+  { running, at }: { readonly running: number; readonly at: string },
+): LimitState => {
+  const limit = currentLimit(state);
+  const coolingDown = state.cooldownUntil !== null && Date.parse(at) < Date.parse(state.cooldownUntil);
+  if (coolingDown || running < limit || limit >= state.maxConcurrency) return state;
+  const healthyStreak = state.healthyStreak + 1;
+  return healthyStreak >= (limit < state.ssthresh ? 1 : growAfterRuns)
+    ? { ...state, cwnd: limit + 1, healthyStreak: 0 }
+    : { ...state, healthyStreak };
 };
 
-export const classifyErrorSignal = (message: string): CongestionSignal | null => {
-  const m = message.toLowerCase();
-  if (/429|rate.?limit|quota|exhausted|too many requests|hit your limit/.test(m)) {
-    return "rate_limit";
-  }
-  if (/503|resource_safety|overloaded|busy/.test(m)) {
-    return "resource_safety";
-  }
-  if (/oom|out of memory|memory pressure|swap|killed/.test(m)) {
-    return "memory_pressure";
-  }
-  if (/timeout|timed out|etimedout/.test(m)) {
-    return "timeout";
-  }
-  if (/econnrefused|ehostunreach|offline|unreachable|ssh.*closed/.test(m)) {
-    return "host_offline";
-  }
-  return null;
+/** Under a second more than usual says nothing, however small a step usually is. */
+const MIN_EXTRA_MS = 1000;
+
+/** Whether steps took `slowStepFactor` times as long as they usually do; 0 never says so. */
+export const isSlow = ({ tookMs, usualMs }: { readonly tookMs: number; readonly usualMs: number }, slowStepFactor: number): boolean =>
+  slowStepFactor > 0 && usualMs > 0 && tookMs >= usualMs * slowStepFactor && tookMs - usualMs >= MIN_EXTRA_MS;
+
+/** Whole words of a signature, such as `provider_rate_limit_claude`, `elevenlabs_http_503` or an error's name. */
+const SIGNATURES: ReadonlyArray<readonly [CongestionSignal, RegExp]> = [
+  ["rate_limit", /_(rate_limit(ed)?|too_many_requests|http_429)_/],
+  ["overload", /_(overload(ed)?|http_(503|529))_/],
+  // 137 is how a shell or container says that the system killed the program, which it does to get memory back.
+  ["memory", /_(out_of_memory|oom|enomem|exit_137)_/],
+  ["timeout", /_(timeout|timed_out|etimedout|http_(408|504|522|524))_/],
+  ["unreachable", /_(unreachable|econnrefused|ehostunreach|enetunreach|http_(502|520|521|523))_/],
+];
+
+/** Signatures that say only that something failed. The words of the program or the error have to say why. */
+const SAYS_NOTHING = /^(command_exit_\d+|agent_exit_\d+|agent_error_result|failed|defect)$/;
+
+/** Phrases that programs print, not words that a text may hold: work often prints what it was working on. */
+const MESSAGES: ReadonlyArray<readonly [CongestionSignal, RegExp]> = [
+  ["rate_limit", /\b429 too many requests\b|\b(http|status)( code)?[ :=]+429\b|\brate[ _-]?limit (was |has been )?(exceeded|reached|hit)\b|\brate_limit_(exceeded|error)\b/i],
+  ["overload", /\b(503 service unavailable|529 overloaded)\b|\b(http|status)( code)?[ :=]+(503|529)\b|\boverloaded_error\b/i],
+  ["memory", /\bENOMEM\b|\bOOMKilled\b|\bheap out of memory\b|\b(CUDA|MPS)( backend)? out of memory\b|\bcannot allocate memory\b/i],
+  ["timeout", /\b(ETIMEDOUT|ESOCKETTIMEDOUT|UND_ERR_\w+_TIMEOUT)\b|\b504 gateway time-?out\b/i],
+  ["unreachable", /\b(ECONNREFUSED|EHOSTUNREACH|ENETUNREACH)\b|\b502 bad gateway\b/i],
+];
+
+const matching = (rules: typeof SIGNATURES, text: string): CongestionSignal | undefined => rules.find(([, pattern]) => pattern.test(text))?.[0];
+
+/**
+ * Whether a failure says that the outside is overloaded, and how. The signature decides, because workers and
+ * factories choose it; the message is read only when the signature says nothing.
+ */
+export const classifyErrorSignal = (failure: {
+  readonly signature?: string | undefined;
+  readonly message?: string | undefined;
+}): CongestionSignal | undefined => {
+  const { signature = "failed", message = "" } = failure;
+  const words = `_${signature.replaceAll(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase().replaceAll(/[^a-z\d]+/g, "_")}_`;
+  return matching(SIGNATURES, words) ?? (SAYS_NOTHING.test(signature) ? matching(MESSAGES, message) : undefined);
 };
-
-export interface AdaptiveLimiter {
-  readonly config: AdaptiveConfig;
-  readonly snapshot: Effect.Effect<CongestionState>;
-  readonly signalCongestion: (
-    signal: Exclude<CongestionSignal, "none">,
-  ) => Effect.Effect<CongestionState>;
-  readonly setBounds: (bounds: {
-    readonly minConcurrency: number;
-    readonly maxConcurrency: number;
-  }) => Effect.Effect<CongestionState>;
-  readonly withPermit: <A, E, R>(
-    effect: Effect.Effect<A, E, R>,
-    classifyError?: (err: E) => CongestionSignal | null,
-  ) => Effect.Effect<A, E, R>;
-}
-
-interface LimiterInternal {
-  readonly config: AdaptiveConfig;
-  readonly state: CongestionState;
-  readonly waiters: ReadonlyArray<Deferred.Deferred<void>>;
-}
-
-export const makeAdaptiveLimiter = (
-  rawConfig: Partial<AdaptiveConfig> = {},
-  clock: () => number = () => Date.now(),
-): Effect.Effect<AdaptiveLimiter> =>
-  Effect.gen(function* () {
-    const cfg = defaultAdaptiveConfig(rawConfig);
-    const ref = yield* Ref.make<LimiterInternal>({
-      config: cfg,
-      state: initialCongestionState(cfg),
-      waiters: [],
-    });
-
-    const wakeEligible = Effect.gen(function* () {
-      const toWake = yield* Ref.modify(
-        ref,
-        (cur): readonly [ReadonlyArray<Deferred.Deferred<void>>, LimiterInternal] => {
-          const available = Math.max(0, cur.state.cwnd - cur.state.inFlight);
-          if (available <= 0 || cur.waiters.length === 0) {
-            return [[], cur];
-          }
-          const count = Math.min(available, cur.waiters.length);
-          const granted = cur.waiters.slice(0, count);
-          const rest = cur.waiters.slice(count);
-          return [
-            granted,
-            {
-              ...cur,
-              state: { ...cur.state, inFlight: cur.state.inFlight + count },
-              waiters: rest,
-            },
-          ];
-        },
-      );
-      for (const d of toWake) {
-        yield* Deferred.succeed(d, undefined);
-      }
-    });
-
-    const acquire = Effect.gen(function* () {
-      const maybeWait = yield* Ref.modify(
-        ref,
-        (cur): readonly [Deferred.Deferred<void> | null, LimiterInternal] => {
-          if (cur.state.inFlight < cur.state.cwnd) {
-            return [null, { ...cur, state: { ...cur.state, inFlight: cur.state.inFlight + 1 } }];
-          }
-          const d = Deferred.makeUnsafe<void>();
-          return [d, { ...cur, waiters: [...cur.waiters, d] }];
-        },
-      );
-      if (maybeWait !== null) {
-        yield* Deferred.await(maybeWait);
-      }
-    });
-
-    const releaseOk = (rttMs: number) =>
-      Effect.gen(function* () {
-        const nowMs = clock();
-        yield* Ref.update(ref, (cur) => ({
-          ...cur,
-          state: applyCompletion(
-            { ...cur.state, inFlight: Math.max(0, cur.state.inFlight - 1) },
-            cur.config,
-            rttMs,
-            nowMs,
-          ),
-        }));
-        yield* wakeEligible;
-      });
-
-    const releaseErr = (signal: CongestionSignal | null) =>
-      Effect.gen(function* () {
-        const nowMs = clock();
-        yield* Ref.update(ref, (cur) => {
-          const dec = {
-            ...cur.state,
-            inFlight: Math.max(0, cur.state.inFlight - 1),
-          };
-          return {
-            ...cur,
-            state:
-              signal && signal !== "none"
-                ? applyCongestion(dec, cur.config, signal, nowMs)
-                : dec,
-          };
-        });
-        yield* wakeEligible;
-      });
-
-    return {
-      config: cfg,
-      snapshot: Ref.get(ref).pipe(Effect.map((v) => v.state)),
-      signalCongestion: (signal) =>
-        Effect.gen(function* () {
-          const nowMs = clock();
-          const next = yield* Ref.modify(ref, (cur) => {
-            const st = applyCongestion(cur.state, cur.config, signal, nowMs);
-            return [st, { ...cur, state: st }] as const;
-          });
-          return next;
-        }),
-      setBounds: ({ minConcurrency, maxConcurrency }) =>
-        Effect.gen(function* () {
-          const minC = Math.max(0, minConcurrency);
-          const maxC = Math.max(minC, maxConcurrency);
-          const next = yield* Ref.modify(ref, (cur) => {
-            const nextCfg = { ...cur.config, minConcurrency: minC, maxConcurrency: maxC };
-            const cwnd = Math.min(maxC, Math.max(minC, cur.state.cwnd));
-            const st = { ...cur.state, cwnd, ssthresh: Math.min(maxC, cur.state.ssthresh) };
-            return [st, { ...cur, config: nextCfg, state: st }] as const;
-          });
-          yield* wakeEligible;
-          return next;
-        }),
-      withPermit: (effect, classifyError) =>
-        Effect.gen(function* () {
-          yield* acquire;
-          const started = clock();
-          const exit = yield* Effect.exit(effect);
-          const elapsed = Math.max(1, clock() - started);
-          if (exit._tag === "Success") {
-            yield* releaseOk(elapsed);
-            return exit.value;
-          }
-          const failure = exit.cause;
-          let signal: CongestionSignal | null = null;
-          if (classifyError) {
-            const pretty = String(failure);
-            signal = classifyErrorSignal(pretty);
-          } else {
-            signal = classifyErrorSignal(String(failure));
-          }
-          yield* releaseErr(signal);
-          return yield* Effect.failCause(failure);
-        }),
-    };
-  });

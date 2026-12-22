@@ -13,6 +13,7 @@ import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
+import { queueRoomText } from "@wb/domain/queue-room";
 import { currentStep } from "@wb/domain/run-status";
 import type { DashboardSnapshotData } from "@wb/domain/types";
 import { formatWorkbenchError } from "@wb/domain/errors";
@@ -98,7 +99,7 @@ const renderDashboardContent = (
       h.div.class("space-y-0.5").children(
         h.h1.class("text-xl font-semibold tracking-tight").children("Dashboard"),
         h.p.class("text-xs text-muted-foreground").children(
-          "Fleet health, adaptive queues, worker saturation, and workflow run throughput.",
+          "Fleet health, queues, worker saturation, and workflow run throughput.",
         ),
       ),
       h.div.class("flex flex-wrap items-center gap-2").children(
@@ -236,7 +237,7 @@ const renderDashboardContent = (
       Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
         CardHeader(h).children(
           h.div.class("flex items-center justify-between gap-2").children(
-            CardTitle(h, { class: "text-sm" }).children(`Adaptive Queues (${data.queues.length})`),
+            CardTitle(h, { class: "text-sm" }).children(`Queues (${data.queues.length})`),
             Button(h, { variant: "outline", size: "xs" })
               .on("click", () => DashboardMsg.ToggleNewQueue())
               .children(Icon(h, PlusIcon, { class: "size-3" }), "New Queue"),
@@ -285,7 +286,7 @@ const renderDashboardContent = (
                     Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(q.kind),
                     StatusBadge(h, q.status),
                     h.span.class("font-mono text-[11px] text-muted-foreground").children(
-                      `cwnd ${q.cwnd}/${q.max_concurrency} · cap: ${fmtUsd(q.spend_cap_millicents)}`,
+                      `${queueRoomText(q)} · cap: ${fmtUsd(q.spend_cap_millicents)}`,
                     ),
                   ),
                   h.div.class("flex items-center gap-1").children(
