@@ -66,9 +66,8 @@ export const runEnrichments = sqliteTable(
 );
 
 /**
- * The durable activity journal of a workflow run: one row per idempotency key, holding a completed
- * activity's result, a stage's override input on resume, a durable clock's wake time, or one named
- * entry of a typed workflow.
+ * The durable activity journal of a workflow run: one row per idempotency key, holding one
+ * named entry of a typed workflow, a durable clock's wake time, or what a run of stages once kept.
  */
 export const workflowJournal = sqliteTable(
   "workflow_journal",

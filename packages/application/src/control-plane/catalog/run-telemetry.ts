@@ -5,7 +5,7 @@ import { RunIdInput } from "./runs";
 
 export const listRuns = contract({
   id: "runs.list",
-  summary: "Page through runs, newest first, filtered by factory, status, bucket, stage, parent or text.",
+  summary: "Page through runs, newest first, filtered by factory, status, bucket, step, parent or text.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs" },
   input: Schema.Struct({

@@ -18,8 +18,7 @@ const hasAttachments = (attachmentsJson: string): boolean =>
 
 /**
  * The operator turn a claimed run is waiting on: its latest message, when that is a user turn
- * with text or attachments. An attachment-only turn is pending too, so the worker executes it
- * instead of running the render pipeline and reporting the stage passed.
+ * with text or attachments. An attachment-only turn is pending too, so it is answered.
  */
 export const pendingOperatorTurn = <M extends { readonly role: string; readonly content_text: string; readonly attachments_json: string }>(
   agentThread: ReadonlyArray<M>,
@@ -86,7 +85,7 @@ export type AttemptAbortReason = "lease_lost" | "cancel_requested" | "shutdown";
 
 /**
  * Whether a renew reply ends the attempt: a refused renewal means the lease is lost, and
- * cancelRequested means the run's cancellation was requested, so the stage stops and the worker
+ * cancelRequested means the run's cancellation was requested, so the work stops and the worker
  * reports the cancellation.
  */
 export const leaseRenewalAbort = (reply: {
@@ -128,7 +127,7 @@ export interface AbortedAttemptReport {
   readonly attempt: number;
   readonly stageId: string;
   readonly ok: false;
-  /** Set for a lost lease or a shutdown: the stage did not fail, so the run must not be failed. */
+  /** Set for a lost lease or a shutdown: the work did not fail, so the run must not be failed. */
   readonly retryable?: true;
   readonly durationMs: number;
   readonly costMillicents?: number;
@@ -141,8 +140,8 @@ export interface AbortedAttemptReport {
  * What an aborted attempt still owes the control plane: one completion carrying the spend it
  * incurred and its attempt number, so the lost-lease conflict records that spend once. The worker
  * treats the conflict it expects as final. A cancelled attempt always reports, so the control
- * plane learns the stage stopped. Otherwise nothing is reported for an attempt that spent
- * nothing. A lost lease or a shutdown is not a stage failure, so its report is retryable: should
+ * plane learns the work stopped. Otherwise nothing is reported for an attempt that spent
+ * nothing. A lost lease or a shutdown is not a failure of the work, so its report is retryable: should
  * the control plane still hold the lease (a deregister that failed), the run is requeued, not failed.
  */
 export const abortedAttemptReport = (

@@ -13,7 +13,7 @@ export const listRunSignals = contract({
 
 export const sendRunSignal = contract({
   id: "signals.send",
-  summary: "Send a named signal to a run, waking a waiting stage or buffering it until one awaits.",
+  summary: "Send a named signal to a run, waking a waiting step or buffering it until one awaits.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/signals" },
   input: Schema.Struct({ ...SendWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),

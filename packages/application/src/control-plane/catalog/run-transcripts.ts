@@ -27,7 +27,7 @@ export const recordRunMessage = contract({
 
 export const listRunStreamItems = contract({
   id: "transcripts.listStreamItems",
-  summary: "List a run's live agent stream items (reasoning, tool calls, deltas), optionally for one session or stage.",
+  summary: "List a run's live agent stream items (reasoning, tool calls, deltas), optionally for one session or step.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/stream-events" },
   input: TranscriptQueryInput,
