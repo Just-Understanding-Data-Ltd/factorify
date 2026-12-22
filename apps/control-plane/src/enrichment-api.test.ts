@@ -4,7 +4,7 @@ import { readJson, testServers } from "./test-http";
 
 const EnrichmentUpserted = Schema.Struct({ ok: Schema.Boolean, cached: Schema.Boolean });
 
-describe("Round 10 Generic Core Enrichment Primitive & Multimodal Similarity API", () => {
+describe("Enrichment & Multimodal Similarity API", () => {
   const { boot } = testServers();
 
   it("content-hash caches enrichments, emits run_enriched, and finds semantically similar outputs", async () => {

@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { must, readJson, testServers } from "./test-http";
 
-describe("Round 8 Live Two-Level Bandit Endpoints & Runtime Telemetry", () => {
+describe("Two-level bandit endpoints and runtime telemetry", () => {
   const { boot } = testServers();
 
   it("supports /v1/bandits CI95 + Kill-and-Spawn, /v1/bandits/select, /v1/bandits/decay, /v1/bandits/:id/status, and /v1/metrics/runtime", async () => {

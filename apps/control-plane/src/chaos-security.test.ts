@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { Claimed, must, readJson, testServers } from "./test-http";
 
-describe("Adversarial Round 2: Chaos, Security, Crash Recovery, Concurrency & Range 206", () => {
+describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
   const { boot, tempDir } = testServers();
 
   it("survives full server crash/restart preserving approval gates, durable activity journal, SessionStore, and custom AnnotationView", async () => {
@@ -30,7 +30,7 @@ describe("Adversarial Round 2: Chaos, Security, Crash Recovery, Concurrency & Ra
     await fetch(`${base1}/v1/workers/register`, {
       method: "POST",
       headers: auth,
-      body: JSON.stringify({ workerId: "w-crash", hostSlug: "w-crash", name: "w-crash", capabilities: ["render"] }),
+      body: JSON.stringify({ workerId: "w-crash", hostSlug: "w-crash", name: "w-crash", capabilities: ["agent-bridge"] }),
     });
     const claimed = await readJson(
       fetch(`${base1}/v1/workers/w-crash/claim`, { method: "POST", headers: auth, body: "{}" }),

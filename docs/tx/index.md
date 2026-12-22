@@ -5,6 +5,7 @@
 | Name | Title | Implements | Status |
 |------|-------|------------|--------|
 | [durable-execution-invariants](design/durable-execution-invariants.md) | Durable execution invariants | - | changing |
+| [stage-execution-invariants](design/stage-execution-invariants.md) | Stage execution invariants | - | changing |
 | [task-dispatch-invariants](design/task-dispatch-invariants.md) | Task dispatch invariants | - | changing |
 
 ## Invariant Summary

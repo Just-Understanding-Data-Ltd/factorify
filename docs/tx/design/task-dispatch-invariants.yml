@@ -176,7 +176,7 @@ invariants:
     subsystem: leases
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
   - id: INV-DISPATCH-006
-    rule: "When a worker claims, the control plane shall never lease it a run whose current stage declares a capability missing from the worker's registered capabilities (for a current stage that names none of the factory's stages, such as a new run's placeholder, every stage's capabilities), and shall skip that run for the next claimable one."
+    rule: "When a worker claims, the control plane shall never lease it a run whose current stage declares a capability missing from the worker's registered capabilities (before the run's first stage: its first stage's for a factory whose stages say what does their work, else every stage's), and shall skip that run for the next claimable one."
     enforcement: integration_test
     subsystem: workers
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
@@ -196,7 +196,7 @@ invariants:
     subsystem: retries
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-010
-    rule: "When a worker completes a stage with ok false and retryable true and the run's attempts are below max_attempts, the control plane shall requeue the run with the retry backoff and record the failure on the attempt; when retryable is false or absent, or the limit is reached, it shall fail the run at once."
+    rule: "When a worker completes a stage with ok false and retryable true and the run's attempts are below max_attempts, the control plane shall requeue the run with the retry backoff and record the failure on the attempt (INV-STAGE-003 says which attempts count for a run with stages); when retryable is false or absent, or the limit is reached, it shall fail the run at once."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/queues-andon.test.ts

@@ -121,7 +121,8 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
         Schema.Struct({ ok: Schema.Boolean, nextStatus: Schema.String }),
       );
       expect(res.ok).toBe(true);
-      expect(res.nextStatus).toBe("passed");
+      // The factory still has its publish stage to do.
+      expect(res.nextStatus).toBe("queued");
     }
 
     // 6. Changeable Annotation Dashboard (GET -> PUT -> GET -> Reset)

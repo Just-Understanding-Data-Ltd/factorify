@@ -134,6 +134,7 @@ const draft: Stage = { id: "draft", kind: "generate", run: { command: node(`proc
 const score = (value: string): Stage => ({ id: "check", kind: "eval", run: { command: node(`process.stdout.write(JSON.stringify({score:${value},blockers:0}))`) } });
 
 describe("a planned run", () => {
+  // @spec INV-STAGE-001, INV-STAGE-005
   it("goes through its stages, each given what the earlier ones made, and publishes the last work", async () => {
     const lab = await factory([
       draft,
@@ -147,6 +148,7 @@ describe("a planned run", () => {
     expect(await lab.result(runId)).toBe("DRAFT OF TEA (PLAIN)");
   });
 
+  // @spec INV-STAGE-005
   it("fails below the pass mark, saying so", async () => {
     const lab = await factory([draft, score("60")]);
     const [runId = ""] = await lab.push(["tea"]);
@@ -154,6 +156,7 @@ describe("a planned run", () => {
     expect((await lab.until(runId, "failed")).last_error).toContain("scored 60");
   });
 
+  // @spec INV-STAGE-006
   it("waits for a reviewer, reworks what they send back, and publishes once approved", async () => {
     const lab = await factory([draft, score("85"), { id: "review", kind: "human-review", rewindTo: "draft" }]);
     const [runId = ""] = await lab.push(["tea"]);
@@ -167,6 +170,7 @@ describe("a planned run", () => {
     expect(await lab.result(runId)).toBe("Draft of tea (plain) after: say more");
   });
 
+  // @spec INV-STAGE-004
   it("goes back to rework what a check turned down, told why, before any later stage starts", async () => {
     const lab = await factory([
       { id: "draft", kind: "generate", run: { command: node(`process.stdout.write(input.review?"better":"weak")`) } },
@@ -184,6 +188,7 @@ describe("a planned run", () => {
     expect(await lab.result(runId)).toBe("better made x");
   });
 
+  // @spec INV-STAGE-004
   it("stops at a check that still turns the work down once its reworks are used up", async () => {
     const lab = await factory([
       { id: "draft", kind: "generate", run: { command: node(`process.stdout.write("weak")`) } },
@@ -208,6 +213,7 @@ describe("a planned run", () => {
     expect(await lab.result(runId)).toBe("# tea");
   });
 
+  // @spec INV-STAGE-002
   it("repeats only the stage that failed for now, and counts what each stage spent", async () => {
     const lab = await factory([
       { id: "paid", kind: "generate", run: { command: node(`fs.appendFileSync("paid.log","x");process.stdout.write(JSON.stringify({text:"hello",costMillicents:250,providerId:"voice"}))`) } },
@@ -227,6 +233,7 @@ describe("a planned run", () => {
     expect((await lab.until(runId, "failed")).last_error).toContain("no paper left");
   });
 
+  // @spec INV-STAGE-003
   it("stops trying a stage that keeps failing once its attempts are used up", async () => {
     const lab = await factory([{ id: "make", kind: "generate", run: { command: node(`fs.appendFileSync("tries","x");process.exit(75)`) } }]);
     const [runId = ""] = await lab.push(["tea"]);
@@ -276,6 +283,7 @@ describe("lanes", () => {
     return most;
   };
 
+  // @spec INV-STAGE-007
   it("never run more than their slots, while other lanes carry on beside them", async () => {
     const log = join(tempDir(), "lanes.log");
     vi.stubEnv("LANE_LOG", log);
@@ -288,6 +296,7 @@ describe("lanes", () => {
     expect(peak(marks, "agent")).toBeGreaterThan(1);
   });
 
+  // @spec INV-STAGE-007
   it("hand a run on to the worker that has what its next stage needs", async () => {
     const log = join(tempDir(), "lanes.log");
     vi.stubEnv("LANE_LOG", log);
