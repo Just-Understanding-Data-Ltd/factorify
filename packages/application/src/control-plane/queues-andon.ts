@@ -9,7 +9,7 @@ import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
 import {
   attemptsUsed,
   factoryRefusal,
-  recordSpendEntry,
+  recordRunSpend,
   insertQueuedRootRun,
   CLEAR_RUN_LEASE,
   closeAttempt,
@@ -334,6 +334,13 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               : null;
           const nextStatus =
             cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : retryAt !== null ? "queued" : "failed";
+          // Only a run that passed or failed is a trial of its arm. A requeued run has not finished,
+          // and a cancelled one was stopped from outside, as was one whose worker stopped or whose
+          // spend was refused: each records the attempt's cost only.
+          const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
+          const score = input.rubricScore0to100 ?? run.rubric_score;
+          const armReward =
+            nextStatus === "passed" ? scoreReward(score) : nextStatus === "failed" && failureKind === "stage" ? 0 : null;
           const transition = transitionRun(deps.db.orm, {
             runId: input.runId,
             from: ["running"],
@@ -353,9 +360,9 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               blocker_count: sql`COALESCE(${input.blockerCount ?? null}, blocker_count)`,
               final_artifact_uri: sql`COALESCE(${input.artifactUri ?? null}, final_artifact_uri)`,
               final_artifact_sha256: sql`COALESCE(${input.artifactSha256 ?? null}, final_artifact_sha256)`,
-              cost_millicents: sql`cost_millicents + ${input.costMillicents ?? 0}`,
               last_error: input.ok ? null : (input.errorMessage ?? input.errorSignature ?? "stage_failed"),
               ...(nextStatus === "passed" ? { published_at: ts } : {}),
+              arm_reward: armReward,
               ...(retryAt !== null ? { not_before: retryAt } : {}),
             },
             // Only the worker holding a lease that has not expired (the reaper may not have run yet,
@@ -366,7 +373,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             childResult: {
               value: options?.value,
               durationMs: input.durationMs,
-              outputJson: JSON.stringify({ artifactUri: input.artifactUri ?? null, rubricScore: input.rubricScore0to100 ?? null }),
+              outputJson: JSON.stringify({ artifactUri: input.artifactUri ?? null, rubricScore: score }),
               failureJson: JSON.stringify({
                 signature: input.errorSignature ?? "error",
                 message: input.errorMessage ?? "Child workflow failed",
@@ -388,18 +395,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               },
             },
           });
-          const recordSpend = (): boolean => recordSpendEntry(deps.db.orm, { ...input, ...run }, ts);
+          // A step may have reported the same cost already, and a paid call happened even when the lease
+          // has moved on: it counts once, for an attempt the run has actually reached.
+          if (input.attempt >= 1 && input.attempt <= run.attempts) recordRunSpend(deps.db.orm, { ...input, ...run }, ts);
 
-          if (!transition.ok) {
-            // The lease moved on, but the paid call for this attempt still happened: keep its cost
-            // (once) so spend caps see it. Only for an attempt the run has actually reached.
-            if (input.attempt >= 1 && input.attempt <= run.attempts && recordSpend()) {
-              deps.db.raw
-                .prepare(`UPDATE factory_runs SET cost_millicents = cost_millicents + ?, updated_at = ? WHERE id = ?`)
-                .run(input.costMillicents ?? 0, ts, input.runId);
-            }
-            return { kind: "conflict" as const, run };
-          }
+          if (!transition.ok) return { kind: "conflict" as const, run };
 
           if (input.artifactUri && input.artifactSha256) {
             recordStepOutput(
@@ -415,7 +415,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             );
           }
 
-          recordSpend();
           const attemptClosed = closeAttempt(deps.db.orm, {
             runId: input.runId,
             factoryId: run.factory_id,
@@ -436,27 +435,19 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
           if (cancelRequest !== undefined) finishCancelRequest(deps.db.orm, input.runId, ts);
 
-          // Only a run that passed or failed is a trial of its arm. A requeued run has not finished,
-          // and a cancelled one was stopped from outside, as was one whose worker stopped or whose
-          // spend was refused: each records the attempt's cost only.
-          const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
-          const trial = nextStatus === "passed" || (nextStatus === "failed" && failureKind === "stage");
-          const reward = trial && input.ok ? scoreReward(input.rubricScore0to100 ?? run.rubric_score) : 0;
           deps.db.raw
             .prepare(
               `UPDATE bandit_arms
                SET trials = trials + ?,
                    successes = successes + ?,
                    reward_sum = reward_sum + ?,
-                   total_cost_millicents = total_cost_millicents + ?,
                    updated_at = ?
                WHERE factory_id = ? AND (id = ? OR slug = ?)`,
             )
             .run(
-              trial ? 1 : 0,
-              trial && input.ok ? 1 : 0,
-              reward,
-              input.costMillicents ?? 0,
+              armReward === null ? 0 : 1,
+              nextStatus === "passed" ? 1 : 0,
+              armReward ?? 0,
               ts,
               run.factory_id,
               run.arm_id,

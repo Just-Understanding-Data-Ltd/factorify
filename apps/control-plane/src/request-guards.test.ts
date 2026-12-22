@@ -28,13 +28,15 @@ describe("guards on event ingest, enrichments and run filters", () => {
     });
     expect(r1.status).toBe(401);
 
-    // cli source rejected without bearer token
-    const r2 = await fetch(`${base}/v1/events/ingest`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(mkEvt("cli", "run_passed")),
-    });
-    expect(r2.status).toBe(401);
+    // cli source rejected without bearer token, also from a caller that says in the body it is a worker
+    for (const claimed of [{}, { caller: "worker" }]) {
+      const r2 = await fetch(`${base}/v1/events/ingest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...mkEvt("cli", "run_created"), ...claimed }),
+      });
+      expect(r2.status).toBe(401);
+    }
 
     // workbench source rejected for non-ui event types
     const r3 = await fetch(`${base}/v1/events/ingest`, {

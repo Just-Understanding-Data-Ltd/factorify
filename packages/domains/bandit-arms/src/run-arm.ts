@@ -144,9 +144,24 @@ export const scoreReward = (score: number | null): number => Math.min(1, Math.ma
 /** Put right the reward an arm (by id or slug) was given for a run that is scored after it passed. */
 export const correctArmReward = (
   db: ControlPlaneSqlite,
-  run: { readonly factoryId: string; readonly armId: string; readonly before: number | null; readonly after: number; readonly at: string },
+  run: { readonly factoryId: string; readonly armId: string; readonly change: number; readonly at: string },
 ): void => {
-  const change = scoreReward(run.after) - scoreReward(run.before);
-  db.run(sql`UPDATE bandit_arms SET reward_sum = MIN(trials, MAX(0, reward_sum + ${change})), updated_at = ${run.at}
+  db.run(sql`UPDATE bandit_arms SET reward_sum = MIN(trials, MAX(0, reward_sum + ${run.change})), updated_at = ${run.at}
+    WHERE factory_id = ${run.factoryId} AND (id = ${run.armId} OR slug = ${run.armId})`);
+};
+
+/**
+ * Take back what a run counted for its arm, because the run is done again: it is one trial, by how it
+ * last ended. A run that was no trial takes nothing, and decay may have left less than it counted.
+ */
+export const takeBackArmTrial = (
+  db: ControlPlaneSqlite,
+  run: { readonly factoryId: string; readonly armId: string; readonly armReward: number | null; readonly passed: boolean; readonly at: string },
+): void => {
+  if (run.armReward === null) return;
+  db.run(sql`UPDATE bandit_arms SET trials = MAX(0, trials - 1),
+      successes = MIN(MAX(0, trials - 1), MAX(0, successes - ${run.passed ? 1 : 0})),
+      reward_sum = MIN(MAX(0, trials - 1), MAX(0, reward_sum - ${run.armReward})),
+      updated_at = ${run.at}
     WHERE factory_id = ${run.factoryId} AND (id = ${run.armId} OR slug = ${run.armId})`);
 };

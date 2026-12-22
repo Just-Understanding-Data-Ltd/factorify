@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { requestRunCancel, retryDelaySec } from "@tx-agent-kit/factory-runs";
+import { holdsRunLease, requestRunCancel, retryDelaySec } from "@tx-agent-kit/factory-runs";
 import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { claimRun } from "../use-cases/workers";
 
@@ -186,6 +186,38 @@ describe("claim filters", () => {
     expect(await claim(t, "w-gpu")).toBeNull();
     expect(lease(t, "run_mixed")).toMatchObject({ status: "queued", attempts: 0 });
     expect((await claim(t, "w-both"))?.id).toBe("run_mixed");
+    t.db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-007
+  it("leases nothing to a worker that is draining or offline, or was never registered", async () => {
+    const t = await setup();
+    await register(t, "w1");
+    addRun(t, "run_a");
+    for (const status of ["draining", "offline"]) {
+      t.db.raw.prepare(`UPDATE workers SET status = ? WHERE worker_id = 'w1'`).run(status);
+      expect(await claim(t, "w1"), status).toBeNull();
+    }
+    expect(await claim(t, "nobody")).toBeNull();
+    expect(lease(t, "run_a")).toMatchObject({ status: "queued", attempts: 0 });
+    t.db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-002
+  it("fences renewal by attempt when one worker holds the run again, and gives the expiry instant to the reaper", async () => {
+    const t = await setup();
+    await register(t, "w1");
+    addRun(t, "run_a");
+    await claim(t, "w1");
+    const holds = (attempt: number, now: Date) => holdsRunLease(t.db.orm, { runId: "run_a", workerId: "w1", attempt, at: now.toISOString() });
+    expect([holds(1, at(89)), holds(1, at(90))]).toEqual([true, false]);
+    await reclaim(t, at(90));
+    expect(lease(t, "run_a").status).toBe("queued");
+
+    await claim(t, "w1", at(200));
+    const renewed = async (attempt: number) =>
+      (await run(t.deps.execRepo.renewLease("w1", { runId: "run_a", attempt, leaseTtlSec: 90, now: at(210) }))).renewed;
+    expect([await renewed(1), await renewed(3), await renewed(2)]).toEqual([false, false, true]);
     t.db.raw.close();
   });
 

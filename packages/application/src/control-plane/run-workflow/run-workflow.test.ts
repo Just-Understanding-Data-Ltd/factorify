@@ -171,6 +171,26 @@ describe("steps", () => {
 });
 
 describe("a lease that moved on", () => {
+  // @spec INV-WF-007
+  it("counts what a completion reports once on the run and its arm, also after the step did, and after the lease was lost", () => Effect.runPromise(Effect.gen(function* () {
+    const armCost = () => t.db.raw.prepare(`SELECT total_cost_millicents AS cost FROM bandit_arms WHERE id = 'arm-1'`).get()?.["cost"];
+    const complete = (runId: string, stageId: string) =>
+      t.deps.queueAndon.completeWorkerRun("w1", { runId, attempt: 1, stageId, ok: false, errorSignature: "boom", durationMs: 5, costMillicents: 40 });
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("write");
+    yield* run.stopStep("write", 40);
+    yield* complete("r1", "write");
+    expect([t.spendOf("r1"), t.runRow("r1").cost_millicents, armCost()]).toEqual([40, 40, 40]);
+
+    yield* t.push("r2");
+    yield* t.take("r2");
+    yield* terminateRun.run(t.deps, { runId: "r2" });
+    expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
+    expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
+    expect([t.spendOf("r2"), t.runRow("r2").cost_millicents, armCost()]).toEqual([40, 40, 80]);
+  })));
+
   // @spec INV-WF-006, INV-WF-007
   it("changes nothing for the old attempt except what its step cost, once, while the new one carries on", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");

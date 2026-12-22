@@ -21,7 +21,7 @@ import { type HttpCtx, sendJson } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment } from "./http-security";
 
 export interface TransportDeps
-  extends Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "enrichmentRepo" | "artifactsRoot" | "r2Config"> {
+  extends Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
   readonly bus: EventBus;
   /** Open event streams, ended on shutdown. */
   readonly activeSseResponses: Set<ServerResponse>;
@@ -103,10 +103,10 @@ const serveArtifact = (
   Effect.gen(function* () {
     const runId = yield* safeDecodePathSegment(rawRunId, "runId");
     const filename = yield* safeDecodePathSegment(rawFilename, "filename");
-    const { artifact, source } = yield* locateRunArtifact(deps, runId, filename);
+    const { mimeType, source } = yield* locateRunArtifact(deps, runId, filename);
     const isHead = ctx.method === "HEAD";
     const rangeHeader = ctx.req.headers.range;
-    const mimeHeaders = safeArtifactHeaders(artifact.mime_type);
+    const mimeHeaders = safeArtifactHeaders(mimeType);
 
     if (source.kind === "local") {
       const range = parseByteRange(rangeHeader, source.size);
@@ -178,7 +178,7 @@ const serveArtifact = (
       return;
     }
 
-    sendJson(ctx.res, 200, { artifact });
+    sendJson(ctx.res, 200, { artifact: source.artifact });
   });
 
 export const handleTransportRoute = (ctx: HttpCtx, deps: TransportDeps): Effect.Effect<boolean, ControlPlaneError> =>

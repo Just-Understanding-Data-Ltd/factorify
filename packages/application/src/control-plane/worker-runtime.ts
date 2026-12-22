@@ -217,6 +217,3 @@ export const paidCallRefusal = (
  */
 export const runFolderPath = (root: string, runId: string): string | undefined =>
   isSafeRunId(runId) ? join(root, runId, "stages") : undefined;
-
-/** The name step-host.ts in packages/worker still calls `runFolderPath` by. */
-export const stageFolderPath = runFolderPath;

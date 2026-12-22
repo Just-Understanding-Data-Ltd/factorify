@@ -60,7 +60,7 @@ export const ingestWebhook = contract({
 
 export const testWebhook = contract({
   id: "webhooks.test",
-  summary: "Send a trigger a delivery signed with its own secret, to check its filters and mapping.",
+  summary: "Send a trigger a delivery of your own, to check its filters and mapping.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/webhooks/:triggerId/test", rawBodyField: "rawBody" },
   input: Schema.Struct({ ...TriggerIdInput.fields, rawBody: Schema.String }),

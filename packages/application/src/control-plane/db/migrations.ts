@@ -626,6 +626,7 @@ const FACTORY_RUNS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["parent_close_policy", "TEXT"],
   ["execution_timeout_sec", "INTEGER"],
   ["required_capabilities", "TEXT"],
+  ["arm_reward", "REAL"],
 ];
 
 const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -671,6 +672,8 @@ const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string
 ];
 
 /** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
+const WEBHOOK_DELIVERIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["signed_sha256", "TEXT"]];
+
 const WORKFLOW_SIGNALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["request_id", "TEXT"]];
 
 /** Named operator and worker tokens; only a token's hash is stored. */
@@ -736,6 +739,9 @@ UPDATE spend_entries SET cost_kind = 'billed' WHERE cost_kind = 'cash';
 -- Antigravity was stored as "acp" before Factorify spoke the Agent Client Protocol.
 UPDATE agent_sessions SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
 UPDATE provider_credentials SET protocol = 'agy-stream-json' WHERE protocol = 'acp';
+-- A run that passed before its reward was kept with it had earned its arm its score, or everything without one.
+UPDATE factory_runs SET arm_reward = MIN(1, MAX(0, COALESCE(rubric_score, 100) / 100.0))
+  WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL;
 `;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
@@ -748,6 +754,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
     yield* db.exec(POST_MIGRATION_INDEXES);

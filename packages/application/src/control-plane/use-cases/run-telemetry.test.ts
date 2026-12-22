@@ -104,7 +104,7 @@ describe("run telemetry use cases", () => {
       .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, trials, successes, reward_sum, updated_at)
         SELECT 'late', factory_id, 'late', '{}', 2, 2, 2, 'then' FROM factory_runs WHERE id = ?`)
       .run(runId);
-    db.raw.prepare(`UPDATE factory_runs SET status = 'passed', published_at = 'then', arm_id = 'late', rubric_score = NULL WHERE id = ?`).run(runId);
+    db.raw.prepare(`UPDATE factory_runs SET status = 'passed', published_at = 'then', arm_id = 'late', arm_reward = 1, rubric_score = NULL WHERE id = ?`).run(runId);
     const score = (value: number, metricKey = "score") => recordRunMetric.run(deps, { runId, metricKey, value, unit: "score", source: "manual" });
     const reward = () => Number(db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'late'`).get()?.["reward_sum"]);
     const state = () => db.raw.prepare(`SELECT status, rubric_score FROM factory_runs WHERE id = ?`).get(runId);

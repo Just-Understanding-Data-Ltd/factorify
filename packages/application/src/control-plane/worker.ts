@@ -33,7 +33,6 @@ export {
   pendingOperatorTurn,
   shutdownBudget,
   runFolderPath,
-  stageFolderPath,
 } from "./worker-runtime";
 export { importPluginFiles, type PluginFile } from "./plugin-files";
 export type { SessionUpsertInput } from "./schemas";

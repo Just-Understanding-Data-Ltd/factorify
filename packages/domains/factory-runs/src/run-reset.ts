@@ -9,7 +9,7 @@ import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { isNote } from "@tx-agent-kit/sdk/protocol";
 import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
-import { entriesFrom, forgetEntries, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedePendingApprovals } from "./stale-run-work";
 import {
   CLEAR_RUN_LEASE,
@@ -21,13 +21,16 @@ import {
   type RunStatus,
 } from "./run-state-machine";
 import { pinnedWorkflow } from "./run-version-pin";
-import { recordSentBack } from "./run-progress";
+import { recordRunScore, recordSentBack } from "./run-progress";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 
 export interface RunResetPlan {
   readonly runId: string;
   readonly factoryId: string;
   readonly queueId: string;
+  readonly armId: string;
+  /** What the run had counted for its arm; null when it was no trial of it. */
+  readonly armReward: number | null;
   readonly fromStatus: RunStatus;
   readonly fromStage: string;
   readonly toStage: string;
@@ -49,6 +52,8 @@ const RunRows = Schema.Array(
     current_stage: Schema.String,
     queue_id: Schema.String,
     factory_id: Schema.String,
+    arm_id: Schema.String,
+    arm_reward: Schema.NullOr(Schema.Number),
     manifest_json: Schema.String,
   }),
 );
@@ -87,7 +92,7 @@ export const planRunReset = (
 ): { readonly ok: true; readonly plan: RunResetPlan } | RunResetRefusal => {
   const { runId, toStage } = params;
   const [run] = Schema.decodeUnknownSync(RunRows)(
-    db.all(sql`SELECT status, current_stage, queue_id, factory_id, manifest_json FROM factory_runs WHERE id = ${runId}`),
+    db.all(sql`SELECT status, current_stage, queue_id, factory_id, arm_id, arm_reward, manifest_json FROM factory_runs WHERE id = ${runId}`),
   );
   if (!run) return { ok: false, code: "not_found", message: `Run "${runId}" not found` };
   const fromStatus = run.status;
@@ -110,14 +115,27 @@ export const planRunReset = (
     { toStage, invalidateDownstream: params.invalidateDownstream },
   );
   return again
-    ? { ok: true, plan: { runId, factoryId: run.factory_id, queueId: run.queue_id, fromStatus, fromStage: run.current_stage, ...again } }
+    ? {
+        ok: true,
+        plan: {
+          runId,
+          factoryId: run.factory_id,
+          queueId: run.queue_id,
+          armId: run.arm_id,
+          armReward: run.arm_reward,
+          fromStatus,
+          fromStage: run.current_stage,
+          ...again,
+        },
+      }
     : { ok: false, code: "bad_request", message: `Run "${runId}" has no step called "${toStage}"` };
 };
 
 /**
  * Forget what a plan runs again, in the caller's transaction. A child run that a forgotten entry
- * still waited on is cancelled, because the workflow starts a new one when it gets there. Returns
- * the journal keys freed and the events recorded.
+ * still waited on is cancelled, because the workflow starts a new one when it gets there. The run's
+ * score becomes that of the last verdict that stands. Returns the journal keys freed and the events
+ * recorded.
  */
 export const forgetPlanned = (
   db: ControlPlaneSqlite,
@@ -126,6 +144,10 @@ export const forgetPlanned = (
 ): { readonly keys: ReadonlyArray<string>; readonly events: ReadonlyArray<FactoryEventEnvelope> } => {
   const { entries } = plan;
   const keys = forgetEntries(db, entries, by.at);
+  if (entries.length > 0) {
+    const stands = lastVerdict(liveEntries(db, plan.runId));
+    recordRunScore(db, { runId: plan.runId, score: stands?.score ?? null, blockers: stands?.blockers ?? 0, at: by.at });
+  }
   const events = entries.flatMap((entry) => {
     if (entry.child_run_id === null || entry.finished_seq !== null) return [];
     const cancelled = cancelRunInTransaction(db, { runId: entry.child_run_id, ...by, reason: "parent_sent_back" });
@@ -156,7 +178,7 @@ export const applyRunReset = (
     to: "queued",
     kind: "reset",
     actor: params.actor,
-    set: { ...CLEAR_RUN_LEASE, last_error: null, not_before: null, required_capabilities: null, ...params.set, current_stage: toStage },
+    set: { ...CLEAR_RUN_LEASE, last_error: null, not_before: null, required_capabilities: null, arm_reward: null, ...params.set, current_stage: toStage },
     at: params.at,
     sideWrites: () => {
       const { keys, events } = forgetPlanned(db, plan, { actor: params.actor, at: params.at });

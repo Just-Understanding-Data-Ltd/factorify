@@ -20,7 +20,7 @@ const TAGS: Readonly<Record<string, EndpointSpec["tag"]>> = {
 const DESCRIPTIONS: Readonly<Record<ControlPlaneCatalogEntry["auth"], string>> = {
   "worker-bearer": "Needs the worker Bearer token.",
   "tailscale-operator": "For operators: needs the operator token when the control plane has one.",
-  "signed-webhook": "Verified against the trigger's HMAC signature over the exact body sent.",
+  "signed-webhook": "Verified against the trigger's HMAC signature over the exact body sent. A body counts once; to send the same one again, sign `<delivery id>.<body>`.",
 };
 
 const InputDocument = Schema.Struct({

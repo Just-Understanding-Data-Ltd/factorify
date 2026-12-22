@@ -3,7 +3,7 @@
  * workflow DAG with journal and sessions, and the outcome metrics recorded against it.
  */
 import { Effect } from "effect";
-import { correctArmReward } from "@tx-agent-kit/bandit-arms";
+import { correctArmReward, scoreReward } from "@tx-agent-kit/bandit-arms";
 import { insertRunMetric, rescoreRun, toOtlpExport } from "@tx-agent-kit/factory-runs";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
@@ -66,8 +66,8 @@ export const recordRunMetric = useCase({
         const of = { factoryId: run.factory_id, armId: run.arm_id };
         if (isScore) {
           const at = new Date().toISOString();
-          const scored = rescoreRun(orm, { runId, score: input.value, at });
-          if (scored?.rewarded) correctArmReward(orm, { ...of, before: scored.before, after: input.value, at });
+          const change = rescoreRun(orm, { runId, score: input.value, reward: scoreReward(input.value), at });
+          if (change !== 0) correctArmReward(orm, { ...of, change, at });
         }
         return insertRunMetric(orm, { runId, ...of, input });
       });
