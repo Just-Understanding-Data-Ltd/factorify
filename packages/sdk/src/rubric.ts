@@ -13,9 +13,16 @@ const RubricCriterionSchema = Schema.Struct({
 });
 export type RubricCriterion = typeof RubricCriterionSchema.Type;
 
+interface Named {
+  readonly id: string;
+}
+
+/** Whether both have the same id. A space around one is a slip, in a rubric as in an answer. */
+const isSame = (one: Named, other: Named): boolean => one.id.trim() === other.id.trim();
+
 /** The first id that is there twice. */
-const twice = (items: ReadonlyArray<{ readonly id: string }>): string | undefined =>
-  items.find(({ id }, place) => items.findIndex((each) => each.id === id) < place)?.id;
+const twice = (items: ReadonlyArray<Named>): string | undefined =>
+  items.find((item, place) => items.findIndex((each) => isSame(each, item)) < place)?.id;
 
 const Criteria = Schema.NonEmptyArray(RubricCriterionSchema).pipe(
   Schema.check(
@@ -49,29 +56,34 @@ export type GivenCriteria = typeof GivenCriteria.Type;
 
 /** What to ask an agent for, after what the workflow wants judged. */
 export const criteriaPrompt = (criteria: ReadonlyArray<RubricCriterion>): string =>
-  ["Judge the work on each of these criteria by itself. Give one result for each, under its id:", ...criteria.map(({ id, label }) => `- ${id}: ${label}`)].join("\n");
+  ["Judge the work on each of these criteria by itself. Give one result for each, under its id:", ...criteria.map(({ id, label }) => `- ${id.trim()}: ${label}`)].join("\n");
 
 /** Why the results are not one for each criterion, if they are not. */
 export const misfitOf = (criteria: ReadonlyArray<RubricCriterion>, results: ReadonlyArray<CriterionResult>): string | undefined => {
   const repeated = twice(results);
   if (repeated !== undefined) return `it judged "${repeated}" twice`;
-  const madeUp = results.find(({ id }) => !criteria.some((each) => each.id === id));
+  const madeUp = results.find((result) => !criteria.some((each) => isSame(each, result)));
   if (madeUp) return `it judged "${madeUp.id}", which is not in the rubric`;
-  const leftOut = criteria.find(({ id }) => !results.some((each) => each.id === id));
+  const leftOut = criteria.find((criterion) => !results.some((each) => isSame(each, criterion)));
   return leftOut && `it said nothing on "${leftOut.id}"`;
 };
 
-/** The mean of the scores by weight, to one decimal, as it is shown. Without any weight they all count the same. */
+/**
+ * The mean of the scores by weight, to one decimal, as it is shown. Without any weight they all count the
+ * same. Weights are taken as parts of the largest, so that no sum of them is too large for a number.
+ */
 const weightedScore = (judged: ReadonlyArray<{ readonly weight: number; readonly score: number }>): number => {
-  const total = judged.reduce((sum, { weight }) => sum + weight, 0);
-  const mean = judged.reduce((sum, { weight, score }) => sum + score * (total > 0 ? weight / total : 1 / judged.length), 0);
-  return Math.round(mean * 10) / 10;
+  const largest = Math.max(...judged.map(({ weight }) => weight));
+  const parts = judged.map(({ weight, score }) => ({ part: largest > 0 ? weight / largest : 1, score }));
+  const mean = parts.reduce((sum, { part, score }) => sum + part * score, 0) / parts.reduce((sum, { part }) => sum + part, 0);
+  // Fewer digits than a number holds: 84.95 may come out as 84.94999999999999, which must not round down.
+  return Math.round(Number((mean * 10).toPrecision(12))) / 10;
 };
 
 /** The verdict that one result for each criterion comes to. */
 export const verdictOf = (criteria: ReadonlyArray<RubricCriterion>, results: ReadonlyArray<CriterionResult>, passMark: number) => {
-  const judged = criteria.flatMap(({ id, label, weight, hardBlocker }) =>
-    results.flatMap((result) => (result.id === id ? [{ id, label, weight, hardBlocker, score: result.score, passed: result.passed, evidence: result.evidence }] : [])),
+  const judged = criteria.flatMap((criterion) =>
+    results.flatMap((result) => (isSame(result, criterion) ? [{ ...criterion, score: result.score, passed: result.passed, evidence: result.evidence }] : [])),
   );
   const score = weightedScore(judged);
   const failed = judged.filter(({ passed }) => !passed);

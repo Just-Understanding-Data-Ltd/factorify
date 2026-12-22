@@ -295,6 +295,8 @@ The reward is the weighted mean, from 0 to 1. Record each metric as above, under
 
 A metric that is not in yet is left out of the mean, and while nothing the formula counts is known the run earns what it would without one. Each time a metric comes in, the run's reward is calculated again and its arm corrected by the difference. The formula is the one the factory has at that moment. Runs from before a change keep what they earned until something new is recorded. A failed run earns 0 whatever its metrics say.
 
+When a passed or reviewed run goes back and does finished work again, what was measured before that moment was about the old work and no longer counts, so record a late measurement with its `observedAt`. Resuming a run to try only what failed keeps what was measured.
+
 A formula that makes no sense is left out with a warning when the control plane starts.
 
 ## Waiting

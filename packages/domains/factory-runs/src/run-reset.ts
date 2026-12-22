@@ -134,14 +134,17 @@ export const planRunReset = (
 /**
  * Forget what a plan runs again, in the caller's transaction. A child run that a forgotten entry
  * still waited on is cancelled, because the workflow starts a new one when it gets there. The run's
- * score becomes that of the last verdict that stands. Returns the journal keys freed and the events
- * recorded.
+ * score becomes that of the last verdict that stands. Returns what the event of it records, which says
+ * whether finished work is done again and not only what failed, and the other events recorded.
  */
 export const forgetPlanned = (
   db: ControlPlaneSqlite,
   plan: RunResetPlan,
   by: { readonly actor: string; readonly at: string },
-): { readonly keys: ReadonlyArray<string>; readonly events: ReadonlyArray<FactoryEventEnvelope> } => {
+): {
+  readonly detail: { readonly invalidatedJournalKeys: string; readonly replacedWork: boolean };
+  readonly events: ReadonlyArray<FactoryEventEnvelope>;
+} => {
   const { entries } = plan;
   const keys = forgetEntries(db, entries, by.at);
   if (entries.length > 0) {
@@ -153,7 +156,8 @@ export const forgetPlanned = (
     const cancelled = cancelRunInTransaction(db, { runId: entry.child_run_id, ...by, reason: "parent_sent_back" });
     return cancelled instanceof RunCancellationError ? [] : cancelled.events;
   });
-  return { keys, events };
+  const replacedWork = entries.some(({ status }) => status === "completed");
+  return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork }, events };
 };
 
 /**
@@ -181,14 +185,14 @@ export const applyRunReset = (
     set: { ...CLEAR_RUN_LEASE, last_error: null, not_before: null, required_capabilities: null, arm_reward: null, ...params.set, current_stage: toStage },
     at: params.at,
     sideWrites: () => {
-      const { keys, events } = forgetPlanned(db, plan, { actor: params.actor, at: params.at });
+      const { detail, events } = forgetPlanned(db, plan, { actor: params.actor, at: params.at });
       cancelledChildren.push(...events);
       supersedePendingApprovals(db, runId, params.at);
       const step = plan.sentBackTo;
       if (step !== undefined && params.note !== undefined) {
         recordSentBack(db, { runId, factoryId: plan.factoryId, gateId: step, toStage: step, note: params.note, by: params.actor, at: params.at });
       }
-      return { invalidatedJournalKeys: JSON.stringify(keys) };
+      return detail;
     },
     event: {
       stageId: toStage,

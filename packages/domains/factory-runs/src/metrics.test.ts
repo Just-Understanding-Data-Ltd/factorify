@@ -11,7 +11,7 @@ const measured = (metric_key: string, value: number, over: Partial<Measurement> 
   lag_hours: null,
   ...over,
 });
-const reward = (formula: RewardFormula | undefined, score: number | null, ...metrics: ReadonlyArray<Measurement>) => rewardOf(formula, { score, metrics, endedAt: ENDED });
+const reward = (formula: RewardFormula | undefined, score: number | null, ...metrics: ReadonlyArray<Measurement>) => rewardOf(formula, { score, metrics, endedAt: ENDED, replacedAt: null });
 /** What one metric earns when nothing else counts. */
 const alone = (term: Omit<RewardTerm, "metric" | "weight">, ...metrics: ReadonlyArray<Measurement>) =>
   reward({ scoreWeight: 0, metrics: [{ metric: "m", weight: 1, ...term }] }, null, ...metrics);
@@ -48,6 +48,17 @@ describe("what a run that passed earns its arm", () => {
     expect(alone({}, early, late)).toBeCloseTo(0.2);
     expect(alone({}, late, { ...late, value: 0.3 })).toBeCloseTo(0.3);
     expect(alone({}, early, measured("m", 0.1, { observed_at: "some day" }))).toBeCloseTo(0.9);
+  });
+
+  it("leaves out what was measured before the work was replaced", () => {
+    const after = (term: Omit<RewardTerm, "metric" | "weight">, ...metrics: ReadonlyArray<Measurement>) =>
+      rewardOf({ scoreWeight: 0, metrics: [{ metric: "m", weight: 1, ...term }] }, { score: 90, metrics, endedAt: ENDED, replacedAt: "2026-06-01T10:00:00.000Z" });
+    const old = measured("m", 0.2, { observed_at: "2026-06-01T11:59:59+02:00", lag_hours: 24 });
+    expect(after({}, old)).toBeCloseTo(0.9);
+    expect(after({ afterHours: { from: 24, to: 48 } }, old)).toBeCloseTo(0.9);
+    expect(after({}, old, measured("m", 0.4, { observed_at: "2026-06-01T10:00:00Z" }))).toBeCloseTo(0.4);
+    // Nothing says that it is older.
+    expect(after({}, measured("m", 0.3, { observed_at: "some day" }))).toBeCloseTo(0.3);
   });
 
   it("counts only what was measured in the hours asked for", () => {

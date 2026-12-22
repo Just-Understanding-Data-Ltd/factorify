@@ -149,7 +149,7 @@ request uses delivered, and a request consumed by the transition to cancelled us
 
 ## Event rows (factory_events, existing table)
 Each transition writes one event with payload { fromStatus, toStatus, kind, attempt, reason? }.
-A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidatedJournalKeys, actor }.
+A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidatedJournalKeys, replacedWork, actor }.
 New event types (run_cancel_requested, run_cancelled, run_terminated, run_timed_out, run_reset,
 run_transitioned) are additive to FactoryEventTypeSchema; INSTRUMENTATION_SCHEMA_VERSION stays 1.0.0
 because consumers already tolerate new types.
