@@ -1,15 +1,16 @@
 /** Control-plane administration: the health probe and on-demand database backups. */
 import { Effect } from "effect";
 import { fromDomainError, useCase } from "../use-case";
+import { queueRules } from "../queue-limit";
 import * as contract from "../catalog/admin";
 
 export const checkHealth = useCase({
   ...contract.checkHealth,
-  deps: ["execRepo", "workerRegistry", "bus"],
+  deps: ["execRepo", "configStore", "workerRegistry", "bus"],
   run: (deps) =>
     Effect.gen(function* () {
       const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
-      const queues = yield* deps.execRepo.listQueues();
+      const queues = yield* deps.execRepo.listQueues(queueRules(deps.configStore.getConfig()));
       return {
         ok: true as const,
         service: "factorify-control-plane",
