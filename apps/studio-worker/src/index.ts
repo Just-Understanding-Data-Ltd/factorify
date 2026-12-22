@@ -3,18 +3,15 @@ import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { r2FromEnv } from "@tx-agent-kit/config";
 import { createWorker, loadWorkflows, mediaFromEnv } from "@tx-agent-kit/worker";
-import { Effect, Exit, Fiber, Option } from "effect";
+import { Cause, Effect, Exit, Fiber, Option } from "effect";
 import { lanesFromEnv, workerNumbersFromEnv } from "./settings";
 
-const main = (env: Readonly<Record<string, string | undefined>>): Effect.Effect<void> =>
+const main = (env: Readonly<Record<string, string | undefined>>) =>
   Effect.gen(function* () {
-    const refuse = (why: string) =>
-      Effect.sync(() => {
-        process.stderr.write(`Factorify Studio Worker not started: ${why}\n`);
-        process.exitCode = 1;
-      });
     const numbers = workerNumbersFromEnv(env);
-    if (!numbers.ok) return yield* refuse(`${numbers.invalid.join(", ")} must be a whole number (see the minimums in settings.ts)`);
+    if (!numbers.ok) {
+      return yield* Effect.fail({ message: `${numbers.invalid.join(", ")} must be a whole number (see the minimums in settings.ts)` });
+    }
     const { pollIntervalMs, heartbeatIntervalMs } = numbers.values;
     const { workflows, problems } = yield* loadWorkflows(env["FACTORIFY_VERTICALS_DIR"] ?? resolve(process.cwd(), "verticals"));
     for (const problem of problems) yield* Effect.logError(problem);
@@ -41,9 +38,12 @@ const main = (env: Readonly<Record<string, string | undefined>>): Effect.Effect<
     const shutdown = () => running.interruptUnsafe();
     process.on("SIGTERM", shutdown);
     process.on("SIGINT", shutdown);
-    const error = Exit.findErrorOption(yield* Fiber.await(running));
-    if (Option.isSome(error)) yield* refuse(error.value.message);
+    return yield* Fiber.join(running);
   });
 
-// Whatever is still open once the worker has stopped must not keep its process alive.
-void Effect.runPromise(main(process.env)).finally(() => process.exit());
+void Effect.runPromiseExit(main(process.env)).then((exit) => {
+  // Told to stop. Whatever is still open must not keep the process alive.
+  if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return process.exit(0);
+  const why = Option.match(Exit.findErrorOption(exit), { onSome: ({ message }) => message, onNone: () => Cause.pretty(exit.cause) });
+  return process.stderr.write(`Factorify Studio Worker failed: ${why}\n`, () => process.exit(1));
+});
