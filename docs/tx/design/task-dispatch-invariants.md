@@ -29,6 +29,8 @@ packages/application/src/control-plane. apps/control-plane and packages/worker a
 In packages/application/src/control-plane:
 - db/execution-repo.ts: claims a run, renews its lease and releases it, each in one transaction
   (INV-DISPATCH-002 to 009).
+- claim-rules.ts: what a claim asks of a worker, which the diagnosis of a run gives as its reasons
+  (INV-DISPATCH-006, 007).
 - use-cases/workers.ts and schemas.ts: what a worker must send and what it is told (INV-DISPATCH-001, 005).
 - queues-andon.ts: completions and pushes (INV-DISPATCH-010, 011, 022, 026, 037).
 - queue-limit.ts: what a finished attempt says about its queue's limit, and which failures are an
