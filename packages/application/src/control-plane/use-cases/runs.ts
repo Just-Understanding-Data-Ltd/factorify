@@ -6,7 +6,8 @@
 import { Effect } from "effect";
 import type { RunActivity } from "@factorify/factory-runs";
 import type { ExecutionRepo } from "../db/execution-repo";
-import type { RunRow } from "../db/rows";
+import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
+import { waitingReviews } from "../diagnosis/waiting-reviews";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, useCase } from "../use-case";
@@ -14,7 +15,7 @@ import * as contract from "../catalog/runs";
 import { RunIdInput } from "../catalog/runs";
 
 /** The run, or not_found: every run route answers 404 for a run that does not exist. */
-export const requireRun = (execRepo: ExecutionRepo, runId: string): Effect.Effect<RunRow, ControlPlaneError> =>
+export const requireRun = (execRepo: ExecutionRepo, runId: string) =>
   execRepo.getRun(runId).pipe(
     Effect.flatMap((run) =>
       run ? Effect.succeed(run) : Effect.fail(new ControlPlaneError({ code: "not_found", message: `Run "${runId}" not found` })),
@@ -144,6 +145,18 @@ export const listRunEntries = useCase({
       Effect.andThen(deps.workflow.listEntriesForRun(runId)),
       Effect.map((entries) => ({ entries })),
     ),
+});
+
+export const diagnoseRun = useCase({
+  ...contract.diagnoseRun,
+  deps: ["db", "configStore", "execRepo", "workerRegistry", "instrumentation"],
+  run: (deps, { runId }) => requireRun(deps.execRepo, runId).pipe(Effect.flatMap((run) => diagnose(deps, run))),
+});
+
+export const listWaitingReviews = useCase({
+  ...contract.listWaitingReviews,
+  deps: ["db", "execRepo", "workflow"],
+  run: (deps, { factoryId }) => waitingReviews(deps, factoryId),
 });
 
 export const spawnChildRun = useCase({
@@ -334,6 +347,8 @@ export const runUseCases = [
   getRun,
   getRunHierarchy,
   listRunEntries,
+  diagnoseRun,
+  listWaitingReviews,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

@@ -1,0 +1,283 @@
+/** Why a run is where it is, in plain words, and what to do about it. It only reads. */
+import { Effect, Option, Schema } from "effect";
+import {
+  attemptsUsed,
+  attemptStartedAt,
+  endedAttempts,
+  entryBefore,
+  finishedEntries,
+  liveEntries,
+  pendingCancelRequest,
+  pinnedWorkflow,
+  usualStepMs,
+} from "@factorify/factory-runs";
+import type { Worker } from "@factorify/hosts";
+import { sqliteAttempt } from "@factorify/runtime";
+import { isNote, workflowKey } from "@factorify/sdk/protocol";
+import type { RunRow } from "../db/rows";
+import { ControlPlaneError } from "../schemas";
+import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
+import { type ControlPlaneDeps, fromDomainError } from "../use-case";
+import { ago, duration, errorText, listed, sentence } from "../words";
+import { lastHeardFrom, nameOf, START_WORKER } from "./parts";
+import { queuedRun } from "./queued-run";
+import { waysBack } from "./waiting-reviews";
+
+type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo" | "workerRegistry" | "instrumentation">;
+type Run = RunRow & { readonly pass_threshold: number };
+
+const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
+
+/** A worker that has missed this many heartbeats is not just late. */
+const MISSED_HEARTBEATS = 3;
+
+const resumeCommand = (runId: string, fromStep?: string): string =>
+  `factorify cp runs.resume --runId ${runId}${fromStep === undefined ? "" : ` --fromStage ${fromStep}`}`;
+
+const scored = ({ rubric_score, pass_threshold }: Run): string =>
+  rubric_score === null ? "" : ` It scored ${rubric_score}, and the pass mark is ${pass_threshold}.`;
+
+const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now: number) =>
+  attempt("read what a run is doing", (): ReadonlyArray<Finding> => {
+    const { orm } = deps.db;
+    const { workers, retry } = deps.configStore.getConfig();
+    const workerId = run.leased_by_worker ?? "unknown";
+    const worker = registered.find(({ worker_id }) => worker_id === workerId);
+    const name = worker ? nameOf(worker) : workerId;
+    const cancel = pendingCancelRequest(orm, run.id);
+    const startedAt = attemptStartedAt(orm, run.id, run.attempts) ?? run.updated_at;
+    const heardAt = worker && worker.status !== "offline" ? Date.parse(worker.last_heartbeat_at) : 0;
+    const leaseEnds = run.lease_expires_at === null ? now : Date.parse(run.lease_expires_at);
+
+    if (leaseEnds <= now || heardAt < now - MISSED_HEARTBEATS * workers.heartbeatIntervalSec * 1000) {
+      const until = Math.max(now, worker ? Math.min(leaseEnds, heardAt + workers.leaseReclaimTtlSec * 1000) : leaseEnds);
+      const when = `in ${duration(until - now)}`;
+      const then = cancel
+        ? `ends cancelled ${when}.`
+        : attemptsUsed(orm, run.id) >= retry.maxAttempts
+          ? `fails ${when}: this was its last attempt.`
+          : `goes back on its queue ${when}.`;
+      const gone = worker ? `${lastHeardFrom(worker, now)}. If that worker stays away, the run` : "is not registered any more. The run";
+      const step = run.current_stage === "" ? "" : `, at "${run.current_stage}",`;
+      return [
+        {
+          code: "worker_gone",
+          text: `${name} holds it${step} and ${gone} ${then}`,
+          todo: `Look at that worker, and start it again if it stopped: ${START_WORKER}`,
+          since: startedAt,
+          until: new Date(until).toISOString(),
+        },
+      ];
+    }
+
+    // A step that an earlier attempt left unfinished stays in the journal until this one gets to it.
+    const underWay = liveEntries(orm, run.id).filter(
+      (entry) => entry.status === "running" && entry.attempt === run.attempts && !isNote(entry.activity_name),
+    );
+    const usual = usualStepMs(orm, { runId: run.id, factoryId: run.factory_id, armId: run.arm_id }, underWay.map((entry) => entry.activity_name));
+    const steps = underWay.map(({ activity_name: step, started_at, created_at }): Finding => {
+      const since = started_at ?? created_at;
+      const usualMs = usual.get(step);
+      const usually = usualMs === undefined ? "" : ` It usually takes ${duration(usualMs)}.`;
+      return { code: "step_runs", text: `"${step}" has run for ${duration(now - Date.parse(since))} on ${name}.${usually}`, since };
+    });
+    const held = `${name} has held it for ${duration(now - Date.parse(startedAt))}, and no step of it runs now.`;
+    const full = worker?.load?.queues.find(({ waiting, running, limit }) => waiting > 0 && running >= limit);
+    const idle: Finding = full
+      ? { code: "waits_for_room", text: `${held} A step waits for room there: ${full.name} runs ${full.running} of at most ${full.limit}.`, since: startedAt }
+      : { code: "between_steps", text: held, since: startedAt };
+    const why = cancel?.note ? `: ${sentence(cancel.note)}` : ".";
+    return [
+      ...(cancel
+        ? [{ code: "cancel_waits", text: `${cancel.sender} asked to cancel it ${ago(cancel.created_at, now)}${why} It ends once its step has stopped.`, since: cancel.created_at }]
+        : []),
+      ...(steps.length > 0 ? steps : [idle]),
+    ];
+  });
+
+/** How to decide a review. It names the review only when several wait. */
+const howToDecide = (run: Run, review: string, { places, target }: ReturnType<typeof waysBack>, isOneOfMany: boolean): string => {
+  const command = (verb: string) => `factorify ${verb} ${run.id}${isOneOfMany ? ` --review ${review}` : ""}`;
+  if (places.length === 0) return `Decide it: ${command("approve")}, or ${command("reject")}`;
+  const back = target === undefined ? `Name the step with --to: ${listed(places)}` : `That goes back to "${target}", or with --to to any of ${listed(places)}`;
+  return `Decide it: ${command("approve")}, ${command("reject")}, or ${command("send-back")} --note "what to change". ${back}.`;
+};
+
+const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number) {
+  const entries = yield* attempt("read what a run waits for", () => liveEntries(deps.db.orm, run.id));
+  const awaited = entries.filter((entry) => entry.awaited === 1);
+  const reviews = awaited.filter(({ kind }) => kind === "review");
+  const findings = yield* Effect.forEach(
+    awaited,
+    Effect.fnUntraced(function* (entry) {
+      const { activity_name: name, created_at, started_at, child_run_id, wake_at } = entry;
+      const since = started_at ?? created_at;
+      const waited = `It has waited ${duration(now - Date.parse(since))} for`;
+      switch (entry.kind) {
+        case "review": {
+          const ways = yield* attempt("read where a review sends its run", () => waysBack(deps, run.id, name, entries));
+          const todo = howToDecide(run, name, ways, reviews.length > 1);
+          return { code: "waits_for_review", text: `${waited} a person to decide "${name}".${scored(run)}`, todo, since } satisfies Finding;
+        }
+        case "signal": {
+          const todo = `Send it, with --payloadJson when the workflow expects a value: factorify cp signals.send --runId ${run.id} --signalName ${name}`;
+          return { code: "waits_for_signal", text: `${waited} the signal "${name}".`, todo, since } satisfies Finding;
+        }
+        case "child": {
+          const child = child_run_id === null ? undefined : yield* deps.execRepo.getRun(child_run_id);
+          if (!child) return { code: "waits_for_child", text: `${waited} a child run, "${name}", that is gone.`, todo: `End it: factorify cancel ${run.id}`, since } satisfies Finding;
+          const text = `${waited} its child run ${child.id} ("${child.title}"), which is ${child.status}.`;
+          return { code: "waits_for_child", text, todo: `See what keeps that one: factorify diagnose ${child.id}`, since } satisfies Finding;
+        }
+        default: {
+          const until = wake_at ?? since;
+          const text = `It sleeps until its timer "${name}" is due, in ${duration(Date.parse(until) - now)}.`;
+          return { code: "waits_for_timer", text, since, until } satisfies Finding;
+        }
+      }
+    }),
+  );
+  return findings.length > 0
+    ? findings
+    : [{ code: "waits", text: `It is ${run.status}, and its journal does not say for what.`, todo: `Carry on: ${resumeCommand(run.id)}` } satisfies Finding];
+});
+
+/** How an attempt ends that came to nothing. */
+const WASTED: ReadonlySet<string> = new Set(["requeued", "dead_lettered", "retried", "failed"]);
+
+const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
+  attempt("read how a run failed", (): Finding => {
+    const { orm } = deps.db;
+    const when = ago(at, now);
+    const step = run.current_stage;
+    const again = `carry on from there: ${resumeCommand(run.id)}`;
+    const latest = [...endedAttempts(orm, run.id)].reverse();
+    const last = latest[0];
+    /** How many attempts in a row came to nothing, the last one included. */
+    const isWasted = ({ outcome }: { readonly outcome: string }) => WASTED.has(outcome);
+    const wasted = latest.findIndex((each) => !isWasted(each));
+    const tries = wasted === -1 ? latest.length : wasted;
+    if (last?.outcome === "dead_lettered") {
+      const place = step === "" ? "" : ` at "${step}"`;
+      return {
+        code: "worker_lost",
+        text: `Its worker, ${last.workerId ?? "unknown"}, went away${place} ${when}, and it had no attempt left after ${tries}.`,
+        todo: `See in that worker's log what stopped it, then ${again}`,
+        since: at,
+      };
+    }
+    const signature = last?.failure?.errorSignature;
+    const error = errorText(last?.failure?.errorMessage ?? run.last_error ?? undefined, signature);
+    if (pinnedWorkflow(run.manifest_json) === undefined) {
+      return { code: "failed", text: `It failed ${when}: ${sentence(error)}`, todo: "It was made of stages, from before workflows. Queue its input again instead.", since: at };
+    }
+    const entries = liveEntries(orm, run.id);
+    const cause = finishedEntries(entries)
+      .filter(({ outcome }) => !outcome.ok && outcome.error.signature === signature)
+      .at(-1)?.row;
+    if (cause?.kind === "child" && cause.child_run_id !== null) {
+      return {
+        code: "failed",
+        text: `It failed ${when}, with its child run ${cause.child_run_id}: ${sentence(error)}`,
+        todo: `See what that one ran into: factorify diagnose ${cause.child_run_id}. Then ${again}`,
+        since: at,
+      };
+    }
+    const reached = entries.find((entry) => entry.activity_name === step);
+    // Nothing is left to try again when every step did what it should, and a judge turned the result down.
+    const target = signature === "below_pass_mark" && reached ? entryBefore(entries, reached) : undefined;
+    const place = step === "" ? "" : ` ${reached?.status === "completed" && cause === undefined && target === undefined ? "after" : "at"} "${step}"`;
+    return {
+      code: "failed",
+      text: `It failed${place} ${when}${tries > 1 ? `, after ${tries} attempts` : ""}: ${sentence(error)}`,
+      todo: target === undefined ? `Put that right, then ${again}` : `Have its work done again from a step: ${resumeCommand(run.id, target)}`,
+      since: at,
+    };
+  });
+
+/** The events that a run may have closed with, by its status. */
+const CLOSING_EVENTS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  passed: ["run_passed"],
+  failed: ["run_failed", "run_dead_lettered"],
+  rejected: ["run_rejected"],
+  cancelled: ["run_cancelled"],
+  terminated: ["run_terminated"],
+  timed_out: ["run_timed_out"],
+};
+
+/** Reasons that nobody wrote, as a person would say them. */
+const REASONS: Readonly<Record<string, string>> = {
+  parent_closed: "the run above it had ended",
+  parent_sent_back: "the run above it went back to an earlier step",
+};
+
+const decodeReason = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      reason: Schema.optional(Schema.NullOr(Schema.String)),
+      requestedBy: Schema.optional(Schema.NullOr(Schema.String)),
+      requestReason: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+
+const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number) {
+  const pages = yield* Effect.forEach(CLOSING_EVENTS[run.status] ?? [], (eventType) =>
+    deps.instrumentation.listEventsKeyset({ runId: run.id, eventType, limit: 1 }),
+  );
+  const closed = pages.flatMap(({ events }) => events).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).at(-1);
+  const at = closed?.occurred_at ?? run.updated_at;
+  const when = ago(at, now);
+  switch (run.status) {
+    case "passed":
+      return { code: "passed", text: `It passed ${when}.${scored(run)}`, since: at } satisfies Finding;
+    case "failed":
+      return yield* failedRun(deps, run, at, now);
+    case "timed_out": {
+      const limit = run.execution_timeout_sec === null ? "" : `: all of it may take ${duration(run.execution_timeout_sec * 1000)}`;
+      return { code: "timed_out", text: `It ran out of time ${when}${limit}.`, todo: `To give it that long again: ${resumeCommand(run.id)}`, since: at } satisfies Finding;
+    }
+    case "rejected": {
+      const by = closed?.actor ?? "somebody";
+      const review = finishedEntries(yield* attempt("read who rejected a run", () => liveEntries(deps.db.orm, run.id)))
+        .filter(({ row, outcome }) => row.kind === "review" && !outcome.ok)
+        .at(-1);
+      const place = review ? ` at "${review.row.activity_name}"` : "";
+      const note = review && !review.outcome.ok && review.outcome.error.message !== `Rejected by ${by}` ? `: ${sentence(review.outcome.error.message)}` : ".";
+      return { code: "rejected", text: `${by} rejected it${place} ${when}${note}`, since: at } satisfies Finding;
+    }
+    default: {
+      const said = Option.getOrUndefined(decodeReason(closed?.payload_json));
+      const reason = said?.requestReason ?? (said?.reason === "cancel_requested" ? undefined : said?.reason) ?? undefined;
+      const why = reason === undefined ? "." : `: ${sentence(REASONS[reason] ?? reason)}`;
+      return { code: run.status, text: `${said?.requestedBy ?? closed?.actor ?? "somebody"} ${run.status} it ${when}${why}`, since: at } satisfies Finding;
+    }
+  }
+});
+
+export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
+  const now = Date.now();
+  const registered = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
+  const findings: ReadonlyArray<Finding> =
+    run.status === "queued"
+      ? yield* queuedRun(deps, run, registered, now)
+      : run.status === "running"
+        ? yield* runningRun(deps, run, registered, now)
+        : CLOSING_EVENTS[run.status] === undefined
+          ? yield* waitingRun(deps, run, now)
+          : [yield* endedRun(deps, run, now)];
+  const workflow = pinnedWorkflow(run.manifest_json);
+  return {
+    run: {
+      id: run.id,
+      title: run.title,
+      factoryId: run.factory_id,
+      queueId: run.queue_id,
+      status: run.status,
+      step: run.current_stage,
+      workflow: workflow ? workflowKey(workflow) : null,
+      attempts: run.attempts,
+    },
+    findings: [...findings.filter(({ todo }) => todo !== undefined), ...findings.filter(({ todo }) => todo === undefined)],
+  } satisfies RunDiagnosis;
+});

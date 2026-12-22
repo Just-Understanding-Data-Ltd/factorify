@@ -1,0 +1,59 @@
+/** How a time, a sum or a number of things is said to a person. A diagnosis, the CLI and the workbench say it alike. */
+
+const UNITS = [
+  ["day", 86_400_000],
+  ["hour", 3_600_000],
+  ["minute", 60_000],
+  ["second", 1_000],
+] as const;
+
+/** What builds the workbench's page, in a checkout. */
+export const BUILD_PAGE = "pnpm --filter @factorify/workbench build";
+
+export const counted = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+
+/** One unit that says enough: "40 seconds", "1 minute", "85 minutes", "2 days". */
+export const duration = (ms: number): string => {
+  const [unit, size] = UNITS.find(([, each]) => ms >= 1.5 * each || Math.abs(ms - each) < each / 100) ?? (["second", 1_000] as const);
+  const count = Math.round(ms / size);
+  return count <= 0 ? "a moment" : counted(count, unit);
+};
+
+export const ago = (iso: string, now: number): string => `${duration(now - Date.parse(iso))} ago`;
+
+/** "a, b and c", or "a, b and 4 more" once there are more than `most`. */
+export const listed = (items: ReadonlyArray<string>, most = Number.POSITIVE_INFINITY): string => {
+  const shown = items.length > most ? [...items.slice(0, most), `${items.length - most} more`] : items;
+  return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
+};
+
+export const dollars = (millicents: number): string => `$${(millicents / 100_000).toFixed(2)}`;
+
+/** Text that may be long, such as an error, on one line. */
+export const oneLine = (text: string, most = 300): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+};
+
+/** With a full stop, unless something ends it already. */
+export const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`);
+
+/** What went wrong, and in brackets the signature a program knows it by. */
+export const errorText = (message: string | undefined, signature: string | undefined): string => {
+  if (message === undefined || message === signature) return signature ?? "it did not say why";
+  return signature === undefined ? oneLine(message) : `${oneLine(message).replace(/\.$/, "")} (${signature})`;
+};
+
+/** A worker by its id, with the machine it is on. */
+export const workerName = (workerId: string, host: string): string => `${workerId} (${host})`;
+
+/** What last lowered the limit of a queue that adapts, by the signal the control plane keeps. */
+const LOWERED_BY: Readonly<Record<string, string>> = {
+  rate_limit: "a rate limit",
+  overload: "an overloaded service",
+  memory: "a lack of memory",
+  timeout: "a timeout",
+  unreachable: "a service that did not answer",
+  slow: "steps slower than usual",
+};
+export const loweredBy = (signal: string): string => LOWERED_BY[signal] ?? signal;

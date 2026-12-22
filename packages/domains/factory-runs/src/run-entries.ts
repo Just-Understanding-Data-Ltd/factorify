@@ -256,6 +256,10 @@ export const entryBefore = (entries: ReadonlyArray<RunEntryRow>, review: RunEntr
   return last?.row.activity_name;
 };
 
+/** The names a run may be sent back to: all it has finished, in the order it started. A note belongs to its step. */
+export const placesToGoBack = (entries: ReadonlyArray<RunEntryRow>): ReadonlyArray<string> =>
+  entries.flatMap(({ activity_name: name, finished_seq }) => (finished_seq === null || isNote(name) ? [] : [name]));
+
 /** The last value an entry of this name gave before the run was sent back past it. */
 export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: string): Schema.Json | undefined => {
   const rows = db

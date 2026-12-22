@@ -23,6 +23,7 @@ import {
   type SqliteDb,
   sweepControlPlane,
 } from "@factorify/application/control-plane";
+import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
 import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
@@ -30,7 +31,7 @@ import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from ".
 import { handleTransportRoute } from "./routes-transport";
 import { makeUseCaseRouter } from "./use-case-http";
 import { makeUseCaseMcp } from "./use-case-mcp";
-import { BUILD_PAGE, makeWebPage } from "./web-page";
+import { makeWebPage } from "./web-page";
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 /**

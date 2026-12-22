@@ -63,6 +63,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
 | `POST /v1/service-accounts` | operator | Create a named operator or worker token. The token is in this answer only |
 | `DELETE /v1/service-accounts/{accountId}` | operator | Revoke a service account, so its token stops working at once |
+| `GET /v1/diagnosis` | operator | Say in plain words whether everything is set up: versions, the workbench's page, dead settings, workers, runs nobody can take, queues, alerts and backups. A check with a todo needs doing |
 
 ### Workers
 
@@ -140,6 +141,8 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/factories/{factoryId}/workflow-view/reset` | operator | Lay a factory's run page out as it was at first |
 | `GET /v1/schedules/{scheduleId}` | operator | Read one schedule |
 | `GET /v1/runs/{runId}/entries` | operator | List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past |
+| `GET /v1/runs/{runId}/diagnosis` | operator | Say in plain words why a run is where it is: what it waits for, what keeps it from running or why it failed, and what to do about it |
+| `GET /v1/reviews` | operator | List the runs that wait for a person to decide, the longest first, with their score and the steps each may be sent back to |
 
 ### Approvals & Annotations
 

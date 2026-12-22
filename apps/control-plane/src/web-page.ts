@@ -2,10 +2,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
+import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
 import { BASE_SECURITY_HEADERS } from "./http-security";
-
-/** What puts the page there. */
-export const BUILD_PAGE = "pnpm --filter @factorify/workbench build";
 
 const MIME_BY_EXT: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",

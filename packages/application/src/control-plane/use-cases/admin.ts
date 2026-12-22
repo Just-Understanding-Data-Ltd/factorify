@@ -1,5 +1,6 @@
-/** Control-plane administration: the health probe and on-demand database backups. */
+/** Control-plane administration: the health probe, whether everything is set up, and on-demand database backups. */
 import { Effect } from "effect";
+import { diagnoseSystem as diagnose } from "../diagnosis/system-diagnosis";
 import { fromDomainError, useCase } from "../use-case";
 import { queueRules } from "../queue-limit";
 import * as contract from "../catalog/admin";
@@ -24,10 +25,16 @@ export const checkHealth = useCase({
     }),
 });
 
+export const diagnoseSystem = useCase({
+  ...contract.diagnoseSystem,
+  deps: ["configStore", "execRepo", "workerRegistry", "instrumentation", "alerts", "runtimeMetrics", "build", "r2Config"],
+  run: (deps) => diagnose(deps),
+});
+
 export const backupDatabase = useCase({
   ...contract.backupDatabase,
   deps: ["backup"],
   run: (deps) => deps.backup("operator"),
 });
 
-export const adminUseCases = [checkHealth, backupDatabase] as const;
+export const adminUseCases = [checkHealth, diagnoseSystem, backupDatabase] as const;

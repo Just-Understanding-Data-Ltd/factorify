@@ -10,6 +10,15 @@ export const checkHealth = contract({
   input: Schema.Struct({}),
 });
 
+export const diagnoseSystem = contract({
+  id: "admin.diagnose",
+  summary:
+    "Say in plain words whether everything is set up: versions, the workbench's page, dead settings, workers, runs nobody can take, queues, alerts and backups. A check with a todo needs doing.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/diagnosis" },
+  input: Schema.Struct({}),
+});
+
 export const backupDatabase = contract({
   id: "admin.backupDb",
   summary: "Snapshot the SQLite database now, check its integrity and keep it in R2 or locally.",
@@ -18,4 +27,4 @@ export const backupDatabase = contract({
   input: Schema.Struct({}),
 });
 
-export const adminContracts = [checkHealth, backupDatabase] as const;
+export const adminContracts = [checkHealth, diagnoseSystem, backupDatabase] as const;

@@ -4,7 +4,8 @@
  * completes or loses its lease, together with one run_attempt_closed event that names the attempt,
  * the worker that held it and the outcome. Both join the caller's transaction.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { Option, Schema } from "effect";
 import { type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
@@ -72,6 +73,37 @@ export const attemptStartedAt = (db: ControlPlaneSqlite, runId: string, attempt:
     .where(and(eq(runActivities.run_id, runId), eq(runActivities.idempotency_key, attemptKey(runId, attempt))))
     .get()?.startedAt ?? undefined;
 
+/** The failure a worker reported. */
+const FailureSchema = Schema.Struct({ errorSignature: Schema.optional(Schema.String), errorMessage: Schema.optional(Schema.String) });
+type AttemptFailure = typeof FailureSchema.Type;
+
+const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));
+const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ outcome: Schema.String })));
+
+/** An attempt that is over, as its record says. */
+export interface EndedAttempt {
+  readonly attempt: number;
+  readonly workerId: string | null;
+  /** An `AttemptOutcome`, or how the run closed over it. */
+  readonly outcome: string;
+  readonly failure: AttemptFailure | undefined;
+}
+
+/** How a run's attempts ended, the first one first. The one under way is not among them. */
+export const endedAttempts = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<EndedAttempt> =>
+  db
+    .select()
+    .from(runActivities)
+    .where(and(eq(runActivities.run_id, runId), eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND), ne(runActivities.status, "running")))
+    .orderBy(asc(runActivities.attempt))
+    .all()
+    .map((row) => ({
+      attempt: row.attempt,
+      workerId: row.worker_id,
+      outcome: Option.match(decodeOutcome(row.output_json), { onNone: () => row.status, onSome: ({ outcome }) => outcome }),
+      failure: Option.getOrUndefined(decodeFailure(row.failure_json)),
+    }));
+
 export interface ClosedAttempt {
   readonly runId: string;
   readonly factoryId: string;
@@ -82,7 +114,7 @@ export interface ClosedAttempt {
   readonly workerId: string;
   readonly outcome: AttemptOutcome;
   /** The failure the worker reported, recorded on a failed or retried attempt (INV-DISPATCH-010). */
-  readonly failure?: { readonly errorSignature?: string | undefined; readonly errorMessage?: string | undefined } | undefined;
+  readonly failure?: AttemptFailure | undefined;
   readonly actor: string;
   readonly at: string;
 }

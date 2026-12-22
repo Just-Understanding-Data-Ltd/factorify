@@ -23,7 +23,7 @@ import { ControlPlaneError } from "../schemas";
 import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
-const QueueWithRunning = Schema.Struct({ ...QueueRow.fields, running: Schema.Number });
+const QueueWithRuns = Schema.Struct({ ...QueueRow.fields, running: Schema.Number, queued: Schema.Number });
 const RunWithPassMark = Schema.Struct({ ...RunRow.fields, pass_threshold: Schema.Number });
 
 /** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
@@ -305,12 +305,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         return Schema.decodeUnknownSync(QueueRow)(db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id));
       }),
 
-    /** Every queue, with how many of its runs run now, how many may, and whether that limit adapts. */
+    /** Every queue, with how many of its runs are queued, how many run now and may, and whether that limit adapts. */
     listQueues: (rules: QueueRules) =>
       db
         .all(
-          QueueWithRunning,
-          `SELECT q.*, (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running
+          QueueWithRuns,
+          `SELECT q.*, (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running,
+             (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'queued') AS queued
            FROM queues q ORDER BY q.kind, q.id`,
         )
         .pipe(Effect.map((queues) => queues.map((queue) => ({ ...queue, adapting: rules.adaptive, limit: queueLimit(queue, rules) })))),
@@ -447,6 +448,20 @@ export const makeExecutionRepo = (db: SqliteDb) => {
           }
         }
         return { retryAt, workflow, needs, dailyCap: reachedDailyCap(limits), queue, workers, ahead };
+      }),
+
+    /** What stops all queues, or each of these, by the rules that `claimNextRun` follows. Changes nothing. */
+    explainQueues: (
+      queueIds: ReadonlyArray<string>,
+      limits: ClaimLimits & { readonly now: Date },
+    ): Effect.Effect<{ readonly dailyCap: ClaimExplanation["dailyCap"]; readonly refusals: ReadonlyMap<string, QueueRefusal> }, ControlPlaneError> =>
+      attempt("explain what stops the queues", () => {
+        const refusalOf = queueRefusals(limits);
+        const refusals = queueIds.flatMap((id) => {
+          const refusal = refusalOf(id);
+          return refusal ? [[id, refusal] as const] : [];
+        });
+        return { dailyCap: reachedDailyCap(limits), refusals: new Map(refusals) };
       }),
 
     /** The queued runs on active queues that none of these workers could take, however idle, by what is missing. Changes nothing. */
