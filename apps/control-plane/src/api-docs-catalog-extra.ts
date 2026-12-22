@@ -371,11 +371,11 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     path: "/v1/runs/{runId}/signals",
     tag: "Runs & DAG",
     summary: "Send a durable runtime signal to a workflow run",
-    description: "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId>.",
+    description: "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId> (409 when no review waits for that decision).",
     auth: "tailscale-operator",
     requestSchemaName: "SendWorkflowSignalInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/runs/run_123/signals -H "Content-Type: application/json" -d '{"signalName":"human_approval","payloadJson":"{\\"decision\\":\\"approved\\",\\"reviewer\\":\\"operator\\"}","wakeRun":true}'`,
-    responseExample: '{"ok":true,"matchedWaiter":true,"resolvedApprovalId":"apr_1","nextRunStatus":"passed"}',
+    responseExample: '{"ok":true,"matchedWaiter":true,"resolvedApprovalId":"apr_1","nextRunStatus":"queued"}',
   },
   {
     method: "POST",

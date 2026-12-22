@@ -17,6 +17,7 @@ import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeLaneKeeper } from "./lane-keeper";
 import { runWorkflow, type WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
+import { makeOwedSpendStore, OWED_SPEND_ROOT } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
 
 /** How long a run may keep the next claim waiting for its first step to take its lanes. */
@@ -118,26 +119,34 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           diskFreeGb: load.diskFreeGb,
         })
         .pipe(
-          // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!)
-          Effect.catch((err) => (err.status === 404 ? registerOnce() : Effect.void)),
+          // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
+          // this worker that has just deregistered.
+          Effect.catch((err) => (err.status === 404 && !draining ? registerOnce() : Effect.void)),
           Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
           Effect.ignore,
         );
     };
 
+    const owedSpend = makeOwedSpendStore(opts.controlPlaneUrl, opts.workerId);
+    // Read before the first claim, so that it holds nothing of this life's own runs.
+    const owedBefore = owedSpend.kept();
+
     yield* sendHeartbeat();
     const services = yield* Effect.context<never>();
     const runPromise = Effect.runPromiseWith(services);
-    const oauthManager = createWorkerOAuthManager(client, opts.workerId, (eff) => {
-      void runPromise(eff);
-    });
-    void runPromise(oauthManager.reportStatuses());
+    const stopAside = new AbortController();
+    /** Work beside the runs, which ends as soon as the worker stops. */
+    const runAside = (work: Effect.Effect<void>) => void Effect.runForkWith(services)(work, { signal: stopAside.signal });
+    const oauthManager = createWorkerOAuthManager(client, opts.workerId, runAside);
+    runAside(oauthManager.reportStatuses());
+    runAside(owedSpend.tell(owedBefore, client));
 
     const heartbeatTimer = setInterval(() => {
       void runPromise(sendHeartbeat());
     }, opts.heartbeatIntervalMs);
 
     // Retry complete() with bounded exponential backoff, only while the failure is retryable.
+    // Answers whether the control plane has heard it.
     const completeWithRetry = (payload: Parameters<ControlPlaneClient["complete"]>[0]) =>
       client.complete(payload).pipe(
         Effect.retry({
@@ -146,7 +155,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           while: (err) => isRetryableStatus(err.status),
         }),
         // Refused for good, or out of reach for too long: the lease runs out and the control plane decides.
-        Effect.ignore,
+        Effect.match({ onSuccess: () => true, onFailure: ({ status }) => !isRetryableStatus(status) }),
       );
 
     const pollOnce = (): Effect.Effect<void> => {
@@ -164,10 +173,12 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       // The lease is renewed from claim until completion settles, so a slow or briefly
       // unreachable control plane cannot let it expire while a finished job is being reported.
       let renewTimer: ReturnType<typeof setTimeout> | undefined;
+      let expiryTimer: ReturnType<typeof setTimeout> | undefined;
       let renewing = false;
       const stopRenewing = () => {
         renewing = false;
         clearTimeout(renewTimer);
+        clearTimeout(expiryTimer);
       };
       let gotWork = false;
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -192,13 +203,18 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         // The first renewal goes out at once so the next one is timed from the TTL actually granted.
         let grantedTtlSec: number | undefined;
         const renewLease = (): void => {
+          const askedAt = Date.now();
           void runPromise(
             client.renewLease(job.id, job.attempts).pipe(
               Effect.tap((r) =>
                 Effect.sync(() => {
                   grantedTtlSec = r.leaseTtlSec ?? grantedTtlSec;
                   const abortReason = leaseRenewalAbort(r);
-                  if (abortReason !== undefined) abortAttempt(abortReason);
+                  if (abortReason !== undefined) return abortAttempt(abortReason);
+                  if (!renewing || grantedTtlSec === undefined) return;
+                  // A lease that has run out cannot be renewed: another worker may have the run by then.
+                  clearTimeout(expiryTimer);
+                  expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
                 }),
               ),
               Effect.ignore,
@@ -229,6 +245,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           lanes,
           signal: abortCtrl.signal,
           spendLimits: claimed.spendLimits,
+          owedSpend,
           retryBaseMs: opts.completeRetryBaseMs ?? 1000,
           onPlaced,
         }).pipe(
@@ -247,7 +264,9 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           Effect.forEach(
             parts.flatMap((part) => abortedAttemptReport(attempt, part, reason) ?? []),
             completeWithRetry,
-            { discard: true },
+          ).pipe(
+            // What it has not heard is told when this worker next starts.
+            Effect.map((heard) => heard.every(Boolean) && owedSpend.keep({ ...attempt, owed: [] })),
           );
 
         if (aborted.reason !== undefined) {
@@ -291,14 +310,14 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
     };
 
     const pollTimer = setInterval(() => {
-      if (!draining) void runPromise(oauthManager.pollAndDrive());
+      if (!draining) runAside(oauthManager.pollAndDrive());
       void runPromise(pollOnce());
     }, opts.pollIntervalMs);
 
     // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up.
     const sweepScratch = () =>
       runPromise(
-        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
+        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT, OWED_SPEND_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
           Effect.tap((removed) =>
             removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
           ),
@@ -315,6 +334,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           draining = true;
           clearInterval(pollTimer);
           clearInterval(sweepTimer);
+          stopAside.abort();
           oauthManager.stopAll();
           clearInterval(heartbeatTimer);
           // Every step is bounded so the whole stop fits the service manager's stop timeout.

@@ -122,6 +122,14 @@ describe("run timeouts", () => {
   it("counts a resumed run's age from its latest reset", async () => {
     const { raw, db } = openDb();
     seed(raw, { id: "resumed", status: "queued", createdAt: hoursAgo(200) });
+    // Anything else that happened to a run does not give it more time.
+    seed(raw, { id: "busy", status: "running", createdAt: hoursAgo(200) });
+    raw
+      .prepare(
+        `INSERT INTO factory_events (event_id, schema_version, event_type, occurred_at, source, actor, run_id, payload_json)
+         VALUES ('evt_claimed', '1.0.0', 'run_claimed', ?, 'control-plane', 'worker:w1', 'busy', '{}')`,
+      )
+      .run(hoursAgo(1));
     raw
       .prepare(
         `INSERT INTO factory_events (event_id, schema_version, event_type, occurred_at, source, actor, run_id, payload_json)
@@ -130,6 +138,7 @@ describe("run timeouts", () => {
       .run(hoursAgo(10));
     await sweep(db);
     expect(runRow(raw, "resumed").status).toBe("queued");
+    expect(runRow(raw, "busy").status).toBe("timed_out");
   });
 
   // @spec INV-DUR-010

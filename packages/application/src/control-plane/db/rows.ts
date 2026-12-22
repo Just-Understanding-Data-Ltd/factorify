@@ -40,6 +40,8 @@ export const RunRow = Schema.Struct({
   execution_timeout_sec: Schema.NullOr(Schema.Number),
   /** JSON list of the capabilities a typed workflow's next step needs; null when it asks for none. */
   required_capabilities: Schema.NullOr(Schema.String),
+  /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
+  arm_reward: Schema.NullOr(Schema.Number),
 });
 export type RunRow = typeof RunRow.Type;
 

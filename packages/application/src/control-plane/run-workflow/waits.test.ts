@@ -86,6 +86,20 @@ describe("reviews", () => {
     expect(yield* (yield* t.take("r1")).ask(review("ok"))).toMatchObject({ state: "ready", outcome: { ok: true, value: { by: "bob" } } });
   })));
 
+  // @spec INV-DUR-029
+  it("refuses a decision nobody asks for yet, so that no reviewer thinks it was taken", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* begin("r1");
+    const decide = (signalName: string) =>
+      sendRunSignal.run(t.deps, { runId: "r1", signalName, sender: "bob", payloadJson: '{"decision":"approved"}' });
+    expect(yield* t.code(decide("human_approval:ok"))).toBe("conflict");
+    expect(yield* t.code(decide("human_approval"))).toBe("conflict");
+    expect(yield* t.deps.workflow.listSignalsForRun("r1")).toEqual([]);
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("ok");
+    expect(yield* t.code(decide("human_approval:other"))).toBe("conflict");
+    expect(yield* decide("human_approval:ok")).toMatchObject({ nextRunStatus: "queued" });
+  })));
+
   // @spec INV-WF-015
   it("lets the factory's rule approve good work at once, and holds work nothing judged", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* begin("r1", "auto");

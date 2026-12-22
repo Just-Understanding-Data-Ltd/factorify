@@ -141,6 +141,7 @@ export const claimRun = useCase({
       const claimed = yield* deps.execRepo.claimNextRun(workerId, {
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
         dailySpendCapMillicents: spend.enforced ? spend.dailyUtcMaxMillicents : null,
+        perRunCapMillicents: spend.enforced ? spend.perRunMaxMillicents : null,
         available,
         now: new Date(),
       });

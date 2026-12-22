@@ -84,7 +84,7 @@ describe("factorify worker start", () => {
       expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(lanes: agent=2; agents: claude\\)`)),
     ]);
     // It answers only once the control plane knows the worker is gone.
-    expect(cp.paths.at(-1)).toMatch(/\/deregister$/);
+    expect(cp.paths.filter((path) => path.endsWith("/deregister"))).toHaveLength(1);
     expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-env"]);
     expect(cp.registered[0]?.body).toContain("article");
   });

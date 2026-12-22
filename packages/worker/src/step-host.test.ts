@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
-import type { StepTools } from "@tx-agent-kit/sdk";
+import type { HostTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
 import { makeControlPlaneClient } from "./client";
@@ -37,7 +37,7 @@ const Enrichments = Schema.Struct({
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string> } = {}) => {
+const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly r2?: true; readonly attempts?: number; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string>; readonly lanes?: string } = {}) => {
   const { srv, base, dir } = await boot();
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
   await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
@@ -47,15 +47,16 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const artifactsRoot = join(dir, "artifacts");
   const client = makeControlPlaneClient({ baseUrl: base, bearerToken: "", workerId: "w1" });
   const { attempts = 2 } = options;
-  const lanes = parseLanes("agent=2");
-  if (!lanes.ok) throw new Error(lanes.message);
+  const parsed = parseLanes(options.lanes ?? "agent=2");
+  if (!parsed.ok) throw new Error(parsed.message);
+  const lanes = makeLaneKeeper(parsed.lanes, () => undefined, options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"]);
   const ledger = makeSpendLedger();
   const abort = new AbortController();
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
     client,
     runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? R2 : {}) },
-    lanes: makeLaneKeeper(lanes.lanes, () => undefined, options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"]),
+    lanes,
     signal: abort.signal,
     spendLimits: options.spendLimits,
     ledger,
@@ -64,12 +65,12 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const open: OpenRun = { workflow: { name: "tea", version: 1 }, title: "Tea", input: {}, arm: options.arm ?? {}, passMark: 80, finished: [] };
   const costs: Array<readonly [string, number, string | undefined]> = [];
   const sessions = new Map<string, string>();
-  const step = async (name: string): Promise<StepTools> => {
+  const step = async (name: string, runSpentMillicents = 0): Promise<HostTools> => {
     const tools = await Effect.runPromise(
       host.tools({
         name,
         run: open,
-        runSpentMillicents: 0,
+        runSpentMillicents,
         feedback: undefined,
         notes: memoryNotes(),
         report: {
@@ -81,7 +82,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     folders.push(tools.folder);
     return tools;
   };
-  return { srv, base, dir, runId, client, ledger, abort, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
+  return { srv, base, dir, runId, client, ledger, abort, host, lanes, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
@@ -257,12 +258,47 @@ describe("asking an agent", () => {
     expect(await failure((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
   });
 
+  // @spec INV-WF-036
+  it("gives the lanes in use less when a provider has no room, and no others", async () => {
+    fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
+    const { step, host, lanes } = await claimed({ lanes: "agent=4,editor=4" });
+    const { askAgent } = await step("draft");
+    await run(
+      Effect.gen(function* () {
+        yield* host.takeRoom(["agent:claude"], { wait: true });
+        yield* Effect.scoped(host.takeRoom(["editor"], { wait: true }));
+        yield* Effect.flip(askAgent({ instanceId: "claude", prompt: "one" }));
+      }).pipe(Effect.scoped),
+    );
+    lanes.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 0);
+    expect(lanes.totals().limit).toBe(6);
+    await run(
+      Effect.gen(function* () {
+        const editor = yield* Scope.make();
+        yield* host.takeRoom(["editor"], { wait: true }).pipe(Scope.provide(editor));
+        yield* host.takeRoom(["agent:claude"], { wait: true });
+        yield* Scope.close(editor, Exit.void);
+        yield* Effect.flip(askAgent({ instanceId: "claude", prompt: "two" }));
+      }).pipe(Effect.scoped),
+    );
+    lanes.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 24 * 3600 * 1000);
+    // The lane for agents went from 4 to 2 and then to 1, and the other is as it was.
+    expect(lanes.totals().limit).toBe(5);
+  });
+
+  it("refuses a paid agent when the run had spent its limit before this step", async () => {
+    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
+    const { askAgent } = await step("draft", 300);
+    expect((await failure(askAgent({ instanceId: "openai-compat", prompt: "one" }))).signature).toMatch(/^spend_refused:/);
+  });
+
   it("refuses a paid agent once the run's steps have spent its limit, reported or not", async () => {
-    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 250, allowedBilledProviders: [], runSpentMillicents: 0 } });
-    const { runCommand } = await step("voice");
+    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
+    const { runCommand, addCost } = await step("voice");
     const spend = (millicents: number) => run(runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:${millicents}}))`) }));
     const ask = async () => failure((await step("draft")).askAgent({ instanceId: "openai-compat", prompt: "one" }));
     await spend(100);
+    await run(addCost({ millicents: 50 }));
     expect(await ask()).toMatchObject({ signature: "agent_not_configured" });
     await spend(150);
     expect((await ask()).signature).toMatch(/^spend_refused:/);
@@ -274,6 +310,28 @@ describe("asking an agent", () => {
     const { askAgent } = await step("draft");
     expect(await failure(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "spend_refused:provider-blocked" });
     expect(await run(askAgent({ instanceId: "claude", prompt: "two" }))).toMatchObject({ text: "Answer to: two" });
+  });
+
+  // @spec INV-DISPATCH-016
+  it.each([
+    ["api_key", [{ step: "draft", costMillicents: 2_000, providerId: "claude" }]],
+    // Its own sign-in pays, so nobody is billed.
+    ["oauth", []],
+  ])("still owes what the agent had said it cost when the step is interrupted: %s", async (authMode, owed) => {
+    const mark = join(tempDir(), "priced");
+    fakeClaude(`printf '{"type":"result","result":"Done","total_cost_usd":0.02}\\n'; touch "${mark}"; sleep 5`);
+    const elsewhere = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      new URL(input instanceof Request ? input.url : input).pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "claude", authMode, apiKey: "a-test-key" }))
+        : elsewhere(input, init),
+    );
+    const { step, ledger } = await claimed();
+    const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }));
+    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await run(Fiber.interrupt(asking));
+    expect(ledger.owed()).toEqual(owed);
   });
 
   it("stops the agent, and writes nothing more, once the step is interrupted", async () => {
@@ -432,10 +490,12 @@ describe("running a command", () => {
   });
 
   it("may be tried again after exit 75, and not after any other failure", async () => {
-    const { step } = await claimed();
+    const { step, costs } = await claimed();
     const { runCommand } = await step("make");
     expect(await failure(runCommand({ command: node(`process.exit(75)`) }))).toMatchObject({ signature: "command_exit_75", retryable: true });
-    const refused = await failure(runCommand({ command: node(`process.stderr.write("no paper");process.exit(3)`) }));
+    const refused = await failure(runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:7}));process.stderr.write("no paper");process.exit(3)`) }));
+    // It cost what it cost.
+    expect(costs).toEqual([["make", 7, undefined]]);
     expect(refused).toMatchObject({ signature: "command_exit_3" });
     expect(refused.message).toContain("no paper");
     expect(refused.retryable).toBeUndefined();

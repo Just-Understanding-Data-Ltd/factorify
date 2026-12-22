@@ -5,8 +5,9 @@
  * - A signal sent before anyone waits is buffered as `delivered` and consumed by the next await; an
  *   await before the signal registers a `waiting` row that the send fulfils.
  * - A human approval is a signal too ("human_approval" or "human_approval:<gateId>"): delivering one
- *   resolves the run's pending gate exactly as the approvals route does, through one function. A
- *   decision on a gate whose run no longer waits for review supersedes the gate and is refused.
+ *   resolves the run's pending gate exactly as the approvals route does, through one function. One that
+ *   no review waits for is a conflict, never kept for later. A decision on a gate whose run no longer
+ *   waits for review supersedes the gate and is refused.
  * - Signals of one name are consumed in send order, a repeated request id returns the first signal,
  *   and the payload size and open signals per run are bounded by the caller's configured limits.
  * - Names starting "__" are the control plane's own (a running run's `__cancel` request): a client
@@ -344,8 +345,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
    * review-held run when no gate was resolved. A request id the run already holds returns that
    * signal and writes nothing. `payload_too_large` when the payload exceeds the limit, or when the
    * send would buffer a new signal on a run already holding the maximum open (waiting or delivered).
-   * `conflict`, storing nothing, when the run is finished, or when the decision's run no longer
-   * waits for review (the gate is superseded); `bad_request` for a rewind to a stage the run lacks.
+   * `conflict`, storing nothing, when the run is finished, when no review waits for the decision,
+   * or when the decision's run no longer waits for review (the gate is superseded); `bad_request` for a rewind to a stage the run lacks.
    */
   sendSignal: (params: SendSignalParams): Effect.Effect<SendSignalResult, DurableWorkflowError> =>
     Effect.gen(function* () {
@@ -408,6 +409,10 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
               ? parseHumanApprovalSignalPayload(payloadJson, sender, note ?? undefined)
               : null;
           const gate = given ? pendingGateForSignal(tx, params.runId, signalName, linkedApprovalId) : undefined;
+          // Kept for later, it would approve work nobody has seen, or be forgotten while a reviewer thinks it was taken.
+          if (given && !gate && !waiting) {
+            return new DurableWorkflowError({ code: "conflict", message: `No review of run "${params.runId}" waits for this decision` });
+          }
           const decision = given && gate ? withRewindTarget(tx, gate, given) : given;
           const rewind = decision && gate ? checkDecision(tx, gate, decision, at) : undefined;
           if (rewind instanceof DurableWorkflowError) return rewind;

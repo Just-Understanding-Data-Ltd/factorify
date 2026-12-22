@@ -131,6 +131,19 @@ describe("effect/workflow inside a workflow", () => {
       }),
     ));
 
+  it("does not take a value meant for another run", () =>
+    run(
+      Effect.gen(function* () {
+        const Answer = DurableDeferred.make("answer", { success: Schema.String });
+        const other = Workflow.make("other", { payload: {}, idempotencyKey: () => "run-2" });
+        const token = DurableDeferred.tokenFromExecutionId(Answer, { workflow: other, executionId: "run-2" });
+        const flow = workflow("w", options, () => Effect.as(DurableDeferred.succeed(Answer, { token, value: "theirs" }), "sent"));
+        const { memory, go } = makeDriver(flow);
+        yield* go;
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "workflow_mistake" } });
+      }),
+    ));
+
   it("remembers which branch won a durable race", () =>
     run(
       Effect.gen(function* () {

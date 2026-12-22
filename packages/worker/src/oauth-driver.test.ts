@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WorkerClientError } from "./client";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
 import { fakeProgram } from "./test-support";
 
@@ -60,6 +61,26 @@ describe("a provider's sign-in", () => {
 });
 
 describe("worker OAuth manager", () => {
+  it("leaves no login program behind when the worker stops, nor what it started, though they ignore SIGTERM", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "factorify-login-"));
+    vi.stubEnv("PATH", "/usr/bin:/bin");
+    vi.stubEnv("HOME", dir);
+    const pidFile = join(dir, "pid");
+    try {
+      const binaryPath = fakeProgram(dir, "login", ["trap '' TERM", "sleep 20 &", `echo "$$ $!" > '${pidFile}'`, "wait"]);
+      const { manager } = drive({ protocol: "cursor-acp", binaryPath });
+      await Effect.runPromise(manager.pollAndDrive());
+      await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()).toBeTruthy(), { timeout: 4_000 });
+      const pids = readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
+      expect(pids).toHaveLength(2);
+      manager.stopAll();
+      for (const pid of pids) await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 2_000 });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   // spawn throws synchronously for an invalid binary path, which escaped pollAndDrive as a
   // defect: the interval's `void runPromise(...)` rejected unhandled and the worker exited, and
   // the flow stayed pending, so the restarted worker crashed again on its next poll.
@@ -99,6 +120,46 @@ describe("worker OAuth manager", () => {
 describe("provider sign-in status probe", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  // The probe asks the program on the PATH about the default home, so its answer is another account's.
+  it.each([
+    ["a home of its own", { homePath: "/second-account" }],
+    ["a program of its own", { binaryPath: "/opt/second/claude" }],
+    ["settings that could not be read", "unreadable"],
+  ] as const)("does not give the default account's state to a provider with %s", async (_, own) => {
+    const dir = mkdtempSync(join(tmpdir(), "factorify-probe-"));
+    fakeProgram(dir, "claude", [`echo '{"loggedIn":true,"email":"first@example.com"}'`]);
+    vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
+    vi.stubEnv("HOME", dir);
+    try {
+      const reportOf = async (settings: { readonly homePath?: string; readonly binaryPath?: string } | "unreadable") => {
+        const told: Array<{ readonly providerId: string; readonly oauthAccount?: string | null }> = [];
+        const manager = createWorkerOAuthManager(
+          {
+            pollOAuthFlows: () => Effect.succeed({ pendingFlows: [], submittedCodes: [], cancelledFlowIds: [] }),
+            resolveProviderCredential: (providerId) =>
+              providerId !== "claude"
+                ? Effect.succeed({ providerId, authMode: "oauth" })
+                : settings === "unreadable"
+                  ? new WorkerClientError({ endpoint: "resolve", status: 503, message: "Busy" })
+                  : Effect.succeed({ providerId, authMode: "oauth", ...settings }),
+            updateOAuthFlow: ({ providerStatuses = [] }) => Effect.sync(() => void told.push(...providerStatuses)),
+          },
+          "w1",
+          (effect) => void Effect.runPromise(effect),
+        );
+        await Effect.runPromise(manager.reportStatuses());
+        manager.stopAll();
+        return told;
+      };
+      expect(await reportOf({})).toContainEqual(expect.objectContaining({ providerId: "claude", oauthAccount: "first@example.com" }));
+      const told = await reportOf(own);
+      expect(told.map(({ providerId }) => providerId)).toContain("codex");
+      expect(told.map(({ providerId }) => providerId)).not.toContain("claude");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // agy has no sign-in status command; the probe ran `agy --version` and reported any installed

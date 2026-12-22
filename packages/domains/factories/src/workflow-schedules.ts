@@ -162,7 +162,7 @@ const triggerInTx = (
   }
 
   const nextFire =
-    computeNextFireIso(row.cron_expr, row.timezone, new Date(now.getTime() + 1000)) ??
+    computeNextFireIso(row.cron_expr, row.timezone, now) ??
     new Date(now.getTime() + 60_000).toISOString();
   const outcome = (
     kind: ScheduleTriggerOutcome["outcome"],
@@ -353,8 +353,8 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         const ts = now.toISOString();
         // A new cron or zone, or resuming a paused schedule, restarts the clock from now.
         const recompute =
-          patch.cronExpr !== undefined ||
-          patch.timezone !== undefined ||
+          cronExpr !== existing.cron_expr ||
+          timezone !== existing.timezone ||
           (existing.status === "paused" && patch.status === "active");
         const nextRunAt = recompute
           ? (computeNextFireIso(cronExpr, timezone, now) ?? existing.next_run_at)
@@ -404,7 +404,8 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
     /**
      * Fire every active schedule whose next_run_at has passed, plus buffer_one schedules holding
      * a buffered fire whose earlier runs have all finished. Each candidate is checked again inside
-     * its firing transaction, and a slot older than `catchUpWindowSec` is skipped as missed.
+     * its firing transaction, and a slot older than `catchUpWindowSec` is skipped as missed. One
+     * that cannot be fired is logged and stays due; the others still fire.
      */
     tickDueSchedules: (
       now: Date,
@@ -428,7 +429,9 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         );
         const outcomes: Array<ScheduleTriggerOutcome> = [];
         for (const { id } of due) {
-          const fired = yield* fire(id, now, { kind: "tick", catchUpWindowSec });
+          const fired = yield* fire(id, now, { kind: "tick", catchUpWindowSec }).pipe(
+            Effect.catch((error) => Effect.logWarning(`Schedule "${id}" could not be fired: ${error.message}`)),
+          );
           if (fired) outcomes.push(fired);
         }
         return outcomes;
