@@ -18,14 +18,13 @@ import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/routes";
 interface NavItemBase {
   readonly id: string;
   readonly label: string;
-  readonly group: "observe" | "evaluate" | "developer";
   readonly icon: IconData;
   readonly href: string;
   readonly isActive: (route: WorkbenchRouteValue) => boolean;
 }
 
 /** A workbench page, reached by navigating to its route. */
-export interface RoutedNavItem extends NavItemBase {
+interface RoutedNavItem extends NavItemBase {
   readonly external?: false;
   readonly route: () => WorkbenchRouteValue;
 }
@@ -35,7 +34,7 @@ interface ExternalNavItem extends NavItemBase {
   readonly external: true;
 }
 
-export type NavItem = RoutedNavItem | ExternalNavItem;
+export type NavItem = (RoutedNavItem | ExternalNavItem) & { readonly group: "observe" | "evaluate" | "developer" };
 
 export const WORKBENCH_NAV_ITEMS: ReadonlyArray<NavItem> = [
   {
@@ -134,7 +133,6 @@ export const WORKBENCH_SETTINGS_ITEMS: ReadonlyArray<RoutedNavItem> = [
   {
     id: "providers",
     label: "Providers & Keys",
-    group: "observe",
     icon: LockKeyholeIcon,
     href: "/settings/providers",
     route: () => WorkbenchRoute.Providers(),
@@ -143,7 +141,6 @@ export const WORKBENCH_SETTINGS_ITEMS: ReadonlyArray<RoutedNavItem> = [
   {
     id: "events",
     label: "Events Stream",
-    group: "observe",
     icon: TerminalIcon,
     href: "/events",
     route: () => WorkbenchRoute.Events({ search: {} }),
@@ -152,7 +149,6 @@ export const WORKBENCH_SETTINGS_ITEMS: ReadonlyArray<RoutedNavItem> = [
   {
     id: "audit",
     label: "Audit Log",
-    group: "observe",
     icon: ShieldAlertIcon,
     href: "/audit",
     route: () => WorkbenchRoute.Audit({ search: {} }),

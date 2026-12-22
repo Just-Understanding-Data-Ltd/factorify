@@ -1,7 +1,9 @@
 import { PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
 import { Schedule, Schema, Stream } from "effect";
-import { Command, Subscription, UiSchema } from "effect/ui";
+import { Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
+import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -9,7 +11,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wb/c
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { formatWorkbenchError } from "@wb/domain/errors";
 import { type ProviderFormDraft, providerFormDraft } from "@wb/domain/provider-form";
 import type { ProviderCredentialView } from "@wb/domain/types";
 import { Icon } from "@wb/lib/icon";
@@ -19,7 +20,6 @@ import {
   ExternalLinkIcon,
   LockKeyholeIcon,
   PlusIcon,
-  RefreshCcwIcon,
   Trash2Icon,
 } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
@@ -29,16 +29,23 @@ import {
   CreateProviderCommand,
   DeleteProviderCommand,
   ProvidersListQuery,
-  RefreshTagsCommand,
   StartProviderOAuthCommand,
   SubmitProviderOAuthCodeCommand,
   UpdateProviderCommand,
+  answeredBy,
+  refresh,
+  loadedOr,
 } from "@wb/queries";
 
 const PROTOCOL_OPTIONS = PROVIDER_CATALOG.map(({ protocol, displayName }) => ({
   value: protocol,
   label: `${displayName} (${protocol})`,
 }));
+
+const AUTH_MODE_OPTIONS = [
+  { value: "api_key", label: "BYOK API Key (Encrypted)" },
+  { value: "oauth", label: "OAuth Subscription (CLI)" },
+];
 
 const oauthMethodForProtocol = (protocol: string): string => {
   if (protocol === "claude-agent-rpc") return "claudeai";
@@ -78,52 +85,35 @@ const ProvidersMsg = UiSchema.TaggedEnum({
   Failed: { error: Schema.String },
 });
 
-const statusPill = <Msg>(h: Html.H<Msg>, p: ProviderCredentialView) => {
-  if (p.authMode === "api_key" && p.hasApiKey) {
-    return Badge(h, {
-      variant: "outline",
-      class: "h-5 text-[10px] bg-violet-500/15 text-violet-300 border-violet-500/35",
-    }).children("BYOK Key");
-  }
-  if (
-    p.activeOAuthFlow &&
-    (p.activeOAuthFlow.status === "pending" ||
-      p.activeOAuthFlow.status === "awaiting_url" ||
-      p.activeOAuthFlow.status === "awaiting_code")
-  ) {
-    return Badge(h, {
-      variant: "outline",
-      class: "h-5 text-[10px] bg-amber-500/15 text-amber-300 border-amber-500/35",
-    }).children("Signing In...");
-  }
-  if (p.oauthStatus === "authenticated") {
-    return Badge(h, {
-      variant: "outline",
-      class: "h-5 text-[10px] bg-emerald-500/15 text-emerald-300 border-emerald-500/35",
-    }).children("OAuth Ready");
-  }
-  if (p.oauthStatus === "unauthenticated") {
-    return Badge(h, {
-      variant: "outline",
-      class: "h-5 text-[10px] bg-zinc-800 text-zinc-400 border-zinc-700",
-    }).children("Not Signed In");
-  }
-  return Badge(h, { variant: "secondary", class: "h-5 text-[10px]" }).children("OAuth");
+const ends = answeredBy((error) => ProvidersMsg.Failed({ error }));
+const did = (message: string) => ProvidersMsg.Done({ message });
+
+const SIGNING_IN: ReadonlySet<string> = new Set(["pending", "awaiting_url", "awaiting_code"]);
+const pill = (tone: string, text: string) => ({ class: cn("h-5 text-[10px]", tone), text });
+const statusOf = ({ authMode, hasApiKey, activeOAuthFlow, oauthStatus }: ProviderCredentialView) => {
+  if (authMode === "api_key" && hasApiKey) return pill("bg-violet-500/15 text-violet-300 border-violet-500/35", "BYOK Key");
+  if (activeOAuthFlow && SIGNING_IN.has(activeOAuthFlow.status)) return pill("bg-amber-500/15 text-amber-300 border-amber-500/35", "Signing In...");
+  if (oauthStatus === "authenticated") return pill("bg-emerald-500/15 text-emerald-300 border-emerald-500/35", "OAuth Ready");
+  if (oauthStatus === "unauthenticated") return pill("bg-zinc-800 text-zinc-400 border-zinc-700", "Not Signed In");
+  return null;
+};
+const statusPill = <Msg>(h: Html.H<Msg>, provider: ProviderCredentialView) => {
+  const status = statusOf(provider);
+  return status
+    ? Badge(h, { variant: "outline", class: status.class }).children(status.text)
+    : Badge(h, { variant: "secondary", class: "h-5 text-[10px]" }).children("OAuth");
 };
 
-const SELECT_CLASS =
-  "h-8 w-full rounded-md border border-input bg-zinc-900 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring";
-
-
-/** The form values that are live for a provider: the draft if it belongs to it, else its saved values. */
-const formDraft = (
-  model: ProviderFormDraft,
-  providers: ReadonlyArray<ProviderCredentialView>,
-  providerId: string,
-): ProviderFormDraft => providerFormDraft(model, providers.find((p) => p.providerId === providerId) ?? providers[0]);
-
-const providersOf = (q: { readonly _tag: string; readonly value?: ReadonlyArray<ProviderCredentialView> }): ReadonlyArray<ProviderCredentialView> =>
-  q._tag === "Success" && q.value ? q.value : [];
+const NOTHING_TO_ADD = {
+  addId: "",
+  addName: "",
+  addProtocol: "openai-compat",
+  addAuthMode: "api_key" as const,
+  addApiKey: "",
+  addBaseUrl: "",
+  addModel: "",
+  addHomePath: "",
+};
 
 export const ProvidersPage = Html.component({
   name: "ProvidersSettingsPage",
@@ -164,14 +154,7 @@ export const ProvidersPage = Html.component({
     oauthCodeInput: "",
     busy: false,
     addOpen: false,
-    addId: "",
-    addName: "",
-    addProtocol: "openai-compat",
-    addAuthMode: "api_key" as const,
-    addApiKey: "",
-    addBaseUrl: "",
-    addModel: "",
-    addHomePath: "",
+    ...NOTHING_TO_ADD,
   }),
   subscriptions: () => [
     Subscription.make(
@@ -179,11 +162,15 @@ export const ProvidersPage = Html.component({
       Stream.fromSchedule(Schedule.spaced("4 seconds")).pipe(Stream.map(() => ProvidersMsg.PollTick())),
     ),
   ],
-  update: ($, message) =>
-    ProvidersMsg.match(message, {
+  update: ($, message) => {
+    const providers = loadedOr($.queries.providers, []);
+    /** The form values that are live for a provider: the draft if it belongs to it, else its saved values. */
+    const formDraft = (providerId: string) =>
+      providerFormDraft($.model, providers.find((p) => p.providerId === providerId) ?? providers[0]);
+
+    return ProvidersMsg.match(message, {
       SelectProvider: ({ providerId }) => {
-        const list = $.queries.providers._tag === "Success" ? $.queries.providers.value : [];
-        const target = list.find((p) => p.providerId === providerId);
+        const target = providers.find((p) => p.providerId === providerId);
         return $.evolve({
           selectedId: providerId,
           draftProviderId: providerId,
@@ -195,17 +182,14 @@ export const ProvidersPage = Html.component({
           oauthCodeInput: "",
         });
       },
-      SetAuthMode: ({ mode }) => $.evolve({ ...formDraft($.model, providersOf($.queries.providers), $.model.selectedId), authMode: mode }),
+      SetAuthMode: ({ mode }) => $.evolve({ ...formDraft($.model.selectedId), authMode: mode }),
       ApiKeyChanged: ({ value }) => $.evolve({ apiKeyInput: value }),
-      BaseUrlChanged: ({ value }) =>
-        $.evolve({ ...formDraft($.model, providersOf($.queries.providers), $.model.selectedId), baseUrlInput: value }),
-      DefaultModelChanged: ({ value }) =>
-        $.evolve({ ...formDraft($.model, providersOf($.queries.providers), $.model.selectedId), defaultModelInput: value }),
-      HomePathChanged: ({ value }) =>
-        $.evolve({ ...formDraft($.model, providersOf($.queries.providers), $.model.selectedId), homePathInput: value }),
+      BaseUrlChanged: ({ value }) => $.evolve({ ...formDraft($.model.selectedId), baseUrlInput: value }),
+      DefaultModelChanged: ({ value }) => $.evolve({ ...formDraft($.model.selectedId), defaultModelInput: value }),
+      HomePathChanged: ({ value }) => $.evolve({ ...formDraft($.model.selectedId), homePathInput: value }),
       OAuthCodeChanged: ({ value }) => $.evolve({ oauthCodeInput: value }),
       SaveProvider: ({ providerId }) => {
-        const form = formDraft($.model, providersOf($.queries.providers), providerId);
+        const form = formDraft(providerId);
         return $.evolve({ busy: true }).run(
           UpdateProviderCommand.make({
             providerId,
@@ -214,44 +198,23 @@ export const ProvidersPage = Html.component({
             baseUrl: form.baseUrlInput,
             defaultModel: form.defaultModelInput,
             homePath: form.homePathInput,
-          }).pipe(
-            Command.match({
-              onSuccess: () => ProvidersMsg.Done({ message: `Saved ${providerId} credentials` }),
-              onFailure: (e) => ProvidersMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends(() => did(`Saved ${providerId} credentials`))),
         );
       },
       ClearApiKey: ({ providerId }) =>
         $.evolve({ busy: true }).run(
-          ClearProviderKeyCommand.make({ providerId }).pipe(
-            Command.match({
-              onSuccess: () =>
-                ProvidersMsg.Done({ message: `Removed BYOK API key for ${providerId} (reverted to OAuth)` }),
-              onFailure: (e) => ProvidersMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          ClearProviderKeyCommand.make({ providerId }).pipe(ends(() => did(`Removed BYOK API key for ${providerId} (reverted to OAuth)`))),
         ),
       DeleteProvider: ({ providerId }) =>
         $.evolve({ busy: true, selectedId: "claude", draftProviderId: "", apiKeyInput: "" }).run(
-          DeleteProviderCommand.make({ providerId }).pipe(
-            Command.match({
-              onSuccess: () => ProvidersMsg.Done({ message: `Deleted custom provider ${providerId}` }),
-              onFailure: (e) => ProvidersMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          DeleteProviderCommand.make({ providerId }).pipe(ends(() => did(`Deleted custom provider ${providerId}`))),
         ),
       StartOAuth: ({ providerId, protocol }) =>
         $.evolve({ busy: true, oauthCodeInput: "" }).run(
           StartProviderOAuthCommand.make({
             providerId,
             authMethod: oauthMethodForProtocol(protocol),
-          }).pipe(
-            Command.match({
-              onSuccess: () => ProvidersMsg.Done({ message: `Started OAuth sign-in for ${providerId}` }),
-              onFailure: (e) => ProvidersMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends(() => did(`Started OAuth sign-in for ${providerId}`))),
         ),
       SubmitOAuthCode: ({ providerId, flowId }) => {
         if (!$.model.oauthCodeInput.trim()) return $.model;
@@ -260,35 +223,14 @@ export const ProvidersPage = Html.component({
             providerId,
             flowId,
             code: $.model.oauthCodeInput.trim(),
-          }).pipe(
-            Command.match({
-              onSuccess: () => ProvidersMsg.Done({ message: "Submitted one-time OAuth code to worker" }),
-              onFailure: (e) => ProvidersMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends(() => did("Submitted one-time OAuth code to worker"))),
         );
       },
       CancelOAuth: ({ providerId, flowId }) =>
         $.evolve({ busy: true }).run(
-          CancelProviderOAuthCommand.make({ providerId, flowId }).pipe(
-            Command.match({
-              onSuccess: () => ProvidersMsg.Done({ message: "Cancelled OAuth sign-in flow" }),
-              onFailure: (e) => ProvidersMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          CancelProviderOAuthCommand.make({ providerId, flowId }).pipe(ends(() => did("Cancelled OAuth sign-in flow"))),
         ),
-      OpenAddModal: () =>
-        $.evolve({
-          addOpen: true,
-          addId: "",
-          addName: "",
-          addProtocol: "openai-compat",
-          addAuthMode: "api_key" as const,
-          addApiKey: "",
-          addBaseUrl: "",
-          addModel: "",
-          addHomePath: "",
-        }),
+      OpenAddModal: () => $.evolve({ ...NOTHING_TO_ADD, addOpen: true }),
       CloseAddModal: () => $.evolve({ addOpen: false }),
       AddIdChanged: ({ value }) => $.evolve({ addId: value }),
       AddNameChanged: ({ value }) => $.evolve({ addName: value }),
@@ -314,20 +256,11 @@ export const ProvidersPage = Html.component({
             ...($.model.addBaseUrl.trim() ? { baseUrl: $.model.addBaseUrl.trim() } : {}),
             ...($.model.addModel.trim() ? { defaultModel: $.model.addModel.trim() } : {}),
             ...($.model.addHomePath.trim() ? { homePath: $.model.addHomePath.trim() } : {}),
-          }).pipe(
-            Command.match({
-              onSuccess: () => ProvidersMsg.Done({ message: `Added provider ${displayName}` }),
-              onFailure: (e) => ProvidersMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends(() => did(`Added provider ${displayName}`))),
         );
       },
-      RefreshNow: () => $.run(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop)),
-      PollTick: () => {
-        const list = $.queries.providers._tag === "Success" ? $.queries.providers.value : [];
-        const hasActiveFlow = list.some((p) => p.activeOAuthFlow !== null);
-        return hasActiveFlow ? $.run(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop)) : $.model;
-      },
+      RefreshNow: () => $.run(refresh("all")),
+      PollTick: () => (providers.some((p) => p.activeOAuthFlow !== null) ? $.run(refresh("all")) : $.model),
       Done: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `prov-${text}`, title: text })).evolve({
           busy: false,
@@ -339,7 +272,8 @@ export const ProvidersPage = Html.component({
         $.send(ToastProvider, toast.error({ id: "prov-fail", title: "Provider update failed", description: error })).evolve({
           busy: false,
         }),
-    }),
+    });
+  },
   view: (h, model) =>
     QueryView(h, h.queries.providers, {
       errorTitle: "Unable to load provider settings",
@@ -348,26 +282,30 @@ export const ProvidersPage = Html.component({
         const selected = providers.find((p) => p.providerId === model.selectedId) ?? providers[0];
         const form = providerFormDraft(model, selected);
         const activeMode = form.authMode;
-        const baseUrlVal = form.baseUrlInput;
-        const modelVal = form.defaultModelInput;
-        const homeVal = form.homePathInput;
         const activeFlow = selected?.activeOAuthFlow ?? null;
+        const authModeTile = (
+          mode: ProviderFormDraft["authMode"],
+          tile: { readonly title: string; readonly text: string; readonly picked: string; readonly mark: View.Content<typeof ProvidersMsg.Type> },
+        ) =>
+          h.button
+            .attr("type", "button")
+            .class(cn("rounded-lg border p-3 text-left transition-colors", activeMode === mode ? tile.picked : "border-border/70 bg-zinc-900/50 hover:bg-zinc-900"))
+            .on("click", () => ProvidersMsg.SetAuthMode({ mode }))
+            .children(
+              h.div.class("text-xs font-semibold text-foreground flex items-center justify-between").children(tile.title, activeMode === mode ? tile.mark : null),
+              h.div.class("text-[11px] text-muted-foreground mt-1").children(tile.text),
+            );
 
         return h.div.class("space-y-5").children(
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            h.div.children(
-              h.h1.class("text-xl font-semibold tracking-tight flex items-center gap-2").children(
-                Icon(h, LockKeyholeIcon, { class: "size-5 text-emerald-400" }),
-                "Providers & Authentication",
-              ),
-              h.p.class("text-xs text-muted-foreground mt-0.5").children(
-                "Sign in with 1-click OAuth (like T3 Code) or optionally store separate encrypted BYOK API keys per provider.",
-              ),
-            ),
+            PageTitle(h, {
+              title: "Providers & Authentication",
+              text: "Sign in with 1-click OAuth (like T3 Code) or optionally store separate encrypted BYOK API keys per provider.",
+              icon: LockKeyholeIcon,
+              iconClass: "text-emerald-400",
+            }),
             h.div.class("flex items-center gap-2").children(
-              Button(h, { variant: "outline", size: "xs" })
-                .on("click", () => ProvidersMsg.RefreshNow())
-                .children(Icon(h, RefreshCcwIcon, { class: "size-3.5" }), "Refresh"),
+              RefreshButton(h, ProvidersMsg.RefreshNow()),
               Button(h, { variant: "default", size: "xs" })
                 .on("click", () => ProvidersMsg.OpenAddModal())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "Add Provider"),
@@ -375,7 +313,6 @@ export const ProvidersPage = Html.component({
           ),
 
           h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
-            // Left: Provider List
             Card(h, { size: "sm", class: "lg:col-span-4 bg-zinc-950/85 border-border/70" }).children(
               CardHeader(h, { class: "pb-2" }).children(
                 CardTitle(h, { class: "text-xs font-semibold uppercase tracking-wider text-muted-foreground" }).children(
@@ -413,7 +350,6 @@ export const ProvidersPage = Html.component({
               ),
             ),
 
-            // Right: Selected Provider Settings
             selected
               ? h.div.class("lg:col-span-8 space-y-4").children(
                   Card(h, { size: "sm", class: "bg-zinc-950/85 border-border/70" }).children(
@@ -437,56 +373,26 @@ export const ProvidersPage = Html.component({
                       ),
                     ),
                     CardContent(h, { class: "space-y-5" }).children(
-                      // Auth mode segmented switcher
                       h.div.class("space-y-2").children(
                         h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
                           "Authentication Mode",
                         ),
                         h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-2").children(
-                          h.button
-                            .attr("type", "button")
-                            .class(
-                              cn(
-                                "rounded-lg border p-3 text-left transition-colors",
-                                activeMode === "oauth"
-                                  ? "border-emerald-500/60 bg-emerald-500/10"
-                                  : "border-border/70 bg-zinc-900/50 hover:bg-zinc-900",
-                              ),
-                            )
-                            .on("click", () => ProvidersMsg.SetAuthMode({ mode: "oauth" }))
-                            .children(
-                              h.div.class("text-xs font-semibold text-foreground flex items-center justify-between").children(
-                                "OAuth Subscription (Recommended)",
-                                activeMode === "oauth" ? Icon(h, BadgeCheckIcon, { class: "size-4 text-emerald-400" }) : null,
-                              ),
-                              h.div.class("text-[11px] text-muted-foreground mt-1").children(
-                                "Uses your existing CLI subscription via OAuth. Credentials stay in the CLI native store.",
-                              ),
-                            ),
-                          h.button
-                            .attr("type", "button")
-                            .class(
-                              cn(
-                                "rounded-lg border p-3 text-left transition-colors",
-                                activeMode === "api_key"
-                                  ? "border-violet-500/60 bg-violet-500/10"
-                                  : "border-border/70 bg-zinc-900/50 hover:bg-zinc-900",
-                              ),
-                            )
-                            .on("click", () => ProvidersMsg.SetAuthMode({ mode: "api_key" }))
-                            .children(
-                              h.div.class("text-xs font-semibold text-foreground flex items-center justify-between").children(
-                                "BYOK API Key (Stored Separately)",
-                                activeMode === "api_key" ? Icon(h, LockKeyholeIcon, { class: "size-4 text-violet-400" }) : null,
-                              ),
-                              h.div.class("text-[11px] text-muted-foreground mt-1").children(
-                                "Optional per-provider API key encrypted at rest with AES-256-GCM in a dedicated keyfile.",
-                              ),
-                            ),
+                          authModeTile("oauth", {
+                            title: "OAuth Subscription (Recommended)",
+                            text: "Uses your existing CLI subscription via OAuth. Credentials stay in the CLI native store.",
+                            picked: "border-emerald-500/60 bg-emerald-500/10",
+                            mark: Icon(h, BadgeCheckIcon, { class: "size-4 text-emerald-400" }),
+                          }),
+                          authModeTile("api_key", {
+                            title: "BYOK API Key (Stored Separately)",
+                            text: "Optional per-provider API key encrypted at rest with AES-256-GCM in a dedicated keyfile.",
+                            picked: "border-violet-500/60 bg-violet-500/10",
+                            mark: Icon(h, LockKeyholeIcon, { class: "size-4 text-violet-400" }),
+                          }),
                         ),
                       ),
 
-                      // OAuth Setup Panel (T3 Code flow)
                       activeMode === "oauth" && selected.protocol !== "openai-compat"
                         ? h.div.class("rounded-lg border border-border/70 bg-zinc-900/40 p-4 space-y-3").children(
                             h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -573,7 +479,6 @@ export const ProvidersPage = Html.component({
                           )
                         : null,
 
-                      // Separate Encrypted BYOK API Key Panel
                       activeMode === "api_key"
                         ? h.div.class("rounded-lg border border-violet-500/30 bg-violet-500/5 p-4 space-y-3").children(
                             h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -609,34 +514,11 @@ export const ProvidersPage = Html.component({
                           )
                         : null,
 
-                      // Common model / endpoint / multi-account homePath overrides
                       h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                        h.div.class("space-y-1").children(
-                          h.label.class("text-[11px] font-medium text-muted-foreground").children("Default Model"),
-                          Input(h, {
-                            class: "h-8 text-xs font-mono bg-zinc-900",
-                            props: { value: modelVal },
-                            onUpdate: ({ value }) => ProvidersMsg.DefaultModelChanged({ value }),
-                            }).attr("placeholder", "e.g. sonnet, auto, gpt-5.4-codex"),
-                        ),
-                        h.div.class("space-y-1").children(
-                          h.label.class("text-[11px] font-medium text-muted-foreground").children(
-                            activeMode === "api_key"
-                              ? "Custom Base URL (optional)"
-                              : "Custom CLI Home Dir (multi-account OAuth)",
-                          ),
-                          activeMode === "api_key"
-                            ? Input(h, {
-                                class: "h-8 text-xs font-mono bg-zinc-900",
-                                props: { value: baseUrlVal },
-                                onUpdate: ({ value }) => ProvidersMsg.BaseUrlChanged({ value }),
-                                }).attr("placeholder", "https://openrouter.ai/api/v1")
-                            : Input(h, {
-                                class: "h-8 text-xs font-mono bg-zinc-900",
-                                props: { value: homeVal },
-                                onUpdate: ({ value }) => ProvidersMsg.HomePathChanged({ value }),
-                                }).attr("placeholder", "Leave blank for default CLI home"),
-                        ),
+                        TextField(h, { label: "Default Model", value: form.defaultModelInput, onChange: ProvidersMsg.DefaultModelChanged, placeholder: "e.g. sonnet, auto, gpt-5.4-codex", mono: true }),
+                        activeMode === "api_key"
+                          ? TextField(h, { label: "Custom Base URL (optional)", value: form.baseUrlInput, onChange: ProvidersMsg.BaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true })
+                          : TextField(h, { label: "Custom CLI Home Dir (multi-account OAuth)", value: form.homePathInput, onChange: ProvidersMsg.HomePathChanged, placeholder: "Leave blank for default CLI home", mono: true }),
                       ),
 
                       h.div.class("flex justify-end pt-1").children(
@@ -651,7 +533,6 @@ export const ProvidersPage = Html.component({
               : null,
           ),
 
-          // Standardized FormModal for "+ Add Provider"
           FormModal(h, {
             open: model.addOpen,
             title: "Add Provider Instance",
@@ -660,97 +541,27 @@ export const ProvidersPage = Html.component({
             onClose: ProvidersMsg.CloseAddModal(),
             body: h.div.class("space-y-3").children(
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] font-medium text-muted-foreground").children("Provider ID"),
-                  Input(h, {
-                    class: "h-8 text-xs font-mono bg-zinc-900",
-                    props: { value: model.addId },
-                    onUpdate: ({ value }) => ProvidersMsg.AddIdChanged({ value }),
-                    }).attr("placeholder", "e.g. openrouter-fast or claude-team"),
-                ),
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] font-medium text-muted-foreground").children("Display Name"),
-                  Input(h, {
-                    class: "h-8 text-xs bg-zinc-900",
-                    props: { value: model.addName },
-                    onUpdate: ({ value }) => ProvidersMsg.AddNameChanged({ value }),
-                    }).attr("placeholder", "e.g. OpenRouter Fast"),
-                ),
+                TextField(h, { label: "Provider ID", value: model.addId, onChange: ProvidersMsg.AddIdChanged, placeholder: "e.g. openrouter-fast or claude-team", mono: true }),
+                TextField(h, { label: "Display Name", value: model.addName, onChange: ProvidersMsg.AddNameChanged, placeholder: "e.g. OpenRouter Fast" }),
               ),
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] font-medium text-muted-foreground").children("Protocol"),
-                  h.select
-                    .class(SELECT_CLASS)
-                    .prop("value", model.addProtocol)
-                    .on("change", ({ value }) => ProvidersMsg.AddProtocolChanged({ value }))
-                    .children(
-                      PROTOCOL_OPTIONS.map((opt) =>
-                        h.option.key(opt.value).attr("value", opt.value).children(opt.label),
-                      ),
-                    ),
-                ),
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] font-medium text-muted-foreground").children("Auth Mode"),
-                  h.select
-                    .class(SELECT_CLASS)
-                    .prop("value", model.addAuthMode)
-                    .on("change", ({ value }) => ProvidersMsg.AddAuthModeChanged({ value: value === "oauth" ? "oauth" : "api_key" }))
-                    .children(
-                      h.option.attr("value", "api_key").children("BYOK API Key (Encrypted)"),
-                      h.option.attr("value", "oauth").children("OAuth Subscription (CLI)"),
-                    ),
-                ),
+                SelectField(h, { label: "Protocol", value: model.addProtocol, onChange: ProvidersMsg.AddProtocolChanged, options: PROTOCOL_OPTIONS }),
+                SelectField(h, {
+                  label: "Auth Mode",
+                  value: model.addAuthMode,
+                  onChange: ({ value }) => ProvidersMsg.AddAuthModeChanged({ value: value === "oauth" ? "oauth" : "api_key" }),
+                  options: AUTH_MODE_OPTIONS,
+                }),
               ),
               model.addAuthMode === "api_key"
-                ? h.div.class("space-y-1").children(
-                    h.label.class("text-[11px] font-medium text-muted-foreground").children(
-                      "API Key (stored encrypted separately)",
-                    ),
-                    Input(h, {
-                      class: "h-8 text-xs font-mono bg-zinc-900",
-                      props: { value: model.addApiKey },
-                      onUpdate: ({ value }) => ProvidersMsg.AddApiKeyChanged({ value }),
-                      }).attrs({ type: "password", placeholder: "sk-..." }),
-                  )
-                : h.div.class("space-y-1").children(
-                    h.label.class("text-[11px] font-medium text-muted-foreground").children(
-                      "Dedicated OAuth Home Path (optional)",
-                    ),
-                    Input(h, {
-                      class: "h-8 text-xs font-mono bg-zinc-900",
-                      props: { value: model.addHomePath },
-                      onUpdate: ({ value }) => ProvidersMsg.AddHomePathChanged({ value }),
-                      }).attr("placeholder", "~/.claude-team"),
-                  ),
+                ? TextField(h, { label: "API Key (stored encrypted separately)", value: model.addApiKey, onChange: ProvidersMsg.AddApiKeyChanged, placeholder: "sk-...", mono: true, secret: true })
+                : TextField(h, { label: "Dedicated OAuth Home Path (optional)", value: model.addHomePath, onChange: ProvidersMsg.AddHomePathChanged, placeholder: "~/.claude-team", mono: true }),
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] font-medium text-muted-foreground").children("Default Model"),
-                  Input(h, {
-                    class: "h-8 text-xs font-mono bg-zinc-900",
-                    props: { value: model.addModel },
-                    onUpdate: ({ value }) => ProvidersMsg.AddModelChanged({ value }),
-                    }).attr("placeholder", "e.g. gpt-4o-mini"),
-                ),
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] font-medium text-muted-foreground").children("Base URL (optional)"),
-                  Input(h, {
-                    class: "h-8 text-xs font-mono bg-zinc-900",
-                    props: { value: model.addBaseUrl },
-                    onUpdate: ({ value }) => ProvidersMsg.AddBaseUrlChanged({ value }),
-                    }).attr("placeholder", "https://openrouter.ai/api/v1"),
-                ),
+                TextField(h, { label: "Default Model", value: model.addModel, onChange: ProvidersMsg.AddModelChanged, placeholder: "e.g. gpt-4o-mini", mono: true }),
+                TextField(h, { label: "Base URL (optional)", value: model.addBaseUrl, onChange: ProvidersMsg.AddBaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true }),
               ),
             ),
-            footer: h.div.class("flex items-center justify-end gap-2").children(
-              Button(h, { variant: "ghost", size: "xs" })
-                .on("click", () => ProvidersMsg.CloseAddModal())
-                .children("Cancel"),
-              Button(h, { variant: "default", size: "xs" })
-                .prop("disabled", model.busy || !model.addId.trim())
-                .on("click", () => ProvidersMsg.SubmitAddProvider())
-                .children("Add Provider"),
-            ),
+            footer: FormActions(h, { onCancel: ProvidersMsg.CloseAddModal(), onSubmit: ProvidersMsg.SubmitAddProvider(), submit: "Add Provider", disabled: model.busy || !model.addId.trim() }),
           }),
         );
       },

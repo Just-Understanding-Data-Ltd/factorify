@@ -8,10 +8,9 @@ export interface SortableColumn<Row> {
 export const sortDataTableRows = <Row>(
   rows: ReadonlyArray<Row>,
   columns: ReadonlyArray<SortableColumn<Row>>,
-  sortKey: string | null,
+  sortKey: string,
   sortDir: SortDirection,
 ): ReadonlyArray<Row> => {
-  if (!sortKey) return rows;
   const col = columns.find((c) => c.id === sortKey);
   if (!col?.sortValue) return rows;
   const getter = col.sortValue;
@@ -29,24 +28,15 @@ export const sortDataTableRows = <Row>(
   });
 };
 
-export const paginateOffsetRows = <Row>(
-  rows: ReadonlyArray<Row>,
-  page: number,
-  pageSize: number,
-): {
-  readonly items: ReadonlyArray<Row>;
-  readonly page: number;
-  readonly pageCount: number;
-  readonly totalCount: number;
-} => {
-  const safeSize = Math.max(1, pageSize);
-  const pageCount = Math.max(1, Math.ceil(rows.length / safeSize));
-  const clampedPage = Math.max(1, Math.min(pageCount, page));
-  const start = (clampedPage - 1) * safeSize;
-  return {
-    items: rows.slice(start, start + safeSize),
-    page: clampedPage,
-    pageCount,
-    totalCount: rows.length,
-  };
+/** The rows with the query in one of their words, whatever its case; all of them for an empty query. */
+export const rowsMatching = <Row>(rows: ReadonlyArray<Row>, query: string, words: (row: Row) => ReadonlyArray<string | null | undefined>): ReadonlyArray<Row> => {
+  const wanted = query.trim().toLowerCase();
+  return wanted ? rows.filter((row) => words(row).some((word) => word?.toLowerCase().includes(wanted))) : rows;
+};
+
+/** One page of the rows; a page past the end is the last one. */
+export const paginateOffsetRows = <Row>(rows: ReadonlyArray<Row>, page: number, pageSize: number) => {
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const clamped = Math.max(1, Math.min(pageCount, page));
+  return { items: rows.slice((clamped - 1) * pageSize, clamped * pageSize), page: clamped, pageCount };
 };

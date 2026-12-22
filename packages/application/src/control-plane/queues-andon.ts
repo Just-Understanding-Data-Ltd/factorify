@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { closeWaitingMessages } from "@tx-agent-kit/agents";
 import { makeAlerts } from "@tx-agent-kit/audit";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
@@ -27,6 +26,7 @@ import {
   transitionRun,
   UNSUCCESSFUL_RUN_STATUSES,
 } from "@tx-agent-kit/factory-runs";
+import { newId, parseJsonObject } from "@tx-agent-kit/runtime";
 import type { AlertNotifier, EventBus } from "./adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { ExecutionRepo } from "./db/execution-repo";
@@ -38,13 +38,6 @@ import { completionFailureKind } from "./worker-runtime";
 import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
 
 const MAX_BATCH_ITEMS = 500;
-
-
-const decodePayloadObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
-
-/** An item's payload as an object of JSON values; anything else (invalid JSON, an array, a scalar) is empty. */
-const safeParsePayload = (raw: string): Schema.JsonObject =>
-  Option.getOrElse(decodePayloadObject(raw), () => ({}));
 
 /** The fields of the completing run that the completion reads. */
 const CompletingRunRows = Schema.Array(
@@ -208,12 +201,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               duplicateRunIds.push(String(existing["id"]));
               continue;
             }
-            const runId = item.runId ?? `run_${randomUUID().slice(0, 12)}`;
+            const runId = item.runId ?? newId("run");
             // The arm's config travels with the run so the worker applies the arm's treatment.
             const { armId, config: armConfig } = resolveRunArm(deps.db.orm, body.factoryId, body.armId ?? "auto");
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
-              ...safeParsePayload(item.payloadJson),
+              ...parseJsonObject(item.payloadJson),
               factoryId: body.factoryId,
               armId,
               priority,
@@ -228,7 +221,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               runConfig,
               runConfigSha256,
               config: armConfig,
-              payload: safeParsePayload(item.payloadJson),
+              payload: parseJsonObject(item.payloadJson),
             });
             insertQueuedRootRun(deps.db.orm, {
               id: runId,

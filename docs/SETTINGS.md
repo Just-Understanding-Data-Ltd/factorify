@@ -11,11 +11,14 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 | `FACTORIFY_SQLITE_PATH`, `FACTORIFY_CONFIG_PATH` | control plane | Where the database and settings live |
 | `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
+| `FACTORIFY_SECRETS_KEY` | control plane | The key that encrypts saved provider keys and webhook secrets, as 64 hex characters. Default: the file `~/.config/factorify/secrets.key`, made at the first start. With another key, what is already saved cannot be read |
 | `FACTORIFY_URL` | CLI | The control plane to talk to |
 | `FACTORIFY_CONTROL_PLANE_URL` | worker | The control plane to work for. Default `http://127.0.0.1:4310` |
 | `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2. The control plane's default is `artifacts` beside its database. Set it on a worker only when both share that folder |
 | `FACTORIFY_VERTICALS_DIR` | both | Where your factories live. Default `verticals` |
 | `FACTORIFY_LANES` | worker | How much of each kind of work it does at once |
+| `FACTORIFY_WORKER_NAME` | worker | Tells two workers on one machine apart. It is part of the worker's id |
+| `FACTORIFY_HOST_SLUG` | worker | The machine's name, shown for the worker and part of its id. Default: the host name |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |
 | `ELEVENLABS_API_KEY` | worker | Lets it make speech, sound effects and music |
 | `RESEND_API_KEY` | control plane | Emails alerts, once both `[alerts]` addresses are set |

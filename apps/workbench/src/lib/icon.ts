@@ -1,5 +1,5 @@
 import type { Html } from "effect/ui/html"
-import { cn } from "@wb/lib/utils"
+import { type ClassOption, cn } from "@wb/lib/utils"
 
 /** One icon's drawing: its box, whether it is stroked or filled, and its shapes. */
 export interface IconData {
@@ -18,7 +18,7 @@ const paint = (data: IconData) => ({
 })
 
 /**
- * An icon from `@/lib/icons`, drawn with `h`. Decorative
+ * An icon from `@wb/lib/icons`, drawn with `h`. Decorative
  * (`aria-hidden`) and in the text colour. Its container sizes it, as
  * `[&_svg:not([class*='size-'])]:size-4` does, unless `class` sets a size.
  *
@@ -27,15 +27,16 @@ const paint = (data: IconData) => ({
 export const Icon = <Msg>(
   h: Html.H<Msg>,
   icon: IconData,
-  options: { readonly class?: string | undefined } = {}
-) => {
-  const svg = h.svg.class(cn(options.class)).attrs({
-    xmlns: "http://www.w3.org/2000/svg",
-    width: "24",
-    height: "24",
-    "aria-hidden": "true",
-    "data-icon": ""
-  })
-  const shapes = (data: IconData) => data.nodes.map(([tag, attrs], index) => h.el(tag).key(String(index)).attrs(attrs))
-  return svg.attrs(paint(icon)).children(shapes(icon))
-}
+  options: ClassOption = {}
+) =>
+  h.svg
+    .class(cn(options.class))
+    .attrs({
+      xmlns: "http://www.w3.org/2000/svg",
+      width: "24",
+      height: "24",
+      "aria-hidden": "true",
+      "data-icon": ""
+    })
+    .attrs(paint(icon))
+    .children(icon.nodes.map(([tag, attrs], index) => h.el(tag).key(String(index)).attrs(attrs)))

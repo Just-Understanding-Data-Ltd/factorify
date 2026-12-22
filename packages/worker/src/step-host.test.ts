@@ -5,10 +5,10 @@ import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/con
 import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
 import type { HostTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
-import { run } from "@tx-agent-kit/testing/testing";
+import { failureOf, fakeR2Config, must, openFakeR2, run } from "@tx-agent-kit/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { must, readJson, testServers } from "@factorify/control-plane/test-http";
+import { readJson, testServers } from "@factorify/control-plane/test-http";
 import { makeControlPlaneClient } from "./client";
 import { makeLaneKeeper } from "./lane-keeper";
 import { makeSpendLedger } from "./spend-ledger";
@@ -18,7 +18,6 @@ import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support"
 
 const { boot, tempDir } = testServers();
 const fake = fakeControlPlanes();
-const R2 = { accountId: "acc", bucket: "films", accessKeyId: "id", secretAccessKey: "s" };
 const folders: Array<string> = [];
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -56,7 +55,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
     client,
-    runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? { r2: R2 } : {}) },
+    runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? { r2: fakeR2Config } : {}) },
     lanes,
     signal: abort.signal,
     spendLimits: options.spendLimits,
@@ -86,26 +85,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   return { srv, base, dir, runId, client, ledger, abort, host, lanes, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
-/** What a step's work failed with. */
-const failure = async <A, E>(effect: Effect.Effect<A, E>): Promise<E> => {
-  const result = await run(Effect.result(effect));
-  if (result._tag === "Success") throw new Error("Expected a failure");
-  return result.failure;
-};
 const node = (body: string) => [process.execPath, "-e", `const fs=require("node:fs");${body}`] as const;
-
-/** R2 that answers every upload with this status; everything else goes where it was going. */
-const fakeR2 = (status: number): ReadonlyArray<string> => {
-  const stored: Array<string> = [];
-  const elsewhere = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    if (url.hostname !== "acc.r2.cloudflarestorage.com") return elsewhere(input, init);
-    stored.push(url.pathname);
-    return Promise.resolve(new Response("", { status }));
-  });
-  return stored;
-};
 
 /** A `claude` that takes a while, then answers with the question it was given, in a conversation of its own. */
 const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s","result":"Answer to: %s"}\\n' "$$" "$q"`): string => {
@@ -182,13 +162,13 @@ describe("asking an agent", () => {
     expect(thread).toEqual({ agent: "writer", instanceId: "claude", model: "opus", reasoning: "high", sessionId: thread.sessionId, turn: 1 });
     expect(readFileSync(calls, "utf8")).toMatch(/opus.*--effort high|--effort high.*opus/);
     expect((await run(askAgent({ instanceId: "claude", prompt: "two" }))).thread).toMatchObject({ model: "sonnet" });
-    expect(await failure(askAgent({ instanceId: "claude", model: "opus", reasoning: "max", prompt: "three" }))).toMatchObject({ signature: "agent_setting_unsupported" });
+    expect(await failureOf(askAgent({ instanceId: "claude", model: "opus", reasoning: "max", prompt: "three" }))).toMatchObject({ signature: "agent_setting_unsupported" });
   });
 
   it("sends the run to a worker that has the agent when this one has not", async () => {
     const calls = fakeClaude();
     const { step } = await claimed({ agents: ["agent:codex"] });
-    expect(await failure((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "agent_unavailable", needs: ["agent:claude"] });
+    expect(await failureOf((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "agent_unavailable", needs: ["agent:claude"] });
     expect(existsSync(calls)).toBe(false);
   });
 
@@ -255,7 +235,7 @@ describe("asking an agent", () => {
   it("says when a provider has no room, so that the step can be tried again", async () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
     const { step } = await claimed();
-    expect(await failure((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
+    expect(await failureOf((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
   });
 
   // @spec INV-WF-036
@@ -289,14 +269,14 @@ describe("asking an agent", () => {
   it("refuses a paid agent when the run had spent its limit before this step", async () => {
     const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
     const { askAgent } = await step("draft", 300);
-    expect((await failure(askAgent({ instanceId: "openai-compat", prompt: "one" }))).signature).toMatch(/^spend_refused:/);
+    expect((await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).signature).toMatch(/^spend_refused:/);
   });
 
   it("refuses a paid agent once the run's steps have spent its limit, reported or not", async () => {
     const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
     const { runCommand, addCost } = await step("voice");
     const spend = (millicents: number) => run(runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:${millicents}}))`) }));
-    const ask = async () => failure((await step("draft")).askAgent({ instanceId: "openai-compat", prompt: "one" }));
+    const ask = async () => failureOf((await step("draft")).askAgent({ instanceId: "openai-compat", prompt: "one" }));
     await spend(100);
     await run(addCost({ millicents: 50 }));
     expect(await ask()).toMatchObject({ signature: "agent_not_configured" });
@@ -308,7 +288,7 @@ describe("asking an agent", () => {
     fakeClaude();
     const { step } = await claimed({ spendLimits: { perRunMaxMillicents: null, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 0 } });
     const { askAgent } = await step("draft");
-    expect(await failure(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "spend_refused:provider-blocked" });
+    expect(await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "spend_refused:provider-blocked" });
     expect(await run(askAgent({ instanceId: "claude", prompt: "two" }))).toMatchObject({ text: "Answer to: two" });
   });
 
@@ -468,7 +448,7 @@ describe("carrying on a conversation", () => {
     talking();
     const { step } = await claimed();
     const thread = { ...ask, sessionId: "elsewhere", turn: 1 };
-    expect(await failure((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).toMatchObject({ signature: "agent_thread_missing" });
+    expect(await failureOf((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).toMatchObject({ signature: "agent_thread_missing" });
   });
 });
 
@@ -492,15 +472,15 @@ describe("running a command", () => {
   it("may be tried again after exit 75, and not after any other failure", async () => {
     const { step, costs } = await claimed();
     const { runCommand } = await step("make");
-    expect(await failure(runCommand({ command: node(`process.exit(75)`) }))).toMatchObject({ signature: "command_exit_75", retryable: true });
-    const refused = await failure(runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:7}));process.stderr.write("no paper");process.exit(3)`) }));
+    expect(await failureOf(runCommand({ command: node(`process.exit(75)`) }))).toMatchObject({ signature: "command_exit_75", retryable: true });
+    const refused = await failureOf(runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:7}));process.stderr.write("no paper");process.exit(3)`) }));
     // It cost what it cost.
     expect(costs).toEqual([["make", 7, undefined]]);
     expect(refused).toMatchObject({ signature: "command_exit_3" });
     expect(refused.message).toContain("no paper");
     expect(refused.retryable).toBeUndefined();
-    expect(await failure(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }))).toMatchObject({ signature: "command_timeout" });
-    expect(await failure(runCommand({ command: node(`process.kill(process.pid,"SIGKILL")`) }))).toMatchObject({ signature: "command_exit_137" });
+    expect(await failureOf(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }))).toMatchObject({ signature: "command_timeout" });
+    expect(await failureOf(runCommand({ command: node(`process.kill(process.pid,"SIGKILL")`) }))).toMatchObject({ signature: "command_exit_137" });
   });
 
   it("is stopped with its step, and what it had spent is still owed", async () => {
@@ -554,7 +534,7 @@ describe("publishing a file", () => {
     writeFileSync(secret, "secret");
     symlinkSync(secret, join(folder, "link.txt"));
     for (const path of [secret, "../../../secret.txt", "link.txt", ".", "missing.txt"]) {
-      expect(await failure(publishFile(path)), path).toMatchObject({ signature: "artifact_missing" });
+      expect(await failureOf(publishFile(path)), path).toMatchObject({ signature: "artifact_missing" });
     }
   });
 
@@ -566,30 +546,33 @@ describe("publishing a file", () => {
     // Something else is where the run's folder should be.
     mkdirSync(join(dir, "artifacts"), { recursive: true });
     writeFileSync(join(dir, "artifacts", runId), "");
-    expect(await failure(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_copied", retryable: true });
+    expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "artifact_not_copied", retryable: true });
   });
 
   // @spec INV-WF-034
   it("may be tried again when R2 does not take the file, which stays in the run's folder", async () => {
-    fakeR2(503);
+    const r2 = await openFakeR2();
+    r2.behaviour.refuse = () => 503;
+    vi.stubGlobal("fetch", r2.fetch);
     const { step } = await claimed({ r2: true });
     const { publishFile, folder } = await step("page");
     writeFileSync(join(folder, "page.md"), "# Tea");
-    expect(await failure(publishFile("page.md"))).toMatchObject({ signature: "r2_backup_failed", retryable: true });
+    expect(await failureOf(publishFile("page.md"))).toMatchObject({ signature: "r2_backup_failed", retryable: true });
     expect(readFileSync(join(folder, "page.md"), "utf8")).toBe("# Tea");
   });
 
   // An attempt that has lost its lease may still be uploading when its replacement publishes.
   // @spec INV-WF-033
   it("keeps the files of two attempts apart in R2, also under one name", async () => {
-    const stored = fakeR2(200);
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
     for (const attempts of [1, 2]) {
       const { step } = await claimed({ r2: true, attempts });
       const { publishFile, folder } = await step("page");
       writeFileSync(join(folder, "page.md"), "# Tea");
       const { uri } = await run(publishFile("page.md"));
-      expect(uri).toMatch(new RegExp(`^r2://films/runs/run_host_[0-9_]+/attempt-${attempts}/page-page-`));
-      expect(`r2:/${stored.at(-1)}`).toBe(uri);
+      expect(uri).toMatch(new RegExp(`^r2://media/runs/run_host_[0-9_]+/attempt-${attempts}/page-page-`));
+      expect(`r2://media/${r2.uploads().at(-1)}`).toBe(uri);
     }
   });
 
@@ -598,7 +581,7 @@ describe("publishing a file", () => {
     const { publishFile, folder } = await step("page");
     writeFileSync(join(folder, "page.md"), "# Tea");
     srv.db.raw.prepare(`UPDATE factory_runs SET leased_by_worker = 'w2' WHERE id = ?`).run(runId);
-    const refused = await failure(publishFile("page.md"));
+    const refused = await failureOf(publishFile("page.md"));
     expect(refused).toMatchObject({ signature: "artifact_upload_failed" });
     expect(refused.retryable).toBeUndefined();
   });

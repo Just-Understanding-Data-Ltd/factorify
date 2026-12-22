@@ -1,8 +1,8 @@
 import type { Html } from "effect/ui/html"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@wb/lib/utils"
+import { type ClassOption, cn } from "@wb/lib/utils"
 
-export const badgeVariants = cva(
+const badgeVariants = cva(
   "h-5 gap-1 rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium transition-all has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3! group/badge inline-flex w-fit shrink-0 items-center justify-center overflow-hidden whitespace-nowrap focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none",
   {
     variants: {
@@ -21,15 +21,8 @@ export const badgeVariants = cva(
   }
 )
 
-export type BadgeVariants = VariantProps<typeof badgeVariants>
-
-/**
- * A small label: `Badge(h, { variant: "secondary" }).children("New")`.
- *
- * For a link that looks like a badge, use the classes on their own:
- * `h.a.class(badgeVariants({ variant: "outline" })).attr("href", "/changelog")`.
- */
-export const Badge = <Msg>(h: Html.H<Msg>, options: BadgeVariants & { readonly class?: string | undefined } = {}) =>
+/** A small label: `Badge(h, { variant: "secondary" }).children("New")`. */
+export const Badge = <Msg>(h: Html.H<Msg>, options: VariantProps<typeof badgeVariants> & ClassOption = {}) =>
   h.span
     .class(cn(badgeVariants({ variant: options.variant }), options.class))
     .attrs({ "data-slot": "badge", "data-variant": options.variant ?? "default" })

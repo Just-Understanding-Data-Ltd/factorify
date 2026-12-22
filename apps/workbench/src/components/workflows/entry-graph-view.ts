@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent } from "@wb/components/ui/card";
+import { EmptyNote } from "@wb/components/ui/empty";
 import { type EntryActions, EntryDetail, entryKindLabel } from "@wb/components/workflows/entry-detail";
 import { GraphCanvas, type GraphDrawing, GraphToolbar } from "@wb/components/workflows/graph-canvas";
 import { buildEntryGraph } from "@wb/domain/entry-graph";
@@ -48,9 +49,7 @@ export const EntryGraphView = <Msg>(
   const current = currentEntries(opts.entries);
   const selected = current.find((entry) => entry.name === opts.selectedName) ?? entryInFocus(current);
   if (selected === null) {
-    return h.div.class("rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground").children(
-      "This run has not started anything yet. Its graph grows as it goes.",
-    );
+    return EmptyNote(h, "This run has not started anything yet. Its graph grows as it goes.");
   }
   return h.div.class("space-y-4").children(
     GraphToolbar(h, {

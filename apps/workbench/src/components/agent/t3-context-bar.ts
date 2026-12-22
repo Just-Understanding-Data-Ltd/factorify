@@ -1,12 +1,10 @@
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
-import { computeContextUsage, type ContextUsageSummary } from "@wb/domain/context-usage";
+import type { ContextUsageSummary } from "@wb/domain/context-usage";
 import { Icon } from "@wb/lib/icon";
 import { LoaderIcon, SparklesIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
-
-export { computeContextUsage, type ContextUsageSummary };
 
 const fmtK = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n));
 

@@ -78,11 +78,26 @@ const renderNavList = <Msg>(
   );
 };
 
+const settingsLinks = <Msg>(h: Html.H<Msg>, route: WorkbenchRouteValue, paddingX: string, onNavigate: (target: WorkbenchRouteValue) => Msg) =>
+  WORKBENCH_SETTINGS_ITEMS.map((item) =>
+    h.a
+      .key(item.id)
+      .attr("href", item.href)
+      .class(
+        cn(
+          "flex items-center gap-2 rounded-md py-1.5 text-xs transition-colors",
+          paddingX,
+          item.isActive(route) ? "bg-accent text-accent-foreground font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+        ),
+      )
+      .on("click", () => onNavigate(item.route()), { preventDefault: true })
+      .children(Icon(h, item.icon, { class: "size-3.5 shrink-0" }), h.span.children(item.label)),
+  );
+
 export const WorkbenchShell = <Msg, R>(
   h: Html.H<Msg>,
   opts: {
     readonly route: WorkbenchRouteValue;
-    readonly sseConnected: boolean;
     readonly pendingApprovals: number;
     readonly mobileDrawerOpen: boolean;
     readonly settingsMenuOpen: boolean;
@@ -94,7 +109,6 @@ export const WorkbenchShell = <Msg, R>(
   },
 ) =>
   h.div.class("min-h-screen bg-[#09090b] text-foreground flex flex-col lg:flex-row overflow-x-clip").children(
-    // Desktop Sidebar (lg and up)
     h.aside
       .class("hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-border/70 bg-zinc-950/90")
       .children(
@@ -107,7 +121,6 @@ export const WorkbenchShell = <Msg, R>(
               h.span.class("size-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"),
               h.span.children("Factorify"),
             ),
-
         ),
         renderNavList(h, opts.route, opts.pendingApprovals, opts.onNavigate),
         h.div.class("relative px-3 py-2.5 border-t border-border/60").children(
@@ -119,25 +132,7 @@ export const WorkbenchShell = <Msg, R>(
                   h.div.class("px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground").children(
                     "System Logs & Settings",
                   ),
-                  WORKBENCH_SETTINGS_ITEMS.map((item) => {
-                    const active = item.isActive(opts.route);
-                    return h.a
-                      .key(item.id)
-                      .attr("href", item.href)
-                      .class(
-                        cn(
-                          "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
-                          active
-                            ? "bg-accent text-accent-foreground font-medium"
-                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                        ),
-                      )
-                      .on("click", () => opts.onNavigate(item.route()), { preventDefault: true })
-                      .children(
-                        Icon(h, item.icon, { class: "size-3.5 shrink-0" }),
-                        h.span.children(item.label),
-                      );
-                  }),
+                  settingsLinks(h, opts.route, "px-2", opts.onNavigate),
                 )
             : null,
           h.div.class("flex items-center justify-between gap-2").children(
@@ -157,12 +152,10 @@ export const WorkbenchShell = <Msg, R>(
                 Icon(h, SettingsIcon, { class: "size-4 shrink-0" }),
                 h.span.children("Settings"),
               ),
-
           ),
         ),
       ),
 
-    // Mobile Top Header (Hamburger + Brand + Page Title, NO bottom tab bar)
     h.header
       .class("lg:hidden sticky top-0 z-40 h-13 px-3 flex items-center justify-between border-b border-border/70 bg-zinc-950/95 backdrop-blur-md")
       .children(
@@ -179,10 +172,8 @@ export const WorkbenchShell = <Msg, R>(
           h.span.class("text-muted-foreground text-xs").children("/"),
           h.span.class("text-xs text-muted-foreground truncate").children(pageTitleForRoute(opts.route)),
         ),
-
       ),
 
-    // Mobile Left Slide-Out Drawer (only visible when toggled)
     opts.mobileDrawerOpen
       ? h.div.class("lg:hidden fixed inset-0 z-50 flex").attrs({ "data-mobile-drawer": "true" }).children(
           h.div
@@ -205,27 +196,12 @@ export const WorkbenchShell = <Msg, R>(
                 Icon(h, SettingsIcon, { class: "size-3" }),
                 "Settings & Logs",
               ),
-              WORKBENCH_SETTINGS_ITEMS.map((item) =>
-                h.a
-                  .key(item.id)
-                  .attr("href", item.href)
-                  .class(
-                    cn(
-                      "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs transition-colors",
-                      item.isActive(opts.route)
-                        ? "bg-accent text-accent-foreground font-medium"
-                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                    ),
-                  )
-                  .on("click", () => opts.onNavigate(item.route()), { preventDefault: true })
-                  .children(Icon(h, item.icon, { class: "size-3.5 shrink-0" }), h.span.children(item.label)),
-              ),
+              settingsLinks(h, opts.route, "px-2.5", opts.onNavigate),
             ),
           ),
         )
       : null,
 
-    // Main Content Area
     h.main.class("flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6").children(
       opts.content,
     ),

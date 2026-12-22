@@ -1,8 +1,8 @@
 import type { Html } from "effect/ui/html"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@wb/lib/utils"
+import { type ClassOption, cn } from "@wb/lib/utils"
 
-export const alertVariants = cva("grid gap-0.5 rounded-lg border px-2.5 py-2 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4 group/alert relative w-full", {
+const alertVariants = cva("grid gap-0.5 rounded-lg border px-2.5 py-2 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4 group/alert relative w-full", {
   variants: {
     variant: {
       default: "bg-card text-card-foreground",
@@ -14,18 +14,12 @@ export const alertVariants = cva("grid gap-0.5 rounded-lg border px-2.5 py-2 tex
   }
 })
 
-export type AlertVariants = VariantProps<typeof alertVariants>
-
-interface ClassOption {
-  readonly class?: string | undefined
-}
-
 /**
  * A callout for the user's attention, with an optional icon first.
  *
  * `Alert(h, { variant: "destructive" }).children(Icon(h, AlertCircleIcon), AlertTitle(h).children("Error"), AlertDescription(h).children("..."))`
  */
-export const Alert = <Msg>(h: Html.H<Msg>, options: AlertVariants & ClassOption = {}) =>
+export const Alert = <Msg>(h: Html.H<Msg>, options: VariantProps<typeof alertVariants> & ClassOption = {}) =>
   h.div
     .class(cn(alertVariants({ variant: options.variant }), options.class))
     .attrs({ "data-slot": "alert", role: "alert" })

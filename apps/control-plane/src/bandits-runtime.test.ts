@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { Schema } from "effect";
+import { must } from "@tx-agent-kit/testing/testing";
 import { describe, expect, it } from "vitest";
-import { must, postJson, readJson, testServers } from "./test-http";
+import { postJson, readJson, testServers } from "./test-http";
 
 describe("Two-level bandit endpoints and runtime telemetry", () => {
   const { boot } = testServers();

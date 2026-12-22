@@ -2,14 +2,14 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { reasoningOption } from "@tx-agent-kit/provider-core/model";
-import { failureOf, run } from "@tx-agent-kit/testing/testing";
+import { failureOf, parseJson, run } from "@tx-agent-kit/testing/testing";
 import { registerVerticalPlugin } from "../plugins";
 import { addStagesFactory } from "../run-workflow/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { createBanditArm, evaluateFunnel, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
 import { listFactories } from "./factories";
 import { listProviderQuotas, upsertProviderQuota } from "./quotas";
-import { fixedConfigStore, openUseCaseTestDeps, parseJson } from "./testing";
+import { fixedConfigStore, openUseCaseTestDeps } from "./testing";
 
 const setup = (config?: FactorifyConfig) => run(openUseCaseTestDeps(fixedConfigStore(config)));
 

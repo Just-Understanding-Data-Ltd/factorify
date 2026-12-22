@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeWorkflowSchedules } from "@tx-agent-kit/factories";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { must } from "@tx-agent-kit/testing/testing";
 import { tickSchedules } from "../maintenance";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
 import type { SqliteDb } from "./sqlite";
@@ -9,11 +10,6 @@ import { openTestDb } from "../use-cases/testing";
 
 // The factories domain's schedule service against the live control-plane DDL: overlap policies
 // read the runs a schedule created from factory_runs.
-
-const must = <A>(value: A | null | undefined, what: string): A => {
-  if (value === null || value === undefined) throw new Error(`Expected ${what}`);
-  return value;
-};
 
 const CATCH_UP_WINDOW_SEC = 3600;
 

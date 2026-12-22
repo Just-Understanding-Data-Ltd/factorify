@@ -40,6 +40,8 @@ export const fmtDateTime = (iso: string | null | undefined): string => {
 export const parseJsonSafe = <A>(schema: Schema.Decoder<A>, raw: string | null | undefined, fallback: NoInfer<A>): A =>
   raw ? Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(schema))(raw), () => fallback) : fallback;
 
+export const isJson = (text: string): boolean => Option.isSome(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text));
+
 export const prettyJson = (raw: string | null | undefined): string => {
   if (!raw) return "{}";
   const value = parseJsonSafe(Schema.UndefinedOr(Schema.Json), raw, undefined);

@@ -5,7 +5,8 @@ import {
   findCatalogEntry,
   makeControlPlaneClient,
 } from "@tx-agent-kit/application/control-plane/catalog";
-import { Enqueued, must, readJson, ScheduleCreated, testServers } from "./test-http";
+import { failureOf, must } from "@tx-agent-kit/testing/testing";
+import { Enqueued, readJson, ScheduleCreated, testServers } from "./test-http";
 
 /** Every request the client sends, by method and URL, passed on to the real fetch. */
 const recordingFetch = () => {
@@ -70,7 +71,7 @@ describe("control-plane client against the HTTP adapter", () => {
   it("fails with the status and the server's error body", async () => {
     const { base } = await boot();
     const client = makeControlPlaneClient({ baseUrl: base });
-    const error = await Effect.runPromise(Effect.flip(client.call(cp.schedules.getSchedule, { scheduleId: "missing" })));
+    const error = await failureOf(client.call(cp.schedules.getSchedule, { scheduleId: "missing" }));
     expect(error).toMatchObject({
       reason: "status",
       status: 404,
@@ -83,7 +84,7 @@ describe("control-plane client against the HTTP adapter", () => {
     const { base } = await boot({ workerBearerToken: "secret-tok" });
     const worker = { workerId: "w1", hostSlug: "studio", name: "Studio", capabilities: ["gpu:heavy"], workflows: ["article@1"] };
     const anonymous = makeControlPlaneClient({ baseUrl: base });
-    const refused = await Effect.runPromise(Effect.flip(anonymous.call(cp.workers.registerWorker, worker)));
+    const refused = await failureOf(anonymous.call(cp.workers.registerWorker, worker));
     expect(refused).toMatchObject({ reason: "status", status: 401, body: { code: "unauthorized" } });
 
     const authorised = makeControlPlaneClient({ baseUrl: base, headers: { Authorization: "Bearer secret-tok" } });
@@ -95,10 +96,10 @@ describe("control-plane client against the HTTP adapter", () => {
     const { sent, fetchImpl } = recordingFetch();
     const client = makeControlPlaneClient({ baseUrl: "http://127.0.0.1:9", fetch: fetchImpl });
     const entry = must(findCatalogEntry("schedules.create"), "schedules.create");
-    const missingCron = await Effect.runPromise(Effect.flip(client.call(entry, { name: "Nightly", factoryId: "f" })));
+    const missingCron = await failureOf(client.call(entry, { name: "Nightly", factoryId: "f" }));
     expect(missingCron.reason).toBe("input");
     expect(missingCron.message).toContain("schedules.create");
-    const missingPath = await Effect.runPromise(Effect.flip(client.call(cp.schedules.getSchedule, { scheduleId: "" })));
+    const missingPath = await failureOf(client.call(cp.schedules.getSchedule, { scheduleId: "" }));
     expect(missingPath.reason).toBe("input");
     const nestedQuery = await Effect.runPromise(
       Effect.flip(client.call(must(findCatalogEntry("runs.list"), "runs.list"), { factoryId: ["a", "b"] })),
@@ -110,7 +111,7 @@ describe("control-plane client against the HTTP adapter", () => {
   it("reports a control plane that does not answer as a transport failure", async () => {
     const { base, close } = await boot();
     await close();
-    const error = await Effect.runPromise(Effect.flip(makeControlPlaneClient({ baseUrl: base }).call(cp.queues.listQueues, {})));
+    const error = await failureOf(makeControlPlaneClient({ baseUrl: base }).call(cp.queues.listQueues, {}));
     expect(error).toMatchObject({ reason: "transport", status: 0, text: "" });
   });
 });

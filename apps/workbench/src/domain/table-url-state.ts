@@ -1,10 +1,8 @@
+import { Schema } from "effect";
 import type { SortDirection } from "./data-table-utils";
 import { optStr } from "./field-schemas";
 
-/**
- * Standard URL query parameters for every DataTable route so any filtered,
- * sorted, or paginated table view is 100% shareable via URL.
- */
+/** What every table keeps in the address, so that the view it shows can be shared. */
 export const TABLE_URL_SEARCH_FIELDS = {
   q: optStr,
   sort: optStr,
@@ -25,60 +23,44 @@ export interface TableUrlProps {
 
 export interface TableUrlState {
   readonly q: string;
-  readonly sortKey: string | null;
+  readonly sortKey: string;
   readonly sortDir: SortDirection;
   readonly page: number;
   readonly pageSize: number;
-  readonly cursor: string | undefined;
 }
 
-export const readTableUrlState = (
-  props: TableUrlProps,
-  defaults: {
-    readonly sortKey?: string | null;
-    readonly sortDir?: SortDirection;
-    readonly pageSize?: number;
-  } = {},
-): TableUrlState => {
-  const rawPage = Number.parseInt(props.page ?? "", 10);
-  const rawSize = Number.parseInt(props.pageSize ?? "", 10);
-  const sortDir: SortDirection =
-    props.dir === "asc" || props.dir === "desc" ? props.dir : (defaults.sortDir ?? "desc");
+/** What the address says of a table; it is ordered by `sortKey` while the address names no column. */
+export const readTableUrlState = (props: TableUrlProps, sortKey: string, sortDir: SortDirection = "desc"): TableUrlState => {
+  const page = Number.parseInt(props.page ?? "", 10);
+  const pageSize = Number.parseInt(props.pageSize ?? "", 10);
   return {
     q: props.q ?? "",
-    sortKey: props.sort !== undefined && props.sort.length > 0 ? props.sort : (defaults.sortKey ?? null),
-    sortDir,
-    page: Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1,
-    pageSize: Number.isFinite(rawSize) && rawSize > 0 ? Math.min(200, rawSize) : (defaults.pageSize ?? 25),
-    cursor: props.cursor || undefined,
+    sortKey: props.sort || sortKey,
+    sortDir: props.dir === "asc" || props.dir === "desc" ? props.dir : sortDir,
+    page: page > 0 ? page : 1,
+    pageSize: pageSize > 0 ? Math.min(200, pageSize) : 25,
   };
 };
 
-export const pickTableUrlProps = (search: TableUrlProps): Record<string, string> => {
-  const out: Record<string, string> = {};
-  if (search.q) out.q = search.q;
-  if (search.sort) out.sort = search.sort;
-  if (search.dir) out.dir = search.dir;
-  if (search.page) out.page = search.page;
-  if (search.pageSize) out.pageSize = search.pageSize;
-  if (search.cursor) out.cursor = search.cursor;
-  return out;
-};
+/** What a table asks the address to say, and whether that is a new place to go back from. A null takes its key out. */
+export const TableChange = Schema.Struct({
+  search: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  how: Schema.Literals(["push", "replace"]),
+});
+export type TableChange = typeof TableChange.Type;
 
-export const mergeUrlSearch = <T extends Record<string, string | undefined>>(
-  current: T,
-  patch: Partial<Record<keyof T, string | number | null | undefined>>,
-): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(current)) {
-    if (typeof v === "string" && v.length > 0) out[k] = v;
-  }
-  for (const [k, v] of Object.entries(patch)) {
-    if (v === undefined || v === null || String(v).length === 0) {
-      delete out[k];
-    } else {
-      out[k] = String(v);
-    }
-  }
-  return out;
-};
+/** A list that is read by cursor remembers the pages it came by: on to the page after `next`, or back when it is null. */
+export const turnPage = (history: ReadonlyArray<string>, cursor: string | undefined, next: string | null) =>
+  next === null ? { history: history.slice(0, -1), cursor: history.at(-1) } : { history: [...history, cursor ?? ""], cursor: next };
+
+interface SearchValues {
+  readonly [key: string]: string | null | undefined;
+}
+
+/** What an address's search says, less whatever is empty. */
+export const filled = (search: SearchValues): Record<string, string> =>
+  Object.fromEntries(Object.entries(search).flatMap(([key, value]) => (value ? [[key, value]] : [])));
+
+/** The address's search with `patch` laid over it; a null or an empty value takes its key out. */
+export const mergeUrlSearch = (current: SearchValues, patch: SearchValues): Record<string, string> =>
+  filled({ ...current, ...patch });

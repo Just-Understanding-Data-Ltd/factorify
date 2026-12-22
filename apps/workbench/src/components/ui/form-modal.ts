@@ -5,10 +5,7 @@ import { Icon, type IconData } from "@wb/lib/icon";
 import { XIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
 
-/**
- * Standardized Create / Action Modal across the Factorify Workbench.
- * Backdrop blur, sticky header with icon + subtitle + close X, scrollable bounded body, optional sticky footer.
- */
+/** A form over the page: its body scrolls between a title and a footer that stay in view. */
 export const FormModal = <Msg>(
   h: Html.H<Msg>,
   opts: {

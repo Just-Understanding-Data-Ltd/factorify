@@ -14,6 +14,8 @@ export const RunWaitsPanel = <Msg>(
 ) => {
   if (opts.waits.length === 0) return null;
   const stuck = opts.waits.some((wait) => wait.stuck);
+  const link = (label: string, message: Msg) =>
+    h.button.attr("type", "button").class("text-sky-400 hover:underline").on("click", () => message).children(label);
   return h.div
     .attrs({ "data-run-waits": "true", role: "status" })
     .class(
@@ -28,17 +30,9 @@ export const RunWaitsPanel = <Msg>(
         h.div.key(text).class("flex flex-wrap items-center gap-2").children(
           h.span.class(needsHelp ? "text-rose-200" : "text-foreground").children(text),
           childRunId !== undefined
-            ? h.button
-                .attr("type", "button")
-                .class("text-sky-400 hover:underline")
-                .on("click", () => opts.onOpenRun(childRunId))
-                .children("Open")
+            ? link("Open", opts.onOpenRun(childRunId))
             : entryName !== undefined
-              ? h.button
-                  .attr("type", "button")
-                  .class("text-sky-400 hover:underline")
-                  .on("click", () => opts.onSelectEntry(entryName))
-                  .children("Show")
+              ? link("Show", opts.onSelectEntry(entryName))
               : null,
           show === undefined ? null : JsonViewer(h, "To review", show, { class: "basis-full" }),
         ),

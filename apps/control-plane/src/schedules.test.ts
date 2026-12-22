@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
+import { must } from "@tx-agent-kit/testing/testing";
 import { describe, expect, it } from "vitest";
-import { must, postJson, readJson, ScheduleCreated, testServers } from "./test-http";
+import { postJson, readJson, ScheduleCreated, testServers } from "./test-http";
 
 const ScheduleTriggered = Schema.Struct({ outcome: Schema.String, createdRunIds: Schema.Array(Schema.String) });
 

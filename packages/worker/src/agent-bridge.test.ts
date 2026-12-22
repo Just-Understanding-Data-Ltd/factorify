@@ -2,8 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClaimSpendLimits, pendingOperatorTurn } from "@tx-agent-kit/application/control-plane/worker";
-import { must } from "@factorify/control-plane/test-http";
-import { tempDir } from "@tx-agent-kit/testing/testing";
+import { must, tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";

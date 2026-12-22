@@ -6,9 +6,9 @@
  * decoded with a schema.
  */
 import { sql } from "drizzle-orm";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { inFlightRunsByArm } from "@tx-agent-kit/factory-runs";
-import { decodeJsonObject, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { type ControlPlaneSqlite, parseJsonObject } from "@tx-agent-kit/runtime";
 import { selectOuterLoopArm, type ArmRole, type TwoLevelArmState } from "./evaluation-design";
 
 const ArmRow = Schema.Struct({
@@ -22,11 +22,6 @@ const ArmRow = Schema.Struct({
 type ArmRow = typeof ArmRow.Type;
 const ArmRows = Schema.Array(ArmRow);
 const PinnedArmRows = Schema.Array(Schema.Struct({ id: Schema.String, config_json: Schema.String }));
-
-
-/** A JSON object stored as text (an arm config or a schedule payload); anything else reads as {}. */
-export const parseJsonObject = (raw: string | null | undefined): Schema.JsonObject =>
-  Option.getOrElse(decodeJsonObject(raw || "{}"), () => ({}));
 
 /** A stable 32-bit seed from a key, so one delivery or schedule slot always samples the same way. */
 export const seedFromKey = (key: string): number => {

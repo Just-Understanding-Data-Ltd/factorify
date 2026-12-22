@@ -1,6 +1,5 @@
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { openTestDb, run } from "@tx-agent-kit/testing/testing";
+import { failureOf, openTestDb, run } from "@tx-agent-kit/testing/testing";
 import {
   currentAddress,
   listRunAttachmentArtifacts,
@@ -62,7 +61,7 @@ describe("run artifacts", () => {
     expect(Date.parse(generated.created_at)).not.toBeNaN();
 
     await run(runArtifacts.record(input({ id: "art_fixed", retentionClass: "attachment" })));
-    const error = await run(Effect.flip(runArtifacts.record(input({ id: "art_fixed" }))));
+    const error = await failureOf(runArtifacts.record(input({ id: "art_fixed" })));
     expect(error._tag).toBe("RunArtifactError");
     expect(error.code).toBe("conflict");
   });

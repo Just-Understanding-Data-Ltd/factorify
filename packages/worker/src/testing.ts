@@ -1,10 +1,11 @@
 /** Typed workflows from the queue to the finished file: a real control plane, real workers, and small programs for the rest. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { must, readJson, testServers } from "@factorify/control-plane/test-http";
+import { readJson, testServers } from "@factorify/control-plane/test-http";
 import { type Agent, ArtifactSchema, type Improve, type RubricCriterion, type WorkflowRef } from "@tx-agent-kit/sdk";
 import type { fakeR2Config } from "@tx-agent-kit/testing/testing";
 import { Effect, Fiber, Schedule, Schema } from "effect";
+import { must } from "@tx-agent-kit/testing/testing";
 import { afterEach, expect, vi } from "vitest";
 import { createWorker, type WorkerOptions } from "./create-worker";
 import { fakeProgram } from "./test-support";

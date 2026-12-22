@@ -68,7 +68,9 @@ const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) }
 const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
 const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
 
-type Input<C extends UseCaseContract> = C["input"]["Encoded"];
+/** `call` leaves out what is undefined, so an optional field may be given as undefined. */
+type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
+type Input<C extends UseCaseContract> = UndefinedToo<C["input"]["Encoded"]>;
 
 const toWorkbenchError = (path: string) => (error: ControlPlaneClientError) =>
   new WorkbenchApiError({
@@ -134,9 +136,9 @@ const uploadAttachment = (runId: string, file: File): Effect.Effect<AttachmentUp
 
 /** The run list's filters as the pages hold them; a query string carries its flags and limit as text. */
 type RunListParams = Omit<Input<typeof cp.runTelemetry.listRuns>, "rootsOnly" | "unannotatedOnly" | "limit"> & {
-  readonly rootsOnly?: boolean;
-  readonly unannotatedOnly?: boolean;
-  readonly limit?: number;
+  readonly rootsOnly?: boolean | undefined;
+  readonly unannotatedOnly?: boolean | undefined;
+  readonly limit?: number | undefined;
 };
 
 const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
@@ -183,8 +185,8 @@ const makeClient = () => {
     listRuns: ({ rootsOnly, unannotatedOnly, limit = 30, ...filters }: RunListParams) =>
       call(RunsPageDataSchema, cp.runTelemetry.listRuns, {
         ...filters,
-        ...(rootsOnly ? { rootsOnly: "true" } : {}),
-        ...(unannotatedOnly ? { unannotatedOnly: "true" } : {}),
+        rootsOnly: rootsOnly ? "true" : undefined,
+        unannotatedOnly: unannotatedOnly ? "true" : undefined,
         limit: String(limit),
       }),
     /** A run with everything its page shows; a workflow's run also has its entries and the workers. */
@@ -255,8 +257,7 @@ const makeClient = () => {
     triggerSchedule: (scheduleId: string) => call(ScheduleTriggerResponseSchema, cp.schedules.triggerSchedule, { scheduleId }),
     deleteSchedule: (scheduleId: string) => call(ApiAckResponseSchema, cp.schedules.deleteSchedule, { scheduleId }),
 
-    listEvents: ({ limit = 40, ...filters }: { readonly eventType?: string; readonly cursor?: string; readonly limit?: number }) =>
-      call(EventsPageSchema, cp.events.eventLog, { ...filters, limit: String(limit) }),
+    listEvents: (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => call(EventsPageSchema, cp.events.eventLog, { ...filters, limit: "40" }),
     listSessions: (runId?: string) =>
       call(Schema.Struct({ sessions: Schema.Array(SessionRowSchema) }), cp.sessions.listSessions, { runId }).pipe(Effect.map((r) => r.sessions)),
     listAudit: (cursor?: string) => call(AuditPageSchema, cp.studio.listAudit, { cursor, limit: "30" }),
@@ -296,7 +297,7 @@ const makeClient = () => {
     clearProviderApiKey: (providerId: string) => call(ProviderResponseSchema, cp.providers.clearProviderApiKey, { providerId }),
     deleteCustomProvider: (providerId: string) => call(ApiAckResponseSchema, cp.providers.deleteProvider, { providerId }),
     startProviderOAuth: (providerId: string, authMethod?: string) =>
-      call(ProviderOAuthFlowResponseSchema, cp.providers.startProviderOAuth, { providerId, ...(authMethod ? { authMethod } : {}) }),
+      call(ProviderOAuthFlowResponseSchema, cp.providers.startProviderOAuth, { providerId, authMethod: authMethod || undefined }),
     submitProviderOAuthCode: (providerId: string, flowId: string, code: string) =>
       call(ProviderOAuthFlowResponseSchema, cp.providers.submitProviderOAuthCode, { providerId, flowId, code }),
     cancelProviderOAuth: (providerId: string, flowId: string) =>
@@ -317,7 +318,7 @@ const makeClient = () => {
     addRunToBenchmark: (suiteId: string, runId: string) => call(BenchmarkCaseAddedSchema, cp.benchmarks.addBenchmarkCase, { suiteId, runId }),
     removeBenchmarkCase: (suiteId: string, caseId: string) => call(ApiAckResponseSchema, cp.benchmarks.removeBenchmarkCase, { suiteId, caseId }),
     runBenchmarkSuite: (suiteId: string, armIds?: ReadonlyArray<string>) =>
-      call(BenchmarkRunResultSchema, cp.benchmarks.replayBenchmark, { suiteId, ...(armIds?.length ? { armIds } : {}) }),
+      call(BenchmarkRunResultSchema, cp.benchmarks.replayBenchmark, { suiteId, armIds: armIds?.length ? armIds : undefined }),
     promoteBenchmarkArm: (suiteId: string, armId: string) =>
       call(BenchmarkPromoteResultSchema, cp.benchmarks.promoteBenchmarkArm, { suiteId, armId }),
   };

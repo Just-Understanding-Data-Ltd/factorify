@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
-import { articleWorker, must, postJson, readJson, testServers } from "./test-http";
+import { must } from "@tx-agent-kit/testing/testing";
+import { articleWorker, postJson, readJson, testServers } from "./test-http";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
   const { boot, tempDir } = testServers();

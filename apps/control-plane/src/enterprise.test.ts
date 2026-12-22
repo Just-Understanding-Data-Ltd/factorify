@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
+import { must } from "@tx-agent-kit/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Claimed, must, postJson, readJson, testServers } from "./test-http";
+import { Claimed, postJson, readJson, testServers } from "./test-http";
 
 const ProposedTopics = Schema.Struct({
   accepted: Schema.Array(Schema.JsonObject),

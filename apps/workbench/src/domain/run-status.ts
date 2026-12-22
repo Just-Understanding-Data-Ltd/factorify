@@ -47,3 +47,7 @@ export const spanStatus = (status: string): "completed" | "failed" | "running" =
 
 /** Whether the run is over, whatever came of it. */
 export const isRunOver = (status: string): boolean => status === "passed" || ENDED_WITHOUT_PASSING.has(status);
+
+/** How long a run took, or has taken so far. */
+export const runDurationMs = ({ created_at: made, updated_at: updated }: { readonly created_at: string; readonly updated_at: string }): number =>
+  Math.max(0, Date.parse(updated) - Date.parse(made));

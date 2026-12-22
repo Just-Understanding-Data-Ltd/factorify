@@ -1,6 +1,7 @@
 /** Cloudflare R2 for tests, without an account. */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { onTestFinished } from "vitest";
 
 /** The settings that reach it. */
 export const fakeR2Config = { accountId: "acct", bucket: "media", accessKeyId: "id", secretAccessKey: "secret" };
@@ -8,7 +9,7 @@ export const fakeR2Config = { accountId: "acct", bucket: "media", accessKeyId: "
 /**
  * R2 on localhost. It keeps what it is sent in `objects` and refuses a body that does not match its
  * hash, as R2 does. `requests` holds each request as `PUT <key>`. Give `fetch` to `vi.stubGlobal`:
- * it sends what is meant for R2 here, and everything else where it was going.
+ * it sends what is meant for R2 here, and everything else where it was going. It closes with the test.
  */
 export const openFakeR2 = async () => {
   const objects = new Map<string, Buffer>();
@@ -47,6 +48,13 @@ export const openFakeR2 = async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : 0;
+  onTestFinished(
+    () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  );
   const elsewhere = globalThis.fetch;
   return {
     objects,
@@ -60,10 +68,5 @@ export const openFakeR2 = async () => {
       headers.delete("host");
       return elsewhere(`http://127.0.0.1:${port}${url.pathname}`, { ...init, headers });
     },
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
   };
 };

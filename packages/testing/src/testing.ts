@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/node-sqlite";
 import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
-export { failureOf, run, tempDir } from "./run";
+export { failureOf, must, parseJson, run, tempDir } from "./run";
 
 const defaultClause = ({ default: value }: AnyColumn): string => {
   if (typeof value === "string") return ` DEFAULT '${value}'`;

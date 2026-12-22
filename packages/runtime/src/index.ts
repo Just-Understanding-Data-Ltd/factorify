@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SQL } from "drizzle-orm";
 import type { NodeSQLiteRunResult } from "drizzle-orm/node-sqlite";
 import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 /**
  * The control plane's node:sqlite database through Drizzle (drizzle-orm/node-sqlite), or a
@@ -59,8 +59,13 @@ export const newHexId = (prefix: string, length = 12): string => `${prefix}_${ra
 
 /** Decoders of JSON text columns: none for text that is missing, broken or of another shape. */
 export const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
-export const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 export const decodeStrings = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+export const isJsonObject = Schema.is(Schema.JsonObject);
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+
+/** A JSON object stored as text, such as an arm's config or a payload; anything else reads as {}. */
+export const parseJsonObject = (raw: string | null | undefined): Schema.JsonObject => Option.getOrElse(decodeJsonObject(raw), () => ({}));
 
 /** Encrypts secrets at rest. The control plane's AES-256-GCM cipher is the one in use. */
 export interface SecretsCipher {

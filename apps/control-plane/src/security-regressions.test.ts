@@ -5,7 +5,8 @@ import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@tx-agent-kit/factories/testing";
 import { describe, expect, it, vi } from "vitest";
 import { openSqliteDb, runMigrations } from "@tx-agent-kit/application/control-plane";
-import { Claimed, Enqueued, must, postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { must } from "@tx-agent-kit/testing/testing";
+import { Claimed, Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
