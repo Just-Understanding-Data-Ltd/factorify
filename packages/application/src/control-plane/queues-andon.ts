@@ -7,16 +7,19 @@ import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/conf
 import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import {
+  attemptsUsed,
+  recordSpendEntry,
   insertQueuedRootRun,
   CLEAR_RUN_LEASE,
   closeAttempt,
   computeTopicHash,
   finishCancelRequest,
+  isPlannedRun,
   isSafeRunId,
   pendingCancelRequest,
   NEW_RUN_STAGE,
   recordStageOutput,
-  retryDelaySec,
+  nextNotBefore,
   SAFE_RUN_ID_RULE,
   spawnChildRun,
   transitionRun,
@@ -41,7 +44,13 @@ const safeParsePayload = (raw: string): { readonly [key: string]: RunConfigValue
 
 /** The fields of the completing run that the completion reads. */
 const CompletingRunRows = Schema.Array(
-  Schema.Struct({ factory_id: Schema.String, queue_id: Schema.String, arm_id: Schema.String, attempts: Schema.Number }),
+  Schema.Struct({
+    factory_id: Schema.String,
+    queue_id: Schema.String,
+    arm_id: Schema.String,
+    attempts: Schema.Number,
+    manifest_json: Schema.String,
+  }),
 );
 /** A queue's andon counter. */
 const AndonRows = Schema.Array(
@@ -335,6 +344,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     completeWorkerRun: (
       workerId: string,
       input: WorkerCompleteInput,
+      /** `stageReported`: the stage's own completion was already announced, so only the run's is. */
+      options?: { readonly stageReported?: boolean },
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
@@ -344,16 +355,17 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const outcome = yield* deps.db.withImmediateTx(() => {
           const [run] = Schema.decodeUnknownSync(CompletingRunRows)(
-            deps.db.orm.all(sql`SELECT factory_id, queue_id, arm_id, attempts FROM factory_runs WHERE id = ${input.runId}`),
+            deps.db.orm.all(sql`SELECT factory_id, queue_id, arm_id, attempts, manifest_json FROM factory_runs WHERE id = ${input.runId}`),
           );
           if (!run) return { kind: "not_found" as const };
           // A run asked to cancel while this attempt ran ends cancelled, whatever it reports (INV-DUR-007).
           const cancelRequest = pendingCancelRequest(deps.db.orm, input.runId);
           // A failure the worker calls retryable goes back on its queue after the retry backoff
           // while the run has attempts left; any other failure, or the last attempt's, fails it.
+          const used = attemptsUsed(deps.db.orm, { id: input.runId, attempts: run.attempts, planned: isPlannedRun(run.manifest_json) });
           const retryAt =
-            cancelRequest === undefined && !input.ok && input.retryable === true && run.attempts < retry.maxAttempts
-              ? new Date(Date.parse(ts) + retryDelaySec(run.attempts, retry) * 1000).toISOString()
+            cancelRequest === undefined && !input.ok && input.retryable === true && used < retry.maxAttempts
+              ? nextNotBefore(used, retry, new Date(ts))
               : null;
           const nextStatus =
             cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : retryAt !== null ? "queued" : "failed";
@@ -370,7 +382,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
                 : {}),
             set: {
               ...CLEAR_RUN_LEASE,
-              // A retried run starts over, so it stays at the stage it was claimed at.
+              // A retried run stays at the stage it was claimed at, or a planned one at the stage it reached.
               ...(retryAt === null ? { current_stage: input.stageId } : {}),
               rubric_score: sql`COALESCE(${input.rubricScore0to100 ?? null}, rubric_score)`,
               blocker_count: sql`COALESCE(${input.blockerCount ?? null}, blocker_count)`,
@@ -410,21 +422,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               },
             },
           });
-          // One spend row per (run, attempt, stage): a retried or late completion cannot count
-          // the same paid call twice.
-          const spendId = `spd_${input.runId}_a${input.attempt}_${input.stageId}`;
-          const recordSpend = (): boolean =>
-            input.costMillicents !== undefined && input.costMillicents > 0
-              ? Number(
-                  deps.db.raw
-                    .prepare(
-                      `INSERT OR IGNORE INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
-                       VALUES (?, ?, ?, ?, ?, 'billed', ?, '{}', ?)`,
-                    )
-                    .run(spendId, input.runId, run.queue_id, run.factory_id, input.providerId ?? "elevenlabs", input.costMillicents, ts)
-                    .changes,
-                ) > 0
-              : false;
+          const recordSpend = (): boolean => recordSpendEntry(deps.db.orm, { ...input, ...run }, ts);
 
           if (!transition.ok) {
             // The lease moved on, but the paid call for this attempt still happened: keep its cost
@@ -550,22 +548,24 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig } = outcome;
         deps.instrumentation.announce(attemptClosed);
-        yield* deps.instrumentation.emit({
-          eventType: "run_stage_completed",
-          actor: `worker:${workerId}`,
-          runId: input.runId,
-          factoryId: run.factory_id,
-          queueId: run.queue_id,
-          stageId: input.stageId,
-          workerId,
-          ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-          payload: {
-            ok: input.ok,
-            durationMs: input.durationMs,
-            costMillicents: input.costMillicents ?? 0,
-            rubricScore: input.rubricScore0to100 ?? null,
-          },
-        });
+        if (options?.stageReported !== true) {
+          yield* deps.instrumentation.emit({
+            eventType: "run_stage_completed",
+            actor: `worker:${workerId}`,
+            runId: input.runId,
+            factoryId: run.factory_id,
+            queueId: run.queue_id,
+            stageId: input.stageId,
+            workerId,
+            ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+            payload: {
+              ok: input.ok,
+              durationMs: input.durationMs,
+              costMillicents: input.costMillicents ?? 0,
+              rubricScore: input.rubricScore0to100 ?? null,
+            },
+          });
+        }
         // The parent's child settlement and the children's parent-close were recorded with the transition.
         for (const related of relatedEvents) deps.instrumentation.announce(related);
         deps.instrumentation.announce(event);

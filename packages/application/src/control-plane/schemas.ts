@@ -1,5 +1,6 @@
 import { Data, Effect, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
+import { StageResultSchema } from "@tx-agent-kit/factories/api";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
   readonly code:
@@ -83,8 +84,15 @@ export const WorkerHeartbeatInputSchema = Schema.Struct({
 });
 export type WorkerHeartbeatInput = typeof WorkerHeartbeatInputSchema.Type;
 
-/** Claim takes no input: the worker's registered capabilities decide what it may run. */
-export const WorkerClaimInputSchema = Schema.Struct({});
+/** Which of the worker's registered capabilities it has room for now; all of them when absent. It can only narrow them. */
+const AvailableCapabilities = Schema.optional(Schema.Array(Schema.String));
+
+/** The worker's registered capabilities decide what it may run. */
+export const WorkerClaimInputSchema = Schema.Struct({
+  available: AvailableCapabilities,
+  /** Claim only runs whose factory says how its stages run: for a worker that cannot publish files. */
+  plannedOnly: Schema.optional(Schema.Boolean),
+});
 
 export const WorkerCompleteInputSchema = Schema.Struct({
   runId: Schema.String,
@@ -114,6 +122,24 @@ export const WorkerCompleteInputSchema = Schema.Struct({
   stageKind: Schema.optional(Schema.String),
 });
 export type WorkerCompleteInput = typeof WorkerCompleteInputSchema.Type;
+
+export const WorkerAdvanceInputSchema = Schema.Struct({
+  runId: Schema.String,
+  /** The attempt number from claim: a stale attempt is refused with 409. */
+  attempt: Schema.Number,
+  available: AvailableCapabilities,
+  /** The stage the worker has just finished; absent when it starts on the run. */
+  finished: Schema.optional(
+    Schema.Struct({
+      ...StageResultSchema.fields,
+      durationMs: Schema.Number,
+      costMillicents: Schema.optional(Schema.Number),
+      providerId: Schema.optional(Schema.String),
+      sessionId: Schema.optional(Schema.String),
+    }),
+  ),
+});
+export type WorkerAdvanceInput = typeof WorkerAdvanceInputSchema.Type;
 
 export const QueuePushBodySchema = Schema.Struct({
   factoryId: Schema.String,

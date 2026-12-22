@@ -263,15 +263,15 @@ export const settleRunVerdict = (
 export const markRunPassed = (db: ControlPlaneSqlite, runId: string, at: string): RunTransitionResult =>
   transitionRun(db, { runId, from: ["running"], to: "passed", kind: "approval", actor: "system:auto_approve", at });
 
-/** Suspend a running run for human review, releasing its lease so no worker holds it while it waits. */
-export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, at: string): RunTransitionResult =>
+/** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. */
+export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>
   transitionRun(db, {
     runId,
     from: ["running"],
     to: "waiting-human-review",
     kind: "hold",
     actor: "workflow",
-    set: CLEAR_RUN_LEASE,
+    set: { ...CLEAR_RUN_LEASE, current_stage: stageId },
     at,
   });
 

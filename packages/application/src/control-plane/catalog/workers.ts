@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
+import { WorkerAdvanceInputSchema, WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
 import { contract } from "./contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
@@ -62,6 +62,15 @@ export const claimRun = contract({
   input: Schema.Struct({ ...WorkerClaimInputSchema.fields, ...WorkerIdInput.fields }),
 });
 
+export const advanceRun = contract({
+  id: "workers.advance",
+  summary:
+    "Save the stage a worker finished, if any, and answer what it does next with the run: run a stage, let go of it (a review, or a stage for another worker), or stop because it is done.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/advance" },
+  input: Schema.Struct({ ...WorkerAdvanceInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
 export const completeStage = contract({
   id: "workers.complete",
   summary: "Report a stage's result for a claimed run, advancing or failing it and recording its span.",
@@ -70,4 +79,4 @@ export const completeStage = contract({
   input: Schema.Struct({ ...WorkerCompleteInputSchema.fields, ...WorkerIdInput.fields }),
 });
 
-export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, deregisterWorker, claimRun, completeStage] as const;
+export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, deregisterWorker, claimRun, advanceRun, completeStage] as const;

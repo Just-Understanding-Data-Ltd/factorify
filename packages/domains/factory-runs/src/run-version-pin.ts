@@ -23,6 +23,10 @@ export interface FactoryPin {
 const FactoryDefinitionRows = Schema.Array(Schema.Struct({ version: Schema.String, stages_json: Schema.String }));
 const decodeStageList = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
 const decodeStageId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+const decodeRunnable = Schema.decodeUnknownOption(Schema.Struct({ run: Schema.JsonObject }));
+const decodePlannedManifest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ stagePlan: Schema.Array(Schema.JsonObject) })),
+);
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 const decodePinnedStageIds = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ stageIds: Schema.Array(Schema.String) })),
@@ -56,9 +60,25 @@ export const pinFactoryDefinition = (db: ControlPlaneSqlite, factoryId: string):
  * supplied. A run of an unknown factory has nothing to pin and keeps its manifest as it is.
  */
 export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manifestJson: string): string => {
+  const { stagePlan: supplied, ...manifest } = decodeManifest(manifestJson);
   const pin = pinFactoryDefinition(db, factoryId);
-  return pin ? JSON.stringify({ ...decodeManifest(manifestJson), ...pin }) : manifestJson;
+  if (!pin) return supplied === undefined ? manifestJson : JSON.stringify(manifest);
+  // Stages that say how they run are kept whole: the run carries out its own copy.
+  const stages = Option.getOrElse(decodeStageList(liveStagesJson(db, factoryId)?.stages_json ?? "[]"), () => []);
+  const planned = stages.some((stage) => Option.isSome(decodeRunnable(stage)));
+  return JSON.stringify({ ...manifest, ...pin, ...(planned ? { stagePlan: stages } : {}) });
 };
+
+/** Whether a run's stages say how they run, so it advances stage by stage. */
+export const isPlannedRun = (manifestJson: string): boolean => Option.isSome(decodePlannedManifest(manifestJson));
+
+const decodeReviewStage = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, rewindTo: Schema.String }));
+
+/** Where a planned run's review stage sends a rewind that names no stage, when it says. */
+export const reviewRewindTarget = (manifestJson: string, stageId: string): string | undefined =>
+  Option.getOrElse(decodePlannedManifest(manifestJson), () => ({ stagePlan: [] })).stagePlan
+    .flatMap((stage) => Option.toArray(decodeReviewStage(stage)))
+    .find((stage) => stage.id === stageId)?.rewindTo;
 
 /** The stage ids a manifest pinned, or undefined for a run created before pinning. */
 export const pinnedStageIds = (manifestJson: string): ReadonlyArray<string> | undefined =>

@@ -163,7 +163,7 @@ describe("run state machine", () => {
         ),
       );
       const passed = markRunPassed(db, "r", AT);
-      const held = holdRunForReview(db, "r", AT);
+      const held = holdRunForReview(db, "r", "review", AT);
       const wokeHeld = wakeHeldRun(db, "r", AT);
       const wokeSleeping = wakeSleepingRun(db, "r", AT);
       cancelRunInTransaction(db, { runId: "r", actor: "system:scheduler", reason: "schedule_overlap", at: AT });
@@ -185,8 +185,8 @@ describe("run state machine", () => {
     ).toBe(true);
     expect(runRow(raw, "held")).toMatchObject({ status: "queued", current_stage: "draft", leased_by_worker: null, human_verdict: "rewind" });
     seedRun(raw, "busy", "running");
-    expect(holdRunForReview(db, "busy", AT).ok).toBe(true);
-    expect(runRow(raw, "busy")).toMatchObject({ status: "waiting-human-review", leased_by_worker: null });
+    expect(holdRunForReview(db, "busy", "review", AT).ok).toBe(true);
+    expect(runRow(raw, "busy")).toMatchObject({ status: "waiting-human-review", current_stage: "review", leased_by_worker: null });
     raw.close();
   });
 

@@ -17,9 +17,10 @@ export const ATTEMPT_ACTIVITY_KIND = "attempt";
 
 /**
  * How an attempt ended. A lost lease requeues or dead-letters the run; a completion passes or fails
- * it, or reports a retryable failure that requeues it (retried).
+ * it, or reports a retryable failure that requeues it (retried). An attempt that reached a review
+ * (suspended) or a stage for another worker (handed_on) did its part.
  */
-export type AttemptOutcome = "requeued" | "dead_lettered" | "retried" | "cancelled" | "passed" | "failed";
+export type AttemptOutcome = "requeued" | "dead_lettered" | "retried" | "cancelled" | "passed" | "failed" | "suspended" | "handed_on";
 
 const ATTEMPT_STATUS: { readonly [Outcome in AttemptOutcome]: "timed_out" | "cancelled" | "completed" | "failed" } = {
   requeued: "timed_out",
@@ -28,6 +29,8 @@ const ATTEMPT_STATUS: { readonly [Outcome in AttemptOutcome]: "timed_out" | "can
   cancelled: "cancelled",
   passed: "completed",
   failed: "failed",
+  suspended: "completed",
+  handed_on: "completed",
 };
 
 const attemptKey = (runId: string, attempt: number): string => `${runId}:attempt:${attempt}`;

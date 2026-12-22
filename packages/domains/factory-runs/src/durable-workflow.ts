@@ -45,6 +45,8 @@ import {
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { holdsRunLease } from "./run-attempts";
 import { planRunReset } from "./run-reset";
+import { isPlannedRun, reviewRewindTarget } from "./run-version-pin";
+import { neighbourStages, recordStageDone } from "./stage-progress";
 import { TERMINAL_RUN_STATUSES, transitionEvents } from "./run-state-machine";
 import { approvalGates, workflowJournal, workflowSignals } from "./schema.control-plane";
 import { forgetStageResults, supersedeApprovalGate } from "./stale-run-work";
@@ -233,11 +235,11 @@ const openSignalCount = (db: ControlPlaneSqlite, runId: string): number =>
  */
 const applyApprovalDecision = (
   db: ControlPlaneSqlite,
-  gate: Pick<ApprovalGate, "id" | "run_id" | "factory_id">,
+  gate: Pick<ApprovalGate, "id" | "run_id" | "factory_id" | "gate_id">,
   input: ApprovalDecision,
   forgetStages: ReadonlyArray<string>,
   at: string,
-): ReadonlyArray<FactoryEventEnvelope> => {
+): { readonly events: ReadonlyArray<FactoryEventEnvelope>; readonly nextStatus: string } => {
   db.update(approvalGates)
     .set({
       status: "resolved",
@@ -250,7 +252,20 @@ const applyApprovalDecision = (
     .where(eq(approvalGates.id, gate.id))
     .run();
 
-  const { nextStatus, humanVerdict } = approvalOutcome(input.decision);
+  // An approved review of a planned run is one more finished stage: the run goes back to its queue
+  // for the stages after it, or, after the last one, for a worker to publish and complete it.
+  const { humanVerdict, nextStatus: verdictStatus } = approvalOutcome(input.decision);
+  const around = neighbourStages(db, gate.run_id, gate.gate_id);
+  const continues = input.decision === "approved" && around !== undefined && isPlannedRun(around.manifestJson);
+  const nextStatus = continues ? "queued" : verdictStatus;
+  if (continues) {
+    recordStageDone(db, {
+      runId: gate.run_id,
+      stageId: gate.gate_id,
+      resultJson: JSON.stringify({ stageId: gate.gate_id, output: input.note ?? "Approved" }),
+      at,
+    });
+  }
   const aiPassed = runAiPassed(db, gate.run_id);
   const settled = settleRunVerdict(
     db,
@@ -258,7 +273,7 @@ const applyApprovalDecision = (
       id: gate.run_id,
       status: nextStatus,
       humanVerdict,
-      currentStage: input.decision === "rewind" ? (input.rewindToStage ?? null) : null,
+      currentStage: input.decision === "rewind" ? (input.rewindToStage ?? null) : continues ? (around.next ?? null) : null,
       reviewer: input.reviewer,
     },
     at,
@@ -277,7 +292,20 @@ const applyApprovalDecision = (
     aiPassed,
     createdAt: at,
   });
-  return transitionEvents(settled);
+  return { events: transitionEvents(settled), nextStatus };
+};
+
+/** A planned run's rewind that names no stage goes where the review stage says, else to the stage before it. */
+const withRewindTarget = <D extends Pick<ApprovalDecision, "decision" | "rewindToStage">>(
+  db: ControlPlaneSqlite,
+  gate: Pick<ApprovalGate, "run_id" | "gate_id">,
+  input: D,
+): D => {
+  if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
+  const around = neighbourStages(db, gate.run_id, gate.gate_id);
+  if (!around || !isPlannedRun(around.manifestJson)) return input;
+  const target = reviewRewindTarget(around.manifestJson, gate.gate_id) ?? around.previous;
+  return target === undefined ? input : { ...input, rewindToStage: target };
 };
 
 /**
@@ -388,7 +416,12 @@ const pendingGateForSignal = (
       ? and(eq(approvalGates.run_id, runId), eq(approvalGates.gate_id, gateIdFromName))
       : eq(approvalGates.run_id, runId);
   return db
-    .select({ id: approvalGates.id, run_id: approvalGates.run_id, factory_id: approvalGates.factory_id })
+    .select({
+      id: approvalGates.id,
+      run_id: approvalGates.run_id,
+      factory_id: approvalGates.factory_id,
+      gate_id: approvalGates.gate_id,
+    })
     .from(approvalGates)
     .where(and(target, eq(approvalGates.status, "pending")))
     .orderBy(asc(approvalGates.created_at))
@@ -418,6 +451,87 @@ export const recordStageOverride = (
       set: { result_json: override.inputJson, updated_at: at },
     })
     .run();
+};
+
+interface ReviewGate {
+  readonly runId: string;
+  readonly factoryId: string;
+  readonly gateId: string;
+  readonly reason: string;
+  readonly at: string;
+}
+
+/** Record a gate that approved itself. Joins the caller's transaction. */
+export const recordAutoApproval = (db: ControlPlaneSqlite, { runId, factoryId, gateId, reason, at }: ReviewGate): void => {
+  const id = newId("apr");
+  db.insert(approvalGates)
+    .values({
+      id,
+      run_id: runId,
+      factory_id: factoryId,
+      gate_id: gateId,
+      mode: "auto_approve",
+      status: "resolved",
+      deferred_token: `deferred:${runId}:${gateId}:${id}`,
+      decision: "approved",
+      reviewer: "system:auto_approve",
+      note: reason,
+      created_at: at,
+      resolved_at: at,
+    })
+    .run();
+};
+
+/**
+ * Hold a running run at a review: off its worker, with a pending gate and the approval waiter
+ * ("human_approval:<gateId>") a reviewer's decision fulfils. Joins the caller's transaction.
+ */
+export const suspendForReview = (
+  db: ControlPlaneSqlite,
+  gate: ReviewGate,
+):
+  | { readonly ok: true; readonly entry: GateEntry & { readonly status: "suspended" }; readonly events: ReadonlyArray<FactoryEventEnvelope> }
+  | { readonly ok: false; readonly currentStatus: string | null } => {
+  const { runId, factoryId, gateId, reason, at } = gate;
+  const held = holdRunForReview(db, runId, gateId, at);
+  if (!held.ok) return held;
+  // A run woken while it was held comes back to its review with a new gate; the old one is spent.
+  const spent = db
+    .select({ id: approvalGates.id })
+    .from(approvalGates)
+    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.gate_id, gateId), eq(approvalGates.status, "pending")))
+    .all();
+  for (const { id } of spent) supersedeApprovalGate(db, id, at);
+  const approvalId = newId("apr");
+  const deferredToken = `deferred:${runId}:${gateId}:${approvalId}`;
+  db.insert(approvalGates)
+    .values({
+      id: approvalId,
+      run_id: runId,
+      factory_id: factoryId,
+      gate_id: gateId,
+      mode: "needs_human_approve",
+      status: "pending",
+      deferred_token: deferredToken,
+      created_at: at,
+    })
+    .run();
+  db.insert(workflowSignals)
+    .values({
+      id: newId("sig"),
+      run_id: runId,
+      stage_id: gateId,
+      signal_name: humanApprovalSignalName(gateId),
+      deferred_token: deferredToken,
+      status: "waiting",
+      payload_json: "{}",
+      sender: "workflow",
+      note: reason,
+      approval_id: approvalId,
+      created_at: at,
+    })
+    .run();
+  return { ok: true, entry: { status: "suspended", approvalId, deferredToken, reason }, events: transitionEvents(held) };
 };
 
 /** The durable workflow service on the control-plane database. */
@@ -555,11 +669,12 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
             });
           }
           const linkedApprovalId = waiting?.approval_id ?? null;
-          const decision =
+          const given =
             isHumanApprovalSignal(signalName) || linkedApprovalId !== null
               ? parseHumanApprovalSignalPayload(payloadJson, sender, note ?? undefined)
               : null;
-          const gate = decision ? pendingGateForSignal(tx, params.runId, signalName, linkedApprovalId) : undefined;
+          const gate = given ? pendingGateForSignal(tx, params.runId, signalName, linkedApprovalId) : undefined;
+          const decision = given && gate ? withRewindTarget(tx, gate, given) : given;
           const forgetStages = decision && gate ? checkDecision(tx, gate, decision, at) : [];
           if (forgetStages instanceof DurableWorkflowError) return forgetStages;
 
@@ -570,13 +685,13 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
             at,
           );
           if (decision && gate) {
-            const events = applyApprovalDecision(tx, gate, decision, forgetStages, at);
+            const { events, nextStatus } = applyApprovalDecision(tx, gate, decision, forgetStages, at);
             tx.update(workflowSignals).set({ approval_id: gate.id }).where(eq(workflowSignals.id, signal.id)).run();
             return {
               signal: { ...signal, approval_id: gate.id },
               matchedWaiter: waiting !== undefined,
               resolvedApprovalId: gate.id,
-              nextRunStatus: approvalOutcome(decision.decision).nextStatus,
+              nextRunStatus: nextStatus,
               duplicate: false,
               events,
             };
@@ -608,67 +723,22 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
     readonly verdict: GateVerdict;
   }): Effect.Effect<GateEntry, DurableWorkflowError> => {
     const at = nowIso();
-    const approvalId = newId("apr");
     const { runId, factoryId, gateId, verdict } = params;
     if (verdict.action === "auto_approved") {
       return attempt("tx", () =>
         db.transaction((tx): GateEntry | DurableWorkflowError => {
           const passed = markRunPassed(tx, runId, at);
           if (!passed.ok) return gateEntryRefusal(runId, passed.currentStatus);
-          tx.insert(approvalGates)
-            .values({
-              id: approvalId,
-              run_id: runId,
-              factory_id: factoryId,
-              gate_id: gateId,
-              mode: "auto_approve",
-              status: "resolved",
-              deferred_token: `deferred:${runId}:${gateId}`,
-              decision: "approved",
-              reviewer: "system:auto_approve",
-              note: verdict.reason,
-              created_at: at,
-              resolved_at: at,
-            })
-            .run();
+          recordAutoApproval(tx, { runId, factoryId, gateId, reason: verdict.reason, at });
           return { status: "approved", modeApplied: "auto_approve", reason: verdict.reason };
         }, IMMEDIATE),
       ).pipe(Effect.flatMap(failOnRefusal));
     }
 
-    const deferredToken = `deferred:${runId}:${gateId}:${approvalId}`;
     return attempt("tx", () =>
       db.transaction((tx): GateEntry | DurableWorkflowError => {
-        const held = holdRunForReview(tx, runId, at);
-        if (!held.ok) return gateEntryRefusal(runId, held.currentStatus);
-        tx.insert(approvalGates)
-          .values({
-            id: approvalId,
-            run_id: runId,
-            factory_id: factoryId,
-            gate_id: gateId,
-            mode: "needs_human_approve",
-            status: "pending",
-            deferred_token: deferredToken,
-            created_at: at,
-          })
-          .run();
-        tx.insert(workflowSignals)
-          .values({
-            id: newId("sig"),
-            run_id: runId,
-            stage_id: gateId,
-            signal_name: humanApprovalSignalName(gateId),
-            deferred_token: deferredToken,
-            status: "waiting",
-            payload_json: "{}",
-            sender: "workflow",
-            note: verdict.reason,
-            approval_id: approvalId,
-            created_at: at,
-          })
-          .run();
-        return { status: "suspended", approvalId, deferredToken, reason: verdict.reason };
+        const held = suspendForReview(tx, { runId, factoryId, gateId, reason: verdict.reason, at });
+        return held.ok ? held.entry : gateEntryRefusal(runId, held.currentStatus);
       }, IMMEDIATE),
     ).pipe(Effect.flatMap(failOnRefusal));
   },
@@ -716,7 +786,8 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
             message: `Approval gate "${approvalId}" is already resolved or superseded`,
           });
         }
-        const forgetStages = checkDecision(tx, gate, input, at);
+        const decision = withRewindTarget(tx, gate, input);
+        const forgetStages = checkDecision(tx, gate, decision, at);
         if (forgetStages instanceof DurableWorkflowError) return forgetStages;
         // The waiter takes the decision before the run moves: a run the decision ends times out
         // whatever it still waits on.
@@ -724,10 +795,10 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           .set({
             status: "delivered",
             payload_json: JSON.stringify({
-              decision: input.decision,
-              reviewer: input.reviewer,
-              ...(input.note ? { note: input.note } : {}),
-              ...(input.rewindToStage ? { rewindToStage: input.rewindToStage } : {}),
+              decision: decision.decision,
+              reviewer: decision.reviewer,
+              ...(decision.note ? { note: decision.note } : {}),
+              ...(decision.rewindToStage ? { rewindToStage: decision.rewindToStage } : {}),
             }),
             sender: input.reviewer,
             ...(input.note !== undefined ? { note: input.note } : {}),
@@ -735,8 +806,7 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
           })
           .where(and(eq(workflowSignals.approval_id, approvalId), eq(workflowSignals.status, "waiting")))
           .run();
-        const events = applyApprovalDecision(tx, gate, input, forgetStages, at);
-        return { approvalId, runId: gate.run_id, nextStatus: approvalOutcome(input.decision).nextStatus, events };
+        return { approvalId, runId: gate.run_id, ...applyApprovalDecision(tx, gate, decision, forgetStages, at) };
       }, IMMEDIATE),
     ).pipe(Effect.flatMap(failOnRefusal)),
 

@@ -12,6 +12,7 @@ import {
   type FactorifyVerticalPlugin,
   type VerticalFactorySpec,
 } from "./schemas";
+import { factoryStagePlan } from "@tx-agent-kit/factories";
 import type { SqliteDb } from "./db/sqlite";
 
 const PluginHeaderSchema = Schema.fromJsonString(
@@ -82,6 +83,10 @@ export const checkVerticalPlugin = (
     factories,
     (item) =>
       Option.map(decodeFactory(item), (factory): VerticalFactorySpec => {
+        const plan = factoryStagePlan(factory.stagesJson);
+        if (plan.kind === "invalid") {
+          warnings.push(`${source}: factory ${factory.id} cannot run its stages, so its runs will fail: ${plan.message}`);
+        }
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
         return Option.match(decodeView(view), {

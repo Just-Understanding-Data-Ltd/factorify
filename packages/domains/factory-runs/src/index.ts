@@ -21,6 +21,8 @@ export * from "./stale-run-work";
 export * from "./run-metrics";
 export * from "./run-spans";
 export * from "./run-state-machine";
+export * from "./run-spend";
+export * from "./stage-progress";
 export * from "./run-version-pin";
 export * from "./run-reset";
 export * from "./run-retention";

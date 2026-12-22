@@ -4,6 +4,7 @@
  * uploads, and the agent subprocess protocol. No SQLite store, so the worker bundle stays free of it.
  */
 export {
+  agentProviderById,
   type AgentProcess,
   agentProcess,
   type AgentProtocolKind,
@@ -19,8 +20,28 @@ export {
   type SignInStatus,
 } from "@tx-agent-kit/agents";
 export {
+  fillPrompt,
+  MAX_STAGE_OUTPUT_CHARS,
+  readVerdict,
+  type StageInput,
+  StageInputSchema,
+  type StageResult,
+  type WorkStage,
+  WorkStageSchema,
+} from "@tx-agent-kit/factories/api";
+export {
+  type HostLoad,
+  initialLaneState,
+  type Lane,
+  lane,
+  type LaneState,
+  nextLaneState,
+  parseLanes,
+} from "@tx-agent-kit/hosts/api";
+export {
   type FactoryEventPayloadValue,
   type FactoryEventType,
+  isPlannedRun,
   isSafeRunId,
   makeFactoryEventEnvelope,
   type MediaItemProbe,
@@ -43,4 +64,7 @@ export {
   pendingOperatorTurn,
   shutdownBudget,
   spawnUnlessAborted,
+  stageFolderPath,
 } from "./worker-runtime";
+export type { SessionUpsertInput } from "./schemas";
+export type { AgentMessageCreateInput, AgentStreamItemUpsertInput } from "./schemas-execution";

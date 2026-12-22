@@ -4,6 +4,7 @@
  * worker, and a worker may run a stage only when it registered every capability the stage declares.
  */
 import { Option, Schema } from "effect";
+import { factoryStagePlan } from "./stage-plan";
 
 const decodeStages = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
 const decodeStage = Schema.decodeUnknownOption(
@@ -23,9 +24,17 @@ export const stageCapabilities = (stagesJson: string, stageId: string): Readonly
   });
   const current = stages.find((stage) => stage.id === stageId);
   if (current !== undefined) return current.capabilities ?? [];
+  // A planned run starts at its first stage and is handed on when a later one needs another worker.
+  if (factoryStagePlan(stagesJson).kind === "plan") return stages[0]?.capabilities ?? [];
   return [...new Set(stages.flatMap((stage) => stage.capabilities ?? []))];
 };
 
 /** Whether a worker with these registered capabilities may run a stage that requires `required`. */
 export const workerCanRunStage = (workerCapabilities: ReadonlyArray<string>, required: ReadonlyArray<string>): boolean =>
   required.every((capability) => workerCapabilities.includes(capability));
+
+/** The registered capabilities a worker has room for now. A worker cannot claim room for one it never registered. */
+export const capabilitiesWithRoom = (
+  registered: ReadonlyArray<string>,
+  available: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> => (available === undefined ? registered : registered.filter((capability) => available.includes(capability)));

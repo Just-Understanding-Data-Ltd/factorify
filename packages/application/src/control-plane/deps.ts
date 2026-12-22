@@ -21,6 +21,7 @@ import type { SqliteDb } from "./db/sqlite";
 import { makeTelemetryRepo } from "./db/telemetry-repo";
 import { makeInstrumentation } from "./instrumentation";
 import { makeQueueAndonService } from "./queues-andon";
+import { makeRunStages } from "./run-stages";
 import { makeRuntimeMetricsTracker } from "./runtime-metrics";
 import type { ControlPlaneDeps } from "./use-case";
 import { makeSqliteWorkflowOrchestrator } from "./workflow-engine";
@@ -51,6 +52,14 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
   const execRepo = makeExecutionRepo(db);
   const enterpriseRepo = makeEnterpriseRepo(db);
   const instrumentation = makeInstrumentation(db, bus);
+  const queueAndon = makeQueueAndonService({
+    db,
+    execRepo,
+    instrumentation,
+    bus,
+    notifier: makeResendNotifier(resources.resendApiKey),
+    getConfig: configStore.getConfig,
+  });
   return {
     db,
     configStore,
@@ -60,14 +69,8 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     enrichmentRepo: makeRunEnrichments(db.orm),
     instrumentation,
     workflow: makeSqliteWorkflowOrchestrator(db, () => configStore.getConfig().runs),
-    queueAndon: makeQueueAndonService({
-      db,
-      execRepo,
-      instrumentation,
-      bus,
-      notifier: makeResendNotifier(resources.resendApiKey),
-      getConfig: configStore.getConfig,
-    }),
+    queueAndon,
+    runStages: makeRunStages({ db, instrumentation, queueAndon, artifactsRoot: resources.artifactsRoot, r2Config }),
     schedules: makeWorkflowSchedules(db.orm),
     webhooks: makeWebhookTriggers(db.orm, secretsCipher),
     providerCredentials: makeProviderCredentials(db.orm, secretsCipher),
