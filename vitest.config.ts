@@ -9,7 +9,7 @@ export default defineConfig({
         test: {
           name: "unit",
           environment: "node",
-          include: ["{apps,packages}/**/*.test.ts"],
+          include: ["{apps,packages,verticals}/**/*.test.ts"],
           exclude: [...exclude, "packages/tooling/**"],
         },
       },
