@@ -3,7 +3,7 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkerClientError } from "./client";
-import { makeOwedSpendStore, type OwedSpend } from "./owed-spend";
+import { makeOwedSpendStore } from "./owed-spend";
 import { makeSpendLedger } from "./spend-ledger";
 
 const store = makeOwedSpendStore("http://cp.test", `owed-test-${process.pid}`);
