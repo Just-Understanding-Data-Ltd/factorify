@@ -41,6 +41,9 @@ importers:
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:packages/sdk
+      '@tx-agent-kit/worker':
+        specifier: workspace:*
+        version: link:packages/worker
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.0

@@ -26,6 +26,7 @@
   "devDependencies": {
     "@effect/language-service": "catalog:",
     "@tx-agent-kit/sdk": "workspace:*",
+    "@tx-agent-kit/worker": "workspace:*",
     "@types/node": "^24.0.0",
     "effect": "catalog:",
     "oxlint": "catalog:",

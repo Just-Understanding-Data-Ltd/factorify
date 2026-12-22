@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
@@ -29,6 +29,30 @@ export const WebhookCreated = Schema.Struct({
   signingSecretOnce: Schema.String,
 });
 
+/** A factory of JSON stages: a draft, a review and a command. */
+const STAGED_PLUGIN = {
+  id: "example",
+  name: "Staged example",
+  version: "1.0.0",
+  rubrics: [{ id: "staged-rubric", name: "Staged rubric", version: "1.0.0", passThreshold: 85, criteriaJson: "[]" }],
+  factories: [
+    {
+      id: "example-editorial",
+      name: "Staged article",
+      version: "1.0.0",
+      outputType: "text/markdown",
+      defaultRubricId: "staged-rubric",
+      approvalMode: "needs_human_approve",
+      stagesJson: JSON.stringify([
+        { id: "draft", kind: "generate", run: { agent: { prompt: "Write about {{title}}" } } },
+        { id: "human-review", kind: "human-review", dependsOn: ["draft"], rewindTo: "draft" },
+        { id: "publish", kind: "publish", dependsOn: ["human-review"], run: { command: ["true"] } },
+      ]),
+    },
+  ],
+  arms: [{ id: "arm-staged", factoryId: "example-editorial", slug: "baseline", status: "active", configJson: "{}" }],
+};
+
 /**
  * Control planes on loopback and a fresh temp folder each, closed and removed after every test
  * of the calling suite.
@@ -45,11 +69,11 @@ export const testServers = () => {
     return dir;
   };
 
-  /** Starts a control plane whose database (and config.toml) live in `dir`, a new temp folder by default. */
+  /** Starts a control plane whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
   const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
     const { dir = tempDir(), ...overrides } = options;
     const srv = await Effect.runPromise(
-      startControlPlaneServer({ host: "127.0.0.1", port: 0, dbPath: join(dir, "control-plane.db"), ...overrides }),
+      startControlPlaneServer({ host: "127.0.0.1", port: 0, dbPath: join(dir, "control-plane.db"), secretsKeyPath: join(dir, "secrets.key"), ...overrides }),
     );
     let open = true;
     const close = async () => {
@@ -61,5 +85,13 @@ export const testServers = () => {
     return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close };
   };
 
-  return { boot, tempDir };
+  /** A folder of verticals holding one factory of JSON stages, `example-editorial`. */
+  const stagedVerticals = (): string => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "example"));
+    writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(STAGED_PLUGIN)};`);
+    return dir;
+  };
+
+  return { boot, tempDir, stagedVerticals };
 };
