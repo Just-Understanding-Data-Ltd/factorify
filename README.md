@@ -99,9 +99,9 @@ Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>
 ```ts
 const film = workflow("film", { version: 1, input: Schema.Struct({ topic: Schema.String }) }, ({ topic }) =>
   Effect.gen(function* () {
-    const script = yield* step("script", agent({ prompt: `Write a one-minute script about ${topic}.` }));
-    yield* humanReview("approve", { rewindTo: "script", show: script });
-    return yield* step("film", { needs: ["gpu:heavy"], success: ArtifactSchema }, command(["./film.sh"], { stdin: script }).pipe(Effect.andThen(publishFile("film.mp4"))));
+    const script = yield* agent("script", { prompt: `Write a one-minute script about ${topic}.` });
+    yield* humanReview("approve", { rewindTo: "script", show: script.value });
+    return yield* step("film", { needs: ["gpu:heavy"], success: ArtifactSchema }, command(["./film.sh"], { stdin: script.value }).pipe(Effect.andThen(publishFile("film.mp4"))));
   }),
 );
 ```

@@ -9,13 +9,14 @@ You write the function in TypeScript with [Effect](https://effect.website) and `
 Your own work lives in `verticals/<your-name>/`, which git ignores. Put this in `verticals/notes/index.ts`:
 
 ```ts
-import { agent, defineFactory, definePlugin, step, workflow } from "@tx-agent-kit/sdk";
+import { agent, defineFactory, definePlugin, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Schema } from "effect";
 
 export const note = workflow("note", { version: 1, input: Schema.Struct({ topic: Schema.String }) }, (input) =>
   Effect.gen(function* () {
-    const facts = yield* step("facts", agent({ prompt: `List five facts about ${input.topic}.` }));
-    return yield* step("write", agent({ prompt: `Write a short note from these facts only:\n${facts}` }));
+    const facts = yield* agent("facts", { prompt: `List five facts about ${input.topic}.` });
+    const note = yield* agent("write", { prompt: `Write a short note from these facts only:\n${facts.value}` });
+    return note.value;
   }),
 );
 
@@ -62,20 +63,16 @@ yield* step("name", { needs: ["gpu:heavy"], success: MySchema }, handler);
 The first time, the handler runs and its value is saved under the name. After that the step answers with the saved value and the handler does not run again.
 
 - **Names** are unique within a run. In a loop, number them: `draft-1`, `draft-2`. Using a name twice fails the run and tells you which one.
-- **Values** are text, which is what agents and commands answer with. For anything else give a `success` schema: `Schema.Number`, `Schema.Json` or one of your own. A replay checks the saved value against it. A value may take up at most 262,144 characters as JSON, so put large output in a [file](#files).
-- **`needs`** lists the lanes the step takes room in. If this worker lacks one, or has no room and nothing else of the run to do, the whole run moves to a worker that can take it.
+- **Values** are text, which is what commands answer with. For anything else give a `success` schema: `Schema.Number`, `Schema.Json` or one of your own. A replay checks the saved value against it. A value may take up at most 262,144 characters as JSON, so put large output in a [file](#files).
+- **`needs`** lists the capabilities the step takes room in. If this worker lacks one, or has no room and nothing else of the run to do, the whole run moves to a worker that can take it.
 - Steps and waits go between steps, never inside a handler.
 
-Some handlers are ready to use:
+Three steps come ready made: [`agent`](#agents) asks an agent, [`generate`](#images-video-and-sound) makes an image, a video or sound, and [`judge`](#judging-and-doing-it-again) scores the work. Two handlers do too:
 
 | Handler | What it does |
 | --- | --- |
-| `agent({ prompt, provider?, model?, timeoutSec? })` | Asks a coding agent and answers with its text. The provider is the arm's `provider`, or `claude` |
 | `command(["ffmpeg", "-i", "in.mp4", "out.mp4"], { stdin?, timeoutSec? })` | Runs a program, without a shell, and answers with what it printed |
-| `generate({ kind, model, prompt?, references?, continueFrom?, ... })` | Has a model make an image, a video or sound, publishes it and answers with the file. See [Images, video and sound](#images-video-and-sound) |
 | `publishFile("out.mp4")` | Publishes a file and answers with its address and hash |
-
-An agent takes a slot in the `agent-bridge` lane when you say so: `step("write", { needs: ["agent-bridge"] }, agent(...))`.
 
 A handler can also be any Effect of your own. `StepContext` gives it the same tools and a few facts:
 
@@ -92,28 +89,107 @@ const lines = yield* step("subtitles", { success: Schema.Number }, subtitles);
 
 Costs count towards the run's spend even when the step then fails. A command reports its own by printing a JSON object with `costMillicents` and `providerId`.
 
-## Typed values from step to step
+## Agents
 
-A step's result has the type its handler returns, so the next step is checked against it. Write each step as a function and what it needs is in its parameters:
+Give an agent a name and say what answers for it, then ask it in any step:
 
 ```ts
+const Researcher = Agent("researcher", { instanceId: "claude-work", model: "opus", reasoning: "high" });
+const Writer = Agent("writer", { instanceId: "codex-main", instructions: "Write plainly." });
+
 const Facts = Schema.Struct({ facts: Schema.Array(Schema.String), sources: Schema.Int });
 
-const research = (title: string) => step("research", agentJson(Facts, { prompt: `Facts about ${title}` }));
-const draft = (from: typeof Facts.Type) => step("draft", agent({ prompt: `Write from: ${from.facts.join("; ")}` }));
-
-const found = yield* research(topic.title);
-yield* draft(found);
+const found = yield* agent("research", { agent: Researcher, prompt: `Facts about ${topic}`, returns: Facts });
+const draft = yield* agent("draft", { agent: Writer, prompt: `Write from: ${found.value.facts.join("; ")}` });
+const fixed = yield* agent("fix", { thread: draft.thread, prompt: "Shorten it." });
+return fixed.value;
 ```
 
-`agent` answers with text. `agentJson` tells the agent the shape to answer in, checks the answer against the schema and gives you the typed value; an answer that does not fit is tried again. Handing `draft` anything but facts does not compile.
+`agent` is a whole step, so it has a name and is done once. It answers with:
+
+- **`value`**: text, or typed data when you give a schema as `returns`. The agent is told the shape, and an answer that does not fit is tried again. `found.value.facts` is a list of strings; `found.value.fact` does not compile.
+- **`thread`**: the conversation up to this answer. Pass it to a later step to carry on, with the same agent. A thread never changes, so after a [send back](#asking-a-person) the conversation goes on from the answer before the discarded one. Two steps may carry on from one answer; neither sees the other. A thread belongs to its run.
+
+### Whose account answers
+
+`instanceId` is a provider you set up on the workbench's Providers page, by its id. Each has its own login, address and default model, so you can use two accounts of one provider side by side. A built-in provider's id, such as `claude` or `codex`, is its first account.
+
+Everything but the prompt can be left out. What is closest to the step decides:
+
+1. the step's own `instanceId`, `model`, `reasoning` and `options`
+2. what the arm sets for this agent
+3. the agent's definition
+4. the arm's `provider`, `model` and `reasoning`
+5. `claude`, with its default model
+
+Settings merge one by one, so a line can change the reasoning and keep the model.
+
+- **`reasoning`** is how much the model thinks: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. The scale is the same for every provider, but each model has only some of the levels.
+- **`options`** are other settings the model declares, by their ids, such as `{ fastMode: true }`.
+
+A model belongs to its instance and options to their model. When a line names another instance or model, those from further down are dropped. `reasoning` stays.
+
+A setting that the model does not have fails the step with `agent_setting_unsupported` before anything is spent, and the message says what the model takes. So does setting `reasoning` and the option behind it to different things. The run keeps the settings each step really used.
+
+The step goes to a worker that has the instance: it needs the capability `agent:<instanceId>`. A worker offers every provider that is turned on, set up, and has its program on that machine, and looks again while it runs. All of them share its lane `agent` (or `agent-bridge`), and a worker without that lane asks no agents. A lane such as `agent:claude-work=1` gives one instance a limit of its own.
+
+When a thread is carried on by a machine that does not have the agent's conversation, or after the run's folder is gone, the agent is told what was said before.
+
+### Trying other agents
+
+An arm can change an agent's settings by its name, so the bandit can find out what does a job best, without a change to the workflow. List the agents on the factory. These arms compare two models for the researcher, and two settings of one of them:
+
+```ts
+defineFactory({
+  // ...
+  agents: [Researcher, Writer],
+  arms: [
+    { slug: "opus-high", config: {} }, // as the agent is defined
+    { slug: "opus-low", config: { agents: { researcher: { reasoning: "low" } } } },
+    { slug: "sonnet-high", config: { agents: { researcher: { model: "sonnet" } } } },
+  ],
+});
+```
+
+An arm can set `instanceId`, `model`, `reasoning`, `options` and `instructions`. A name that is not in the list does not compile. A run whose arm has settings that cannot be read fails with `arm_malformed`.
+
+The control plane also refuses such an arm before it runs: one that names an agent the factory does not list, or a setting that the agent's model did not offer when a worker last reported the models. An arm in a vertical's file is then skipped with a warning at start. A model that is not in the report is accepted, but only without settings, unless its provider says which ones all its models take.
+
+In the workbench, a run shows for each step the agent, the instance, the model and the settings it was given. Under Bandits, **Edit** sets the agents of an arm from the reported models. It saves a new arm, because the results of the old one belong to its settings.
+
+### An agent inside a larger step
+
+`askAgent` takes the same options without a name, for a handler that does other work too. List the agent in `needs`, so the step goes to a worker that has it:
+
+```ts
+const cover = yield* step(
+  "cover",
+  { needs: [Writer] },
+  Effect.gen(function* () {
+    const { value } = yield* askAgent({ agent: Writer, prompt: "Describe a cover image in one line." });
+    return yield* command(["draw", value]);
+  }),
+);
+```
+
+### Stages as functions
+
+Write each stage as a function, and what it needs is in its parameters. Handing `draft` anything but facts does not compile:
+
+```ts
+const research = (topic: string) => agent("research", { agent: Researcher, prompt: `Facts about ${topic}`, returns: Facts });
+const draft = ({ facts }: typeof Facts.Type) => agent("draft", { agent: Writer, prompt: `Write from: ${facts.join("; ")}` });
+
+const found = yield* research("tides");
+yield* draft(found.value);
+```
 
 ## Steps at the same time
 
 Use Effect's own concurrency:
 
 ```ts
-const drafts = yield* Effect.forEach([1, 2, 3], (n) => step(`draft-${n}`, agent({ prompt: `Version ${n}: ${brief}` })), {
+const drafts = yield* Effect.forEach([1, 2, 3], (n) => agent(`draft-${n}`, { prompt: `Version ${n}: ${brief}` }), {
   concurrency: 3,
 });
 ```
@@ -122,17 +198,26 @@ They all run on the worker that holds the run, as far as its lanes have room. To
 
 ## Judging, and doing it again
 
-`judge` is a step that scores the work. Its handler answers with JSON: `{"score": 0 to 100, "blockers": 0, "problems": ["what to change"]}`. You get back a verdict with `score`, `blockers`, `note` (the problems as text) and `passed`, which is true when the score reaches the pass mark and nothing blocks.
+`judge` is a step that scores the work. Ask an agent, with the options of `agent`; it is told how to give its verdict. You get back `score` (0 to 100), `blockers`, `note` (what to change, as text) and `passed`, which is true when the score reaches the pass mark and nothing blocks.
 
 Rework is a loop:
 
 ```ts
-let draft = yield* step("draft-1", agent({ prompt: brief }));
-let verdict = yield* judge("judge-1", agent({ prompt: `${criteria}\n\n${draft}` }));
+const Critic = Agent("critic", { instanceId: "claude-work" });
+const check = (n: number, text: string) => judge(`judge-${n}`, { agent: Critic, prompt: `${criteria}\n\n${text}` });
+
+let draft = yield* agent("draft-1", { agent: Writer, prompt: brief });
+let verdict = yield* check(1, draft.value);
 for (let n = 2; n <= 3 && !verdict.passed; n++) {
-  draft = yield* step(`draft-${n}`, agent({ prompt: `${brief}\n\nYour last version:\n${draft}\n\nChange this:\n${verdict.note}` }));
-  verdict = yield* judge(`judge-${n}`, agent({ prompt: `${criteria}\n\n${draft}` }));
+  draft = yield* agent(`draft-${n}`, { thread: draft.thread, prompt: `Change this:\n${verdict.note}` });
+  verdict = yield* check(n, draft.value);
 }
+```
+
+To judge with code, give a `handler` that answers with `{ score, blockers?, problems? }`, or prints that as JSON:
+
+```ts
+yield* judge("links", { handler: command(["check-links", "article.md"]) });
 ```
 
 If the last verdict turned the work down and nobody approved it since, the run ends as failed, whatever the workflow returns. The work is kept, so you can still read it.
@@ -140,7 +225,7 @@ If the last verdict turned the work down and nobody approved it since, the run e
 ## Asking a person
 
 ```ts
-yield* humanReview("approve", { rewindTo: "draft-1", show: draft });
+yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value });
 ```
 
 The run is put down until someone answers, and no worker is held up meanwhile. `show` is what the reviewer sees. They can:
@@ -149,7 +234,7 @@ The run is put down until someone answers, and no worker is held up meanwhile. `
 - **Reject.** The run ends there.
 - **Send it back**, with a note, to `rewindTo` or another finished step.
 
-Sending a run back to step X forgets X and everything that started after X finished, because only that can have used its result. Everything else keeps its saved value. X then runs again. The ready-made `agent` adds the reviewer's note and the previous version to its prompt; your own handlers find both in `StepContext` as `feedback`.
+Sending a run back to step X forgets X and everything that started after X finished, because only that can have used its result. Everything else keeps its saved value. X then runs again. `agent` adds the reviewer's note and the previous version to its prompt; your own handlers find both in `StepContext` as `feedback`.
 
 With `approvalMode: "auto_approve"` on the factory, a review passes by itself when the last verdict scored at least `autoApproveMinScore` with no blockers. Work that nothing judged always waits for a person.
 
@@ -203,31 +288,28 @@ return film; // the film is now the run's result
 ## Images, video and sound
 
 ```ts
-import { generate, GeneratedMediaSchema, step } from "@tx-agent-kit/sdk";
+import { generate } from "@tx-agent-kit/sdk";
 import { elevenMultilingualV2 } from "@tx-agent-kit/media-elevenlabs";
 
 const voice = { voiceId: "your-voice", speed: 1.05 };
-const made = { success: GeneratedMediaSchema };
-const first = yield* step("first", made, generate({ kind: "audio", model: elevenMultilingualV2, prompt: opening, options: voice }));
-const second = yield* step(
-  "second",
-  made,
-  generate({ kind: "audio", model: elevenMultilingualV2, prompt: ending, continueFrom: [first], options: voice }),
-);
+const first = yield* generate("first", { kind: "audio", model: elevenMultilingualV2, prompt: opening, options: voice });
+const second = yield* generate("second", { kind: "audio", model: elevenMultilingualV2, prompt: ending, continueFrom: [first], options: voice });
 ```
 
-It answers with the published file, `{ uri, sha256, mimeType, bytes }`, and with `model`, `requestId` and `costMillicents`.
+`generate` is a whole step, like `agent`. It answers with the published file, `{ uri, sha256, mimeType, bytes }`, and with `model`, `requestId` and `costMillicents`.
 
 - **`references`** are files for the model to use. Each has a `kind` (`image`, `video` or `audio`), a `role` that says what it is for, such as `first-frame`, `subject`, `style`, `motion`, `lip-sync` or `voice`, and a `uri` or the `artifact` of an earlier step. Some models also take a `strength` from 0 to 1.
 - **`continueFrom`** carries on from earlier work: what `generate` answered, or the provider's request ids.
 - **`durationSec`, `aspectRatio` and `seed`** are the same for every model that has them. A model's own settings go in `options`, and your editor knows them.
 - **What the model does not take is refused** before anything is spent, with the models of the same provider that do take it. Nothing is left out quietly.
 
-Money is safe across crashes. The provider's id of a job is saved as soon as there is one, so a step that is repeated collects the job it paid for. When a run is sent back to the step, a new job starts. The reviewer's note is not added to the prompt, since a voice would read it out: use `feedback` from `StepContext` if you want it there.
+Money is safe across crashes. The provider's id of a job is saved as soon as there is one, so a step that is repeated collects the job it paid for. When a run is sent back to the step, a new job starts. The reviewer's note is not added to the prompt, since a voice would read it out: if you want it there, use `generateMedia` with `feedback` from `StepContext`.
+
+`generateMedia` takes the same options without a name, for a handler that does other work too. Give that step `needs: ["media:elevenlabs"]` and a `success` schema for what it answers with, such as `GeneratedMediaSchema`.
 
 The call is refused if its estimated cost would take the run over its limit. The run is then charged what the provider says it cost, or the estimate when it does not say.
 
-ElevenLabs is the only provider so far: speech, sound effects and music. A worker offers it when it has `ELEVENLABS_API_KEY`, as the capability `media:elevenlabs`. On any other worker the run is handed on to one that has it, and you can say so at once with `step("first", { needs: ["media:elevenlabs"] }, ...)`.
+ElevenLabs is the only provider so far: speech, sound effects and music. A worker offers it when it has `ELEVENLABS_API_KEY`, as the capability `media:elevenlabs`, and `generate` goes to such a worker.
 
 ## When a step fails
 
@@ -293,12 +375,14 @@ it("writes from the facts it was given", () =>
     Effect.gen(function* () {
       const test = yield* testWorkflow(note, {
         input: { topic: "tides" },
-        agent: ({ prompt }, step) => (step === "facts" ? "The moon pulls the sea." : `Wrote: ${prompt}`),
+        agent: { facts: "The moon pulls the sea.", write: ({ prompt }) => `Wrote: ${prompt}` },
       });
       expect(test.state()).toMatchObject({ status: "finished", value: expect.stringContaining("The moon pulls the sea.") });
     }),
   ));
 ```
+
+`agent` answers by the name of a step or of an agent, with text, data or a function; one function for all of them works too. `test.asked()` lists what was asked, with the `agent`, `instanceId`, `model`, `reasoning`, `options` and `thread` of each question.
 
 Answer commands with `command`, published files with `file` and `generate` with `media`, which may say the `path`, `requestId` and `costMillicents`. `testWorkflow` puts together `memoryRun`, a journal in memory, and `testHost`, a machine that answers from the test. Both are exported too. When the run waits, `test.state()` says for what, and you carry it on with `approve`, `sendBack`, `signal`, `finishChild`, `failChild` or `passTime`. Each one replays the workflow from the top, as a worker would.
 
@@ -328,7 +412,7 @@ const worker = Effect.runFork(
 process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
 ```
 
-`loadWorkflows("verticals")`, from the same package, answers with the workflows `factorify worker start` would take, to add yours to. `token`, `name`, `capabilities`, `artifactsRoot`, `r2`, `elevenLabsApiKey` and `media` (more providers) are optional. Two workers on one machine need different names. Two different workflows with the same name and version stop the worker from starting.
+`loadWorkflows("verticals")`, from the same package, answers with the workflows `factorify worker start` would take, to add yours to. `token`, `name`, `capabilities`, `artifactsRoot`, `r2` and `media` are optional. `media: mediaFromEnv(process.env)` takes the media providers whose key is set, as `factorify worker start` does. Two workers on one machine need different names. Two different workflows with the same name and version stop the worker from starting.
 
 A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. What it may do at once is set in [`FACTORIFY_LANES`](../README.md#start-a-worker).
 

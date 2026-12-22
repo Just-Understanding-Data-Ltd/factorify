@@ -580,6 +580,8 @@ export class CreateBanditArmCommand extends Command.Service<CreateBanditArmComma
       slug: Schema.String,
       role: Schema.optional(Schema.Literals(["baseline", "gepa", "mipro", "explore", "custom"])),
       status: Schema.optional(Schema.Literals(["active", "candidate"])),
+      /** The arm it was made from. */
+      parentArmId: Schema.optional(Schema.String),
       configJson: Schema.String,
     },
     success: CreateBanditArmResponseSchema,
@@ -597,6 +599,7 @@ export class CreateBanditArmCommand extends Command.Service<CreateBanditArmComma
           configJson: args.configJson,
           ...(args.role !== undefined ? { role: args.role } : {}),
           ...(args.status !== undefined ? { status: args.status } : {}),
+          ...(args.parentArmId !== undefined ? { parentArmId: args.parentArmId } : {}),
         });
     }),
   );

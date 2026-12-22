@@ -614,6 +614,9 @@ importers:
       '@tx-agent-kit/media-core':
         specifier: workspace:*
         version: link:../media/core
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../providers/core
       effect:
         specifier: 'catalog:'
         version: 4.2.1

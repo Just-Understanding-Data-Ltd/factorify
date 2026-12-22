@@ -1,18 +1,20 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
-import { type GeneratedMedia, type MediaAsk, type MediaKind, mediaRequest, type NoOptions } from "@tx-agent-kit/media-core";
+import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@tx-agent-kit/media-core";
 import { Cause, Effect, Option, Schema, type Scope } from "effect";
+import { type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
-import { type AgentAsk, type CommandRun, StepError } from "./journal";
+import { type CommandRun, StepError } from "./journal";
 import type { Artifact } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
+import type { Agent } from "./settings";
 import { type SavedAs, savedText, savedWith } from "./values";
 
 /** What does a step's work. It may use `StepContext`, and resources that are released when the step ends. */
 export type StepHandler<A, E> = Effect.Effect<A, E, StepContext | Scope.Scope>;
 
 export interface StepOptions {
-  /** Capabilities the worker must have, such as "gpu". */
-  readonly needs?: ReadonlyArray<string> | undefined;
+  /** Capabilities the worker must have, such as "gpu", and agents the handler asks. */
+  readonly needs?: ReadonlyArray<string | Agent> | undefined;
 }
 
 const isRetryable = Schema.is(Schema.Struct({ retryable: Schema.Literal(true) }));
@@ -49,7 +51,7 @@ export function step<A, I, E>(
     run.step({
       name,
       kind: "step",
-      needs: options.needs ?? [],
+      needs: capabilitiesFor(run.info.arm, options.needs ?? []),
       perform: handler.pipe(
         Effect.catchCause(asStepError),
         Effect.flatMap(saved.encode),
@@ -73,8 +75,8 @@ export type Verdict = typeof VerdictSchema.Type;
 
 const GivenVerdict = Schema.Struct({
   score: Schema.Number.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
-  blockers: Schema.optional(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))),
-  problems: Schema.optional(Schema.Array(Schema.String)),
+  blockers: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))).annotate({ description: "How many hard blockers the work fails" }),
+  problems: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: "What to change" }),
 });
 /** What a judge answers with. */
 export type GivenVerdict = typeof GivenVerdict.Type;
@@ -90,22 +92,24 @@ const readVerdict = (answer: string | GivenVerdict): Option.Option<GivenVerdict>
 
 const verdicts = savedWith(VerdictSchema);
 
+/** Who judges: an agent, or a handler that answers with a verdict, or with text holding one as JSON. */
+export type JudgeOptions<E> = StepOptions &
+  ((AgentQuestion & { readonly handler?: undefined }) | { readonly handler: StepHandler<string | GivenVerdict, E>; readonly prompt?: undefined });
+
 /**
- * A step that judges the work so far. Its handler answers with a verdict, or with text holding one as
- * JSON: {"score": 0 to 100, "blockers": 0, "problems": ["what to change"]}. The score and the blockers
- * are recorded on the run. Text without a verdict is tried again.
+ * A step that judges the work so far. An agent is told how to give its verdict, so the prompt only says
+ * what to look at. The score and the blockers are recorded on the run. An answer without a verdict is
+ * tried again.
  */
-export const judge = <E>(
-  name: string,
-  ...rest: [handler: StepHandler<string | GivenVerdict, E>] | [options: StepOptions, handler: StepHandler<string | GivenVerdict, E>]
-): StepAnswer<Verdict> => {
-  const [options, handler]: [StepOptions, StepHandler<string | GivenVerdict, E>] = rest.length === 1 ? [{}, rest[0]] : rest;
+export const judge = <E = never>(name: string, options: JudgeOptions<E>): StepAnswer<Verdict> => {
+  const given: StepHandler<string | GivenVerdict, E | StepError> =
+    options.handler ?? Effect.map(askAgent({ ...options, returns: GivenVerdict }), ({ value }) => value);
   return WorkflowRun.use((run) =>
     run.step({
       name,
       kind: "eval",
-      needs: options.needs ?? [],
-      perform: handler.pipe(
+      needs: capabilitiesFor(run.info.arm, options.needs ?? [], options.handler ? undefined : options),
+      perform: given.pipe(
         Effect.catchCause(asStepError),
         Effect.flatMap((answer) =>
           Option.match(readVerdict(answer), {
@@ -130,20 +134,6 @@ export const judge = <E>(
 
 // Handlers that are ready to use.
 
-/**
- * Ask an agent, and answer with its text. When the run was sent back to this step, the note and the
- * previous version follow the prompt.
- */
-export const agent = (ask: AgentAsk): Effect.Effect<string, StepError, StepContext> =>
-  StepContext.use(({ feedback, tools }) => {
-    if (!feedback) return tools.askAgent(ask);
-    const previous = typeof feedback.previous === "string" ? feedback.previous : JSON.stringify(feedback.previous);
-    return tools.askAgent({
-      ...ask,
-      prompt: [ask.prompt, ...(previous ? [`Your previous version:\n${previous}`] : []), `It was sent back with this note:\n${feedback.note}`].join("\n\n"),
-    });
-  });
-
 /** Run a program in the run's folder, without a shell, and answer with what it printed. */
 export const command = (
   program: CommandRun["command"],
@@ -151,16 +141,10 @@ export const command = (
 ): Effect.Effect<string, StepError, StepContext> => StepContext.use(({ tools }) => tools.runCommand({ ...options, command: program }));
 
 /**
- * Have a model make an image, a video or sound, publish it, and answer with the file.
- *
- *     const intro = yield* step("intro", generate({ kind: "audio", model: elevenV4, prompt: text, options: { voiceId } }));
- *     const outro = yield* step("outro", generate({ kind: "audio", model: elevenV4, prompt: end, continueFrom: [intro], options: { voiceId } }));
- *
- * What the model does not take is refused before anything is spent. A step repeated after a crash
- * collects the job it paid for. A note from a reviewer starts a new job, but is not added to the prompt:
- * a voice would read it out. Use `StepContext`'s feedback for that.
+ * Have a model make a file from inside a step that also does other work. A step that only does this is
+ * `generate`. The step's `success` is then up to you; `GeneratedMediaSchema` is what this answers with.
  */
-export const generate = <const K extends MediaKind, O = NoOptions>(ask: MediaAsk<K, O>): Effect.Effect<GeneratedMedia, StepError, StepContext> =>
+export const generateMedia = <const K extends MediaKind, O = NoOptions>(ask: MediaAsk<K, O>): Effect.Effect<GeneratedMedia, StepError, StepContext> =>
   StepContext.use(({ tools }) =>
     Effect.gen(function* () {
       const request = yield* Effect.mapError(mediaRequest(ask), ({ signature, message }) => new StepError({ signature, message }));
@@ -169,6 +153,21 @@ export const generate = <const K extends MediaKind, O = NoOptions>(ask: MediaAsk
       return { uri, sha256, mimeType, bytes, ...made };
     }),
   );
+
+/**
+ * A step that has a model make an image, a video or sound, publishes it, and answers with the file.
+ *
+ *     const intro = yield* generate("intro", { kind: "audio", model: elevenV4, prompt: text, options: { voiceId } });
+ *     const outro = yield* generate("outro", { kind: "audio", model: elevenV4, prompt: end, continueFrom: [intro], options: { voiceId } });
+ *
+ * What the model does not take is refused before anything is spent. A step repeated after a crash
+ * collects the job it paid for. A note from a reviewer starts a new job, but is not added to the prompt:
+ * a voice would read it out. Use `generateMedia` and `StepContext`'s feedback for that.
+ */
+export const generate = <const K extends MediaKind, O = NoOptions>(name: string, ask: MediaAsk<K, O> & StepOptions): StepAnswer<GeneratedMedia> => {
+  const provider = providerOf(typeof ask.model === "string" ? ask.model : ask.model.name);
+  return step(name, { needs: [...(provider ? [mediaCapability(provider)] : []), ...(ask.needs ?? [])], success: GeneratedMediaSchema }, generateMedia(ask));
+};
 
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */
 export const publishFile = (path: string): Effect.Effect<Artifact, StepError, StepContext> =>

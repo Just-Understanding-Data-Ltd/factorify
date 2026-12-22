@@ -176,7 +176,7 @@ it("takes only the name and version of the workflow a vertical exports, which is
 const Columns = Schema.Array(Schema.Struct({ name: Schema.String }));
 const NEW_COLUMNS = {
   factory_runs: ["required_capabilities"],
-  factories: ["workflow_name", "workflow_version"],
+  factories: ["workflow_name", "workflow_version", "agents_json"],
   workers: ["workflows_json"],
   workflow_journal: [
     "kind",
@@ -191,6 +191,7 @@ const NEW_COLUMNS = {
     "score",
     "blockers",
     "artifact_json",
+    "agents_json",
     "child_run_id",
     "wait_json",
     "awaited",

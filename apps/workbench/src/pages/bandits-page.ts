@@ -8,15 +8,20 @@ import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS } from "@wb/domain/table-url-state";
+import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
+import { armAgentsLine, armLike } from "@wb/domain/arm-agents";
 import { banditTargetFactory } from "@wb/domain/bandit-target";
 import { Input } from "@wb/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { formatWorkbenchError } from "@wb/domain/errors";
 import type { BanditArmRow } from "@wb/domain/types";
+import { parseJsonSafe } from "@wb/lib/format";
 import {
   BanditsQuery,
+  CreateBanditArmCommand,
   DecayBanditsCommand,
+  ProvidersListQuery,
   RefreshTagsCommand,
   SampleBanditCommand,
   TriggerGepaCommand,
@@ -38,6 +43,12 @@ const BanditsMsg = UiSchema.TaggedEnum({
   GepaSlugChanged: { value: Schema.String },
   GepaSummaryChanged: { value: Schema.String },
   SubmitGepa: { factoryId: Schema.String },
+  EditAgents: { armId: Schema.String, slug: Schema.String, configJson: Schema.String },
+  ArmSlugChanged: { slug: Schema.String },
+  ArmConfigChanged: { config: Schema.JsonObject },
+  SaveArm: {},
+  ArmSaved: { slug: Schema.String },
+  CloseAgents: {},
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
@@ -62,6 +73,8 @@ export const BanditsPage = Html.component({
     weeklyPctDraft: Schema.String,
     gepaSlug: Schema.String,
     gepaSummary: Schema.String,
+    /** The arm whose agents are being set differently, and what they are set to so far. */
+    editing: Schema.NullOr(Schema.Struct({ armId: Schema.String, slug: Schema.String, config: Schema.JsonObject })),
     busy: Schema.Boolean,
   }),
   message: BanditsMsg,
@@ -70,10 +83,11 @@ export const BanditsPage = Html.component({
       query: BanditsQuery,
       args: ({ props }) => (props.factory ? { factoryId: props.factory } : {}),
     },
+    providers: { query: ProvidersListQuery, args: () => ({}) },
   },
 }).make({
   init: () => ({
-
+    editing: null,
     providerDraft: "claude",
     weeklyPctDraft: "75",
     gepaSlug: "gepa-candidate-v2",
@@ -149,6 +163,26 @@ export const BanditsPage = Html.component({
             }),
           ),
         ),
+      EditAgents: ({ armId, slug, configJson }) =>
+        $.evolve({ editing: { armId, slug: `${slug}-2`, config: parseJsonSafe(Schema.JsonObject, configJson, {}) } }),
+      ArmSlugChanged: ({ slug }) => ($.model.editing ? $.evolve({ editing: { ...$.model.editing, slug } }) : $),
+      ArmConfigChanged: ({ config }) => ($.model.editing ? $.evolve({ editing: { ...$.model.editing, config } }) : $),
+      CloseAgents: () => $.evolve({ editing: null }),
+      SaveArm: () => {
+        const { editing } = $.model;
+        const arm = $.queries.data._tag === "Success" ? $.queries.data.value.arms.find(({ id }) => id === editing?.armId) : undefined;
+        if (!editing || !arm) return $;
+        return $.evolve({ busy: true }).run(
+          CreateBanditArmCommand.make(armLike(arm, editing.slug, editing.config)).pipe(
+            Command.match({
+              onSuccess: (saved) => BanditsMsg.ArmSaved({ slug: saved.arm.slug }),
+              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+            }),
+          ),
+        );
+      },
+      ArmSaved: ({ slug }) =>
+        $.send(ToastProvider, toast.success({ id: `arm-${slug}`, title: `Created arm "${slug}"` })).evolve({ busy: false, editing: null }),
       ActionSucceeded: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `ban-${text}`, title: text })).evolve({ busy: false }),
       ActionFailed: ({ message: text }) =>
@@ -214,6 +248,23 @@ export const BanditsPage = Html.component({
             render: (a) => StatusBadge(h, a.status),
           },
           {
+            id: "agents",
+            header: "Agents",
+            render: (a) => {
+              const factory = data.factories.find(({ id }) => id === a.factory_id);
+              // Only a typed workflow has agents that an arm sets by these names.
+              if (!factory?.workflow_name) return "-";
+              const line = armAgentsLine(parseJsonSafe(Schema.JsonObject, a.config_json, {}), factory.agents ?? []) ?? "as declared";
+              return h.div.class("flex items-center gap-1.5").children(
+                h.span.class("font-mono text-xs text-muted-foreground truncate max-w-[240px]").attr("title", line).children(line),
+                Button(h, { variant: "ghost", size: "xs" })
+                  .attr("aria-label", `Set the agents of ${a.slug}`)
+                  .on("click", () => BanditsMsg.EditAgents({ armId: a.id, slug: a.slug, configJson: a.config_json }))
+                  .children("Edit"),
+              );
+            },
+          },
+          {
             id: "trials",
             header: "Trials",
             sortValue: (a) => a.trials ?? 0,
@@ -242,7 +293,24 @@ export const BanditsPage = Html.component({
           },
         ];
 
+        const { editing } = model;
+        const editedArm = editing ? data.arms.find(({ id }) => id === editing.armId) : undefined;
+
         return h.div.class("space-y-5").children(
+          editing && editedArm
+            ? ArmAgentsModal(h, {
+                arm: editedArm,
+                agents: data.factories.find(({ id }) => id === editedArm.factory_id)?.agents ?? [],
+                providers: h.queries.providers._tag === "Success" ? h.queries.providers.value : [],
+                slug: editing.slug,
+                config: editing.config,
+                saving: model.busy,
+                onSlug: (slug) => BanditsMsg.ArmSlugChanged({ slug }),
+                onConfig: (config) => BanditsMsg.ArmConfigChanged({ config }),
+                onSave: BanditsMsg.SaveArm(),
+                onClose: BanditsMsg.CloseAgents(),
+              })
+            : null,
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             h.div.class("space-y-0.5").children(
               h.h1.class("text-xl font-semibold tracking-tight").children("Bandits, Provider Pacing & GEPA"),

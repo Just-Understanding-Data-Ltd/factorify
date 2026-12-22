@@ -1,5 +1,7 @@
 import { Effect, Option, Schema } from "effect";
+import type { PublicProviderView } from "@tx-agent-kit/agents";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
+import { checkArmAgents } from "./arm-agents";
 import {
   AnnotationViewConfigSchema,
   ControlPlaneError,
@@ -147,8 +149,8 @@ export const registerVerticalPlugin = (
     for (const f of plugin.factories) {
       db.raw
         .prepare(
-          `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, agents_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              name = excluded.name,
              version = excluded.version,
@@ -159,6 +161,7 @@ export const registerVerticalPlugin = (
              plugin_id = excluded.plugin_id,
              workflow_name = excluded.workflow_name,
              workflow_version = excluded.workflow_version,
+             agents_json = excluded.agents_json,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -172,6 +175,7 @@ export const registerVerticalPlugin = (
           plugin.id,
           f.workflow.name,
           f.workflow.version,
+          JSON.stringify(f.agents ?? []),
           ts,
         );
       applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });
@@ -196,9 +200,38 @@ export interface LoadedVerticalPlugin {
   readonly warnings: ReadonlyArray<string>;
 }
 
+const decodeArmConfig = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+
+/** The plugin without the arms that its factories' agents cannot run with, each named in a warning. */
+const withoutUnusableArms = (
+  source: string,
+  plugin: FactorifyVerticalPlugin,
+  providers: ReadonlyArray<PublicProviderView>,
+): Effect.Effect<{ readonly plugin: FactorifyVerticalPlugin; readonly warnings: ReadonlyArray<string> }> =>
+  Effect.gen(function* () {
+    const warnings: Array<string> = [];
+    const arms = yield* Effect.filter(plugin.arms, (arm) => {
+      const factory = plugin.factories.find(({ id }) => id === arm.factoryId);
+      if (!factory?.workflow) return Effect.succeed(true);
+      const config = Option.getOrElse(decodeArmConfig(arm.configJson), () => ({}));
+      return checkArmAgents(factory.agents ?? [], config, providers).pipe(
+        Effect.match({
+          onSuccess: () => true,
+          onFailure: (why) => {
+            warnings.push(`${source}: arm ${arm.id} was skipped: ${why}`);
+            return false;
+          },
+        }),
+      );
+    });
+    return { plugin: { ...plugin, arms }, warnings };
+  });
+
+/** `providers` says which models and settings each provider offers, to check the arms with. */
 export const loadVerticalPluginsFromDir = (
   db: SqliteDb,
   verticalsDir: string,
+  providers: ReadonlyArray<PublicProviderView> = [],
 ): Effect.Effect<ReadonlyArray<LoadedVerticalPlugin>, ControlPlaneError> =>
   Effect.gen(function* () {
     const loaded: Array<LoadedVerticalPlugin> = [];
@@ -208,13 +241,10 @@ export const loadVerticalPluginsFromDir = (
         continue;
       }
       const checked = checkVerticalPlugin(source, exported);
-      for (const warning of checked.warnings) {
-        yield* Effect.logWarning(warning);
-      }
-      if (checked.plugin) {
-        const res = yield* registerVerticalPlugin(db, checked.plugin);
-        loaded.push({ ...res, warnings: checked.warnings });
-      }
+      const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
+      const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
+      for (const warning of warnings) yield* Effect.logWarning(warning);
+      if (usable) loaded.push({ ...(yield* registerVerticalPlugin(db, usable.plugin)), warnings });
     }
     return loaded;
   });

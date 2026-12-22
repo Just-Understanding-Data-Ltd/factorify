@@ -224,7 +224,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   const finishStep = (workerId: string, input: FinishStepInput): Effect.Effect<FinishStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
-      const { runId, attempt, name, kind, outcome, artifact, score, blockers } = input;
+      const { runId, attempt, name, kind, outcome, artifact, score, blockers, agents } = input;
       const { reply, reported } = yield* leased(
         workerId,
         input,
@@ -242,7 +242,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             const used = attemptsUsed(orm, runId);
             if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, reported: run };
           }
-          finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact });
+          finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
           if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
           return { reply: { next: "continue", outcome }, reported: run };

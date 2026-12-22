@@ -25,13 +25,14 @@ import {
   StartStepReplySchema,
 } from "@tx-agent-kit/sdk/protocol";
 import type { OptionDescriptor, ProviderModel } from "@tx-agent-kit/provider-core/model";
-import { Data, Effect, Option, Schema } from "effect";
+import { Data, Effect, Option, Schedule, Schema } from "effect";
 import {
   type AgentMessageCreateInput,
   type AgentStreamItemUpsertInput,
   makeFactoryEventEnvelope,
   type FactoryEventPayloadValue,
   type FactoryEventType,
+  isRetryableStatus,
   type SessionUpsertInput,
 } from "@tx-agent-kit/application/control-plane/worker";
 
@@ -43,6 +44,12 @@ export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   /** The control plane answered with something this worker does not understand. */
   readonly undecodable?: true;
 }> {}
+
+/** Repeat a call that is safe to repeat through a short outage of the control plane. */
+export const patiently = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, WorkerClientError> =>
+  call.pipe(
+    Effect.retry({ schedule: Schedule.exponential("500 millis"), times: 4, while: (err) => !err.undecodable && isRetryableStatus(err.status) }),
+  );
 
 const ClaimedRunSchema = Schema.Struct({
   id: Schema.String,
@@ -125,6 +132,20 @@ const ProviderCredentialSchema = Schema.Struct({
   binaryPath: Schema.optionalKey(Schema.String),
 });
 export type ProviderCredential = typeof ProviderCredentialSchema.Type;
+
+/** The parts of GET /v1/providers a worker reads. */
+const ProvidersSchema = Schema.Struct({
+  providers: Schema.Array(
+    Schema.Struct({
+      providerId: Schema.String,
+      protocol: Schema.String,
+      enabled: Schema.Boolean,
+      binaryPath: Schema.NullOr(Schema.String),
+      updatedAt: Schema.String,
+    }),
+  ),
+});
+export type ProviderInstance = (typeof ProvidersSchema.Type)["providers"][number];
 
 const OAuthPollSchema = Schema.Struct({
   pendingFlows: Schema.Array(
@@ -335,6 +356,8 @@ export const makeControlPlaneClient = (cfg: {
 
     resolveProviderCredential: (providerId: string) =>
       read(ProviderCredentialSchema, "/v1/workers/credentials/resolve", { providerId }),
+
+    listProviders: () => Effect.map(read(ProvidersSchema, "/v1/providers"), ({ providers }) => providers),
 
     pollOAuthFlows: (workerId: string) =>
       read(OAuthPollSchema, "/v1/workers/oauth/poll", { workerId }),

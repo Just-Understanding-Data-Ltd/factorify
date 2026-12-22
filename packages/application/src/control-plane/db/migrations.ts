@@ -636,6 +636,7 @@ const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["payload_schema_json", "TEXT NOT NULL DEFAULT '[]'"],
   ["workflow_name", "TEXT"],
   ["workflow_version", "INTEGER"],
+  ["agents_json", "TEXT NOT NULL DEFAULT '[]'"],
 ];
 
 const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["workflows_json", "TEXT NOT NULL DEFAULT '[]'"]];
@@ -654,6 +655,7 @@ const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> =
   ["score", "REAL"],
   ["blockers", "INTEGER"],
   ["artifact_json", "TEXT"],
+  ["agents_json", "TEXT"],
   ["child_run_id", "TEXT"],
   ["wait_json", "TEXT"],
   ["awaited", "INTEGER"],

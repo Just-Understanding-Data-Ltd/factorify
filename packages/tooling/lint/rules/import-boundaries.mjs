@@ -12,6 +12,8 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/sdk/engine",
   // What a worker and the control plane say to each other: schemas only.
   "@tx-agent-kit/sdk/protocol",
+  // How agents are set and what an arm makes of that. Plain data and pure rules.
+  "@tx-agent-kit/sdk/settings",
   // Models that make images, video and audio, and the machine side of asking them.
   "@tx-agent-kit/media-core",
   "@tx-agent-kit/media-core/node",
@@ -35,6 +37,7 @@ const AGENT_RUNNERS = new Set(["@tx-agent-kit/provider-registry", "@tx-agent-kit
 const BROWSER_ENTRIES = new Set([
   "@tx-agent-kit/provider-core/model",
   "@tx-agent-kit/sdk/protocol",
+  "@tx-agent-kit/sdk/settings",
   "@tx-agent-kit/application/control-plane/schemas",
   "@tx-agent-kit/application/control-plane/catalog",
   "@tx-agent-kit/provider-registry/catalog",

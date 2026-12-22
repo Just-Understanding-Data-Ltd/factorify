@@ -5,6 +5,8 @@
 import type { MediaRequest } from "@tx-agent-kit/media-core";
 import { type Effect, type Option, Schema, type Scope } from "effect";
 import type {
+  AgentChoice,
+  AgentThread,
   Artifact,
   AskWaitReply,
   Feedback,
@@ -59,12 +61,24 @@ export class StepError extends Schema.TaggedError<StepError>()("StepError", {
   needs: Schema.optional(Schema.Array(Schema.String)),
 }) {}
 
-export interface AgentAsk {
+/**
+ * One question. The machine checks the settings against what the model declares before anything is spent: one
+ * that it lacks fails the step for good with `agent_setting_unsupported` and says what is accepted.
+ */
+export interface AgentAsk extends AgentChoice {
   readonly prompt: string;
-  /** The registered agent to ask; the arm's `provider`, else claude, when absent. */
-  readonly provider?: string | undefined;
-  readonly model?: string | undefined;
-  readonly timeoutSec?: number | undefined;
+  /**
+   * The conversation to carry on; a new one starts when absent. When its session has gone on since `turn`,
+   * the question must go to a copy that ends there.
+   */
+  readonly thread?: AgentThread;
+  readonly timeoutSec?: number;
+}
+
+export interface AgentReply {
+  readonly text: string;
+  /** The conversation up to this answer, with the settings it was really given. */
+  readonly thread: AgentThread;
 }
 
 export interface CommandRun {
@@ -88,7 +102,7 @@ export interface MadeMedia {
 export interface StepTools {
   /** A folder all of the run's steps share on this machine. Another machine starts with it empty. */
   readonly folder: string;
-  readonly askAgent: (ask: AgentAsk) => Effect.Effect<string, StepError>;
+  readonly askAgent: (ask: AgentAsk) => Effect.Effect<AgentReply, StepError>;
   readonly runCommand: (run: CommandRun) => Effect.Effect<string, StepError>;
   /** Have a model make a file. Repeated after a crash, it collects the job that was paid for. */
   readonly generateMedia: (request: MediaRequest, options?: { readonly timeoutSec?: number | undefined }) => Effect.Effect<MadeMedia, StepError>;

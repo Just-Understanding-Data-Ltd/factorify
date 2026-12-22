@@ -1,6 +1,6 @@
 /** What goes wrong with a run, end to end: steps that fail, stop, or lose their worker, and code that changes. */
 import { join } from "node:path";
-import { agent, agentJson, command, humanReview, step, StepContext, workflow } from "@tx-agent-kit/sdk";
+import { agent, command, humanReview, step, StepContext, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";
@@ -66,8 +66,8 @@ describe("a step that fails", () => {
     const Facts = Schema.Struct({ facts: Schema.NonEmptyArray(Schema.String), sure: Schema.Boolean });
     const essay = workflow("essay", { version: 1, input: Nothing }, () =>
       Effect.gen(function* () {
-        const found = yield* step("research", { success: Facts }, agentJson(Facts, { prompt: "List the facts" }));
-        return yield* step("write", Effect.succeed(`${found.facts[0]}${found.sure ? "." : "?"}`));
+        const found = yield* agent("research", { prompt: "List the facts", returns: Facts });
+        return yield* step("write", Effect.succeed(`${found.value.facts[0]}${found.value.sure ? "." : "?"}`));
       }),
     );
     const lab = await openLab(pluginOf({ id: "essays", workflow: essay }));
@@ -179,7 +179,7 @@ describe("a workflow that changes", () => {
     const asked = fakeClaude(`return "Text";`);
     const noteV1 = workflow("note", { version: 1, input: Nothing }, () =>
       Effect.gen(function* () {
-        yield* step("write", agent({ prompt: "Write" }));
+        yield* agent("write", { prompt: "Write" });
         yield* humanReview("approve");
         return yield* step("send-by-post", Effect.succeed("posted"));
       }),

@@ -55,6 +55,6 @@ pnpm worktree remove feat/example   # refuses while it is running or has uncommi
 ```
 
 - In a worktree another tool made, run `pnpm install --frozen-lockfile && pnpm worktree setup`.
-- `pnpm factorify`, `factorify:local`, `factorify:worker` and the workbench's dev server read that checkout's ports from `.factorify/dev.env`. Variables already set in your shell win, so unset `FACTORIFY_URL` first.
+- `pnpm factorify`, `factorify:local` and the workbench's dev server read that checkout's ports from `.factorify/dev.env`. Variables already set in your shell win, so unset `FACTORIFY_URL` first.
 - Private verticals are links to the main checkout: an edit to one shows up everywhere, and the code it imports by relative path is the main checkout's.
 - Remove a worktree with the command above. Plain `git worktree remove` also deletes ignored files, without the checks.

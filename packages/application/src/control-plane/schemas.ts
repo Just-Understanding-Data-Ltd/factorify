@@ -1,6 +1,7 @@
 import { Data, Effect, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
 import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+import { AgentSchema } from "@tx-agent-kit/sdk/settings";
 import { AgentProtocolSchema } from "./schemas-execution";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
@@ -303,6 +304,8 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
   outputType: OutputTypeSchema,
   /** The typed workflow its runs carry out. */
   workflow: WorkflowRefSchema,
+  /** The workflow's named agents, which arms may set differently. */
+  agents: Schema.optional(Schema.Array(AgentSchema)),
   defaultRubricId: Schema.String,
   approvalMode: Schema.Literals(["needs_human_approve", "auto_approve"]),
   autoApproveMinScore: Schema.optional(Schema.Number),

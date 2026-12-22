@@ -5,9 +5,11 @@ import type { MediaProvider } from "@tx-agent-kit/media-core";
 import type { AnyWorkflow } from "@tx-agent-kit/sdk";
 import { runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { Effect, Schema } from "effect";
-import type { WorkerClientError } from "./client";
+import { makeOffer } from "./agent-instances";
+import { makeControlPlaneClient, type WorkerClientError } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import { mediaCapabilities } from "./media";
+import { thisHost } from "./oauth-driver";
 import { startStudioWorker } from "./worker-loop";
 
 /** Why a worker could not start; `message` says what to do about it. */
@@ -33,7 +35,10 @@ export interface WorkerOptions {
   readonly token?: string | undefined;
   /** The workflows this worker carries out. */
   readonly workflows: ReadonlyArray<AnyWorkflow>;
-  /** What it can do and how much of each at once, like "gpu=1,agent=4"; DEFAULT_LANES when absent. */
+  /**
+   * What it can do and how much of each at once, like "gpu=1,agent=4"; DEFAULT_LANES when absent. The
+   * lane "agent", or "agent-bridge", is for all agents together.
+   */
   readonly lanes?: string | undefined;
   /** Shown in the workbench, and part of the worker's id: give two workers on one machine different names. */
   readonly name?: string | undefined;
@@ -102,6 +107,26 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !lanes.some((lane) => lane.capability === capability));
       const host = options.hostSlug ?? hostname();
       const workerId = options.id ?? `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
+      const runtime = runtimeOf(options);
+      const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
+
+      const client = makeControlPlaneClient({ baseUrl: url, bearerToken: options.token ?? "", workerId });
+      const offer = makeOffer({
+        client,
+        host: thisHost(),
+        lanes,
+        others: extra,
+        registerAgain: (capabilities) =>
+          client.register({
+            hostSlug: host,
+            name: name ?? "Worker",
+            capabilities: [...lanes.map(({ capability }) => capability), ...capabilities],
+            maxConcurrency: lanes.reduce((sum, { max }) => sum + max, 0),
+            version: "1.0.0",
+            workflows: registry.keys,
+          }),
+      });
+      yield* offer.look;
       return yield* Effect.scoped(
         Effect.gen(function* () {
           yield* Effect.acquireRelease(
@@ -112,11 +137,11 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
               hostSlug: host,
               name: name ?? "Worker",
               lanes,
-              capabilities: extra,
+              capabilities: offer.capabilities,
               workflows: registry,
               pollIntervalMs: options.pollIntervalMs ?? 3000,
-              heartbeatIntervalMs: options.heartbeatIntervalMs ?? 15_000,
-              runtime: runtimeOf(options),
+              heartbeatIntervalMs,
+              runtime,
               ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
               ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
               runWorkflow: engine,
@@ -125,7 +150,9 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
             // Registering is retried for a while, and must not hold up an interruption.
             { interruptible: true },
           );
-          if (options.onStarted) options.onStarted({ workerId, workflows: registry.keys, lanes: lanes.map(({ capability, max }) => `${capability}=${max}`), capabilities: extra });
+          yield* offer.keepUp;
+          yield* Effect.forkScoped(Effect.forever(Effect.delay(offer.keepUp, heartbeatIntervalMs)));
+          if (options.onStarted) options.onStarted({ workerId, workflows: registry.keys, lanes: lanes.map(({ capability, max }) => `${capability}=${max}`), capabilities: [...offer.capabilities] });
           else yield* Effect.log(`Worker ${workerId} takes ${registry.keys.join(", ")} from ${url}`);
           return yield* Effect.never;
         }),

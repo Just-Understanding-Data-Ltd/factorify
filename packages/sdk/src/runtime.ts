@@ -23,6 +23,8 @@ export class StepContext extends Context.Service<
     readonly runId: string;
     readonly step: string;
     readonly attempt: number;
+    /** The settings of the arm this run tries. */
+    readonly arm: Schema.JsonObject;
     /** The same each time this step runs, for a service that must not do the same paid thing twice. */
     readonly idempotencyKey: string;
     /** Present when the run was sent back to this step: what was asked for, and what the step made before. */
