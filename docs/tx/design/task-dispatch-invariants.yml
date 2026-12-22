@@ -294,6 +294,11 @@ invariants:
     enforcement: integration_test
     subsystem: webhooks
     test_ref: packages/application/src/control-plane/db/webhook-triggers.test.ts
+  - id: INV-DISPATCH-030
+    rule: "If a caller sends an event that records what the control plane itself did (a run's transitions, resets, cancel requests and attempts, or a retention pass), then the control plane shall refuse it: retry limits, execution timeouts and retention are decided by those events."
+    enforcement: integration_test
+    subsystem: events
+    test_ref: packages/application/src/control-plane/use-cases/operations.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."

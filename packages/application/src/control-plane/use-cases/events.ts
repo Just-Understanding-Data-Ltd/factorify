@@ -3,7 +3,7 @@
  * of events from workers, the CLI and the workbench. The live stream is served by the transport.
  */
 import { Effect, Schema } from "effect";
-import { buildInstrumentationJsonSchema } from "@tx-agent-kit/factory-runs";
+import { buildInstrumentationJsonSchema, type FactoryEventType } from "@tx-agent-kit/factory-runs";
 import { ControlPlaneError } from "../schemas";
 import { CallerSchema, mayActAsWorker, useCase } from "../use-case";
 import * as contract from "../catalog/events";
@@ -14,6 +14,23 @@ const WORKBENCH_ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   "ui_verdict_clicked",
   "ui_dag_node_selected",
   "ui_layout_customized",
+]);
+
+/** What the control plane did to a run, and when it last pruned: it reads some of these back to decide by. */
+const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
+  "run_claimed",
+  "run_passed",
+  "run_failed",
+  "run_rejected",
+  "run_dead_lettered",
+  "run_transitioned",
+  "run_reset",
+  "run_cancel_requested",
+  "run_cancelled",
+  "run_terminated",
+  "run_timed_out",
+  "run_attempt_closed",
+  "run_history_pruned",
 ]);
 
 const DEFAULT_LOG_LIMIT = 50;
@@ -56,7 +73,7 @@ export const ingestEvent = useCase({
   deps: ["instrumentation"],
   run: (deps, { caller, ...evt }) =>
     Effect.gen(function* () {
-      if (evt.source === "control-plane") {
+      if (evt.source === "control-plane" || CONTROL_PLANE_EVENTS.has(evt.eventType)) {
         return yield* new ControlPlaneError({
           code: "unauthorized",
           message: "External callers cannot ingest control-plane events",
