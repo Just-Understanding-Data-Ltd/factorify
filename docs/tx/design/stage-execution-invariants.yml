@@ -86,6 +86,11 @@ invariants:
     enforcement: integration_test
     subsystem: lanes
     test_ref: packages/domains/hosts/src/lanes.test.ts
+  - id: INV-STAGE-009
+    rule: "A score shall be optional: a run whose stages all end without an error passes, and an `auto_approve` review approves it, unless the eval stage has `requireScore` or `rework`, or the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: apps/studio-worker/src/planned-run.test.ts
 
 failure_modes:
   - "The worker dies during a stage: the lease expires, the run is queued again, and only that stage is repeated. Prevented from repeating more by INV-STAGE-002."
@@ -94,6 +99,7 @@ failure_modes:
   - "A check can never be satisfied: the run stops once its reworks are used up (INV-STAGE-004)."
 
 edge_cases:
+  - "A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it."
   - "A command that exits with 75 failed for now and may be retried; any other failure ends the run."
   - "An eval stage without `rework` stops nothing until the run ends, so a reviewer can overrule it."
   - "A stage without capabilities takes no lane."

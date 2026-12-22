@@ -37,6 +37,7 @@ interface Stage {
   readonly capabilities?: ReadonlyArray<string>;
   readonly timeoutSec?: number;
   readonly rewindTo?: string;
+  readonly requireScore?: boolean;
   readonly rework?: { readonly to: string; readonly times?: number };
   readonly run?: { readonly command: ReadonlyArray<string>; readonly artifact?: string } | { readonly agent: { readonly prompt: string; readonly provider?: string } };
 }
@@ -49,7 +50,7 @@ const node = (body: string): ReadonlyArray<string> => [
 ];
 
 /** A control plane with one factory made of these stages, and a way to push runs and read them. */
-const factory = async (stages: ReadonlyArray<Stage>) => {
+const factory = async (stages: ReadonlyArray<Stage>, rules: object = { approvalMode: "needs_human_approve", autoApproveMinScore: 90 }) => {
   const dir = tempDir();
   const verticals = join(dir, "verticals");
   mkdirSync(join(verticals, "lab"), { recursive: true });
@@ -65,8 +66,7 @@ const factory = async (stages: ReadonlyArray<Stage>) => {
         version: "1.0.0",
         outputType: "text/markdown",
         defaultRubricId: "lab-rubric",
-        approvalMode: "needs_human_approve",
-        autoApproveMinScore: 90,
+        ...rules,
         stagesJson: JSON.stringify(stages),
       },
     ],
@@ -87,6 +87,10 @@ const factory = async (stages: ReadonlyArray<Stage>) => {
       const { approvals } = await readJson(fetch(`${base}/v1/approvals`), OpenApprovals);
       const gate = must(approvals.find((open) => open.run_id === runId), "an open approval");
       expect((await post(`/v1/approvals/${gate.id}/resolve`, answer)).status).toBe(200);
+    },
+    /** Score a run after it finished. */
+    score: async (runId: string, value: number) => {
+      expect((await post(`/v1/runs/${runId}/metrics`, { metricKey: "score", value, unit: "score", source: "manual" })).status).toBe(201);
     },
     push: async (titles: ReadonlyArray<string>) =>
       (
@@ -146,6 +150,37 @@ describe("a planned run", () => {
     const run = await lab.until(runId, "passed");
     expect(run).toMatchObject({ rubric_score: 95, attempts: 1 });
     expect(await lab.result(runId)).toBe("DRAFT OF TEA (PLAIN)");
+  });
+
+  // @spec INV-STAGE-005, INV-STAGE-009
+  it("passes without a score when a check gives none, and is scored later by a metric", async () => {
+    const lab = await factory([draft, { id: "check", kind: "eval", run: { command: node(`process.stdout.write("looks fine")`) } }]);
+    const [runId = ""] = await lab.push(["tea"]);
+    await work(lab, "agent=1");
+    expect(await lab.until(runId, "passed")).toMatchObject({ rubric_score: null, last_error: null });
+    await lab.score(runId, 72);
+    expect(await lab.read(runId)).toMatchObject({ status: "passed", rubric_score: 72 });
+  });
+
+  // @spec INV-STAGE-009
+  it("fails when a check that has to give a score gives none", async () => {
+    const lab = await factory([draft, { id: "check", kind: "eval", requireScore: true, run: { command: node(`process.stdout.write("looks fine")`) } }]);
+    const [runId = ""] = await lab.push(["tea"]);
+    await work(lab, "agent=1");
+    expect((await lab.until(runId, "failed")).last_error).toContain("a score from 0 to 100");
+  });
+
+  // @spec INV-STAGE-009
+  it("approves itself without a score, unless the factory names a score to reach", async () => {
+    const review: Stage = { id: "review", kind: "human-review" };
+    const open = await factory([draft, review], { approvalMode: "auto_approve" });
+    const [passes = ""] = await open.push(["tea"]);
+    await work(open, "agent=1");
+    await open.until(passes, "passed");
+    const strict = await factory([draft, review], { approvalMode: "auto_approve", autoApproveMinScore: 90 });
+    const [waits = ""] = await strict.push(["tea"]);
+    await work(strict, "agent=1", "w2");
+    await strict.until(waits, "waiting-human-review");
   });
 
   // @spec INV-STAGE-005

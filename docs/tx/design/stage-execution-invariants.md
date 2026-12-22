@@ -61,6 +61,7 @@ A prompt names the same things: {{title}}, {{input.<name>}}, {{arm.<name>}}, {{s
 | INV-STAGE-006 | When a run reaches a human-review stage that its approval rule does not pass, the control plane shall suspend it and free its worker; after a rewind the stage named shall be given the reviewer's note and its previous result. (reviews) | integration_test | apps/studio-worker/src/planned-run.test.ts |
 | INV-STAGE-007 | A worker shall never run more stages of one capability at once than that lane's limit; a run whose next lane is full or missing shall go back to the queue, so another worker can take it. (lanes) | integration_test | apps/studio-worker/src/planned-run.test.ts |
 | INV-STAGE-008 | A lane's limit shall stay between one and its ceiling, rise by one only while all its slots are in use and the host has room, and halve when what it is bound by is full: memory for every lane, then the GPU, the processor or a provider's rate limit. (lanes) | integration_test | packages/domains/hosts/src/lanes.test.ts |
+| INV-STAGE-009 | A score shall be optional: a run whose stages all end without an error passes, and an `auto_approve` review approves it, unless the eval stage has `requireScore` or `rework`, or the factory sets `autoApproveMinScore`. When the metric `score` is recorded later, the control plane shall make it the run's score and correct the arm's reward for a passed run, without changing the run's status. (checks) | integration_test | apps/studio-worker/src/planned-run.test.ts |
 
 ## Failure Modes
 
@@ -75,6 +76,7 @@ A prompt names the same things: {{title}}, {{input.<name>}}, {{arm.<name>}}, {{s
 
 | ID | Description |
 |-----|-------------|
+| - | A passed run that nothing scored gives its arm the whole reward, as passing is all that is known of it. |
 | - | A command that exits with 75 failed for now and may be retried; any other failure ends the run. |
 | - | An eval stage without `rework` stops nothing until the run ends, so a reviewer can overrule it. |
 | - | A stage without capabilities takes no lane. |

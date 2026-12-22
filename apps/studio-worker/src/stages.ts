@@ -11,6 +11,7 @@ import {
   fillPrompt,
   isRetryableStatus,
   MAX_STAGE_OUTPUT_CHARS,
+  needsScore,
   pendingOperatorTurn,
   putR2Buffer,
   readVerdict,
@@ -235,7 +236,7 @@ export const runStage = (job: Omit<StageJob, "folder">): Effect.Effect<StageOutc
       ...(providerId === undefined ? {} : { providerId }),
     };
     const verdict = stage.kind === "eval" ? readVerdict(output) : undefined;
-    if (stage.kind === "eval" && verdict === undefined) {
+    if (needsScore(stage) && verdict === undefined) {
       return fail({ ...spend, retryable: true, errorSignature: "no_verdict", errorMessage: `Stage "${stage.id}" must answer with JSON holding a score from 0 to 100` });
     }
     const file = "command" in stage.run ? stage.run.artifact : undefined;

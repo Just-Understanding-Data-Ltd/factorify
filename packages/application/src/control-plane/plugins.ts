@@ -165,7 +165,7 @@ export const registerVerticalPlugin = (
           f.stagesJson,
           f.defaultRubricId,
           f.approvalMode,
-          f.autoApproveMinScore ?? 88,
+          f.autoApproveMinScore ?? null,
           plugin.id,
           ts,
         );

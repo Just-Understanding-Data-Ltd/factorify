@@ -34,35 +34,33 @@ const attempt = <A>(op: string, body: () => A): Effect.Effect<A, RunMetricError>
     catch: (err) => new RunMetricError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
   });
 
+/** Record a metric against a run, observed now unless the input says when. Joins the caller's transaction. */
+export const insertRunMetric = (
+  db: ControlPlaneSqlite,
+  metric: { readonly runId: string; readonly factoryId: string; readonly armId: string; readonly input: RunMetricInput },
+): string => {
+  const { runId, factoryId, armId, input } = metric;
+  const id = `met_${randomUUID().slice(0, 12)}`;
+  db.insert(runMetrics)
+    .values({
+      id,
+      run_id: runId,
+      factory_id: factoryId,
+      arm_id: armId,
+      metric_key: input.metricKey,
+      value: input.value,
+      unit: input.unit,
+      source: input.source,
+      observed_at: input.observedAt ?? new Date().toISOString(),
+      lag_hours: input.lagHours ?? null,
+      tags_json: input.tagsJson ?? "{}",
+    })
+    .run();
+  return id;
+};
+
 /** The run metrics service on the control-plane database. */
 export const makeRunMetrics = (db: ControlPlaneSqlite) => ({
-  /** Record a metric against a run, observed now unless the input says when. */
-  record: (params: {
-    readonly runId: string;
-    readonly factoryId: string;
-    readonly armId: string;
-    readonly input: RunMetricInput;
-  }): Effect.Effect<{ readonly id: string }, RunMetricError> =>
-    attempt("run", () => {
-      const id = `met_${randomUUID().slice(0, 12)}`;
-      db.insert(runMetrics)
-        .values({
-          id,
-          run_id: params.runId,
-          factory_id: params.factoryId,
-          arm_id: params.armId,
-          metric_key: params.input.metricKey,
-          value: params.input.value,
-          unit: params.input.unit,
-          source: params.input.source,
-          observed_at: params.input.observedAt ?? new Date().toISOString(),
-          lag_hours: params.input.lagHours ?? null,
-          tags_json: params.input.tagsJson ?? "{}",
-        })
-        .run();
-      return { id };
-    }),
-
   /** A run's metrics, oldest observation first. */
   listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunMetric>, RunMetricError> =>
     attempt("all", () =>

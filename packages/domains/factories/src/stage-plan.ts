@@ -45,6 +45,11 @@ export const WorkStageSchema = Schema.Struct({
   ...PlannedStageFields,
   kind: Schema.String,
   /**
+   * Whether an eval stage fails when its answer holds no score. By default it does not: a stage has
+   * done its work once it ends without an error. A stage with `rework` always needs one to act on.
+   */
+  requireScore: Schema.optional(Schema.Boolean),
+  /**
    * What an eval stage does with work below the pass mark: send the run back to stage `to`, with its
    * answer as the note, up to `times` times (default 2), then fail the run there. Without it a poor
    * verdict stops nothing until the run ends, so a reviewer can still overrule it.
@@ -59,6 +64,9 @@ export const WorkStageSchema = Schema.Struct({
 export type ReviewStage = typeof ReviewStage.Type;
 export type WorkStage = typeof WorkStageSchema.Type;
 export type PlannedStage = ReviewStage | WorkStage;
+
+/** Whether a stage must answer with a score, rather than only end without an error. */
+export const needsScore = (stage: WorkStage): boolean => stage.kind === "eval" && (stage.requireScore === true || stage.rework !== undefined);
 
 export const isReviewStage = (stage: PlannedStage): stage is ReviewStage => !("run" in stage);
 
@@ -88,6 +96,9 @@ const planOf = (stages: ReadonlyArray<Schema.JsonObject>): StagePlan => {
     }
     if (isReviewStage(stage) && stage.rewindTo !== undefined && !seen.has(stage.rewindTo)) {
       return invalid(`Stage ${name} rewinds to "${stage.rewindTo}", which is not listed before it`);
+    }
+    if (!isReviewStage(stage) && stage.requireScore === true && stage.kind !== "eval") {
+      return invalid(`Stage ${name} requires a score, which only an eval stage gives`);
     }
     if (!isReviewStage(stage) && stage.rework !== undefined) {
       if (stage.kind !== "eval") return invalid(`Stage ${name} asks for rework, which only an eval stage can`);
