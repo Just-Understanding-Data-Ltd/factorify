@@ -58,13 +58,10 @@ export const runWorkflowAttempt = (job: {
       errorMessage: errorMessage.slice(0, 2000),
       ...(retryable ? { retryable } : {}),
     });
-    if (ref === undefined) {
-      const message = "The run was made before its factory had a workflow, so there is nothing to carry out. Queue it again";
-      return Effect.succeed({ outcome: failure("stages_removed", message, false), owed: [] });
-    }
-    const workflow = job.registry.find(ref);
+    const workflow = ref && job.registry.find(ref);
     if (workflow === undefined) {
-      return Effect.succeed({ outcome: failure("workflow_not_loaded", `This worker does not have ${workflowKey(ref)}`, true), owed: [] });
+      const missing = ref ? workflowKey(ref) : "the workflow of this run";
+      return Effect.succeed({ outcome: failure("workflow_not_loaded", `This worker does not have ${missing}`, true), owed: [] });
     }
 
     const ledger = makeSpendLedger();

@@ -2,7 +2,7 @@
  * The studio worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
  * packages/worker calls. The worker keeps no policy of its own: which control-plane failures it
  * retries, when it renews a lease, how long it may take to stop, what it
- * reports for an aborted attempt, where an attempt's agent workspace lives and which operator turn
+ * reports for an aborted attempt, which folder a run's steps work in and which operator turn
  * is pending are all decided here.
  */
 import { join } from "node:path";
@@ -127,7 +127,6 @@ export interface AbortedAttemptReport {
   readonly runId: string;
   readonly attempt: number;
   readonly stageId: string;
-  readonly stageKind?: string;
   readonly ok: false;
   /** Set for a lost lease or a shutdown: the stage did not fail, so the run must not be failed. */
   readonly retryable?: true;
@@ -150,7 +149,6 @@ export const abortedAttemptReport = (
   attempt: { readonly runId: string; readonly attempt: number },
   outcome: {
     readonly stageId: string;
-    readonly stageKind?: string;
     readonly durationMs: number;
     readonly costMillicents?: number;
     readonly providerId?: string;
@@ -163,7 +161,6 @@ export const abortedAttemptReport = (
     runId: attempt.runId,
     attempt: attempt.attempt,
     stageId: outcome.stageId,
-    ...(outcome.stageKind !== undefined ? { stageKind: outcome.stageKind } : {}),
     ok: false,
     ...(reason === "cancel_requested" ? {} : { retryable: true }),
     durationMs: outcome.durationMs,
@@ -216,23 +213,11 @@ export const paidCallRefusal = (
 };
 
 /**
- * The agent workspace for one attempt of a run: <root>/<runId>/attempt-<n>. Two attempts of a run
- * never share a folder, so an attempt that lost its lease cannot write into its replacement's.
- * An unsafe run id ("..", a path separator) gets no workspace.
- */
-export const agentWorkspacePath = (root: string, runId: string, attempt: number): string | undefined =>
-  isSafeRunId(runId) ? join(root, runId, `attempt-${attempt}`) : undefined;
-
-/**
  * The folder a run's steps work in on this host: <root>/<runId>/stages. Every step and attempt of the
  * run shares it, so a later step finds the files an earlier one wrote. An unsafe run id gets no folder.
  */
 export const runFolderPath = (root: string, runId: string): string | undefined =>
   isSafeRunId(runId) ? join(root, runId, "stages") : undefined;
 
-/**
- * The folder a planned run's stages work in on this host: <root>/<runId>/stages. Every stage and
- * attempt of the run shares it, so a later stage finds the files an earlier one wrote and a retried
- * stage can pick up what it had finished. An unsafe run id gets no folder.
- */
+/** The name step-host.ts in packages/worker still calls `runFolderPath` by. */
 export const stageFolderPath = runFolderPath;
