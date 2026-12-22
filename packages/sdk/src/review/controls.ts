@@ -12,7 +12,7 @@ export const LOOKS = {
 
 /** A button: `Press(h, { look: "good" }).on("click", Message.Kept()).children("Keep")`. */
 export const Press = <M>(h: Html.H<M>, { look = "plain", disabled = false }: { readonly look?: keyof typeof LOOKS; readonly disabled?: boolean } = {}) =>
-  h.button.attr("type", "button").disabled(disabled).class(`${PRESSABLE} ${LOOKS[look]} min-h-8 px-2.5 py-1 text-sm`);
+  h.button.attr("type", "button").disabled(disabled).class(`${PRESSABLE} ${LOOKS[look]} min-h-8 px-2.5 py-1 text-sm pointer-coarse:min-h-10 pointer-coarse:min-w-10`);
 
 /** A titled part of the page: `Section(h, "The script").children(...)`. */
 export const Section = <M>(h: Html.H<M>, title: string) =>

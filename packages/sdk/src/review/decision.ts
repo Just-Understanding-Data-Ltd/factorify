@@ -5,6 +5,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { AnnotationDataSchema } from "../protocol";
 import { type LOOKS, Press, Section, Ticks, toggled } from "./controls";
 import { ReviewEvents, ReviewProps } from "./page";
+import { isFilledIn } from "./values";
 
 const AnswerSchema = Schema.Literals(["Approved", "Rejected", "SentBack", "Noted", "Skipped"]);
 
@@ -35,9 +36,9 @@ const choicesOf = ({ review, run }: ReviewProps): ReadonlyArray<Choice> => {
   ];
 };
 
-/** Whether anything is filled in: a score of null, an empty text or list, and an unticked box are not. */
-const isFilledIn = (value: Schema.Json): boolean =>
-  typeof value === "object" && value !== null ? Object.values(value).some(isFilledIn) : value !== null && value !== "" && value !== false;
+/** The step the run goes back to: the one that was chosen, as long as the review offers it, or else the one the review names. */
+const stepBackTo = ({ review }: ReviewProps, chosen: string | null): string | null =>
+  chosen !== null && review?.steps.includes(chosen) ? chosen : (review?.sendsBackTo ?? null);
 
 const NoteField = Html.ref("Decision.note", "textarea");
 const FIELD = "w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -49,7 +50,8 @@ const FIELD = "w-full rounded-lg border border-input bg-transparent px-2.5 py-2 
  * Decision(h, { props: { ...h.props, data: { likeness: model.likeness } }, onEmit: (event) => Message.Decided({ event }) })
  * ```
  *
- * `data` holds the page's own fields. They go with every answer.
+ * `data` holds the page's own fields. They go with every answer. A page that has the reviewer pick the step itself
+ * offers only that one: `review: { ...review, steps: [step], sendsBackTo: step }`.
  */
 export const Decision = Html.component({
   name: "Decision",
@@ -71,7 +73,7 @@ export const Decision = Html.component({
     UpdatedNote: ($, { note }) => $.evolve({ note, saidNothing: false }),
     ChoseStep: ($, { step }) => $.evolve({ to: step }),
     Answered: ($, { answer }) => {
-      const { data, review, sending } = $.props;
+      const { data, sending } = $.props;
       if (sending) return $.model;
       if (answer === "Skipped") return $.emit(ReviewEvents.Skipped());
       const { tags } = $.model;
@@ -79,7 +81,7 @@ export const Decision = Html.component({
       const remarks = { ...(note ? { note } : {}), ...(tags.length > 0 ? { tags } : {}), ...(data ? { data } : {}) };
       if (answer === "Approved" || answer === "Rejected") return $.emit(ReviewEvents[answer](remarks));
       if (!isFilledIn(remarks)) return $.evolve({ saidNothing: true }).run(HtmlCommand.Focus.make({ ref: NoteField }).pipe(Command.asNoop));
-      const to = $.model.to ?? review?.sendsBackTo;
+      const to = stepBackTo($.props, $.model.to);
       return $.emit(answer === "Noted" ? ReviewEvents.Noted(remarks) : ReviewEvents.SentBack({ ...(to ? { to } : {}), ...remarks }));
     },
   },
@@ -112,7 +114,7 @@ export const Decision = Html.component({
           h.span.children("Goes back to"),
           h.select
             .class("min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2 py-1 text-foreground")
-            .value(model.to ?? review.sendsBackTo ?? "")
+            .value(stepBackTo(h.props, model.to) ?? "")
             .on("change", ({ value }) => Message.ChoseStep({ step: value }))
             .children(review.steps.map((step) => h.option.key(step).attr("value", step).class("bg-[Canvas] text-[CanvasText]").children(step))),
         ),

@@ -34,6 +34,14 @@ describe("the reviewer's answer", () => {
     open({ review: { steps: [], sendsBackTo: null } }).expect(button(/^Send back/)).toBeAbsent().expect(step).toBeAbsent().fireDocument(...press("r")).expectIgnored();
   });
 
+  it("goes where the page says once it no longer offers the step that was chosen", () => {
+    const onlyFilm = reviewProps({ review: { steps: ["film"], sendsBackTo: "film" } });
+    const scene = open(waits).change(step, "script").type(note, "Again").props(onlyFilm).expect(step).toHaveValue("film");
+    scene.click(button(/^Send back/)).emitted(SentBack({ to: "film", note: "Again" }));
+    // The choice still stands where it can be made.
+    scene.props(reviewProps(waits)).expect(step).toHaveValue("script");
+  });
+
   it("carries the tags, the note and the page's own fields", () => {
     const tags = { settings: { quickTags: ["great hook", "slow"] }, ...waits };
     open(tags, { likeness: 4 })

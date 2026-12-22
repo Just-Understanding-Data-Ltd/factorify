@@ -122,6 +122,12 @@ describe("what is known of a run", () => {
     expect(Locator.textOf(drawn((h) => Earlier(h, [said("rewind", { note: "Louder", tags: ["slow"], data: { likeness: 2 } })])))).toMatch(/Sent back by ann.*Louder.*slow.*likeness2/);
   });
 
+  it("leaves out the fields that nobody filled in", () => {
+    const data = { likeness: 2, lips: null, faults: [], note: "", sure: false, moments: [{ at: 0 }] };
+    expect(Locator.textOf(drawn((h) => Earlier(h, [said("bad", { data })])))).toMatch(/likeness2moments.*at0$/);
+    expect(Locator.textOf(drawn((h) => Earlier(h, [said("good", { data: { lips: null } })])))).not.toContain("lips");
+  });
+
   it("is nothing where there is nothing", () => {
     expect(Locator.textOf(drawn((h) => [Scores(h, [{ ...step, name: "script", value: 1 }]), Steps(h, { steps: [], files: [] }), Earlier(h, [])]))).toBe("");
   });

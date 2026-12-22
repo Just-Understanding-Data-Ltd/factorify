@@ -23,7 +23,7 @@ type QueueName = typeof QueueName.Type;
 const queueOf = ({ queue }: { readonly queue?: string | undefined }): QueueName => (queue === "unjudged" ? "unjudged" : "waiting");
 
 const Message = UiSchema.TaggedEnum({
-  /** One of the lists has been read. */
+  /** One of the lists has been read, or is opened anew. */
   Listed: {},
   PickedQueue: { queue: QueueName },
   PickedFactory: { factory: Schema.String },
@@ -65,6 +65,9 @@ export const ReviewQueuePage = Html.component({
   queries: { factories: { query: FactoriesQuery, args: () => ({}) }, waiting: listOf("waiting"), unjudged: listOf("unjudged") },
 }).make({
   init: () => ({}),
+  // Another list says itself when it is there; what is loaded now is still the old one.
+  onPropsChange: (now, before) =>
+    now.runId === undefined && now.factory === before.factory && queueOf(now) === queueOf(before) ? Message.Listed() : undefined,
   head: () => [Head.title("Review · Factorify")],
   update: {
     // The run stays put from then on: one that joins the list later does not take its place under the reviewer's hands.

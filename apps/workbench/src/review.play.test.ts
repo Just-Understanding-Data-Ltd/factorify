@@ -42,6 +42,19 @@ it("goes through the runs that wait, each on the page of its factory", () => {
   );
 });
 
+it("stays with the run and confirms the answer when the list was opened anew", () => {
+  stubControlPlane([{ run: { id: "tides", title: "Tides", factoryId: "letters" } }]);
+  return inWorkbench("/annotate/tides", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(HtmlLocator.role("link", { name: "Review" }));
+      expect(yield* Router.currentRoute(WorkbenchRoute)).toMatchObject({ _tag: "AnnotateRun", params: { runId: "tides" } });
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(Locator.text("Approved")).toExist();
+      yield* play.expect(underReview).toHaveText(/Tides/);
+    }),
+  );
+});
+
 it("keeps what a reviewer has filled in while the settings of the page are saved", () => {
   stubControlPlane([{ run: { id: "tides", title: "Tides", factoryId: "example-editorial" } }]);
   return inWorkbench("/annotate/tides", (play) =>

@@ -214,7 +214,7 @@ export default reviewPage(FilmReview);
 ```
 
 - **`h.props`** has all there is to know about the run: its `input`, its `steps` with what each made and scored, its `files`, what to look at first (`main`), what the review shows (`show`), and what people said before (`annotations`).
-- **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page, whatever they are. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them.
+- **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page, whatever they are. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them. When the page itself has the reviewer pick the step, such as the one clip to make again, offer only that one: `review: { ...h.props.review, steps: [step], sendsBackTo: step }`.
 - **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. For the rest there is `h` and Tailwind's classes.
 - **For one review,** name another page: `humanReview("cut", { page: "film-cut" })` uses `review/film-cut.ts`.
 

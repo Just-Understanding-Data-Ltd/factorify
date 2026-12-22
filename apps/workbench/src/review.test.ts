@@ -161,6 +161,13 @@ describe("going through the runs to review", () => {
     expect(shown(open({ runId: "a" }, list(["new", "a", "b"])))).toEqual([{ key: "a", props: { runId: "a", place: "2 of 3", next: "b" } }]);
   });
 
+  it("opens on the first run again when the list is opened anew, but never on one of another list", () => {
+    const from = (runId: string) => open({ runId, factory: "films" }, list(["a", "b"]));
+    from("b").props({ factory: "films" }).expectExact(navigateReplace(AnnotateRun({ params: { runId: "a" }, search: { factory: "films" } })));
+    from("b").props({ factory: "slides" }).expectNone();
+    from("b").props({ factory: "films", queue: "unjudged" }).expectNone();
+  });
+
   it("goes on in the same list, and from its last run to its first", () => {
     const scene = open({ runId: "b", queue: "unjudged", factory: "films" }, none, list(["a", "b"], 122));
     expect(shown(scene)).toEqual([{ key: "b", props: { runId: "b", place: "2 of 122", next: "a" } }]);

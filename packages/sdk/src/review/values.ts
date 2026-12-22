@@ -8,6 +8,10 @@ import { FileLink } from "./media";
 
 const artifactIn = Schema.decodeUnknownOption(ArtifactSchema);
 
+/** Whether anything is filled in: a score of null, an empty text or list, and an unticked box are not. */
+export const isFilledIn = (value: Schema.Json): boolean =>
+  typeof value === "object" && value !== null ? Object.values(value).some(isFilledIn) : value !== null && value !== "" && value !== false;
+
 /** Any value, to read: text, a list, or names with what they hold. A file among `files` is a link to it. */
 export const Value = <M>(h: Html.H<M>, value: Schema.Json, files: ReadonlyArray<ReviewFile> = []): View.Content<M> => {
   if (value === null || typeof value !== "object") return h.span.class("whitespace-pre-wrap break-words").children(value === null ? "-" : String(value));
@@ -76,7 +80,7 @@ export const Earlier = <M>(h: Html.H<M>, annotations: ReadonlyArray<Annotation>)
         h.p.children(h.strong.children(VERDICTS[verdict]), ` by ${reviewer}, `, h.time.attr("datetime", createdAt).children(new Date(createdAt).toLocaleString())),
         note !== null && h.p.class("whitespace-pre-wrap break-words").children(note),
         tags.length > 0 && h.p.class("text-muted-foreground").children(tags.join(", ")),
-        Object.keys(data).length > 0 && Value(h, data),
+        isFilledIn(data) && Value(h, Object.fromEntries(Object.entries(data).filter(([, value]) => isFilledIn(value)))),
       ),
     ),
   );

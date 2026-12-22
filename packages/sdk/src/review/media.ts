@@ -24,6 +24,7 @@ export const PlayMedia = Command.make("Review.playMedia", { args: { file: Schema
     if (Option.isNone(player)) return Effect.void;
     const media = player.value;
     media.currentTime = from;
+    media.scrollIntoView({ block: "nearest" });
     // A browser may refuse to play before the reviewer has pressed anything; the film is at the right place even so.
     return Effect.ignore(Effect.tryPromise(() => media.play()));
   }),
@@ -32,7 +33,7 @@ export const PlayMedia = Command.make("Review.playMedia", { args: { file: Schema
 /** Asks how far a film or sound that `Media` shows has played, in seconds: `$.run(mediaTime(film, (seconds) => Message.Marked({ seconds })))`. */
 export const mediaTime = <M>({ name }: Pick<ReviewFile, "name">, f: (seconds: number) => M) => MediaTime.make({ file: name }).pipe(Command.map(f));
 
-/** Plays a film or sound that `Media` shows from a time in seconds: `$.run(playMedia(film, mark.seconds))`. */
+/** Plays a film or sound that `Media` shows from a time in seconds, and brings it into view: `$.run(playMedia(film, mark.seconds))`. */
 export const playMedia = ({ name }: Pick<ReviewFile, "name">, from: number) => PlayMedia.make({ file: name, from }).pipe(Command.asNoop);
 
 const sizeOf = (bytes: number): string => (bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
