@@ -3,7 +3,7 @@ import type { ReasoningLevel } from "@tx-agent-kit/provider-core/model";
 import type { Schema } from "effect";
 import type { Improve, RewardFormula } from "./factory-settings";
 import type { RubricCriterion } from "./rubric";
-import type { Agent, AgentSettings } from "./settings";
+import type { Agent, WrittenSettings } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
 export type OutputType =
@@ -45,7 +45,7 @@ export interface AnnotationView {
 }
 
 /** Only listed agents: without a list, `never`, no name will do. */
-type ReplacedAgents<Name extends string> = [Name] extends [never] ? { readonly [name: string]: never } : { readonly [N in Name]?: AgentSettings };
+type ReplacedAgents<Name extends string> = [Name] extends [never] ? { readonly [name: string]: never } : { readonly [N in Name]?: WrittenSettings };
 
 /** An arm's settings. The workflow reads its own as `run.arm`; the ones named here change its agents. */
 export interface ArmConfig<Name extends string = string> {

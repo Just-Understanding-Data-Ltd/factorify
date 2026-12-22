@@ -8,7 +8,7 @@ export * from "./plugin";
 export { type AgentChoice, type AgentThread, type Artifact, ArtifactSchema, type CriterionResult, type EntryError, type Feedback, type ReviewValue, type WorkflowRef } from "./protocol";
 export type { GivenCriteria, RubricCriterion } from "./rubric";
 export { type RunInfo, StepContext, type WorkflowRun } from "./runtime";
-export { Agent, AgentSettings } from "./settings";
+export { Agent, AgentSettings, type WrittenSettings } from "./settings";
 export {
   command,
   generate,
