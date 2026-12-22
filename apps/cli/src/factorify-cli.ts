@@ -485,13 +485,23 @@ export const runFactorifyCli = async (
   return misused(`Unknown factorify command: ${argv.join(" ")}`);
 };
 
+/** The commands that change this machine, and must not leave it half way. */
+const CHANGES_THE_MACHINE: ReadonlySet<string> = new Set(["install", "uninstall", "update"]);
+
 /** Runs one command as this process, and ends the process with it. */
 export const runAsProgram = (argv: ReadonlyArray<string>, opts: Pick<FactorifyCliOptions, "machine"> = {}): void => {
+  const [group = ""] = argv;
   const stopping = new AbortController();
-  // Only a worker needs time to finish or hand back its runs; any other command ends at once.
-  if (argv[0] === "worker") for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
-  // Whoever read the output, such as `head`, has had enough.
-  else process.stdout.on("error", () => process.exit(1));
+  // These put things back, and a worker finishes or hands back its runs. Any other command ends at once.
+  if (group === "worker" || CHANGES_THE_MACHINE.has(group)) for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
+  if (CHANGES_THE_MACHINE.has(group)) {
+    // Its terminal was closed, or the connection that it was started over is gone. That is nobody who asks it to stop.
+    process.on("SIGHUP", () => undefined);
+    for (const output of [process.stdout, process.stderr]) output.on("error", () => undefined);
+  } else if (group !== "worker") {
+    // Whoever read the output, such as `head`, has had enough.
+    process.stdout.on("error", () => process.exit(1));
+  }
   runFactorifyCli(argv, { ...opts, stop: stopping.signal, print: (line) => process.stdout.write(`${line}\n`) }).then(
     (res) => {
       // Ending the process sooner drops what a pipe has not taken yet.

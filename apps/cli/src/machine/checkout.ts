@@ -1,5 +1,5 @@
 /** A checkout of Factorify: what is newer, how it is moved to another commit, and how it is made ready to run. */
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { Effect, FileSystem } from "effect";
 import { refuse } from "../commands/command";
@@ -90,6 +90,27 @@ export const packageAt = (machine: Machine, commit: string) => git(machine, "Rea
 
 /** Takes the branch and its files to another commit. Git refuses when that would overwrite a change. */
 export const moveTo = (machine: Machine, commit: string) => git(machine, "Changing to the other version", "reset", "--keep", "--quiet", commit);
+
+/** Carries out an update of the checkout, unless another one is under way: two at once would take each other's files away. */
+export const oneAtATime = <A, E, R>(machine: Machine, update: Effect.Effect<A, E, R>) => {
+  const note = join(machine.checkout, ".factorify/updating");
+  const take = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    // It fails when the note is there.
+    const write = fs.writeFileString(note, String(process.pid), { flag: "wx" });
+    yield* fs.makeDirectory(dirname(note), { recursive: true });
+    if (yield* fs.exists(note)) {
+      const pid = yield* fs.readFileString(note);
+      const { stdout } = yield* machine.run("ps", ["-p", pid, "-o", "command="]);
+      if (stdout.includes("factorify-cli.ts update")) return yield* refuse(`Another update of ${machine.checkout} is under way. Wait until it has ended, or stop it: kill -INT ${pid}`);
+      // That one was cut off.
+      yield* fs.remove(note, { force: true });
+    }
+    yield* write;
+    return fs;
+  }).pipe(Effect.catchTag("PlatformError", ({ message }) => Effect.fail(refuse(message))));
+  return Effect.acquireUseRelease(take, () => update, (fs) => Effect.ignore(fs.remove(note, { force: true })));
+};
 
 /** The pnpm that the checkout names, through corepack. Newer versions of Node come without that. */
 const pnpm = Effect.fnUntraced(function* (machine: Machine, what: string, ...args: ReadonlyArray<string>) {

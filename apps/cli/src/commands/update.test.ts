@@ -270,6 +270,20 @@ describe("factorify update", () => {
     expect([head(), happened]).toEqual([first, []]);
   });
 
+  it("does not start while another one is under way here, and is not kept back by one that was cut off", async () => {
+    const other = { isThere: true };
+    const { folder, publish, head, first, update, happened } = await setup({
+      programs: { ps: (args) => (args.includes("4711") && other.isThere ? said("node --import tsx apps/cli/src/factorify-cli.ts update --now") : said("", 1)) },
+    });
+    const newest = publish("second", { "a.ts": "2" });
+    writeFiles(folder, { ".factorify/updating": "4711" });
+    expect(await update()).toMatchObject({ exitCode: 1, lines: [], stderr: `Another update of ${folder} is under way. Wait until it has ended, or stop it: kill -INT 4711\n` });
+    expect([head(), happened, (await update("--check")).exitCode]).toEqual([first, [], 1]);
+    other.isThere = false;
+    expect((await update()).exitCode).toBe(0);
+    expect([head(), existsSync(join(folder, ".factorify/updating"))]).toEqual([newest, false]);
+  });
+
   it("says why a service did not come back, and how to go back", async () => {
     const { first, publish, head, update } = await setup({ about: { patience: "300 millis" }, programs: { systemctl: ([, verb]) => said(verb === "show" ? `Id=${PLANE}\nMainPID=11` : "") } });
     const newest = publish("second", { "a.ts": "2" });
