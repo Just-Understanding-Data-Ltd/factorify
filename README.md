@@ -41,7 +41,23 @@ A worker connects out to the control plane, so it can sit on any machine that ca
 pnpm factorify:worker   # finished files go to .factorify/artifacts, where factorify:local keeps them
 ```
 
-On another machine, set `FACTORIFY_CONTROL_PLANE_URL` and give it a Cloudflare R2 bucket: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+On another machine, set `FACTORIFY_CONTROL_PLANE_URL`. Finished files are then sent to the control plane, each up to `worker_upload_max_mb` (2048) in size. With a Cloudflare R2 bucket (`R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`) the worker puts them there itself.
+
+For factories written as [typed workflows](packages/sdk), there is also a command that says what is missing before it starts:
+
+```sh
+FACTORIFY_WORKER_TOKEN=... pnpm factorify worker start --url http://<control plane>:4310
+```
+
+Or make the worker part of your own program:
+
+```ts
+import { NodeRuntime } from "@effect/platform-node";
+import { createWorker } from "@tx-agent-kit/worker";
+import { article } from "./article";
+
+NodeRuntime.runMain(createWorker({ url: "http://127.0.0.1:4310", token: process.env.FACTORIFY_WORKER_TOKEN, workflows: [article] }).run());
+```
 
 A worker does several things at once, in *lanes*. `FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders. Each number is a ceiling: the worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 
