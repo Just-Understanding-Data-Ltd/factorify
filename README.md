@@ -1,5 +1,7 @@
 # Factorify
 
+> **The factory must grow.** The motto of [Factorio](https://www.factorio.com) players, and ours.
+
 Write repeatable work as a TypeScript function, and run it on your own machines: agents, scripts, checks and human approval, with every finished step saved.
 
 Factorify is a self-hosted control plane, a worker and a web workbench, built on [Effect](https://effect.website). It suits work that takes several steps, costs money or time, and needs checking, such as articles, reports, coding tasks, data processing and video.
