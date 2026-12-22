@@ -434,7 +434,6 @@ export const WorkflowDetailPage = Html.component({
             onToggleRelationships: DetailMsg.ToggleRelationships(),
           }),
 
-          // Collapsible 38px Input and Results strip (collapsed by default)
           isSectionShown(viewCfg, "input_results")
             ? WorkflowInputResultsPanel(h, {
                 data,
@@ -443,7 +442,6 @@ export const WorkflowDetailPage = Html.component({
               })
             : null,
 
-          // Shown when toggled open, or when there are child runs
           isSectionShown(viewCfg, "relationships") && (model.relationshipsExpanded || hasChildren)
             ? WorkflowRelationshipsPanel(h, {
                 data,
@@ -453,7 +451,6 @@ export const WorkflowDetailPage = Html.component({
               })
             : null,
 
-          // The tab that is open
           h.div.class("rounded-lg border border-border/60 bg-zinc-950/75 p-3 sm:p-4").children(
             effectiveTab === "compact"
               ? entries

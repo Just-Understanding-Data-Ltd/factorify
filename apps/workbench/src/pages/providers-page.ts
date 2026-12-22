@@ -313,7 +313,6 @@ export const ProvidersPage = Html.component({
           ),
 
           h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
-            // Left: Provider List
             Card(h, { size: "sm", class: "lg:col-span-4 bg-zinc-950/85 border-border/70" }).children(
               CardHeader(h, { class: "pb-2" }).children(
                 CardTitle(h, { class: "text-xs font-semibold uppercase tracking-wider text-muted-foreground" }).children(
@@ -351,7 +350,6 @@ export const ProvidersPage = Html.component({
               ),
             ),
 
-            // Right: Selected Provider Settings
             selected
               ? h.div.class("lg:col-span-8 space-y-4").children(
                   Card(h, { size: "sm", class: "bg-zinc-950/85 border-border/70" }).children(
@@ -375,7 +373,6 @@ export const ProvidersPage = Html.component({
                       ),
                     ),
                     CardContent(h, { class: "space-y-5" }).children(
-                      // Auth mode segmented switcher
                       h.div.class("space-y-2").children(
                         h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
                           "Authentication Mode",
@@ -396,7 +393,6 @@ export const ProvidersPage = Html.component({
                         ),
                       ),
 
-                      // OAuth Setup Panel (T3 Code flow)
                       activeMode === "oauth" && selected.protocol !== "openai-compat"
                         ? h.div.class("rounded-lg border border-border/70 bg-zinc-900/40 p-4 space-y-3").children(
                             h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -483,7 +479,6 @@ export const ProvidersPage = Html.component({
                           )
                         : null,
 
-                      // Separate Encrypted BYOK API Key Panel
                       activeMode === "api_key"
                         ? h.div.class("rounded-lg border border-violet-500/30 bg-violet-500/5 p-4 space-y-3").children(
                             h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -519,7 +514,6 @@ export const ProvidersPage = Html.component({
                           )
                         : null,
 
-                      // Common model / endpoint / multi-account homePath overrides
                       h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
                         TextField(h, { label: "Default Model", value: form.defaultModelInput, onChange: ProvidersMsg.DefaultModelChanged, placeholder: "e.g. sonnet, auto, gpt-5.4-codex", mono: true }),
                         activeMode === "api_key"
@@ -539,7 +533,6 @@ export const ProvidersPage = Html.component({
               : null,
           ),
 
-          // Standardized FormModal for "+ Add Provider"
           FormModal(h, {
             open: model.addOpen,
             title: "Add Provider Instance",

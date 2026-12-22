@@ -109,7 +109,6 @@ export const WorkbenchShell = <Msg, R>(
   },
 ) =>
   h.div.class("min-h-screen bg-[#09090b] text-foreground flex flex-col lg:flex-row overflow-x-clip").children(
-    // Desktop Sidebar (lg and up)
     h.aside
       .class("hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-border/70 bg-zinc-950/90")
       .children(
@@ -157,7 +156,6 @@ export const WorkbenchShell = <Msg, R>(
         ),
       ),
 
-    // Mobile Top Header (Hamburger + Brand + Page Title, NO bottom tab bar)
     h.header
       .class("lg:hidden sticky top-0 z-40 h-13 px-3 flex items-center justify-between border-b border-border/70 bg-zinc-950/95 backdrop-blur-md")
       .children(
@@ -176,7 +174,6 @@ export const WorkbenchShell = <Msg, R>(
         ),
       ),
 
-    // Mobile Left Slide-Out Drawer (only visible when toggled)
     opts.mobileDrawerOpen
       ? h.div.class("lg:hidden fixed inset-0 z-50 flex").attrs({ "data-mobile-drawer": "true" }).children(
           h.div
@@ -205,7 +202,6 @@ export const WorkbenchShell = <Msg, R>(
         )
       : null,
 
-    // Main Content Area
     h.main.class("flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6").children(
       opts.content,
     ),

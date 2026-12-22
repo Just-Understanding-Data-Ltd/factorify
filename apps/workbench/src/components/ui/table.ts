@@ -1,10 +1,7 @@
 import type { Html } from "effect/ui/html"
 import { type ClassOption, cn } from "@wb/lib/utils"
 
-/**
- * Bounded enterprise table container: never exceeds desktop viewport width or height,
- * scrolls cleanly inside its frame, and pairs with sticky TableHeader.
- */
+/** A table that scrolls inside its own frame, under a header that stays in view. */
 export const Table = <Msg>(h: Html.H<Msg>, options: ClassOption & { readonly containerClass?: string | undefined } = {}) =>
   h.table
     .class(cn("w-full max-w-full caption-bottom text-xs sm:text-sm", options.class))

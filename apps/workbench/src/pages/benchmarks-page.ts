@@ -159,7 +159,6 @@ export const BenchmarksPage = Html.component({
           ),
 
           h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
-            // Left: Suites List
             Card(h, { size: "sm", class: "lg:col-span-4 bg-zinc-950/85 border-border/70" }).children(
               CardHeader(h, { class: "pb-2" }).children(
                 CardTitle(h, { class: "text-xs font-semibold uppercase tracking-wider text-muted-foreground" }).children(
@@ -200,7 +199,6 @@ export const BenchmarksPage = Html.component({
               ),
             ),
 
-            // Right: Selected Suite Detail & Side-by-Side Arm Comparison Matrix
             h.div.class("lg:col-span-8 space-y-4").children(
               !activeSuiteId
                 ? Card(h, { size: "sm", class: "bg-zinc-950/80 border-border/70" }).children(
@@ -231,7 +229,6 @@ export const BenchmarksPage = Html.component({
                           ),
                         ),
                         CardContent(h, { class: "space-y-3" }).children(
-                          // Arm picker chips
                           suiteArms.length > 0
                             ? h.div.class("space-y-1.5").children(
                                 h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
@@ -258,7 +255,6 @@ export const BenchmarksPage = Html.component({
                               )
                             : null,
 
-                          // Frozen Cases
                           h.div.class("space-y-1.5").children(
                             h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
                               `Frozen Historical Cases (${detail.cases.length})`,
@@ -291,7 +287,6 @@ export const BenchmarksPage = Html.component({
                         ),
                       ),
 
-                      // Latest Side-by-Side Comparison Matrix
                       latestRun
                         ? Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70" }).children(
                             CardHeader(h, { class: "pb-2" }).children(

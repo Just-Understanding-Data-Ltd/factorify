@@ -82,7 +82,6 @@ export const ArmPayloadSelector = <Msg>(
   const selectedEntries = selectedArm ? parseArmConfigEntries(selectedArm.config_json) : [];
 
   return h.div.class("space-y-2.5").children(
-    // Arm selection dropdown + Create New Arm button
     h.div.class("space-y-1").children(
       h.div.class("flex items-center justify-between gap-2").children(
         h.label.class("text-[11px] text-muted-foreground font-medium").children("Bandit Arm Selection"),
@@ -108,7 +107,6 @@ export const ArmPayloadSelector = <Msg>(
       ),
     ),
 
-    // Live Preview of Selected Arm's Typed Payload (or Auto Bandit info)
     opts.selectedArmId === "auto"
       ? h.div.class("flex items-center gap-1.5 text-[11px] text-sky-300/90 bg-sky-500/10 border border-sky-500/25 rounded-md px-2.5 py-1.5").children(
           Icon(h, SparklesIcon, { class: "size-3.5 shrink-0" }),
@@ -131,7 +129,6 @@ export const ArmPayloadSelector = <Msg>(
           )
         : null,
 
-    // Inline Typed Payload -> Create New Arm Builder
     builder.open
       ? h.div.class("rounded-lg border border-sky-500/35 bg-zinc-900/70 p-3 space-y-3").children(
           h.div.class("flex items-center justify-between gap-2").children(
@@ -143,7 +140,6 @@ export const ArmPayloadSelector = <Msg>(
             ),
           ),
 
-          // Arm Metadata Row
           h.div.class("grid grid-cols-1 sm:grid-cols-3 gap-2.5").children(
             about(
               "Arm Slug",
@@ -174,7 +170,6 @@ export const ArmPayloadSelector = <Msg>(
             ),
           ),
 
-          // Typed Payload Inputs Grid
           h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1 border-t border-border/50").children(
             payloadFields.map((field) => {
               const currentVal =

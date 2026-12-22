@@ -111,7 +111,6 @@ export const SendSignalModal = <Msg>(
             "A signal gives a run something it waits for, as JSON. One sent early is kept until the run asks for it. A review is answered with human_approval, once it waits.",
           ),
 
-          // Quick Presets
           h.div.class("space-y-1.5").children(
             h.div.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children(
               presets.length === 0 ? "This run waits for no signal" : "This run waits for",
@@ -135,7 +134,6 @@ export const SendSignalModal = <Msg>(
             ),
           ),
 
-          // Inputs
           h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
             h.div.class("space-y-1").children(
               h.label.class("text-[11px] text-muted-foreground font-medium").children("Signal Name"),
@@ -211,7 +209,6 @@ export const SendSignalModal = <Msg>(
               ),
           ),
 
-          // Signal Log for this run
           h.div.class("border-t border-border/60 pt-3 space-y-2").children(
             h.div.class("flex items-center justify-between").children(
               h.span.class("text-[11px] uppercase tracking-wider text-muted-foreground font-medium").children(

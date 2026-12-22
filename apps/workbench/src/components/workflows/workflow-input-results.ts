@@ -3,10 +3,7 @@ import { Chevron } from "@wb/components/shared/chevron";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
 import type { WorkflowHierarchyData } from "@wb/domain/types";
 
-/**
- * Temporal-style compact collapsible "Input and Results" accordion bar.
- * Starts collapsed (38px single row) so Event History is immediately visible above the fold.
- */
+/** What a run was given and what came of it. One line until it is opened, so the history stays in view. */
 export const WorkflowInputResultsPanel = <Msg>(
   h: Html.H<Msg>,
   opts: {

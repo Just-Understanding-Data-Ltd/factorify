@@ -231,7 +231,6 @@ export const SchedulesPage = Html.component({
         const totalTriggered = data.schedules.reduce((acc, s) => acc + s.total_runs, 0);
 
         return h.div.class("space-y-5").children(
-          // Header
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
             h.div.class("space-y-1").children(
               h.h1.class("text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2").children(
@@ -252,7 +251,6 @@ export const SchedulesPage = Html.component({
             ),
           ),
 
-          // KPI Strip
           h.div.class("grid grid-cols-2 lg:grid-cols-4 gap-3").children(
             [
               { label: "Total Schedules", value: String(data.schedules.length), tone: "text-foreground" },
@@ -269,7 +267,6 @@ export const SchedulesPage = Html.component({
             ),
           ),
 
-          // Standardized Create Schedule Modal
           FormModal(h, {
             open: model.showCreate,
             title: "Create Effect Cron Schedule",
@@ -279,7 +276,6 @@ export const SchedulesPage = Html.component({
             maxWidthClass: "max-w-2xl",
             onClose: SchedMsg.ToggleCreateForm(),
             body: h.div.class("space-y-4").children(
-                  // Presets
                   h.div.class("flex flex-wrap gap-1.5").children(
                     data.presets.map((p) =>
                       h.button
@@ -377,7 +373,6 @@ export const SchedulesPage = Html.component({
             ),
           }),
 
-          // Schedule List
           data.schedules.length === 0
             ? Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70 border-dashed" }).children(
                 CardContent(h, { class: "py-10 text-center space-y-2" }).children(
@@ -454,7 +449,6 @@ export const SchedulesPage = Html.component({
                         ),
                       ),
 
-                      // Upcoming Fire Times preview (Effect Cron.next)
                       h.div.class("flex flex-wrap items-center gap-2 pt-1 border-t border-border/50 text-[11px]").children(
                         h.span.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children(
                           "Upcoming Fires",

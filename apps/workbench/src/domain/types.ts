@@ -610,17 +610,21 @@ export const WebhookTriggerViewSchema = Schema.Struct({
 });
 export type WebhookTriggerView = typeof WebhookTriggerViewSchema.Type;
 
-export const BenchmarkSuiteSummarySchema = Schema.Struct({
+const BenchmarkSuiteSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   factory_id: Schema.String,
   description: Schema.String,
   baseline_arm_id: NullableString,
+  created_at: Schema.String,
+  updated_at: Schema.String,
+});
+
+export const BenchmarkSuiteSummarySchema = Schema.Struct({
+  ...BenchmarkSuiteSchema.fields,
   caseCount: Schema.Number,
   runCount: Schema.Number,
   lastWinnerArmId: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
 });
 export type BenchmarkSuiteSummary = typeof BenchmarkSuiteSummarySchema.Type;
 
@@ -637,15 +641,7 @@ const BenchmarkCaseViewSchema = Schema.Struct({
 });
 
 export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
-  suite: Schema.Struct({
-    id: Schema.String,
-    name: Schema.String,
-    factory_id: Schema.String,
-    description: Schema.String,
-    baseline_arm_id: NullableString,
-    created_at: Schema.String,
-    updated_at: Schema.String,
-  }),
+  suite: BenchmarkSuiteSchema,
   cases: Schema.Array(BenchmarkCaseViewSchema),
   runs: Schema.Array(
     Schema.Struct({

@@ -183,7 +183,6 @@ export const AgentSessionDrawer = <Msg>(
     .children(
       h.div.class("fixed inset-0 bg-black/60 backdrop-blur-xs").on("click", () => opts.onClose),
       h.aside.class("relative z-10 w-full sm:max-w-xl lg:max-w-2xl h-full bg-[#09090b] border-l border-border flex flex-col shadow-2xl").children(
-        // Header: Canonical <-> Native Session Mapping + Branch Selector
         h.div.class("px-4 py-3 border-b border-border/70 space-y-2 shrink-0 bg-zinc-950/90").children(
           h.div.class("flex items-center justify-between gap-2").children(
             h.div.class("flex items-center gap-2 min-w-0").children(
@@ -230,7 +229,6 @@ export const AgentSessionDrawer = <Msg>(
             : null,
         ),
 
-        // T3 Context Window & Live Streaming Bar + Compact Context Action
         T3ContextBar(h, {
           usage,
           protocol: activeProtocol,
@@ -238,7 +236,6 @@ export const AgentSessionDrawer = <Msg>(
           onCompact: opts.onCompact,
         }),
 
-        // T3-Style Unified Timeline (Messages + Grouped WorkLog + Streaming Deltas + Compaction Dividers + Approvals)
         h.div.class("flex-1 overflow-y-auto px-4 py-3 space-y-2.5").children(
           timeline.length === 0 && opts.pendingApprovals.length === 0
             ? h.div.class("rounded-xl border border-dashed border-border/70 p-6 text-center space-y-1.5 my-4").children(
@@ -345,7 +342,6 @@ export const AgentSessionDrawer = <Msg>(
               );
           }),
 
-          // Inline T3 Pending Approval Cards right inside the Agent Drawer
           opts.pendingApprovals.map((app) =>
             T3PendingApprovalCard(h, {
               approval: app,

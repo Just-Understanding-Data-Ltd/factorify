@@ -78,7 +78,6 @@ export const WorkflowRelationshipsPanel = <Msg>(
     ),
     opts.expanded
       ? CardContent(h, { class: "space-y-3 pt-1" }).children(
-          // Parent Workflow Link (if child)
           parentNode
             ? h.div.class("rounded-lg border border-violet-500/25 bg-violet-950/15 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs").children(
                 h.div.class("flex items-center gap-2").children(
@@ -94,7 +93,6 @@ export const WorkflowRelationshipsPanel = <Msg>(
               )
             : null,
 
-          // Nested Family Tree + Child Workflows Table (Temporal child-workflows-table.svelte style)
           flatChildren.length === 0
             ? h.div.class("text-xs text-muted-foreground py-2").children(
                 "This run has started no child runs.",

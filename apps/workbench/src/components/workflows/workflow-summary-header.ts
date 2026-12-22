@@ -19,11 +19,7 @@ import {
   WavesIcon,
 } from "@wb/lib/icons";
 
-/**
- * Streamlined Temporal-inspired Workflow Execution header.
- * Borderless top surface with breadcrumb, status + identity line, right-aligned actions,
- * and a single compact horizontal metadata strip so Event History starts immediately above the fold.
- */
+/** Which run this is, how it stands, and what can be done with it. */
 export const WorkflowSummaryHeader = <Msg>(
   h: Html.H<Msg>,
   opts: {
@@ -57,7 +53,6 @@ export const WorkflowSummaryHeader = <Msg>(
 
   const { onAddToBenchmark } = opts;
   return h.header.class("border-b border-border/60 pb-3 space-y-2.5").children(
-    // Row 1: Breadcrumb + Compact Action Cluster
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
       h.div.class("flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground min-w-0").children(
         h.button
@@ -128,7 +123,6 @@ export const WorkflowSummaryHeader = <Msg>(
       ),
     ),
 
-    // Row 2: Execution Status + Workflow Title + Copyable IDs
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
       h.div.class("flex flex-wrap items-center gap-2 min-w-0").children(
         StatusBadge(h, run.status),
@@ -147,7 +141,6 @@ export const WorkflowSummaryHeader = <Msg>(
       ),
     ),
 
-    // Row 3: Compact Temporal-style Single-Band Execution Metadata Strip
     h.div.class("grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-5 gap-y-2 pt-1").children(
       metaCell("Start Time", fmtDateTime(run.created_at)),
       metaCell("Duration", fmtDuration(elapsedMs)),
