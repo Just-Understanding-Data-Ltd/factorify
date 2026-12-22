@@ -8,6 +8,7 @@ import { makeAnnotationViews } from "@tx-agent-kit/annotations";
 import { controlPlaneSchema } from "./db/schema";
 import { runMigrations } from "./db/migrations";
 import { openSqliteDb } from "./db/sqlite";
+import { importPluginFiles } from "./plugin-files";
 import { loadVerticalPluginsFromDir } from "./plugins";
 import { defaultAnnotationViewConfig } from "./schemas";
 
@@ -160,5 +161,28 @@ describe("vertical annotation views", () => {
     expect(reset.presetName).toBe("vertical-v2");
     expect(storedPreset(db)).toBe("vertical-v2");
     await Effect.runPromise(db.close());
+  });
+});
+
+describe("importPluginFiles", () => {
+  it("answers each plugin with its problem beside it, and skips folders that hold none", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
+    dirs.push(dir);
+    for (const [name, text] of [
+      ["empty", undefined],
+      ["broken", "export const plugin = {"],
+      ["good", `export default { id: "good" };`],
+      ["nothing", "export const other = 1;"],
+    ] as const) {
+      mkdirSync(join(dir, name));
+      if (text !== undefined) writeFileSync(join(dir, name, "index.mjs"), text);
+    }
+    const files = await Effect.runPromise(importPluginFiles(dir));
+    expect(files.map(({ source, exported, problem }) => [source, exported, problem !== undefined])).toEqual([
+      ["verticals/broken", undefined, true],
+      ["verticals/good", { id: "good" }, false],
+      ["verticals/nothing", undefined, false],
+    ]);
+    expect(await Effect.runPromise(importPluginFiles(join(dir, "absent")))).toEqual([]);
   });
 });

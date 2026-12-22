@@ -1,6 +1,6 @@
 /**
  * The studio worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
- * apps/studio-worker calls. The worker keeps no policy of its own: which control-plane failures it
+ * packages/worker calls. The worker keeps no policy of its own: which control-plane failures it
  * retries, when it renews a lease, how long it may take to stop, when it may spawn an agent, what it
  * reports for an aborted attempt, where an attempt's agent workspace lives and which operator turn
  * is pending are all decided here.

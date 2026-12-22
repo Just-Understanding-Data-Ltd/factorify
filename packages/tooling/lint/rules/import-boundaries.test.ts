@@ -11,6 +11,7 @@ const domainTest = resolve(root, "packages/domains/queues/src/service.test.ts");
 const useCase = resolve(root, "packages/application/src/control-plane/use-cases/queues.ts");
 const app = resolve(root, "apps/control-plane/src/index.ts");
 const appTest = resolve(root, "apps/control-plane/src/index.test.ts");
+const worker = resolve(root, "packages/worker/src/worker-loop.ts");
 const browser = resolve(root, "apps/workbench/src/domain/types.ts");
 
 const reported = (messageId: string, filename: string, imports: ReadonlyArray<string>) =>
@@ -26,6 +27,8 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: useCase, code: "import { makeQueues } from '@tx-agent-kit/queues'; import { queues } from '@tx-agent-kit/queues/schema';" },
     { filename: app, code: "import { makeEventBus } from '@tx-agent-kit/application/control-plane'; import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';" },
     { filename: app, code: "import { controlPlaneCatalog } from '@tx-agent-kit/application/control-plane/catalog'; import { config } from '@tx-agent-kit/config';" },
+    { filename: app, code: "import { createWorker } from '@tx-agent-kit/worker';" },
+    { filename: worker, code: "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker'; import { StepError } from '@tx-agent-kit/sdk'; import { runWorkflow } from '@tx-agent-kit/sdk/engine'; import { runProcess } from './subprocess';" },
     { filename: appTest, code: "import { signWebhookPayload } from '@tx-agent-kit/factories/testing';" },
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@tx-agent-kit/application/control-plane/schemas'; import { makeControlPlaneClient } from '@tx-agent-kit/application/control-plane/catalog';" },
     { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
@@ -40,7 +43,19 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     ]),
     ...reported("domain", appTest, ["import { makeAudit } from '@tx-agent-kit/audit';"]),
     ...reported("domain", browser, ["import { StagePlan } from '@tx-agent-kit/factories/api';"]),
+    ...reported("domain", worker, [
+      "import { putR2Buffer } from '@tx-agent-kit/factory-runs';",
+      "import type { StagePlan } from '@tx-agent-kit/factories/api';",
+      "import { queues } from '../../domains/queues/src/schema';",
+    ]),
+    ...reported("store", worker, [
+      "import { openSqliteDb } from '@tx-agent-kit/application/control-plane';",
+      "import { eq } from 'drizzle-orm';",
+      "const sqlite = import('node:sqlite');",
+    ]),
+    ...reported("private", app, ["import { runProcess } from '@tx-agent-kit/worker/src/subprocess';"]),
     ...reported("client", browser, [
+      "import { createWorker } from '@tx-agent-kit/worker';",
       "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';",
       "import { makeEventBus } from '@tx-agent-kit/application/control-plane';",
       "import { describeSqliteFailure } from '@tx-agent-kit/runtime';",

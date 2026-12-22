@@ -15,7 +15,7 @@ pnpm exec vitest run --project lint
 
 | Rule | Keeps true |
 | --- | --- |
-| `agent-kit/import-boundaries` | Apps use the application layer, which uses domains. Packages are used through their public entries. Browser code stays off the server |
+| `agent-kit/import-boundaries` | Apps and the worker use the application layer, which uses domains. The worker has no database. Packages are used through their public entries. Browser code stays off the server |
 | `agent-kit/workspace-escape` | No relative import reaches into another package |
 | `agent-kit/domain-schema` | Tables are declared in their domain's `schema.ts`, with a literal name |
 | `agent-kit/domain-layout` | No speculative ports, repositories or controllers folders inside a domain |

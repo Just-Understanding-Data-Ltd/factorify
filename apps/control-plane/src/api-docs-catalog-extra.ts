@@ -264,6 +264,18 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     responseExample: '{"ok":true,"attachment":{"artifactId":"art_123","mimeType":"image/png","mediaUrl":"/v1/artifacts/run_123/att_123-frame.png"}}',
   },
   {
+    method: "PUT",
+    path: "/v1/workers/{workerId}/runs/{runId}/files/{name}",
+    tag: "Workers",
+    summary: "Send a finished file of a run the worker holds",
+    description:
+      "For workers with neither R2 nor the shared artifacts folder. The worker must hold the run's attempt, the bytes must match x-artifact-sha256, and [storage] worker_upload_max_mb limits the size. Stored in R2 when the control plane has it, else under the artifacts root, and served by /v1/artifacts at once.",
+    auth: "worker-bearer",
+    queryParams: [{ name: "attempt", description: "The attempt the worker claimed (required)" }],
+    curlExample: `curl -X PUT "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/files/clip.mp4?attempt=1" -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: video/mp4" -H "x-artifact-sha256: $(shasum -a 256 clip.mp4 | cut -d' ' -f1)" --data-binary @clip.mp4`,
+    responseExample: '{"uri":"file:///artifacts/run_123/attempt-1/clip.mp4","sha256":"9f86d081...","mimeType":"video/mp4","bytes":1048576}',
+  },
+  {
     method: "GET",
     path: "/v1/runs/{runId}/messages",
     tag: "Runs & DAG",

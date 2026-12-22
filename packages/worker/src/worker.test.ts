@@ -8,7 +8,7 @@ import { makeControlPlaneClient } from "./client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ClaimSpendLimits, lane } from "@tx-agent-kit/application/control-plane/worker";
 import { executeClaimedRun, failRunOnDefect, jobWorkDirName, outputKind, parseManifestPayload } from "./executors";
-import { missingR2Settings, startStudioWorker, workerNumbersFromEnv } from "./index";
+import { startStudioWorker } from "./worker-loop";
 import { verifyStagedAssets } from "./stage-assets";
 import { parseGpuBusy } from "./telemetry";
 
@@ -75,13 +75,6 @@ describe("publishing without R2", () => {
   // Without R2 the run was marked passed with a file:// URI inside the job folder, and the
   // worker then deleted that folder, so the only copy of the final artifact was lost. The
   // check now runs before any paid step, so nothing is spent on a run that cannot publish.
-  it("names every missing R2 setting so the worker refuses to start", () => {
-    expect(missingR2Settings({ R2_BUCKET: "b" })).toEqual(["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]);
-    expect(
-      missingR2Settings({ R2_ACCOUNT_ID: "a", R2_BUCKET: "b", R2_ACCESS_KEY_ID: "c", R2_SECRET_ACCESS_KEY: "d" }),
-    ).toEqual([]);
-  });
-
   it("fails before doing any work when R2 is not fully configured", async () => {
     const dir = mkdtempSync(join(tmpdir(), "factorify-no-r2-"));
     try {
@@ -130,23 +123,6 @@ describe("Deterministic stageAssets pre-render gate", () => {
       expect(fail._tag).toBe("Failure");
     } finally {
       rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("worker numbers from the environment", () => {
-  it("uses the defaults when unset or blank", () => {
-    expect(workerNumbersFromEnv({ FACTORIFY_POLL_MS: "" })).toEqual({
-      ok: true,
-      values: { maxRenderConcurrency: 3, pollIntervalMs: 3000, heartbeatIntervalMs: 15000 },
-    });
-  });
-
-  it("rejects values that would spin, stall or disable the worker", () => {
-    const out = workerNumbersFromEnv({ FACTORIFY_MAX_RENDER: "0", FACTORIFY_POLL_MS: "3s", FACTORIFY_HEARTBEAT_MS: "-5" });
-    expect(out.ok).toBe(false);
-    if (!out.ok) {
-      expect(out.invalid).toEqual(["FACTORIFY_MAX_RENDER", "FACTORIFY_POLL_MS", "FACTORIFY_HEARTBEAT_MS"]);
     }
   });
 });

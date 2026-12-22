@@ -14,6 +14,7 @@ packages/sdk              Writing workflows, and the engine that runs them
 packages/worker           Claims runs and carries out their workflows; it speaks HTTP to the control plane
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults
+packages/worker           Claims runs and carries out their workflows and stages; it speaks HTTP to the control plane
 packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true

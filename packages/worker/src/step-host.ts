@@ -1,0 +1,106 @@
+/** This machine, as the steps of one attempt at a typed workflow use it. */
+import { mkdirSync } from "node:fs";
+import { type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
+import { StepError, type StepHost, type StepReport, type StepTools } from "@tx-agent-kit/sdk";
+import { Effect } from "effect";
+import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
+import type { ClaimedRun, ControlPlaneClient } from "./client";
+import type { WorkerRuntimeConfig } from "./executors";
+import type { LaneKeeper } from "./lane-keeper";
+import type { SpendLedger } from "./spend-ledger";
+import { askAgent, publishFile, runCommand, type Spend, type Work, type WorkSite } from "./step-work";
+
+export const makeStepHost = (job: {
+  readonly run: ClaimedRun;
+  readonly client: ControlPlaneClient;
+  readonly runtime: WorkerRuntimeConfig;
+  readonly lanes: LaneKeeper;
+  readonly signal: AbortSignal;
+  readonly spendLimits: ClaimSpendLimits | undefined;
+  readonly ledger: SpendLedger;
+  /** Called when a step has been given room, or refused it: the worker's free lanes are known again. */
+  readonly onPlaced: () => void;
+}): StepHost => {
+  const { run, client, runtime, lanes, signal, spendLimits, ledger, onPlaced } = job;
+  /** The lanes this run's steps hold now, one entry for each hold. */
+  const holding: Array<ReadonlyArray<string>> = [];
+  /** Operator messages that a step of this attempt is answering or has answered. */
+  const answering = new Set<string>();
+
+  const toolsFor = (name: string, folder: string, arm: WorkSite["arm"], report: StepReport): StepTools => {
+    const site: WorkSite = { run, stageId: name, arm, folder, client, runtime, signal };
+    let asked = 0;
+    const record = (spend: Spend): Effect.Effect<void> => {
+      const { costMillicents, providerId } = spend;
+      if (costMillicents === undefined && providerId === undefined) return Effect.void;
+      ledger.add(name, spend);
+      return report.addCost({ millicents: costMillicents ?? 0, providerId });
+    };
+    /** Costs count whether or not the work succeeded. */
+    const settle = <A>(work: Work<A>): Effect.Effect<A, StepError> => {
+      if (work.ok) return Effect.as(record(work.spend), work.value);
+      const { errorSignature, errorMessage, retryable } = work.failure;
+      if (errorSignature.startsWith("provider_rate_limit_")) lanes.rateLimited(holding.flat());
+      return Effect.andThen(
+        record(work.failure),
+        new StepError({ signature: errorSignature, message: errorMessage, ...(retryable ? { retryable } : {}) }),
+      );
+    };
+    return {
+      folder,
+      askAgent: ({ prompt, provider, model, timeoutSec }) =>
+        Effect.suspend(() => {
+          asked += 1;
+          // ":" cannot be in a step's name, so no two questions of a run share a conversation.
+          const sessionId = `${run.id}:${name}:${run.attempts}:${asked}`;
+          return askAgent(site, {
+            prompt,
+            provider,
+            model,
+            timeoutSec,
+            sessionId,
+            spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
+            takeWaiting: (message) => {
+              const key = `${message.session_id}#${message.turn_index}`;
+              if (answering.has(key)) return false;
+              answering.add(key);
+              return true;
+            },
+          });
+        }).pipe(
+          Effect.tap((work) => (work.ok ? report.setSession(work.value.sessionId) : Effect.void)),
+          Effect.flatMap(settle),
+          Effect.map(({ text }) => text),
+        ),
+      runCommand: ({ command, stdin, timeoutSec }) =>
+        Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), settle),
+      publishFile: (path) => Effect.flatMap(publishFile(site, path, { markContent: true }), settle),
+    };
+  };
+
+  return {
+    takeRoom: (needs, { wait }) =>
+      lanes.room(needs, wait).pipe(
+        Effect.tap((room) => {
+          onPlaced();
+          if (room === "elsewhere") return Effect.void;
+          // A list of its own, so that two holds of the same lanes are told apart.
+          const held = [...needs];
+          return Effect.acquireRelease(
+            Effect.sync(() => holding.push(held)),
+            () => Effect.sync(() => holding.splice(holding.indexOf(held), 1)),
+          );
+        }),
+      ),
+    tools: ({ name, run: { arm }, runSpentMillicents, report }) =>
+      Effect.suspend(() => {
+        ledger.known(runSpentMillicents);
+        const folder = stageFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, run.id);
+        if (folder === undefined) return new StepError({ signature: "invalid_run_id", message: "Rejected unsafe run id on worker" });
+        return Effect.try({
+          try: () => mkdirSync(folder, { recursive: true }),
+          catch: (err) => new StepError({ signature: "no_folder", message: `Could not make the run's folder: ${String(err)}`, retryable: true }),
+        }).pipe(Effect.as(toolsFor(name, folder, arm, report)));
+      }),
+  };
+};

@@ -5,6 +5,7 @@ import {
   getR2Object,
   openR2ObjectStream,
   putR2Buffer,
+  putR2File,
   type R2S3Config,
 } from "@tx-agent-kit/factory-runs";
 import { ControlPlaneError, type SseEvent } from "./schemas";
@@ -12,7 +13,7 @@ import { ControlPlaneError, type SseEvent } from "./schemas";
 /** Resend answers a sent email with its id; only that field is read. */
 const decodeResendResponse = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.optional(Schema.String) }));
 
-export { buildR2SignedRequest, getR2Object, openR2ObjectStream, putR2Buffer, type R2S3Config };
+export { buildR2SignedRequest, getR2Object, openR2ObjectStream, putR2Buffer, putR2File, type R2S3Config };
 
 export interface EventBus {
   readonly emit: (type: string, payload: SseEvent["payload"]) => void;

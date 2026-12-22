@@ -22,6 +22,7 @@ import {
 import { sendJson } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
+import { handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
 import { handleTransportRoute } from "./routes-transport";
 import { makeUseCaseRouter } from "./use-case-http";
 import { makeUseCaseMcp } from "./use-case-mcp";
@@ -32,6 +33,11 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024;
  * read its 413. Past this the connection is cut: nobody honest sends that much after a refusal.
  */
 const MAX_DISCARDED_BODY_BYTES = 64 * 1024 * 1024;
+
+/** How long a JSON body may take to arrive. */
+const BODY_TIMEOUT = "120 seconds";
+/** How long any request may take to arrive: a worker's finished video over a slow link. */
+const REQUEST_TIMEOUT_MS = 30 * 60_000;
 
 const MIME_BY_EXT: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -287,7 +293,15 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         const url = new URL(req.url ?? "/", `http://${opts.host}:${opts.port}`);
         const method = req.method ?? "GET";
         const isBinaryAttachmentUpload = method === "POST" && /^\/v1\/runs\/[^/]+\/attachments$/.test(url.pathname);
-        const bodyText = method === "GET" || method === "HEAD" || isBinaryAttachmentUpload ? "" : yield* readBody(req);
+        const bodyText =
+          method === "GET" || method === "HEAD" || isBinaryAttachmentUpload || isRunFileUpload(method, url.pathname)
+            ? ""
+            : yield* readBody(req).pipe(
+                Effect.timeoutOrElse({
+                  duration: BODY_TIMEOUT,
+                  orElse: () => Effect.fail(new ControlPlaneError({ code: "bad_request", message: "The request body took too long to arrive" })),
+                }),
+              );
         const ctx = {
           method,
           pathname: url.pathname,
@@ -304,6 +318,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         // Both check each use case's own auth.
         if (yield* serveUseCase(ctx)) return;
         if (yield* serveMcp(ctx)) return;
+        if (yield* handleRunFileUpload(ctx, useCaseDeps, tokens)) return;
 
         // Everything else is for operators: docs, live events, media, uploads and the workbench itself.
         if (tokens.operator !== undefined && !isOperatorRequest(ctx.authHeader, tokens)) return yield* operatorRequired();
@@ -336,7 +351,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     });
 
     server.headersTimeout = 30_000;
-    server.requestTimeout = 120_000;
+    server.requestTimeout = REQUEST_TIMEOUT_MS;
 
     let reaperRunning = false;
     const reaperTimer = setInterval(() => {

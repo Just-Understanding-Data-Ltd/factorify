@@ -1,0 +1,270 @@
+/** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
+import { Effect, Exit, Fiber, type Schema } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
+import type { runWorkflow } from "./sdk-pending";
+import { type FakeAnswer, fakeControlPlanes } from "./test-support";
+
+const fake = fakeControlPlanes();
+const workers: Array<Fiber.Fiber<never, { readonly message: string }>> = [];
+const dirs: Array<string> = [];
+afterEach(async () => {
+  for (const worker of workers.splice(0)) await Effect.runPromise(Fiber.interrupt(worker));
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const tempDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-"));
+  dirs.push(dir);
+  return dir;
+};
+
+type Engine = typeof runWorkflow;
+
+const tea: WorkflowRef = { name: "tea", version: 1 };
+const job = (id: string, workflow = tea) => ({
+  id,
+  factory_id: "lab",
+  queue_id: "default",
+  arm_id: "a",
+  title: id,
+  current_stage: "tea",
+  manifest_json: JSON.stringify({ workflow }),
+  attempts: 2,
+});
+
+interface Shift {
+  readonly jobs?: ReadonlyArray<ReturnType<typeof job>>;
+  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined;
+  readonly options?: Partial<WorkerOptions>;
+  /** What the engine does; it finishes the run by default. */
+  readonly engine?: Engine;
+}
+
+/** Start a worker that is given these jobs, one with each claim. */
+const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
+  const queue = [...jobs];
+  const cp = await fake((operation, body) => {
+    const answer = answers?.(operation, body);
+    if (answer) return answer;
+    if (operation === "claim") return { body: { job: queue.shift() ?? null } };
+    if (operation === "open-run") return { body: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] } };
+    if (operation === "start-step") return { body: { next: "run", runSpentMillicents: 0 } };
+    if (operation === "finish-step") return { body: { next: "continue", outcome: { ok: true, value: null } } };
+    if (operation === "finish-run") return { body: { status: "passed" } };
+    return undefined;
+  });
+  let started: StartedWorker | undefined;
+  const worker = Effect.runFork(
+    makeWorker({
+      url: cp.url,
+      token: "secret",
+      workflows: [tea],
+      lanes: "agent=1,gpu=1",
+      name: "Kitchen",
+      hostSlug: "desk.local",
+      pollIntervalMs: 20,
+      heartbeatIntervalMs: 60_000,
+      shutdownGraceMs: 50,
+      onStarted: (each) => {
+        started = each;
+      },
+      ...options,
+    }, engine ?? (() => Effect.succeed({ end: "finished", status: "passed" }))).run(),
+  );
+  workers.push(worker);
+  await vi.waitFor(() => expect(started ?? worker.pollUnsafe()).toBeDefined());
+  return { cp, worker, started, stop: () => Effect.runPromise(Fiber.interrupt(worker)), until: (check: () => void) => vi.waitFor(check, { timeout: 4_000 }) };
+};
+
+/** One paid command in a step, as the engine would run it, and then whatever the test wants. */
+const paidStep = (after: Effect.Effect<never>, name = "voice", command?: readonly [string, ...ReadonlyArray<string>]): Engine => (_, { journal, host }) =>
+  Effect.gen(function* () {
+    const run = yield* journal.open;
+    yield* journal.startStep({ name, kind: "step" });
+    const { runCommand } = yield* host
+      .tools({ name, run, runSpentMillicents: 0, feedback: undefined, report: { addCost: () => Effect.void, setSession: () => Effect.void } })
+      .pipe(Effect.orDie);
+    yield* runCommand({ command: command ?? ["/bin/echo", '{"costMillicents":40,"providerId":"voice"}'] }).pipe(Effect.orDie);
+    return yield* after;
+  });
+
+const completions = (cp: { readonly sent: (operation: string) => ReadonlyArray<Schema.Json> }) => cp.sent("complete");
+
+describe("createWorker", () => {
+  it("registers what it can do and works until it is stopped", async () => {
+    const { cp, started, stop } = await shift({ options: { capabilities: ["editor", "gpu"] } });
+    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], lanes: ["agent=1", "gpu=1"], capabilities: ["editor"] });
+    expect(cp.sent("register")).toMatchObject([
+      { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1"] },
+    ]);
+    expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
+    await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"], plannedOnly: true }));
+    await stop();
+    expect(cp.sent("deregister")).toHaveLength(1);
+    const claims = cp.sent("claim").length;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(cp.sent("claim")).toHaveLength(claims);
+  });
+
+  it.each([
+    ["the token is refused", { status: 401 }, {}, "token_refused"],
+    ["the control plane does not take it", { status: 400, body: { error: "old worker" } }, {}, "refused"],
+    ["two workflows share a name and version", undefined, { workflows: [tea, { ...tea }] }, "duplicate_workflow"],
+    ["its lanes make no sense", undefined, { lanes: "agent=lots" }, "invalid_lanes"],
+  ] as const)("does not start when %s", async (_, answer, options, reason) => {
+    const { worker, cp } = await shift({ answers: (operation) => (operation === "register" ? answer : undefined), options });
+    expect(Exit.findErrorOption(await Effect.runPromise(Fiber.await(worker)))).toMatchObject({ value: { reason } });
+    expect(cp.sent("claim")).toHaveLength(0);
+  });
+
+  it("can be stopped while it is still looking for its control plane", async () => {
+    const cp = await fake(() => ({ status: 503 }));
+    const worker = Effect.runFork(createWorker({ url: cp.url, workflows: [tea] }).run());
+    await vi.waitFor(() => expect(cp.sent("register").length).toBeGreaterThan(0));
+    await Effect.runPromise(Fiber.interrupt(worker));
+    expect(cp.sent("deregister")).toHaveLength(0);
+  });
+});
+
+describe("a run of a typed workflow", () => {
+  it("is given to the engine with its lease, and needs no report once the engine ended it", async () => {
+    const seen: Array<string> = [];
+    const { cp, until } = await shift({
+      jobs: [job("run_a")],
+      engine: ({ name, version }, { journal }) => {
+        seen.push(`${name}@${version} ${journal.runId} ${journal.attempt}`);
+        return Effect.as(journal.finish({ outcome: { ok: true, value: "done" } }), { end: "finished", status: "passed" });
+      },
+    });
+    await until(() => expect(cp.sent("finish-run")).toHaveLength(1));
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
+    expect(seen).toEqual(["tea@1 run_a 2"]);
+    expect(completions(cp)).toEqual([]);
+  });
+
+  it("leaves lanes to other runs, and the worker claims beside it", async () => {
+    const running = new Set<string>();
+    const { cp, until } = await shift({
+      jobs: [job("run_a"), job("run_b")],
+      engine: (_, { journal, host }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* host.takeRoom(journal.runId === "run_a" ? ["gpu"] : [], { wait: false });
+            running.add(journal.runId);
+            return yield* Effect.never;
+          }),
+        ),
+    });
+    await until(() => expect([...running]).toEqual(["run_a", "run_b"]));
+    expect(cp.sent("claim").slice(0, 2)).toEqual([
+      { available: ["agent", "gpu"], plannedOnly: true },
+      { available: ["agent"], plannedOnly: true },
+    ]);
+  });
+
+  it("is stopped when its cancellation is requested, and says so even when it spent nothing", async () => {
+    let interrupted = false;
+    const { cp, until } = await shift({
+      jobs: [job("run_a")],
+      answers: (operation) => (operation === "renew-lease" ? { body: { renewed: true, leaseTtlSec: 60, cancelRequested: true } } : undefined),
+      engine: () =>
+        Effect.onInterrupt(Effect.never, () =>
+          Effect.sync(() => {
+            interrupted = true;
+          }),
+        ),
+    });
+    await until(() => expect(completions(cp)).toMatchObject([{ runId: "run_a", attempt: 2, ok: false, errorSignature: "cancel_requested" }]));
+    expect(interrupted).toBe(true);
+  });
+
+  it("is reported cancelled when the engine hears it from the journal", async () => {
+    const { cp, until } = await shift({ jobs: [job("run_a")], engine: () => Effect.succeed({ end: "cancelled" }) });
+    await until(() => expect(completions(cp)).toMatchObject([{ errorSignature: "cancel_requested" }]));
+  });
+
+  it("is dropped when its lease has moved on, but what an unsaved step spent is reported", async () => {
+    let paid = false;
+    const { cp, until } = await shift({
+      jobs: [job("run_a")],
+      answers: (operation) =>
+        operation === "renew-lease" ? { body: { renewed: !paid, leaseTtlSec: 0.2 } } : operation === "complete" ? { status: 409 } : undefined,
+      engine: paidStep(
+        Effect.andThen(
+          Effect.sync(() => {
+            paid = true;
+          }),
+          Effect.never,
+        ),
+      ),
+    });
+    await until(() =>
+      expect(completions(cp)).toMatchObject([
+        { runId: "run_a", stageId: "voice", ok: false, retryable: true, costMillicents: 40, providerId: "voice", errorSignature: "lease_lost" },
+      ]),
+    );
+  });
+
+  it("is dropped without a report when the journal says the lease is lost", async () => {
+    const { cp, until } = await shift({
+      jobs: [job("run_a")],
+      answers: (operation) => (operation === "open-run" ? { status: 409 } : undefined),
+      engine: (_, { journal }) => Effect.as(journal.open, { end: "cancelled" }),
+    });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
+    expect(cp.sent("open-run")).toHaveLength(1);
+    expect(completions(cp)).toEqual([]);
+  });
+
+  it("is handed back when the worker stops: its programs end, and its spend is reported after the lease is released", async () => {
+    const dir = tempDir();
+    const program = join(dir, "program");
+    writeFileSync(program, `#!/bin/sh\ntrap 'touch "${dir}/stopped"; exit 0' TERM\nprintf '{"costMillicents":15}'\ntouch "${dir}/up"\nwhile :; do sleep 0.05; done\n`);
+    chmodSync(program, 0o755);
+    const { cp, stop, until } = await shift({ jobs: [job("run_a")], engine: paidStep(Effect.never, "voice", [program]) });
+    await until(() => expect(existsSync(join(dir, "up"))).toBe(true));
+    await stop();
+    expect(existsSync(join(dir, "stopped"))).toBe(true);
+    const order = cp.calls.map(({ path }) => path.split("/").at(-1)).filter((operation) => operation === "deregister" || operation === "complete");
+    expect(order).toEqual(["deregister", "complete"]);
+    expect(completions(cp)).toMatchObject([{ stageId: "voice", costMillicents: 15, errorSignature: "worker_shutdown", retryable: true }]);
+  });
+
+  it("does not report again what a saved step spent", async () => {
+    const { cp, until } = await shift({
+      jobs: [job("run_a")],
+      engine: (workflow, machine) =>
+        Effect.andThen(
+          Effect.raceFirst(paidStep(Effect.never)(workflow, machine), Effect.sleep("300 millis")).pipe(Effect.ignore),
+          machine.journal
+            .finishStep({ name: "voice", kind: "step", outcome: { ok: true, value: 1 }, durationMs: 1, costMillicents: 40 })
+            .pipe(Effect.as({ end: "released" as const, reason: "waiting" as const, status: "waiting" })),
+        ),
+    });
+    await until(() => expect(cp.sent("finish-step")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(completions(cp)).toEqual([]);
+  });
+
+  it.each([
+    ["the control plane refuses the journal", () => Effect.void, { status: 400 }, { errorSignature: "journal_refused" }],
+    ["the engine breaks", () => Effect.die(new Error("Two things are named draft")), undefined, { errorSignature: "worker_defect", errorMessage: "Error: Two things are named draft" }],
+  ])("fails with the reason when %s", async (_, before, opening, expected) => {
+    const { cp, until } = await shift({
+      jobs: [job("run_a")],
+      answers: (operation) => (operation === "open-run" ? opening : undefined),
+      engine: (_workflow, { journal }) => Effect.andThen(before(), Effect.as(journal.open, { end: "cancelled" as const })),
+    });
+    await until(() => expect(completions(cp)).toMatchObject([{ ok: false, ...expected }]));
+    expect(completions(cp)).not.toMatchObject([{ retryable: true }]);
+  });
+
+  it("goes back on the queue when this worker does not have the workflow", async () => {
+    const { cp, until } = await shift({ jobs: [job("run_a", { name: "coffee", version: 1 })] });
+    await until(() => expect(completions(cp)).toMatchObject([{ errorSignature: "workflow_not_loaded", retryable: true }]));
+  });
+});

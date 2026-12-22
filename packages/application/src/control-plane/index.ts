@@ -1,6 +1,7 @@
 /** Control-plane application layer: the SQLite store, repositories, schemas and the logic every control-plane surface (HTTP routes, CLI, workbench) shares. */
 export * from "./adapters";
 export * from "./artifacts";
+export { receiveRunFile, type RunFileUpload, type StoredRunFile } from "./run-files";
 export * from "./backup";
 export * from "./config-store";
 export * from "./db/enterprise-repo";

@@ -48,7 +48,7 @@ idempotency, retention). The two docs share the run state machine defined here.
 
 ## Layering
 Checks live in domain services under packages/domains/* and in use cases under
-packages/application/src/control-plane. App routes (apps/control-plane, apps/studio-worker) stay thin
+packages/application/src/control-plane. App routes (apps/control-plane, packages/worker) stay thin
 adapters and own no invariant.
 
 ## Components and owners

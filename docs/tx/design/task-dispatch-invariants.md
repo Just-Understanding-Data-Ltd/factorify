@@ -51,7 +51,7 @@ write in this doc goes through transitionRun so it is conditional and commits wi
 
 ## Layering
 Checks live in domain services under packages/domains/* and in use cases under
-packages/application/src/control-plane. apps/control-plane and apps/studio-worker stay thin adapters:
+packages/application/src/control-plane. apps/control-plane and packages/worker stay thin adapters:
 the only app edits are wiring (the maintenance sweep call and the worker consuming the runtime policy).
 
 ## Components and owners
@@ -82,7 +82,7 @@ the only app edits are wiring (the maintenance sweep call and the worker consumi
 - packages/application/src/control-plane/worker-runtime.ts (new): the studio worker's pure runtime
   policy, re-exported from worker.ts: isRetryableStatus, nextRenewDelayMs, shutdownBudget,
   spawnUnlessAborted, abortedAttemptReport, agentWorkspacePath, pendingOperatorTurn
-  (INV-DISPATCH-012..018). apps/studio-worker/src/{index,client,agent-bridge,executors}.ts call it and
+  (INV-DISPATCH-012..018). packages/worker/src/{worker-loop,client,agent-bridge,executors}.ts call it and
   keep no policy of their own.
 - packages/domains/factories/src/workflow-schedules.ts and schedule.ts: due recheck inside
   triggerInTx, catch-up window, cancel_other through requestRunCancel (INV-DISPATCH-019..021).
@@ -222,7 +222,7 @@ is dropped, renamed or made NOT NULL.
 
 - Slice DS1, claim and leases (INV-DISPATCH-001 to 009). Files: packages/application/src/control-plane/db/execution-repo.ts and execution-repo.test.ts (new); db/enterprise-repo.ts (renewWorkerLease removed, callers moved); db/migrations.ts (not_before entry and idx_runs_claimable only); use-cases/workers.ts and use-cases/workers.test.ts (new); schemas.ts (worker input schemas only); packages/domains/queues/src/control-plane-queues.ts; packages/domains/hosts/src/worker-registry.ts; packages/domains/factories/src/stage-requirements.ts (new); packages/domains/factory-runs/src/run-attempts.ts (new) and retry-policy.ts (new); packages/config ([retries] section only). Depends on durable slice DR1a (transitionRun) and DR1b (pendingCancelRequest). Removes execution-repo.ts from the INV-DUR-004 allowlist.
 - Slice DS2, completion and push (INV-DISPATCH-010, 011, 022). Files: packages/application/src/control-plane/queues-andon.ts (pushBatch and completeWorkerRun only; the durable slice DR3 owns spawnChildWorkflow) and queues-andon.test.ts. Depends on DS1 (retry-policy.ts, run-attempts.ts) and durable slices DR1a and DR1b (completion resolves a pending cancel request to cancelled). Removes queues-andon.ts from the INV-DUR-004 allowlist.
-- Slice DS3, studio worker runtime policy (INV-DISPATCH-012 to 018). Files: packages/application/src/control-plane/worker-runtime.ts (new) and worker-runtime.test.ts (new), worker.ts (re-exports); apps/studio-worker/src/index.ts, client.ts, agent-bridge.ts and executors.ts consume the policy and keep none of their own. Depends on DS1 for the renew response shape; can start against the documented shape.
+- Slice DS3, studio worker runtime policy (INV-DISPATCH-012 to 018). Files: packages/application/src/control-plane/worker-runtime.ts (new) and worker-runtime.test.ts (new), worker.ts (re-exports); packages/worker/src/index.ts, client.ts, agent-bridge.ts and executors.ts consume the policy and keep none of their own. Depends on DS1 for the renew response shape; can start against the documented shape.
 - Slice DS4, schedules, maintenance, retention and read-only queries (INV-DISPATCH-019 to 021, 023 to 025). Files: packages/domains/factories/src/workflow-schedules.ts and schedule.ts; packages/application/src/control-plane/db/workflow-schedules.test.ts; packages/domains/factory-runs/src/run-retention.ts (new); packages/application/src/control-plane/db/run-retention.test.ts (new); packages/application/src/control-plane/maintenance.ts (new); apps/control-plane/src/index.ts (reaper body replaced by one sweepControlPlane call); packages/application/src/control-plane/use-cases/read-only.test.ts (new); packages/config ([schedules] and [retention] sections only). Depends on durable slice DR1b (requestRunCancel, timeOutExpiredRuns).
 
 ## Retention
