@@ -59,7 +59,7 @@ architecture: |
       queued -> running | cancelled | terminated | timed_out
       running -> queued | passed | failed | waiting-human-review | sleeping | cancelled | terminated | timed_out
       sleeping | paused -> queued | cancelled | terminated | timed_out
-      waiting-human-review -> passed | rejected | queued (rewind) | cancelled | terminated | timed_out (per decision)
+      waiting-human-review -> rejected | queued (approved, rewind, or another wait answered) | cancelled | terminated | timed_out
       passed | failed | rejected | cancelled | terminated | timed_out -> queued only with kind = "reset"
   - packages/domains/factory-runs/src/control-plane-runs.ts: settleRunVerdict, markRunPassed,
     holdRunForReview, wakeHeldRun, wakeSleepingRun, cancelActiveRuns and insertQueuedRootRun call

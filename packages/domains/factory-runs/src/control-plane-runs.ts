@@ -234,7 +234,7 @@ export const settleRunVerdict = (
   db: ControlPlaneSqlite,
   run: {
     readonly id: string;
-    readonly status: "passed" | "rejected" | "queued";
+    readonly status: "rejected" | "queued";
     readonly humanVerdict: string;
     readonly currentStage: string | null;
     readonly reviewer: string;

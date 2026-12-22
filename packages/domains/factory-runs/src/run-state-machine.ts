@@ -91,7 +91,7 @@ export const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunS
   running: ["queued", "passed", "failed", "waiting-human-review", "sleeping", "cancelled", "terminated", "timed_out"],
   sleeping: ["queued", "cancelled", "terminated", "timed_out"],
   paused: ["queued", "cancelled", "terminated", "timed_out"],
-  "waiting-human-review": ["passed", "rejected", "queued", "cancelled", "terminated", "timed_out"],
+  "waiting-human-review": ["rejected", "queued", "cancelled", "terminated", "timed_out"],
   passed: [],
   failed: [],
   rejected: [],
