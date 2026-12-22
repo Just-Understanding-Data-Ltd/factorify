@@ -176,7 +176,7 @@ invariants:
     subsystem: leases
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
   - id: INV-DISPATCH-006
-    rule: "When a worker claims, the control plane shall never lease it a run whose current stage declares a capability missing from the worker's registered capabilities (for a current stage that names none of the factory's stages, such as a new run's placeholder, every stage's capabilities), and shall skip that run for the next claimable one."
+    rule: "When a worker claims, the control plane shall never lease it a run whose current stage declares a capability missing from the worker's registered capabilities (before the run's first stage: its first stage's for a factory whose stages say what does their work, else every stage's), and shall skip that run for the next claimable one."
     enforcement: integration_test
     subsystem: workers
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
@@ -196,7 +196,7 @@ invariants:
     subsystem: retries
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-010
-    rule: "When a worker completes a stage with ok false and retryable true and the run's attempts are below max_attempts, the control plane shall requeue the run with the retry backoff and record the failure on the attempt; when retryable is false or absent, or the limit is reached, it shall fail the run at once."
+    rule: "When a worker completes a stage with ok false and retryable true and the run's attempts are below max_attempts, the control plane shall requeue the run with the retry backoff and record the failure on the attempt (INV-STAGE-003 says which attempts count for a run with stages); when retryable is false or absent, or the limit is reached, it shall fail the run at once."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
@@ -275,6 +275,11 @@ invariants:
     enforcement: integration_test
     subsystem: retention
     test_ref: packages/application/src/control-plane/db/run-retention.test.ts
+  - id: INV-DISPATCH-026
+    rule: "When a queue push repeats the factory and input of earlier runs without naming a runId, the control plane shall skip it as a duplicate while any of those runs is open, passed or rejected, and shall queue it as a new run when every one of them failed, timed out, or was cancelled or terminated."
+    enforcement: integration_test
+    subsystem: api-idempotency
+    test_ref: packages/application/src/control-plane/queues-andon.test.ts
 
 failure_modes:
   - "A GPU-only stage is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
@@ -339,7 +344,7 @@ testing_strategy: |
   |-----------|-----------|---------------|
   | INV-DISPATCH-001, 005 | packages/application/src/control-plane/use-cases/workers.test.ts | missing attempt is bad_request; renew answer carries TTL, expiry and cancelRequested |
   | INV-DISPATCH-002..004, 006..009 | packages/application/src/control-plane/db/execution-repo.test.ts | expiry boundary; attempt rows and per-run events; cancel on reclaim; capability, worker and queue filters; not_before honoured |
-  | INV-DISPATCH-010, 011, 022 | packages/application/src/control-plane/queues-andon.test.ts | retryable requeue with backoff; late completion refused with spend once; duplicate runId answered |
+  | INV-DISPATCH-010, 011, 022, 026 | packages/application/src/control-plane/queues-andon.test.ts | retryable requeue with backoff; late completion refused with spend once; duplicate runId answered; a failed input can be pushed again |
   | INV-DISPATCH-012..018 | packages/application/src/control-plane/worker-runtime.test.ts | status table for retries; renew delay at TTL/3; stop budget at or under 19 s; spawn never called after abort; aborted cost reported once; workspace per attempt; attachment-only turn pending |
   | INV-DISPATCH-019..021 | packages/application/src/control-plane/db/workflow-schedules.test.ts | pause between read and fire creates nothing; stale slot skipped; cancel_other events and requests |
   | INV-DISPATCH-023 | packages/application/src/control-plane/use-cases/read-only.test.ts | checksum of every table equal before and after each GET use case |

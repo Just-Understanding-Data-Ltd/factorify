@@ -312,6 +312,22 @@ describe("runs created from a push or a topic proposal", () => {
       expect(JSON.parse(String(created["manifest_json"]))).toMatchObject({ armId: "arm_1", config: { tone: "bold" } });
     }
   });
+
+  it("are shared out between the factory's active arms when they name none", async () => {
+    const { deps, db } = await setup();
+    for (const slug of ["bold", "calm"]) {
+      db.raw
+        .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at) VALUES (?, ?, ?, 'active', '{}', 'then')`)
+        .run(slug, FACTORY, slug);
+    }
+    const titles = Array.from({ length: 6 }, (_, index) => ({ title: `item ${index}`, payloadJson: "{}" }));
+    await run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: titles }));
+    await run(deps.enterpriseRepo.proposeUniqueTopics("default", { factoryId: FACTORY, topics: [{ title: "a topic", payloadJson: "{}" }] }));
+
+    const arms = db.raw.prepare(`SELECT arm_id FROM factory_runs`).all().map((created) => created["arm_id"]);
+    expect(arms).toHaveLength(7);
+    expect(new Set(arms)).toEqual(new Set(["bold", "calm"]));
+  });
 });
 
 describe("completeWorkerRun lease expiry", () => {
@@ -393,6 +409,41 @@ describe("pushBatch with explicit run ids", () => {
     expect(clash.code).toBe("conflict");
     expect(clash.message).toContain('"twin"');
 
+    expect(runCount()).toBe(1);
+  });
+});
+
+describe("pushing an input that has already run", () => {
+  // @spec INV-DISPATCH-026
+  it("queues it again only when every earlier run of it ended without a result", async () => {
+    const { db, deps, row, runCount } = await setup();
+    const pushAgain = () =>
+      run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title: "Rivers", payloadJson: "{}" }] }));
+    const end = (runId: string, status: string) => db.raw.prepare(`UPDATE factory_runs SET status = ? WHERE id = ?`).run(status, runId);
+
+    let latest = (await pushAgain()).enqueued[0] ?? "";
+    for (const status of ["failed", "cancelled", "terminated", "timed_out"]) {
+      expect(await pushAgain(), `while ${latest} is open`).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
+      end(latest, status);
+      const { enqueued, skippedDuplicates } = await pushAgain();
+      expect(skippedDuplicates, status).toBe(0);
+      latest = enqueued[0] ?? "";
+      expect(row(latest)).toMatchObject({ status: "queued" });
+    }
+    expect(runCount()).toBe(5);
+
+    for (const status of ["passed", "rejected"]) {
+      end(latest, status);
+      expect(await pushAgain(), status).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
+    }
+  });
+
+  // @spec INV-DISPATCH-022
+  it("still answers a named run that failed as a duplicate, since its id is taken", async () => {
+    const { db, push, runCount } = await setup();
+    await push("r1");
+    db.raw.prepare(`UPDATE factory_runs SET status = 'failed' WHERE id = 'r1'`).run();
+    expect(await push("r1")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
     expect(runCount()).toBe(1);
   });
 });

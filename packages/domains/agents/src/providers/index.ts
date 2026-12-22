@@ -33,6 +33,10 @@ export const CLI_AGENT_PROVIDERS: ReadonlyArray<CliAgentProvider> = AGENT_PROVID
 export const findAgentProvider = (protocol: string): AgentProvider | undefined =>
   AGENT_PROVIDERS.find((provider) => provider.protocol === protocol);
 
+/** The provider with this id, as a factory's arm or stage names it. */
+export const agentProviderById = (providerId: string): AgentProvider | undefined =>
+  AGENT_PROVIDERS.find((provider) => provider.providerId === providerId);
+
 /** Variables an agent or login CLI must never inherit. */
 const HOST_VARIABLES_TO_STRIP = new Set([
   "ANTHROPIC_API_KEY",

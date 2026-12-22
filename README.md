@@ -4,9 +4,9 @@ Run repeatable work like a production line: queue it, hand it to workers on your
 
 Factorify is a self-hosted control plane, a worker and a web workbench, written in TypeScript on [Effect](https://effect.website). It suits any job that has stages, costs money or time, and needs checking: agent coding tasks, research and reports, data processing, document handling, evaluations, or media production.
 
-A *factory* describes the stages for one kind of work. Your own factories live in a private plugin, so your prompts, rules and scoring stay out of the core.
+A *factory* describes the stages for one kind of work: ask an agent, run a command, check the result, wait for a person. Your own factories live in a private plugin, so your prompts, rules and scoring stay out of the core.
 
-> **Status: early.** The orchestration layer is well tested, and agent turns inside a run are real. Running a factory's stages is not finished: without an agent turn, today's worker produces a placeholder file (text, JSON, images or video) and passes the run. See [what works today](#what-works-today).
+> **Status: early.** Queues, stages, agent turns, checks, rework and human review all run today. See [what works today](#what-works-today) for the gaps.
 
 ## Quick start
 
@@ -31,17 +31,21 @@ pnpm factorify cp queues.push --queueId default \
 pnpm factorify runs list
 ```
 
-The run waits in its queue until a worker claims it.
+The run waits in its queue until a worker claims it. The example asks Claude Code for the facts and a draft, has the draft checked, and waits for you to approve it.
 
 ### Start a worker
 
-A worker connects out to the control plane, so it can sit on any machine that can reach it. It needs a Cloudflare R2 bucket for finished files, and `ffmpeg` only for image and video work. It refuses to start without the bucket settings.
+A worker connects out to the control plane, so it can sit on any machine that can reach it. On the same machine, give it the folder where the control plane keeps finished files:
 
 ```sh
 export FACTORIFY_CONTROL_PLANE_URL=http://127.0.0.1:4310
-export R2_ACCOUNT_ID=... R2_BUCKET=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=...
+export FACTORIFY_ARTIFACTS_ROOT="$PWD/.factorify/artifacts"   # where factorify:local keeps them
 pnpm exec tsx apps/studio-worker/src/index.ts
 ```
+
+On another machine, give it a Cloudflare R2 bucket instead: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+
+A worker does several things at once, in *lanes*. `FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders. Each number is a ceiling: the worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 
 Set `ELEVENLABS_API_KEY` to allow paid narration. Set the same `FACTORIFY_WORKER_TOKEN` on the control plane and its workers to require it on worker calls.
 
@@ -71,10 +75,11 @@ Code depends in one direction: `packages/domains` → `packages/application` →
 | Workbench, CLI and MCP server | Working |
 | Agent turns in a run, through Claude Code, Codex, pi and other CLIs | Working, using each CLI's own login |
 | Spend limits | A daily cap per queue (`spend_cap_millicents`). An overall daily cap, a per-run cap and an allowed-provider list apply once `[spend] enforced = true`. Agent turns are not metered before they run |
-| Running a factory's stages | **Not yet** |
-| Scoring output automatically | **Not yet.** The bandit gives every unscored success the same value |
+| Running a factory's stages | Working, for stages that say what does their work: an agent's prompt or a command. A factory without any gets a placeholder file |
+| Checks that score the work, and send it back with their notes | Working. The bandit still gives every unscored success the same value |
+| Pausing for a person, who can approve, reject or send back | Working |
+| Worker lanes that follow the host's load | Working on macOS and Linux; the GPU's load is read on macOS only |
 | Benchmarks | Estimates from each arm's past results. No arm is actually re-run |
-| Pausing a run at its human-review stage | **Not yet.** The gate exists, but no worker enters it |
 
 ## Security
 
@@ -88,7 +93,18 @@ Read this before you expose it to a network.
 
 ## Make your own factory
 
-Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, then change its factories, rubrics and arms. Everything there except the example is git-ignored, so private prompts and settings stay out of the repository. See [verticals](verticals/README.md).
+Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>/`, then change its factories, rubrics and arms. A stage names what does its work:
+
+```ts
+{ id: "draft", kind: "generate", run: { agent: { prompt: "Write about {{title}}, using {{stages.research}}" } } }
+{ id: "check", kind: "eval", rework: { to: "draft", times: 2 }, run: { command: ["./check.sh"] } }
+{ id: "human-review", kind: "human-review", rewindTo: "draft" }
+{ id: "film", kind: "render", capabilities: ["gpu:heavy"], run: { command: ["./film.sh"], artifact: "film.mp4" } }
+```
+
+A command reads the run so far as JSON on stdin, works in a folder that all of the run's stages share, and prints its result. Exit code 75 means "try again later". An `eval` stage answers with JSON holding a `score` from 0 to 100. [How stages run](docs/tx/design/stage-execution-invariants.md) has the exact rules.
+
+Everything in `verticals/` except the example is git-ignored, so private prompts and settings stay out of the repository. See [verticals](verticals/README.md).
 
 ## Settings
 
@@ -102,6 +118,9 @@ Copy [`verticals/example`](verticals/example/index.ts) to `verticals/<your-name>
 | `FACTORIFY_OPERATOR_TOKEN` | control plane and the CLI | Asked of operators and the workbench. Required beyond `127.0.0.1` |
 | `FACTORIFY_WORKER_TOKEN` | both, and the CLI | Shared token for worker calls |
 | `FACTORIFY_URL` | CLI | The control plane to talk to |
+| `FACTORIFY_ARTIFACTS_ROOT` | both | Where finished files go without R2: one folder for the control plane and its workers. The control plane's default is `artifacts` beside its database |
+| `FACTORIFY_VERTICALS_DIR` | control plane | Where your factories live. Default `verticals` |
+| `FACTORIFY_LANES` | worker | How much of each kind of work it does at once |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | both | Finished files and database backups |
 | `RESEND_API_KEY` | control plane | Emails alerts, once both `[alerts]` addresses are set |
 

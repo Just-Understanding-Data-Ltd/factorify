@@ -135,12 +135,14 @@ export const deregisterWorker = useCase({
 export const claimRun = useCase({
   ...contract.claimRun,
   deps: ["execRepo", "instrumentation", "configStore"],
-  run: (deps, { workerId }) =>
+  run: (deps, { workerId, plannedOnly, available }) =>
     Effect.gen(function* () {
       const { spend, workers } = deps.configStore.getConfig();
       const claimed = yield* deps.execRepo.claimNextRun(workerId, {
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
         dailySpendCapMillicents: spend.enforced ? spend.dailyUtcMaxMillicents : null,
+        plannedOnly: plannedOnly === true,
+        available,
         now: new Date(),
       });
       if (!claimed) return { job: null };
@@ -184,6 +186,35 @@ export const completeStage = useCase({
     }),
 });
 
+export const advanceRun = useCase({
+  ...contract.advanceRun,
+  deps: ["runStages", "runSpans"],
+  run: (deps, { workerId, ...input }) =>
+    Effect.gen(function* () {
+      const step = yield* deps.runStages.advance(workerId, input);
+      const { finished } = input;
+      if (finished) {
+        yield* deps.runSpans
+          .record({
+            runId: input.runId,
+            stageId: finished.stageId,
+            stageKind: "stage",
+            status: "ok",
+            workerId,
+            ...(finished.sessionId ? { sessionId: finished.sessionId } : {}),
+            durationMs: finished.durationMs,
+            ...(finished.costMillicents !== undefined ? { costMillicents: finished.costMillicents } : {}),
+            metadata: {
+              ...(finished.providerId ? { providerId: finished.providerId } : {}),
+              ...(finished.score !== undefined ? { rubricScore0to100: finished.score } : {}),
+            },
+          })
+          .pipe(Effect.mapError(fromDomainError));
+      }
+      return step;
+    }),
+});
+
 export const workerUseCases = [
   listWorkers,
   registerWorker,
@@ -192,5 +223,6 @@ export const workerUseCases = [
   drainWorker,
   deregisterWorker,
   claimRun,
+  advanceRun,
   completeStage,
 ] as const;

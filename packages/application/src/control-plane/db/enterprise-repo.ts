@@ -259,7 +259,7 @@ export const makeEnterpriseRepo = (db: SqliteDb) => {
           batchHashes.add(topicHash);
           batchHashes.add(normTitle);
           const runId = `run_${randomUUID().slice(0, 12)}`;
-          const { armId, config } = resolveRunArm(db.orm, input.factoryId, input.armId ?? "default");
+          const { armId, config } = resolveRunArm(db.orm, input.factoryId, input.armId ?? "auto");
           const runConfig = { factoryId: input.factoryId, armId, topicHash, title: topic.title };
           const runConfigSha256 = hashRunConfig(runConfig);
           let parsedPayload: object = {};

@@ -6,7 +6,11 @@ import { type ControlPlaneClient, makeControlPlaneClient } from "./client";
 import {
   abortedAttemptReport,
   type AttemptAbortReason,
+  isPlannedRun,
   isRetryableStatus,
+  type Lane,
+  lane,
+  parseLanes,
   leaseRenewalAbort,
   nextRenewDelayMs,
   shutdownBudget,
@@ -16,7 +20,9 @@ import { DEFAULT_AGENT_WORKSPACE_ROOT, tryExecutePendingAgentTurn } from "./agen
 import { createWorkerOAuthManager } from "./oauth-driver";
 import { executeClaimedRun, failRunOnDefect, type WorkerRuntimeConfig } from "./executors";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
-import { computeUnifiedAimdLimits, readHostMemorySnapshot } from "./telemetry";
+import { makeLaneKeeper } from "./lane-keeper";
+import { type PlannedRunEnd, runPlannedStages } from "./planned-run";
+import { makeHostLoadReader } from "./telemetry";
 
 interface StudioWorkerOptions {
   readonly controlPlaneUrl: string;
@@ -24,11 +30,13 @@ interface StudioWorkerOptions {
   readonly workerId: string;
   readonly hostSlug: string;
   readonly name: string;
-  readonly capabilities: ReadonlyArray<string>;
-  readonly maxRenderConcurrency: number;
+  /** What this worker can do, and how much of each at once. */
+  readonly lanes: ReadonlyArray<Lane>;
   readonly pollIntervalMs: number;
   readonly heartbeatIntervalMs: number;
   readonly runtime: WorkerRuntimeConfig;
+  /** False on a worker that cannot publish a run made without a stage plan (no R2). */
+  readonly unplannedRuns?: boolean;
   /** How long stop() lets in-flight jobs finish before aborting them (at most what shutdownBudget allows). */
   readonly shutdownGraceMs?: number;
   /** How often a held lease is renewed (default 30 s); never less often than a third of the granted TTL. */
@@ -47,20 +55,25 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
 
     let draining = false;
     let inFlight = 0;
+    let claiming = false;
+    const maxConcurrency = opts.lanes.reduce((sum, { max }) => sum + max, 0);
+    const lanes = makeLaneKeeper(opts.lanes, ({ capability }, from, to) => {
+      process.stdout.write(`Lane ${capability}: ${from} -> ${to}\n`);
+    });
+    const readHostLoad = makeHostLoadReader();
     const activeAborts = new Set<(reason: AttemptAbortReason) => void>();
     // A job stopped by shutdown still holds its lease, so it reports its spend once deregister
     // has released the lease (a failed completion before then would fail the run).
     const deregistered = yield* Deferred.make<void>();
     let awaitingDeregister = 0;
-    let renderCwnd = 2;
     let heartbeatRunning = false;
 
     const registerOnce = () =>
       client.register({
         hostSlug: opts.hostSlug,
         name: opts.name,
-        capabilities: opts.capabilities,
-        maxConcurrency: opts.maxRenderConcurrency,
+        capabilities: opts.lanes.map(({ capability }) => capability),
+        maxConcurrency,
         version: "1.0.0",
       });
 
@@ -70,28 +83,22 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
     yield* client
       .emitEvent({
         eventType: "worker_booted",
-        payload: { hostSlug: opts.hostSlug, maxRenderConcurrency: opts.maxRenderConcurrency },
+        payload: { hostSlug: opts.hostSlug, lanes: opts.lanes.map(({ capability, max }) => `${capability}=${max}`).join(",") },
       })
       .pipe(Effect.ignore);
 
     const sendHeartbeat = () => {
       if (heartbeatRunning) return Effect.void;
       heartbeatRunning = true;
-      const mem = readHostMemorySnapshot("/");
-      const limits = computeUnifiedAimdLimits({
-        mem,
-        gpuHeavyInFlight: 0,
-        maxRenderConcurrency: opts.maxRenderConcurrency,
-        currentRenderCwnd: renderCwnd,
-      });
-      renderCwnd = limits.renderCwnd;
+      const load = readHostLoad();
+      lanes.adjust(load, Date.now());
       return client
         .heartbeat({
           inFlight,
-          cwnd: renderCwnd,
-          ramFreeGb: mem.ramFreeGb,
-          swapUsedMb: mem.swapUsedMb,
-          diskFreeGb: mem.diskFreeGb,
+          cwnd: lanes.totals().limit,
+          ramFreeGb: load.ramFreeGb,
+          swapUsedMb: load.swapUsedMb,
+          diskFreeGb: load.diskFreeGb,
         })
         .pipe(
           // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!)
@@ -126,9 +133,15 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       );
 
     const pollOnce = (): Effect.Effect<void> => {
-      if (draining || inFlight >= renderCwnd) return Effect.void;
-      // Reserve slot synchronously BEFORE claiming to prevent overlapping pollOnce ticks breaching cwnd
+      // One claim at a time: the next one asks with the room this one leaves.
+      if (draining || claiming || inFlight >= maxConcurrency) return Effect.void;
+      claiming = true;
+      // Counted before the claim, so stop() waits for a job whose claim is still being answered.
       inFlight += 1;
+      const claimSettled = () => {
+        claiming = false;
+      };
+      let releaseLane = (): void => undefined;
       // The lease is renewed from claim until completion settles, so a slow or briefly
       // unreachable control plane cannot let it expire while a finished job is being reported.
       let renewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -137,10 +150,21 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         renewing = false;
         clearTimeout(renewTimer);
       };
+      let gotWork = false;
       return Effect.gen(function* () {
-        const claimed = yield* client.claim().pipe(Effect.catch(() => Effect.succeed({ job: null, spendLimits: undefined })));
+        // A run without a stage plan is made by the render path, so it needs a render slot.
+        const claim = yield* lanes.take(
+          (available) =>
+            client
+              .claim({ available, plannedOnly: opts.unplannedRuns === false || !available.includes("render") })
+              .pipe(Effect.catch(() => Effect.succeed({ job: null, spendLimits: undefined }))),
+          ({ job }) => (job && !isPlannedRun(job.manifest_json) ? ["render"] : []),
+        );
+        releaseLane = claim.release;
+        const claimed = claim.given;
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
+        gotWork = true;
 
         const job = claimed.job;
         const abortCtrl = new AbortController();
@@ -150,14 +174,19 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           abortCtrl.abort();
         };
         activeAborts.add(abortAttempt);
-        yield* client
-          .emitEvent({
-            eventType: "run_stage_started",
-            runId: job.id,
-            factoryId: job.factory_id,
-            stageId: job.current_stage,
-          })
-          .pipe(Effect.ignore);
+        const planned = isPlannedRun(job.manifest_json);
+        // The control plane announces a planned run's stages itself.
+        if (!planned) {
+          claimSettled();
+          yield* client
+            .emitEvent({
+              eventType: "run_stage_started",
+              runId: job.id,
+              factoryId: job.factory_id,
+              stageId: job.current_stage,
+            })
+            .pipe(Effect.ignore);
+        }
 
         // The first renewal goes out at once so the next one is timed from the TTL actually granted.
         let grantedTtlSec: number | undefined;
@@ -183,7 +212,21 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         renewing = true;
         renewLease();
 
-        const outcome = yield* tryExecutePendingAgentTurn(job, client, {
+        const work: Effect.Effect<PlannedRunEnd> = planned
+          ? runPlannedStages({
+              run: job,
+              client,
+              runtime: opts.runtime,
+              lanes,
+              signal: abortCtrl.signal,
+              spendLimits: claimed.spendLimits,
+              retryBaseMs: opts.completeRetryBaseMs ?? 1000,
+              onPlaced: () => {
+                claimSettled();
+                void runPromise(pollOnce());
+              },
+            })
+          : tryExecutePendingAgentTurn(job, client, {
           signal: abortCtrl.signal,
           ...(claimed.spendLimits ? { spendLimits: claimed.spendLimits } : {}),
         }).pipe(
@@ -196,6 +239,8 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
                   ...(claimed.spendLimits ? { spendLimits: claimed.spendLimits } : {}),
                 }),
           ),
+        );
+        const outcome = yield* work.pipe(
           failRunOnDefect(job.current_stage),
           Effect.ensuring(
             Effect.sync(() => {
@@ -203,6 +248,9 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
             }),
           ),
         );
+
+        // The control plane has let go of the run or ended it: there is nothing left to report.
+        if (outcome === null) return;
 
         if (aborted.reason !== undefined) {
           // A cancelled attempt still holds its lease: keep it until the cancellation is reported.
@@ -254,6 +302,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
             ...(outcome.blockerCount !== undefined ? { blockerCount: outcome.blockerCount } : {}),
             ...(outcome.errorSignature ? { errorSignature: outcome.errorSignature } : {}),
             ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}),
+            ...(outcome.retryable ? { retryable: true } : {}),
           }).pipe(Effect.ensuring(Effect.sync(stopRenewing)));
 
         // Only persist probe enrichment when complete() succeeded so lease-lost workers never overwrite a new lease-holder
@@ -288,7 +337,11 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         Effect.ensuring(
           Effect.sync(() => {
             stopRenewing();
+            releaseLane();
+            claimSettled();
             inFlight = Math.max(0, inFlight - 1);
+            // The slot this job leaves goes to the next one at once rather than at the next poll.
+            if (gotWork && !draining) void runPromise(pollOnce());
           }),
         ),
       );
@@ -351,7 +404,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
     };
   });
 
-/** R2 settings the worker needs to publish any artifact; a worker missing one must not claim runs. */
+/** R2 settings the worker needs to publish a run made without a stage plan; a worker missing one claims only planned runs. */
 export const missingR2Settings = (env: Readonly<Record<string, string | undefined>>): ReadonlyArray<string> =>
   ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].filter((key) => !env[key]);
 
@@ -393,18 +446,36 @@ const isMain = Boolean(
       resolve(process.argv[1]).endsWith("/studio-worker.mjs")),
 );
 
+/**
+ * What the worker does at once, from FACTORIFY_LANES ("gpu=1,agent=4,render=3"). Without it: the
+ * built-in capabilities, with FACTORIFY_MAX_RENDER renders.
+ */
+export const lanesFromEnv = (
+  env: Readonly<Record<string, string | undefined>>,
+  maxRenderConcurrency: number,
+): ReturnType<typeof parseLanes> => {
+  const text = env["FACTORIFY_LANES"]?.trim();
+  return text
+    ? parseLanes(text)
+    : { ok: true, lanes: [lane("gpu:heavy", 1), lane("gpu:light", 2), lane("render", maxRenderConcurrency), lane("agent-bridge", 4)] };
+};
+
 const missingR2 = isMain ? missingR2Settings(process.env) : [];
 const workerNumbers = workerNumbersFromEnv(isMain ? process.env : {});
-if (isMain && missingR2.length > 0) {
-  // Refuse to start rather than claim runs that can only fail and empty the queue.
-  process.stderr.write(`Factorify Studio Worker not started: missing ${missingR2.join(", ")}\n`);
-  process.exitCode = 1;
-} else if (isMain && !workerNumbers.ok) {
+const workerLanes = lanesFromEnv(isMain ? process.env : {}, workerNumbers.ok ? workerNumbers.values.maxRenderConcurrency : 1);
+if (isMain && !workerNumbers.ok) {
   process.stderr.write(
     `Factorify Studio Worker not started: ${workerNumbers.invalid.join(", ")} must be a whole number (see the minimums in index.ts)\n`,
   );
   process.exitCode = 1;
-} else if (isMain && workerNumbers.ok) {
+} else if (isMain && !workerLanes.ok) {
+  process.stderr.write(`Factorify Studio Worker not started: FACTORIFY_LANES: ${workerLanes.message}\n`);
+  process.exitCode = 1;
+} else if (isMain && workerNumbers.ok && workerLanes.ok) {
+  if (missingR2.length > 0) {
+    // A run without a stage plan can only be published to R2: claiming one would fail it and empty the queue.
+    process.stderr.write(`Factorify Studio Worker claims only runs with a stage plan: missing ${missingR2.join(", ")}\n`);
+  }
   const controlPlaneUrl = process.env.FACTORIFY_CONTROL_PLANE_URL ?? "http://127.0.0.1:4310";
   const bearerToken = process.env.FACTORIFY_WORKER_TOKEN ?? "";
   const workerId = process.env.FACTORIFY_WORKER_ID ?? `studio-${hostname().split(".")[0]}`;
@@ -418,9 +489,12 @@ if (isMain && missingR2.length > 0) {
       workerId,
       hostSlug,
       name,
-      capabilities: ["gpu:heavy", "gpu:light", "render", "agent-bridge"],
-      ...workerNumbers.values,
+      lanes: workerLanes.lanes,
+      unplannedRuns: missingR2.length === 0,
+      pollIntervalMs: workerNumbers.values.pollIntervalMs,
+      heartbeatIntervalMs: workerNumbers.values.heartbeatIntervalMs,
       runtime: {
+        ...(process.env.FACTORIFY_ARTIFACTS_ROOT ? { artifactsRoot: process.env.FACTORIFY_ARTIFACTS_ROOT } : {}),
         ...(process.env.ELEVENLABS_API_KEY ? { elevenLabsApiKey: process.env.ELEVENLABS_API_KEY } : {}),
         ...(process.env.R2_ACCOUNT_ID ? { r2AccountId: process.env.R2_ACCOUNT_ID } : {}),
         ...(process.env.R2_BUCKET ? { r2Bucket: process.env.R2_BUCKET } : {}),

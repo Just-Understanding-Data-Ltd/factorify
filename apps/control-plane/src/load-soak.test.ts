@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { Claimed, Enqueued, must, readJson, testServers } from "./test-http";
 
-describe("Round 12/14 Concurrent SQLite WAL Load & Soak Resilience", () => {
+describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
   const { boot } = testServers();
 
   it("handles overlapping concurrent pushes, 4 competing workers claiming with 0 duplicate leases, real multi-page keyset cursor traversal & deduplicated event ingests", async () => {

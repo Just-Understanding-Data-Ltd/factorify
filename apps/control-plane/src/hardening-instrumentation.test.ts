@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@tx-agent-kit/application/control-plane/worker";
 import { Claimed, Enqueued, must, readJson, testServers } from "./test-http";
 
-describe("Round 7A Hardening & Standardized Instrumentation Regressions", () => {
+describe("Hardening and instrumentation", () => {
   const { boot } = testServers();
 
   it("enforces lease fencing (409), approval double-resolve (409), runId allowlist (400), CSRF (401), bad cursor (400), and full immutable event telemetry", async () => {

@@ -168,7 +168,7 @@ Response (200): `{"queues":[{"id":"default","status":"active","cwnd":1,"max_conc
 
 **Bulk enqueue up to 500 JSON items into a queue** (Queues, auth: `tailscale-operator`)
 
-Validates runId allowlist, imprints runConfigSha256, deduplicates by input_sha256 (duplicateRunIds names the existing runs), and emits run_created per run. A runId that already exists with another factory or input refuses the whole batch with 409.
+Validates runId allowlist, imprints runConfigSha256, deduplicates by input_sha256 (duplicateRunIds names the existing runs; one that failed, timed out or was cancelled or terminated does not count, so its input can be pushed again), and emits run_created per run. A runId that already exists with another factory or input refuses the whole batch with 409.
 
 - **Request Schema:** `QueuePushBody`
 
@@ -1319,6 +1319,20 @@ curl -X DELETE $FACTORIFY_URL/v1/service-accounts/{accountId}
 
 Response: 200
 
+### `POST /v1/workers/{workerId}/advance`
+
+**Save the stage a worker finished, if any, and answer what it does next with the run: run a stage, let go of it (a review, or a stage for another worker), or stop because it is done.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersAdvanceInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/advance -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
 ### `POST /v1/workers/credentials/resolve`
 
 **Give a worker a provider's decrypted credentials. Only a worker holding the bearer token may call it.** (Providers, auth: `worker-bearer`)
@@ -1919,9 +1933,33 @@ Response: 200
 
 ```json
 {
-  "not": {
-    "type": "null"
-  }
+  "type": "object",
+  "properties": {
+    "available": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "plannedOnly": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": true
 }
 ```
 
@@ -5144,6 +5182,202 @@ Response: 200
   "required": [
     "name",
     "role"
+  ]
+}
+```
+
+### `WorkersAdvanceInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "Infinity",
+            "-Infinity",
+            "NaN"
+          ]
+        }
+      ]
+    },
+    "available": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "finished": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "stageId": {
+              "type": "string"
+            },
+            "output": {
+              "type": "string",
+              "maxLength": 262144
+            },
+            "artifact": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "uri": {
+                      "type": "string"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "bytes": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "uri",
+                    "sha256",
+                    "mimeType",
+                    "bytes"
+                  ],
+                  "additionalProperties": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "blockers": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                }
+              ]
+            },
+            "costMillicents": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "providerId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sessionId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "stageId",
+            "output",
+            "durationMs"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "attempt"
   ]
 }
 ```

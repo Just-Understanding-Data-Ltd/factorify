@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { freemem, totalmem } from "node:os";
 import { statfsSync } from "node:fs";
+import { cpus, freemem, totalmem } from "node:os";
+import type { HostLoad } from "@tx-agent-kit/application/control-plane/worker";
 
 interface HostMemorySnapshot {
   readonly ramFreeGb: number;
@@ -15,7 +16,7 @@ const parseSwapUsedMb = (sysctlOut: string): number => {
 };
 
 /** Read Apple Silicon unified RAM, swap, and disk headroom safely (zero TCC paths touched). */
-export const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
+const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
   const ramTotalGb = Number((totalmem() / 1024 ** 3).toFixed(2));
   let ramFreeGb = Number((freemem() / 1024 ** 3).toFixed(2));
   let swapUsedMb = 0;
@@ -54,48 +55,39 @@ export const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
   return { ramFreeGb, ramTotalGb, swapUsedMb, diskFreeGb };
 };
 
-interface AimdGovernorLimits {
-  readonly renderCwnd: number;
-  readonly gpuHeavyCwnd: number;
-  readonly pressureState: "healthy" | "warm" | "congested";
-}
+/** The GPU's busy share from `ioreg`, 0 to 1; undefined where there is no such reading. */
+export const parseGpuBusy = (ioregOut: string): number | undefined => {
+  const percent = /"Device Utilization %"\s*=\s*(\d+)/.exec(ioregOut)?.[1];
+  return percent === undefined ? undefined : Number(percent) / 100;
+};
 
-/**
- * Unified Apple Silicon AIMD Governor:
- * Couples gpu:heavy (LTX-2.3 ~21 GB) and centralised Remotion render-host concurrency
- * so Remotion automatically throttles (3 -> 1) under unified-memory or swap pressure.
- */
-export const computeUnifiedAimdLimits = (params: {
-  readonly mem: HostMemorySnapshot;
-  readonly gpuHeavyInFlight: number;
-  readonly maxRenderConcurrency: number;
-  readonly currentRenderCwnd: number;
-}): AimdGovernorLimits => {
-  // macOS leaves pages in swap long after pressure passes, so swap only counts as pressure while
-  // free RAM is also below the comfortable 32 GB mark.
-  const ramTight = params.mem.ramFreeGb < 32;
-  const congested = params.mem.ramFreeGb < 18 || (ramTight && params.mem.swapUsedMb > 4096);
-  const warm = ramTight || params.gpuHeavyInFlight > 0;
+const readGpuBusy = (): number | undefined => {
+  if (process.platform !== "darwin") return undefined;
+  try {
+    return parseGpuBusy(execFileSync("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"], { encoding: "utf8", timeout: 2000 }));
+  } catch {
+    return undefined;
+  }
+};
 
-  if (congested) {
-    return {
-      renderCwnd: 1,
-      gpuHeavyCwnd: 1,
-      pressureState: "congested",
-    };
+const cpuTimes = () => {
+  let idle = 0;
+  let total = 0;
+  for (const { times } of cpus()) {
+    idle += times.idle;
+    total += times.user + times.nice + times.sys + times.idle + times.irq;
   }
-  if (warm) {
-    const nextRender = Math.max(1, Math.min(2, params.maxRenderConcurrency));
-    return {
-      renderCwnd: nextRender,
-      gpuHeavyCwnd: 1,
-      pressureState: "warm",
-    };
-  }
-  const ramped = Math.min(params.maxRenderConcurrency, Math.max(1, params.currentRenderCwnd + 1));
-  return {
-    renderCwnd: ramped,
-    gpuHeavyCwnd: 1,
-    pressureState: "healthy",
+  return { idle, total };
+};
+
+/** Reads the host's load; the processor's share is what it did since the last reading. */
+export const makeHostLoadReader = () => {
+  let before = cpuTimes();
+  return (): HostMemorySnapshot & HostLoad => {
+    const now = cpuTimes();
+    const elapsed = now.total - before.total;
+    const cpuBusy = elapsed > 0 ? 1 - (now.idle - before.idle) / elapsed : 0;
+    before = now;
+    return { ...readHostMemorySnapshot("/"), cpuBusy, gpuBusy: readGpuBusy() };
   };
 };

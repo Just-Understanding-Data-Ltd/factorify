@@ -6,67 +6,23 @@ import { Effect, Schema } from "effect";
 import { tryExecutePendingAgentTurn } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ClaimSpendLimits } from "@tx-agent-kit/application/control-plane/worker";
+import { type ClaimSpendLimits, lane } from "@tx-agent-kit/application/control-plane/worker";
 import { executeClaimedRun, failRunOnDefect, jobWorkDirName, outputKind, parseManifestPayload } from "./executors";
 import { missingR2Settings, startStudioWorker, workerNumbersFromEnv } from "./index";
 import { verifyStagedAssets } from "./stage-assets";
-import { computeUnifiedAimdLimits } from "./telemetry";
+import { parseGpuBusy } from "./telemetry";
 
 const requestUrl = (input: string | URL | Request): string =>
   typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 
-describe("Studio Worker Unified Apple Silicon AIMD Governor", () => {
-  it("throttles Remotion render concurrency under RAM or swap pressure and ramps when healthy", () => {
-    const congested = computeUnifiedAimdLimits({
-      mem: { ramFreeGb: 12, ramTotalGb: 128, swapUsedMb: 512, diskFreeGb: 260 },
-      gpuHeavyInFlight: 1,
-      maxRenderConcurrency: 3,
-      currentRenderCwnd: 3,
-    });
-    expect(congested.pressureState).toBe("congested");
-    expect(congested.renderCwnd).toBe(1);
-
-    const warm = computeUnifiedAimdLimits({
-      mem: { ramFreeGb: 45, ramTotalGb: 128, swapUsedMb: 200, diskFreeGb: 260 },
-      gpuHeavyInFlight: 1,
-      maxRenderConcurrency: 3,
-      currentRenderCwnd: 3,
-    });
-    expect(warm.pressureState).toBe("warm");
-    expect(warm.renderCwnd).toBe(2);
-
-    const healthy = computeUnifiedAimdLimits({
-      mem: { ramFreeGb: 80, ramTotalGb: 128, swapUsedMb: 0, diskFreeGb: 260 },
-      gpuHeavyInFlight: 0,
-      maxRenderConcurrency: 3,
-      currentRenderCwnd: 2,
-    });
-    expect(healthy.pressureState).toBe("healthy");
-    expect(healthy.renderCwnd).toBe(3);
+describe("the GPU's load", () => {
+  it("is read from ioreg, and unknown when ioreg does not say", () => {
+    expect(parseGpuBusy('"PerformanceStatistics" = {"Device Utilization %"=97,"Renderer Utilization %"=96}')).toBe(0.97);
+    expect(parseGpuBusy("")).toBeUndefined();
   });
+});
 
-  // macOS keeps pages in swap long after memory pressure has passed. One worker measured
-  // 61.6 GB free (66% free, no pressure) with 6.6 GB of old swap, and swap alone marked it
-  // congested, pinning the worker to one job at a time.
-  it("does not treat leftover swap as pressure while plenty of RAM is free", () => {
-    const leftoverSwap = computeUnifiedAimdLimits({
-      mem: { ramFreeGb: 61.6, ramTotalGb: 128, swapUsedMb: 6596, diskFreeGb: 250 },
-      gpuHeavyInFlight: 0,
-      maxRenderConcurrency: 3,
-      currentRenderCwnd: 2,
-    });
-    expect(leftoverSwap.pressureState).toBe("healthy");
-    expect(leftoverSwap.renderCwnd).toBe(3);
-
-    const swapAndLowRam = computeUnifiedAimdLimits({
-      mem: { ramFreeGb: 24, ramTotalGb: 128, swapUsedMb: 6596, diskFreeGb: 250 },
-      gpuHeavyInFlight: 0,
-      maxRenderConcurrency: 3,
-      currentRenderCwnd: 3,
-    });
-    expect(swapAndLowRam.pressureState).toBe("congested");
-  });
-
+describe("publishing a rendered run", () => {
   it("preserves local intermediates when R2 upload fails (zero silent data loss)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "factorify-r2-fail-"));
     try {
@@ -1112,8 +1068,7 @@ describe("worker stop", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           shutdownGraceMs: 200,
@@ -1199,8 +1154,7 @@ describe("worker completion", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           leaseRenewIntervalMs: 20,
@@ -1369,8 +1323,7 @@ describe("agent turn aborted before the CLI starts", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           shutdownGraceMs: 1_000,
@@ -1443,8 +1396,7 @@ describe("worker completion refused", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           completeRetryBaseMs: 10,
@@ -1513,8 +1465,7 @@ describe("lease renewal cadence", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           runtime: { remotionCacheDir: join(binDir, "remotion"), scratchDir: binDir },
@@ -1592,8 +1543,7 @@ describe("worker stop with an unreachable control plane", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           shutdownGraceMs: 200,
@@ -1675,8 +1625,7 @@ describe("paid spend on an aborted job", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           leaseRenewIntervalMs: 30,
@@ -1790,8 +1739,7 @@ describe("cancellation requested on renewal", () => {
           workerId: "w1",
           hostSlug: "studio",
           name: "Studio",
-          capabilities: ["render"],
-          maxRenderConcurrency: 1,
+          lanes: [lane("render", 1)],
           pollIntervalMs: 50,
           heartbeatIntervalMs: 60_000,
           leaseRenewIntervalMs: 50,

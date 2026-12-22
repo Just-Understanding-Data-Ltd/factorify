@@ -84,9 +84,16 @@ export const recordArtifact = (db: ControlPlaneSqlite, input: RunArtifactInput, 
 
 /**
  * Record a stage's final output, in the caller's transaction. An `r2://bucket/key` URI is stored
- * in R2 under its key; any other URI is a local file, keyed by its filename.
+ * in R2 under its key; any other URI is a local file, keyed by its filename. A file the run already
+ * recorded is returned as it is.
  */
 export const recordStageOutput = (db: ControlPlaneSqlite, output: StageOutput, at: string): RunArtifact => {
+  const recorded = db
+    .select()
+    .from(artifacts)
+    .where(and(eq(artifacts.run_id, output.runId), eq(artifacts.uri, output.uri), eq(artifacts.sha256, output.sha256)))
+    .get();
+  if (recorded) return recorded;
   const filename = output.uri.split("/").pop() ?? "output.bin";
   const inR2 = output.uri.startsWith("r2://");
   return recordArtifact(

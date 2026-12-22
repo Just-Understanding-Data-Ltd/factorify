@@ -31,6 +31,8 @@ export interface ExecutionOutcome {
   readonly blockerCount?: number;
   readonly errorSignature?: string;
   readonly errorMessage?: string;
+  /** The failure may not happen again: the run goes back on its queue while it has attempts left. */
+  readonly retryable?: boolean;
   readonly intermediateEvicted?: boolean;
   readonly probedItems?: ReadonlyArray<MediaItemProbe>;
   readonly cleanupDir?: string;
@@ -42,9 +44,17 @@ export interface WorkerRuntimeConfig {
   readonly r2Bucket?: string;
   readonly r2AccessKeyId?: string;
   readonly r2SecretAccessKey?: string;
+  /** The control plane's artifacts folder, when this worker shares its disk: where files go without R2. */
+  readonly artifactsRoot?: string;
   readonly remotionCacheDir: string;
   readonly scratchDir: string;
 }
+
+/** Where files are published; null unless every R2 setting is there. */
+export const r2ConfigOf = (cfg: WorkerRuntimeConfig) =>
+  cfg.r2AccountId && cfg.r2Bucket && cfg.r2AccessKeyId && cfg.r2SecretAccessKey
+    ? { accountId: cfg.r2AccountId, bucket: cfg.r2Bucket, accessKeyId: cfg.r2AccessKeyId, secretAccessKey: cfg.r2SecretAccessKey }
+    : null;
 
 const MAX_TTS_CHARS = 2_000;
 
@@ -101,7 +111,7 @@ const payloadFlag = (value: string | number | boolean | undefined): boolean =>
  */
 export const failRunOnDefect =
   (stageId: string) =>
-  <R>(self: Effect.Effect<ExecutionOutcome, never, R>): Effect.Effect<ExecutionOutcome, never, R> =>
+  <A, R>(self: Effect.Effect<A, never, R>): Effect.Effect<A | ExecutionOutcome, never, R> =>
     self.pipe(
       Effect.catchDefect((defect) =>
         Effect.succeed<ExecutionOutcome>({
@@ -166,15 +176,7 @@ export const executeClaimedRun = (
 
     // Every artifact is published to R2. Check before any paid step (ElevenLabs) or local work:
     // without R2 the only copy of the output would sit in the job folder that is evicted.
-    const r2 =
-      cfg.r2AccountId && cfg.r2Bucket && cfg.r2AccessKeyId && cfg.r2SecretAccessKey
-        ? {
-            accountId: cfg.r2AccountId,
-            bucket: cfg.r2Bucket,
-            accessKeyId: cfg.r2AccessKeyId,
-            secretAccessKey: cfg.r2SecretAccessKey,
-          }
-        : null;
+    const r2 = r2ConfigOf(cfg);
     if (r2 === null) {
       return {
         ok: false,
