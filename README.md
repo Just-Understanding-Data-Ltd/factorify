@@ -99,7 +99,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 
 | Area | State |
 | --- | --- |
-| Typed workflows: steps, parallel steps, waits, child runs, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
+| Typed workflows: steps, parallel steps, [`sleep` and `waitForSignal`](docs/WORKFLOWS.md#waiting) for minutes or months, child runs, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
 | Queues, leases, retries, dead-lettering, cancel, schedules, signed webhooks, CSV import | Working |
 | Agents: Claude Code, Codex, pi and others, with the model and settings chosen per step | Working, through each CLI's own login |
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |

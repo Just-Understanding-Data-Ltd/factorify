@@ -308,7 +308,7 @@ yield* sleep("cooldown", "3 hours");
 const reply = yield* waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }));
 ```
 
-A waiting run holds no worker, however long it takes. Send a signal with the name the workflow waits for. One that comes early is kept until the workflow asks:
+A waiting run holds no worker, however long it takes, and a restart does not lose the time that has passed. The control plane looks for waits that are over every `heartbeat_interval_sec` (15 seconds by default), so a run may wake that much late. Send a signal with the name the workflow waits for. One that comes early is kept until the workflow asks:
 
 ```sh
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'

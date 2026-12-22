@@ -9,6 +9,7 @@ import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
 import { mediaFromEnv } from "./media";
+import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
 
 const fake = fakeControlPlanes();
@@ -285,6 +286,9 @@ describe("a run of a typed workflow", () => {
     // Nothing of the first worker's end is seen by the second, as after SIGKILL.
     const again = await shift({ options: { url: killed.cp.url } });
     await again.until(() => expect(killed.cp.sent("stop-step")).toEqual([{ runId: "run_a", attempt: 2, name: "voice", costMillicents: 40, providerId: "voice" }]));
+    // Stopped before it has noted that it was heard, it would tell it again; the control plane counts it once.
+    const told = makeOwedSpendStore(killed.cp.url, again.started?.workerId ?? "");
+    await again.until(() => expect(told.kept()).toEqual([]));
     await again.stop();
     await (await shift({ options: { url: killed.cp.url } })).stop();
     expect(killed.cp.sent("stop-step")).toHaveLength(1);
