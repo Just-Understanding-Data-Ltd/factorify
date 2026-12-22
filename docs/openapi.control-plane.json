@@ -8112,7 +8112,7 @@
           "Runs & DAG"
         ],
         "summary": "Send a durable runtime signal to a workflow run",
-        "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId>.",
+        "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId> (409 when no review waits for that decision).",
         "security": [
           {
             "operatorBearer": []

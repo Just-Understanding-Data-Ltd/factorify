@@ -291,6 +291,11 @@ invariants:
     enforcement: integration_test
     subsystem: activities
     test_ref: packages/application/src/control-plane/use-cases/run-activities.test.ts
+  - id: INV-DUR-029
+    rule: "When a reviewer's decision is sent as a signal and no review of the run waits for it, the control plane shall refuse it with conflict and store nothing, so that a decision is never kept for work the reviewer has not seen."
+    enforcement: integration_test
+    subsystem: approvals
+    test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
 
 failure_modes:
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."

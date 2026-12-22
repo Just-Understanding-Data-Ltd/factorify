@@ -186,6 +186,7 @@ because consumers already tolerate new types.
 | INV-DUR-026 | When a parent run reaches a terminal status, the control plane shall apply each open child's parentClosePolicy in the same transaction: terminate ends it terminated, request_cancel applies INV-DUR-007, abandon leaves it running; a child spawned without a policy gets the configured default. (child-runs) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
 | INV-DUR-027 | If an activity write targets a run_activities row that is already completed, failed, cancelled or timed_out, then the control plane shall refuse it with conflict and leave the row unchanged. (activities) | integration_test | packages/domains/factory-runs/src/run-activities.test.ts |
 | INV-DUR-028 | When a worker records an activity for a run, the control plane shall accept it only from the worker holding the run's unexpired lease for the named current attempt, and shall refuse any other worker, an expired lease or stale attempt with conflict. (activities) | integration_test | packages/application/src/control-plane/use-cases/run-activities.test.ts |
+| INV-DUR-029 | When a reviewer's decision is sent as a signal and no review of the run waits for it, the control plane shall refuse it with conflict and store nothing, so that a decision is never kept for work the reviewer has not seen. (approvals) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
 
 ## Failure Modes
 
