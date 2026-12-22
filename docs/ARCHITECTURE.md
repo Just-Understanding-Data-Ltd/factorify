@@ -12,11 +12,12 @@ One control plane keeps the state. Workers connect out to it, so they can sit on
 packages/domains/<name>   Tables (schema.ts), rules and queries for one part of the product
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults
+packages/worker           Claims runs and carries out their workflows and stages; it speaks HTTP to the control plane
 packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true
 apps/control-plane        HTTP routes, MCP and the workbench's files
-apps/studio-worker        Claims runs and does their stages
+apps/studio-worker        Starts a worker from the environment, as a service
 apps/workbench            The web interface, written with effect/ui
 apps/cli                  The factorify command
 verticals/<name>          Your own factories, git-ignored apart from the example

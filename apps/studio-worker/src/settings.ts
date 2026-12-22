@@ -1,12 +1,9 @@
 /** What a worker reads from its environment. */
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { lane, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
-import type { WorkerRuntimeConfig } from "./executors";
+import type { WorkerOptions } from "@tx-agent-kit/worker";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** R2 settings the worker needs to publish a run made without a stage plan; a worker missing one claims only planned runs. */
+/** R2 settings that are not there. The built-in render path publishes only to R2, so a worker missing one does not take its runs. */
 export const missingR2Settings = (env: Env): ReadonlyArray<string> =>
   ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].filter((key) => !env[key]);
 
@@ -46,28 +43,11 @@ export const workerNumbersFromEnv = (
  * What the worker does at once, from FACTORIFY_LANES ("gpu=1,agent=4,render=3"). Without it: the
  * built-in capabilities, with FACTORIFY_MAX_RENDER renders.
  */
-export const lanesFromEnv = (
-  env: Env,
-  maxRenderConcurrency: number,
-): ReturnType<typeof parseLanes> => {
-  const text = env["FACTORIFY_LANES"]?.trim();
-  return text
-    ? parseLanes(text)
-    : { ok: true, lanes: [lane("gpu:heavy", 1), lane("gpu:light", 2), lane("render", maxRenderConcurrency), lane("agent-bridge", 4)] };
-};
+export const lanesFromEnv = (env: Env, maxRenderConcurrency: number): string =>
+  env["FACTORIFY_LANES"]?.trim() || `gpu:heavy=1,gpu:light=2,render=${maxRenderConcurrency},agent-bridge=4`;
 
-export const defaultRuntime: WorkerRuntimeConfig = {
-  remotionCacheDir: join(tmpdir(), "factorify-remotion-cache"),
-  scratchDir: join(tmpdir(), "factorify-worker-jobs"),
+/** R2 as the worker's own place for files; undefined unless every setting is there. */
+export const r2FromEnv = (env: Env): WorkerOptions["r2"] => {
+  const { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey } = env;
+  return accountId && bucket && accessKeyId && secretAccessKey ? { accountId, bucket, accessKeyId, secretAccessKey } : undefined;
 };
-
-/** Where files go and what the built-in render path may use. */
-export const runtimeFromEnv = (env: Env): WorkerRuntimeConfig => ({
-  ...defaultRuntime,
-  ...(env["FACTORIFY_ARTIFACTS_ROOT"] ? { artifactsRoot: env["FACTORIFY_ARTIFACTS_ROOT"] } : {}),
-  ...(env["ELEVENLABS_API_KEY"] ? { elevenLabsApiKey: env["ELEVENLABS_API_KEY"] } : {}),
-  ...(env["R2_ACCOUNT_ID"] ? { r2AccountId: env["R2_ACCOUNT_ID"] } : {}),
-  ...(env["R2_BUCKET"] ? { r2Bucket: env["R2_BUCKET"] } : {}),
-  ...(env["R2_ACCESS_KEY_ID"] ? { r2AccessKeyId: env["R2_ACCESS_KEY_ID"] } : {}),
-  ...(env["R2_SECRET_ACCESS_KEY"] ? { r2SecretAccessKey: env["R2_SECRET_ACCESS_KEY"] } : {}),
-});

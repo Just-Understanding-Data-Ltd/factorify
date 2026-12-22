@@ -8,7 +8,7 @@ import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Enqueued, must, readJson, testServers } from "@factorify/control-plane/test-http";
-import { startStudioWorker } from "./index";
+import { startStudioWorker } from "./worker-loop";
 
 const { boot, tempDir } = testServers();
 const stops: Array<() => Promise<void>> = [];

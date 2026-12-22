@@ -16,6 +16,8 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/application/control-plane",
   // What the studio worker needs to execute claimed runs, without the store.
   "@tx-agent-kit/application/control-plane/worker",
+  // The worker, which apps start. It reaches the control plane over HTTP only.
+  "@tx-agent-kit/worker",
   // Safe in a browser: the wire schemas, and the use-case catalog with its typed client and MCP tools.
   "@tx-agent-kit/application/control-plane/schemas",
   "@tx-agent-kit/application/control-plane/catalog",
@@ -40,7 +42,8 @@ const rule = {
     messages: {
       testing: "Production code cannot import test helpers: {{specifier}}.",
       domain:
-        "Apps reach domains only through @tx-agent-kit/application. Import what {{specifier}} provides from there, adding a use case or re-export if it is missing.",
+        "Apps and the worker reach domains only through @tx-agent-kit/application. Import what {{specifier}} provides from there, adding a use case or re-export if it is missing.",
+      store: "A worker has no database: import what it needs from @tx-agent-kit/application/control-plane/worker, not {{specifier}}.",
       client: "A browser app cannot import {{specifier}}: it runs on the server.",
       upward: "A domain cannot import the application layer: {{specifier}}.",
       private: "{{specifier}} is not a public entry of its package.",
@@ -49,7 +52,9 @@ const rule = {
   },
   create(context) {
     const { root, path, owner } = fileContext(context);
-    const app = /^apps\/[^/]+\/src\//.test(path);
+    const worker = path.startsWith("packages/worker/src/");
+    // The worker is a package so that anyone can start one, but it stands where an app does.
+    const app = worker || /^apps\/[^/]+\/src\//.test(path);
     const browser = path.startsWith("apps/workbench/");
     const testFile = TEST_FILE.test(path);
     const domains = domainPackageNames(root);
@@ -68,7 +73,9 @@ const rule = {
         if (owner && !inDomain) return "relative";
         return undefined;
       }
-      if (browser && (specifier === "drizzle-orm" || specifier.startsWith("drizzle-orm/"))) return "client";
+      const database = specifier === "drizzle-orm" || specifier.startsWith("drizzle-orm/");
+      if (browser && database) return "client";
+      if (worker && (database || specifier === "node:sqlite" || specifier === "@tx-agent-kit/application/control-plane")) return "store";
       const [packageName, subpath] = /^(@tx-agent-kit\/[^/]+)(?:\/(.*))?$/.exec(specifier)?.slice(1) ?? [];
       if (packageName === undefined) return undefined;
       if (domains.has(packageName)) {

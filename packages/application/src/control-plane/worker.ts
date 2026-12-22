@@ -1,5 +1,5 @@
 /**
- * What the studio worker (apps/studio-worker) needs from the domains to execute runs it claims from
+ * What a worker (packages/worker) needs from the domains to execute runs it claims from
  * the control plane: run id checks, the event envelope it reports progress with, media probing, R2
  * uploads, and the agent subprocess protocol. No SQLite store, so the worker bundle stays free of it.
  */

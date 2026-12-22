@@ -29,7 +29,7 @@ task-dispatch-invariants (claims, leases, retries).
 - packages/application/src/control-plane/run-stages.ts: `advance`. In one transaction it saves the
   stage a worker finished and moves the run on.
 - packages/domains/hosts/src/lanes.ts: lanes, and how a lane's limit follows the host's load.
-- apps/studio-worker/src: stages.ts does one stage, planned-run.ts asks for the next one, and
+- packages/worker/src: stages.ts does one stage, planned-run.ts asks for the next one, and
   lane-keeper.ts holds the slots.
 
 ## What a stage is given
@@ -53,13 +53,13 @@ A prompt names the same things: {{title}}, {{input.<name>}}, {{arm.<name>}}, {{s
 
 | ID | Rule | Enforcement | Reference |
 |-----|------|-------------|-----------|
-| INV-STAGE-001 | When a worker reports a finished stage, the control plane shall save its result, cost, score and file and move the run on in one transaction, and only for the worker holding the run's unexpired lease for that attempt. (stages) | integration_test | apps/studio-worker/src/planned-run.test.ts |
-| INV-STAGE-002 | When a stage fails with a retryable failure, the next attempt shall start at that stage; stages already finished shall keep their first result and not run again. (stages) | integration_test | apps/studio-worker/src/planned-run.test.ts |
-| INV-STAGE-003 | The retry limit shall count only failed and timed-out attempts since the run last finished a stage; an attempt that ended at a review, a rework or a hand-over shall not count. (stages) | integration_test | apps/studio-worker/src/planned-run.test.ts |
-| INV-STAGE-004 | When an eval stage with `rework` scores below the factory's pass mark or reports a blocker, the control plane shall forget the results from the stage it names onwards and queue the run there with the verdict as the note, at most `times` times (default 2) since a person last sent the run back; after that it shall fail the run without starting a later stage. (checks) | integration_test | apps/studio-worker/src/planned-run.test.ts |
-| INV-STAGE-005 | When no stage is left, the control plane shall fail the run if its last verdict turned the work down and nobody approved it since, and otherwise publish what its last stage that is neither an eval nor a review made. (checks) | integration_test | apps/studio-worker/src/planned-run.test.ts |
-| INV-STAGE-006 | When a run reaches a human-review stage that its approval rule does not pass, the control plane shall suspend it and free its worker; after a rewind the stage named shall be given the reviewer's note and its previous result. (reviews) | integration_test | apps/studio-worker/src/planned-run.test.ts |
-| INV-STAGE-007 | A worker shall never run more stages of one capability at once than that lane's limit; a run whose next lane is full or missing shall go back to the queue, so another worker can take it. (lanes) | integration_test | apps/studio-worker/src/planned-run.test.ts |
+| INV-STAGE-001 | When a worker reports a finished stage, the control plane shall save its result, cost, score and file and move the run on in one transaction, and only for the worker holding the run's unexpired lease for that attempt. (stages) | integration_test | packages/worker/src/planned-run.test.ts |
+| INV-STAGE-002 | When a stage fails with a retryable failure, the next attempt shall start at that stage; stages already finished shall keep their first result and not run again. (stages) | integration_test | packages/worker/src/planned-run.test.ts |
+| INV-STAGE-003 | The retry limit shall count only failed and timed-out attempts since the run last finished a stage; an attempt that ended at a review, a rework or a hand-over shall not count. (stages) | integration_test | packages/worker/src/planned-run.test.ts |
+| INV-STAGE-004 | When an eval stage with `rework` scores below the factory's pass mark or reports a blocker, the control plane shall forget the results from the stage it names onwards and queue the run there with the verdict as the note, at most `times` times (default 2) since a person last sent the run back; after that it shall fail the run without starting a later stage. (checks) | integration_test | packages/worker/src/planned-run.test.ts |
+| INV-STAGE-005 | When no stage is left, the control plane shall fail the run if its last verdict turned the work down and nobody approved it since, and otherwise publish what its last stage that is neither an eval nor a review made. (checks) | integration_test | packages/worker/src/planned-run.test.ts |
+| INV-STAGE-006 | When a run reaches a human-review stage that its approval rule does not pass, the control plane shall suspend it and free its worker; after a rewind the stage named shall be given the reviewer's note and its previous result. (reviews) | integration_test | packages/worker/src/planned-run.test.ts |
+| INV-STAGE-007 | A worker shall never run more stages of one capability at once than that lane's limit; a run whose next lane is full or missing shall go back to the queue, so another worker can take it. (lanes) | integration_test | packages/worker/src/planned-run.test.ts |
 | INV-STAGE-008 | A lane's limit shall stay between one and its ceiling, rise by one only while all its slots are in use and the host has room, and halve when what it is bound by is full: memory for every lane, then the GPU, the processor or a provider's rate limit. (lanes) | integration_test | packages/domains/hosts/src/lanes.test.ts |
 
 ## Failure Modes

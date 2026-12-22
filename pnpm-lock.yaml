@@ -68,6 +68,12 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../../packages/application
+      '@tx-agent-kit/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@tx-agent-kit/worker':
+        specifier: workspace:*
+        version: link:../../packages/worker
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -99,19 +105,13 @@ importers:
 
   apps/studio-worker:
     dependencies:
-      '@tx-agent-kit/application':
+      '@tx-agent-kit/worker':
         specifier: workspace:*
-        version: link:../../packages/application
-      '@tx-agent-kit/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
+        version: link:../../packages/worker
       effect:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@factorify/control-plane':
-        specifier: workspace:*
-        version: link:../control-plane
       esbuild:
         specifier: ^0.27.0
         version: 0.27.7
@@ -412,6 +412,22 @@ importers:
         version: 5.9.3
 
   packages/tooling/worktree: {}
+
+  packages/worker:
+    dependencies:
+      '@tx-agent-kit/application':
+        specifier: workspace:*
+        version: link:../application
+      '@tx-agent-kit/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@factorify/control-plane':
+        specifier: workspace:*
+        version: link:../../apps/control-plane
 
 packages:
 

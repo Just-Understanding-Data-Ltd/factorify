@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
 import { makeControlPlaneClient } from "./client";
 import { makeLaneKeeper } from "./lane-keeper";
-import { defaultRuntime } from "./settings";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 
@@ -44,7 +43,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 2 },
     client,
-    runtime: { ...defaultRuntime, ...(options.artifactsRoot ? { artifactsRoot } : {}) },
+    runtime: { remotionCacheDir: join(dir, "remotion"), scratchDir: join(dir, "scratch"), ...(options.artifactsRoot ? { artifactsRoot } : {}) },
     lanes: makeLaneKeeper(lanes.lanes),
     signal: abort.signal,
     spendLimits: options.spendLimits,

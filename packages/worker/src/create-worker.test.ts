@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Exit, Fiber, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
+import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
+import type { runWorkflow } from "./sdk-pending";
 import { type FakeAnswer, fakeControlPlanes } from "./test-support";
 
 const fake = fakeControlPlanes();
@@ -21,7 +22,7 @@ const tempDir = () => {
   return dir;
 };
 
-type Engine = NonNullable<WorkerOptions["runWorkflow"]>;
+type Engine = typeof runWorkflow;
 
 const tea: WorkflowRef = { name: "tea", version: 1 };
 const job = (id: string, workflow = tea) => ({
@@ -58,7 +59,7 @@ const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
   });
   let started: StartedWorker | undefined;
   const worker = Effect.runFork(
-    createWorker({
+    makeWorker({
       url: cp.url,
       token: "secret",
       workflows: [tea],
@@ -68,12 +69,11 @@ const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
       pollIntervalMs: 20,
       heartbeatIntervalMs: 60_000,
       shutdownGraceMs: 50,
-      runWorkflow: engine ?? (() => Effect.succeed({ end: "finished", status: "passed" })),
       onStarted: (each) => {
         started = each;
       },
       ...options,
-    }).run(),
+    }, engine ?? (() => Effect.succeed({ end: "finished", status: "passed" }))).run(),
   );
   workers.push(worker);
   await vi.waitFor(() => expect(started ?? worker.pollUnsafe()).toBeDefined());
@@ -97,7 +97,7 @@ const completions = (cp: { readonly sent: (operation: string) => ReadonlyArray<S
 describe("createWorker", () => {
   it("registers what it can do and works until it is stopped", async () => {
     const { cp, started, stop } = await shift({ options: { capabilities: ["editor", "gpu"] } });
-    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], capabilities: ["editor"] });
+    expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], lanes: ["agent=1", "gpu=1"], capabilities: ["editor"] });
     expect(cp.sent("register")).toMatchObject([
       { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1"] },
     ]);

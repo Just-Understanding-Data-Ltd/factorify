@@ -27,7 +27,7 @@ new RuleTester({ cwd: root }).run("effect-platform-io", rule, {
       code: "import { readFile } from 'node:fs/promises';",
     },
     {
-      filename: resolve(root, "apps/studio-worker/src/subprocess.ts"),
+      filename: resolve(root, "packages/worker/src/subprocess.ts"),
       code: "import { execFile } from 'node:child_process';",
     },
   ],
