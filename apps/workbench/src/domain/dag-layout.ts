@@ -39,6 +39,10 @@ const FactoryStagesSchema = Schema.Array(
   }),
 );
 
+/** The stages a factory declares: none for one backed by a typed workflow, whose runs show their own shape. */
+export const declaredStageIds = (stagesJson: string): ReadonlyArray<string> =>
+  parseJsonSafe(FactoryStagesSchema, stagesJson, []).map(({ id }, index) => id ?? `stage-${index + 1}`);
+
 export const parseFactoryStages = (stagesJson: string | null | undefined): ReadonlyArray<StageSpec> => {
   const parsed = parseJsonSafe(FactoryStagesSchema, stagesJson, []);
   if (parsed.length === 0) {

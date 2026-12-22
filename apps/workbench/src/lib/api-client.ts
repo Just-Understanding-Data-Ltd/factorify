@@ -1,13 +1,16 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import {
+  contract,
   controlPlaneContracts as cp,
   type ControlPlaneCallOptions,
   type ControlPlaneClientError,
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@tx-agent-kit/application/control-plane/catalog";
+import { RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
 import { resolveApprovalBody } from "@wb/domain/approval";
 import { WorkbenchApiError } from "@wb/domain/errors";
+import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
   AlertRowSchema,
@@ -36,6 +39,7 @@ import {
   ResumeRunResponseSchema,
   RunDetailResponseSchema,
   RunEnrichmentRowSchema,
+  RunHierarchyResponseSchema,
   RunsPageDataSchema,
   RuntimeMetricsSchema,
   ScheduleTriggerResponseSchema,
@@ -46,20 +50,32 @@ import {
   WebhookTestResultSchema,
   WebhookTriggerViewSchema,
   WorkerRowSchema,
-  WorkflowHierarchyDataSchema,
   type AnnotationViewConfig,
   type AttachmentUploaded,
   type BanditsPageData,
   type DashboardSnapshotData,
+  type LatestWorkflowRun,
   type RunDetailData,
   type WorkflowDetailViewConfig,
+  type WorkflowHierarchyData,
 } from "@wb/domain/types";
 
 const FactoriesResponse = Schema.Struct({ factories: Schema.Array(FactoryRowSchema) });
 const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
+const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) });
+const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
 const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
 
 type Input<C extends UseCaseContract> = C["input"]["Encoded"];
+
+/** A typed workflow's journal. Use the catalog's own contract once it has one. */
+const runEntries = contract({
+  id: "runs.entries",
+  summary: "Read the entries a typed workflow's run has made so far.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/entries" },
+  input: Schema.Struct({ runId: Schema.String }),
+});
 
 const toWorkbenchError = (path: string) => (error: ControlPlaneClientError) =>
   new WorkbenchApiError({
@@ -136,12 +152,15 @@ const makeClient = () => {
   const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
   const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
+  const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
+  const listRunEntries = (runId: string) => call(EntriesResponse, runEntries, { runId }).pipe(Effect.map((r) => r.entries));
+
   return {
     loadDashboard: () =>
       Effect.all(
         {
           queues: call(Schema.Struct({ queues: Schema.Array(QueueRowSchema) }), cp.queues.listQueues, {}),
-          workers: call(Schema.Struct({ workers: Schema.Array(WorkerRowSchema) }), cp.workers.listWorkers, {}),
+          workers: listWorkers(),
           factories: listFactories(),
           alerts: call(Schema.Struct({ alerts: Schema.Array(AlertRowSchema) }), cp.studio.listAlerts, {}),
           approvals: listApprovals(),
@@ -155,7 +174,7 @@ const makeClient = () => {
       ).pipe(
         Effect.map((r): DashboardSnapshotData => ({
           queues: r.queues.queues,
-          workers: r.workers.workers,
+          workers: r.workers,
           factories: r.factories,
           alerts: r.alerts.alerts,
           approvals: r.approvals,
@@ -175,7 +194,24 @@ const makeClient = () => {
         ...(unannotatedOnly ? { unannotatedOnly: "true" } : {}),
         limit: String(limit),
       }),
-    getWorkflowHierarchy: (p: Input<typeof cp.runs.getRunHierarchy>) => call(WorkflowHierarchyDataSchema, cp.runs.getRunHierarchy, p),
+    /** A run with everything its page shows; a typed workflow's also has its entries and the workers. */
+    getWorkflowHierarchy: (p: Input<typeof cp.runs.getRunHierarchy>) =>
+      Effect.gen(function* () {
+        const data: WorkflowHierarchyData = yield* call(RunHierarchyResponseSchema, cp.runs.getRunHierarchy, p);
+        const workflow = pinnedWorkflow(data.run.manifest_json);
+        if (workflow === null) return data;
+        const read = yield* Effect.all({ entries: listRunEntries(p.runId), workers: listWorkers() }, { concurrency: "unbounded" });
+        return { ...data, workflowRun: { workflow, ...read } };
+      }),
+    /** The newest run of a factory with its entries, or null when it has none of a typed workflow. */
+    getLatestWorkflowRun: (factoryId: string) =>
+      Effect.gen(function* () {
+        const { runs } = yield* call(RunsPageDataSchema, cp.runTelemetry.listRuns, { factoryId, limit: "1" });
+        const [run] = runs;
+        if (run === undefined || pinnedWorkflow(run.manifest_json) === null) return { latest: null };
+        const latest: LatestWorkflowRun = { run, entries: yield* listRunEntries(run.id) };
+        return { latest };
+      }),
     getRunDetail: (runId: string) =>
       Effect.all(
         {

@@ -30,11 +30,25 @@ export interface CompactActivityGroup {
   readonly attemptsList: ReadonlyArray<RunActivityRow>;
 }
 
+/** What the timeline needs of anything it draws a bar for. */
+export interface TimelineItem {
+  readonly id: string;
+  readonly stageId: string;
+  readonly name: string;
+  readonly category: string;
+  readonly status: string;
+  readonly startedAt: string;
+  readonly completedAt: string | null;
+  readonly durationMs: number;
+  readonly sessionId: string | null;
+  readonly childRunId: string | null;
+}
+
 export interface TimelineBar {
   readonly id: string;
   readonly stageId: string;
   readonly label: string;
-  readonly category: CompactActivityGroup["category"];
+  readonly category: string;
   readonly status: string;
   readonly leftPct: number;
   readonly widthPct: number;
@@ -205,8 +219,10 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
   return groups.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 };
 
+const barLabel = ({ name, stageId }: TimelineItem): string => (name === stageId ? name : `${name} (${stageId})`);
+
 export const buildTimelineBars = (
-  groups: ReadonlyArray<CompactActivityGroup>,
+  groups: ReadonlyArray<TimelineItem>,
   collapseIdle: boolean,
 ): ReadonlyArray<TimelineBar> => {
   if (groups.length === 0) return [];
@@ -221,7 +237,7 @@ export const buildTimelineBars = (
       return {
         id: g.id,
         stageId: g.stageId,
-        label: `${g.name} (${g.stageId})`,
+        label: barLabel(g),
         category: g.category,
         status: g.status,
         leftPct,
@@ -247,7 +263,7 @@ export const buildTimelineBars = (
     return {
       id: g.id,
       stageId: g.stageId,
-      label: `${g.name} (${g.stageId})`,
+      label: barLabel(g),
       category: g.category,
       status: g.status,
       leftPct,

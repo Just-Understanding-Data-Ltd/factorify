@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Command, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { FactoriesCard } from "@wb/components/shared/factories-card";
 import { FactoryFloorGrid } from "@wb/components/shared/factory-floor-grid";
 import { QueryView } from "@wb/components/shell/query-view";
 import { StatusBadge } from "@wb/components/shared/status-badge";
@@ -339,6 +340,8 @@ const renderDashboardContent = (
         ),
       ),
     ),
+
+    FactoriesCard(h, { factories: data.factories }),
 
     Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
       CardHeader(h).children(
