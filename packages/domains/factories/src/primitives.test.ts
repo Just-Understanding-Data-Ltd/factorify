@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeBenchmarkComparison } from "./benchmark";
-import {
-  readJsonPath,
-  resolveNextStageTransition,
-  type JsonVal,
-  type StageTransitionEdge,
-} from "./transitions";
+import { readJsonPath, type JsonVal } from "./json-path";
 import {
   mapWebhookToFactoryPayload,
   matchesWebhookFilters,
@@ -13,50 +8,7 @@ import {
   verifyWebhookHmacSha256,
 } from "./webhook-trigger";
 
-describe("Typed Workflow Transitions, Signed Webhook Triggers & Offline Benchmark Comparison", () => {
-  it("evaluates conditional branch, skip, and bounded loop stage transitions", () => {
-    const edges: ReadonlyArray<StageTransitionEdge> = [
-      {
-        from: "eval",
-        to: "script",
-        kind: "loop",
-        conditionLabel: "Rewind to script when score < 70",
-        when: { kind: "rubric_lt", threshold: 70 },
-        maxLoops: 1,
-      },
-      {
-        from: "eval",
-        to: "publish",
-        kind: "branch",
-        conditionLabel: "Publish when score >= 70",
-        when: { kind: "rubric_gte", threshold: 70 },
-      },
-      {
-        from: "eval",
-        to: "__end__",
-        kind: "skip",
-        conditionLabel: "Stop after loop cap exceeded",
-        when: { kind: "always" },
-      },
-    ];
-
-    const low1 = resolveNextStageTransition("eval", edges, { status: "completed", rubricScore: 62 });
-    expect(low1.nextStage).toBe("script");
-    expect(low1.matchedEdge?.kind).toBe("loop");
-
-    // Loop cap reached -> skips loop and falls through to terminal edge
-    const low2 = resolveNextStageTransition("eval", edges, {
-      status: "completed",
-      rubricScore: 62,
-      loopCounts: { "eval->script": 1 },
-    });
-    expect(low2.nextStage).toBeNull();
-    expect(low2.matchedEdge?.kind).toBe("skip");
-
-    const high = resolveNextStageTransition("eval", edges, { status: "completed", rubricScore: 88 });
-    expect(high.nextStage).toBe("publish");
-  });
-
+describe("Signed Webhook Triggers & Offline Benchmark Comparison", () => {
   it("verifies HMAC-SHA256 webhook signatures, evaluates filters, and maps typed payloads", () => {
     const parsed: Record<string, JsonVal> = {
       event: "issue.created",
