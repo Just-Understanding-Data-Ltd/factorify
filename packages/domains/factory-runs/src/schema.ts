@@ -96,6 +96,8 @@ export const workflowJournal = sqliteTable(
     score: real("score"),
     blockers: integer("blockers"),
     artifact_json: text("artifact_json"),
+    /** Who the step asked, with the settings they were given: one for each question. */
+    agents_json: text("agents_json"),
     child_run_id: text("child_run_id"),
     /** What a wait was asked with, for the reviewer and for a rewind. */
     wait_json: text("wait_json"),

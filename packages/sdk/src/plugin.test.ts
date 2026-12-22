@@ -1,8 +1,9 @@
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
-import { defineFactory, definePlugin, workflow } from "./index";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { Agent, type ArmConfig, defineFactory, definePlugin, workflow } from "./index";
 
 const article = workflow("article", { version: 1, input: Schema.Null }, () => Effect.succeed("done"));
+const Writer = Agent("writer", { instanceId: "codex-main" });
 const rubric = { id: "house-style", passMark: 85, criteria: [{ id: "facts", label: "Facts are right", weight: 3, hardBlocker: true }] };
 
 describe("definePlugin", () => {
@@ -12,8 +13,9 @@ describe("definePlugin", () => {
       name: "Essay",
       outputType: "text/markdown",
       workflow: article,
+      agents: [Writer],
       rubric: { passMark: 70, criteria: [] },
-      arms: [{ slug: "dry", config: { tone: "dry" } }],
+      arms: [{ slug: "dry", config: { tone: "dry", agents: { writer: { model: "small" } } } }],
     });
     expect(definePlugin({ id: "example", name: "Example", factories: [essay] })).toEqual({
       id: "example",
@@ -30,10 +32,11 @@ describe("definePlugin", () => {
           approvalMode: "needs_human_approve",
           autoApproveMinScore: 70,
           workflow: article,
+          agents: [{ name: "writer", instanceId: "codex-main" }],
         },
       ],
       rubrics: [{ id: "essay-rubric", name: "Essay rubric", version: "1.0.0", passThreshold: 70, criteriaJson: "[]" }],
-      arms: [{ id: "essay-dry", factoryId: "essay", slug: "dry", status: "active", configJson: '{"tone":"dry"}' }],
+      arms: [{ id: "essay-dry", factoryId: "essay", slug: "dry", status: "active", configJson: '{"tone":"dry","agents":{"writer":{"model":"small"}}}' }],
     });
   });
 
@@ -50,5 +53,13 @@ describe("definePlugin", () => {
     const plugin = definePlugin({ id: "example", name: "Example", factories: [{ id: "a", name: "A", ...base }, { id: "b", name: "B", ...base }] });
     expect(plugin.rubrics.map(({ id }) => id)).toEqual(["house-style"]);
     expect(plugin.factories.map(({ defaultRubricId }) => defaultRubricId)).toEqual(["house-style", "house-style"]);
+  });
+
+  it("lets an arm change the agents a factory lists, and no others", () => {
+    type Replacing<Name extends string> = { agents: { [N in Name]: { model: string } } };
+    expectTypeOf<Replacing<"writer">>().toExtend<ArmConfig<"writer" | "critic">>();
+    expectTypeOf<Replacing<"wirter">>().not.toExtend<ArmConfig<"writer" | "critic">>();
+    expectTypeOf<Replacing<"writer">>().not.toExtend<ArmConfig<never>>();
+    expectTypeOf<{ agents: { writer: string } }>().not.toExtend<ArmConfig<"writer">>();
   });
 });

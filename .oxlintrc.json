@@ -55,6 +55,7 @@
       "error",
       {
         "reviewed": [
+          "packages/sdk/src/agent.ts#isAnswered",
           "packages/sdk/src/workflow.ts#isWorkflow"
         ]
       }

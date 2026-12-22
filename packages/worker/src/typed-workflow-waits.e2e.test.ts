@@ -40,7 +40,7 @@ describe("a run that waits", () => {
     const Scored = Schema.Struct({ score: Schema.Number });
     const memo = workflow("memo", { version: 1, input: Scored }, ({ score }) =>
       Effect.gen(function* () {
-        yield* judge("check", command(node("console.log(JSON.stringify({score:Number(process.argv[1])}))", String(score))));
+        yield* judge("check", { handler: command(node("console.log(JSON.stringify({score:Number(process.argv[1])}))", String(score))) });
         const review = yield* humanReview("approve");
         return yield* step("file", Effect.succeed(`${review.by}, ${review.automatic}`));
       }),

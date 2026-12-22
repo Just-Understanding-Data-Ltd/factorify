@@ -4,6 +4,7 @@
  */
 import { Effect } from "effect";
 import { inferPayloadFieldsForFactory } from "@tx-agent-kit/factories";
+import { declaredAgents } from "../arm-agents";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/factories";
 
@@ -15,8 +16,9 @@ export const listFactories = useCase({
       const factories = yield* deps.telRepo.listFactories();
       const arms = yield* deps.telRepo.listBanditArms();
       return {
-        factories: factories.map((factory) => ({
+        factories: factories.map(({ agents_json, ...factory }) => ({
           ...factory,
+          agents: declaredAgents(agents_json),
           payloadFields: inferPayloadFieldsForFactory({
             outputType: factory.output_type,
             declaredSchemaJson: factory.payload_schema_json ?? null,

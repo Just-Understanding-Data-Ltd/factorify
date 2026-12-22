@@ -558,7 +558,7 @@ describe("a crash", () => {
       const caught = yield* failing("bad").pipe(Effect.catchTag("StepFailed", (failed) => Effect.succeed(failed.message)));
       const first = yield* Effect.raceFirst(work("fast", 1), work("slow", 30));
       const review = yield* humanReview("approve");
-      const { score } = yield* judge("judge", Effect.succeed({ score: 90 }));
+      const { score } = yield* judge("judge", { handler: Effect.succeed({ score: 90 }) });
       return [facts, ...drafts, caught, first, review.by, score];
     }),
   );

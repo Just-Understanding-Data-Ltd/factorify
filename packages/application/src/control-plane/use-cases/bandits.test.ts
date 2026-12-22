@@ -1,8 +1,11 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
+import { reasoningOption } from "@tx-agent-kit/provider-core/model";
+import { registerVerticalPlugin } from "../plugins";
 import { decodeUseCaseInput } from "../use-case";
 import { createBanditArm, evaluateFunnel, listBandits, selectBanditArm, setBanditArmStatus } from "./bandits";
+import { listFactories } from "./factories";
 import { listProviderQuotas, upsertProviderQuota } from "./quotas";
 import { fixedConfigStore, openUseCaseTestDeps, parseJson } from "./testing";
 
@@ -50,6 +53,52 @@ describe("bandit use cases", () => {
       );
     }
     expect(await failureOf(createBanditArm.run(deps, arm("f1", "  ")))).toContain("factoryId and slug are required");
+    db.raw.close();
+  });
+
+  it("refuses an arm its factory's agents cannot run with, and says why", async () => {
+    const { db, deps } = await setup();
+    const factory = { version: "1", outputType: "text/markdown", defaultRubricId: "rb", approvalMode: "auto_approve" } as const;
+    await run(
+      registerVerticalPlugin(db, {
+        id: "v",
+        name: "V",
+        version: "1",
+        rubrics: [],
+        arms: [],
+        factories: [
+          { ...factory, id: "articles", name: "Articles", workflow: { name: "article", version: 1 }, agents: [{ name: "writer", model: "opus" }] },
+          { ...factory, id: "stages", name: "Stages", stagesJson: "[]" },
+        ],
+      }),
+    );
+    const create = (settings: object, factoryId = "articles") => {
+      const configJson = JSON.stringify(settings);
+      return run(createBanditArm.run(deps, arm(factoryId, "a", configJson)).pipe(Effect.match({ onSuccess: () => "created", onFailure: ({ code, message }) => `${code}: ${message}` })));
+    };
+    const writer = (settings: object) => create({ agents: { writer: settings } });
+
+    expect(await create({ agents: { editor: { model: "opus" } } })).toMatch(/^bad_request: The arm sets "editor".*Its agents: writer$/);
+    expect(await writer({ reasoning: "highest" })).toMatch(/^bad_request: .*cannot be used/);
+    // Nobody has listed Claude's models yet, so nothing says that this does not fit.
+    expect(await writer({ reasoning: "max" })).toBe("created");
+
+    const effort = reasoningOption("effort", "Effort", [{ id: "low" }, { id: "high" }]);
+    const models = [{ id: "opus", label: "Opus", options: [effort] }, { id: "haiku", label: "Haiku", isDefault: true, options: [] }];
+    await run(deps.providerCredentials.updateOAuthFlowFromWorker({ workerId: "w1", providerModels: [{ providerId: "claude", models, fallbackOptions: [] }] }));
+    expect(await writer({ reasoning: "low" })).toBe("created");
+    expect(await writer({ options: { effort: "high" } })).toBe("created");
+    expect(await writer({ reasoning: "max" })).toMatch(/^bad_request: Agent "writer": .*"opus" does not take the reasoning level "max"\. It takes: low, high$/);
+    expect(await writer({ options: { fastMode: true } })).toMatch(/has no option "fastMode"/);
+    expect(await writer({ model: "haiku", reasoning: "low" })).toMatch(/does not let its reasoning be set/);
+    // A model that is not listed runs, but not with settings nobody can check.
+    expect(await writer({ model: "opus-next" })).toBe("created");
+    expect(await writer({ model: "opus-next", reasoning: "low" })).toMatch(/does not say which settings "opus-next" takes/);
+    // A factory of stages reads its arms in its own way.
+    expect(await create({ agents: ["anything"], reasoning: "deep" }, "stages")).toBe("created");
+
+    const { factories } = await run(listFactories.run(deps, {}));
+    expect(factories.map(({ id, agents }) => ({ id, agents }))).toEqual([{ id: "articles", agents: [{ name: "writer", model: "opus" }] }, { id: "stages", agents: [] }]);
     db.raw.close();
   });
 

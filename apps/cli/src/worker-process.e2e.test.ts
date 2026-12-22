@@ -76,7 +76,7 @@ describe("factorify worker start, as a process", () => {
   it("carries the example from the queue to the article a person approved", async () => {
     const asked = fakeClaude(`
       if (asked.includes("Judge the article")) return JSON.stringify(asked.includes("Second go") ? { score: 92, blockers: 0, problems: [] } : { score: 60, blockers: 0, problems: ["Say why it matters"] });
-      if (asked.includes("List the facts")) return "The moon pulls the sea.";
+      if (asked.includes("List the facts")) return JSON.stringify({ facts: ["The moon pulls the sea."] });
       return asked.includes("Say why it matters") ? "# Second go" : "# First go";`);
     // The folder as a deployment has it, but without whatever else is in this checkout.
     const verticals = tempDir();

@@ -14,7 +14,11 @@ import { cn } from "@wb/lib/utils";
 const verdict = ({ score, blockers }: RunEntry): string =>
   score === null ? "-" : blockers === null || blockers === 0 ? String(score) : `${score} · ${blockers} blocker${blockers === 1 ? "" : "s"}`;
 
-const COLUMNS = ["", "Entry", "Kind", "Status", "Attempt", "Worker", "Duration", "Cost", "Score", "Started"] as const;
+/** Each agent it asked once, by name, or by instance when it has none, with the model. */
+const agentsLine = ({ agents = [] }: RunEntry): string =>
+  [...new Set(agents.map(({ agent, instanceId, model }) => [agent ?? instanceId, model ?? "default model"].join(" · ")))].join(", ") || "-";
+
+const COLUMNS = ["", "Entry", "Kind", "Status", "Attempt", "Agent", "Worker", "Duration", "Cost", "Score", "Started"] as const;
 
 /** A run's entries in the order they started. Those it forgot are in a list of their own, closed at first. */
 export const EntryTable = <Msg>(
@@ -57,6 +61,7 @@ export const EntryTable = <Msg>(
           ),
           TableCell(h).children(StatusBadge(h, entry.status)),
           TableCell(h).children(AttemptBadge(h, entry.attempt)),
+          TableCell(h, { class: "font-mono text-xs max-w-[220px] truncate" }).attr("title", agentsLine(entry)).children(agentsLine(entry)),
           TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(entry.workerId ?? "-"),
           TableCell(h, { class: "font-mono text-xs" }).children(fmtDuration(entryDurationMs(entry))),
           TableCell(h, { class: "font-mono text-xs" }).children(entry.costMillicents === null ? "-" : fmtUsd(entry.costMillicents)),

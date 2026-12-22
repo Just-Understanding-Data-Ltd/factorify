@@ -1,6 +1,6 @@
 import { Effect, Exit, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { agent, ArtifactSchema, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow, type WorkflowRun } from "./index";
+import { agent, ArtifactSchema, askAgent, command, humanReview, isWorkflow, judge, publishFile, runChild, sleep, step, StepContext, StepError, StepFailed, waitForSignal, workflow, type WorkflowRun } from "./index";
 import { testWorkflow } from "./testing";
 
 const run = Effect.runPromise;
@@ -9,11 +9,11 @@ const input = { title: "Tides" };
 
 const article = workflow("article", { version: 1, input: Topic }, (topic, info) =>
   Effect.gen(function* () {
-    const facts = yield* step("research", agent({ prompt: `Facts for ${topic.title}` }));
-    const drafts = yield* Effect.forEach([1, 2, 3], (n) => step(`draft-${n}`, agent({ prompt: `Draft ${n} from ${facts}` })), { concurrency: 3 });
-    const verdict = yield* judge("judge", agent({ prompt: "Judge" }));
+    const facts = yield* agent("research", { prompt: `Facts for ${topic.title}` });
+    const drafts = yield* Effect.forEach([1, 2, 3], (n) => agent(`draft-${n}`, { prompt: `Draft ${n} from ${facts.value}` }), { concurrency: 3 });
+    const verdict = yield* judge("judge", { prompt: "Judge" });
     yield* humanReview("approve", { rewindTo: "research", show: { score: verdict.score } });
-    return { best: drafts[0] ?? "", tone: info.arm["tone"] ?? null };
+    return { best: drafts[0]?.value ?? "", tone: info.arm["tone"] ?? null };
   }),
 );
 
@@ -74,9 +74,9 @@ describe("an author's workflow", () => {
         yield* test.sendBack("research", "more dates");
         expect(asked).toEqual(["research", "draft-1", "draft-2", "draft-3", "judge"]);
         const research = test.entries().find((entry) => entry.name === "research");
-        expect(research?.outcome).toEqual({
+        expect(research?.outcome).toMatchObject({
           ok: true,
-          value: "second facts; Facts for Tides\n\nYour previous version:\nfirst facts\n\nIt was sent back with this note:\nmore dates",
+          value: { value: "second facts; Facts for Tides\n\nYour previous version:\nfirst facts\n\nIt was sent back with this note:\nmore dates" },
         });
       }),
     ));
@@ -88,9 +88,9 @@ describe("an author's workflow", () => {
           Effect.gen(function* () {
             let note = "";
             for (let n = 1; n <= 3; n++) {
-              const draft = yield* step(`draft-${n}`, agent({ prompt: `Write it. ${note}` }));
-              const verdict = yield* judge(`judge-${n}`, Effect.succeed(n < 3 ? { score: 95, blockers: 1, problems: [`problem ${n}`] } : { score: 80 }));
-              if (verdict.passed) return draft;
+              const draft = yield* agent(`draft-${n}`, { prompt: `Write it. ${note}` });
+              const verdict = yield* judge(`judge-${n}`, { handler: Effect.succeed(n < 3 ? { score: 95, blockers: 1, problems: [`problem ${n}`] } : { score: 80 }) });
+              if (verdict.passed) return draft.value;
               note = verdict.note;
             }
             return "gave up";
@@ -105,7 +105,7 @@ describe("an author's workflow", () => {
     run(
       Effect.gen(function* () {
         let asked = 0;
-        const judged = workflow("judged", { version: 1, input: Topic }, () => judge("judge", agent({ prompt: "Judge" })));
+        const judged = workflow("judged", { version: 1, input: Topic }, () => judge("judge", { handler: Effect.map(askAgent({ prompt: "Judge" }), ({ value }) => value) }));
         const test = yield* testWorkflow(judged, {
           input,
           agent: () => {
@@ -276,9 +276,11 @@ describe("types", () => {
   });
 
   it("takes a judge that answers with a verdict or text", () => {
-    expectTypeOf<Takes<typeof judge, [string, Effect.Effect<string>]>>().toEqualTypeOf<true>();
-    expectTypeOf<Takes<typeof judge, [string, Effect.Effect<{ score: number }>]>>().toEqualTypeOf<true>();
-    expectTypeOf<Takes<typeof judge, [string, Effect.Effect<number>]>>().toEqualTypeOf<false>();
+    expectTypeOf<Takes<typeof judge, [string, { handler: Effect.Effect<string> }]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<typeof judge, [string, { handler: Effect.Effect<{ score: number }> }]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<typeof judge, [string, { prompt: string }]>>().toEqualTypeOf<true>();
+    expectTypeOf<Takes<typeof judge, [string, { handler: Effect.Effect<number> }]>>().toEqualTypeOf<false>();
+    expectTypeOf<Takes<typeof judge, [string, { prompt: string; handler: Effect.Effect<string> }]>>().toEqualTypeOf<false>();
   });
 
   it("takes a workflow that returns JSON, or what its output schema says", () => {
@@ -292,7 +294,7 @@ describe("types", () => {
   });
 
   it("knows what steps answer with, what a child run is known to return, and how a step fails", () => {
-    const text = step("facts", agent({ prompt: "Facts" }));
+    const text = step("facts", Effect.map(askAgent({ prompt: "Facts" }), ({ value }) => value));
     expectTypeOf(text).toEqualTypeOf<Effect.Effect<string, StepFailed, WorkflowRun>>();
     expectTypeOf(step("day", { success: Schema.Date }, Effect.succeed(new Date(0)))).toEqualTypeOf<Effect.Effect<Date, StepFailed, WorkflowRun>>();
     expectTypeOf(step("never", { needs: [] }, new StepError({ signature: "s", message: "m" }))).toEqualTypeOf<Effect.Effect<string, StepFailed, WorkflowRun>>();

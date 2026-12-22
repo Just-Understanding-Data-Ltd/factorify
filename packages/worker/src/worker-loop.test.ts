@@ -63,6 +63,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
       hostSlug: "studio",
       name: "Studio",
       lanes: [lane("agent", 1)],
+      capabilities: ["agent:claude"],
       workflows: await Effect.runPromise(workflowRegistry([tea])),
       runWorkflow: engine,
       pollIntervalMs: 50,
@@ -93,7 +94,7 @@ const asksAnAgent: Engine = (flow, machine) =>
       notes: memoryNotes(),
       report: { addCost: () => Effect.void, setSession: () => Effect.void },
     });
-    yield* askAgent({ prompt: "Make tea" });
+    yield* askAgent({ instanceId: "claude", prompt: "Make tea" });
     return yield* finished(flow, machine);
   }).pipe(Effect.catchTag("StepError", Effect.die));
 

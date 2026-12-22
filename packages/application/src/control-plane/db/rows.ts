@@ -75,6 +75,8 @@ export const FactoryRow = Schema.Struct({
   /** The typed workflow its runs carry out; both null for a factory of stages. */
   workflow_name: Schema.NullOr(Schema.String),
   workflow_version: Schema.NullOr(Schema.Number),
+  /** The workflow's named agents, as JSON. */
+  agents_json: Schema.String,
 });
 export type FactoryRow = typeof FactoryRow.Type;
 

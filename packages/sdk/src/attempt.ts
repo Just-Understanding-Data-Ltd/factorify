@@ -22,9 +22,10 @@ import {
   Semaphore,
   Supervisor,
 } from "effect";
+import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type Artifact, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
+import { type AgentChoice, type Artifact, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -309,6 +310,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let providerId: string | undefined;
       let sessionId: string | undefined;
       let artifact: Artifact | undefined;
+      const agents: Array<AgentChoice> = [];
       const report: StepReport = {
         addCost: (cost) =>
           Effect.sync(() => {
@@ -327,12 +329,21 @@ export const makeAttempt = Effect.fnUntraced(function* (
             runId,
             step: name,
             attempt,
+            arm: open.arm,
             idempotencyKey: `${runId}/${name}`,
             feedback,
             addCost: report.addCost,
             tools: {
               folder: tools.folder,
-              askAgent: tools.askAgent,
+              askAgent: (ask) =>
+                Effect.suspend(() => {
+                  const place = agents.push(choiceOf(ask)) - 1;
+                  return Effect.tap(tools.askAgent(ask), ({ thread }) =>
+                    Effect.sync(() => {
+                      agents[place] = choiceOf(thread);
+                    }),
+                  );
+                }),
               runCommand: tools.runCommand,
               generateMedia: tools.generateMedia,
               publishFile: (path) =>
@@ -372,6 +383,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         costMillicents,
         providerId,
         sessionId,
+        ...(agents.length > 0 ? { agents } : {}),
         artifact,
         score: verdict?.score,
         blockers: verdict?.blockers,

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { agent, ArtifactSchema, command, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Fiber, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { e2e, linesOf, node } from "./testing";
@@ -16,13 +16,13 @@ describe("a typed workflow, end to end", () => {
     const film = workflow("film", { version: 1, input: Topic }, ({ topic }) =>
       Effect.gen(function* () {
         const facts = yield* step("facts", command(node("console.log('Facts on '+process.argv[1])", topic)));
-        const draft = yield* step("draft", agent({ prompt: `Write with: ${facts}` }));
-        const verdict = yield* judge("check", command(node("console.log(JSON.stringify({score:91}))")));
+        const draft = yield* agent("draft", { prompt: `Write with: ${facts}` });
+        const verdict = yield* judge("check", { handler: command(node("console.log(JSON.stringify({score:91}))")) });
         const clip = yield* step(
           "shoot",
           { needs: ["gpu"], success: ArtifactSchema },
           Effect.gen(function* () {
-            yield* command(node("fs.writeFileSync('clip.md',process.argv[1]);console.log(JSON.stringify({costMillicents:25,providerId:'camera'}))", draft));
+            yield* command(node("fs.writeFileSync('clip.md',process.argv[1]);console.log(JSON.stringify({costMillicents:25,providerId:'camera'}))", draft.value));
             return yield* publishFile("clip.md");
           }),
         );
@@ -71,6 +71,29 @@ describe("a typed workflow, end to end", () => {
     await lab.work("two", { workflows: [relay], lanes: "agent=1" });
     await lab.until("run_relay", "passed");
     expect(linesOf(did)).toEqual(["first", "second", "second"]);
+  }, 60_000);
+
+  // @spec INV-WF-026, INV-WF-036
+  it("takes an agent's step to a worker that has the agent, and a second step carries on its conversation", async () => {
+    const asked = fakeClaude(`return "Answer " + (n + 1);`);
+    const Writer = Agent("writer", { instanceId: "claude-b", model: "opus" });
+    const letter = workflow("letter", { version: 1, input: Topic }, ({ topic }) =>
+      Effect.gen(function* () {
+        const draft = yield* agent("draft", { agent: Writer, prompt: `Write about ${topic}` });
+        const fixed = yield* agent("fix", { thread: draft.thread, prompt: "Shorten it" });
+        return fixed.value;
+      }),
+    );
+    const lab = await openLab(pluginOf({ id: "letters", workflow: letter }));
+    await lab.push("letters", "run_letter", { topic: "tides" });
+    await lab.work("one", { workflows: [letter], lanes: "agent=1" });
+    await vi.waitFor(async () => expect(await lab.view("run_letter")).toMatchObject({ status: "queued", leased_by_worker: null }));
+    expect(linesOf(asked)).toEqual([]);
+    // Set up while the worker runs.
+    await lab.post("/v1/providers", { providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc" });
+    await lab.until("run_letter", "passed");
+    expect((await lab.entry("run_letter", "fix")).outcome).toMatchObject({ value: { value: "Answer 2", thread: { agent: "writer", instanceId: "claude-b", model: "opus" } } });
+    expect(linesOf(asked)).toEqual(['"Write about tides\\n"', '"Shorten it\\n"']);
   }, 60_000);
 
   // @spec INV-WF-028

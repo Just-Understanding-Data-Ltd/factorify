@@ -465,6 +465,21 @@ describe("control of a run", () => {
     expect(t.runRow("r1").status).toBe("passed");
   })));
 
+  it("keeps whom a step asked and with which settings, also when it failed", () => Effect.runPromise(Effect.gen(function* () {
+    const agents = [
+      { agent: "writer", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true } },
+      { instanceId: "codex" },
+    ] as const;
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    for (const [name, outcome] of [["write", ok("text")], ["check", failed("agent_failed")]] as const) {
+      yield* run.startStep(name);
+      yield* run.finishStep(name, outcome, { agents });
+    }
+    yield* run.step("publish");
+    expect((yield* t.entries("r1")).map((entry) => entry.agents)).toEqual([agents, agents, undefined]);
+  })));
+
   it("lists a run's entries for the workbench, and answers not_found for no run", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).step("write", "text");

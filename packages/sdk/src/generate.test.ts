@@ -8,7 +8,7 @@ import { fakeMedia, fakeTalkingHead, fakeVideo } from "@tx-agent-kit/media-core/
 import { Effect, Fiber, Schema } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { agent, generate, GeneratedMediaSchema, humanReview, JournalError, step, StepError, type StepHost, workflow } from "./index";
+import { agent, generate, generateMedia, humanReview, JournalError, step, StepError, type StepHost, workflow } from "./index";
 import { noteName } from "./protocol";
 import { memoryRun, testHost, testWorkflow } from "./testing";
 
@@ -17,14 +17,13 @@ const options = { version: 1, input: Schema.Null };
 const folder = mkdtempSync(join(tmpdir(), "generate-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-const made = { success: GeneratedMediaSchema };
-const clip = (prompt: string) => generate({ kind: "video", model: fakeVideo, prompt, durationSec: 4, options: { camera: "still" } });
+const clip = (name: string, prompt: string) => generate(name, { kind: "video", model: fakeVideo, prompt, durationSec: 4, options: { camera: "still" } });
 
 describe("generate", () => {
   const film = workflow("film", options, () =>
     Effect.gen(function* () {
-      const first = yield* step("first", made, clip("Low tide"));
-      return yield* step("second", made, generate({ kind: "video", model: fakeVideo, prompt: "High tide", durationSec: 8, continueFrom: [first] }));
+      const first = yield* clip("first", "Low tide");
+      return yield* generate("second", { kind: "video", model: fakeVideo, prompt: "High tide", durationSec: 8, continueFrom: [first] });
     }),
   );
 
@@ -47,10 +46,31 @@ describe("generate", () => {
     run(
       Effect.gen(function* () {
         let asked = 0;
-        const flow = workflow("w", options, () => step("head", made, generate({ kind: "video", model: fakeTalkingHead, prompt: "Hello" })));
+        const flow = workflow("w", options, () => generate("head", { kind: "video", model: fakeTalkingHead, prompt: "Hello" }));
         const test = yield* testWorkflow(flow, { input: null, media: () => ((asked += 1), {}) });
         expect(test.state()).toMatchObject({ status: "failed", error: { signature: "media_refused" } });
         expect(asked).toBe(0);
+      }),
+    ));
+
+  it("goes to a worker that has the provider, and is given the author's own needs too", () =>
+    run(
+      Effect.gen(function* () {
+        const needs: Array<ReadonlyArray<string>> = [];
+        const flow = workflow("w", options, () => generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, needs: ["studio"] }));
+        yield* testWorkflow(flow, { input: null, media: () => ({}), takeRoom: (needed) => Effect.sync(() => (needs.push(needed), "taken" as const)) });
+        expect(needs).toEqual([["media:fake", "studio"]]);
+      }),
+    ));
+
+  it("can be part of a larger step", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () =>
+          step("clip", Effect.map(generateMedia({ kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4 }), ({ uri }) => `See ${uri}`)),
+        );
+        const test = yield* testWorkflow(flow, { input: null, media: () => ({}) });
+        expect(test.state()).toEqual({ status: "finished", value: "See memory://clip.mp4" });
       }),
     ));
 
@@ -95,10 +115,10 @@ const studio = (provider: MediaProvider): StepHost => {
 describe("a run that pays for a job", () => {
   const flow = workflow("w", options, () =>
     Effect.gen(function* () {
-      const line = yield* step("line", agent({ prompt: "Low tide" }));
-      const film = yield* step("clip", made, clip(line));
+      const line = yield* agent("line", { prompt: "Low tide" });
+      const film = yield* clip("clip", line.value);
       yield* humanReview("approve");
-      return yield* step("title", agent({ prompt: film.requestId ?? "" }));
+      return (yield* agent("title", { prompt: film.requestId ?? "" })).value;
     }),
   );
   const makeRun = () => memoryRun({ workflow: flow, input: null });

@@ -1,5 +1,7 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
+import type { ReasoningLevel } from "@tx-agent-kit/provider-core/model";
 import type { Schema } from "effect";
+import type { Agent, AgentSettings } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
 export type OutputType =
@@ -48,11 +50,27 @@ export interface AnnotationView {
   readonly mobileCompactMode: boolean;
 }
 
-export interface FactoryDefinition {
+/** Only listed agents: without a list, `never`, no name will do. */
+type ReplacedAgents<Name extends string> = [Name] extends [never] ? { readonly [name: string]: never } : { readonly [N in Name]?: AgentSettings };
+
+/** An arm's settings. The workflow reads its own as `run.arm`; the ones named here change its agents. */
+export interface ArmConfig<Name extends string = string> {
+  /** The provider instance for agents that name none, "claude" by default, and its model and reasoning. */
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: ReasoningLevel;
+  /** Changes what these agents are set to: `{ writer: { reasoning: "low" } }`. */
+  readonly agents?: ReplacedAgents<Name>;
+  readonly [setting: string]: Schema.Json | ReplacedAgents<Name>;
+}
+
+export interface FactoryDefinition<Name extends string = string> {
   readonly id: string;
   readonly name: string;
   readonly outputType: OutputType;
   readonly workflow: AnyWorkflow;
+  /** The workflow's named agents. Arms can change these and no others. */
+  readonly agents?: ReadonlyArray<Agent<Name>>;
   /**
    * Versions that runs under way were made with. Workers keep carrying them out; new runs use `workflow`.
    * Remove one when its runs have all ended.
@@ -74,7 +92,7 @@ export interface FactoryDefinition {
     /** `<factory id>-<slug>` by default. */
     readonly id?: string;
     readonly status?: "active" | "candidate" | "retired";
-    readonly config: Schema.JsonObject;
+    readonly config: ArmConfig<NoInfer<Name>>;
   }>;
   readonly version?: string;
   /** Whether reviews wait for a person (the default) or pass by themselves when the verdict is good enough. */
@@ -107,6 +125,7 @@ export interface VerticalPlugin {
     readonly autoApproveMinScore: number;
     readonly defaultAnnotationView?: AnnotationView;
     readonly workflow: AnyWorkflow;
+    readonly agents: ReadonlyArray<Agent>;
     /** For workers only: the control plane knows a run's version from the run. */
     readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
   }>;
@@ -131,7 +150,7 @@ const FIRST_VERSION = "1.0.0";
 const rubricId = ({ id, rubric }: FactoryDefinition): string => rubric.id ?? `${id}-rubric`;
 
 /** A factory on its own, for a file that defines one; it only checks the types. */
-export const defineFactory = (factory: FactoryDefinition): FactoryDefinition => factory;
+export const defineFactory = <const Name extends string = never>(factory: FactoryDefinition<Name>): FactoryDefinition<Name> => factory;
 
 /** The vertical's default export. */
 export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: PluginDefinition): VerticalPlugin => ({
@@ -150,6 +169,7 @@ export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: P
     autoApproveMinScore: factory.autoApproveMinScore ?? factory.rubric.passMark,
     ...(factory.defaultAnnotationView ? { defaultAnnotationView: factory.defaultAnnotationView } : {}),
     workflow: factory.workflow,
+    agents: factory.agents ?? [],
     ...(factory.previousWorkflows ? { previousWorkflows: factory.previousWorkflows } : {}),
   })),
   // A rubric that several factories share is listed once.

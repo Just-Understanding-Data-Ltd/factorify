@@ -1,7 +1,7 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
 import { Duration, Effect, type Schema } from "effect";
 import { JournalError, type RunJournal } from "./journal";
-import type { EntryKind, EntryOutcome, Feedback, OpenRun, Wait, WorkflowRef } from "./protocol";
+import type { AgentChoice, EntryKind, EntryOutcome, Feedback, OpenRun, Wait, WorkflowRef } from "./protocol";
 
 export interface MemoryEntry {
   readonly name: string;
@@ -14,6 +14,8 @@ export interface MemoryEntry {
   costMillicents: number;
   score?: number | undefined;
   blockers?: number | undefined;
+  /** Who the step asked, with the settings they were given. */
+  agents?: ReadonlyArray<AgentChoice> | undefined;
   /** What a wait asked for. */
   readonly wait?: Wait;
   readonly wakeAt?: number;
@@ -145,7 +147,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           return { next: "run", runSpentMillicents: [...entries.values(), ...forgotten].reduce((sum, each) => sum + each.costMillicents, 0) };
         }),
-      finishStep: ({ name, kind, outcome, retryable, costMillicents, score, blockers }) =>
+      finishStep: ({ name, kind, outcome, retryable, costMillicents, score, blockers, agents }) =>
         leased(() => {
           const entry = started(name, kind);
           entry.costMillicents += costMillicents ?? 0;
@@ -154,6 +156,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             finish(entry, outcome);
             entry.score = score;
             entry.blockers = blockers;
+            entry.agents = agents;
           }
           return { next: "continue", outcome: entry.outcome ?? outcome };
         }),

@@ -1,49 +1,52 @@
-import { agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Schema } from "effect";
 
 /** The first draft, and at most two more when the check turns one down. */
 const MAX_DRAFTS = 3;
 
-/** Every agent takes a slot in the worker's agent lane. */
-const onAgentLane = { needs: ["agent-bridge"] };
+/**
+ * Who does the work. They name no provider, so the arm's `provider` answers for all three. Give one an
+ * `instanceId` to use another, or let an arm change its settings: `agents: { critic: { reasoning: "high" } }`.
+ */
+const Researcher = Agent("researcher");
+const Writer = Agent("writer", { instructions: "You write articles in Markdown. Answer with the article alone." });
+const Critic = Agent("critic");
+
+const Facts = Schema.Struct({ facts: Schema.Array(Schema.String) });
 
 /** Research, write, have it judged, wait for a person, publish. The title is all it needs, so it asks for no input. */
 export const article = workflow("example-article", { version: 1, input: Schema.Struct({}) }, (_input, run) =>
   Effect.gen(function* () {
-    const facts = yield* step(
-      "research",
-      onAgentLane,
-      agent({ prompt: `List the facts a short article titled "${run.title}" needs, one per line. Leave out anything you are unsure of.` }),
-    );
+    const found = yield* agent("research", {
+      agent: Researcher,
+      prompt: `List the facts a short article titled "${run.title}" needs. Leave out anything you are unsure of.`,
+      returns: Facts,
+    });
+    const facts = found.value.facts.join("\n");
+
+    const check = (n: number, text: string) =>
+      judge(`eval-${n}`, { agent: Critic, prompt: `Judge the article against these criteria: ${run.rubric ?? ""}\n\nFacts:\n${facts}\n\nArticle:\n${text}` });
 
     const tone = typeof run.arm["tone"] === "string" ? run.arm["tone"] : "direct";
-    const brief = `Write a ${tone} 300-word article titled "${run.title}" in Markdown, from these facts only. Answer with the article alone.\n\n${facts}`;
-    const judged = (draft: string) =>
-      agent({
-        prompt:
-          `Judge the article against these criteria: ${run.rubric ?? ""}\n\nFacts:\n${facts}\n\nArticle:\n${draft}\n\n` +
-          'Answer only with JSON: {"score": 0 to 100, "blockers": how many hard blockers fail, "problems": ["what to change"]}',
-      });
-
     let n = 1;
-    let draft = yield* step("draft-1", onAgentLane, agent({ prompt: brief }));
-    let verdict = yield* judge("eval-1", onAgentLane, judged(draft));
+    let draft = yield* agent("draft-1", { agent: Writer, prompt: `Write a ${tone} 300-word article titled "${run.title}" from these facts only:\n\n${facts}` });
+    let verdict = yield* check(n, draft.value);
     while (!verdict.passed && n < MAX_DRAFTS) {
       n += 1;
-      const prompt = `${brief}\n\nYour previous version:\n${draft}\n\nA reviewer sent it back:\n${verdict.note}`;
-      draft = yield* step(`draft-${n}`, onAgentLane, agent({ prompt }));
-      verdict = yield* judge(`eval-${n}`, onAgentLane, judged(draft));
+      // The same conversation, so the writer still has the facts and its last version.
+      draft = yield* agent(`draft-${n}`, { thread: draft.thread, prompt: `A reviewer sent your article back. Write it again with this changed:\n${verdict.note}` });
+      verdict = yield* check(n, draft.value);
     }
     // The last verdict still turns the work down, so the run ends as failed, with this draft to read.
-    if (!verdict.passed) return draft;
+    if (!verdict.passed) return draft.value;
 
     // Sent back, the agent that wrote this draft is given the note and its own text, and the check runs again.
-    yield* humanReview("human-review", { rewindTo: `draft-${n}`, show: draft });
+    yield* humanReview("human-review", { rewindTo: `draft-${n}`, show: draft.value });
 
     return yield* step(
       "publish",
       { success: ArtifactSchema },
-      command(["tee", "article.md"], { stdin: `${draft}\n` }).pipe(Effect.andThen(publishFile("article.md"))),
+      command(["tee", "article.md"], { stdin: `${draft.value}\n` }).pipe(Effect.andThen(publishFile("article.md"))),
     );
   }),
 );
@@ -59,6 +62,7 @@ export const plugin = definePlugin({
       version: "1.0.0",
       outputType: "text/markdown",
       workflow: article,
+      agents: [Researcher, Writer, Critic],
       approvalMode: "needs_human_approve",
       autoApproveMinScore: 90,
       rubric: {
