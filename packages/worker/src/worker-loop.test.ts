@@ -250,7 +250,8 @@ describe("the lease of a run", () => {
     });
     await until(() => expect(claude.isUp()).toBe(true));
     const pid = claude.pid();
-    await vi.waitFor(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", attempt: 2, ok: false, errorSignature: "cancel_requested" }]), { timeout: 5_000 });
+    // Longer than the grace an agent is given before it is killed.
+    await vi.waitFor(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", attempt: 2, ok: false, errorSignature: "cancel_requested" }]), { timeout: 15_000 });
     expect(isAlive(pid)).toBe(false);
   }, 30_000);
 });

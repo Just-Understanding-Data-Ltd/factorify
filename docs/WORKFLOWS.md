@@ -328,7 +328,7 @@ const worker = Effect.runFork(
 process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
 ```
 
-`loadWorkflows("verticals")`, from the same package, answers with the workflows `factorify worker start` would take, to add yours to. `token`, `name`, `capabilities`, `artifactsRoot`, `r2`, `elevenLabsApiKey` and `media` (more providers) are optional. Two workers on one machine need different names. Two different workflows with the same name and version stop the worker from starting.
+`loadWorkflows("verticals")`, from the same package, answers with the workflows `factorify worker start` would take, to add yours to. `token`, `name`, `capabilities`, `artifactsRoot`, `r2` and `media` are optional. `media: mediaFromEnv(process.env)` takes the media providers whose key is set, as `factorify worker start` does. Two workers on one machine need different names. Two different workflows with the same name and version stop the worker from starting.
 
 A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. What it may do at once is set in [`FACTORIFY_LANES`](../README.md#start-a-worker).
 
