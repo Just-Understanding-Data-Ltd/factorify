@@ -99,3 +99,26 @@ it("a DurableDeferred keeps its first value, though the workflow completes it ag
       expect(memory.outcome()).toEqual({ ok: true, value: "sent" });
     }),
   ));
+
+it("a branch that has a little to do after its answer still beats one whose answer came later, in a replay", () =>
+  run(
+    Effect.gen(function* () {
+      const flow = workflow("w", options, () =>
+        Effect.gen(function* () {
+          const reviewed = humanReview("review").pipe(Effect.andThen(Effect.promise(() => Promise.resolve("reviewed"))));
+          const first = yield* Effect.raceFirst(reviewed, Effect.as(sleep("deadline", "1 week"), "late"));
+          yield* humanReview(`${first}-approve`);
+          return first;
+        }),
+      );
+      const memory = makeRun(flow);
+      yield* attemptOf(flow, memory);
+      memory.answer("review", approved);
+      yield* attemptOf(flow, memory);
+      expect(memory.waitingFor()).toEqual(["reviewed-approve"]);
+      memory.passTime("1 week");
+      memory.answer("reviewed-approve", approved);
+      yield* attemptOf(flow, memory);
+      expect(memory.outcome()).toEqual({ ok: true, value: "reviewed" });
+    }),
+  ));

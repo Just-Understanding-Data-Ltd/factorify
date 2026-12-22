@@ -113,27 +113,27 @@ export const makeAttempt = Effect.fnUntraced(function* (
   const caughtUp = yield* Latch.make(unasked.size === 0);
   let replaying = unasked.size > 0;
 
-  /** Answer what is held, up to the first position that nothing has asked for. */
-  const answerHeld = Effect.gen(function* () {
-    for (const position of unasked) {
+  /**
+   * The next one to answer: the earliest there is. When the workflow waits for nothing else and has not
+   * asked for that, it no longer will, for example after a rerun took another path.
+   */
+  const nextHeld = (idle: boolean): number | undefined => {
+    const [earliest] = unasked;
+    if (earliest !== undefined && held.has(earliest)) return earliest;
+    return idle && held.size > 0 ? Math.min(...held.keys()) : undefined;
+  };
+  const answerHeld = (position: number): Effect.Effect<void> =>
+    Effect.suspend(() => {
       const turn = held.get(position);
-      if (turn === undefined) return;
-      unasked.delete(position);
       held.delete(position);
-      yield* Deferred.succeed(turn, undefined);
-    }
-  });
-
-  /** The workflow no longer asks for what is in the way, for example after a rerun took another path. */
-  const answerNextHeld = Effect.suspend(() => {
-    const next = Math.min(...held.keys());
-    for (const position of unasked) if (position < next) unasked.delete(position);
-    return answerHeld;
-  });
+      for (const each of unasked) if (each <= position) unasked.delete(each);
+      return turn === undefined ? Effect.void : Effect.asVoid(Deferred.succeed(turn, undefined));
+    });
 
   /**
    * Finished entries answer in the order they finished, whatever order they are asked in. So a race
    * that a timer once won is won by the timer again, even if the review it raced was approved since.
+   * One at a time, so that what follows from one happens before the next, as it did when they finished.
    */
   const recall: Attempt["recall"] = (...names) =>
     Effect.gen(function* () {
@@ -143,14 +143,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
       if (!unasked.has(position)) return Option.some(outcome);
       const turn = held.get(position) ?? (yield* Deferred.make<void>());
       held.set(position, turn);
-      yield* answerHeld;
       stirred.openUnsafe();
       yield* Effect.interruptible(Deferred.await(turn)).pipe(
         // Its branch lost a race: nothing will ask again, so it must not hold up the ones after it.
         Effect.onInterrupt(() => {
           held.delete(position);
           unasked.delete(position);
-          return Effect.andThen(Deferred.succeed(turn, undefined), answerHeld);
+          stirred.openUnsafe();
+          return Deferred.succeed(turn, undefined);
         }),
       );
       return Option.some(outcome);
@@ -227,10 +227,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         const waits = [...unanswered].filter((wait) => wait.name === earlier.name);
         if (waits.length === 0) continue;
         keep(earlier.name, earlier.outcome);
-        for (const wait of waits) {
-          unanswered.delete(wait);
-          yield* Deferred.succeed(wait.told, earlier.outcome);
-        }
+        for (const wait of waits) yield* Deferred.succeed(wait.told, earlier.outcome);
         yield* FiberDiagnostics.settle(fibers);
       }
     });
@@ -467,8 +464,9 @@ export const makeAttempt = Effect.fnUntraced(function* (
       const { started, running, pending } = FiberDiagnostics.statsUnsafe(fibers);
       // Before the first fiber starts, the workflow has not been called yet.
       const idle = started > 0 && running === 0 && pending === 0;
-      if (idle && held.size > 0) {
-        yield* answerNextHeld;
+      const next = running === 0 ? nextHeld(idle) : undefined;
+      if (next !== undefined) {
+        yield* answerHeld(next);
         continue;
       }
       // With every entry handed out, code that is busy with something slow between steps need not hold up the rest.
