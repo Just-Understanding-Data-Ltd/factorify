@@ -1,6 +1,5 @@
 /** Typed workflows that make media on this worker: the real engine and step host, and a provider that costs nothing. */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ClaimSpendLimits, runFolderPath } from "@tx-agent-kit/application/control-plane/worker";
@@ -10,6 +9,7 @@ import { buildSanitizedOAuthEnv } from "@tx-agent-kit/provider-core/node";
 import { type AnyWorkflow, generate, generateMedia, step, workflow } from "@tx-agent-kit/sdk";
 import { runWorkflow } from "@tx-agent-kit/sdk/engine";
 import { memoryRun } from "@tx-agent-kit/sdk/testing";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
@@ -30,9 +30,9 @@ afterEach(() => {
 
 let runs = 0;
 const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readonly spendLimits?: ClaimSpendLimits; readonly runtime?: Partial<WorkerRuntimeConfig>; readonly url?: string }) => {
-  const dir = mkdtempSync(join(tmpdir(), "worker-media-"));
+  const dir = tempDir();
   const runId = `run_media_${process.pid}_${(runs += 1)}`;
-  dirs.push(dir, runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
+  dirs.push(runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, runId) ?? dir);
   const ledger = makeSpendLedger();
   const { media } = options;
   const host = makeStepHost({

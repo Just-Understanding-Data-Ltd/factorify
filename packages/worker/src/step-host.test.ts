@@ -5,6 +5,7 @@ import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/con
 import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
 import type { HostTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
+import { run } from "@tx-agent-kit/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
@@ -85,7 +86,6 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   return { srv, base, dir, runId, client, ledger, abort, host, lanes, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 /** What a step's work failed with. */
 const failure = async <A, E>(effect: Effect.Effect<A, E>): Promise<E> => {
   const result = await run(Effect.result(effect));

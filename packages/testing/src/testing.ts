@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, type AnyColumn } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
+import { onTestFinished } from "vitest";
 
 export { fakeR2Config, openFakeR2 } from "./fake-r2";
 
@@ -40,6 +44,13 @@ export const openTestDb = (...tables: ReadonlyArray<SQLiteTable>) => {
   const raw = new DatabaseSync(":memory:");
   for (const table of tables) createTable(raw, table);
   return { raw, db: drizzle({ client: raw }) };
+};
+
+/** A folder of the test that asks for it, removed when that test and its `afterEach` hooks are done. */
+export const tempDir = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), "factorify-test-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
 };
 
 export const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);

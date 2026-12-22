@@ -1,10 +1,10 @@
 /** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fakeMedia, memoryNotes } from "@tx-agent-kit/media-core/testing";
 import { step, StepContext, workflow } from "@tx-agent-kit/sdk";
 import { runWorkflow } from "@tx-agent-kit/sdk/engine";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
@@ -14,16 +14,9 @@ import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from
 
 const fake = fakeControlPlanes();
 const workers: Array<Fiber.Fiber<never, { readonly message: string }>> = [];
-const dirs: Array<string> = [];
 afterEach(async () => {
   for (const worker of workers.splice(0)) await Effect.runPromise(Fiber.interrupt(worker));
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-const tempDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-"));
-  dirs.push(dir);
-  return dir;
-};
 
 type Engine = typeof runWorkflow;
 

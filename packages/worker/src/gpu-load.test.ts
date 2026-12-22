@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tempDir } from "@tx-agent-kit/testing/testing";
+import { beforeEach, describe, expect, it } from "vitest";
 import { parseGpuBusy, parseNvidiaSmi, readAmdGpus } from "./gpu-load";
 import { parseSwapUsedMb } from "./telemetry";
 
@@ -27,9 +27,8 @@ describe("the load of an NVIDIA GPU", () => {
 describe("the load of an AMD GPU on Linux", () => {
   let drm = "";
   beforeEach(() => {
-    drm = mkdtempSync(join(tmpdir(), "factorify-drm-"));
+    drm = tempDir();
   });
-  afterEach(() => rmSync(drm, { recursive: true, force: true }));
   const card = (name: string, files: Readonly<Record<string, string>>) => {
     mkdirSync(join(drm, name, "device"), { recursive: true });
     for (const [file, text] of Object.entries(files)) writeFileSync(join(drm, name, "device", file), `${text}\n`);
