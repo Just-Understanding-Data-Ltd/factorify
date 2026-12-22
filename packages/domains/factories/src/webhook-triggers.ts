@@ -159,20 +159,21 @@ const ingestInTx = (
   if (!trigger.enabled) return { status: "disabled", detail: "Webhook trigger is paused" };
 
   const deliveryId = params.testKey ?? params.headers[trigger.idempotency_header.toLowerCase()]?.trim();
-  let idIsTrusted = params.testKey !== undefined;
-  if (!idIsTrusted) {
+  // What the signature covers is taken once, so neither another delivery id nor another place to split them makes it new.
+  let signedText: string | undefined;
+  if (params.testKey === undefined) {
     const secret = cipher.decrypt(trigger.encrypted_secret);
     const signature = params.headers[trigger.signature_header.toLowerCase()];
     const signs = (text: string) => secret !== null && verifyWebhookHmacSha256(text, secret, signature);
-    idIsTrusted = Boolean(deliveryId) && signs(`${deliveryId}.${params.rawBody}`);
-    if (!idIsTrusted && !signs(params.rawBody)) {
+    signedText = [...(deliveryId ? [`${deliveryId}.${params.rawBody}`] : []), params.rawBody].find(signs);
+    if (signedText === undefined) {
       return { status: "unauthorized", detail: `Invalid HMAC-SHA256 signature in ${trigger.signature_header}` };
     }
   }
 
-  const bodySha256 = createHash("sha256").update(params.rawBody).digest("hex");
-  const deliveryKey = deliveryId || `sha_${bodySha256.slice(0, 24)}`;
-  const bodyOnce = idIsTrusted ? null : bodySha256;
+  const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+  const deliveryKey = deliveryId || `sha_${sha256(params.rawBody).slice(0, 24)}`;
+  const signedSha256 = signedText === undefined ? null : sha256(signedText);
 
   const earlier = tx
     .select({ enqueued_run_id: webhookDeliveries.enqueued_run_id })
@@ -180,7 +181,7 @@ const ingestInTx = (
     .where(
       and(
         eq(webhookDeliveries.trigger_id, trigger.id),
-        or(eq(webhookDeliveries.delivery_key, deliveryKey), bodyOnce === null ? undefined : eq(webhookDeliveries.body_sha256, bodyOnce)),
+        or(eq(webhookDeliveries.delivery_key, deliveryKey), signedSha256 === null ? undefined : eq(webhookDeliveries.signed_sha256, signedSha256)),
       ),
     )
     .get();
@@ -213,7 +214,7 @@ const ingestInTx = (
         id: logId,
         trigger_id: trigger.id,
         delivery_key: deliveryKey,
-        body_sha256: bodyOnce,
+        signed_sha256: signedSha256,
         status: "filtered",
         enqueued_run_id: null,
         detail,
@@ -264,7 +265,7 @@ const ingestInTx = (
       id: logId,
       trigger_id: trigger.id,
       delivery_key: deliveryKey,
-      body_sha256: bodyOnce,
+      signed_sha256: signedSha256,
       status: "enqueued",
       enqueued_run_id: runId,
       detail: `Enqueued run ${runId} on ${trigger.factory_id}`,

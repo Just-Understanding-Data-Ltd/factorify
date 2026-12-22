@@ -68,8 +68,8 @@ export const webhookDeliveries = sqliteTable(
     enqueued_run_id: text("enqueued_run_id"),
     detail: text("detail").notNull().default(""),
     created_at: text("created_at").notNull(),
-    /** The hash of a body whose signature covers no delivery id: it counts once, whatever id came with it. */
-    body_sha256: text("body_sha256"),
+    /** The hash of the text its signature covers, which counts once; null for an operator's test. */
+    signed_sha256: text("signed_sha256"),
   },
   (t) => [uniqueIndex("idx_webhook_deliveries_dedupe").on(t.trigger_id, t.delivery_key)],
 );

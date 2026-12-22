@@ -145,6 +145,23 @@ describe("webhook triggers service", () => {
   });
 
   // @spec INV-DISPATCH-029
+  it("does not take a captured signature again by moving where the delivery id ends", async () => {
+    const { db, webhooks, trigger, sign, deliver } = await setup();
+    const send = (rawBody: string, headers: Readonly<Record<string, string>>) =>
+      Effect.runPromise(webhooks.ingestDelivery({ triggerId: trigger.id, rawBody, headers }));
+    const withDot = { ...published, version: 1.5 };
+    const first = await deliver(withDot);
+    const [id = "", ...rest] = JSON.stringify(withDot).split(".");
+    expect(await send(rest.join("."), { ...sign(JSON.stringify(withDot)), "x-delivery-id": id })).toMatchObject({ status: "duplicate", runId: first.runId });
+
+    const signedText = `d-1.${JSON.stringify(published)}`;
+    const second = await deliver(published, { ...sign(signedText), "x-delivery-id": "d-1" });
+    expect(second.status).toBe("enqueued");
+    expect(await send(signedText, sign(signedText))).toMatchObject({ status: "duplicate", runId: second.runId });
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-029
   it("sends a test as often as asked, and does not take the real delivery of that body for a duplicate", async () => {
     const { db, webhooks, trigger, deliver } = await setup();
     const rawBody = JSON.stringify(published);

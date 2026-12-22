@@ -290,7 +290,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-029
-    rule: "A webhook delivery whose signature covers only its body shall be taken once per trigger, whatever delivery id its headers claim, so that a captured delivery cannot be replayed; one whose signature covers `<delivery id>.<body>` shall be taken once per delivery id. An operator's test shall not use up a real delivery."
+    rule: "A webhook delivery whose signature covers only its body shall be taken once per trigger, whatever delivery id its headers claim, and one whose signature covers `<delivery id>.<body>` once per delivery id. What a signature covers shall be taken once however it is split into an id and a body, so that a captured delivery cannot be replayed. An operator's test shall not use up a real delivery."
     enforcement: integration_test
     subsystem: webhooks
     test_ref: packages/application/src/control-plane/db/webhook-triggers.test.ts
