@@ -197,13 +197,22 @@ describe("the dashboard", () => {
     totalRuns: 42,
     analytics: { scoreBuckets: [{ bucket: "0-50", count: 1 }, { bucket: "50-100", cnt: 4 }], hourlyThroughput: [] },
     runtime: null,
-    config: { spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
+    config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
     spendTodayMillicents: 100_000,
   };
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
 
   it("counts runs, workers and spend", () => {
     for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON", "Provider Pacing: Optional"]) open().expect(text(words)).toExist();
+  });
+
+  it("says why a queue runs one at a time, until an operator pauses it", () => {
+    const failing = { ...queue, consecutive_failures: 3, last_failure_sig: "render_timeout", limit: 1 };
+    const why = text("Slowed to one run at a time: 3 identical failures in a row (render_timeout)");
+    const show = (row: typeof queue | typeof failing) => HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, queues: [row] });
+    show(failing).expect(why).toExist().expect(text("active")).toExist();
+    show({ ...failing, status: "paused" }).expect(why).toBeAbsent().expect(text("paused")).toExist();
+    show(queue).expect(why).toBeAbsent();
   });
 
   it("acts on a queue, a worker, an alert and the database", () => {

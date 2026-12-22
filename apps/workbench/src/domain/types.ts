@@ -353,6 +353,8 @@ export const RuntimeMetricsSchema = Schema.Struct({
 const ProviderPacingConfigSchema = Schema.Struct({ enabled: Schema.Boolean, reserveFloorPct: Schema.Number });
 
 export const ControlPlaneConfigSnapshotSchema = Schema.Struct({
+  /** After how many identical failures in a row a queue is slowed to one run at a time. */
+  alerts: Schema.Struct({ andonConsecutiveFailures: Schema.Number }),
   spend: Schema.Struct({
     enforced: Schema.Boolean,
     perRunMaxMillicents: NullableNumber,
