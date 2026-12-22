@@ -9,8 +9,9 @@ import { type FileHandle, open, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { Effect, Stream } from "effect";
 import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, recordStepOutput } from "@tx-agent-kit/factory-runs";
+import { type Artifact } from "@tx-agent-kit/sdk/protocol";
 import { putR2File } from "./adapters";
-import { type ArtifactSource, locatePublishedPath, type StoredRunFile } from "./artifacts";
+import { type ArtifactSource, locatePublishedPath } from "./artifacts";
 import type { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError, refuse } from "./use-case";
 
@@ -94,7 +95,7 @@ export const locateForWorker = (
 export const receiveRunFile = (
   deps: Pick<ControlPlaneDeps, "db" | "configStore" | "artifactsRoot" | "r2Config" | "runArtifacts">,
   upload: RunFileUpload,
-): Effect.Effect<StoredRunFile, ControlPlaneError> =>
+): Effect.Effect<Artifact, ControlPlaneError> =>
   Effect.gen(function* () {
     const { runId, workerId, attempt, name, body } = upload;
     if (!isSafeRunId(runId)) return yield* refuse("bad_request", "Unsafe run id");
@@ -129,7 +130,7 @@ export const receiveRunFile = (
         Effect.gen(function* () {
           const received = yield* receive(file, body, maxBytes);
           if (received.sha256 !== sha256) return yield* refuse("bad_request", "The file does not match its sha256");
-          const stored: StoredRunFile = { uri, sha256, mimeType, bytes: received.bytes };
+          const stored: Artifact = { uri, sha256, mimeType, bytes: received.bytes };
           // An artifact's bytes never change once recorded.
           const recorded = yield* deps.runArtifacts.listForRun(runId).pipe(Effect.mapError(fromDomainError));
           if (recorded.some((artifact) => artifact.uri === uri && artifact.sha256 !== sha256)) {

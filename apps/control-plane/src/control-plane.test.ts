@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { buildR2SignedRequest } from "@tx-agent-kit/application/control-plane";
-import { articleWorker, Enqueued, must, readJson, testServers } from "./test-http";
+import { must } from "@tx-agent-kit/testing/testing";
+import { articleWorker, Enqueued, readJson, testServers } from "./test-http";
 
 describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, AnnotationView)", () => {
   const { boot } = testServers();

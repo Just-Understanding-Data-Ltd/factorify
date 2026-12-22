@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import {
   findRunSession,
@@ -19,6 +18,7 @@ import {
   type SignalLimits,
 } from "@tx-agent-kit/factory-runs";
 import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
+import { newHexId } from "@tx-agent-kit/runtime";
 import type { SqliteDb } from "./db/sqlite";
 import type { ApprovalResolveInput } from "./schemas";
 import { fromDomainError, refuse } from "./use-case";
@@ -124,7 +124,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
                 const parentLastTurn = parentSessionId ? lastTurnIndex(db.orm, params.runId, parentSessionId) : undefined;
                 forkedFromTurn = params.forkFromTurn ?? parentLastTurn ?? 0;
               }
-              sessionId = `ses_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+              sessionId = newHexId("ses");
               nativeSessionId = "";
               openRunSession(db.orm, {
                 sessionId,
@@ -144,7 +144,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
                 mode === "fork" && forkedFromTurn !== null
                   ? forkedFromTurn + 1
                   : (lastTurnIndex(db.orm, params.runId, sessionId) ?? -1) + 1;
-              messageId = `msg_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+              messageId = newHexId("msg");
               insertAgentMessage(db.orm, {
                 id: messageId,
                 session_id: sessionId,

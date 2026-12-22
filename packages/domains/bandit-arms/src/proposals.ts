@@ -8,8 +8,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { OPEN_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
-import { countOf, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-
+import { type ControlPlaneSqlite, countOf, isJsonObject } from "@tx-agent-kit/runtime";
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
 
@@ -101,8 +100,6 @@ export const stampArmConfig = (
   const configHash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
   return { configJson: JSON.stringify({ ...canonical, role: marks.role, configHash, createdBy: marks.createdBy }), configHash };
 };
-
-const isJsonObject = Schema.is(Schema.JsonObject);
 
 /** The parent's settings with other instructions for one agent, and nothing else changed. */
 export const withInstructions = (parent: Schema.JsonObject, agent: string, instructions: string): Schema.JsonObject => {

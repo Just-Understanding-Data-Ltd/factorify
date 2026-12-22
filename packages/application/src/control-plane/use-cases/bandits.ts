@@ -21,7 +21,7 @@ import {
 import { factoryPassMark } from "@tx-agent-kit/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
-import { decodeJson, isJsonObject } from "../json";
+import { decodeJson, isJsonObject } from "@tx-agent-kit/runtime";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";

@@ -1,10 +1,10 @@
 /** `factorify worker start` against a control plane that only answers as each test says. */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { e2e, WORKER_TOKEN } from "@tx-agent-kit/worker/testing";
+import { fakeR2Config, openFakeR2, tempDir } from "@tx-agent-kit/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
 import { runWorkerCommand } from "./worker-start";
@@ -17,8 +17,7 @@ afterEach(async () => {
 
 /** A project folder with one workflow, an agent program on its PATH, and settings of its own. */
 const project = () => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-start-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir();
   const plugin = (name: string, code: string) => {
     mkdirSync(join(dir, "verticals", name), { recursive: true });
     writeFileSync(join(dir, "verticals", name, "index.mjs"), code);
@@ -137,23 +136,18 @@ describe("factorify worker start", () => {
   });
 
   it("sends finished files to its own R2, past the control plane", async () => {
-    const elsewhere = globalThis.fetch;
-    const sent: Array<string> = [];
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-      if (url.hostname !== "acc.r2.cloudflarestorage.com") return elsewhere(input, init);
-      sent.push(url.pathname);
-      return Promise.resolve(new Response(""));
-    });
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
     cleanups.push(() => void vi.unstubAllGlobals());
     const { env } = project();
     const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
     const lab = await openLab(verticals);
     await lab.push("pages", "run_page");
-    const r2 = { R2_ACCOUNT_ID: "acc", R2_BUCKET: "films", R2_ACCESS_KEY_ID: "id", R2_SECRET_ACCESS_KEY: "secret" };
+    const { accountId, bucket, accessKeyId, secretAccessKey } = fakeR2Config;
+    const settings = { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey };
     const stopping = new AbortController();
     const worker = runWorkerCommand(["start", "--verticals", verticals], {
-      env: { ...env, ...r2, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
+      env: { ...env, ...settings, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
       baseUrl: lab.base,
       print: () => undefined,
       stop: stopping.signal,
@@ -162,8 +156,8 @@ describe("factorify worker start", () => {
     stopping.abort();
     await worker;
     const { artifact } = await lab.entry("run_page", "page");
-    expect(artifact?.uri).toMatch(/^r2:\/\/films\/runs\/run_page\/attempt-1\//);
-    expect(sent).toEqual([artifact?.uri.replace("r2:/", "")]);
+    expect(artifact?.uri).toMatch(/^r2:\/\/media\/runs\/run_page\/attempt-1\//);
+    expect(r2.uploads()).toEqual([artifact?.uri.replace("r2://media/", "")]);
   }, 30_000);
 
   it("starts without a token when the settings cannot be read, and says so", async () => {

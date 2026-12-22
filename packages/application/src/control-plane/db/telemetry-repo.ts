@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
+import { newId } from "@tx-agent-kit/runtime";
 import { type AnnotationCreateInput, ControlPlaneError } from "../schemas";
 import { AnnotationRow, BanditArmRow, FactoryRow, RubricRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -36,7 +36,7 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
         const run = decodeRunFactory(db.raw.prepare(`SELECT factory_id FROM factory_runs WHERE id = ?`).get(input.runId));
         if (!run) return { _tag: "RunNotFound" as const };
         if (run.factory_id !== input.factoryId) return { _tag: "FactoryMismatch" as const, runFactoryId: run.factory_id };
-        const id = `ann_${randomUUID().slice(0, 12)}`;
+        const id = newId("ann");
         const ts = nowIso();
         db.raw
           .prepare(
@@ -100,7 +100,7 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
       readonly optimizer?: string;
       readonly configJson: string;
     }) => {
-      const id = `arm_${randomUUID().slice(0, 12)}`;
+      const id = newId("arm");
       const ts = nowIso();
       return db
         .run(

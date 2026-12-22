@@ -3,11 +3,11 @@ import { Effect, Exit, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@tx-agent-kit/config";
 import { requestRunCancel } from "@tx-agent-kit/factory-runs";
-import { failureOf, run } from "@tx-agent-kit/testing/testing";
+import { failureOf, parseJson, run } from "@tx-agent-kit/testing/testing";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";
 import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";
-import { fixedConfigStore, parseJson } from "./use-cases/testing";
+import { fixedConfigStore } from "./use-cases/testing";
 import { claimRun } from "./use-cases/workers";
 
 describe("parseCsvToItems", () => {

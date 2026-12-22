@@ -16,6 +16,7 @@ import {
 } from "@tx-agent-kit/factory-runs";
 import { workflowKey } from "@tx-agent-kit/sdk/protocol";
 import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
+import { decodeStrings } from "@tx-agent-kit/runtime";
 import type { ControlPlaneError } from "../schemas";
 import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -70,8 +71,6 @@ const decodeClaimCandidate = Schema.decodeUnknownSync(
     required_capabilities: Schema.NullOr(Schema.String),
   }),
 );
-
-const decodeNeeds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const SpendTotal = Schema.Array(Schema.Struct({ total: Schema.NullOr(Schema.Number) }));
 
@@ -186,7 +185,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     for (const row of queued) {
       const candidate = decodeClaimCandidate(row);
       if (!workflows.includes(workflowKey({ name: candidate.workflow_name, version: candidate.workflow_version }))) continue;
-      const required = Option.getOrElse(decodeNeeds(candidate.required_capabilities), () => []);
+      const required = Option.getOrElse(decodeStrings(candidate.required_capabilities), () => []);
       if (queueAdmits(candidate.queue_id) && hasCapabilities(capabilities, required)) return candidate;
     }
     return undefined;

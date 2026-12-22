@@ -42,7 +42,7 @@ const setup = async (storage: Partial<FactorifyConfig["storage"]> = {}, options:
   vi.stubGlobal("fetch", r2.fetch);
   const { db, deps: all } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
   const root = realpathSync(tempDir());
-  cleanups.push(() => Effect.runPromise(db.close()), r2.close);
+  cleanups.push(() => Effect.runPromise(db.close()));
   const artifactsRoot = join(root, "artifacts");
   const deps = { ...all, artifactsRoot, ...(options.r2 === false ? {} : { r2Config: fakeR2Config }) };
 
