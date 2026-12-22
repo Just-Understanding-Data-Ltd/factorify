@@ -68,7 +68,7 @@ max_per_day = 3      # for all factories together, by UTC day
 every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after every 20 finished runs
 ```
 
-The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-from-runs-that-went-wrong), which names the agents.
+The second is [`improve` on the factory](WORKFLOWS.md#trying-other-agents), which names the agents.
 
 Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
 
