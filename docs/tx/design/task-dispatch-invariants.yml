@@ -17,14 +17,14 @@ problem_definition: |
   - Fencing is optional: `attempt` is optional on renew and complete (schemas.ts:93, :193), so a call
     without it skips the attempt check. A completion after lease_expires_at is still accepted until the
     reaper runs (queues-andon.ts:407).
-  - A reclaimed run is claimable again at once, with no backoff, and a failed stage completion is
+  - A reclaimed run is claimable again at once, with no backoff, and a failed completion is
     always terminal: there is no retry policy beyond a constant attempt limit (execution-repo.ts:54).
   - Attempts leave no durable record: the worker of attempt n is lost when attempt n+1 claims, and
     reclaim emits one aggregate event, not one per run.
   - The renew response carries no cancellation flag and the worker ignores the TTL it returns; the
     worker retries non-retryable 4xx completions, misses an abort that arrives before the agent CLI
-    starts, drops spend when aborted, shares one agent workspace across attempts, skips an operator turn
-    that has only attachments, and can overrun launchd's stop timeout on shutdown.
+    starts, drops spend when aborted, skips an operator turn that has only attachments, and can overrun
+    launchd's stop timeout on shutdown.
   - The schedule ticker reads due schedules outside the firing transaction, so a pause between read
     and fire is ignored; missed slots after downtime fire however old they are; cancel_other cancels
     with no reason, events or propagation.
@@ -61,9 +61,9 @@ architecture: |
     (INV-DISPATCH-008).
   - packages/domains/hosts/src/worker-registry.ts: workerClaimProfile(db, workerId): status, registered
     capabilities, max_concurrency and the number of running leases it holds (INV-DISPATCH-006, 007).
-  - packages/domains/factories/src/stage-requirements.ts (new): stageCapabilities(stagesJson, stageId)
-    reads an optional `capabilities: string[]` on a stage of factories.stages_json; absent means any
-    worker (INV-DISPATCH-006).
+  - packages/application/src/control-plane/run-workflow: when a run is left for another worker, what
+    its next step needs is kept in factory_runs.required_capabilities; NULL means any worker
+    (INV-DISPATCH-006).
   - packages/domains/factory-runs/src/run-attempts.ts (new): openAttempt and closeAttempt on
     run_activities, one row per (run, attempt), activity_kind "attempt", idempotency_key
     "<runId>:attempt:<n>" (INV-DISPATCH-003).
@@ -78,7 +78,7 @@ architecture: |
     idempotency) (INV-DISPATCH-010, 011, 022).
   - packages/application/src/control-plane/worker-runtime.ts (new): the studio worker's pure runtime
     policy, re-exported from worker.ts: isRetryableStatus, nextRenewDelayMs, shutdownBudget,
-    spawnUnlessAborted, abortedAttemptReport, agentWorkspacePath, pendingOperatorTurn
+    spawnUnlessAborted, abortedAttemptReport, runFolderPath, pendingOperatorTurn
     (INV-DISPATCH-012..018). packages/worker/src/{worker-loop,client,agent-bridge,executors}.ts call it and
     keep no policy of their own.
   - packages/domains/factories/src/workflow-schedules.ts and schedule.ts: due recheck inside
@@ -119,8 +119,8 @@ architecture: |
 data_model: |
   ## No new tables
   Prefer existing columns: attempt records use run_activities, cancel requests use workflow_signals
-  (durable-execution-invariants), stage capability requirements live in factories.stages_json, and
-  run events use factory_events.
+  (durable-execution-invariants), what a run's next step needs is in factory_runs.required_capabilities,
+  and run events use factory_events.
 
   ## New column (additive, nullable)
   | Table | Column | Type | Constraints | Added by |
@@ -145,13 +145,12 @@ data_model: |
   | run_activities.status | running, completed, failed, cancelled, timed_out (existing literals) | Attempt outcome; lease loss closes it timed_out |
 
   ## JSON shapes (no column)
-  - factories.stages_json stage objects may carry `capabilities: string[]` (INV-DISPATCH-006).
   - WorkerCompleteInputSchema gains `retryable?: boolean` (default false) (INV-DISPATCH-010).
   - The renew response gains leaseExpiresAt and cancelRequested (INV-DISPATCH-005).
 
 invariants:
   - id: INV-DISPATCH-001
-    rule: "When a worker renews a lease, completes a stage, records an activity or awaits a signal, the control plane shall require the attempt number from its claim and shall refuse a request without one with bad_request, changing nothing."
+    rule: "When a worker renews a lease, completes an attempt, records an activity or awaits a signal, the control plane shall require the attempt number from its claim and shall refuse a request without one with bad_request, changing nothing."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
@@ -176,7 +175,7 @@ invariants:
     subsystem: leases
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts
   - id: INV-DISPATCH-006
-    rule: "When a worker claims, the control plane shall never lease it a run whose current stage declares a capability missing from the worker's registered capabilities (before the run's first stage: its first stage's for a factory whose stages say what does their work, else every stage's), and shall skip that run for the next claimable one."
+    rule: "When a worker claims, the control plane shall never lease it a run whose required_capabilities name one the worker did not register or has no room in, and shall skip that run for the next claimable one; a run that names none may go to any worker that has its workflow."
     enforcement: integration_test
     subsystem: workers
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
@@ -196,7 +195,7 @@ invariants:
     subsystem: retries
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-010
-    rule: "When a worker completes a stage with ok false and retryable true and the run's attempts are below max_attempts, the control plane shall requeue the run with the retry backoff and record the failure on the attempt (INV-STAGE-003 says which attempts count for a run with stages); when retryable is false or absent, or the limit is reached, it shall fail the run at once."
+    rule: "When a worker completes an attempt with ok false and retryable true and the run's attempts are below max_attempts, the control plane shall requeue the run with the retry backoff and record the failure on the attempt (INV-WF-010 says which attempts count); when retryable is false or absent, or the limit is reached, it shall fail the run at once."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
@@ -231,12 +230,12 @@ invariants:
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
   - id: INV-DISPATCH-017
-    rule: "When the worker prepares an agent workspace, the runtime policy shall key it by run id and attempt number, so two attempts of one run never share a workspace, and shall refuse an unsafe run id."
+    rule: "When the worker prepares the folder a run's steps work in, the runtime policy shall key it by run id alone, so a later step or attempt finds the files an earlier one left and no two runs share a folder, and shall refuse an unsafe run id."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
   - id: INV-DISPATCH-018
-    rule: "When a run's latest message is an operator turn with attachments and no text, the worker runtime shall treat it as a pending turn to execute, and shall not report the stage passed without executing it."
+    rule: "When the latest message of a run is an operator's with attachments and no text, the worker runtime shall treat it as a turn that waits for an answer, and shall not finish the step that asks the agent without giving it one."
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: packages/application/src/control-plane/worker-runtime.test.ts
@@ -282,13 +281,13 @@ invariants:
     test_ref: packages/application/src/control-plane/queues-andon.test.ts
 
 failure_modes:
-  - "A GPU-only stage is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
+  - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
   - "A worker that over-polls, or a queue with a spend cap, takes more runs than allowed. Prevented by INV-DISPATCH-007 and 008."
   - "A worker paused by a long GC completes after its lease expired, racing the next holder. Prevented by INV-DISPATCH-002 and 011."
-  - "A crashing stage is reclaimed and reclaimed again in a tight loop, burning all five attempts in minutes. Prevented by INV-DISPATCH-009."
+  - "A crashing run is reclaimed and reclaimed again in a tight loop, burning all five attempts in minutes. Prevented by INV-DISPATCH-009."
   - "An operator cancels a running run and the worker vanishes: the reaper would requeue it. Prevented by INV-DISPATCH-004."
   - "The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012."
-  - "Renewal runs every 30 seconds against a 15 second TTL and the lease lapses mid-stage. Prevented by INV-DISPATCH-013."
+  - "Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013."
   - "launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014."
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
   - "After a weekend outage a schedule fires a stale Friday slot on Monday. Prevented by INV-DISPATCH-020."
@@ -296,8 +295,8 @@ failure_modes:
   - "Migration risk: not_before is missing on an existing database. ensureColumns is idempotent and the column is nullable, so older rows stay claimable."
 
 edge_cases:
-  - "A worker that registered no capabilities can only take stages that declare none."
-  - "A stage that declares capabilities [] is treated like a stage that declares none."
+  - "A worker that registered no capabilities can only take runs whose next step needs none."
+  - "A step whose needs are an empty list is treated like a step without needs."
   - "A queue whose spend_cap_millicents is NULL has no cap; a cap of 0 admits nothing."
   - "max_concurrency counts only status running, not queued or waiting-human-review runs."
   - "not_before equal to now is claimable; a resume clears not_before."
@@ -310,7 +309,7 @@ edge_cases:
   - "Retention runs in bounded batches so one sweep never holds the write lock for long."
 
 work_breakdown:
-  - description: "Slice DS1, claim and leases (INV-DISPATCH-001 to 009). Files: packages/application/src/control-plane/db/execution-repo.ts and execution-repo.test.ts (new); db/enterprise-repo.ts (renewWorkerLease removed, callers moved); db/migrations.ts (not_before entry and idx_runs_claimable only); use-cases/workers.ts and use-cases/workers.test.ts (new); schemas.ts (worker input schemas only); packages/domains/queues/src/control-plane-queues.ts; packages/domains/hosts/src/worker-registry.ts; packages/domains/factories/src/stage-requirements.ts (new); packages/domains/factory-runs/src/run-attempts.ts (new) and retry-policy.ts (new); packages/config ([retries] section only). Depends on durable slice DR1a (transitionRun) and DR1b (pendingCancelRequest). Removes execution-repo.ts from the INV-DUR-004 allowlist."
+  - description: "Slice DS1, claim and leases (INV-DISPATCH-001 to 009). Files: packages/application/src/control-plane/db/execution-repo.ts and execution-repo.test.ts (new); db/enterprise-repo.ts (renewWorkerLease removed, callers moved); db/migrations.ts (not_before entry and idx_runs_claimable only); use-cases/workers.ts and use-cases/workers.test.ts (new); schemas.ts (worker input schemas only); packages/domains/queues/src/control-plane-queues.ts; packages/domains/hosts/src/worker-registry.ts; packages/domains/factory-runs/src/run-attempts.ts (new) and retry-policy.ts (new); packages/config ([retries] section only). Depends on durable slice DR1a (transitionRun) and DR1b (pendingCancelRequest). Removes execution-repo.ts from the INV-DUR-004 allowlist."
   - description: "Slice DS2, completion and push (INV-DISPATCH-010, 011, 022). Files: packages/application/src/control-plane/queues-andon.ts (pushBatch and completeWorkerRun only; the durable slice DR3 owns spawnChildWorkflow) and queues-andon.test.ts. Depends on DS1 (retry-policy.ts, run-attempts.ts) and durable slices DR1a and DR1b (completion resolves a pending cancel request to cancelled). Removes queues-andon.ts from the INV-DUR-004 allowlist."
   - description: "Slice DS3, studio worker runtime policy (INV-DISPATCH-012 to 018). Files: packages/application/src/control-plane/worker-runtime.ts (new) and worker-runtime.test.ts (new), worker.ts (re-exports); packages/worker/src/index.ts, client.ts, agent-bridge.ts and executors.ts consume the policy and keep none of their own. Depends on DS1 for the renew response shape; can start against the documented shape."
   - description: "Slice DS4, schedules, maintenance, retention and read-only queries (INV-DISPATCH-019 to 021, 023 to 025). Files: packages/domains/factories/src/workflow-schedules.ts and schedule.ts; packages/application/src/control-plane/db/workflow-schedules.test.ts; packages/domains/factory-runs/src/run-retention.ts (new); packages/application/src/control-plane/db/run-retention.test.ts (new); packages/application/src/control-plane/maintenance.ts (new); apps/control-plane/src/index.ts (reaper body replaced by one sweepControlPlane call); packages/application/src/control-plane/use-cases/read-only.test.ts (new); packages/config ([schedules] and [retention] sections only). Depends on durable slice DR1b (requestRunCancel, timeOutExpiredRuns)."
@@ -345,7 +344,7 @@ testing_strategy: |
   | INV-DISPATCH-001, 005 | packages/application/src/control-plane/use-cases/workers.test.ts | missing attempt is bad_request; renew answer carries TTL, expiry and cancelRequested |
   | INV-DISPATCH-002..004, 006..009 | packages/application/src/control-plane/db/execution-repo.test.ts | expiry boundary; attempt rows and per-run events; cancel on reclaim; capability, worker and queue filters; not_before honoured |
   | INV-DISPATCH-010, 011, 022, 026 | packages/application/src/control-plane/queues-andon.test.ts | retryable requeue with backoff; late completion refused with spend once; duplicate runId answered; a failed input can be pushed again |
-  | INV-DISPATCH-012..018 | packages/application/src/control-plane/worker-runtime.test.ts | status table for retries; renew delay at TTL/3; stop budget at or under 19 s; spawn never called after abort; aborted cost reported once; workspace per attempt; attachment-only turn pending |
+  | INV-DISPATCH-012..018 | packages/application/src/control-plane/worker-runtime.test.ts | status table for retries; renew delay at TTL/3; stop budget at or under 19 s; spawn never called after abort; aborted cost reported once; one folder for each run; attachment-only turn pending |
   | INV-DISPATCH-019..021 | packages/application/src/control-plane/db/workflow-schedules.test.ts | pause between read and fire creates nothing; stale slot skipped; cancel_other events and requests |
   | INV-DISPATCH-023 | packages/application/src/control-plane/use-cases/read-only.test.ts | checksum of every table equal before and after each GET use case |
   | INV-DISPATCH-024, 025 | packages/application/src/control-plane/db/run-retention.test.ts | open-run rows survive; old closed-run rows pruned; UPDATE and DELETE on factory_events and audit_log raise |

@@ -7,7 +7,6 @@ import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { entryDrawing } from "@wb/components/workflows/entry-graph-view";
 import { GraphCanvas } from "@wb/components/workflows/graph-canvas";
-import { declaredStageIds } from "@wb/domain/dag-layout";
 import type { FactoryRow } from "@wb/domain/types";
 import { fmtDateTime } from "@wb/lib/format";
 import { FactoryShapeQuery } from "@wb/queries";
@@ -18,7 +17,7 @@ const ShapeMsg = UiSchema.TaggedEnum({
   OpenEntry: { runId: Schema.String, name: Schema.String },
 });
 
-/** What a workflow does, as its factory's latest run shows it: code has no list of stages to draw. */
+/** What a workflow does, as its factory's latest run shows it: code has no list of steps to draw. */
 export const FactoryShape = Html.component({
   name: "FactoryShape",
   props: Schema.Struct({ factoryId: Schema.String }),
@@ -64,7 +63,7 @@ export const FactoryShape = Html.component({
   },
 });
 
-/** Every factory, with the workflow or the stages that carry out its runs. */
+/** Every factory, with the workflow that carries out its runs. */
 export const FactoriesCard = <Msg>(h: Html.H<Msg>, opts: { readonly factories: ReadonlyArray<FactoryRow> }) =>
   Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
     CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children(`Factories (${opts.factories.length})`)),
@@ -83,9 +82,7 @@ export const FactoriesCard = <Msg>(h: Html.H<Msg>, opts: { readonly factories: R
                   h.span.class("font-medium").children(factory.name),
                   h.span.class("font-mono text-[11px] text-muted-foreground").children(factory.id),
                   workflow === null
-                    ? declaredStageIds(factory.stages_json).map((id) =>
-                        Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).key(id).children(id),
-                      )
+                    ? h.span.class("text-[11px] text-amber-300").children("No workflow, so it can take no runs")
                     : Badge(h, {
                         variant: "outline",
                         class: "font-mono text-[10px] bg-violet-500/15 text-violet-300 border-violet-500/35",

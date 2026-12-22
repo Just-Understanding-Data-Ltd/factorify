@@ -6,9 +6,10 @@ import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
 import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
 import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
-import { entry, stageRunData, worker, workflowRunData } from "./testing/fixtures";
+import { entry, olderRunData, worker, workflowRunData } from "./testing/fixtures";
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
+import { currentStep } from "./domain/run-status";
 import { ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { AnnotateDetailPanel } from "./pages/annotate-page";
@@ -20,6 +21,15 @@ const button = (name: string | RegExp) => role("button", { name });
 
 const open = (data: WorkflowHierarchyData, props: { readonly tab?: string; readonly stage?: string } = {}) =>
   HtmlScene.start(WorkflowDetailPage, { runId: data.run.id, ...props }).loaded("hierarchy", data);
+
+/** What names the machinery underneath, in a text, a hint or a placeholder. */
+const machinery = Locator.make("the words of the machinery", (root) =>
+  Locator.elements(root).filter((node) =>
+    [Locator.textOf(node), node.attrs?.["title"], node.attrs?.["placeholder"], node.attrs?.["aria-label"]].some((words) =>
+      /\bstages?\b|\bDAG\b|effect\/workflow|Durable/i.test(String(words ?? "")),
+    ),
+  ),
+);
 
 /** What a command's answer turns into; a scene compares only what was asked. */
 const Answered = UiSchema.TaggedEnum({ Answered: {} });
@@ -79,7 +89,7 @@ const reviewed: RunDetailData = {
   },
 };
 
-describe("the page of a typed workflow's run", () => {
+describe("a run's page", () => {
   it("names the workflow, and lists each entry with who did it and what came of it", () => {
     open(waiting)
       .expect(text("article@1")).toExist()
@@ -147,6 +157,34 @@ describe("the page of a typed workflow's run", () => {
       .expectHas(rewind("draft-1", "Shorter"));
   });
 
+  // Rewinding from the list used to send whatever note was left typed on the graph.
+  it("sends the note typed on the graph only from the graph", () => {
+    open(waiting, { tab: "dag" })
+      .click(attr("data-graph-node", "draft-1"))
+      .type(HtmlLocator.label("Note for draft-1"), "Shorter")
+      .click(attr("data-workflow-tab", "compact"))
+      .click(row("draft-1@5"))
+      .click(button("Rewind to draft-1"))
+      .expectHas(rewind("draft-1"));
+  });
+
+  // A double click used to send the run back twice.
+  it("sends no second rewind while one is under way", () => {
+    open(waiting)
+      .click(row("draft-1@5"))
+      .click(button("Rewind to draft-1"))
+      .keepPending(rewind("draft-1"))
+      .click(button("Rewinding..."))
+      .expectExact(rewind("draft-1"));
+  });
+
+  it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
+    const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
+    for (const tab of ["compact", "timeline", "history", "dag"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
+    shown.click(button(/^Signal/)).expect(attr("data-signal-modal")).toExist().expect(machinery).toBeAbsent();
+    open(waiting).click(button(/^Customize/)).expect(attr("data-customize-wf-view-modal")).toExist().expect(machinery).toBeAbsent();
+  });
+
   it("shows a reviewer what the workflow asks them to look at, beside the wait and in the entry", () => {
     const review = (show: Schema.Json) => workflowRunData([entry("approve", 1, null, { kind: "review", status: "waiting", show })]);
     open(review("The draft to approve"))
@@ -159,7 +197,7 @@ describe("the page of a typed workflow's run", () => {
       .expect(text("The draft to approve")).toExist();
   });
 
-  it("offers the finished entries, not stages, to a reviewer who sends the run back", () => {
+  it("offers the finished entries to a reviewer who sends the run back", () => {
     const rewindTo = HtmlLocator.label("Rewind to");
     const scene = open(waiting).click(button(/Signal/));
     scene.expect(Locator.tag("option").pipe(inside(rewindTo))).toHaveCount(4);
@@ -176,16 +214,75 @@ describe("the page of a typed workflow's run", () => {
   });
 });
 
-describe("the page of a JSON-stage run", () => {
-  it("still draws its stages and shows nothing of entries", () => {
-    const data = stageRunData(["outline", "write", "judge"], { manifest_json: "{}", status: "sleeping", current_stage: "write" });
-    open(data, { tab: "dag" }).expect(attr("data-graph-node")).toHaveCount(3).expect(attr("data-run-waits")).toBeAbsent();
-    open(data).expect(attr("data-entry")).toBeAbsent().expect(text("article@1")).toBeAbsent();
+describe("the page of a run from before workflows were code", () => {
+  const activity: WorkflowHierarchyData["activities"][number] = {
+    id: "act_1",
+    run_id: "run_1",
+    stage_id: "write",
+    activity_name: "write",
+    activity_kind: "agent",
+    attempt: 1,
+    status: "completed",
+    worker_id: "studio-1",
+    session_id: null,
+    child_run_id: null,
+    idempotency_key: null,
+    scheduled_at: "2026-12-21T07:00:00Z",
+    started_at: "2026-12-21T07:00:00Z",
+    completed_at: "2026-12-21T07:00:05Z",
+    duration_ms: 5000,
+    input_json: "{}",
+    output_json: '{"words":900}',
+    failure_json: null,
+    cost_millicents: 0,
+    created_at: "2026-12-21T07:00:00Z",
+    updated_at: "2026-12-21T07:00:05Z",
+  };
+  const span: WorkflowHierarchyData["spans"][number] = {
+    id: "sp_1",
+    trace_id: "t",
+    span_id: "s",
+    parent_span_id: null,
+    run_id: "run_1",
+    stage_id: "judge",
+    stage_kind: "eval",
+    started_at: "2026-12-21T07:00:06Z",
+    ended_at: "2026-12-21T07:00:08Z",
+    duration_ms: 2000,
+    status: "ok",
+    worker_id: "studio-1",
+    session_id: null,
+    cost_millicents: 0,
+    metadata_json: "{}",
+  };
+  const older = olderRunData({ current_stage: "judge" }, { activities: [activity], spans: [span] });
+
+  it("shows its activities and spans, and no graph even when a link asks for one", () => {
+    open(older, { tab: "dag" })
+      .expect(attr("data-workflow-tab")).toHaveCount(3)
+      .expect(attr("data-workflow-tab", "compact")).toHaveText(/Activities.*2/)
+      .expect(attr("data-graph-node")).toBeAbsent()
+      .expect(text("write")).toExist()
+      .expect(text("judge")).toExist();
+  });
+
+  it("offers nothing that would carry on with it", () => {
+    open(older)
+      .click(text("write · studio-1"))
+      .expect(text("Step: write")).toExist()
+      .expect(button(/Resume|Rewind|Signal|Spawn/)).toBeAbsent()
+      .expect(machinery).toBeAbsent();
+  });
+});
+
+describe("where a run is, in a list", () => {
+  it("is its step, and nothing before the first one", () => {
+    expect(["draft-1", "approve", "", "queued"].map((current_stage) => currentStep({ current_stage }))).toEqual(["draft-1", "approve", null, null]);
   });
 });
 
 describe("the factories card", () => {
-  const factory = (id: string, over: Partial<FactoryRow>): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", stages_json: "[]", ...over });
+  const factory = (id: string, over: Partial<FactoryRow>): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", ...over });
   const card = (rows: ReadonlyArray<FactoryRow>) =>
     HtmlScene.start(
       Html.component({ name: "Card", model: Schema.Struct({}), message: Answered }).make({
@@ -196,13 +293,13 @@ describe("the factories card", () => {
       {},
     );
 
-  it("names a factory's workflow and version, or lists its stages", () => {
+  it("names a factory's workflow and version, or says that it has none", () => {
     card([
       factory("articles", { workflow_name: "article", workflow_version: 2 }),
-      factory("clips", { stages_json: '[{"id":"cut"},{"id":"render"}]' }),
+      factory("clips", { workflow_name: null, workflow_version: null }),
     ])
       .expect(attr("data-factory", "articles")).toHaveText(/workflow article@2/)
-      .expect(attr("data-factory", "clips")).toHaveText(/cut.*render/);
+      .expect(attr("data-factory", "clips")).toHaveText(/No workflow, so it can take no runs/);
   });
 
   it("draws a workflow's latest run, which opens on a click, and says so when there is none", () => {
@@ -239,13 +336,23 @@ describe("the control plane client", () => {
   const read = <A, E>(use: (api: import("./lib/api-client").ControlPlaneClientShape) => Effect.Effect<A, E>) =>
     Effect.runPromise(ControlPlaneClient.use(use).pipe(Effect.provide(ControlPlaneClientLive)));
 
-  it("reads a typed workflow's entries, and the workers that could run it, with the run", async () => {
+  it("reads a run's entries, and the workers that could run it, with the run", async () => {
     const asked = serve(waiting);
     const data = await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }));
     expect(data.workflowRun).toEqual(waiting.workflowRun);
     expect([...asked].sort()).toEqual(["/v1/runs/run_1/entries", "/v1/runs/run_1/hierarchy", "/v1/workers"]);
     const { latest } = await read((api) => api.getLatestWorkflowRun("articles"));
     expect(latest?.entries).toEqual(article);
+  });
+
+  it("reads the answers of a control plane that still sends stages and of one that no longer does", async () => {
+    const run = { ...olderRunData(), stagesJson: '[{"id":"write"}]', journal: [], activitiesByStage: {} };
+    const factory = { id: "clips", name: "Clips", version: "1", output_type: "video/mp4", workflow_name: null, workflow_version: null };
+    for (const [hierarchy, row] of [[run, { ...factory, stages_json: "[]" }], [olderRunData(), factory]] as const) {
+      vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row] } : hierarchy)));
+      expect(await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
+      expect(await read((api) => api.listFactories())).toEqual([factory]);
+    }
   });
 
   it("reads what a reviewer is asked to look at with the run they annotate", async () => {
@@ -257,8 +364,8 @@ describe("the control plane client", () => {
     expect((await read((api) => api.getRunDetail("run_1"))).toReview).toEqual([{ name: "approve", text: '{"score":91}' }]);
   });
 
-  it("asks for no entries of a JSON-stage run", async () => {
-    const asked = serve(stageRunData(["write"]));
+  it("asks for no entries of a run from before workflows were code", async () => {
+    const asked = serve(olderRunData());
     const data = await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }));
     expect(data.workflowRun).toBeUndefined();
     expect(asked).toEqual(["/v1/runs/run_1/hierarchy"]);

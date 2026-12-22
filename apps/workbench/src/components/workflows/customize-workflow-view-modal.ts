@@ -36,18 +36,17 @@ export const DEFAULT_WORKFLOW_VIEW: WorkflowDetailViewConfig = {
 };
 
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [
-  { id: "compact", label: "Compact" },
+  { id: "compact", label: "Entries" },
   { id: "timeline", label: "Timeline" },
   { id: "history", label: "Event History" },
-  { id: "dag", label: "DAG Graph" },
+  { id: "dag", label: "Graph" },
 ];
 
 const TOGGLE_SECTIONS: ReadonlyArray<{ readonly id: WorkflowViewSectionId; readonly label: string }> = [
   { id: "input_results", label: "Input and Results" },
-  { id: "relationships", label: "Relationships & Sub-Workflows" },
-  { id: "pending_activities", label: "Pending Activities" },
+  { id: "relationships", label: "Parent & Child Runs" },
   { id: "custom_panels", label: "Custom Panels" },
-  { id: "history_tabs", label: "History & DAG Tabs" },
+  { id: "history_tabs", label: "History & Graph Tabs" },
 ];
 
 export const formatMetaFieldsDraft = (
@@ -184,15 +183,13 @@ export const CustomizeWorkflowViewModal = <Msg>(
       ),
 
       h.div.class("space-y-1.5").children(
-        h.div.class("text-[11px] font-medium text-muted-foreground").children("Header & Stage Actions"),
+        h.div.class("text-[11px] font-medium text-muted-foreground").children("Header Actions"),
         h.div.class("grid grid-cols-2 sm:grid-cols-3 gap-2").children(
           (
             [
               ["sendSignal", "Send Signal"],
               ["agentThread", "Agent Thread"],
               ["annotate", "Annotate"],
-              ["spawnSubWorkflow", "Spawn Sub-WF"],
-              ["resumeFromStage", "Resume Stage"],
             ] as const
           ).map(([key, label]) =>
             h.label

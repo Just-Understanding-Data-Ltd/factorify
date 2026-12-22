@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { declaredStageIds } from "./domain/dag-layout";
 import { currentEntries, doneAgainWith, entryDurationMs, entryInFocus, entrySignals, entryTimelineItems, forgottenEntries, outcomeText, pinnedWorkflow } from "./domain/run-entries";
 import { describeWaits } from "./domain/run-waiting";
 import { buildTimelineBars } from "./domain/workflow-history";
@@ -10,7 +9,7 @@ import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 const names = (entries: ReadonlyArray<RunEntry>) => entries.map(({ name }) => name);
 
 describe("a typed workflow's entries", () => {
-  it("tells a run of a typed workflow from one of JSON stages by its manifest", () => {
+  it("tells a run of a workflow from one made before them by its manifest", () => {
     expect(pinnedWorkflow('{"workflow":{"name":"article","version":2},"title":"x"}')).toEqual({ name: "article", version: 2 });
     for (const manifest of ["{}", "", "not json", '{"workflow":"article"}']) expect(pinnedWorkflow(manifest), manifest).toBeNull();
   });
@@ -116,12 +115,5 @@ describe("what a run waits for", () => {
     const reply = entry("reply", 1, null, { kind: "signal", status: "waiting" });
     expect(waits([reply], { run: { status: "running" }, workers: [] })).toEqual(["The signal reply"]);
     for (const status of ["passed", "failed", "cancelled"]) expect(waits([reply], { run: { status }, workers: [] }), status).toEqual([]);
-  });
-});
-
-describe("a factory's stages", () => {
-  it("are those it declares, and none are made up", () => {
-    expect(declaredStageIds('[{"id":"draft"},{"kind":"eval"}]')).toEqual(["draft", "stage-2"]);
-    expect(declaredStageIds("[]")).toEqual([]);
   });
 });

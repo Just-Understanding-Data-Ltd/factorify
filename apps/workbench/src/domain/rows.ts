@@ -59,8 +59,7 @@ export const FactoryRowSchema = Schema.Struct({
   name: Schema.String,
   version: Schema.String,
   output_type: Schema.String,
-  stages_json: Schema.String,
-  /** The typed workflow that carries out its runs; both null for a factory of JSON stages. */
+  /** The workflow that carries out its runs; both null for a factory saved without one. */
   workflow_name: Schema.optionalKey(NullableString),
   workflow_version: Schema.optionalKey(NullableNumber),
   /** The workflow's named agents. Absent from an older control plane. */

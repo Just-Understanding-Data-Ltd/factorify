@@ -187,6 +187,19 @@ describe("pnpm factorify", () => {
     expect(r.firstBody()).toMatchObject({ factoryId: "example-short" });
   });
 
+  it("runs resume carries on where the run failed, or goes back to the step --from names", async () => {
+    const r = bodyRecorder();
+    expect((await runFactorifyCli(["runs", "resume", "run_1"], r)).exitCode).toBe(0);
+    expect((await runFactorifyCli(["runs", "resume", "run_1", "--from", "draft"], r)).exitCode).toBe(0);
+    expect(r.bodies.map(({ path, body }) => [path, parseJson(body)])).toEqual([
+      ["/v1/runs/run_1/resume", { invalidateDownstream: true }],
+      ["/v1/runs/run_1/resume", { fromStage: "draft", invalidateDownstream: true }],
+    ]);
+
+    expect((await runFactorifyCli(["runs", "resume", "run_1", "--from"], r)).exitCode).toBe(2);
+    expect(r.bodies).toHaveLength(2);
+  });
+
   // 'bandits decay --factory=example-short' read no factory and decayed every factory.
   it("accepts --flag=value, and refuses a scoping flag with no value", async () => {
     const r = bodyRecorder();

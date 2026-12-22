@@ -13,6 +13,7 @@ import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
+import { currentStep } from "@wb/domain/run-status";
 import type { DashboardSnapshotData } from "@wb/domain/types";
 import { formatWorkbenchError } from "@wb/domain/errors";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
@@ -359,7 +360,7 @@ const renderDashboardContent = (
               TableHead(h).children("Run ID"),
               TableHead(h).children("Title"),
               TableHead(h).children("Factory"),
-              TableHead(h).children("Stage"),
+              TableHead(h).children("Step"),
               TableHead(h).children("Status"),
               TableHead(h).children("Duration"),
             ),
@@ -373,7 +374,7 @@ const renderDashboardContent = (
                   TableCell(h, { class: "font-mono text-xs text-sky-400" }).children(r.id),
                   TableCell(h, { class: "text-xs max-w-[240px] truncate" }).children(r.title),
                   TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(r.factory_id),
-                  TableCell(h, { class: "font-mono text-xs" }).children(r.current_stage),
+                  TableCell(h, { class: "font-mono text-xs" }).children(currentStep(r) ?? "-"),
                   TableCell(h).children(StatusBadge(h, r.status)),
                   TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(
                     fmtDuration(Math.max(0, Date.parse(r.updated_at) - Date.parse(r.created_at))),

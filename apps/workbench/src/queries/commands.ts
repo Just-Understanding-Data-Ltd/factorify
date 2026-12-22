@@ -331,10 +331,9 @@ export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewC
 export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {
   args: {
     runId: Schema.String,
-    fromStage: Schema.String,
+    fromStage: optStr,
     invalidateDownstream: optBool,
     note: optStr,
-    nodeInputsJson: optStr,
     mode: Schema.optional(Schema.Literals(["resume", "fork"])),
     prompt: optStr,
     attachmentIds: Schema.optional(Schema.Array(Schema.String)),
@@ -352,10 +351,9 @@ export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workb
       return (args) =>
         api.resumeRun({
           runId: args.runId,
-          fromStage: args.fromStage,
+          ...(args.fromStage ? { fromStage: args.fromStage } : {}),
           ...(args.invalidateDownstream !== undefined ? { invalidateDownstream: args.invalidateDownstream } : {}),
           ...(args.note ? { note: args.note } : {}),
-          ...(args.nodeInputsJson ? { nodeInputsJson: args.nodeInputsJson } : {}),
           ...(args.mode ? { mode: args.mode } : {}),
           ...(args.prompt ? { prompt: args.prompt } : {}),
           ...(args.attachmentIds ? { attachmentIds: args.attachmentIds } : {}),
@@ -377,7 +375,6 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
       payloadJson: optStr,
       sender: optStr,
       note: optStr,
-      stageId: optStr,
       wakeRun: Schema.optional(Schema.Boolean),
     },
     success: ApiAckResponseSchema,
@@ -395,7 +392,6 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
           ...(args.payloadJson !== undefined ? { payloadJson: args.payloadJson } : {}),
           ...(args.sender !== undefined ? { sender: args.sender } : {}),
           ...(args.note !== undefined ? { note: args.note } : {}),
-          ...(args.stageId !== undefined ? { stageId: args.stageId } : {}),
           ...(args.wakeRun !== undefined ? { wakeRun: args.wakeRun } : {}),
         });
     }),
@@ -425,30 +421,6 @@ export class CompactSessionCommand extends Command.Service<CompactSessionCommand
           ...(args.sessionId ? { sessionId: args.sessionId } : {}),
           ...(args.stageId ? { stageId: args.stageId } : {}),
         });
-    }),
-  );
-}
-
-
-export class SpawnChildWorkflowCommand extends Command.Service<SpawnChildWorkflowCommand>()(
-  "workbench/SpawnChildWorkflow",
-  {
-    args: {
-      parentRunId: Schema.String,
-      parentStageId: Schema.String,
-      factoryId: Schema.String,
-      title: Schema.String,
-      payloadJson: Schema.String,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [RunDetailTag, WorkflowsTag, DashboardTag],
-  },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ControlPlaneClient;
-      return (args) => api.spawnChildWorkflow(args);
     }),
   );
 }

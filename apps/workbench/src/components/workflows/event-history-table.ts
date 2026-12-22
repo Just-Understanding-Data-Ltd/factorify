@@ -31,7 +31,7 @@ export const EventHistoryTable = <Msg>(
         class: "h-8 max-w-xs text-xs",
         props: { value: opts.search },
         onUpdate: ({ value }) => opts.onSearch(value),
-      }).attr("placeholder", "Filter event type, stage, actor, or payload..."),
+      }).attr("placeholder", "Filter event type, step, actor, or payload..."),
       h.div.class("flex items-center gap-2").children(
         Button(h, { variant: "outline", size: "xs" })
           .on("click", () => opts.onToggleSort)
@@ -64,7 +64,7 @@ export const EventHistoryTable = <Msg>(
               TableHead(h).children("#"),
               TableHead(h).children("Time"),
               TableHead(h).children("Event Type"),
-              TableHead(h).children("Stage"),
+              TableHead(h).children("Step"),
               TableHead(h).children("Actor"),
             ),
           ),

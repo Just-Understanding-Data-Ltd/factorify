@@ -6,7 +6,7 @@ import type { TimelineItem } from "./workflow-history";
 
 const PinnedWorkflowSchema = Schema.Struct({ workflow: Schema.optionalKey(WorkflowRefSchema) });
 
-/** The workflow a run is pinned to, or null for a run of JSON stages. */
+/** The workflow a run is pinned to, or null for a run from before workflows were code. */
 export const pinnedWorkflow = (manifestJson: string): WorkflowRef | null =>
   parseJsonSafe(PinnedWorkflowSchema, manifestJson, {}).workflow ?? null;
 

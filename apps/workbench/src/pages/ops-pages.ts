@@ -103,7 +103,7 @@ export const EventsPage = Html.component({
             },
             {
               id: "run",
-              header: "Run / Stage",
+              header: "Run / Step",
               sortValue: (e) => e.run_id ?? "",
               render: ({ run_id: runId, stage_id: stageId }) =>
                 runId
@@ -157,7 +157,7 @@ const SessionsMsg = UiSchema.TaggedEnum({
   SortChanged: { key: Schema.String, dir: Schema.Literals(["asc", "desc"]) },
   PageChanged: { page: Schema.Number },
   PageSizeChanged: { pageSize: Schema.Number },
-  OpenSessionInWorkflow: { runId: Schema.String, stageId: Schema.String, sessionId: Schema.String },
+  OpenSessionInWorkflow: { runId: Schema.String, stageId: Schema.NullOr(Schema.String), sessionId: Schema.String },
 });
 
 export const SessionsPage = Html.component({
@@ -191,7 +191,7 @@ export const SessionsPage = Html.component({
       OpenSessionInWorkflow: ({ runId, stageId, sessionId }) =>
         $.run(
           navigatePush(
-            WorkbenchRoute.WorkflowDetail({ params: { runId }, search: { tab: "dag", stage: stageId, session: sessionId } }),
+            WorkbenchRoute.WorkflowDetail({ params: { runId }, search: { tab: "dag", ...(stageId ? { stage: stageId } : {}), session: sessionId } }),
           ),
         ),
     }),
@@ -245,10 +245,10 @@ export const SessionsPage = Html.component({
             },
             {
               id: "run",
-              header: "Run / Stage",
+              header: "Run / Step",
               sortValue: (s) => s.run_id ?? "",
               cellClass: "font-mono text-xs text-muted-foreground max-w-[220px] truncate",
-              render: (s) => `${s.run_id ?? "-"} / ${s.stage_id ?? "-"}`,
+              render: (s) => [s.run_id ?? "-", ...(s.stage_id ? [s.stage_id] : [])].join(" / "),
             },
             {
               id: "thread",
@@ -260,7 +260,7 @@ export const SessionsPage = Html.component({
                       .on("click", () =>
                         SessionsMsg.OpenSessionInWorkflow({
                           runId,
-                          stageId: stageId ?? "generate",
+                          stageId,
                           sessionId,
                         }),
                       )

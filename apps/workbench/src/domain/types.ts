@@ -160,18 +160,6 @@ const AgentMessageRowSchema = Schema.Struct({
 });
 export type AgentMessageRow = typeof AgentMessageRowSchema.Type;
 
-const JournalRowSchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  activity_name: Schema.String,
-  idempotency_key: Schema.String,
-  status: Schema.String,
-  result_json: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-});
-export type JournalRow = typeof JournalRowSchema.Type;
-
 const RunSpanRowSchema = Schema.Struct({
   id: Schema.String,
   trace_id: Schema.String,
@@ -423,10 +411,7 @@ const runHierarchyFields = {
   run: RunRowSchema,
   breadcrumb: Schema.Array(BreadcrumbNodeSchema),
   childrenTree: Schema.Array(ChildWorkflowNodeSchema),
-  stagesJson: Schema.String,
-  journal: Schema.Array(JournalRowSchema),
   activities: Schema.Array(RunActivityRowSchema),
-  activitiesByStage: Schema.Record(Schema.String, Schema.Array(RunActivityRowSchema)),
   spans: Schema.Array(RunSpanRowSchema),
   events: Schema.Array(FactoryEventRowSchema),
   sessions: Schema.Array(SessionRowSchema),
@@ -441,7 +426,7 @@ export const RunHierarchyResponseSchema = Schema.Struct(runHierarchyFields);
 
 export const WorkflowHierarchyDataSchema = Schema.Struct({
   ...runHierarchyFields,
-  /** Absent for a run of JSON stages. */
+  /** Absent for a run from before workflows were code. */
   workflowRun: Schema.optionalKey(WorkflowRunSchema),
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;

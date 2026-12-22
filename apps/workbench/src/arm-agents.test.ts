@@ -47,7 +47,6 @@ const factory = (over: Partial<FactoryRow> = {}): FactoryRow => ({
   name: "Articles",
   version: "1",
   output_type: "text/markdown",
-  stages_json: "[]",
   workflow_name: "article",
   workflow_version: 1,
   agents: [{ name: "writer", model: "opus", reasoning: "high" }, { name: "critic" }],
