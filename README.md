@@ -105,7 +105,7 @@ A command reads the run so far as JSON on stdin, works in a folder that all of t
 A score is optional. By default a stage succeeds when it ends without an error, and so does the run. Three settings ask for one: `requireScore` or `rework` on an `eval` stage, and `autoApproveMinScore` on the factory. To score a run later, record the metric `score`:
 
 ```sh
-pnpm factorify cp runs.recordMetric --runId run_abc123 --metricKey score --value 82 --unit score --source manual
+pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"score","value":82,"unit":"score","source":"manual"}'
 ```
 
 [How stages run](docs/tx/design/stage-execution-invariants.md) has the exact rules.
