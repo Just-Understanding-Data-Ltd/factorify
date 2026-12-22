@@ -33,6 +33,8 @@ export interface LineEvents {
   readonly turnFailed?: boolean;
   /** What the turn has cost so far, at list price. */
   readonly costMillicents?: number;
+  /** What this step cost by itself, from an agent that keeps no total. */
+  readonly addedCostMillicents?: number;
   readonly events: ReadonlyArray<NormalizedStreamEvent>;
 }
 
@@ -63,6 +65,7 @@ const RawUsage = Schema.Struct({
   cacheWrite: lenient(Schema.Number),
   reasoning: lenient(Schema.Number),
   totalTokens: lenient(Schema.Number),
+  cost: lenient(Schema.Struct({ total: lenient(Schema.Number) })),
 });
 type RawUsage = typeof RawUsage.Type;
 
@@ -145,6 +148,8 @@ const RawJsonObj = Schema.Struct({
         role: lenient(Schema.String),
         content: lenient(Schema.Union([Schema.String, Schema.Array(RawContentBlock)])),
         usage: lenient(RawUsage),
+        stopReason: lenient(Schema.String),
+        errorMessage: lenient(Schema.String),
       }),
     ]),
   ),
