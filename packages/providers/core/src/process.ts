@@ -1,4 +1,4 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { Effect } from "effect";
 import type { AgentProcess } from "./contract";
 import { AGENT_KILL_GRACE_MS, spawnUnlessAborted } from "./stop";
@@ -133,15 +133,27 @@ export const runProcess = (run: {
     });
   });
 
-/** Run a program briefly, answering its exit code and what it printed. One that cannot run answers 1. */
+/** Enough for any status or list of models; what follows is dropped. */
+const MAX_QUICK_CHARS = 1 << 20;
+
+/**
+ * Run a program briefly, answering its exit code and what it printed. One that cannot run, or takes too
+ * long, answers 1. It is stopped with whoever asked, so a program that hangs never outlives the worker.
+ */
 export const quickCommand = (
   bin: string,
   args: ReadonlyArray<string>,
   env: Readonly<Record<string, string>>,
+  timeoutMs = 6_000,
 ): Effect.Effect<{ readonly code: number; readonly stdout: string }> =>
-  Effect.callback((resume) => {
-    execFile(bin, [...args], { env, timeout: 6_000 }, (err, stdout) => {
-      const code = err && "code" in err && typeof err.code === "number" ? err.code : err ? 1 : 0;
-      resume(Effect.succeed({ code, stdout }));
-    });
+  Effect.suspend(() => {
+    let stdout = "";
+    return runProcess({
+      process: { bin, args, env },
+      cwd: process.cwd(),
+      timeoutMs,
+      onStdout: (text) => {
+        stdout = (stdout + text).slice(0, MAX_QUICK_CHARS);
+      },
+    }).pipe(Effect.map((end) => ({ code: end === null || end.timedOut ? 1 : (end.exitCode ?? 1), stdout })));
   });
