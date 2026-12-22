@@ -79,7 +79,7 @@ Code depends in one direction: `packages/domains` → `packages/application` →
 | Typed workflows: steps, parallel steps, waits, child runs, versions | Working, with [written rules](docs/tx/design/typed-workflow-invariants.md) |
 | Checks that score the work, and send it back with their notes | Working. The bandit still gives every unscored success the same value |
 | Pausing for a person, who can approve, reject or send back | Working |
-| Worker lanes that follow the host's load | Working on macOS and Linux; the GPU's load is read on macOS only |
+| Worker lanes that follow the host's load | Working on macOS and Linux. The GPU's load is read from Apple, AMD and NVIDIA GPUs; with an Intel GPU on Linux it is unknown, and GPU lanes do not grow |
 | Benchmarks | Estimates from each arm's past results. No arm is actually re-run |
 
 ## Security

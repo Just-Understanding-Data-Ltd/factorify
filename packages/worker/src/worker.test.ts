@@ -10,17 +10,9 @@ import { type ClaimSpendLimits, lane } from "@tx-agent-kit/application/control-p
 import { executeClaimedRun, failRunOnDefect, jobWorkDirName, outputKind, parseManifestPayload } from "./executors";
 import { startStudioWorker } from "./worker-loop";
 import { verifyStagedAssets } from "./stage-assets";
-import { parseGpuBusy } from "./telemetry";
 
 const requestUrl = (input: string | URL | Request): string =>
   typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-
-describe("the GPU's load", () => {
-  it("is read from ioreg, and unknown when ioreg does not say", () => {
-    expect(parseGpuBusy('"PerformanceStatistics" = {"Device Utilization %"=97,"Renderer Utilization %"=96}')).toBe(0.97);
-    expect(parseGpuBusy("")).toBeUndefined();
-  });
-});
 
 describe("publishing a rendered run", () => {
   it("preserves local intermediates when R2 upload fails (zero silent data loss)", async () => {

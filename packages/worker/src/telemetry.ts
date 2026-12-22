@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { statfsSync } from "node:fs";
+import { readFileSync, statfsSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
 import type { HostLoad } from "@tx-agent-kit/application/control-plane/worker";
+import { makeGpuLoadReader } from "./gpu-load";
 
 interface HostMemorySnapshot {
   readonly ramFreeGb: number;
@@ -10,12 +11,15 @@ interface HostMemorySnapshot {
   readonly diskFreeGb: number;
 }
 
-const parseSwapUsedMb = (sysctlOut: string): number => {
-  const m = /used\s*=\s*([0-9.]+)M/.exec(sysctlOut);
-  return m?.[1] ? Number(m[1]) : 0;
+/** Swap in use, from macOS's `sysctl vm.swapusage` or Linux's /proc/meminfo. */
+export const parseSwapUsedMb = (text: string): number => {
+  const mac = /used\s*=\s*([0-9.]+)M/.exec(text)?.[1];
+  if (mac !== undefined) return Number(mac);
+  const [total, free] = ["SwapTotal", "SwapFree"].map((name) => Number(new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(text)?.[1] ?? 0));
+  return ((total ?? 0) - (free ?? 0)) / 1024;
 };
 
-/** Read Apple Silicon unified RAM, swap, and disk headroom safely (zero TCC paths touched). */
+/** Free memory, swap and disk, without touching a folder macOS asks permission for. */
 const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
   const ramTotalGb = Number((totalmem() / 1024 ** 3).toFixed(2));
   let ramFreeGb = Number((freemem() / 1024 ** 3).toFixed(2));
@@ -42,6 +46,12 @@ const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
     } catch {
       swapUsedMb = 0;
     }
+  } else if (process.platform === "linux") {
+    try {
+      swapUsedMb = parseSwapUsedMb(readFileSync("/proc/meminfo", "utf8"));
+    } catch {
+      swapUsedMb = 0;
+    }
   }
 
   let diskFreeGb = 0;
@@ -53,21 +63,6 @@ const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
   }
 
   return { ramFreeGb, ramTotalGb, swapUsedMb, diskFreeGb };
-};
-
-/** The GPU's busy share from `ioreg`, 0 to 1; undefined where there is no such reading. */
-export const parseGpuBusy = (ioregOut: string): number | undefined => {
-  const percent = /"Device Utilization %"\s*=\s*(\d+)/.exec(ioregOut)?.[1];
-  return percent === undefined ? undefined : Number(percent) / 100;
-};
-
-const readGpuBusy = (): number | undefined => {
-  if (process.platform !== "darwin") return undefined;
-  try {
-    return parseGpuBusy(execFileSync("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"], { encoding: "utf8", timeout: 2000 }));
-  } catch {
-    return undefined;
-  }
 };
 
 const cpuTimes = () => {
@@ -83,11 +78,12 @@ const cpuTimes = () => {
 /** Reads the host's load; the processor's share is what it did since the last reading. */
 export const makeHostLoadReader = () => {
   let before = cpuTimes();
+  const readGpuLoad = makeGpuLoadReader();
   return (): HostMemorySnapshot & HostLoad => {
     const now = cpuTimes();
     const elapsed = now.total - before.total;
     const cpuBusy = elapsed > 0 ? 1 - (now.idle - before.idle) / elapsed : 0;
     before = now;
-    return { ...readHostMemorySnapshot("/"), cpuBusy, gpuBusy: readGpuBusy() };
+    return { ...readHostMemorySnapshot("/"), cpuBusy, ...readGpuLoad() };
   };
 };
