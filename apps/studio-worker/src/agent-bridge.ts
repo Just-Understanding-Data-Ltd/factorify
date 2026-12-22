@@ -1,10 +1,8 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  AGENT_KILL_GRACE_MS,
   type AgentProcess,
   agentProcess,
   agentWorkspacePath,
@@ -17,11 +15,11 @@ import {
   pendingOperatorTurn,
   readAgentLine,
   runChatTurn,
-  spawnUnlessAborted,
 } from "@tx-agent-kit/application/control-plane/worker";
 import { Duration, Effect } from "effect";
 import type { AgentSession, AgentThread, ClaimedRun, ControlPlaneClient, ProviderCredential } from "./client";
 import type { ExecutionOutcome } from "./executors";
+import { runProcess } from "./subprocess";
 
 /** Where agents keep their settings and sessions when they must not touch the user's own home. */
 const ISOLATED_HOME = join(tmpdir(), "factorify-harness-home");
@@ -38,7 +36,10 @@ interface TurnEnd {
   readonly errorMessage: string;
 }
 
-const MAX_STDERR_CHARS = 4000;
+/** How a turn ended for the run, with what the agent answered. */
+export interface AgentTurnOutcome extends ExecutionOutcome {
+  readonly answer?: string;
+}
 
 /** Default parent folder for per-attempt agent workspaces; the worker sweeps stale ones. */
 export const DEFAULT_AGENT_WORKSPACE_ROOT = join(tmpdir(), "factorify-agent-workspaces");
@@ -52,50 +53,11 @@ const runCliTurn = (turn: {
   readonly process: AgentProcess;
   readonly workspacePath: string;
   readonly turnId: string;
+  readonly timeoutMs: number;
   readonly signal: AbortSignal | undefined;
   readonly onOutput: (output: NormalizedLineOutput) => void;
 }): Effect.Effect<TurnEnd | null> =>
-  Effect.callback<TurnEnd | null>((resume) => {
-    // Stop the whole process group: SIGTERM first, then SIGKILL if anything is still
-    // holding on, so a CLI that ignores SIGTERM (or a child keeping stdout open) cannot
-    // keep this job, its lease and its worker slot alive.
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
-    const stopChild = (child: ChildProcess) => {
-      const signalGroup = (sig: NodeJS.Signals) => {
-        try {
-          if (child.pid !== undefined) process.kill(-child.pid, sig);
-        } catch {
-          child.kill(sig);
-        }
-      };
-      signalGroup("SIGTERM");
-      killTimer ??= setTimeout(() => signalGroup("SIGKILL"), AGENT_KILL_GRACE_MS);
-    };
-
-    // The lease can be lost while the first stream event posts: never start the CLI then.
-    const spawned = spawnUnlessAborted(
-      turn.signal,
-      () =>
-        spawn(turn.process.bin, [...turn.process.args], {
-          cwd: turn.workspacePath,
-          env: turn.process.env,
-          stdio: ["pipe", "pipe", "pipe"],
-          // Own process group, so a stop reaches the CLI's children too.
-          detached: true,
-        }),
-      stopChild,
-    );
-    if (spawned === undefined) {
-      resume(Effect.succeed(null));
-      return;
-    }
-    const child = spawned.process;
-
-    // A child that exits before reading its prompt raises EPIPE here; its exit status reports the failure.
-    child.stdin.on("error", () => undefined);
-    if (turn.process.stdinText !== undefined) child.stdin.write(turn.process.stdinText);
-    child.stdin.end();
-
+  Effect.gen(function* () {
     let buf = "";
     let seq = 0;
     let accumulatedText = "";
@@ -104,7 +66,6 @@ const runCliTurn = (turn: {
     let rateLimited = false;
     let turnFailed = false;
     let nativeSessionId: string | null = null;
-    let stderrText = "";
 
     const readLine = (line: string) => {
       seq += 1;
@@ -118,68 +79,40 @@ const runCliTurn = (turn: {
       turn.onOutput(output);
     };
 
-    const decoder = new TextDecoder();
-    child.stdout.on("data", (chunk: Uint8Array) => {
-      buf += decoder.decode(chunk, { stream: true });
-      const lines = buf.split(/\r?\n/);
-      buf = lines.pop() ?? "";
-      for (const line of lines) readLine(line);
+    const end = yield* runProcess({
+      process: turn.process,
+      cwd: turn.workspacePath,
+      timeoutMs: turn.timeoutMs,
+      signal: turn.signal,
+      onStdout: (text) => {
+        buf += text;
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop() ?? "";
+        for (const line of lines) readLine(line);
+      },
     });
-
-    // Keep only the tail of stderr: it is reported as the error message, and a verbose CLI
-    // must not grow worker memory or the completion payload without bound.
-    const stderrDecoder = new TextDecoder();
-    child.stderr.on("data", (chunk: Uint8Array) => {
-      stderrText = (stderrText + stderrDecoder.decode(chunk, { stream: true })).slice(-MAX_STDERR_CHARS);
-    });
-
-    const timer = setTimeout(() => stopChild(child), TURN_TIMEOUT_MS);
-
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      spawned.release();
-      resume(
-        Effect.succeed({
-          ok: false,
-          assistantText: `Failed to start ${turn.process.bin} (${turn.provider.displayName}): ${err.message}`,
-          nativeSessionId,
-          rateLimited: false,
-          errorSignature: "agent_exit_1",
-          errorMessage: err.message,
-        }),
-      );
-    });
-
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (killTimer) clearTimeout(killTimer);
-      spawned.release();
-      if (buf.trim().length > 0) readLine(buf);
-      const exitCode = code ?? 1;
-      const assistantText = (
-        finalText ||
-        accumulatedText ||
-        lastErrorMsg ||
-        stderrText.trim() ||
-        "Agent turn completed with no output."
-      ).trim();
-      resume(
-        Effect.succeed({
-          // A CLI can report a usage-limit or error result and still exit 0; that turn did not succeed.
-          ok: exitCode === 0 && !rateLimited && !turnFailed,
-          assistantText,
-          nativeSessionId,
-          rateLimited,
-          errorSignature: exitCode === 0 ? "agent_error_result" : `agent_exit_${exitCode}`,
-          errorMessage: stderrText || lastErrorMsg || assistantText,
-        }),
-      );
-    });
-
-    return Effect.sync(() => {
-      clearTimeout(timer);
-      child.kill("SIGTERM");
-    });
+    if (end === null) return null;
+    if (end.exitCode === null) {
+      return {
+        ok: false,
+        assistantText: `Failed to start ${turn.process.bin} (${turn.provider.displayName}): ${end.stderr}`,
+        nativeSessionId,
+        rateLimited: false,
+        errorSignature: "agent_exit_1",
+        errorMessage: end.stderr,
+      };
+    }
+    if (buf.trim().length > 0) readLine(buf);
+    const assistantText = (finalText || accumulatedText || lastErrorMsg || end.stderr.trim() || "Agent turn completed with no output.").trim();
+    return {
+      // A CLI can report a usage-limit or error result and still exit 0; that turn did not succeed.
+      ok: end.exitCode === 0 && !rateLimited && !turnFailed,
+      assistantText,
+      nativeSessionId,
+      rateLimited,
+      errorSignature: end.exitCode === 0 ? "agent_error_result" : `agent_exit_${end.exitCode}`,
+      errorMessage: end.stderr || lastErrorMsg || assistantText,
+    };
   });
 
 /**
@@ -209,8 +142,14 @@ const earlierMessages = (
 export const tryExecutePendingAgentTurn = (
   run: ClaimedRun,
   client: ControlPlaneClient,
-  opts?: { readonly workspacePath?: string; readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits },
-): Effect.Effect<ExecutionOutcome | null> =>
+  opts?: {
+    readonly workspacePath?: string;
+    readonly signal?: AbortSignal;
+    readonly spendLimits?: ClaimSpendLimits;
+    /** Set when the turn is a stage's own work: its prompt goes to the agent as written, in the run's folder. */
+    readonly stage?: { readonly folder: string; readonly timeoutMs: number; readonly model: string | undefined };
+  },
+): Effect.Effect<AgentTurnOutcome | null> =>
   Effect.gen(function* () {
     const read = yield* client.getRunHierarchy(run.id).pipe(Effect.result);
     // Only a successful read with no pending chat turn falls through to the render pipeline;
@@ -228,11 +167,13 @@ export const tryExecutePendingAgentTurn = (
     const hierarchy = read.success;
     const latestMsg = pendingOperatorTurn(hierarchy.agentThread);
     if (latestMsg === undefined) return null;
-    const workspacePath = agentWorkspacePath(
-      opts?.workspacePath && opts.workspacePath !== "/" ? opts.workspacePath : DEFAULT_AGENT_WORKSPACE_ROOT,
-      run.id,
-      run.attempts,
-    );
+    const workspacePath =
+      opts?.stage?.folder ??
+      agentWorkspacePath(
+        opts?.workspacePath && opts.workspacePath !== "/" ? opts.workspacePath : DEFAULT_AGENT_WORKSPACE_ROOT,
+        run.id,
+        run.attempts,
+      );
     // The run id names the agent's workspace folder; "." or ".." would put the CLI in its parent.
     if (workspacePath === undefined) {
       return {
@@ -272,8 +213,9 @@ export const tryExecutePendingAgentTurn = (
       .pipe(Effect.orElseSucceed((): ProviderCredential => ({ providerId, authMode: "oauth" })));
     const authMode = cred.authMode === "api_key" && cred.apiKey ? "api_key" : "oauth";
 
+    const timeoutMs = opts?.stage?.timeoutMs ?? TURN_TIMEOUT_MS;
     const instruction = latestMsg.content_text.trim();
-    const promptParts = [
+    const promptParts = opts?.stage ? [instruction] : [
       `You are operating inside Factorify workflow run "${run.id}" (factory: ${run.factory_id}, stage: ${stageId}, title: ${run.title}).`,
       ...(instruction.length > 0 ? [`Operator instruction:`, instruction] : [`The operator sent attached media without any text.`]),
     ];
@@ -283,6 +225,7 @@ export const tryExecutePendingAgentTurn = (
     const fullPrompt = promptParts.join("\n\n");
 
     const modelToUse =
+      opts?.stage?.model ??
       (cred.defaultModel && cred.defaultModel.trim().length > 0 ? cred.defaultModel.trim() : undefined) ??
       provider.defaultModel;
 
@@ -420,6 +363,7 @@ export const tryExecutePendingAgentTurn = (
             ),
             workspacePath,
             turnId,
+            timeoutMs,
             signal: opts?.signal,
             onOutput,
           })
@@ -430,8 +374,8 @@ export const tryExecutePendingAgentTurn = (
             baseUrl: setup.baseUrl,
             apiKey: setup.apiKey,
             signal: opts?.signal
-              ? AbortSignal.any([opts.signal, AbortSignal.timeout(TURN_TIMEOUT_MS)])
-              : AbortSignal.timeout(TURN_TIMEOUT_MS),
+              ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)])
+              : AbortSignal.timeout(timeoutMs),
             onOutput,
           }).pipe(
             Effect.map(({ ok, text, rateLimited }) => ({
@@ -518,6 +462,7 @@ export const tryExecutePendingAgentTurn = (
       durationMs,
       providerId,
       costMillicents: 0,
+      ...(ok ? { answer: execResult.assistantText } : {}),
       ...(!ok
         ? {
             errorSignature: execResult.rateLimited ? `provider_rate_limit_${providerId}` : execResult.errorSignature,

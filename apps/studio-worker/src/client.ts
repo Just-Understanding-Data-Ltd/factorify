@@ -1,9 +1,14 @@
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import {
-  type AgentProtocolKind,
+  type AgentMessageCreateInput,
+  type AgentStreamItemUpsertInput,
   makeFactoryEventEnvelope,
   type FactoryEventPayloadValue,
   type FactoryEventType,
+  type SessionUpsertInput,
+  StageInputSchema,
+  type StageResult,
+  WorkStageSchema,
 } from "@tx-agent-kit/application/control-plane/worker";
 
 class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
@@ -46,6 +51,25 @@ const RenewLeaseResponseSchema = Schema.Struct({
   leaseTtlSec: Schema.optionalKey(Schema.Number),
   cancelRequested: Schema.optionalKey(Schema.Boolean),
 });
+
+/** The answer to advance; see NextStep in the control plane. */
+const NextStepSchema = Schema.Union([
+  Schema.Struct({ next: Schema.Literal("stage"), stage: WorkStageSchema, input: StageInputSchema, runSpentMillicents: Schema.Number }),
+  Schema.Struct({ next: Schema.Literal("released"), reason: Schema.String, stageId: Schema.String }),
+  Schema.Struct({ next: Schema.Literal("cancel") }),
+  Schema.Struct({ next: Schema.Literal("done"), status: Schema.String }),
+  Schema.Struct({ next: Schema.Literal("invalid"), message: Schema.String }),
+]);
+export type NextStep = typeof NextStepSchema.Type;
+
+/** The last stage's report also publishes the run's result, which can upload text. */
+const ADVANCE_TIMEOUT_MS = 60_000;
+
+export interface FinishedStage extends StageResult {
+  readonly durationMs: number;
+  readonly costMillicents?: number;
+  readonly providerId?: string;
+}
 
 /** The parts of GET /v1/runs/:id/hierarchy the agent bridge reads. */
 const RunHierarchySchema = Schema.Struct({
@@ -101,6 +125,15 @@ const OAuthPollSchema = Schema.Struct({
   cancelledFlowIds: Schema.Array(Schema.String),
 });
 
+const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String }));
+
+/** Why the control plane refused a request, as ": reason", or nothing when it did not say. */
+const refusalOf = (response: Response): Promise<string> =>
+  response.text().then(
+    (body) => Option.match(Schema.decodeUnknownOption(RefusalSchema)(body), { onNone: () => "", onSome: ({ error }) => `: ${error.slice(0, 500)}` }),
+    () => "",
+  );
+
 export const makeControlPlaneClient = (cfg: {
   readonly baseUrl: string;
   readonly bearerToken: string;
@@ -126,15 +159,20 @@ export const makeControlPlaneClient = (cfg: {
       },
       catch: (cause) => clientError(path, cause instanceof Error ? cause.message : String(cause)),
     }).pipe(
-      Effect.filterOrFail(
-        (response) => response.ok,
-        (response) => new WorkerClientError({ endpoint: path, status: response.status, message: `HTTP ${response.status}` }),
+      Effect.flatMap((response) =>
+        response.ok
+          ? Effect.succeed(response)
+          : Effect.promise(() => refusalOf(response)).pipe(
+              Effect.flatMap((reason) =>
+                Effect.fail(new WorkerClientError({ endpoint: path, status: response.status, message: `HTTP ${response.status}${reason}` })),
+              ),
+            ),
       ),
     );
 
   /** Sends one request and decodes its JSON response: the boundary for everything the worker reads. */
-  const read = <A>(schema: Schema.Decoder<A>, path: string, body?: object): Effect.Effect<A, WorkerClientError> =>
-    send(path, body).pipe(
+  const read = <A>(schema: Schema.Decoder<A>, path: string, body?: object, timeoutMs?: number): Effect.Effect<A, WorkerClientError> =>
+    send(path, body, timeoutMs).pipe(
       Effect.flatMap((response) =>
         Effect.tryPromise({
           try: () => response.text(),
@@ -178,8 +216,17 @@ export const makeControlPlaneClient = (cfg: {
         { runId, attempt, ...(leaseTtlSec !== undefined ? { leaseTtlSec } : {}) },
       ),
 
-    /** The control plane leases by the capabilities this worker registered, so claim sends none. */
-    claim: () => read(ClaimResponseSchema, `/v1/workers/${encodeURIComponent(cfg.workerId)}/claim`, {}),
+    /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
+    claim: (params: { readonly available: ReadonlyArray<string>; readonly plannedOnly: boolean }) =>
+      read(ClaimResponseSchema, `/v1/workers/${encodeURIComponent(cfg.workerId)}/claim`, params),
+
+    /** Report a planned run's finished stage, if any, and learn what to do next with the run. */
+    advance: (payload: {
+      readonly runId: string;
+      readonly attempt: number;
+      readonly available: ReadonlyArray<string>;
+      readonly finished?: FinishedStage;
+    }) => read(NextStepSchema, `/v1/workers/${encodeURIComponent(cfg.workerId)}/advance`, payload, ADVANCE_TIMEOUT_MS),
 
     complete: (payload: {
       readonly runId: string;
@@ -204,55 +251,15 @@ export const makeControlPlaneClient = (cfg: {
 
     deregister: (timeoutMs: number) => post(`/v1/workers/${encodeURIComponent(cfg.workerId)}/deregister`, {}, timeoutMs),
 
-    upsertSession: (payload: {
-      readonly sessionId: string;
-      readonly runId: string;
-      readonly stageId: string;
-      readonly protocol: AgentProtocolKind;
-      readonly providerId: string;
-      readonly nativeSessionId: string;
-      readonly workspacePath: string;
-      readonly status: "active" | "completed" | "failed";
-    }) => post("/v1/sessions", payload),
+    upsertSession: (payload: SessionUpsertInput) => post("/v1/sessions", payload),
 
     getRunHierarchy: (runId: string) =>
       read(RunHierarchySchema, `/v1/runs/${encodeURIComponent(runId)}/hierarchy`),
 
-    postStreamEvent: (
-      runId: string,
-      payload: {
-        readonly itemId?: string;
-        readonly sessionId: string;
-        readonly stageId: string;
-        readonly protocol?: string;
-        readonly turnIndex?: number;
-        readonly itemType: string;
-        readonly status: "inProgress" | "completed" | "failed";
-        readonly title: string;
-        readonly detailText?: string;
-        readonly payloadJson?: string;
-        readonly appendDelta?: boolean;
-        readonly durationMs?: number;
-        readonly usedTokens?: number;
-        readonly maxTokens?: number;
-        readonly cachedTokens?: number;
-        readonly reasoningTokens?: number;
-      },
-    ) =>
+    postStreamEvent: (runId: string, payload: AgentStreamItemUpsertInput) =>
       post(`/v1/runs/${encodeURIComponent(runId)}/stream-events`, payload),
 
-    postAgentMessage: (
-      runId: string,
-      payload: {
-        readonly sessionId: string;
-        readonly stageId: string;
-        readonly role: "user" | "assistant" | "system";
-        readonly mode?: "resume" | "fork" | "initial";
-        readonly contentText: string;
-        readonly attachmentsJson?: string;
-        readonly metadataJson?: string;
-      },
-    ) =>
+    postAgentMessage: (runId: string, payload: AgentMessageCreateInput) =>
       post(`/v1/runs/${encodeURIComponent(runId)}/messages`, payload),
 
     upsertEnrichment: (

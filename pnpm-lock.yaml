@@ -300,6 +300,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@factorify/control-plane':
+        specifier: workspace:*
+        version: link:../control-plane
 
   apps/web:
     dependencies:

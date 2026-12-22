@@ -12,5 +12,8 @@
     "@tx-agent-kit/application": "workspace:*",
     "@tx-agent-kit/config": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@factorify/control-plane": "workspace:*"
   }
 }
