@@ -31,6 +31,25 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 
 `FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders at once. The worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 
+## Queues that find their own limit
+
+Without this, a queue takes up to its `max_concurrency` runs at once. Turned on, each queue finds how many it can take, as TCP finds how fast it can send:
+
+```toml
+[adaptive_queues]
+enabled = true
+grow_after_runs = 3
+shrink_factor = 0.5
+cooldown_sec = 60
+slow_step_factor = 3
+```
+
+- **It grows** by one with every good run while the queue is full, starting at one. Once something has been too much, it takes `grow_after_runs` good runs. It never passes `max_concurrency`.
+- **It shrinks** to `shrink_factor` of what it was when a run fails because of a rate limit, an overloaded or unreachable service, a timeout or a lack of memory, or when its steps took `slow_step_factor` times as long as they usually do for that factory and arm. "Usually" needs five earlier runs that passed. A bad answer, a low score, a spend limit or a cancellation does not shrink it.
+- **It then stays** where it is for `cooldown_sec`. Runs that had started before it shrank do not shrink it again.
+
+The dashboard shows each queue's limit and what last lowered it, and every change is an event, `queue_limit_changed`. The file is read at every decision, so a change counts without a restart. When you turn it off, queues take their maximum again at once.
+
 ## Where finished files go
 
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).

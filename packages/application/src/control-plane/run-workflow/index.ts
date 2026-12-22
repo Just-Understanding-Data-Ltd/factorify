@@ -77,6 +77,7 @@ import type { SqliteDb } from "../db/sqlite";
 import type { Instrumentation } from "../instrumentation";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
+import { adaptQueueLimit } from "../queue-limit";
 import { fromDomainError } from "../use-case";
 
 /** A timer past this is a mistake, and its wake time would no longer compare as text. */
@@ -421,7 +422,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const { signature: errorSignature, message: errorMessage } = because.error;
           return { complete: { runId, attempt, stageId, ok: false, retryable: true, durationMs: 0, errorSignature, errorMessage } };
         }
-        const close = (outcome: "suspended" | "handed_on") =>
+        // Most of a run's work is often done before its review, so slow steps count here too. Nothing else does:
+        // an attempt that only got as far as a wait is no proof that there is room.
+        const close = (outcome: "suspended" | "handed_on") => [
           closeAttempt(orm, {
             runId,
             factoryId: run.factory_id,
@@ -432,7 +435,18 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             outcome,
             actor: `worker:${workerId}`,
             at,
-          });
+          }),
+          ...adaptQueueLimit(orm, deps.getConfig().adaptiveQueues, {
+            runId,
+            attempt,
+            factoryId: run.factory_id,
+            armId: run.arm_id,
+            queueId: run.queue_id,
+            workerId,
+            at,
+            ended: "let_go",
+          }),
+        ];
         const requeue = (reason: string, needs: string | null): LeaveDecision => {
           const queued = transitionRun(orm, {
             runId,
@@ -445,7 +459,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             at,
             event: { stageId, workerId },
           });
-          return { status: "queued", events: [...transitionEvents(queued), close("handed_on")], reviews: [] };
+          return { status: "queued", events: [...transitionEvents(queued), ...close("handed_on")], reviews: [] };
         };
         if (because.reason === "elsewhere") {
           return requeue("step_needs_another_worker", because.needs.length > 0 ? JSON.stringify(because.needs) : null);
@@ -475,13 +489,13 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             at,
             event: { stageId, workerId },
           });
-          return { status: "sleeping", events: [...transitionEvents(asleep), close("suspended")], reviews: [] };
+          return { status: "sleeping", events: [...transitionEvents(asleep), ...close("suspended")], reviews: [] };
         }
         const { reason } = judgeReview(run);
         const held = holdRunForReview(orm, runId, review.activity_name, at);
         const reviews = [review, ...otherReviews].map((row) => row.activity_name);
         for (const gateId of reviews) openReviewGate(orm, { runId, factoryId: run.factory_id, gateId, reason, at });
-        return { status: "waiting-human-review", events: [...transitionEvents(held), close("suspended")], reviews };
+        return { status: "waiting-human-review", events: [...transitionEvents(held), ...close("suspended")], reviews };
       });
       if ("complete" in decision) {
         const { status } = yield* deps.queueAndon.completeWorkerRun(workerId, decision.complete);

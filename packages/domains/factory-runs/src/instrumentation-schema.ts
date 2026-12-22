@@ -43,6 +43,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "queue_paused",
   "queue_resumed",
   "queue_draining",
+  "queue_limit_changed",
   "andon_triggered",
   "session_upserted",
   "gepa_candidate_created",

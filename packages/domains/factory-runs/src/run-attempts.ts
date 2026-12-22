@@ -65,6 +65,14 @@ export const openAttempt = (db: ControlPlaneSqlite, attempt: OpenedAttempt): voi
     .run();
 };
 
+/** When an attempt was claimed, if it was recorded. */
+export const attemptStartedAt = (db: ControlPlaneSqlite, runId: string, attempt: number): string | undefined =>
+  db
+    .select({ startedAt: runActivities.started_at })
+    .from(runActivities)
+    .where(and(eq(runActivities.run_id, runId), eq(runActivities.idempotency_key, attemptKey(runId, attempt))))
+    .get()?.startedAt ?? undefined;
+
 export interface ClosedAttempt {
   readonly runId: string;
   readonly factoryId: string;

@@ -153,16 +153,16 @@ Response (200): `{"ok":true,"deregistered":"worker-01","releasedRuns":0,"deadLet
 
 ### `GET /v1/queues`
 
-**List all queues with TCP AIMD cwnd, ssthresh, and Andon failure counters** (Queues, auth: `tailscale-operator`)
+**List all queues with how much runs now, how much may, and Andon failure counters** (Queues, auth: `tailscale-operator`)
 
-Returns queue concurrency windows and pause/drain status.
+`running` runs of at most `limit` may run at once. With `[adaptive_queues]` on, `adapting` is true, `limit` moves between `min_concurrency` and `max_concurrency`, and `last_signal` says why it last came down. Otherwise `limit` is `max_concurrency`.
 
 
 ```bash
 curl $FACTORIFY_URL/v1/queues
 ```
 
-Response (200): `{"queues":[{"id":"default","status":"active","cwnd":1,"max_concurrency":4}]}`
+Response (200): `{"queues":[{"id":"default","status":"active","running":1,"limit":2,"adapting":true,"last_signal":"rate_limit","max_concurrency":4}]}`
 
 ### `POST /v1/queues/{queueId}/push`
 
@@ -4461,6 +4461,7 @@ Response: 200
         "queue_paused",
         "queue_resumed",
         "queue_draining",
+        "queue_limit_changed",
         "andon_triggered",
         "session_upserted",
         "gepa_candidate_created",

@@ -29,7 +29,13 @@ export const QueueRowSchema = Schema.Struct({
   spend_cap_millicents: NullableNumber,
   updated_at: Schema.String,
   payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
+  running: Schema.Number,
+  /** How many may run at once now: `max_concurrency`, or less while the limit adapts. */
+  limit: Schema.Number,
+  adapting: Schema.Boolean,
+  last_signal: NullableString,
 });
+export type QueueRow = typeof QueueRowSchema.Type;
 
 export const WorkerRowSchema = Schema.Struct({
   worker_id: Schema.String,

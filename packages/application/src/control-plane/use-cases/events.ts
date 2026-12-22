@@ -16,7 +16,7 @@ const WORKBENCH_ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   "ui_layout_customized",
 ]);
 
-/** What the control plane did to a run, and when it last pruned: it reads some of these back to decide by. */
+/** What the control plane did to a run or a queue's limit, and when it last pruned: it reads some of these back to decide by. */
 const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "run_claimed",
   "run_passed",
@@ -31,6 +31,7 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "run_timed_out",
   "run_attempt_closed",
   "run_history_pruned",
+  "queue_limit_changed",
 ]);
 
 const DEFAULT_LOG_LIMIT = 50;
