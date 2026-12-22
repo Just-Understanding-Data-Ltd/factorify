@@ -183,6 +183,7 @@ is dropped, renamed or made NOT NULL.
 | INV-DISPATCH-025 | The control plane shall keep factory_events and audit_log immutable: their triggers reject every UPDATE and DELETE, and retention never targets them. (retention) | integration_test | packages/application/src/control-plane/db/run-retention.test.ts |
 | INV-DISPATCH-026 | When a queue push repeats the factory and input of earlier runs without naming a runId, the control plane shall skip it as a duplicate while any of those runs is open, passed or rejected, and shall queue it as a new run when every one of them failed, timed out, or was cancelled or terminated. (api-idempotency) | integration_test | packages/application/src/control-plane/queues-andon.test.ts |
 | INV-DISPATCH-027 | When an operator resumes a run from a stage, the control plane shall leave the run in its own queue and that queue's status and failure count unchanged, so a run resumed on a paused queue waits until the queue itself is resumed. (workers) | integration_test | packages/application/src/control-plane/workflow-engine.test.ts |
+| INV-DISPATCH-028 | Every slot of an active schedule shall be fired or accounted for: the next slot after a fire shall be the first one after that moment, however close it is; saving a schedule with the timing it already has shall keep its due slot; and a schedule that cannot be fired shall stay due without holding back the others. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 
 ## Failure Modes
 

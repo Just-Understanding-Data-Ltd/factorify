@@ -284,6 +284,11 @@ invariants:
     enforcement: integration_test
     subsystem: workers
     test_ref: packages/application/src/control-plane/workflow-engine.test.ts
+  - id: INV-DISPATCH-028
+    rule: "Every slot of an active schedule shall be fired or accounted for: the next slot after a fire shall be the first one after that moment, however close it is; saving a schedule with the timing it already has shall keep its due slot; and a schedule that cannot be fired shall stay due without holding back the others."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."

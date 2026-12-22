@@ -368,12 +368,58 @@ describe("workflow schedules on the control-plane database", () => {
     // Creating the new run fails after the overlap was handled, inside the same transaction.
     db.raw.exec(`CREATE TEMP TRIGGER refuse_new_runs BEFORE INSERT ON factory_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`);
     makeDue(db, "sch_rollback", "2026-12-21T09:05:00.000Z");
-    const failed = await Effect.runPromise(
-      Effect.result(repo.tickDueSchedules(new Date("2026-12-21T09:06:00.000Z"), CATCH_UP_WINDOW_SEC)),
-    );
-    expect(failed._tag).toBe("Failure");
+    expect(await Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T09:06:00.000Z"), CATCH_UP_WINDOW_SEC))).toEqual([]);
     expect(db.raw.prepare(`SELECT status FROM factory_runs WHERE id = ?`).get(earlier)).toEqual({ status: "queued" });
     expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_events WHERE event_type = 'run_cancelled'`).get()).toEqual({ n: 0 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-028
+  it("keeps the slot that comes within a second of a late fire", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    await Effect.runPromise(repo.createSchedule({ id: "sch_late", name: "Late", factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy: "allow" }));
+    makeDue(db, "sch_late", "2026-12-21T09:00:00.000Z");
+    const tick = (at: string) => Effect.runPromise(repo.tickDueSchedules(new Date(at), CATCH_UP_WINDOW_SEC));
+
+    await tick("2026-12-21T09:59:59.500Z");
+    expect(scheduleRow(db, "sch_late")).toMatchObject({ next_run_at: "2026-12-21T10:00:00.000Z", total_runs: 1 });
+    await tick("2026-12-21T10:00:04.500Z");
+    expect(scheduleRow(db, "sch_late")).toMatchObject({ next_run_at: "2026-12-21T11:00:00.000Z", total_runs: 2 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-028
+  it("fires the other due schedules when one of them cannot be fired", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    for (const [id, dueAt] of [["sch_a", "2026-12-21T09:00:00.000Z"], ["sch_broken", "2026-12-21T09:00:01.000Z"], ["sch_z", "2026-12-21T09:00:02.000Z"]] as const) {
+      await Effect.runPromise(repo.createSchedule({ id, name: id, factoryId: "example-editorial", cronExpr: "0 * * * *" }));
+      makeDue(db, id, dueAt);
+    }
+    db.raw.exec(`CREATE TEMP TRIGGER refuse_one BEFORE INSERT ON factory_runs WHEN NEW.title = 'sch_broken' BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    const outcomes = await Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T09:01:00.000Z"), CATCH_UP_WINDOW_SEC));
+    expect(outcomes.map((o) => [o.scheduleId, o.outcome])).toEqual([["sch_a", "triggered"], ["sch_z", "triggered"]]);
+    // It stays due, so the next tick tries it again.
+    expect(scheduleRow(db, "sch_broken")).toMatchObject({ next_run_at: "2026-12-21T09:00:01.000Z", total_runs: 0 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-028
+  it("keeps a due slot when the schedule is saved again with the timing it had", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    const saved = { name: "Saved", factoryId: "example-editorial", cronExpr: "0 9 * * *", timezone: "UTC" } as const;
+    await Effect.runPromise(repo.createSchedule({ id: "sch_saved", ...saved }));
+    makeDue(db, "sch_saved", "2026-12-21T09:00:00.000Z");
+    const slot = () => scheduleRow(db, "sch_saved")?.["next_run_at"];
+    await Effect.runPromise(repo.updateSchedule("sch_saved", { ...saved, name: "Renamed" }));
+    expect(slot()).toBe("2026-12-21T09:00:00.000Z");
+    for (const change of [{ cronExpr: "0 10 * * *" }, { timezone: "Asia/Tokyo" }]) {
+      makeDue(db, "sch_saved", "2026-12-21T09:00:00.000Z");
+      await Effect.runPromise(repo.updateSchedule("sch_saved", change));
+      expect(slot()).not.toBe("2026-12-21T09:00:00.000Z");
+    }
     await Effect.runPromise(db.close());
   });
 });
