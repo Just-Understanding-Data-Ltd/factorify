@@ -70,7 +70,6 @@ export const runWorkflowAttempt = (job: {
     }
 
     const ledger = makeSpendLedger((owed) => job.owedSpend.keep({ runId: run.id, attempt: run.attempts, owed }));
-    ledger.known(job.spendLimits?.runSpentMillicents ?? 0);
     const journal = makeRunJournal(client, { runId: run.id, attempt: run.attempts }, job.retryBaseMs);
     /** Keep the ledger right about a step's cost, whether or not the control plane took it. */
     const accounted = <A>(step: Spend & { readonly name: string }, call: Effect.Effect<A, JournalError>): Effect.Effect<A, JournalError> =>

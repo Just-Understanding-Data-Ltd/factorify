@@ -88,6 +88,36 @@ describe("room for a workflow's steps", () => {
     expect(lanes.available()).toEqual([]);
   });
 
+  it("is not taken while the worker asks for more work, which is told what is free", async () => {
+    const lanes = keeper("gpu=1");
+    let answered = () => {};
+    const asking = Effect.runPromise(
+      lanes.askWithRoom((free) => Effect.promise(() => new Promise<ReadonlyArray<string>>((resolve) => (answered = () => resolve(free))))),
+    );
+    await soon();
+    const step = taking(lanes, ["gpu"]);
+    await soon();
+    expect(step.settled()).toBe(false);
+    answered();
+    expect(await asking).toEqual(["gpu"]);
+    expect(await step.answer()).toBe("taken");
+  });
+
+  it("is less after one rate limit, once, and what comes back goes to the one that waits", async () => {
+    const lanes = keeper("agent=4");
+    const load = { ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 };
+    lanes.rateLimited(["agent"]);
+    lanes.adjust(load, 0);
+    expect(lanes.totals().limit).toBe(2);
+    for (const step of [taking(lanes, ["agent"]), taking(lanes, ["agent"])]) await step.answer();
+    const third = taking(lanes, ["agent"], true);
+    await soon();
+    expect(third.settled()).toBe(false);
+    lanes.adjust(load, 24 * 3600 * 1000);
+    expect(await third.answer()).toBe("taken");
+    expect(lanes.totals()).toEqual({ limit: 3, inFlight: 3 });
+  });
+
   it("is not kept by a step that stopped waiting", async () => {
     const lanes = keeper("gpu=1");
     const first = taking(lanes, ["gpu"]);

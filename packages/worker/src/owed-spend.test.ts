@@ -1,0 +1,71 @@
+/** What a killed worker owed, from the files it left to the control plane. */
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import { WorkerClientError } from "./client";
+import { makeOwedSpendStore, type OwedSpend } from "./owed-spend";
+import { makeSpendLedger } from "./spend-ledger";
+
+const store = makeOwedSpendStore("http://cp.test", `owed-test-${process.pid}`);
+const attempt = { runId: "run/1", attempt: 2 };
+const voice = { step: "voice", costMillicents: 40, providerId: "voice" };
+const film = { step: "film", costMillicents: 3000 };
+afterEach(() => store.keep({ ...attempt, owed: [] }));
+
+/** Tell what is kept to a control plane that answers each step with this status, and give the steps it was told of. */
+const tell = (statuses: Readonly<Record<string, number>>) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const told: Array<string> = [];
+      const stopStep = ({ name }: { readonly name: string }) =>
+        Effect.suspend(() => {
+          told.push(name);
+          const status = statuses[name];
+          return status === undefined ? Effect.succeed({ recorded: true }) : new WorkerClientError({ endpoint: "stop-step", status, message: "No" });
+        });
+      const telling = yield* Effect.forkChild(store.tell(store.kept(), { stopStep }));
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.join(telling);
+      return [...new Set(told)];
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+// @spec INV-DISPATCH-016
+describe("spend that is owed", () => {
+  it("is kept as the ledger has it, and gone once nothing is owed", () => {
+    const ledger = makeSpendLedger((owed) => store.keep({ ...attempt, owed }));
+    ledger.add("voice", { costMillicents: 30, providerId: "voice" });
+    ledger.add("voice", { costMillicents: 10 });
+    expect(store.kept()).toEqual([{ ...attempt, owed: [voice] }]);
+    ledger.owe("voice", { costMillicents: 35 });
+    expect(store.kept()).toEqual([{ ...attempt, owed: [{ step: "voice", costMillicents: 35 }] }]);
+    ledger.settle("voice", 35);
+    expect(store.kept()).toEqual([]);
+  });
+
+  it("is not another control plane's or worker's to tell", () => {
+    store.keep({ ...attempt, owed: [voice] });
+    expect(makeOwedSpendStore("http://other.test", `owed-test-${process.pid}`).kept()).toEqual([]);
+    expect(makeOwedSpendStore("http://cp.test", "another").kept()).toEqual([]);
+  });
+
+  it("is forgotten once it was heard, also when the lease has moved on, and kept when nobody answered", async () => {
+    store.keep({ ...attempt, owed: [voice, film] });
+    expect(await tell({ voice: 409, film: 503 })).toEqual(["voice", "film"]);
+    expect(store.kept()).toEqual([{ ...attempt, owed: [film] }]);
+    expect(await tell({})).toEqual(["film"]);
+    expect(store.kept()).toEqual([]);
+  });
+});
+
+describe("the ledger's total", () => {
+  it("does not go down when the control plane's own total is an older one", () => {
+    const ledger = makeSpendLedger();
+    ledger.add("a", { costMillicents: 100 });
+    ledger.settle("a", 100);
+    ledger.known(0);
+    expect(ledger.total()).toBe(100);
+    ledger.known(250);
+    expect(ledger.total()).toBe(250);
+  });
+});
