@@ -9,8 +9,6 @@ export const AnnotationActionButtonSchema = Schema.Struct({
   workflowDecision: Schema.Literals(["approved", "rejected", "rewind"]),
   rewindToStage: Schema.optional(Schema.String),
 });
-export type AnnotationActionButton = typeof AnnotationActionButtonSchema.Type;
-
 export const ViewerPanelSchema = Schema.Literals([
   "primary-output",
   "timeline-ast",

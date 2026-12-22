@@ -91,7 +91,6 @@ const renderDashboardContent = (
   const humanApprovalCount = data.analytics?.bucketCounts?.["human-approval"] ?? data.analytics?.bucketCounts?.humanApproval ?? data.approvals.length;
   const totalRuns = data.analytics?.bucketCounts?.all ?? data.totalRuns;
   const spendEnforced = data.config?.spend.enforced ?? false;
-  const enrichEnabled = data.config?.enrichment.enabled ?? false;
   const pacingEnabled = data.config?.providerPacing.enabled ?? false;
 
   return h.div.class("space-y-5").children(
@@ -105,9 +104,6 @@ const renderDashboardContent = (
       h.div.class("flex flex-wrap items-center gap-2").children(
         Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
           spendEnforced ? "Spend Caps: ON" : "Spend Caps: OFF (config.toml)",
-        ),
-        Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
-          enrichEnabled ? "Enrichment: ON (Workers)" : "Enrichment: Optional (OFF)",
         ),
         Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
           pacingEnabled ? "Provider Pacing: ON" : "Provider Pacing: Optional",

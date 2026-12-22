@@ -1,15 +1,3 @@
-export type ApprovalMode = "needs_human_approve" | "auto_approve";
-
-export interface ApprovalGateConfig {
-  readonly mode: ApprovalMode;
-  readonly autoApproveIf?: {
-    readonly minRubricScore?: number;
-    readonly maxBlockers?: number;
-    readonly requireDeterministicPass?: boolean;
-  };
-  readonly fallbackOnConditionFail?: "needs_human_approve" | "reject" | "rewind";
-}
-
 export interface FactorifyQueueConfig {
   readonly id: string;
   readonly kind: "intake" | "resource";
@@ -21,32 +9,12 @@ export interface FactorifyQueueConfig {
 
 export interface FactorifyConfig {
   readonly controlPlane: {
-    readonly host: string;
-    readonly port: number;
-    readonly sqlitePath: string;
-    readonly configTomlPath: string;
+    /** A file of environment variables where the CLI looks for the worker token. */
     readonly secretsEnvPath: string;
-    readonly authMode: "tailscale-trusted" | "bearer";
   };
   readonly storage: {
-    readonly r2AccountId: string;
-    readonly r2Bucket: string;
-    readonly r2SecretRefPrefix: string;
-    readonly evictIntermediateAfterRun: boolean;
-    readonly r2BackupRequired: boolean;
-    readonly localFinalMinFreeGb: number;
-    readonly localFinalMaxAgeDays: number;
     /** The largest finished file a worker may send through the control plane. */
     readonly workerUploadMaxMb: number;
-  };
-  readonly enrichment: {
-    /** Optional output enrichment (transcription, multimodal embeddings, custom schema extractors). */
-    readonly enabled: boolean;
-    /** Lightweight media probing (ffprobe / image headers) executed on registered workers. */
-    readonly autoProbeMedia: boolean;
-    /** Registered worker capabilities responsible for optional enrichment tasks. */
-    readonly workerCapabilities: ReadonlyArray<string>;
-    readonly defaultEnricherIds: ReadonlyArray<string>;
   };
   readonly spend: {
     /** Spend caps are OFF by default; set enforced = true in config.toml to activate hard caps. */
@@ -54,7 +22,6 @@ export interface FactorifyConfig {
     readonly perRunMaxMillicents: number | null;
     readonly dailyUtcMaxMillicents: number | null;
     readonly allowedBilledProviders: ReadonlyArray<string>;
-    readonly oauthReserveFloorPct: number;
   };
   readonly alerts: {
     readonly fromAddress: string;
@@ -65,18 +32,6 @@ export interface FactorifyConfig {
   readonly workers: {
     readonly heartbeatIntervalSec: number;
     readonly leaseReclaimTtlSec: number;
-    readonly defaultTransport: "outbound-http-bearer";
-    readonly primaryAgentBridgeHost: string;
-  };
-  readonly approvals: {
-    readonly humanReviewDefault: ApprovalGateConfig;
-    readonly componentPromotionDefault: ApprovalGateConfig;
-    readonly gepaCandidatePromotionDefault: ApprovalGateConfig;
-  };
-  readonly optimizer: {
-    readonly autoTriggerEnabled: boolean;
-    readonly autoTriggerEveryRuns: number;
-    readonly maxCashUsdPerCycle: number;
   };
   readonly providerPacing: {
     /** Opt-in weekly quota pacing across multiple coding-model bandit arms. */
@@ -84,11 +39,6 @@ export interface FactorifyConfig {
     readonly reserveFloorPct: number;
     readonly maxBoostMultiplier: number;
     readonly minThrottleMultiplier: number;
-  };
-  readonly ui: {
-    readonly mobileEntryRoute: "/annotate";
-    readonly desktopEntryRoute: "/";
-    readonly defaultUnannotatedOnly: boolean;
   };
   readonly runs: {
     /** A run holding this many waiting or delivered signals refuses new ones. */
@@ -126,37 +76,27 @@ export interface FactorifyConfig {
   };
 }
 
+/** Where the control plane listens and keeps things when its environment variables do not say. */
+export const CONTROL_PLANE_DEFAULTS = {
+  host: "127.0.0.1",
+  port: 4310,
+  sqlitePath: "~/.local/state/factorify/factorify.db",
+  configPath: "~/.config/factorify/config.toml",
+  r2Bucket: "factorify-artifacts",
+} as const;
+
 export const defaultFactorifyConfig: FactorifyConfig = {
   controlPlane: {
-    host: "127.0.0.1",
-    port: 4310,
-    sqlitePath: "~/.local/state/factorify/factorify.db",
-    configTomlPath: "~/.config/factorify/config.toml",
     secretsEnvPath: "~/.config/factorify/runtime.env",
-    authMode: "tailscale-trusted",
   },
   storage: {
-    r2AccountId: "",
-    r2Bucket: "factorify-artifacts",
-    r2SecretRefPrefix: "",
-    evictIntermediateAfterRun: true,
-    r2BackupRequired: true,
-    localFinalMinFreeGb: 150,
-    localFinalMaxAgeDays: 14,
     workerUploadMaxMb: 2048,
-  },
-  enrichment: {
-    enabled: false,
-    autoProbeMedia: true,
-    workerCapabilities: ["enrich:transcribe", "enrich:embed"],
-    defaultEnricherIds: [],
   },
   spend: {
     enforced: false,
     perRunMaxMillicents: null,
     dailyUtcMaxMillicents: null,
     allowedBilledProviders: [],
-    oauthReserveFloorPct: 10,
   },
   alerts: {
     fromAddress: "",
@@ -167,41 +107,12 @@ export const defaultFactorifyConfig: FactorifyConfig = {
   workers: {
     heartbeatIntervalSec: 15,
     leaseReclaimTtlSec: 90,
-    defaultTransport: "outbound-http-bearer",
-    primaryAgentBridgeHost: "",
-  },
-  approvals: {
-    humanReviewDefault: {
-      mode: "needs_human_approve",
-    },
-    componentPromotionDefault: {
-      mode: "needs_human_approve",
-      autoApproveIf: {
-        minRubricScore: 88,
-        maxBlockers: 0,
-        requireDeterministicPass: true,
-      },
-      fallbackOnConditionFail: "needs_human_approve",
-    },
-    gepaCandidatePromotionDefault: {
-      mode: "needs_human_approve",
-    },
-  },
-  optimizer: {
-    autoTriggerEnabled: false,
-    autoTriggerEveryRuns: 25,
-    maxCashUsdPerCycle: 2.0,
   },
   providerPacing: {
     enabled: false,
     reserveFloorPct: 5,
     maxBoostMultiplier: 1.8,
     minThrottleMultiplier: 0.25,
-  },
-  ui: {
-    mobileEntryRoute: "/annotate",
-    desktopEntryRoute: "/",
-    defaultUnannotatedOnly: true,
   },
   runs: {
     maxOpenSignalsPerRun: 200,
@@ -236,14 +147,10 @@ export const mergeFactorifyConfig = (
   overrides: Partial<{
     readonly controlPlane: Partial<FactorifyConfig["controlPlane"]>;
     readonly storage: Partial<FactorifyConfig["storage"]>;
-    readonly enrichment: Partial<FactorifyConfig["enrichment"]>;
     readonly spend: Partial<FactorifyConfig["spend"]>;
     readonly alerts: Partial<FactorifyConfig["alerts"]>;
     readonly workers: Partial<FactorifyConfig["workers"]>;
-    readonly approvals: Partial<FactorifyConfig["approvals"]>;
-    readonly optimizer: Partial<FactorifyConfig["optimizer"]>;
     readonly providerPacing: Partial<FactorifyConfig["providerPacing"]>;
-    readonly ui: Partial<FactorifyConfig["ui"]>;
     readonly runs: Partial<FactorifyConfig["runs"]>;
     readonly queues: ReadonlyArray<FactorifyQueueConfig>;
     readonly schedules: Partial<FactorifyConfig["schedules"]>;
@@ -253,14 +160,10 @@ export const mergeFactorifyConfig = (
 ): FactorifyConfig => ({
   controlPlane: { ...defaultFactorifyConfig.controlPlane, ...overrides.controlPlane },
   storage: { ...defaultFactorifyConfig.storage, ...overrides.storage },
-  enrichment: { ...defaultFactorifyConfig.enrichment, ...overrides.enrichment },
   spend: { ...defaultFactorifyConfig.spend, ...overrides.spend },
   alerts: { ...defaultFactorifyConfig.alerts, ...overrides.alerts },
   workers: { ...defaultFactorifyConfig.workers, ...overrides.workers },
-  approvals: { ...defaultFactorifyConfig.approvals, ...overrides.approvals },
-  optimizer: { ...defaultFactorifyConfig.optimizer, ...overrides.optimizer },
   providerPacing: { ...defaultFactorifyConfig.providerPacing, ...overrides.providerPacing },
-  ui: { ...defaultFactorifyConfig.ui, ...overrides.ui },
   runs: { ...defaultFactorifyConfig.runs, ...overrides.runs },
   queues: overrides.queues ?? defaultFactorifyConfig.queues,
   schedules: { ...defaultFactorifyConfig.schedules, ...overrides.schedules },

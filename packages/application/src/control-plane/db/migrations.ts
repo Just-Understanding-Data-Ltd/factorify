@@ -671,9 +671,9 @@ const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string
   ["models_worker_id", "TEXT"],
 ];
 
-/** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
 const WEBHOOK_DELIVERIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["signed_sha256", "TEXT"]];
 
+/** request_id: a sender's id for one send, so a retried send is answered with the first signal. */
 const WORKFLOW_SIGNALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["request_id", "TEXT"]];
 
 /** Named operator and worker tokens; only a token's hash is stored. */

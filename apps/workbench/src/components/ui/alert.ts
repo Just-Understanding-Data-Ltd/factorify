@@ -48,7 +48,3 @@ export const AlertDescription = <Msg>(h: Html.H<Msg>, options: ClassOption = {})
       )
     )
     .attr("data-slot", "alert-description")
-
-/** A control in the alert's top right corner: `AlertAction(h).children(Button(h, { size: "xs" }).children("Undo"))`. */
-export const AlertAction = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.div.class(cn("absolute top-2 right-2", options.class)).attr("data-slot", "alert-action")

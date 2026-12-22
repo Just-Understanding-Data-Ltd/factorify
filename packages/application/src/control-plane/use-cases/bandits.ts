@@ -33,7 +33,7 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json)
 
 export const listBandits = useCase({
   ...contract.listBandits,
-  deps: ["telRepo", "runMetrics", "configStore"],
+  deps: ["telRepo", "runMetrics"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       const rows = yield* deps.telRepo.listBanditArms(factoryId);
@@ -63,7 +63,7 @@ export const listBandits = useCase({
       const metrics = factoryId
         ? yield* deps.runMetrics.listForFactory(factoryId).pipe(Effect.mapError(fromDomainError))
         : [];
-      return { arms, killAndSpawn, metrics, optimizerConfig: deps.configStore.getConfig().optimizer };
+      return { arms, killAndSpawn, metrics };
     }),
 });
 

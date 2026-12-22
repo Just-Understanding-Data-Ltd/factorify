@@ -14,8 +14,6 @@ export type ReasoningLevel = typeof ReasoningLevelSchema.Type;
 const Described = { id: Schema.String, label: Schema.String, description: Schema.optionalKey(Schema.String) };
 
 export const OptionChoiceSchema = Schema.Struct({ ...Described, isDefault: Schema.optionalKey(Schema.Boolean) });
-export type OptionChoice = typeof OptionChoiceSchema.Type;
-
 /**
  * One setting of a model. There is no kind for an agent's permission or approval mode: a provider
  * decides that itself, and nobody may choose it.

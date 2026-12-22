@@ -12,18 +12,8 @@ export const getConfig = useCase({
   deps: ["configStore"],
   run: (deps) =>
     Effect.sync(() => {
-      const config = deps.configStore.getConfig();
-      return {
-        config: {
-          ...config,
-          controlPlane: { port: config.controlPlane.port },
-          storage: {
-            evictIntermediateAfterRun: config.storage.evictIntermediateAfterRun,
-            r2BackupRequired: config.storage.r2BackupRequired,
-            r2Bucket: config.storage.r2Bucket,
-          },
-        },
-      };
+      const { controlPlane: _, ...config } = deps.configStore.getConfig();
+      return { config };
     }),
 });
 

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
-import { defaultFactorifyConfig } from "@tx-agent-kit/config";
+import { CONTROL_PLANE_DEFAULTS } from "@tx-agent-kit/config";
 import {
   ControlPlaneError,
   controlPlaneUseCases,
@@ -410,9 +410,9 @@ const isMain = Boolean(
       resolve(process.argv[1]).endsWith("/control-plane.mjs")),
 );
 if (isMain) {
-  const host = process.env.FACTORIFY_BIND_HOST ?? "127.0.0.1";
-  const port = Number(process.env.FACTORIFY_PORT ?? defaultFactorifyConfig.controlPlane.port);
-  const dbPath = process.env.FACTORIFY_SQLITE_PATH ?? defaultFactorifyConfig.controlPlane.sqlitePath;
+  const host = process.env.FACTORIFY_BIND_HOST ?? CONTROL_PLANE_DEFAULTS.host;
+  const port = Number(process.env.FACTORIFY_PORT ?? CONTROL_PLANE_DEFAULTS.port);
+  const dbPath = process.env.FACTORIFY_SQLITE_PATH ?? CONTROL_PLANE_DEFAULTS.sqlitePath;
   const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR ?? resolve(process.cwd(), "verticals");
   const webDistDir = process.env.FACTORIFY_WEB_DIST_DIR ?? resolve(process.cwd(), "apps/workbench/dist");
   const r2Access = process.env.R2_ACCESS_KEY_ID;
@@ -427,7 +427,7 @@ if (isMain) {
       host,
       port,
       dbPath,
-      configPath: process.env.FACTORIFY_CONFIG_PATH ?? defaultFactorifyConfig.controlPlane.configTomlPath,
+      configPath: process.env.FACTORIFY_CONFIG_PATH ?? CONTROL_PLANE_DEFAULTS.configPath,
       verticalsDir,
       webDistDir,
       ...(process.env.FACTORIFY_ARTIFACTS_ROOT ? { allowedArtifactsRoot: process.env.FACTORIFY_ARTIFACTS_ROOT } : {}),
@@ -441,7 +441,7 @@ if (isMain) {
         ? {
             r2Config: {
               accountId: r2AccountId,
-              bucket: process.env.R2_BUCKET ?? defaultFactorifyConfig.storage.r2Bucket,
+              bucket: process.env.R2_BUCKET ?? CONTROL_PLANE_DEFAULTS.r2Bucket,
               accessKeyId: r2Access,
               secretAccessKey: r2Secret,
             },

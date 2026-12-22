@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { workerHeartbeats, workers } from "./schema";
 
 export type Worker = typeof workers.$inferSelect;
@@ -46,11 +46,7 @@ const HEARTBEAT_SAMPLES_KEPT = 120;
 /** Samples across all workers that the dashboard charts. */
 const HEARTBEAT_HISTORY_LIMIT = 60;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, WorkerRegistryError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new WorkerRegistryError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new WorkerRegistryError(failure));
 
 /** The worker's status, or undefined when it is not registered. Joins the caller's transaction. */
 export const workerStatus = (db: ControlPlaneSqlite, workerId: string): WorkerStatus | undefined =>

@@ -240,43 +240,6 @@ export const openR2ObjectStream = (params: {
       new R2S3Error({ operation: params.method ?? "GET", message: err instanceof Error ? err.message : String(err) }),
   });
 
-export const getR2Object = (params: {
-  readonly cfg: R2S3Config;
-  readonly key: string;
-  readonly rangeHeader?: string;
-}): Effect.Effect<
-  {
-    readonly status: number;
-    readonly body: Buffer;
-    readonly contentRange: string | null;
-    readonly contentLength: string | null;
-  },
-  R2S3Error
-> =>
-  Effect.tryPromise({
-    try: () => {
-      const signed = buildR2SignedRequest({
-        cfg: params.cfg,
-        method: "GET",
-        key: params.key,
-        ...(params.rangeHeader ? { rangeHeader: params.rangeHeader } : {}),
-      });
-      return fetch(signed.url, {
-        headers: signed.headers,
-        signal: AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS),
-      }).then((res) =>
-        res.arrayBuffer().then((ab) => ({
-          status: res.status,
-          body: Buffer.from(ab),
-          contentRange: res.headers.get("content-range"),
-          contentLength: res.headers.get("content-length"),
-        })),
-      );
-    },
-    catch: (err) =>
-      new R2S3Error({ operation: "GET", message: err instanceof Error ? err.message : String(err) }),
-  });
-
 export const parseListObjectsV2Xml = (xml: string): ReadonlyArray<ListedR2Object> => {
   const out: Array<ListedR2Object> = [];
   const blockRe = /<Contents>([\s\S]*?)<\/Contents>/g;

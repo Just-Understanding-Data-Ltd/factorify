@@ -1,5 +1,4 @@
 export * from "./api";
-export * from "./storage";
 export * from "./metrics";
 export * from "./disk-janitor";
 export * from "./r2-s3";

@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { artifacts } from "./schema";
 
 export type RunArtifact = typeof artifacts.$inferSelect;
@@ -162,11 +162,7 @@ export const resolveRunAttachments = (
   return { ok: true, attachments };
 };
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, RunArtifactError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new RunArtifactError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new RunArtifactError(failure));
 
 /** The run artifacts service on the control-plane database. */
 export const makeRunArtifacts = (db: ControlPlaneSqlite) => ({

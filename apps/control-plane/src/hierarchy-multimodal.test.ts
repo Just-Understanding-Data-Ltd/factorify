@@ -19,7 +19,7 @@ const FAKE_MP4 = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32",
 describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.toml & Provider Pacing", () => {
   const { boot } = testServers();
 
-  it("bootstraps documented config.toml (spend caps OFF, enrichment OFF) and syncs newly created queues without spend cap", async () => {
+  it("bootstraps documented config.toml (spend caps OFF) and syncs newly created queues without spend cap", async () => {
     const { base, dir } = await boot();
     const cfgRes = await fetch(`${base}/v1/config`);
     expect(cfgRes.status).toBe(200);
@@ -27,13 +27,11 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
       cfgRes,
       Schema.Struct({
         config: Schema.Struct({
-          enrichment: Schema.Struct({ enabled: Schema.Boolean }),
           spend: Schema.Struct({ enforced: Schema.Boolean, perRunMaxMillicents: Schema.NullOr(Schema.Number) }),
           providerPacing: Schema.Struct({ enabled: Schema.Boolean }),
         }),
       }),
     );
-    expect(cfgJson.config.enrichment.enabled).toBe(false);
     expect(cfgJson.config.spend.enforced).toBe(false);
     expect(cfgJson.config.spend.perRunMaxMillicents).toBeNull();
     expect(cfgJson.config.providerPacing.enabled).toBe(false);

@@ -16,11 +16,11 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     method: "GET",
     path: "/v1/config",
     tag: "Sessions, Bandits & Admin",
-    summary: "Read redacted control plane configuration (spend caps, optimizer, storage policy)",
+    summary: "Read redacted control plane configuration (spend caps, alerts, retries, limits)",
     description: "Returns active Factorify config with all secrets/tokens redacted.",
     auth: "tailscale-operator",
     curlExample: "curl $FACTORIFY_URL/v1/config",
-    responseExample: '{"config":{"spend":{"maxRunCents":25},"optimizer":{"autoTriggerEnabled":false}}}',
+    responseExample: '{"config":{"spend":{"enforced":true,"perRunMaxMillicents":25000},"retry":{"maxAttempts":5}}}',
   },
   {
     method: "GET",

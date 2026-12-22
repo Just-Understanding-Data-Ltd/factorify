@@ -9,8 +9,7 @@ import {
 } from "@wb/domain/types";
 import { ControlPlaneClient } from "@wb/lib/api-client";
 import { ProvidersTag } from "./tags";
-
-const optStr = Schema.optional(Schema.String);
+import { optStr } from "@wb/domain/field-schemas";
 
 export class ProvidersListQuery extends Query.Service<ProvidersListQuery>()("workbench/ProvidersList", {
   args: {},

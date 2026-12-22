@@ -1,28 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { eq, getTableColumns, getTableName } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { createTable } from "@tx-agent-kit/testing/testing";
 import { workerHeartbeats, workers } from "./schema";
 import { createWorkerHeartbeatsFactory, createWorkersFactory } from "./testing";
 import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds, workerStatus } from "./worker-registry";
-
-// The control plane creates these tables with hand-written DDL that drizzle-parity.test.ts holds
-// equal to the Drizzle definitions, so a table built from the definitions is the same table.
-const createTable = (raw: DatabaseSync, table: SQLiteTable): void => {
-  const columns = Object.values(getTableColumns(table)).map((column) => {
-    const fallback =
-      typeof column.default === "string"
-        ? ` DEFAULT '${column.default}'`
-        : typeof column.default === "number"
-          ? ` DEFAULT ${column.default}`
-          : "";
-    const constraint = column.primary ? " PRIMARY KEY" : column.notNull ? " NOT NULL" : "";
-    return `${column.name} ${column.getSQLType()}${constraint}${fallback}`;
-  });
-  raw.exec(`CREATE TABLE ${getTableName(table)} (${columns.join(", ")})`);
-};
 
 const setup = () => {
   const raw = new DatabaseSync(":memory:");

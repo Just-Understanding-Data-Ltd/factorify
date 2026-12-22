@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { Effect, Option, Schema } from "effect";
 import {
   buildR2SignedRequest,
-  getR2Object,
   openR2ObjectStream,
   putR2Buffer,
   putR2File,
@@ -13,7 +12,7 @@ import { ControlPlaneError, type SseEvent } from "./schemas";
 /** Resend answers a sent email with its id; only that field is read. */
 const decodeResendResponse = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ id: Schema.optional(Schema.String) })));
 
-export { buildR2SignedRequest, getR2Object, openR2ObjectStream, putR2Buffer, putR2File, type R2S3Config };
+export { buildR2SignedRequest, openR2ObjectStream, putR2Buffer, putR2File, type R2S3Config };
 
 export interface EventBus {
   readonly emit: (type: string, payload: SseEvent["payload"]) => void;

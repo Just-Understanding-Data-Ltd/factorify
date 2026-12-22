@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gt } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { alerts } from "./schema";
 
 export type Alert = typeof alerts.$inferSelect;
@@ -30,11 +30,7 @@ export class AlertsError extends Data.TaggedError("AlertsError")<{
 /** The most recent alerts listed. */
 const RECENT_ALERT_LIMIT = 100;
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, AlertsError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new AlertsError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new AlertsError(failure));
 
 /** The alerts service on the control-plane database. */
 export const makeAlerts = (db: ControlPlaneSqlite) => ({

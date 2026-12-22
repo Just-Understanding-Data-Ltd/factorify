@@ -4,7 +4,7 @@
  */
 import { eq } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { workflowViews } from "./schema";
 import {
   defaultWorkflowDetailViewConfig,
@@ -19,11 +19,7 @@ export class WorkflowViewError extends Data.TaggedError("WorkflowViewError")<{
 
 const decodeStoredView = Schema.decodeUnknownOption(Schema.fromJsonString(WorkflowDetailViewConfigSchema));
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, WorkflowViewError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new WorkflowViewError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new WorkflowViewError(failure));
 
 /** The workflow views service on the control-plane database. */
 export const makeWorkflowViews = (db: ControlPlaneSqlite) => ({

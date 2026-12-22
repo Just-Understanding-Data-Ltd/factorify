@@ -60,7 +60,3 @@ export const NativeSelect = <Msg>(
 /** An `<option>`: `NativeSelectOption(h).attr("value", "todo").children("Todo")`. */
 export const NativeSelectOption = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.option.class(cn("bg-[Canvas] text-[CanvasText]", options.class)).attr("data-slot", "native-select-option")
-
-/** An `<optgroup>`: `NativeSelectOptGroup(h).attr("label", "Fruits").children(...)`. */
-export const NativeSelectOptGroup = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
-  h.optgroup.class(cn("bg-[Canvas] text-[CanvasText]", options.class)).attr("data-slot", "native-select-optgroup")

@@ -1,15 +1,4 @@
-import { Cron, Result, Schema } from "effect";
-
-export const ScheduleOverlapPolicySchema = Schema.Literals([
-  "skip",
-  "allow",
-  "buffer_one",
-  "cancel_other",
-]);
-export type ScheduleOverlapPolicy = typeof ScheduleOverlapPolicySchema.Type;
-
-export const ScheduleStatusSchema = Schema.Literals(["active", "paused"]);
-export type ScheduleStatus = typeof ScheduleStatusSchema.Type;
+import { Cron, Result } from "effect";
 
 export interface CronPreset {
   readonly id: string;

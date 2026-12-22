@@ -37,10 +37,7 @@ import {
   REFRESH_SCOPES,
   tagsForRefreshScope,
 } from "./tags";
-
-const optStr = Schema.optional(Schema.String);
-const optBool = Schema.optional(Schema.Boolean);
-const optNum = Schema.optional(Schema.Number);
+import { optBool, optNum, optStr } from "@wb/domain/field-schemas";
 
 export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand>()(
   "workbench/CreateSchedule",
@@ -80,7 +77,6 @@ export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand
   );
 }
 
-
 export class UpdateScheduleCommand extends Command.Service<UpdateScheduleCommand>()(
   "workbench/UpdateSchedule",
   {
@@ -113,7 +109,6 @@ export class UpdateScheduleCommand extends Command.Service<UpdateScheduleCommand
   );
 }
 
-
 export class TriggerScheduleCommand extends Command.Service<TriggerScheduleCommand>()(
   "workbench/TriggerSchedule",
   {
@@ -130,7 +125,6 @@ export class TriggerScheduleCommand extends Command.Service<TriggerScheduleComma
     }),
   );
 }
-
 
 export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand>()(
   "workbench/DeleteSchedule",
@@ -149,7 +143,6 @@ export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand
   );
 }
 
-
 export class RefreshTagsCommand extends Command.Service<RefreshTagsCommand>()("workbench/RefreshTags", {
   args: { scope: Schema.Literals(REFRESH_SCOPES) },
   success: Schema.Struct({ ok: Schema.Boolean }),
@@ -158,7 +151,6 @@ export class RefreshTagsCommand extends Command.Service<RefreshTagsCommand>()("w
 }) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.succeed({ ok: true })));
 }
-
 
 export class UploadAttachmentsCommand extends Command.Service<UploadAttachmentsCommand>()(
   "workbench/UploadAttachments",
@@ -187,7 +179,6 @@ export class UploadAttachmentsCommand extends Command.Service<UploadAttachmentsC
   );
 }
 
-
 export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("workbench/CreateQueue", {
   args: {
     id: Schema.String,
@@ -207,7 +198,6 @@ export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("w
   );
 }
 
-
 export class QueueActionCommand extends Command.Service<QueueActionCommand>()("workbench/QueueAction", {
   args: {
     queueId: Schema.String,
@@ -224,7 +214,6 @@ export class QueueActionCommand extends Command.Service<QueueActionCommand>()("w
     }),
   );
 }
-
 
 export class PushCsvCommand extends Command.Service<PushCsvCommand>()("workbench/PushCsv", {
   args: {
@@ -244,7 +233,6 @@ export class PushCsvCommand extends Command.Service<PushCsvCommand>()("workbench
   );
 }
 
-
 export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", {
   args: { workerId: Schema.String },
   success: ApiAckResponseSchema,
@@ -258,7 +246,6 @@ export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("w
     }),
   );
 }
-
 
 export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workbench/AckAlert", {
   args: { alertId: Schema.String },
@@ -274,7 +261,6 @@ export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workben
   );
 }
 
-
 export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workbench/BackupDb", {
   success: ApiAckResponseSchema,
   error: WorkbenchApiError,
@@ -287,7 +273,6 @@ export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workben
     }),
   );
 }
-
 
 export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()(
   "workbench/SaveWorkflowView",
@@ -309,7 +294,6 @@ export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCom
   );
 }
 
-
 export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewCommand>()(
   "workbench/ResetWorkflowView",
   {
@@ -326,7 +310,6 @@ export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewC
     }),
   );
 }
-
 
 export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {
   args: {
@@ -365,7 +348,6 @@ export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workb
   );
 }
 
-
 export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSignalCommand>()(
   "workbench/SendWorkflowSignal",
   {
@@ -398,7 +380,6 @@ export class SendWorkflowSignalCommand extends Command.Service<SendWorkflowSigna
   );
 }
 
-
 export class CompactSessionCommand extends Command.Service<CompactSessionCommand>()(
   "workbench/CompactSession",
   {
@@ -424,7 +405,6 @@ export class CompactSessionCommand extends Command.Service<CompactSessionCommand
     }),
   );
 }
-
 
 export class SubmitVerdictCommand extends Command.Service<SubmitVerdictCommand>()(
   "workbench/SubmitVerdict",
@@ -469,7 +449,6 @@ export class SubmitVerdictCommand extends Command.Service<SubmitVerdictCommand>(
   );
 }
 
-
 export class SaveAnnotationViewCommand extends Command.Service<SaveAnnotationViewCommand>()(
   "workbench/SaveAnnotationView",
   {
@@ -490,7 +469,6 @@ export class SaveAnnotationViewCommand extends Command.Service<SaveAnnotationVie
   );
 }
 
-
 export class ResetAnnotationViewCommand extends Command.Service<ResetAnnotationViewCommand>()(
   "workbench/ResetAnnotationView",
   {
@@ -507,7 +485,6 @@ export class ResetAnnotationViewCommand extends Command.Service<ResetAnnotationV
     }),
   );
 }
-
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {
   args: { factoryId: Schema.String, pacingEnabled: optBool },
@@ -527,7 +504,6 @@ export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()(
   );
 }
 
-
 export class DecayBanditsCommand extends Command.Service<DecayBanditsCommand>()("workbench/DecayBandits", {
   args: { factoryId: optStr },
   success: ApiAckResponseSchema,
@@ -541,7 +517,6 @@ export class DecayBanditsCommand extends Command.Service<DecayBanditsCommand>()(
     }),
   );
 }
-
 
 export class UpsertProviderQuotaCommand extends Command.Service<UpsertProviderQuotaCommand>()(
   "workbench/UpsertProviderQuota",
@@ -570,7 +545,6 @@ export class UpsertProviderQuotaCommand extends Command.Service<UpsertProviderQu
     }),
   );
 }
-
 
 export class CreateBanditArmCommand extends Command.Service<CreateBanditArmCommand>()(
   "workbench/CreateBanditArm",
@@ -604,7 +578,6 @@ export class CreateBanditArmCommand extends Command.Service<CreateBanditArmComma
     }),
   );
 }
-
 
 export class TriggerGepaCommand extends Command.Service<TriggerGepaCommand>()("workbench/TriggerGepa", {
   args: {

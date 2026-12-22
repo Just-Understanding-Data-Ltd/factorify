@@ -13,7 +13,7 @@ import { Data, Effect, Option, Schema } from "effect";
 import { parseJsonObject, resolveRunArm, seedFromKey } from "@tx-agent-kit/bandit-arms";
 import { factoryRefusal, insertQueuedRootRun } from "@tx-agent-kit/factory-runs";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite, type SecretsCipher } from "@tx-agent-kit/runtime";
 import { webhookDeliveries, webhookTriggers } from "./schema";
 import {
   mapWebhookToFactoryPayload,
@@ -50,13 +50,6 @@ export interface WebhookTriggerView {
   readonly ingestPath: string;
   readonly createdAt: string;
   readonly updatedAt: string;
-}
-
-/** Encrypts signing secrets at rest. The control plane hands its secrets cipher in. */
-export interface WebhookSecretCipher {
-  readonly encrypt: (plaintext: string) => string;
-  readonly decrypt: (ciphertext: string) => string | null;
-  readonly maskKey: (plaintext: string) => string;
 }
 
 export interface CreateWebhookTriggerInput {
@@ -134,11 +127,7 @@ const toView = (row: WebhookTrigger): WebhookTriggerView => ({
 });
 
 /** Run a synchronous Drizzle body, reporting driver failures (a duplicate id is a conflict). */
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, WebhookTriggerError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new WebhookTriggerError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new WebhookTriggerError(failure));
 
 /** Fails with the rule a transaction body reported, or succeeds with its value. */
 const orFail = <A>(result: A | WebhookTriggerError): Effect.Effect<A, WebhookTriggerError> =>
@@ -150,7 +139,7 @@ const selectTrigger = (db: ControlPlaneSqlite, id: string): WebhookTrigger | und
 /** Record a delivery and, when its filters match, enqueue a run, all in the caller's transaction. */
 const ingestInTx = (
   tx: ControlPlaneSqlite,
-  cipher: WebhookSecretCipher,
+  cipher: SecretsCipher,
   params: IngestDeliveryInput,
 ): WebhookDeliveryOutcome | WebhookTriggerError => {
   const now = new Date().toISOString();
@@ -282,7 +271,7 @@ const ingestInTx = (
 };
 
 /** The webhook triggers service on the control-plane database. */
-export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: WebhookSecretCipher) => ({
+export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCipher) => ({
   listTriggers: (): Effect.Effect<ReadonlyArray<WebhookTriggerView>, WebhookTriggerError> =>
     attempt("all", () => db.select().from(webhookTriggers).orderBy(desc(webhookTriggers.created_at)).all()).pipe(
       Effect.map((rows) => rows.map(toView)),

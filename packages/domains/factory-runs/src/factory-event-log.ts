@@ -5,7 +5,7 @@
  */
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { factoryEvents } from "./schema";
 
@@ -48,11 +48,7 @@ const sanitizeOccurredAt = (raw: string, now: number): string => {
     : new Date(parsed).toISOString();
 };
 
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, FactoryEventLogError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new FactoryEventLogError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new FactoryEventLogError(failure));
 
 /**
  * Append an event inside the caller's transaction, with its occurred_at sanitised. An event id
@@ -138,5 +134,3 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
         .all(),
     ),
 });
-
-export type FactoryEventLog = ReturnType<typeof makeFactoryEventLog>;

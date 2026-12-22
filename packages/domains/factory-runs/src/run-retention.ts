@@ -6,7 +6,7 @@
  */
 import { inArray, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
 import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
@@ -89,6 +89,8 @@ const pruneBatch = (
     { behavior: "immediate" },
   );
 
+const attempt = sqliteAttempt((failure) => new RunRetentionError(failure));
+
 /**
  * Delete the journal, signals, activities and spans of every run that reached a terminal status
  * (by its updated_at) more than `retainDays` before `now`, `batchSize` runs per transaction.
@@ -97,18 +99,15 @@ export const pruneClosedRunHistory = (
   db: ControlPlaneSqlite,
   { now, retainDays, batchSize }: PruneClosedRunHistoryOptions,
 ): Effect.Effect<PruneClosedRunHistoryResult, RunRetentionError> =>
-  Effect.try({
-    try: () => {
-      const cutoff = new Date(now.getTime() - retainDays * 86_400_000).toISOString();
-      const limit = Math.max(1, Math.floor(batchSize));
-      let prunedRuns = 0;
-      let deleted = NONE_PRUNED;
-      for (;;) {
-        const batch = pruneBatch(db, cutoff, limit);
-        prunedRuns += batch.runs;
-        deleted = addCounts(deleted, batch.deleted);
-        if (batch.runs < limit) return { prunedRuns, deleted };
-      }
-    },
-    catch: (err) => new RunRetentionError(describeSqliteFailure("tx", err instanceof Error ? err : String(err))),
+  attempt("tx", () => {
+    const cutoff = new Date(now.getTime() - retainDays * 86_400_000).toISOString();
+    const limit = Math.max(1, Math.floor(batchSize));
+    let prunedRuns = 0;
+    let deleted = NONE_PRUNED;
+    for (;;) {
+      const batch = pruneBatch(db, cutoff, limit);
+      prunedRuns += batch.runs;
+      deleted = addCounts(deleted, batch.deleted);
+      if (batch.runs < limit) return { prunedRuns, deleted };
+    }
   });

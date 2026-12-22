@@ -18,9 +18,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/bandit-arms": "workspace:*",
-    "@tx-agent-kit/hosts": "workspace:*",
-    "@tx-agent-kit/rubrics": "workspace:*",
     "@tx-agent-kit/testing": "workspace:*"
   }
 }

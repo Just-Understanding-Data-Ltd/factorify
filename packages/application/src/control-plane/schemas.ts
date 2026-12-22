@@ -1,4 +1,4 @@
-import { Data, Effect, Schema } from "effect";
+import { Data, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
 import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 import { AgentSchema } from "@tx-agent-kit/sdk/settings";
@@ -16,27 +16,6 @@ export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
   readonly message: string;
 }> {}
 
-export const decodeJsonString = <A, I>(
-  schema: Schema.Codec<A, I>,
-  raw: string,
-  context: string,
-): Effect.Effect<A, ControlPlaneError> =>
-  Effect.try({
-    try: () => Schema.decodeSync(Schema.fromJsonString(schema))(raw),
-    catch: (err) =>
-      new ControlPlaneError({
-        code: "bad_request",
-        message: `${context}: ${err instanceof Error ? err.message : String(err)}`,
-      }),
-  });
-
-export const JsonPrimitiveSchema = Schema.Union([
-  Schema.String,
-  Schema.Number,
-  Schema.Boolean,
-  Schema.Null,
-]);
-
 export const OutputTypeSchema = Schema.Literals([
   "video/mp4",
   "image/png",
@@ -50,7 +29,6 @@ export type OutputType = typeof OutputTypeSchema.Type;
 
 export {
   AnnotationActionButtonSchema,
-  type AnnotationActionButton,
   ViewerPanelSchema,
   AnnotationViewConfigSchema,
   type AnnotationViewConfig,

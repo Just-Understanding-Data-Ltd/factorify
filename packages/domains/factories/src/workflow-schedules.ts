@@ -18,7 +18,7 @@ import {
   runExistsForInput,
 } from "@tx-agent-kit/factory-runs";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
-import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import { workflowSchedules } from "./schema";
 
@@ -103,11 +103,7 @@ const toView = (row: WorkflowSchedule, now: Date = new Date()): WorkflowSchedule
 });
 
 /** Run a synchronous Drizzle body, reporting driver failures (a duplicate id is a conflict). */
-const attempt = <A>(op: string, body: () => A): Effect.Effect<A, WorkflowScheduleError> =>
-  Effect.try({
-    try: body,
-    catch: (err) => new WorkflowScheduleError(describeSqliteFailure(op, err instanceof Error ? err : String(err))),
-  });
+const attempt = sqliteAttempt((failure) => new WorkflowScheduleError(failure));
 
 const validatePayloadJson = (raw: string): Effect.Effect<string, WorkflowScheduleError> => {
   const text = raw.trim() || "{}";

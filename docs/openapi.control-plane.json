@@ -7005,7 +7005,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Read redacted control plane configuration (spend caps, optimizer, storage policy)",
+        "summary": "Read redacted control plane configuration (spend caps, alerts, retries, limits)",
         "description": "Returns active Factorify config with all secrets/tokens redacted.",
         "security": [
           {

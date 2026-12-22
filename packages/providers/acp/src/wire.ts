@@ -2,11 +2,8 @@
  * The parts of the Agent Client Protocol (version 1, https://agentclientprotocol.com) a turn needs.
  * Agents add fields and kinds of their own, so everything a turn can do without is optional.
  */
-import { Effect, Option, Schema } from "effect";
-
-/** An optional field that counts as absent when an agent sends something else in it. */
-const lenient = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
-  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
+import { lenient } from "@tx-agent-kit/provider-core";
+import { Option, Schema } from "effect";
 
 export const PROTOCOL_VERSION = 1;
 export const AUTH_REQUIRED = -32000;
