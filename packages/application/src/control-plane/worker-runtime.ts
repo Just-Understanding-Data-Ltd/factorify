@@ -157,7 +157,7 @@ export const abortedAttemptReport = (
   },
   reason: AttemptAbortReason,
 ): AbortedAttemptReport | undefined => {
-  const spent = outcome.costMillicents !== undefined && outcome.costMillicents > 0;
+  const spent = outcome.costMillicents !== undefined && outcome.costMillicents !== 0;
   if (!spent && reason !== "cancel_requested") return undefined;
   return {
     runId: attempt.runId,

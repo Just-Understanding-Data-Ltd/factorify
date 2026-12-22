@@ -1403,6 +1403,20 @@ curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/finish-step -H "Authorization:
 
 Response: 200
 
+### `POST /v1/workers/{workerId}/stop-step`
+
+**Record what a step of a typed workflow had cost when it was stopped before it ended; it keeps no outcome.** (Workers, auth: `worker-bearer`)
+
+Needs the worker Bearer token.
+
+- **Request Schema:** `WorkersStopStepInput`
+
+```bash
+curl -X POST $FACTORIFY_URL/v1/workers/{workerId}/stop-step -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: application/json" -d @body.json
+```
+
+Response: 200
+
 ### `POST /v1/workers/{workerId}/ask-wait`
 
 **Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.** (Workers, auth: `worker-bearer`)
@@ -5859,6 +5873,58 @@ Response: 200
     "kind",
     "outcome",
     "durationMs"
+  ]
+}
+```
+
+### `WorkersStopStepInput`
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "name": {
+      "type": "string"
+    },
+    "costMillicents": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "Infinity",
+            "-Infinity",
+            "NaN"
+          ]
+        }
+      ]
+    },
+    "providerId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "attempt",
+    "name",
+    "costMillicents"
   ]
 }
 ```

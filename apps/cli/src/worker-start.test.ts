@@ -1,0 +1,175 @@
+/** `factorify worker start` against a control plane that only answers as each test says. */
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runFactorifyCli } from "./factorify-cli";
+import { runWorkerCommand } from "./worker-start";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+/** A project folder with one workflow, an agent program on its PATH, and settings of its own. */
+const project = () => {
+  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-start-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const plugin = (name: string, code: string) => {
+    mkdirSync(join(dir, "verticals", name), { recursive: true });
+    writeFileSync(join(dir, "verticals", name, "index.mjs"), code);
+  };
+  // The key is how @tx-agent-kit/sdk marks a workflow; a plugin outside the repository cannot import it here.
+  plugin("news", `export const plugin = { factories: [{ workflow: { name: "article", version: 2, "~@tx-agent-kit/sdk/Workflow": () => undefined }, previousWorkflows: [{ name: "article", version: 1, "~@tx-agent-kit/sdk/Workflow": () => undefined }, "not one"] }] };`);
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin", "claude"), "#!/bin/sh\n");
+  chmodSync(join(dir, "bin", "claude"), 0o755);
+  const configPath = join(dir, "config.toml");
+  writeFileSync(configPath, `[control_plane]\nsecrets_env_path = "${join(dir, "runtime.env")}"\n`);
+  const env = { PATH: join(dir, "bin"), FACTORIFY_CONFIG_PATH: configPath, FACTORIFY_VERTICALS_DIR: join(dir, "verticals") };
+  return { dir, plugin, env };
+};
+
+/** Answers every call, except that a set token is asked for when a worker registers. */
+const controlPlane = async (token?: string) => {
+  const registered: Array<{ readonly auth: string | undefined; readonly body: string }> = [];
+  const paths: Array<string> = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    req.on("end", () => {
+      paths.push(req.url ?? "");
+      const registering = req.url?.endsWith("/register") === true;
+      if (registering) registered.push({ auth: req.headers.authorization, body });
+      const refused = registering && token !== undefined && req.headers.authorization !== `Bearer ${token}`;
+      res.writeHead(refused ? 401 : 200, { "content-type": "application/json" });
+      res.end(JSON.stringify(refused ? { error: "Unauthorized", code: "unauthorized" } : { ok: true, job: null }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(
+    () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  );
+  const address = server.address();
+  return { url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`, registered, paths };
+};
+
+/** Run the command; one that starts a worker is stopped as soon as the worker says it takes work. */
+const run = async (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>, baseUrl = "http://127.0.0.1:1") => {
+  const stopping = new AbortController();
+  const lines: Array<string> = [];
+  const print = (line: string) => {
+    lines.push(line);
+    if (line.startsWith("Worker ")) stopping.abort();
+  };
+  const result = await runWorkerCommand(["start", ...args], { env, baseUrl, print, stop: stopping.signal });
+  return { ...result, lines };
+};
+
+describe("factorify worker start", () => {
+  it("registers the workflows it found, says so in one line, and ends well when stopped", async () => {
+    const { env } = project();
+    const cp = await controlPlane("from-env");
+    const result = await run(["--lanes", "agent=2", "--name", "Kitchen"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
+    expect(result).toMatchObject({ exitCode: 0, stderr: "", stdout: "Worker stopped\n" });
+    expect(result.lines.filter((line) => line.startsWith("Worker "))).toEqual([
+      expect.stringMatching(new RegExp(`^Worker worker-.*kitchen takes article@2, article@1 from ${cp.url} \\(lanes: agent=2; agents: claude\\)`)),
+    ]);
+    // It answers only once the control plane knows the worker is gone.
+    expect(cp.paths.at(-1)).toMatch(/\/deregister$/);
+    expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-env"]);
+    expect(cp.registered[0]?.body).toContain("article");
+  });
+
+  it("takes the token from the flag, then the environment, then the file the settings name", async () => {
+    const { dir, env } = project();
+    const cp = await controlPlane();
+    writeFileSync(join(dir, "runtime.env"), 'OTHER=1\nFACTORIFY_WORKER_TOKEN="from-file"\n');
+    await run([], env, cp.url);
+    await run([], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
+    await run(["--token=from-flag"], { ...env, FACTORIFY_WORKER_TOKEN: "from-env" }, cp.url);
+    expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-file", "Bearer from-env", "Bearer from-flag"]);
+  });
+
+  it("starts without a token when the settings cannot be read, and says so", async () => {
+    const { dir, env } = project();
+    const cp = await controlPlane();
+    writeFileSync(join(dir, "config.toml"), "[broken\n");
+    const { exitCode, lines } = await run([], env, cp.url);
+    expect(exitCode).toBe(0);
+    expect(lines[0]).toContain("Not on PATH");
+    expect(lines[1]).toContain("no worker token from the settings");
+  });
+
+  it("says where a refused token came from, and never prints it", async () => {
+    const { env } = project();
+    const cp = await controlPlane("right");
+    const wrong = await run([], { ...env, FACTORIFY_WORKER_TOKEN: "wrong-secret" }, cp.url);
+    expect(wrong).toMatchObject({ exitCode: 1, stdout: "" });
+    expect(wrong.stderr).toContain(`${cp.url} refused the worker token from FACTORIFY_WORKER_TOKEN`);
+    expect(wrong.stderr + wrong.lines.join()).not.toContain("wrong-secret");
+    expect((await run([], env, cp.url)).stderr).toContain("asks for a worker token, and none is set");
+  });
+
+  it("says at once that no control plane answers", async () => {
+    const { env } = project();
+    const { exitCode, stderr } = await run(["--url", "http://127.0.0.1:1"], env);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("No control plane answers at http://127.0.0.1:1");
+    expect((await run(["--url", "nonsense"], env)).stderr).toContain("Not a URL: nonsense");
+  });
+
+  it("says which folder has no workflows, and what kept a plugin from loading", async () => {
+    const { dir, plugin, env } = project();
+    expect((await run(["--verticals", join(dir, "nowhere")], env)).stderr).toContain(`No folder ${join(dir, "nowhere")}`);
+    plugin("news", "export const plugin = { factories: [{ id: 'stages-only' }] };");
+    plugin("half", "throw new Error('lost my notes');");
+    const { exitCode, stderr } = await run([], env);
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(`No workflows found in ${join(dir, "verticals")}`);
+    expect(stderr).toContain("lost my notes");
+  });
+
+  it("warns when a plugin did not load or no agent program is there, and starts with the rest", async () => {
+    const { plugin, env } = project();
+    const cp = await controlPlane();
+    plugin("half", "throw new Error('lost my notes');");
+    const { exitCode, lines } = await run([], { ...env, PATH: "" }, cp.url);
+    expect(exitCode).toBe(0);
+    expect(lines[0]).toContain("lost my notes");
+    expect(lines[1]).toMatch(/no agent program found on PATH \(claude, /);
+    expect(lines[2]).toContain("agents: none");
+  });
+
+  it("refuses lanes and options it cannot read", async () => {
+    const { env } = project();
+    const cp = await controlPlane();
+    expect((await run(["--lanes", "gpu"], env, cp.url)).stderr).toContain("Lanes:");
+    for (const [args, problem] of [
+      [["--tokn", "x"], "Unknown option: --tokn"],
+      [["--name"], "--name needs a value"],
+    ] as const) {
+      const { exitCode, stderr } = await run(args, env);
+      expect(exitCode).toBe(2);
+      expect(stderr).toContain(problem);
+    }
+  });
+
+  it("is part of the CLI, whose help prefers the token from the environment", async () => {
+    expect((await runFactorifyCli(["help"])).stdout).toContain("factorify worker start");
+    const help = await runFactorifyCli(["worker", "start", "--help"]);
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout).toContain("Set the worker token as FACTORIFY_WORKER_TOKEN");
+    expect((await runFactorifyCli(["worker", "begin"])).stderr).toContain("Unknown worker command: begin");
+    const { env } = project();
+    vi.stubEnv("FACTORIFY_CONFIG_PATH", env.FACTORIFY_CONFIG_PATH);
+    vi.stubEnv("FACTORIFY_VERTICALS_DIR", env.FACTORIFY_VERTICALS_DIR);
+    cleanups.push(() => void vi.unstubAllEnvs());
+    expect((await runFactorifyCli(["worker", "start"], { baseUrl: "http://127.0.0.1:1" })).stderr).toContain("No control plane answers");
+  });
+});

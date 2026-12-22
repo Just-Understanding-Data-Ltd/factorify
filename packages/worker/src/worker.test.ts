@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
@@ -10,6 +10,7 @@ import { type ClaimSpendLimits, lane } from "@tx-agent-kit/application/control-p
 import { executeClaimedRun, failRunOnDefect, jobWorkDirName, outputKind, parseManifestPayload } from "./executors";
 import { startStudioWorker } from "./worker-loop";
 import { verifyStagedAssets } from "./stage-assets";
+import { fakeProgram } from "./test-support";
 
 const decodeChat = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),
@@ -260,7 +261,8 @@ describe("narration length", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+    // A real encode: about 2 s of work before anything else wants the processor.
+  }, 20_000);
 });
 
 describe("spend limits before a paid call", () => {
@@ -564,9 +566,7 @@ const fakeClaudeTurn = (
 ) => {
   const binDir = mkdtempSync(join(tmpdir(), "factorify-fake-claude-"));
   const workDir = mkdtempSync(join(tmpdir(), "factorify-agent-ws-"));
-  const fake = join(binDir, "claude");
-  writeFileSync(fake, ["#!/bin/sh", ...script].join("\n"));
-  chmodSync(fake, 0o755);
+  fakeProgram(binDir, "claude", script);
   vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
   const posted: Array<{ readonly path: string; readonly body: string }> = [];
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
@@ -788,18 +788,12 @@ describe("agent turn outcome", () => {
   it("a rate-limited turn fails even when the CLI exits 0, and stderr stays bounded", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-fake-claude-"));
     const workDir = mkdtempSync(join(tmpdir(), "factorify-agent-ws-"));
-    const fake = join(binDir, "claude");
-    writeFileSync(
-      fake,
-      [
-        "#!/bin/sh",
-        "cat > /dev/null",
-        `node -e 'process.stderr.write("x".repeat(500000))'`,
-        `echo '{"type":"error","error":"You have hit your usage limit"}'`,
-        "exit 0",
-      ].join("\n"),
-    );
-    chmodSync(fake, 0o755);
+    fakeProgram(binDir, "claude", [
+      "cat > /dev/null",
+      `node -e 'process.stderr.write("x".repeat(500000))'`,
+      `echo '{"type":"error","error":"You have hit your usage limit"}'`,
+      "exit 0",
+    ]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const posted: Array<{ readonly path: string; readonly body: string }> = [];
     vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
@@ -1030,11 +1024,7 @@ describe("worker stop", () => {
   it("does not return until an aborted agent CLI has been killed", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-stop-claude-"));
     const pidFile = join(binDir, "pid");
-    writeFileSync(
-      join(binDir, "claude"),
-      ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', `echo $$ > '${pidFile}'`, "trap '' TERM", "cat > /dev/null", "sleep 60"].join("\n"),
-    );
-    chmodSync(join(binDir, "claude"), 0o755);
+    fakeProgram(binDir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', `echo $$ > '${pidFile}'`, "trap '' TERM", "cat > /dev/null", "sleep 60"]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const run = { id: "run_stop", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
     let claims = 0;
@@ -1112,11 +1102,7 @@ describe("worker completion", () => {
   // was then run again after its lease expired.
   it("keeps renewing the lease and retrying completion through a control-plane outage", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-complete-claude-"));
-    writeFileSync(
-      join(binDir, "claude"),
-      ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', "cat > /dev/null", `echo '{"type":"result","result":"done"}'`].join("\n"),
-    );
-    chmodSync(join(binDir, "claude"), 0o755);
+    fakeProgram(binDir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', "cat > /dev/null", `echo '{"type":"result","result":"done"}'`]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const run = { id: "run_outage", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
     let claims = 0;
@@ -1278,11 +1264,7 @@ describe("agent turn aborted before the CLI starts", () => {
   it("does not run a job whose claim returns after stop() has begun", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-claim-drain-"));
     const marker = join(binDir, "ran");
-    writeFileSync(
-      join(binDir, "claude"),
-      ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', `touch '${marker}'`, "cat > /dev/null", `echo '{"type":"result","result":"hi"}'`].join("\n"),
-    );
-    chmodSync(join(binDir, "claude"), 0o755);
+    fakeProgram(binDir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', `touch '${marker}'`, "cat > /dev/null", `echo '{"type":"result","result":"hi"}'`]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const run = { id: "run_claim_drain", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
     let stopping = false;
@@ -1353,11 +1335,7 @@ describe("worker completion refused", () => {
   // @spec INV-DISPATCH-012
   it("stops at once on a non-retryable 4xx and retries a 503", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-complete-4xx-"));
-    writeFileSync(
-      join(binDir, "claude"),
-      ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', "cat > /dev/null", `echo '{"type":"result","result":"done"}'`].join("\n"),
-    );
-    chmodSync(join(binDir, "claude"), 0o755);
+    fakeProgram(binDir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', "cat > /dev/null", `echo '{"type":"result","result":"done"}'`]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const runs = [
       { id: "run_400", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 },
@@ -1427,11 +1405,7 @@ describe("lease renewal cadence", () => {
   // @spec INV-DISPATCH-013
   it("renews within a third of the TTL the control plane grants", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-renew-ttl-"));
-    writeFileSync(
-      join(binDir, "claude"),
-      ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', "cat > /dev/null", "sleep 1.5", `echo '{"type":"result","result":"done"}'`].join("\n"),
-    );
-    chmodSync(join(binDir, "claude"), 0o755);
+    fakeProgram(binDir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', "cat > /dev/null", "sleep 1.5", `echo '{"type":"result","result":"done"}'`]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const run = { id: "run_ttl", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
     let claims = 0;
@@ -1496,18 +1470,13 @@ describe("worker stop with an unreachable control plane", () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-stop-hang-"));
     const pidFile = join(binDir, "pid");
     const termFile = join(binDir, "term");
-    writeFileSync(
-      join(binDir, "claude"),
-      [
-        "#!/bin/sh",
-        'if [ "$1" = "auth" ]; then exit 1; fi',
-        `echo $$ > '${pidFile}'`,
-        `trap 'date +%s > "${termFile}"; exit 143' TERM`,
-        "cat > /dev/null",
-        "sleep 60 & wait",
-      ].join("\n"),
-    );
-    chmodSync(join(binDir, "claude"), 0o755);
+    fakeProgram(binDir, "claude", [
+      'if [ "$1" = "auth" ]; then exit 1; fi',
+      `echo $$ > '${pidFile}'`,
+      `trap 'date +%s > "${termFile}"; exit 143' TERM`,
+      "cat > /dev/null",
+      "sleep 60 & wait",
+    ]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const run = { id: "run_stop_hang", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
     let claims = 0;
@@ -1583,8 +1552,7 @@ describe("paid spend on an aborted job", () => {
   const narratedShort = (renewed: boolean) => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-abort-spend-"));
     // hasFfmpeg() only runs `ffmpeg -version`; the aborted render then fails.
-    writeFileSync(join(binDir, "ffmpeg"), ["#!/bin/sh", 'if [ "$1" = "-version" ]; then exit 0; fi', "sleep 5"].join("\n"));
-    chmodSync(join(binDir, "ffmpeg"), 0o755);
+    fakeProgram(binDir, "ffmpeg", ['if [ "$1" = "-version" ]; then exit 0; fi', "sleep 5"]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const run = {
       id: "run_abort_spend",
@@ -1700,11 +1668,7 @@ describe("cancellation requested on renewal", () => {
   it("stops the agent CLI and reports the cancellation", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "factorify-cancel-"));
     const pidFile = join(binDir, "pid");
-    writeFileSync(
-      join(binDir, "claude"),
-      ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', `echo $$ > '${pidFile}'`, "cat > /dev/null", "sleep 30"].join("\n"),
-    );
-    chmodSync(join(binDir, "claude"), 0o755);
+    fakeProgram(binDir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', `echo $$ > '${pidFile}'`, "cat > /dev/null", "sleep 30"]);
     vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     const run = { id: "run_cancel", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 2 };
     let claims = 0;

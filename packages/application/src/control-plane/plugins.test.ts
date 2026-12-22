@@ -9,7 +9,7 @@ import { controlPlaneSchema } from "./db/schema";
 import { runMigrations } from "./db/migrations";
 import { openSqliteDb } from "./db/sqlite";
 import { importPluginFiles } from "./plugin-files";
-import { loadVerticalPluginsFromDir } from "./plugins";
+import { checkVerticalPlugin, loadVerticalPluginsFromDir } from "./plugins";
 import { defaultAnnotationViewConfig } from "./schemas";
 
 const { annotationViews } = controlPlaneSchema;
@@ -116,6 +116,16 @@ describe("vertical plugin loading", () => {
   // A syntax error in one vertical failed the import, which failed loadVerticalPluginsFromDir
   // and so the whole control plane refused to start (a crash loop under systemd), taking every
   // other vertical down with it. A shape-broken vertical was already only a warning.
+  // Earlier versions are code that only workers use, and code need not fit into JSON.
+  it("takes no notice of a factory's earlier workflows", () => {
+    const earlier: { name: string; version: number; self?: object } = { name: "article", version: 1 };
+    earlier.self = earlier;
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 2 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory, previousWorkflows: [earlier] }] });
+    expect(warnings).toEqual([]);
+    expect(plugin?.factories).toEqual([factory]);
+  });
+
   it("a vertical that fails to import is skipped, and the others still load", async () => {
     const root = mkdtempSync(join(tmpdir(), "factorify-verticals-"));
     dirs.push(root);

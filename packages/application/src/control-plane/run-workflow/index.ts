@@ -66,6 +66,8 @@ import {
   type StartStepInput,
   type StartStepReply,
   stepOfEntry,
+  type StopStepInput,
+  type StopStepReply,
   type Wait,
   type WorkflowRef,
 } from "@tx-agent-kit/sdk/protocol";
@@ -213,17 +215,23 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       return reply;
     });
 
+  /** What an attempt spent on a step counts once, however often and in whichever way it is reported. */
+  const spendOn = (run: LeasedRun, { name, costMillicents, providerId }: Pick<FinishStepInput, "name" | "costMillicents" | "providerId">, at: string) =>
+    recordRunSpend(orm, { ...run, stageId: name, costMillicents, providerId }, at);
+  /** The lease has moved on, and the money is gone. Only an attempt the run reached can have spent anything. */
+  const spendOnLost = (input: StopStepInput | FinishStepInput) => (run: LeasedRun, at: string) => {
+    if (input.attempt >= 1 && input.attempt <= run.attempts) spendOn(run, input, at);
+  };
+
   const finishStep = (workerId: string, input: FinishStepInput): Effect.Effect<FinishStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
       const { runId, attempt, name, kind, outcome, artifact, score, blockers, agents } = input;
-      const spend = (run: LeasedRun, at: string): boolean =>
-        recordRunSpend(orm, { ...run, stageId: name, costMillicents: input.costMillicents, providerId: input.providerId }, at);
       const { reply, reported } = yield* leased(
         workerId,
         input,
         (run, at): { readonly reply: FinishStepReply; readonly reported?: LeasedRun } | ControlPlaneError => {
           // Whatever becomes of the result, the money is gone: record it first, once.
-          const newlySpent = spend(run, at);
+          const newlySpent = spendOn(run, input, at);
           const row = findEntry(orm, runId, name);
           if (!row || row.kind !== kind) return refuse("bad_request", `Step "${name}" of run "${runId}" was not started`);
           if (newlySpent) addEntryCost(orm, row, input.costMillicents ?? 0);
@@ -240,14 +248,26 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
           return { reply: { next: "continue", outcome }, reported: run };
         },
-        (run, at) => {
-          // The result is lost with the lease. Only an attempt the run reached can have spent anything.
-          if (attempt >= 1 && attempt <= run.attempts) spend(run, at);
-        },
+        spendOnLost(input),
       );
       if (reported) yield* reportStep(workerId, input, reported);
       return reply;
     });
+
+  /** A step was stopped before it ended: it keeps no outcome, but what it had cost counts. */
+  const stopStep = (workerId: string, input: StopStepInput): Effect.Effect<StopStepReply, ControlPlaneError> =>
+    leased(
+      workerId,
+      input,
+      (run, at) => {
+        const recorded = spendOn(run, input, at);
+        const row = findEntry(orm, input.runId, input.name);
+        if (!row) return refuse("bad_request", `Step "${input.name}" of run "${input.runId}" was not started`);
+        if (recorded) addEntryCost(orm, row, input.costMillicents);
+        return { recorded };
+      },
+      spendOnLost(input),
+    );
 
   /** Announce a step that was carried out, and keep its span. */
   const reportStep = (workerId: string, input: FinishStepInput, run: LeasedRun): Effect.Effect<void, ControlPlaneError> =>
@@ -532,7 +552,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       return { status };
     });
 
-  return { open, startStep, finishStep, askWait, leave, finish };
+  return { open, startStep, finishStep, stopStep, askWait, leave, finish };
 };
 
 export type RunWorkflow = ReturnType<typeof makeRunWorkflow>;

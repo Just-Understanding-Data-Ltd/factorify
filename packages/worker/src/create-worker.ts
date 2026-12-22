@@ -3,11 +3,12 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
+import type { AnyWorkflow } from "@tx-agent-kit/sdk";
+import { runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { Effect, Schema } from "effect";
 import type { WorkerClientError } from "./client";
 import { r2ConfigOf, type WorkerRuntimeConfig } from "./executors";
 import { mediaCapabilities } from "./media";
-import { type AnyWorkflow, runWorkflow, workflowRegistry } from "./sdk-pending";
 import { startStudioWorker } from "./worker-loop";
 
 /** Why a worker could not start; `message` says what to do about it. */
@@ -46,6 +47,8 @@ export interface WorkerOptions {
   readonly hostSlug?: string | undefined;
   readonly pollIntervalMs?: number | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
+  /** How often a held run's lease is renewed, which is also how soon a cancellation is noticed; 30 seconds by default. */
+  readonly leaseRenewIntervalMs?: number | undefined;
   readonly shutdownGraceMs?: number | undefined;
   /** Where files go when this worker has its own way into R2. */
   readonly r2?: R2Settings | undefined;
@@ -123,6 +126,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
               pollIntervalMs: options.pollIntervalMs ?? 3000,
               heartbeatIntervalMs: options.heartbeatIntervalMs ?? 15_000,
               runtime,
+              ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
               ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
               runWorkflow: engine,
             }).pipe(Effect.mapError(startError(url))),

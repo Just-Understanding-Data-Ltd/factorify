@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ControlPlaneClient, ProviderCredential } from "./client";
 import { makeModelReporter } from "./instance-models";
+import { fakeProgram } from "./test-support";
 
 const folders: Array<string> = [];
 afterEach(() => {
@@ -16,11 +17,9 @@ afterEach(() => {
 const machine = (hangs = false) => {
   const dir = mkdtempSync(join(tmpdir(), "factorify-models-"));
   folders.push(dir);
-  const binaryPath = join(dir, "codex-2");
   const calls = join(dir, "calls");
   const list = JSON.stringify({ models: [{ slug: "gpt-a", supported_reasoning_levels: [{ effort: "low" }] }] });
-  writeFileSync(binaryPath, `#!/bin/sh\necho "$* $CODEX_HOME" >> '${calls}'\n${hangs ? "exec sleep 60" : `echo '${list}'`}\n`);
-  chmodSync(binaryPath, 0o755);
+  const binaryPath = fakeProgram(dir, "codex-2", [`echo "$* $CODEX_HOME" >> '${calls}'`, hangs ? "exec sleep 60" : `echo '${list}'`]);
   const reports: Array<Parameters<ControlPlaneClient["updateOAuthFlow"]>[0]> = [];
   const stop = new AbortController();
   const report = makeModelReporter(

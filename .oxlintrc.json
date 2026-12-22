@@ -56,8 +56,7 @@
       {
         "reviewed": [
           "packages/sdk/src/agent.ts#isAnswered",
-          "packages/sdk/src/workflow.ts#isWorkflow",
-          "packages/worker/src/sdk-pending.ts#isWorkflow"
+          "packages/sdk/src/workflow.ts#isWorkflow"
         ]
       }
     ],

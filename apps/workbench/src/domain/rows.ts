@@ -49,8 +49,8 @@ export const WorkerRowSchema = Schema.Struct({
   version: NullableString,
   registered_at: Schema.String,
   last_heartbeat_at: Schema.String,
-  /** The typed workflows it runs, as `name@version`; absent when it runs none. */
-  workflows: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+  /** The typed workflows it runs, as `name@version`, in a JSON list. */
+  workflows_json: Schema.String,
 });
 export type WorkerRow = typeof WorkerRowSchema.Type;
 

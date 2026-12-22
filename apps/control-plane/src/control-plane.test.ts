@@ -1,15 +1,15 @@
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { buildR2SignedRequest } from "@tx-agent-kit/application/control-plane";
 import { Claimed, Enqueued, must, readJson, testServers } from "./test-http";
 
 describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, AnnotationView)", () => {
-  const { boot } = testServers();
+  const { boot, stagedVerticals } = testServers();
 
   it("runs full worker lifecycle, CSV bulk push, SessionStore mapping, Approval suspend/resume, AnnotationView customization, Andon Cord, and WAL backup", async () => {
     const { srv, base, dir } = await boot({
-      verticalsDir: resolve(process.cwd(), "verticals"),
+      verticalsDir: stagedVerticals(),
       workerBearerToken: "secret-tok",
     });
 

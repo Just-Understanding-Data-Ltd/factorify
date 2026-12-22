@@ -66,6 +66,17 @@ export const probeLocalProviderOAuthStatuses = (): Effect.Effect<ReadonlyArray<S
     { concurrency: "unbounded" },
   );
 
+/** The agents whose programs a shell with this environment would find, and the ones it would not. */
+export const findAgents = (env: ProviderHost["env"]) =>
+  // One without a sign-in is a service, with no program to look for.
+  Effect.partition(
+    AGENT_PROVIDERS.filter(({ signIn }) => signIn !== undefined),
+    (provider) =>
+      Effect.flatMap(provider.isPresent({ setup: {}, host: { ...thisHost(), env } }), (present) =>
+        present ? Effect.succeed(provider.info.id) : Effect.fail(provider.info.id),
+      ),
+  ).pipe(Effect.map(([found, missing]) => ({ found, missing })));
+
 interface ActiveLoginProc {
   readonly flowId: string;
   readonly providerId: string;

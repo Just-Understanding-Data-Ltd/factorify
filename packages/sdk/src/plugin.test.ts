@@ -40,6 +40,14 @@ describe("definePlugin", () => {
     });
   });
 
+  it("keeps the workflows that earlier runs were made with", () => {
+    const next = workflow("article", { version: 2, input: Schema.Null }, () => Effect.succeed("done"));
+    const factory = { id: "a", name: "A", outputType: "text/markdown", workflow: next, previousWorkflows: [article], rubric, arms: [] } as const;
+    const [made] = definePlugin({ id: "example", name: "Example", factories: [factory] }).factories;
+    expect(made?.workflow).toBe(next);
+    expect(made?.previousWorkflows).toEqual([article]);
+  });
+
   it("lists a rubric that two factories share once", () => {
     const base = { outputType: "text/markdown", workflow: article, rubric, arms: [] } as const;
     const plugin = definePlugin({ id: "example", name: "Example", factories: [{ id: "a", name: "A", ...base }, { id: "b", name: "B", ...base }] });

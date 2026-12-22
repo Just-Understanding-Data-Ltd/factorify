@@ -160,6 +160,12 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           }
           return { next: "continue", outcome: entry.outcome ?? outcome };
         }),
+      stopStep: ({ name, costMillicents }) =>
+        leased(() => {
+          const entry = entries.get(name);
+          if (entry) entry.costMillicents += costMillicents;
+          return { recorded: entry !== undefined };
+        }),
       askWait: (wait) =>
         leased(() => {
           const entry = started(wait.name, wait.kind, wait);

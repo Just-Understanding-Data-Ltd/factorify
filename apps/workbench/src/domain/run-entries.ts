@@ -46,11 +46,20 @@ export const entryInFocus = (entries: ReadonlyArray<RunEntry>): RunEntry | null 
 export const entryDurationMs = ({ durationMs, startedAt, finishedAt }: RunEntry): number | null =>
   durationMs ?? (finishedAt === null ? null : Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)));
 
-/** An entry's output or error as text, or null while it has neither. Text stays text; anything else is JSON. */
+/** A value as a person reads it: text stays text, anything else is JSON. */
+export const valueText = (value: Schema.Json): string => (typeof value === "string" && value !== "" ? value : JSON.stringify(value));
+
+/** What the reviews that wait ask a person to look at. */
+export const shownForReview = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<{ readonly name: string; readonly text: string }> =>
+  currentEntries(entries).flatMap(({ name, status, show }) =>
+    status === "waiting" && show !== undefined ? [{ name, text: valueText(show) }] : [],
+  );
+
+/** An entry's output or error as text, or null while it has neither. */
 export const outcomeText = ({ outcome }: RunEntry): string | null => {
   if (outcome === null) return null;
   if (!outcome.ok) return outcome.error.message;
-  return typeof outcome.value === "string" && outcome.value !== "" ? outcome.value : JSON.stringify(outcome.value);
+  return valueText(outcome.value);
 };
 
 export const entryTimelineItems = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<TimelineItem> =>

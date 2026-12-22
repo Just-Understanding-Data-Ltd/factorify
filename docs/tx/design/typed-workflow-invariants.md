@@ -64,7 +64,7 @@ the run by one worker.
 | INV-WF-004 | If a workflow uses one name for two entries in the same attempt, then the engine shall end the run as failed with a message that gives the name, and shall not run the second. (journal) | integration_test | packages/sdk/src/engine.test.ts |
 | INV-WF-005 | When a step finishes, the control plane shall save its outcome, cost, score, blockers and file in one transaction, and shall refuse a value of more than 262,144 characters of JSON. (journal) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-006 | The control plane shall accept open, start, finish, ask, leave and finish-run only from the worker holding the run's unexpired lease for the attempt it names, and shall answer any other caller with conflict, changing nothing but the cost ledger; on a conflict the engine shall start nothing more in that attempt. (leases) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
-| INV-WF-007 | The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, or was reported after the lease was lost. (leases) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
+| INV-WF-007 | The control plane shall record what a step cost exactly once for each run, attempt and step, however often it is reported, and also when the step failed, will be retried, was stopped before it ended, or was reported after the lease was lost. (leases) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-008 | When a step fails with a retryable failure and the run has attempts left, the control plane shall save no outcome for it and queue the run again after the retry backoff; the next attempt shall do that step again and keep every finished entry. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
 | INV-WF-009 | When a step fails and its failure is not retryable, or no attempts are left, the control plane shall save the failure as the step's outcome, and the engine shall give the workflow a StepFailed with the step's name, signature and message, which the workflow may catch. (retries) | integration_test | packages/sdk/src/engine.test.ts |
 | INV-WF-010 | The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting or by moving to another worker shall not count. (retries) | integration_test | packages/application/src/control-plane/run-workflow/run-workflow.test.ts |
@@ -99,7 +99,7 @@ the run by one worker.
 |-----|-------------|------------|
 | - | The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key. | - |
 | - | A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013). | - |
-| - | A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it (INV-WF-023, INV-WF-024). | - |
+| - | A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024). | - |
 | - | A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020). | - |
 | - | Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it. | - |
 
@@ -127,4 +127,6 @@ Every test that proves an invariant carries a `// @spec INV-WF-NNN` comment on t
 The engine is tested against the in-memory journal, with no server. The control plane's half is tested
 through its use cases on a real SQLite database. The worker's tests run its real loop against the real
 control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
-script. The lane rules are pure and tested alone.
+script. The lane rules are pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
+carry whole runs from the queue to their end, the latter with `factorify worker start` as a process that is
+killed.

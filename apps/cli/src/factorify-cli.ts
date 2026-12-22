@@ -13,12 +13,18 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@tx-agent-kit/application/control-plane/catalog";
+import { readFlags } from "./flags";
+import { runWorkerCommand } from "./worker-start";
 
 interface FactorifyCliOptions {
   readonly baseUrl?: string;
   readonly bearerToken?: string;
   readonly operatorToken?: string;
   readonly fetchImpl?: ControlPlaneFetch;
+  /** Where a command that keeps running prints as it goes. */
+  readonly print?: (line: string) => void;
+  /** Ends a command that keeps running. */
+  readonly stop?: AbortSignal;
 }
 
 interface FactorifyCliResult {
@@ -108,24 +114,13 @@ const toCliResult = (answer: Answer): FactorifyCliResult => {
 const inputFromFlags = (
   args: ReadonlyArray<string>,
 ): { readonly _tag: "input"; readonly input: Schema.JsonObject } | { readonly _tag: "usage"; readonly message: string } => {
-  let json: Schema.JsonObject = {};
-  const fields: Record<string, string> = {};
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i] ?? "";
-    if (!arg.startsWith("--")) return { _tag: "usage", message: `Unexpected argument: ${arg}` };
-    const eq = arg.indexOf("=");
-    const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
-    const value = eq === -1 ? args[++i] : arg.slice(eq + 1);
-    if (!name || !value || (eq === -1 && value.startsWith("--"))) return { _tag: "usage", message: `${arg} needs a value` };
-    if (name !== "json") {
-      fields[name] = value;
-      continue;
-    }
-    const decoded = Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject))(value);
-    if (Option.isNone(decoded)) return { _tag: "usage", message: "--json must be a JSON object" };
-    json = decoded.value;
-  }
-  return { _tag: "input", input: { ...json, ...fields } };
+  const flags = readFlags(args);
+  if (!flags.ok) return { _tag: "usage", message: flags.message };
+  const { json, ...fields } = Object.fromEntries(flags.values);
+  if (json === undefined) return { _tag: "input", input: fields };
+  const decoded = Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject))(json);
+  if (Option.isNone(decoded)) return { _tag: "usage", message: "--json must be a JSON object" };
+  return { _tag: "input", input: { ...decoded.value, ...fields } };
 };
 
 const cpUsage = [
@@ -228,6 +223,7 @@ export const runFactorifyCli = async (
           "  factorify runs show <runId>",
           "  factorify runs resume <runId> --from <stageId>",
           "  factorify workers list | drain <workerId>",
+          "  factorify worker start [--url <control plane>] (worker start --help lists the rest)",
           "  factorify bandits status [--factory <fid>] | select --factory <fid> | decay [--factory <fid>] [--factor 0.95]",
           "  factorify events list [--type <eventType>] [--run <runId>] [--factory <id>] [--worker <id>] [--limit 50] [--cursor <nextCursor>]",
           "  factorify skills [list | show <name>] [--dir .agents/skills]",
@@ -428,6 +424,15 @@ export const runFactorifyCli = async (
     }
   }
 
+  if (group === "worker") {
+    return runWorkerCommand(argv.slice(1), {
+      env: process.env,
+      baseUrl,
+      print: opts.print ?? (() => undefined),
+      ...(opts.stop ? { stop: opts.stop } : {}),
+    });
+  }
+
   if (group === "bandits") {
     if (sub === "status") {
       const fid = getFlag(argv, "--factory");
@@ -477,7 +482,10 @@ const isDirectExec = Boolean(
 );
 
 if (isDirectExec) {
-  runFactorifyCli(process.argv.slice(2)).then(
+  const stopping = new AbortController();
+  // Only a worker needs time to finish or hand back its runs; any other command ends at once.
+  if (process.argv[2] === "worker") for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopping.abort());
+  runFactorifyCli(process.argv.slice(2), { stop: stopping.signal, print: (line) => process.stdout.write(`${line}\n`) }).then(
     (res) => {
       if (res.stdout) process.stdout.write(res.stdout);
       if (res.stderr) process.stderr.write(res.stderr);

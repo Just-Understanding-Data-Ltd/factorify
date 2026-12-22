@@ -43,7 +43,7 @@ pnpm factorify worker start
 
 It carries out the workflows it finds in `verticals/`, the folder the control plane reads its factories from. On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`.
 
-Finished files go through the control plane into its artifacts folder. To keep them in Cloudflare R2 instead, give both sides `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+Finished files go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048). To keep them in Cloudflare R2 instead, give both sides `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
 
 A worker does several things at once, in *lanes*. `FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders. Each number is a ceiling: the worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 

@@ -3882,6 +3882,53 @@
           "durationMs"
         ]
       },
+      "WorkersStopStepInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "costMillicents": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "providerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "attempt",
+          "name",
+          "costMillicents"
+        ]
+      },
       "WorkersAskWaitInput": {
         "type": "object",
         "properties": {
@@ -9114,6 +9161,54 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkersFinishStepInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/stop-step": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Record what a step of a typed workflow had cost when it was stopped before it ended; it keeps no outcome.",
+        "description": "Needs the worker Bearer token.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersStopStepInput"
               }
             }
           }

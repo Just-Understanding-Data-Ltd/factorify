@@ -68,6 +68,7 @@ describe("files a worker sends for a run it holds", () => {
     expect(await served.text()).toBe("the film");
   });
 
+  // @spec INV-WF-033
   it("never changes a file it has recorded", async () => {
     const { base, send } = await boot();
     await readJson(send("first"), Stored);
@@ -122,6 +123,7 @@ describe("files a worker sends for a run it holds", () => {
     expect(artifactCount()).toBe(0);
   });
 
+  // @spec INV-WF-033
   it("keeps nothing when the lease moves on, or the worker disappears, while the file is on its way", async () => {
     const { raw, srv, artifactCount, files } = await boot();
     const half = (attempt: number) => {

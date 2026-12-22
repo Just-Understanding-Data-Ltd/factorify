@@ -44,9 +44,12 @@ export const runProcess = (run: {
         child.kill(sig);
       }
     };
+    // Once only: an abort is also an interruption, and a second SIGTERM would kill what the first one made the
+    // program start, such as a script's own clean-up.
     const stopChild = (child: ChildProcess) => {
+      if (killTimer !== undefined) return;
       signalGroup(child, "SIGTERM");
-      killTimer ??= setTimeout(() => signalGroup(child, "SIGKILL"), AGENT_KILL_GRACE_MS);
+      killTimer = setTimeout(() => signalGroup(child, "SIGKILL"), AGENT_KILL_GRACE_MS);
     };
 
     const start = () => {

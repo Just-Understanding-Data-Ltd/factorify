@@ -273,7 +273,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
   };
 
   const asking = yield* Semaphore.make(1);
-  let roomsTaken = 0;
+  /** Steps that have room or wait for it here. */
+  let staying = 0;
   /**
    * With nothing else of this run under way, a full lane hands the run on instead of keeping it here.
    * Decided one step at a time: of several parallel steps the first gets room, and the others wait for it.
@@ -283,19 +284,21 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let counted = false;
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          if (counted) roomsTaken -= 1;
+          if (counted) staying -= 1;
         }),
       );
-      const ask = (wait: boolean) =>
-        Effect.map(host.takeRoom(needs, { wait }), (room) => {
-          if (room === "taken") {
-            counted = true;
-            roomsTaken += 1;
-          }
-          return room;
-        });
-      const alone = yield* asking.withPermit(Effect.suspend(() => (roomsTaken === 0 ? Effect.asSome(ask(false)) : Effect.succeedNone)));
-      return Option.isSome(alone) ? alone.value : yield* ask(true);
+      const count = () => {
+        counted = true;
+        staying += 1;
+      };
+      const alone = yield* asking.withPermit(
+        Effect.suspend(() => {
+          if (staying === 0) return Effect.asSome(Effect.tap(host.takeRoom(needs, { wait: false }), (room) => Effect.sync(() => room === "taken" && count())));
+          count();
+          return Effect.succeedNone;
+        }),
+      );
+      return Option.isSome(alone) ? alone.value : yield* host.takeRoom(needs, { wait: true });
     });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
@@ -360,7 +363,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
       if (Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)) {
         // Ends here, with nothing saved, when a sibling's failure or the end of the attempt stopped the
         // step. Otherwise the handler interrupted itself, which is a failure like any other.
-        yield* Effect.interruptible(Effect.void);
+        const paid = costMillicents !== undefined && costMillicents !== 0 ? { name, costMillicents, providerId } : undefined;
+        yield* Effect.interruptible(Effect.void).pipe(
+          // What it had cost by then is spent all the same. Less than nothing corrects an estimate noted before.
+          Effect.onInterrupt(() => (paid ? Effect.ignore(journal.stopStep(paid)) : Effect.void)),
+        );
       }
       const needs = Exit.isFailure(exit) ? exit.cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? (reason.error.needs ?? []) : [])) : [];
       // Nothing is saved, so the step starts again where it can be done.

@@ -1,16 +1,16 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { Claimed, must, readJson, testServers } from "./test-http";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
-  const { boot, tempDir } = testServers();
+  const { boot, tempDir, stagedVerticals } = testServers();
 
   it("survives full server crash/restart preserving approval gates, durable activity journal, SessionStore, and custom AnnotationView", async () => {
     const dir = tempDir();
-    const verticalsDir = resolve(process.cwd(), "verticals");
+    const verticalsDir = stagedVerticals();
 
     const { srv: srv1, base: base1, close: close1 } = await boot({ dir, verticalsDir, workerBearerToken: "tok" });
     const pushed = await readJson(

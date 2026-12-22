@@ -1,21 +1,16 @@
 /** Carrying out one claimed attempt at a run of a typed workflow. */
-import type { AttemptAbortReason, ClaimSpendLimits } from "@tx-agent-kit/application/control-plane/worker";
+import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@tx-agent-kit/application/control-plane/worker";
 import type { JournalError } from "@tx-agent-kit/sdk";
-import { WorkflowRefSchema, workflowKey } from "@tx-agent-kit/sdk/protocol";
-import { Effect, Option, Schema } from "effect";
+import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
+import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./executors";
 import type { LaneKeeper } from "./lane-keeper";
 import { makeRunJournal } from "./run-journal";
-import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "./sdk-pending";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
-
-const decodeManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ workflow: WorkflowRefSchema })));
-
-/** The workflow a run is pinned to; undefined for a run of JSON stages or a built-in render. */
-export const pinnedWorkflow = (manifestJson: string): typeof WorkflowRefSchema.Type | undefined =>
-  Option.getOrUndefined(decodeManifest(manifestJson))?.workflow;
+import type { Spend } from "./step-work";
 
 /** How an attempt ended, for the claim loop to report. */
 export interface AttemptResult {
@@ -72,11 +67,17 @@ export const runWorkflowAttempt = (job: {
     const ledger = makeSpendLedger();
     ledger.known(job.spendLimits?.runSpentMillicents ?? 0);
     const journal = makeRunJournal(client, { runId: run.id, attempt: run.attempts }, job.retryBaseMs);
+    /** Keep the ledger right about a step's cost, whether or not the control plane took it. */
+    const accounted = <A>(step: Spend & { readonly name: string }, call: Effect.Effect<A, JournalError>): Effect.Effect<A, JournalError> =>
+      call.pipe(
+        Effect.tap(() => Effect.sync(() => ledger.settle(step.name, step.costMillicents))),
+        Effect.tapError(() => Effect.sync(() => ledger.owe(step.name, step))),
+      );
     const machine = {
       journal: {
         ...journal,
-        finishStep: (step: Parameters<typeof journal.finishStep>[0]) =>
-          journal.finishStep(step).pipe(Effect.tap(() => Effect.sync(() => ledger.settle(step.name, step.costMillicents)))),
+        finishStep: (step: Parameters<typeof journal.finishStep>[0]) => accounted(step, journal.finishStep(step)),
+        stopStep: (step: Parameters<typeof journal.stopStep>[0]) => accounted(step, journal.stopStep(step)),
       },
       host: makeStepHost({ ...job, ledger }),
     };

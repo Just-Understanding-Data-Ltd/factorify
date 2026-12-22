@@ -6,7 +6,7 @@ import { Button } from "@wb/components/ui/button";
 import { Textarea } from "@wb/components/ui/textarea";
 import { choiceDetails } from "@wb/domain/arm-agents";
 import { artifactUrl, storedFilename } from "@wb/domain/media";
-import { canRewindTo, doneAgainWith, entryDurationMs, outcomeText } from "@wb/domain/run-entries";
+import { canRewindTo, doneAgainWith, entryDurationMs, outcomeText, valueText } from "@wb/domain/run-entries";
 import { fmtBytes, fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, FileIcon, GitBranchIcon, RotateCcwIcon } from "@wb/lib/icons";
@@ -115,6 +115,8 @@ export const EntryDetail = <Msg>(
             : null,
         )
       : null,
+
+    entry.show === undefined ? null : JsonViewer(h, "To review", valueText(entry.show)),
 
     output !== null && outcome !== null
       ? outcome.ok

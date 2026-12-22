@@ -102,12 +102,14 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
     const startStep = (name: string, kind: "step" | "eval" = "step") => wf.startStep(workerId, { ...lease, name, kind });
     const finishStep = (name: string, outcome: EntryOutcome, more: Partial<FinishStepInput> = {}) =>
       wf.finishStep(workerId, { ...lease, name, kind: "step", outcome, durationMs: 5, ...more });
+    const stopStep = (name: string, costMillicents: number) => wf.stopStep(workerId, { ...lease, name, costMillicents });
     const leave = (because: LeaveRunInput["because"]) => wf.leave(workerId, { ...lease, because }).pipe(Effect.map(({ status }) => status));
     return {
       ...lease,
       open: () => wf.open(workerId, lease),
       startStep,
       finishStep,
+      stopStep,
       /** Start a step and finish it with `value`. */
       step: (name: string, value: Schema.Json = name) => startStep(name).pipe(Effect.andThen(finishStep(name, ok(value)))),
       judge: (name: string, score: number, blockers = 0) =>

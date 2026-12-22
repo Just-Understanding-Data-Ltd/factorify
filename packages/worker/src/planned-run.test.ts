@@ -2,13 +2,14 @@
  * Planned runs from push to publish: a real control plane, this worker, and stages that are small
  * programs. Each test reads what an operator would see.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Enqueued, must, readJson, testServers } from "@factorify/control-plane/test-http";
 import { startStudioWorker } from "./worker-loop";
+import { fakeProgram } from "./test-support";
 
 const { boot, tempDir } = testServers();
 const stops: Array<() => Promise<void>> = [];
@@ -244,11 +245,7 @@ describe("a planned run", () => {
 
   it("asks an agent on the worker's own login and hands its answer on", async () => {
     const bin = tempDir();
-    writeFileSync(
-      join(bin, "claude"),
-      ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', "q=$(cat)", `printf '{"type":"result","result":"Answer to: %s"}\\n' "$q"`].join("\n"),
-    );
-    chmodSync(join(bin, "claude"), 0o755);
+    fakeProgram(bin, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', "q=$(cat)", `printf '{"type":"result","result":"Answer to: %s"}\\n' "$q"`]);
     vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
     const lab = await factory([
       { id: "ask", kind: "generate", run: { agent: { prompt: "Write about {{input.topic}}" } } },

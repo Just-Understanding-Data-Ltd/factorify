@@ -116,6 +116,8 @@ const readBody = (req: IncomingMessage): Effect.Effect<string, ControlPlaneError
 export interface ControlPlaneServerOptions {
   readonly dbPath: string;
   readonly configPath?: string;
+  /** The key that saved provider keys are encrypted with; the operator's own keyfile by default. */
+  readonly secretsKeyPath?: string;
   readonly host: string;
   readonly port: number;
   readonly verticalsDir?: string;
@@ -209,7 +211,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       opts.allowedArtifactsRoot ?? join(dirname(resolvedDbPath), "artifacts"),
     );
 
-    const secretsCipher = yield* createSecretsCipher(opts.dbPath === ":memory:" ? ":memory:" : undefined);
+    const secretsCipher = yield* createSecretsCipher(opts.secretsKeyPath ?? (opts.dbPath === ":memory:" ? ":memory:" : undefined));
     const useCaseDeps = makeControlPlaneDeps({
       db,
       dbPath: resolvedDbPath,

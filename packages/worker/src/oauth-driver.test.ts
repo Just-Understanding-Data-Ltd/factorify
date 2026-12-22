@@ -1,9 +1,10 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
+import { fakeProgram } from "./test-support";
 
 const drive = (flow: { readonly protocol: string; readonly binaryPath: string | null }) => {
   const updates: Array<{ readonly flowId?: string; readonly status?: string; readonly signInUrl?: string | null; readonly detailMessage?: string | null }> = [];
@@ -43,9 +44,10 @@ describe("a provider's sign-in", () => {
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("HOME", dir);
     try {
-      const binaryPath = join(dir, "login");
-      writeFileSync(binaryPath, "#!/bin/sh\necho 'https://claude.ai/x https://evil-cursor.com/x https://cursor.com.evil.example/x https://www.cursor.com/loginDeepControl?a=1'\nsleep 1\n");
-      chmodSync(binaryPath, 0o755);
+      const binaryPath = fakeProgram(dir, "login", [
+        "echo 'https://claude.ai/x https://evil-cursor.com/x https://cursor.com.evil.example/x https://www.cursor.com/loginDeepControl?a=1'",
+        "sleep 1",
+      ]);
       const { manager, updates } = drive({ protocol: "cursor-acp", binaryPath });
       await Effect.runPromise(manager.pollAndDrive());
       await vi.waitFor(() => expect(updates).toContainEqual(expect.objectContaining({ status: "awaiting_code" })), { timeout: 10_000 });
@@ -108,8 +110,7 @@ describe("provider sign-in status probe", () => {
         ["agy", "echo 'agy 1.2.3'"],
         ["claude", "exit 1"],
       ] as const) {
-        writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
-        chmodSync(join(dir, name), 0o755);
+        fakeProgram(dir, name, [body]);
       }
       vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
       vi.stubEnv("HOME", dir);

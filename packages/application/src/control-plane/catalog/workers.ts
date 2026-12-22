@@ -6,6 +6,7 @@ import {
   LeaveRunInputSchema,
   OpenRunInputSchema,
   StartStepInputSchema,
+  StopStepInputSchema,
 } from "@tx-agent-kit/sdk/protocol";
 import { WorkerAdvanceInputSchema, WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
 import { contract } from "./contract";
@@ -111,6 +112,14 @@ export const finishStep = contract({
   input: Schema.Struct({ ...FinishStepInputSchema.fields, ...WorkerIdInput.fields }),
 });
 
+export const stopStep = contract({
+  id: "workers.stopStep",
+  summary: "Record what a step of a typed workflow had cost when it was stopped before it ended; it keeps no outcome.",
+  auth: "worker-bearer",
+  http: { method: "POST", path: "/v1/workers/:workerId/stop-step" },
+  input: Schema.Struct({ ...StopStepInputSchema.fields, ...WorkerIdInput.fields }),
+});
+
 export const askWait = contract({
   id: "workers.askWait",
   summary: "Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.",
@@ -135,4 +144,4 @@ export const finishRun = contract({
   input: Schema.Struct({ ...FinishRunInputSchema.fields, ...WorkerIdInput.fields }),
 });
 
-export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, deregisterWorker, claimRun, advanceRun, completeStage, openRun, startStep, finishStep, askWait, leaveRun, finishRun] as const;
+export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, deregisterWorker, claimRun, advanceRun, completeStage, openRun, startStep, finishStep, stopStep, askWait, leaveRun, finishRun] as const;

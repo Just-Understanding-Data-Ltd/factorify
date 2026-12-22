@@ -347,14 +347,16 @@ A run keeps the workflow name and version it was created with. Once a workflow h
 
 **Safe under the same version:** rewording a prompt or fixing a handler. Finished steps keep their old values and later steps use the new code.
 
-**Needs a new version:** renaming, adding, removing or reordering steps, or changing what a step returns. Copy the old one, raise `version` on the new one, and point the factory at it:
+**Needs a new version:** renaming, adding, removing or reordering steps, or changing what a step returns. Copy the old one, raise `version` on the new one, point the factory at it, and list the old one under `previousWorkflows`:
 
 ```ts
-export const noteV1 = workflow("note", { version: 1, input: Topic }, oldCode);
-export const note = workflow("note", { version: 2, input: Topic }, newCode);
+const noteV1 = workflow("note", { version: 1, input: Topic }, oldCode);
+const note = workflow("note", { version: 2, input: Topic }, newCode);
+
+defineFactory({ id: "notes", workflow: note, previousWorkflows: [noteV1] /* and the rest as before */ });
 ```
 
-New runs use version 2. Runs of version 1 still need a worker that has it, so **keep version 1 registered until they have all ended**. Without it they wait in the queue. `factorify worker start` registers only the version each factory points at, so give both to a worker [in a script](#starting-a-worker). Delete the old one when no run needs it.
+New runs use version 2. Runs of version 1 go on with version 1, on any worker that has it: `factorify worker start` registers both. **Keep the old one listed until its runs have all ended.** Without it they wait in the queue. Then delete it.
 
 ## Testing without a server
 
@@ -399,10 +401,10 @@ To choose the workflows yourself, start the worker from a script:
 ```ts
 import { createWorker } from "@tx-agent-kit/worker";
 import { Effect, Fiber } from "effect";
-import { note, noteV1 } from "./index";
+import { note } from "./index";
 
 const worker = Effect.runFork(
-  createWorker({ url: "http://127.0.0.1:4310", workflows: [note, noteV1], lanes: "agent-bridge=2" }).run(),
+  createWorker({ url: "http://127.0.0.1:4310", workflows: [note], lanes: "agent-bridge=2" }).run(),
 );
 // Stop taking work, and finish or hand back what is under way.
 process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));

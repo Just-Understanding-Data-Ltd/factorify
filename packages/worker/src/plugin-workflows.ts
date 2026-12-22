@@ -1,8 +1,8 @@
 import { importPluginFiles, type PluginFile } from "@tx-agent-kit/application/control-plane/worker";
+import { type AnyWorkflow, isWorkflow } from "@tx-agent-kit/sdk";
 import { Effect } from "effect";
-import { type AnyWorkflow, isWorkflow } from "./sdk-pending";
 
-/** The workflows that the factories of these plugins name, each once. */
+/** The workflows that the factories of these plugins name, earlier versions included, each once. */
 const workflowsOf = (files: ReadonlyArray<PluginFile>): ReadonlyArray<AnyWorkflow> => {
   const found = new Set<AnyWorkflow>();
   for (const { exported } of files) {
@@ -10,7 +10,11 @@ const workflowsOf = (files: ReadonlyArray<PluginFile>): ReadonlyArray<AnyWorkflo
     // Whatever else is wrong with a factory is for the control plane to say.
     const factories: ReadonlyArray<object | null> = exported.factories;
     for (const factory of factories) {
-      if (factory !== null && typeof factory === "object" && "workflow" in factory && isWorkflow(factory.workflow)) found.add(factory.workflow);
+      if (factory === null || typeof factory !== "object") continue;
+      if ("workflow" in factory && isWorkflow(factory.workflow)) found.add(factory.workflow);
+      if (!("previousWorkflows" in factory) || !Array.isArray(factory.previousWorkflows)) continue;
+      const previous: ReadonlyArray<object | null> = factory.previousWorkflows;
+      for (const earlier of previous) if (isWorkflow(earlier)) found.add(earlier);
     }
   }
   return [...found];
