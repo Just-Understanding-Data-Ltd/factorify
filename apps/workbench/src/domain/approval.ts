@@ -13,7 +13,7 @@ export const resolveApprovalBody = (p: {
   readonly approvalId: string;
   readonly decision: ApprovalChoice;
   readonly reviewer: string;
-  readonly note?: string;
+  readonly note?: string | undefined;
   readonly tags?: ReadonlyArray<string>;
 }) => ({
   decision: WIRE_DECISION[p.decision],
