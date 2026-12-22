@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { FormModal } from "@wb/components/ui/form-modal";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
 import {
   WorkflowDetailViewConfigSchema,
@@ -48,6 +48,36 @@ const TOGGLE_SECTIONS: ReadonlyArray<{ readonly id: WorkflowViewSectionId; reado
   { id: "custom_panels", label: "Custom Panels" },
   { id: "history_tabs", label: "History & Graph Tabs" },
 ];
+
+const HEADER_ACTIONS = [
+  { id: "sendSignal", label: "Send Signal" },
+  { id: "agentThread", label: "Agent Thread" },
+  { id: "annotate", label: "Annotate" },
+] as const;
+
+/** A section that a view says nothing of is shown. */
+export const isSectionShown = ({ sections }: WorkflowDetailViewConfig, sectionId: WorkflowViewSectionId): boolean =>
+  sections.find(({ id }) => id === sectionId)?.enabled ?? true;
+
+const withSectionToggled = (view: WorkflowDetailViewConfig, sectionId: WorkflowViewSectionId): WorkflowDetailViewConfig => ({
+  ...view,
+  sections: view.sections.some(({ id }) => id === sectionId)
+    ? view.sections.map((section) => (section.id === sectionId ? { ...section, enabled: !section.enabled } : section))
+    : [...view.sections, { id: sectionId, enabled: false, defaultExpanded: true }],
+});
+
+const withDefaultTab = (view: WorkflowDetailViewConfig, tab: WorkflowViewTabId): WorkflowDetailViewConfig => ({
+  ...view,
+  defaultTab: tab,
+  visibleTabs: view.visibleTabs.includes(tab) ? view.visibleTabs : [...view.visibleTabs, tab],
+});
+
+/** The last tab stays, and a view that no longer has its default tab opens at its first. */
+const withTabToggled = (view: WorkflowDetailViewConfig, tab: WorkflowViewTabId): WorkflowDetailViewConfig => {
+  const others = view.visibleTabs.filter((id) => id !== tab);
+  const visibleTabs = others.length === view.visibleTabs.length ? [...others, tab] : others.length > 0 ? others : view.visibleTabs;
+  return { ...view, visibleTabs, defaultTab: visibleTabs.includes(view.defaultTab) ? view.defaultTab : (visibleTabs[0] ?? view.defaultTab) };
+};
 
 export const formatMetaFieldsDraft = (
   fields: WorkflowDetailViewConfig["customMetadataFields"],
@@ -102,16 +132,21 @@ export const CustomizeWorkflowViewModal = <Msg>(
     readonly state: CustomizeViewModalState;
     readonly currentConfig: WorkflowDetailViewConfig;
     readonly onClose: Msg;
-    readonly onChangeDefaultTab: (tab: WorkflowViewTabId) => Msg;
-    readonly onToggleTab: (tab: WorkflowViewTabId) => Msg;
-    readonly onToggleSection: (sectionId: WorkflowViewSectionId) => Msg;
-    readonly onToggleAction: (action: keyof WorkflowDetailViewConfig["actions"]) => Msg;
-    readonly onMetaFieldsInput: (value: string) => Msg;
+    readonly onChange: (state: CustomizeViewModalState) => Msg;
     readonly onReset: Msg;
     readonly onSave: Msg;
   },
 ) => {
   const cfg = opts.state.draft ?? opts.currentConfig;
+  const redraft = (draft: WorkflowDetailViewConfig) => opts.onChange({ ...opts.state, draft });
+  const checkbox = (id: string, label: string, checked: boolean, toggledTo: WorkflowDetailViewConfig) =>
+    h.label
+      .key(id)
+      .class("flex items-center gap-2 rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5 text-xs cursor-pointer")
+      .children(
+        h.input.attrs({ type: "checkbox" }).prop("checked", checked).class("accent-sky-500").on("change", () => redraft(toggledTo)),
+        h.span.children(label),
+      );
 
   return FormModal(h, {
     open: opts.state.open,
@@ -133,77 +168,30 @@ export const CustomizeWorkflowViewModal = <Msg>(
           class: "h-8 w-full text-xs font-mono bg-zinc-900",
           value: cfg.defaultTab,
           onChange: ({ value }) =>
-            opts.onChangeDefaultTab(
-              value === "timeline" || value === "history" || value === "dag" ? value : "compact",
-            ),
+            redraft(withDefaultTab(cfg, ALL_TABS.find(({ id }) => id === value)?.id ?? "compact")),
         }).children(
-          ALL_TABS.map((t) => NativeSelectOption(h).key(t.id).attr("value", t.id).children(t.label)),
+          nativeSelectOptions(h, ALL_TABS.map(({ id, label }) => ({ value: id, label }))),
         ),
       ),
 
       h.div.class("space-y-1.5").children(
         h.div.class("text-[11px] font-medium text-muted-foreground").children("Visible Tabs"),
         h.div.class("grid grid-cols-2 gap-2").children(
-          ALL_TABS.map((t) => {
-            const checked = cfg.visibleTabs.includes(t.id);
-            return h.label
-              .key(t.id)
-              .class("flex items-center gap-2 rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5 text-xs cursor-pointer")
-              .children(
-                h.input
-                  .attrs({ type: "checkbox" })
-                  .prop("checked", checked)
-                  .class("accent-sky-500")
-                  .on("change", () => opts.onToggleTab(t.id)),
-                h.span.children(t.label),
-              );
-          }),
+          ALL_TABS.map(({ id, label }) => checkbox(id, label, cfg.visibleTabs.includes(id), withTabToggled(cfg, id))),
         ),
       ),
 
       h.div.class("space-y-1.5").children(
         h.div.class("text-[11px] font-medium text-muted-foreground").children("Visible Sections"),
         h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-2").children(
-          TOGGLE_SECTIONS.map((sec) => {
-            const found = cfg.sections.find((s) => s.id === sec.id);
-            const checked = found ? found.enabled : true;
-            return h.label
-              .key(sec.id)
-              .class("flex items-center gap-2 rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5 text-xs cursor-pointer")
-              .children(
-                h.input
-                  .attrs({ type: "checkbox" })
-                  .prop("checked", checked)
-                  .class("accent-sky-500")
-                  .on("change", () => opts.onToggleSection(sec.id)),
-                h.span.children(sec.label),
-              );
-          }),
+          TOGGLE_SECTIONS.map(({ id, label }) => checkbox(id, label, isSectionShown(cfg, id), withSectionToggled(cfg, id))),
         ),
       ),
 
       h.div.class("space-y-1.5").children(
         h.div.class("text-[11px] font-medium text-muted-foreground").children("Header Actions"),
         h.div.class("grid grid-cols-2 sm:grid-cols-3 gap-2").children(
-          (
-            [
-              ["sendSignal", "Send Signal"],
-              ["agentThread", "Agent Thread"],
-              ["annotate", "Annotate"],
-            ] as const
-          ).map(([key, label]) =>
-            h.label
-              .key(key)
-              .class("flex items-center gap-2 rounded-md border border-border/60 bg-zinc-900/70 px-2.5 py-1.5 text-xs cursor-pointer")
-              .children(
-                h.input
-                  .attrs({ type: "checkbox" })
-                  .prop("checked", cfg.actions[key])
-                  .class("accent-sky-500")
-                  .on("change", () => opts.onToggleAction(key)),
-                h.span.children(label),
-              ),
-          ),
+          HEADER_ACTIONS.map(({ id, label }) => checkbox(id, label, cfg.actions[id], { ...cfg, actions: { ...cfg.actions, [id]: !cfg.actions[id] } })),
         ),
       ),
 
@@ -214,7 +202,7 @@ export const CustomizeWorkflowViewModal = <Msg>(
         Textarea(h, {
           class: "min-h-[72px] font-mono text-xs bg-zinc-900",
           props: { value: opts.state.metaFieldsText },
-          onUpdate: ({ value }) => opts.onMetaFieldsInput(value),
+          onUpdate: ({ value }) => opts.onChange({ ...opts.state, metaFieldsText: value }),
         }).attr("placeholder", "Topic=payload.topic\nProvider=payload.provider"),
       ),
     ),

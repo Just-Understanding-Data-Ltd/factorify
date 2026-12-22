@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { FactoryFilter, factoryOptions } from "@wb/components/shared/factory-filter";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
@@ -83,7 +84,7 @@ export const QueuePage = Html.component({
     cursorHistory: [],
     showCsv: false,
     csvDraft: 'title,payload\nSample Run 1,{"topic":"intro"}',
-    csvFactoryId: $.props.factory ?? "example-editorial",
+    csvFactoryId: $.props.factory ?? EXAMPLE_FACTORY,
     pushing: false,
   }),
   head: () => [Head.title("Queue | Factorify")],
@@ -110,7 +111,7 @@ export const QueuePage = Html.component({
         $.evolve({ pushing: true }).run(
           PushCsvCommand.make({
             queueId: "default",
-            factoryId: $.model.csvFactoryId || "example-editorial",
+            factoryId: $.model.csvFactoryId || EXAMPLE_FACTORY,
             csvText: $.model.csvDraft,
           }).pipe(ends(() => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" }))),
         ),

@@ -1,16 +1,15 @@
 import { Schema } from "effect";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Input } from "@wb/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
+import { ARM_ROLES, armBelief } from "@wb/domain/arm-agents";
 import type { BanditArmRow, FactoryPayloadField } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon, SparklesIcon, XIcon } from "@wb/lib/icons";
-import { cn } from "@wb/lib/utils";
-
-export { serializeTypedDraftToJson } from "@wb/domain/typed-draft";
 
 const META_KEYS = new Set(["role", "version", "configHash", "windowSize", "minShareFloor", "createdBy"]);
 
@@ -19,17 +18,14 @@ const parseArmConfigEntries = (configJson: string): ReadonlyArray<readonly [stri
     META_KEYS.has(k) || v === null || v === "" || v === "default" ? [] : [[k, typeof v === "object" ? JSON.stringify(v) : String(v)] as const],
   );
 
-export const formatArmOptionLabel = (arm: BanditArmRow): string => {
+const formatArmOptionLabel = (arm: BanditArmRow): string => {
   const entries = parseArmConfigEntries(arm.config_json).slice(0, 3);
   const cfgSummary = entries.map(([k, v]) => `${k}=${v}`).join(", ");
-  const alpha = 1 + Math.max(0, arm.reward_sum ?? 0);
-  const beta = 1 + Math.max(0, (arm.trials ?? 0) - (arm.reward_sum ?? 0));
-  const rate = arm.ci95 ? arm.ci95.mean : alpha / Math.max(1, alpha + beta);
-  const hitRate = (arm.trials ?? 0) > 0 ? `${Math.round(rate * 100)}% hit (${arm.trials})` : "new";
+  const hitRate = (arm.trials ?? 0) > 0 ? `${Math.round(armBelief(arm).mean * 100)}% hit (${arm.trials})` : "new";
   return cfgSummary ? `${arm.slug} · ${cfgSummary} [${hitRate}]` : `${arm.slug} [${hitRate}]`;
 };
 
-export const buildInitialDraftValues = (
+const buildInitialDraftValues = (
   fields: ReadonlyArray<FactoryPayloadField>,
 ): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -39,11 +35,13 @@ export const buildInitialDraftValues = (
   return out;
 };
 
+const ARM_STATUSES = ["active", "candidate"] as const;
+
 export const ArmBuilderStateSchema = Schema.Struct({
   open: Schema.Boolean,
   slug: Schema.String,
-  role: Schema.Literals(["baseline", "gepa", "mipro", "explore", "custom"]),
-  status: Schema.Literals(["active", "candidate"]),
+  role: Schema.Literals(ARM_ROLES),
+  status: Schema.Literals(ARM_STATUSES),
   values: Schema.Record(Schema.String, Schema.String),
   creating: Schema.Boolean,
 });
@@ -67,14 +65,17 @@ export const ArmPayloadSelector = <Msg>(
     readonly payloadFields: ReadonlyArray<FactoryPayloadField>;
     readonly builder: ArmBuilderState;
     readonly onSelectArm: (armId: string) => Msg;
-    readonly onToggleBuilder: Msg;
-    readonly onSlugInput: (value: string) => Msg;
-    readonly onRoleChange: (role: "baseline" | "gepa" | "mipro" | "explore" | "custom") => Msg;
-    readonly onStatusChange: (status: "active" | "candidate") => Msg;
-    readonly onFieldChange: (key: string, value: string) => Msg;
+    readonly onBuilderChange: (builder: ArmBuilderState) => Msg;
     readonly onCreateArm: Msg;
   },
 ) => {
+  const { builder, payloadFields } = opts;
+  const change = (part: Partial<ArmBuilderState>) => opts.onBuilderChange({ ...builder, ...part });
+  /** Opening it starts from the factory's own values. */
+  const toggle = change({ open: !builder.open, ...(builder.open ? {} : { values: buildInitialDraftValues(payloadFields) }) });
+  const setField = (key: string, value: string) => change({ values: { ...builder.values, [key]: value } });
+  const about = (label: string, control: View.Content<Msg>) =>
+    h.div.class("space-y-1").children(h.label.class("text-[10px] uppercase tracking-wider text-muted-foreground").children(label), control);
   const factoryArms = opts.arms.filter((a) => a.factory_id === opts.factoryId && a.status !== "retired");
   const activeCount = factoryArms.filter((a) => a.status === "active").length;
   const selectedArm = factoryArms.find((a) => a.id === opts.selectedArmId) ?? null;
@@ -88,10 +89,10 @@ export const ArmPayloadSelector = <Msg>(
         h.button
           .attr("type", "button")
           .class("inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 font-medium")
-          .on("click", () => opts.onToggleBuilder)
+          .on("click", () => toggle)
           .children(
-            Icon(h, opts.builder.open ? XIcon : PlusIcon, { class: "size-3" }),
-            opts.builder.open ? "Close Arm Builder" : "New Arm from Typed Payload",
+            Icon(h, builder.open ? XIcon : PlusIcon, { class: "size-3" }),
+            builder.open ? "Close Arm Builder" : "New Arm from Typed Payload",
           ),
       ),
       NativeSelect(h, {
@@ -100,16 +101,10 @@ export const ArmPayloadSelector = <Msg>(
         value: opts.selectedArmId,
         onChange: ({ value }) => opts.onSelectArm(value),
       }).children(
-        NativeSelectOption(h)
-          .key("auto")
-          .attr("value", "auto")
-          .children(`auto · Thompson Sampling Bandit (${activeCount} active arm${activeCount === 1 ? "" : "s"})`),
-        factoryArms.map((arm) =>
-          NativeSelectOption(h)
-            .key(arm.id)
-            .attr("value", arm.id)
-            .children(formatArmOptionLabel(arm)),
-        ),
+        nativeSelectOptions(h, [
+          { value: "auto", label: `auto · Thompson Sampling Bandit (${activeCount} active arm${activeCount === 1 ? "" : "s"})` },
+          ...factoryArms.map((arm) => ({ value: arm.id, label: formatArmOptionLabel(arm) })),
+        ]),
       ),
     ),
 
@@ -137,7 +132,7 @@ export const ArmPayloadSelector = <Msg>(
         : null,
 
     // Inline Typed Payload -> Create New Arm Builder
-    opts.builder.open
+    builder.open
       ? h.div.class("rounded-lg border border-sky-500/35 bg-zinc-900/70 p-3 space-y-3").children(
           h.div.class("flex items-center justify-between gap-2").children(
             h.div.class("space-y-0.5").children(
@@ -150,51 +145,40 @@ export const ArmPayloadSelector = <Msg>(
 
           // Arm Metadata Row
           h.div.class("grid grid-cols-1 sm:grid-cols-3 gap-2.5").children(
-            h.div.class("space-y-1").children(
-              h.label.class("text-[10px] uppercase tracking-wider text-muted-foreground").children("Arm Slug"),
-              Input(h, {
-                class: "h-7 font-mono text-xs bg-zinc-950",
-                props: { value: opts.builder.slug },
-                onUpdate: ({ value }) => opts.onSlugInput(value),
-              }).attr("placeholder", "e.g. claude-bold-v2"),
+            about(
+              "Arm Slug",
+              Input(h, { class: "h-7 font-mono text-xs bg-zinc-950", props: { value: builder.slug }, onUpdate: ({ value }) => change({ slug: value }) }).attr("placeholder", "e.g. claude-bold-v2"),
             ),
-            h.div.class("space-y-1").children(
-              h.label.class("text-[10px] uppercase tracking-wider text-muted-foreground").children("Bandit Role"),
+            about(
+              "Bandit Role",
               NativeSelect(h, {
                 size: "sm",
                 class: "h-7 w-full text-xs font-mono bg-zinc-950",
-                value: opts.builder.role,
-                onChange: ({ value }) =>
-                  opts.onRoleChange(
-                    value === "baseline" || value === "gepa" || value === "mipro" || value === "custom"
-                      ? value
-                      : "explore",
-                  ),
-              }).children(
-                (["explore", "baseline", "gepa", "mipro", "custom"] as const).map((r) =>
-                  NativeSelectOption(h).key(r).attr("value", r).children(r),
-                ),
-              ),
+                value: builder.role,
+                onChange: ({ value }) => change({ role: ARM_ROLES.find((role) => role === value) ?? "explore" }),
+              }).children(nativeSelectOptions(h, ["explore", "baseline", "gepa", "mipro", "custom"])),
             ),
-            h.div.class("space-y-1").children(
-              h.label.class("text-[10px] uppercase tracking-wider text-muted-foreground").children("Initial Status"),
+            about(
+              "Initial Status",
               NativeSelect(h, {
                 size: "sm",
                 class: "h-7 w-full text-xs font-mono bg-zinc-950",
-                value: opts.builder.status,
-                onChange: ({ value }) => opts.onStatusChange(value === "candidate" ? "candidate" : "active"),
+                value: builder.status,
+                onChange: ({ value }) => change({ status: ARM_STATUSES.find((status) => status === value) ?? "active" }),
               }).children(
-                NativeSelectOption(h).key("active").attr("value", "active").children("active (live in bandit)"),
-                NativeSelectOption(h).key("candidate").attr("value", "candidate").children("candidate (staged)"),
+                nativeSelectOptions(h, [
+                  { value: "active", label: "active (live in bandit)" },
+                  { value: "candidate", label: "candidate (staged)" },
+                ]),
               ),
             ),
           ),
 
           // Typed Payload Inputs Grid
           h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1 border-t border-border/50").children(
-            opts.payloadFields.map((field) => {
+            payloadFields.map((field) => {
               const currentVal =
-                opts.builder.values[field.key] ??
+                builder.values[field.key] ??
                 (field.defaultValue !== undefined ? String(field.defaultValue) : "");
 
               const [firstOption] = field.options ?? [];
@@ -205,11 +189,9 @@ export const ArmPayloadSelector = <Msg>(
                     size: "sm",
                     class: "h-7 w-full text-xs font-mono bg-zinc-950",
                     value: currentVal || firstOption,
-                    onChange: ({ value }) => opts.onFieldChange(field.key, value),
+                    onChange: ({ value }) => setField(field.key, value),
                   }).children(
-                    field.options.map((opt) =>
-                      NativeSelectOption(h).key(opt).attr("value", opt).children(opt),
-                    ),
+                    nativeSelectOptions(h, field.options),
                   ),
                 );
               }
@@ -224,7 +206,7 @@ export const ArmPayloadSelector = <Msg>(
                       .attrs({ type: "checkbox" })
                       .prop("checked", checked)
                       .class("accent-sky-500 rounded")
-                      .on("change", () => opts.onFieldChange(field.key, checked ? "false" : "true")),
+                      .on("change", () => setField(field.key, checked ? "false" : "true")),
                     h.span.class("truncate text-[11px]").children(field.label),
                   );
               }
@@ -232,9 +214,9 @@ export const ArmPayloadSelector = <Msg>(
               return h.div.key(field.key).class("space-y-1").children(
                 h.label.class("text-[11px] text-muted-foreground font-medium").children(field.label),
                 Input(h, {
-                  class: cn("h-7 text-xs font-mono bg-zinc-950"),
+                  class: "h-7 text-xs font-mono bg-zinc-950",
                   props: { value: currentVal },
-                  onUpdate: ({ value }) => opts.onFieldChange(field.key, value),
+                  onUpdate: ({ value }) => setField(field.key, value),
                 }).attrs({
                   type: field.type === "number" ? "number" : "text",
                   step: field.type === "number" ? "any" : "",
@@ -246,13 +228,13 @@ export const ArmPayloadSelector = <Msg>(
 
           h.div.class("flex items-center justify-end gap-2 pt-1").children(
             Button(h, { variant: "outline", size: "xs" })
-              .on("click", () => opts.onToggleBuilder)
+              .on("click", () => toggle)
               .children("Cancel"),
-            Button(h, { size: "xs", props: { disabled: opts.builder.creating || opts.builder.slug.trim().length === 0 } })
+            Button(h, { size: "xs", props: { disabled: builder.creating || builder.slug.trim().length === 0 } })
               .on("click", () => opts.onCreateArm)
               .children(
                 Icon(h, PlusIcon, { class: "size-3" }),
-                opts.builder.creating ? "Creating Arm..." : "Create Arm & Select",
+                builder.creating ? "Creating Arm..." : "Create Arm & Select",
               ),
           ),
         )

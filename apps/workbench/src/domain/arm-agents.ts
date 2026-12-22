@@ -113,7 +113,7 @@ export const armAgentsLine = (config: Schema.JsonObject, agents: ReadonlyArray<A
   return lines.length > 0 ? lines.join(", ") : null;
 };
 
-const ROLES = ["baseline", "gepa", "mipro", "explore", "custom"] as const;
+export const ARM_ROLES = ["baseline", "gepa", "mipro", "explore", "custom"] as const;
 
 /** The request for a new arm like `arm` with this config. The control plane stamps its own marks on it. */
 export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObject) => {
@@ -121,9 +121,16 @@ export const armLike = (arm: BanditArmRow, slug: string, config: Schema.JsonObje
   return {
     factoryId: arm.factory_id,
     slug: slug.trim(),
-    role: ROLES.find((each) => each === role) ?? "explore",
+    role: ARM_ROLES.find((each) => each === role) ?? "explore",
     status: arm.status === "candidate" ? "candidate" : "active",
     parentArmId: arm.id,
     configJson: JSON.stringify(settings),
   } as const;
+};
+
+/** What the arm's trials say of it so far: the counts of its Beta distribution, and its mean. */
+export const armBelief = ({ reward_sum: rewards, trials, ci95 }: BanditArmRow) => {
+  const alpha = 1 + Math.max(0, rewards ?? 0);
+  const beta = 1 + Math.max(0, (trials ?? 0) - (rewards ?? 0));
+  return { alpha, beta, mean: ci95 && Number.isFinite(ci95.mean) ? ci95.mean : alpha / (alpha + beta) };
 };

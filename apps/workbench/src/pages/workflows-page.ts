@@ -1,5 +1,5 @@
 import { Schedule, Schema, Stream } from "effect";
-import { RUN_STATUSES } from "@wb/domain/run-status";
+import { RUN_STATUSES, runDurationMs } from "@wb/domain/run-status";
 import { Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
@@ -10,7 +10,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { Input } from "@wb/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
 import type { RunRow } from "@wb/domain/types";
@@ -131,9 +131,7 @@ export const WorkflowsPage = Html.component({
             onChange: ({ value }) => WorkflowsMsg.FilterStatus({ value }),
           }).children(
             NativeSelectOption(h).attr("value", "").children("All Statuses"),
-            RUN_STATUSES.map((st) =>
-              NativeSelectOption(h).key(st).attr("value", st).children(st),
-            ),
+            nativeSelectOptions(h, RUN_STATUSES),
           ),
           Button(h, { variant: rootsOnly ? "default" : "outline", size: "xs" })
             .on("click", () => WorkflowsMsg.ToggleRootsOnly())
@@ -198,7 +196,7 @@ export const WorkflowsPage = Html.component({
               sortValue: (r) => r.cost_millicents,
               cellClass: "font-mono text-xs text-muted-foreground",
               render: (r) => {
-                const durMs = Math.max(0, Date.parse(r.updated_at) - Date.parse(r.created_at));
+                const durMs = runDurationMs(r);
                 return `${fmtDuration(durMs)} · ${fmtUsd(r.cost_millicents)}`;
               },
             },

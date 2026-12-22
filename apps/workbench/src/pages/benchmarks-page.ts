@@ -1,18 +1,19 @@
 import { Schema } from "effect";
-import { Command, UiSchema } from "effect/ui";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
+import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { factoryChoices, EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { FormModal } from "@wb/components/ui/form-modal";
-import { Input } from "@wb/components/ui/input";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { formatWorkbenchError } from "@wb/domain/errors";
 import { fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, RefreshCcwIcon, SparklesIcon, Trash2Icon } from "@wb/lib/icons";
-import { cn } from "@wb/lib/utils";
+import { BadgeCheckIcon, ArrowRightIcon, PlusIcon, SparklesIcon, Trash2Icon } from "@wb/lib/icons";
+import { cn, toggled } from "@wb/lib/utils";
 import {
   BanditsQuery,
   BenchmarkDetailQuery,
@@ -20,11 +21,13 @@ import {
   CreateBenchmarkSuiteCommand,
   FactoriesQuery,
   PromoteBenchmarkArmCommand,
-  RefreshTagsCommand,
   RemoveBenchmarkCaseCommand,
   RunBenchmarkSuiteCommand,
+  answeredBy,
+  refresh,
+  loadedOr,
 } from "@wb/queries";
-import { navigatePush, WorkbenchRoute } from "@wb/routes";
+import { openRun } from "@wb/routes";
 
 const BenchMsg = UiSchema.TaggedEnum({
   SelectSuite: { suiteId: Schema.String },
@@ -44,8 +47,7 @@ const BenchMsg = UiSchema.TaggedEnum({
   Failed: { error: Schema.String },
 });
 
-const SELECT_CLS =
-  "h-8 w-full rounded-md border border-input bg-zinc-900 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring";
+const ends = answeredBy((error) => BenchMsg.Failed({ error }));
 
 export const BenchmarksPage = Html.component({
   name: "OfflineBenchmarksPage",
@@ -82,55 +84,25 @@ export const BenchmarksPage = Html.component({
   update: ($, message) =>
     BenchMsg.match(message, {
       SelectSuite: ({ suiteId }) => $.evolve({ selectedSuiteId: suiteId, selectedArmIds: [] }),
-      ToggleArm: ({ armId }) => {
-        const cur = $.model.selectedArmIds;
-        const next = cur.includes(armId) ? cur.filter((x) => x !== armId) : [...cur, armId];
-        return $.evolve({ selectedArmIds: next });
-      },
+      ToggleArm: ({ armId }) => $.evolve({ selectedArmIds: toggled($.model.selectedArmIds, armId) }),
       RunReplay: ({ suiteId }) =>
         $.evolve({ busy: true }).run(
           RunBenchmarkSuiteCommand.make({
             suiteId,
             ...($.model.selectedArmIds.length > 0 ? { armIds: [...$.model.selectedArmIds] } : {}),
-          }).pipe(
-            Command.match({
-              onSuccess: (r) =>
-                BenchMsg.Done({
-                  message: `Offline replay completed (winner: ${r.matrix.winnerArmId ?? "n/a"})`,
-                  selectSuiteId: suiteId,
-                }),
-              onFailure: (e) => BenchMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends((r) => BenchMsg.Done({ message: `Offline replay completed (winner: ${r.matrix.winnerArmId ?? "n/a"})`, selectSuiteId: suiteId }))),
         ),
       PromoteArm: ({ suiteId, armId }) =>
         $.evolve({ busy: true }).run(
-          PromoteBenchmarkArmCommand.make({ suiteId, armId }).pipe(
-            Command.match({
-              onSuccess: () => BenchMsg.Done({ message: `Promoted arm "${armId}" to live Bandit rotation` }),
-              onFailure: (e) => BenchMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          PromoteBenchmarkArmCommand.make({ suiteId, armId }).pipe(ends(() => BenchMsg.Done({ message: `Promoted arm "${armId}" to live Bandit rotation` }))),
         ),
       RemoveCase: ({ suiteId, caseId }) =>
         $.evolve({ busy: true }).run(
-          RemoveBenchmarkCaseCommand.make({ suiteId, caseId }).pipe(
-            Command.match({
-              onSuccess: () => BenchMsg.Done({ message: "Removed benchmark case" }),
-              onFailure: (e) => BenchMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          RemoveBenchmarkCaseCommand.make({ suiteId, caseId }).pipe(ends(() => BenchMsg.Done({ message: "Removed benchmark case" }))),
         ),
-      OpenRun: ({ runId }) => $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
-      OpenCreate: () => {
-        const facs = $.queries.factories._tag === "Success" ? $.queries.factories.value : [];
-        return $.evolve({
-          createOpen: true,
-          name: "",
-          factoryId: facs[0]?.id ?? "example-editorial",
-          description: "",
-        });
-      },
+      OpenRun: ({ runId }) => $.run(openRun(runId)),
+      OpenCreate: () =>
+        $.evolve({ createOpen: true, name: "", factoryId: loadedOr($.queries.factories, [])[0]?.id ?? EXAMPLE_FACTORY, description: "" }),
       CloseCreate: () => $.evolve({ createOpen: false }),
       NameChanged: ({ value }) => $.evolve({ name: value }),
       FactoryChanged: ({ value }) => $.evolve({ factoryId: value }),
@@ -142,17 +114,12 @@ export const BenchmarksPage = Html.component({
         return $.evolve({ busy: true, createOpen: false }).run(
           CreateBenchmarkSuiteCommand.make({
             name: $.model.name.trim(),
-            factoryId: $.model.factoryId.trim() || "example-editorial",
+            factoryId: $.model.factoryId.trim() || EXAMPLE_FACTORY,
             description: $.model.description.trim(),
-          }).pipe(
-            Command.match({
-              onSuccess: (r) => BenchMsg.Done({ message: `Created suite "${r.suite.name}"`, selectSuiteId: r.suite.id }),
-              onFailure: (e) => BenchMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends((r) => BenchMsg.Done({ message: `Created suite "${r.suite.name}"`, selectSuiteId: r.suite.id }))),
         );
       },
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop)),
+      Refresh: () => $.run(refresh("all")),
       Done: ({ message: text, selectSuiteId }) =>
         $.send(ToastProvider, toast.success({ id: `bench-${text}`, title: text })).evolve({
           busy: false,
@@ -169,28 +136,22 @@ export const BenchmarksPage = Html.component({
       onRetry: BenchMsg.Refresh(),
       render: (suites) => {
         const activeSuiteId = model.selectedSuiteId || suites[0]?.id || "";
-        const detail = h.queries.detail._tag === "Success" ? h.queries.detail.value : null;
-        const allArms = h.queries.bandits._tag === "Success" ? h.queries.bandits.value.arms : [];
-        const factories = h.queries.factories._tag === "Success" ? h.queries.factories.value : [];
+        const detail = loadedOr(h.queries.detail, null);
+        const allArms = loadedOr(h.queries.bandits, null)?.arms ?? [];
+        const factories = loadedOr(h.queries.factories, []);
         const suiteArms = detail ? allArms.filter((a) => a.factory_id === detail.suite.factory_id) : [];
         const latestRun = detail?.runs[0] ?? null;
         const winnerArmId = latestRun?.winnerArmId ?? null;
 
         return h.div.class("space-y-5").children(
           h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            h.div.children(
-              h.h1.class("text-xl font-semibold tracking-tight flex items-center gap-2").children(
-                Icon(h, SparklesIcon, { class: "size-5 text-sky-400" }),
-                "Offline Replay Benchmarks",
-              ),
-              h.p.class("text-xs text-muted-foreground mt-0.5").children(
-                "Freeze historical production runs, replay arms side-by-side in isolation, and promote proven winners without polluting live bandits.",
-              ),
-            ),
+            PageTitle(h, {
+              title: "Offline Replay Benchmarks",
+              text: "Freeze historical production runs, replay arms side-by-side in isolation, and promote proven winners without polluting live bandits.",
+              icon: SparklesIcon,
+            }),
             h.div.class("flex items-center gap-2").children(
-              Button(h, { variant: "outline", size: "xs" })
-                .on("click", () => BenchMsg.Refresh())
-                .children(Icon(h, RefreshCcwIcon, { class: "size-3.5" }), "Refresh"),
+              RefreshButton(h, BenchMsg.Refresh()),
               Button(h, { size: "xs" })
                 .on("click", () => BenchMsg.OpenCreate())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Suite"),
@@ -424,42 +385,11 @@ export const BenchmarksPage = Html.component({
             icon: SparklesIcon,
             onClose: BenchMsg.CloseCreate(),
             body: h.div.class("space-y-3").children(
-              h.div.class("space-y-1").children(
-                h.label.class("text-[11px] font-medium text-muted-foreground").children("Suite Name"),
-                Input(h, {
-                  class: "h-8 text-xs bg-zinc-900",
-                  props: { value: model.name },
-                  onUpdate: ({ value }) => BenchMsg.NameChanged({ value }),
-                }).attr("placeholder", "e.g. Golden 20 Production Runs"),
-              ),
-              h.div.class("space-y-1").children(
-                h.label.class("text-[11px] font-medium text-muted-foreground").children("Factory"),
-                h.select
-                  .class(SELECT_CLS)
-                  .prop("value", model.factoryId)
-                  .on("change", ({ value }) => BenchMsg.FactoryChanged({ value }))
-                  .children(
-                    factories.map((f) => h.option.key(f.id).attr("value", f.id).children(`${f.name} (${f.id})`)),
-                  ),
-              ),
-              h.div.class("space-y-1").children(
-                h.label.class("text-[11px] font-medium text-muted-foreground").children("Description"),
-                Input(h, {
-                  class: "h-8 text-xs bg-zinc-900",
-                  props: { value: model.description },
-                  onUpdate: ({ value }) => BenchMsg.DescChanged({ value }),
-                }).attr("placeholder", "What regression or quality bar this suite measures"),
-              ),
+              TextField(h, { label: "Suite Name", value: model.name, onChange: BenchMsg.NameChanged, placeholder: "e.g. Golden 20 Production Runs" }),
+              SelectField(h, { label: "Factory", value: model.factoryId, onChange: BenchMsg.FactoryChanged, options: factoryChoices(factories) }),
+              TextField(h, { label: "Description", value: model.description, onChange: BenchMsg.DescChanged, placeholder: "What regression or quality bar this suite measures" }),
             ),
-            footer: h.div.class("flex justify-end gap-2").children(
-              Button(h, { variant: "ghost", size: "xs" })
-                .on("click", () => BenchMsg.CloseCreate())
-                .children("Cancel"),
-              Button(h, { size: "xs" })
-                .prop("disabled", model.busy || !model.name.trim())
-                .on("click", () => BenchMsg.SubmitCreate())
-                .children("Create Suite"),
-            ),
+            footer: FormActions(h, { onCancel: BenchMsg.CloseCreate(), onSubmit: BenchMsg.SubmitCreate(), submit: "Create Suite", disabled: model.busy || !model.name.trim() }),
           }),
         );
       },

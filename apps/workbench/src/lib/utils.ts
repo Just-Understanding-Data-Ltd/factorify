@@ -9,3 +9,7 @@ export interface ClassOption {
 export function cn(...inputs: ReadonlyArray<ClassValue>) {
   return twMerge(clsx(inputs))
 }
+
+/** The list with `item` taken out if it was in, and added if not. */
+export const toggled = (list: ReadonlyArray<string>, item: string): ReadonlyArray<string> =>
+  list.includes(item) ? list.filter((other) => other !== item) : [...list, item]

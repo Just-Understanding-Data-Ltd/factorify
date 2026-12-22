@@ -11,7 +11,7 @@ import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange } from "@wb/domain/table-url-state";
 import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
 import { GepaPanel } from "@wb/components/workflows/gepa-panel";
-import { armAgentsLine, armLike } from "@wb/domain/arm-agents";
+import { armAgentsLine, armBelief, armLike } from "@wb/domain/arm-agents";
 import { banditTargetFactory } from "@wb/domain/bandit-target";
 import { Input } from "@wb/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
@@ -56,15 +56,6 @@ const BanditsMsg = UiSchema.TaggedEnum({
 
 const ends = answeredBy((message) => BanditsMsg.ActionFailed({ message }));
 const did = (message: string) => BanditsMsg.ActionSucceeded({ message });
-
-const armAlpha = (a: BanditArmRow): number => 1 + Math.max(0, a.reward_sum ?? 0);
-const armBeta = (a: BanditArmRow): number => 1 + Math.max(0, (a.trials ?? 0) - (a.reward_sum ?? 0));
-const armMean = (a: BanditArmRow): number => {
-  if (a.ci95 && Number.isFinite(a.ci95.mean)) return a.ci95.mean;
-  const al = armAlpha(a);
-  const be = armBeta(a);
-  return al / Math.max(1, al + be);
-};
 
 export const BanditsPage = Html.component({
   name: "BanditsPage",
@@ -229,18 +220,21 @@ export const BanditsPage = Html.component({
           {
             id: "beta",
             header: "Beta (a, b)",
-            sortValue: (a) => armAlpha(a),
+            sortValue: (a) => armBelief(a).alpha,
             cellClass: "font-mono text-xs text-muted-foreground",
-            render: (a) => `(${armAlpha(a).toFixed(1)}, ${armBeta(a).toFixed(1)})`,
+            render: (a) => {
+              const { alpha, beta } = armBelief(a);
+              return `(${alpha.toFixed(1)}, ${beta.toFixed(1)})`;
+            },
           },
           {
             id: "mean",
             header: "Mean / 95% CI",
             align: "right",
-            sortValue: (a) => armMean(a),
+            sortValue: (a) => armBelief(a).mean,
             cellClass: "font-mono text-xs",
             render: (a) => {
-              const mean = armMean(a);
+              const { mean } = armBelief(a);
               const lo = a.ci95?.ciLow ?? 0;
               const hi = a.ci95?.ciHigh ?? 1;
               return `${(mean * 100).toFixed(1)}% [${(lo * 100).toFixed(0)}-${(hi * 100).toFixed(0)}%]`;

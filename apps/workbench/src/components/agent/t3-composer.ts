@@ -1,7 +1,7 @@
 import { AGENT_PROTOCOLS } from "@tx-agent-kit/provider-registry/catalog";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
 import type { AttachmentRef } from "@wb/domain/types";
 import { fmtBytes } from "@wb/lib/format";
@@ -131,7 +131,7 @@ export const T3Composer = <Msg>(
                 value: opts.protocol,
                 onChange: ({ value }) => opts.onProtocolChange(value),
               }).children(
-                AGENT_PROTOCOLS.map((p) => NativeSelectOption(h).key(p).attr("value", p).children(p)),
+                nativeSelectOptions(h, AGENT_PROTOCOLS),
               ),
             ),
 

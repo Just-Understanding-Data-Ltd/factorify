@@ -6,6 +6,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { DEFAULT_WORKFLOW_VIEW, resolveDotPathFromJson } from "@wb/components/workflows/customize-workflow-view-modal";
 import type { WorkflowDetailViewConfig, WorkflowHierarchyData } from "@wb/domain/types";
+import { runDurationMs } from "@wb/domain/run-status";
 import { fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
@@ -41,7 +42,7 @@ export const WorkflowSummaryHeader = <Msg>(
   const { run, breadcrumb, sessions } = opts.data;
   const waitingSignalsCount = (opts.data.signals ?? []).filter((s) => s.status === "waiting").length;
   const viewCfg = opts.viewConfig ?? opts.data.workflowViewConfig ?? DEFAULT_WORKFLOW_VIEW;
-  const elapsedMs = Math.max(0, Date.parse(run.updated_at) - Date.parse(run.created_at));
+  const elapsedMs = runDurationMs(run);
   const primarySession = sessions.find((s) => s.stage_id === run.current_stage) ?? sessions[0] ?? null;
 
   const { workflowRun } = opts.data;

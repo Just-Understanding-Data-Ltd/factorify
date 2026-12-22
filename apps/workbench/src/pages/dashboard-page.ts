@@ -1,35 +1,37 @@
 import { Schema } from "effect";
-import { Command, Head, UiSchema } from "effect/ui";
+import { Head, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FactoriesCard } from "@wb/components/shared/factories-card";
 import { FactoryFloorGrid } from "@wb/components/shared/factory-floor-grid";
 import { QueryView } from "@wb/components/shell/query-view";
+import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@wb/components/ui/alert";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { Input } from "@wb/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { queueRoomText } from "@wb/domain/queue-room";
-import { currentStep } from "@wb/domain/run-status";
+import { currentStep, runDurationMs } from "@wb/domain/run-status";
 import type { DashboardSnapshotData } from "@wb/domain/types";
-import { formatWorkbenchError } from "@wb/domain/errors";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { AlertCircleIcon, ArrowRightIcon, GitBranchIcon, PlusIcon, RefreshCcwIcon } from "@wb/lib/icons";
+import { AlertCircleIcon, ArrowRightIcon, GitBranchIcon, PlusIcon } from "@wb/lib/icons";
+import { cn } from "@wb/lib/utils";
 import {
   AckAlertCommand,
+  answeredBy,
   BackupDbCommand,
   CreateQueueCommand,
   DashboardQuery,
   DrainWorkerCommand,
   QueueActionCommand,
-  RefreshTagsCommand,
+  refresh,
 } from "@wb/queries";
-import { navigatePush, WorkbenchRoute } from "@wb/routes";
+import { navigatePush, openRun, WorkbenchRoute } from "@wb/routes";
 
 const DashboardMsg = UiSchema.TaggedEnum({
   Refresh: {},
@@ -48,6 +50,9 @@ const DashboardMsg = UiSchema.TaggedEnum({
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
+
+const ends = answeredBy((message) => DashboardMsg.ActionFailed({ message }));
+const did = (message: string) => DashboardMsg.ActionSucceeded({ message });
 
 const renderHourlyBars = <Msg>(
   h: Html.H<Msg>,
@@ -76,6 +81,15 @@ const renderHourlyBars = <Msg>(
   );
 };
 
+const figureCard = <Msg>(h: Html.H<Msg>, title: View.Content<Msg>, figure: string, below: View.Content<Msg>, tone?: string) =>
+  Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
+    CardContent(h, { class: "space-y-2" }).children(
+      title,
+      h.div.class(cn("text-2xl font-semibold font-mono tracking-tight", tone)).children(figure),
+      below,
+    ),
+  );
+
 const renderDashboardContent = (
   h: Html.H<typeof DashboardMsg.Type>,
   data: DashboardSnapshotData,
@@ -93,15 +107,15 @@ const renderDashboardContent = (
   const totalRuns = data.analytics?.bucketCounts?.all ?? data.totalRuns;
   const spendEnforced = data.config?.spend.enforced ?? false;
   const pacingEnabled = data.config?.providerPacing.enabled ?? false;
+  const scores = (data.analytics?.scoreBuckets ?? []).map(({ bucket, cnt, count }) => ({ bucket, runs: cnt ?? count ?? 0 }));
+  const mostRuns = Math.max(1, ...scores.map(({ runs }) => runs));
+  const cornered = (title: string, corner: View.Content<typeof DashboardMsg.Type>) =>
+    h.div.class("flex items-center justify-between text-xs text-muted-foreground").children(h.span.children(title), corner);
+  const small = (text: string) => h.div.class("text-[11px] font-mono text-muted-foreground").children(text);
 
   return h.div.class("space-y-5").children(
     h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-      h.div.class("space-y-0.5").children(
-        h.h1.class("text-xl font-semibold tracking-tight").children("Dashboard"),
-        h.p.class("text-xs text-muted-foreground").children(
-          "Fleet health, queues, worker saturation, and workflow run throughput.",
-        ),
-      ),
+      PageTitle(h, { title: "Dashboard", text: "Fleet health, queues, worker saturation, and workflow run throughput." }),
       h.div.class("flex flex-wrap items-center gap-2").children(
         Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
           spendEnforced ? "Spend Caps: ON" : "Spend Caps: OFF (config.toml)",
@@ -112,9 +126,7 @@ const renderDashboardContent = (
         Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
           .on("click", () => DashboardMsg.BackupDb())
           .children("Backup DB"),
-        Button(h, { variant: "outline", size: "xs" })
-          .on("click", () => DashboardMsg.Refresh())
-          .children(Icon(h, RefreshCcwIcon, { class: "size-3.5" }), "Refresh"),
+        RefreshButton(h, DashboardMsg.Refresh()),
       ),
     ),
 
@@ -147,63 +159,36 @@ const renderDashboardContent = (
     }),
 
     h.div.class("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3").children(
-      Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
-        CardContent(h, { class: "space-y-2" }).children(
-          h.div.class("flex items-center justify-between text-xs text-muted-foreground").children(
-            h.span.children("Total Runs"),
-            Icon(h, GitBranchIcon, { class: "size-3.5 opacity-60" }),
-          ),
-          h.div.class("text-2xl font-semibold font-mono tracking-tight").children(String(totalRuns)),
-          Button(h, { variant: "link", size: "xs", class: "px-0 h-auto text-sky-400" })
-            .attrs({ "data-view-runs": "true" })
-            .on("click", () => DashboardMsg.GoWorkflows())
-            .children("View Runs", Icon(h, ArrowRightIcon, { class: "size-3" })),
-        ),
+      figureCard(
+        h,
+        cornered("Total Runs", Icon(h, GitBranchIcon, { class: "size-3.5 opacity-60" })),
+        String(totalRuns),
+        Button(h, { variant: "link", size: "xs", class: "px-0 h-auto text-sky-400" })
+          .attrs({ "data-view-runs": "true" })
+          .on("click", () => DashboardMsg.GoWorkflows())
+          .children("View Runs", Icon(h, ArrowRightIcon, { class: "size-3" })),
       ),
-
-      Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
-        CardContent(h, { class: "space-y-2" }).children(
-          h.div.class("flex items-center justify-between text-xs text-muted-foreground").children(
-            h.span.children("Human Approval"),
-            Badge(h, { variant: "secondary", class: "text-[10px] font-mono bg-amber-500/15 text-amber-300" }).children(
-              "Needs Review",
-            ),
-          ),
-          h.div.class("text-2xl font-semibold font-mono tracking-tight text-amber-300").children(
-            String(humanApprovalCount),
-          ),
-          Button(h, { variant: "link", size: "xs", class: "px-0 h-auto text-amber-300" })
-            .on("click", () => DashboardMsg.GoQueue())
-            .children("Open Queue", Icon(h, ArrowRightIcon, { class: "size-3" })),
-        ),
+      figureCard(
+        h,
+        cornered("Human Approval", Badge(h, { variant: "secondary", class: "text-[10px] font-mono bg-amber-500/15 text-amber-300" }).children("Needs Review")),
+        String(humanApprovalCount),
+        Button(h, { variant: "link", size: "xs", class: "px-0 h-auto text-amber-300" })
+          .on("click", () => DashboardMsg.GoQueue())
+          .children("Open Queue", Icon(h, ArrowRightIcon, { class: "size-3" })),
+        "text-amber-300",
       ),
-
-      Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
-        CardContent(h, { class: "space-y-2" }).children(
-          h.div.class("text-xs text-muted-foreground").children("Online Workers"),
-          h.div.class("text-2xl font-semibold font-mono tracking-tight text-emerald-400").children(
-            `${onlineWorkers} / ${data.workers.length}`,
-          ),
-          h.div.class("text-[11px] font-mono text-muted-foreground").children(
-            data.runtime
-              ? `p95 ${data.runtime.p95LatencyMs.toFixed(1)}ms · ${data.runtime.error5xxCount} 5xx`
-              : "Runtime healthy",
-          ),
-        ),
+      figureCard(
+        h,
+        h.div.class("text-xs text-muted-foreground").children("Online Workers"),
+        `${onlineWorkers} / ${data.workers.length}`,
+        small(data.runtime ? `p95 ${data.runtime.p95LatencyMs.toFixed(1)}ms · ${data.runtime.error5xxCount} 5xx` : "Runtime healthy"),
+        "text-emerald-400",
       ),
-
-      Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
-        CardContent(h, { class: "space-y-2" }).children(
-          h.div.class("text-xs text-muted-foreground").children("Daily UTC Spend"),
-          h.div.class("text-2xl font-semibold font-mono tracking-tight").children(
-            fmtUsd(data.spendTodayMillicents),
-          ),
-          h.div.class("text-[11px] font-mono text-muted-foreground").children(
-            spendEnforced
-              ? `Cap: ${fmtUsd(data.config?.spend.dailyUtcMaxMillicents)}`
-              : "Uncapped (caps off by default)",
-          ),
-        ),
+      figureCard(
+        h,
+        h.div.class("text-xs text-muted-foreground").children("Daily UTC Spend"),
+        fmtUsd(data.spendTodayMillicents),
+        small(spendEnforced ? `Cap: ${fmtUsd(data.config?.spend.dailyUtcMaxMillicents)}` : "Uncapped (caps off by default)"),
       ),
     ),
 
@@ -215,20 +200,17 @@ const renderDashboardContent = (
       Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
         CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children("Rubric Score Distribution")),
         CardContent(h, { class: "space-y-2" }).children(
-          (data.analytics?.scoreBuckets ?? []).length === 0
+          scores.length === 0
             ? h.div.class("text-xs text-muted-foreground py-6 text-center").children("No scored runs yet")
-            : (data.analytics?.scoreBuckets ?? []).map((b) => {
-                const val = b.cnt ?? b.count ?? 0;
-                const maxB = Math.max(1, ...(data.analytics?.scoreBuckets ?? []).map((x) => x.cnt ?? x.count ?? 0));
-                const wPct = Math.max(6, Math.round((val / maxB) * 100));
-                return h.div.key(b.bucket).class("grid grid-cols-[72px_1fr_36px] items-center gap-2 text-xs").children(
-                  h.span.class("font-mono text-muted-foreground").children(b.bucket),
+            : scores.map(({ bucket, runs }) =>
+                h.div.key(bucket).class("grid grid-cols-[72px_1fr_36px] items-center gap-2 text-xs").children(
+                  h.span.class("font-mono text-muted-foreground").children(bucket),
                   h.div.class("h-4 rounded bg-zinc-900 overflow-hidden").children(
-                    h.div.class("h-full bg-sky-500/80 rounded").style({ width: `${wPct}%` }),
+                    h.div.class("h-full bg-sky-500/80 rounded").style({ width: `${Math.max(6, Math.round((runs / mostRuns) * 100))}%` }),
                   ),
-                  h.span.class("font-mono text-right").children(String(val)),
-                );
-              }),
+                  h.span.class("font-mono text-right").children(String(runs)),
+                ),
+              ),
         ),
       ),
     ),
@@ -261,8 +243,7 @@ const renderDashboardContent = (
                     value: model.queueKindDraft,
                     onChange: ({ value }) => DashboardMsg.QueueKindChanged({ value }),
                   }).children(
-                    NativeSelectOption(h).attr("value", "intake").children("intake"),
-                    NativeSelectOption(h).attr("value", "resource").children("resource"),
+                    nativeSelectOptions(h, ["intake", "resource"]),
                   ),
                   Input(h, {
                     class: "h-8 w-20 text-xs font-mono",
@@ -290,13 +271,9 @@ const renderDashboardContent = (
                     ),
                   ),
                   h.div.class("flex items-center gap-1").children(
-                    q.status === "paused"
-                      ? Button(h, { variant: "outline", size: "xs" })
-                          .on("click", () => DashboardMsg.QueueAction({ queueId: q.id, action: "resume" }))
-                          .children("Resume")
-                      : Button(h, { variant: "outline", size: "xs" })
-                          .on("click", () => DashboardMsg.QueueAction({ queueId: q.id, action: "pause" }))
-                          .children("Pause"),
+                    Button(h, { variant: "outline", size: "xs" })
+                      .on("click", () => DashboardMsg.QueueAction({ queueId: q.id, action: q.status === "paused" ? "resume" : "pause" }))
+                      .children(q.status === "paused" ? "Resume" : "Pause"),
                   ),
                 ),
             ),
@@ -372,7 +349,7 @@ const renderDashboardContent = (
                   TableCell(h, { class: "font-mono text-xs" }).children(currentStep(r) ?? "-"),
                   TableCell(h).children(StatusBadge(h, r.status)),
                   TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(
-                    fmtDuration(Math.max(0, Date.parse(r.updated_at) - Date.parse(r.created_at))),
+                    fmtDuration(runDurationMs(r)),
                   ),
                 ),
             ),
@@ -408,10 +385,10 @@ export const DashboardPage = Html.component({
   head: () => [Head.title("Dashboard | Factorify")],
   update: ($, message) =>
     DashboardMsg.match(message, {
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "dashboard" }).pipe(Command.asNoop)),
+      Refresh: () => $.run(refresh("dashboard")),
       GoWorkflows: () => $.run(navigatePush(WorkbenchRoute.Workflows({ search: {} }))),
       GoQueue: () => $.run(navigatePush(WorkbenchRoute.Queue({ search: { bucket: "human-approval" } }))),
-      GoRun: ({ runId }) => $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
+      GoRun: ({ runId }) => $.run(openRun(runId)),
       ToggleNewQueue: () => $.evolve({ showNewQueue: !$.model.showNewQueue }),
       QueueIdChanged: ({ value }) => $.evolve({ queueIdDraft: value }),
       QueueKindChanged: ({ value }) => $.evolve({ queueKindDraft: value }),
@@ -421,49 +398,24 @@ export const DashboardPage = Html.component({
         const kind = $.model.queueKindDraft === "resource" ? "resource" : "intake";
         const maxConcurrency = Math.max(1, Number($.model.queueConcDraft) || 3);
         return $.evolve({ busy: true }).run(
-          CreateQueueCommand.make({ id, kind, maxConcurrency, priorityPolicy: "priority" }).pipe(
-            Command.match({
-              onSuccess: () => DashboardMsg.ActionSucceeded({ message: `Queue "${id}" created (uncapped) and synced to config.toml` }),
-              onFailure: (e) => DashboardMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          CreateQueueCommand.make({ id, kind, maxConcurrency, priorityPolicy: "priority" }).pipe(ends(() => did(`Queue "${id}" created (uncapped) and synced to config.toml`))),
         );
       },
       QueueAction: ({ queueId, action }) =>
         $.evolve({ busy: true }).run(
-          QueueActionCommand.make({ queueId, action }).pipe(
-            Command.match({
-              onSuccess: () => DashboardMsg.ActionSucceeded({ message: `Queue "${queueId}" -> ${action}` }),
-              onFailure: (e) => DashboardMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          QueueActionCommand.make({ queueId, action }).pipe(ends(() => did(`Queue "${queueId}" -> ${action}`))),
         ),
       DrainWorker: ({ workerId }) =>
         $.evolve({ busy: true }).run(
-          DrainWorkerCommand.make({ workerId }).pipe(
-            Command.match({
-              onSuccess: () => DashboardMsg.ActionSucceeded({ message: `Worker "${workerId}" draining` }),
-              onFailure: (e) => DashboardMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          DrainWorkerCommand.make({ workerId }).pipe(ends(() => did(`Worker "${workerId}" draining`))),
         ),
       AckAlert: ({ alertId }) =>
         $.evolve({ busy: true }).run(
-          AckAlertCommand.make({ alertId }).pipe(
-            Command.match({
-              onSuccess: () => DashboardMsg.ActionSucceeded({ message: "Alert acknowledged" }),
-              onFailure: (e) => DashboardMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          AckAlertCommand.make({ alertId }).pipe(ends(() => did("Alert acknowledged"))),
         ),
       BackupDb: () =>
         $.evolve({ busy: true }).run(
-          BackupDbCommand.make({}).pipe(
-            Command.match({
-              onSuccess: () => DashboardMsg.ActionSucceeded({ message: "SQLite WAL backup completed" }),
-              onFailure: (e) => DashboardMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          BackupDbCommand.make({}).pipe(ends(() => did("SQLite WAL backup completed"))),
         ),
       ActionSucceeded: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `dash-${text}`, title: text })).evolve({

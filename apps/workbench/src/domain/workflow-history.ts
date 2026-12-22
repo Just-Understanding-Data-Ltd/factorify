@@ -1,4 +1,4 @@
-import { spanStatus } from "./run-status";
+import { runDurationMs, spanStatus } from "./run-status";
 import type {
   ChildWorkflowNode,
   FactoryEventRow,
@@ -149,7 +149,7 @@ export const buildCompactGroups = (data: WorkflowHierarchyData): ReadonlyArray<C
           childRunId: c.id,
           startedAt: c.created_at,
           completedAt: c.updated_at,
-          durationMs: Math.max(0, Date.parse(c.updated_at) - Date.parse(c.created_at)),
+          durationMs: runDurationMs(c),
           costMillicents: c.cost_millicents,
           inputJson: JSON.stringify({ childRunId: c.id, title: c.title, factoryId: c.factory_id }),
           outputJson: null,

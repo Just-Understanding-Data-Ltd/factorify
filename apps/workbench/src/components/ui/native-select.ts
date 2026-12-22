@@ -56,3 +56,13 @@ export const NativeSelect = <Msg>(
 /** An `<option>`: `NativeSelectOption(h).attr("value", "todo").children("Todo")`. */
 export const NativeSelectOption = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.option.class(cn("bg-[Canvas] text-[CanvasText]", options.class)).attr("data-slot", "native-select-option")
+
+/** An option for each value, which says the value itself unless it has a label. */
+export const nativeSelectOptions = <Msg>(
+  h: Html.H<Msg>,
+  choices: ReadonlyArray<string | { readonly value: string; readonly label: string }>
+) =>
+  choices.map((choice) => {
+    const { value, label } = typeof choice === "string" ? { value: choice, label: choice } : choice
+    return NativeSelectOption(h).key(value).attr("value", value).children(label)
+  })

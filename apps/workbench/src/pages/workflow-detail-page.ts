@@ -1,8 +1,9 @@
 import { Schedule, Schema, Stream } from "effect";
-import { Command, Head, Subscription } from "effect/ui";
+import { Head, Subscription } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   AgentSessionDrawer,
+  type AgentDrawerState,
   AgentDrawerStateSchema,
   initialAgentDrawerState,
 } from "@wb/components/agent/agent-session-drawer";
@@ -10,11 +11,13 @@ import { QueryView } from "@wb/components/shell/query-view";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { CompactHistoryTable } from "@wb/components/workflows/compact-history-table";
 import {
+  type CustomizeViewModalState,
   CustomizeViewModalStateSchema,
   CustomizeWorkflowViewModal,
   DEFAULT_WORKFLOW_VIEW,
   formatMetaFieldsDraft,
   initialCustomizeViewState,
+  isSectionShown,
   parseMetaFieldsDraft,
 } from "@wb/components/workflows/customize-workflow-view-modal";
 import type { EntryActions } from "@wb/components/workflows/entry-detail";
@@ -24,6 +27,7 @@ import { EventHistoryTable } from "@wb/components/workflows/event-history-table"
 import { RunWaitsPanel } from "@wb/components/workflows/run-waits-panel";
 import {
   SendSignalModal,
+  type SignalModalState,
   SignalModalStateSchema,
   initialSignalModalState,
   signalDraftFor,
@@ -35,19 +39,17 @@ import { WorkflowRelationshipsPanel } from "@wb/components/workflows/workflow-re
 import { WorkflowSummaryHeader } from "@wb/components/workflows/workflow-summary-header";
 import { entrySignals, entryTimelineItems } from "@wb/domain/run-entries";
 import { describeWaits } from "@wb/domain/run-waiting";
-import { formatWorkbenchError } from "@wb/domain/errors";
-import {
-  WorkflowViewTabIdSchema,
-  type WorkflowDetailViewConfig,
-  type WorkflowViewSectionId,
-  type WorkflowViewTabId,
-} from "@wb/domain/types";
+import { EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
+import { type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@wb/domain/types";
 import { turnProtocolField } from "@wb/domain/agent-turn";
 import { buildCompactGroups } from "@wb/domain/workflow-history";
+import { toggled } from "@wb/lib/utils";
 import {
   AddRunToBenchmarkCommand,
+  answeredBy,
   CompactSessionCommand,
-  RefreshTagsCommand,
+  loadedOr,
+  refresh,
   ResetWorkflowViewCommand,
   ResumeRunCommand,
   SaveWorkflowViewCommand,
@@ -57,10 +59,11 @@ import {
   WorkflowHierarchyQuery,
 } from "@wb/queries";
 import { type DetailAction, DetailMsg } from "@wb/pages/workflow-detail-message";
-import { navigatePush, WorkbenchRoute } from "@wb/routes";
+import { annotateRun, navigatePush, openRun, WorkbenchRoute } from "@wb/routes";
 
-const toggleInList = (list: ReadonlyArray<string>, item: string): Array<string> =>
-  list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFailed({ action, message });
+/** How the page hears that an action ended, and what it says once that went well. */
+const ends = (action: DetailAction, message: string) => answeredBy(failed(action))(() => DetailMsg.ActionSucceeded({ action, message }));
 
 const DetailModel = Schema.Struct({
   activeTab: WorkflowViewTabIdSchema,
@@ -172,25 +175,30 @@ export const WorkflowDetailPage = Html.component({
           ),
         ]
       : [],
-  update: ($, message) =>
-    DetailMsg.match(message, {
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "run-detail" }).pipe(Command.asNoop)),
+  update: ($, message) => {
+    const hierarchy = loadedOr($.queries.hierarchy, null);
+    const drawer = (change: Partial<AgentDrawerState>) => $.evolve({ drawer: { ...$.model.drawer, ...change } });
+    const signalModal = (change: Partial<SignalModalState>) => $.evolve({ signalModal: { ...$.model.signalModal, ...change } });
+    const customizeView = (change: Partial<CustomizeViewModalState>) => $.evolve({ customizeView: { ...$.model.customizeView, ...change } });
+
+    return DetailMsg.match(message, {
+      Refresh: () => $.run(refresh("run-detail")),
       GoBack: () => $.run(navigatePush(WorkbenchRoute.Workflows({ search: {} }))),
-      GoAnnotate: () => $.run(navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId: $.props.runId }, search: {} }))),
-      GoWorkflow: ({ runId }) => $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
+      GoAnnotate: () => $.run(annotateRun($.props.runId)),
+      GoWorkflow: ({ runId }) => $.run(openRun(runId)),
       SetTab: ({ tab }) => $.evolve({ activeTab: tab, userPickedTab: true }),
       ToggleInputResults: () => $.evolve({ inputResultsExpanded: !$.model.inputResultsExpanded }),
       ToggleRelationships: () => $.evolve({ relationshipsExpanded: !$.model.relationshipsExpanded }),
       SetCategory: ({ category }) => $.evolve({ categoryFilter: category }),
       ToggleFailedOnly: () => $.evolve({ failedOnly: !$.model.failedOnly }),
       ToggleCompactSort: () => $.evolve({ compactSortDesc: !$.model.compactSortDesc }),
-      ToggleGroupRow: ({ id }) => $.evolve({ expandedGroupIds: toggleInList($.model.expandedGroupIds, id) }),
+      ToggleGroupRow: ({ id }) => $.evolve({ expandedGroupIds: toggled($.model.expandedGroupIds, id) }),
       ToggleForgotten: () => $.evolve({ showForgotten: !$.model.showForgotten }),
       ShowEntry: ({ name }) => $.evolve({ activeTab: "dag", userPickedTab: true, selectedDagStage: name }),
       ToggleCollapseIdle: () => $.evolve({ collapseIdle: !$.model.collapseIdle }),
       EventSearchChanged: ({ value }) => $.evolve({ eventSearch: value }),
       ToggleEventSort: () => $.evolve({ eventSortDesc: !$.model.eventSortDesc }),
-      ToggleEventRow: ({ eventId }) => $.evolve({ expandedEventIds: toggleInList($.model.expandedEventIds, eventId) }),
+      ToggleEventRow: ({ eventId }) => $.evolve({ expandedEventIds: toggled($.model.expandedEventIds, eventId) }),
       SelectDagStage: ({ stageId }) => $.evolve({ selectedDagStage: stageId }),
       SetDagZoom: ({ pct }) => $.evolve({ dagZoomPct: pct }),
       ResumeNoteChanged: ({ value }) => $.evolve({ resumeNote: value }),
@@ -201,10 +209,7 @@ export const WorkflowDetailPage = Html.component({
         const note = withNote ? $.model.resumeNote.trim() : "";
         return $.evolve({ resuming: true }).run(
           ResumeRunCommand.make({ runId: $.props.runId, fromStage: name, invalidateDownstream: true, ...(note ? { note } : {}) }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ action: "rewind", message: `The run goes back to "${name}"` }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "rewind", message: formatWorkbenchError(e) }),
-            }),
+            ends("rewind", `The run goes back to "${name}"`),
           ),
         );
       },
@@ -218,47 +223,26 @@ export const WorkflowDetailPage = Html.component({
             sessionId,
           },
         }),
-      CloseAgentDrawer: () =>
-        $.evolve({ drawer: { ...$.model.drawer, open: false, dragActive: false } }),
-      DrawerSelectSession: ({ sessionId }) =>
-        $.evolve({ drawer: { ...$.model.drawer, sessionId, protocolChosen: false } }),
-      DrawerProtocolChanged: ({ protocol }) =>
-        $.evolve({ drawer: { ...$.model.drawer, protocol, protocolChosen: true } }),
+      CloseAgentDrawer: () => drawer({ open: false, dragActive: false }),
+      DrawerSelectSession: ({ sessionId }) => drawer({ sessionId, protocolChosen: false }),
+      DrawerProtocolChanged: ({ protocol }) => drawer({ protocol, protocolChosen: true }),
       DrawerCompact: () => {
         const d = $.model.drawer;
-        return $.evolve({ drawer: { ...d, compacting: true, error: null } }).run(
+        return drawer({ compacting: true, error: null }).run(
           CompactSessionCommand.make({
             runId: $.props.runId,
             ...(d.sessionId ? { sessionId: d.sessionId } : {}),
             ...(d.stageId ? { stageId: d.stageId } : {}),
-          }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ action: "compact", message: "Context compacted and boundary recorded" }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "compact", message: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends("compact", "Context compacted and boundary recorded")),
         );
       },
-      DrawerToggleWorkGroup: ({ groupId }) =>
-        $.evolve({
-          drawer: {
-            ...$.model.drawer,
-            expandedGroupIds: toggleInList($.model.drawer.expandedGroupIds, groupId),
-          },
-        }),
-      DrawerToggleWorkItem: ({ itemId }) =>
-        $.evolve({
-          drawer: {
-            ...$.model.drawer,
-            expandedItemIds: toggleInList($.model.drawer.expandedItemIds, itemId),
-          },
-        }),
+      DrawerToggleWorkGroup: ({ groupId }) => drawer({ expandedGroupIds: toggled($.model.drawer.expandedGroupIds, groupId) }),
+      DrawerToggleWorkItem: ({ itemId }) => drawer({ expandedItemIds: toggled($.model.drawer.expandedItemIds, itemId) }),
       DrawerResolveApproval: ({ approvalId, decision }) => {
         if ($.model.drawer.submitting) return $.model;
-        const hier = $.queries.hierarchy;
-        const factoryId = hier._tag === "Success" ? hier.value.run.factory_id : "example-editorial";
+        const factoryId = hierarchy?.run.factory_id ?? EXAMPLE_FACTORY;
         const verdict = decision === "approve" ? "good" : decision === "reject" ? "bad" : "needs-edit";
-        return $.evolve({ drawer: { ...$.model.drawer, submitting: true } }).run(
+        return drawer({ submitting: true }).run(
           SubmitVerdictCommand.make({
             runId: $.props.runId,
             factoryId,
@@ -267,59 +251,30 @@ export const WorkflowDetailPage = Html.component({
             verdict,
             reviewer: "operator",
             tags: [],
-          }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ action: "send", message: `Approval ${decision} resolved` }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "send", message: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends("send", `Approval ${decision} resolved`)),
         );
       },
-      DrawerPromptChanged: ({ value }) =>
-        $.evolve({ drawer: { ...$.model.drawer, prompt: value, error: null } }),
-      DrawerDragChanged: ({ active }) =>
-        $.evolve({ drawer: { ...$.model.drawer, dragActive: active } }),
+      DrawerPromptChanged: ({ value }) => drawer({ prompt: value, error: null }),
+      DrawerDragChanged: ({ active }) => drawer({ dragActive: active }),
       DrawerFilesPicked: ({ files }) => {
-        if (files.length === 0) return $.evolve({ drawer: { ...$.model.drawer, dragActive: false } });
-        return $.evolve({
-          drawer: { ...$.model.drawer, uploading: true, dragActive: false, error: null },
-        }).run(
+        if (files.length === 0) return drawer({ dragActive: false });
+        return drawer({ uploading: true, dragActive: false, error: null }).run(
           UploadAttachmentsCommand.make({ runId: $.props.runId, files }).pipe(
-            Command.match({
-              onSuccess: (uploaded) => DetailMsg.DrawerFilesUploaded({ uploaded }),
-              onFailure: (e) => DetailMsg.DrawerUploadFailed({ message: formatWorkbenchError(e) }),
-            }),
+            answeredBy((why) => DetailMsg.DrawerUploadFailed({ message: why }))((uploaded) => DetailMsg.DrawerFilesUploaded({ uploaded })),
           ),
         );
       },
-      DrawerFilesUploaded: ({ uploaded }) =>
-        $.evolve({
-          drawer: {
-            ...$.model.drawer,
-            uploading: false,
-            attachments: [...$.model.drawer.attachments, ...uploaded],
-          },
-        }),
-      DrawerUploadFailed: ({ message: errMsg }) =>
-        $.evolve({ drawer: { ...$.model.drawer, uploading: false, error: errMsg } }),
-      DrawerRemoveAttachment: ({ artifactId }) =>
-        $.evolve({
-          drawer: {
-            ...$.model.drawer,
-            attachments: $.model.drawer.attachments.filter((a) => a.artifactId !== artifactId),
-          },
-        }),
-      DrawerSelectForkTurn: ({ turnIndex }) =>
-        $.evolve({ drawer: { ...$.model.drawer, forkFromTurn: turnIndex } }),
+      DrawerFilesUploaded: ({ uploaded }) => drawer({ uploading: false, attachments: [...$.model.drawer.attachments, ...uploaded] }),
+      DrawerUploadFailed: ({ message: errMsg }) => drawer({ uploading: false, error: errMsg }),
+      DrawerRemoveAttachment: ({ artifactId }) => drawer({ attachments: $.model.drawer.attachments.filter((a) => a.artifactId !== artifactId) }),
+      DrawerSelectForkTurn: ({ turnIndex }) => drawer({ forkFromTurn: turnIndex }),
       DrawerSubmit: ({ mode }) => {
         const d = $.model.drawer;
         if (d.submitting || d.uploading) return $.model;
         if (!d.prompt.trim() && d.attachments.length === 0) {
-          return $.evolve({
-            drawer: { ...d, error: "Enter steering instructions or attach an image/video first." },
-          });
+          return drawer({ error: "Enter steering instructions or attach an image/video first." });
         }
-        return $.evolve({ drawer: { ...d, submitting: true, error: null } }).run(
+        return drawer({ submitting: true, error: null }).run(
           ResumeRunCommand.make({
             runId: $.props.runId,
             ...(d.stageId ? { fromStage: d.stageId } : {}),
@@ -331,170 +286,67 @@ export const WorkflowDetailPage = Html.component({
             ...turnProtocolField(d),
             ...(mode === "fork" && d.forkFromTurn !== null ? { forkFromTurn: d.forkFromTurn } : {}),
           }).pipe(
-            Command.match({
-              onSuccess: (res) =>
-                DetailMsg.DrawerTurnSent({
-                  sessionId: res.sessionId ?? d.sessionId,
-                  message:
-                    mode === "fork"
-                      ? "Sent to a new branch of the thread. The run carries on from there."
-                      : "Sent to the agent. The run carries on from there.",
-                }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "send", message: formatWorkbenchError(e) }),
-            }),
+            answeredBy(failed("send"))((res) =>
+              DetailMsg.DrawerTurnSent({
+                sessionId: res.sessionId ?? d.sessionId,
+                message:
+                  mode === "fork"
+                    ? "Sent to a new branch of the thread. The run carries on from there."
+                    : "Sent to the agent. The run carries on from there.",
+              }),
+            ),
           ),
         );
       },
       OpenSignalModal: () => {
-        const hier = $.queries.hierarchy;
-        const entries = hier._tag === "Success" ? hier.value.workflowRun?.entries : undefined;
+        const entries = hierarchy?.workflowRun?.entries;
         const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries));
         return $.evolve({ signalModal: { ...draft, open: true, error: null } });
       },
-      CloseSignalModal: () =>
-        $.evolve({
-          signalModal: { ...$.model.signalModal, open: false, sending: false, error: null },
-        }),
-      SignalPresetSelected: ({ signalName, payloadJson, wakeRun }) =>
-        $.evolve({
-          signalModal: { ...$.model.signalModal, signalName, payloadJson, wakeRun, error: null },
-        }),
-      SignalNameChanged: ({ value }) =>
-        $.evolve({ signalModal: { ...$.model.signalModal, signalName: value, error: null } }),
-      SignalPayloadChanged: ({ value }) =>
-        $.evolve({ signalModal: { ...$.model.signalModal, payloadJson: value, error: null } }),
-      SignalNoteChanged: ({ value }) =>
-        $.evolve({ signalModal: { ...$.model.signalModal, note: value } }),
-      SignalWakeToggled: () =>
-        $.evolve({ signalModal: { ...$.model.signalModal, wakeRun: !$.model.signalModal.wakeRun } }),
+      CloseSignalModal: () => signalModal({ open: false, sending: false, error: null }),
+      SignalChanged: ({ state }) => $.evolve({ signalModal: state }),
       SubmitSignal: () => {
         const s = $.model.signalModal;
         const sigName = s.signalName.trim();
         if (!sigName || s.sending) return $;
-        return $.evolve({ signalModal: { ...s, sending: true, error: null } }).run(
+        return signalModal({ sending: true, error: null }).run(
           SendWorkflowSignalCommand.make({
             runId: $.props.runId,
             signalName: sigName,
             payloadJson: s.payloadJson.trim() || "{}",
             ...(s.note.trim() ? { note: s.note.trim() } : {}),
             wakeRun: s.wakeRun,
-          }).pipe(
-            Command.match({
-              onSuccess: () =>
-                DetailMsg.ActionSucceeded({
-                  action: "signal",
-                  message: `Delivered signal "${sigName}"`,
-                }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "signal", message: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends("signal", `Delivered signal "${sigName}"`)),
         );
       },
       OpenCustomizeView: () => {
-        const cur: WorkflowDetailViewConfig =
-          $.queries.hierarchy._tag === "Success" && $.queries.hierarchy.value.workflowViewConfig
-            ? $.queries.hierarchy.value.workflowViewConfig
-            : DEFAULT_WORKFLOW_VIEW;
-        return $.evolve({
-          customizeView: {
-            open: true,
-            draft: cur,
-            metaFieldsText: formatMetaFieldsDraft(cur.customMetadataFields),
-            saving: false,
-          },
-        });
+        const cur = hierarchy?.workflowViewConfig ?? DEFAULT_WORKFLOW_VIEW;
+        return customizeView({ open: true, draft: cur, metaFieldsText: formatMetaFieldsDraft(cur.customMetadataFields), saving: false });
       },
-      CloseCustomizeView: () =>
-        $.evolve({ customizeView: { ...$.model.customizeView, open: false, saving: false } }),
-      CustomizeDefaultTab: ({ tab }) => {
-        const cur = $.model.customizeView.draft ?? DEFAULT_WORKFLOW_VIEW;
-        const visibleTabs: ReadonlyArray<WorkflowViewTabId> = cur.visibleTabs.includes(tab)
-          ? cur.visibleTabs
-          : [...cur.visibleTabs, tab];
-        return $.evolve({
-          customizeView: { ...$.model.customizeView, draft: { ...cur, defaultTab: tab, visibleTabs } },
-        });
-      },
-      CustomizeToggleTab: ({ tab }) => {
-        const cur = $.model.customizeView.draft ?? DEFAULT_WORKFLOW_VIEW;
-        const exists = cur.visibleTabs.includes(tab);
-        const nextTabs = exists
-          ? cur.visibleTabs.length > 1
-            ? cur.visibleTabs.filter((t) => t !== tab)
-            : cur.visibleTabs
-          : [...cur.visibleTabs, tab];
-        const nextDefault = nextTabs.includes(cur.defaultTab) ? cur.defaultTab : (nextTabs[0] ?? cur.defaultTab);
-        return $.evolve({
-          customizeView: {
-            ...$.model.customizeView,
-            draft: { ...cur, visibleTabs: nextTabs, defaultTab: nextDefault },
-          },
-        });
-      },
-      CustomizeToggleSection: ({ sectionId }) => {
-        const cur = $.model.customizeView.draft ?? DEFAULT_WORKFLOW_VIEW;
-        const has = cur.sections.some((s) => s.id === sectionId);
-        const nextSections = has
-          ? cur.sections.map((s) => (s.id === sectionId ? { ...s, enabled: !s.enabled } : s))
-          : [...cur.sections, { id: sectionId, enabled: false, defaultExpanded: true }];
-        return $.evolve({
-          customizeView: { ...$.model.customizeView, draft: { ...cur, sections: nextSections } },
-        });
-      },
-      CustomizeToggleAction: ({ action }) => {
-        const cur = $.model.customizeView.draft ?? DEFAULT_WORKFLOW_VIEW;
-        return $.evolve({
-          customizeView: {
-            ...$.model.customizeView,
-            draft: { ...cur, actions: { ...cur.actions, [action]: !cur.actions[action] } },
-          },
-        });
-      },
-      CustomizeMetaFields: ({ value }) =>
-        $.evolve({ customizeView: { ...$.model.customizeView, metaFieldsText: value } }),
+      CloseCustomizeView: () => customizeView({ open: false, saving: false }),
+      CustomizeViewChanged: ({ state }) => $.evolve({ customizeView: state }),
       SaveCustomizeView: () => {
-        if ($.queries.hierarchy._tag !== "Success") return $;
-        const factoryId = $.queries.hierarchy.value.run.factory_id;
+        if (!hierarchy) return $;
+        const factoryId = hierarchy.run.factory_id;
         const cur = $.model.customizeView.draft ?? DEFAULT_WORKFLOW_VIEW;
-        const nextCfg: WorkflowDetailViewConfig = {
-          ...cur,
-          factoryId,
-          customMetadataFields: parseMetaFieldsDraft($.model.customizeView.metaFieldsText),
-        };
-        return $.evolve({ customizeView: { ...$.model.customizeView, saving: true } }).run(
-          SaveWorkflowViewCommand.make({ factoryId, config: nextCfg }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ action: "view", message: "Saved workflow detail view layout" }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "view", message: formatWorkbenchError(e) }),
-            }),
-          ),
+        const config = { ...cur, factoryId, customMetadataFields: parseMetaFieldsDraft($.model.customizeView.metaFieldsText) };
+        return customizeView({ saving: true }).run(
+          SaveWorkflowViewCommand.make({ factoryId, config }).pipe(ends("view", "Saved workflow detail view layout")),
         );
       },
       AddToBenchmark: () =>
         $.run(
           AddRunToBenchmarkCommand.make({ suiteId: "auto", runId: $.props.runId }).pipe(
-            Command.match({
-              onSuccess: (r) =>
-                DetailMsg.ActionSucceeded({
-                  action: "benchmark",
-                  message: r.createdNew
-                    ? `Added run to "${r.suite.name}" benchmark suite`
-                    : `Already frozen in "${r.suite.name}" benchmark suite`,
-                }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "benchmark", message: formatWorkbenchError(e) }),
-            }),
+            answeredBy(failed("benchmark"))(({ createdNew, suite }) =>
+              DetailMsg.ActionSucceeded({ action: "benchmark", message: `${createdNew ? "Added run to" : "Already frozen in"} "${suite.name}" benchmark suite` }),
+            ),
           ),
         ),
       ResetCustomizeView: () => {
-        if ($.queries.hierarchy._tag !== "Success") return $;
-        const factoryId = $.queries.hierarchy.value.run.factory_id;
-        return $.evolve({ customizeView: { ...$.model.customizeView, saving: true } }).run(
-          ResetWorkflowViewCommand.make({ factoryId }).pipe(
-            Command.match({
-              onSuccess: () => DetailMsg.ActionSucceeded({ action: "view", message: "Reset workflow view to default" }),
-              onFailure: (e) => DetailMsg.ActionFailed({ action: "view", message: formatWorkbenchError(e) }),
-            }),
-          ),
+        if (!hierarchy) return $;
+        const factoryId = hierarchy.run.factory_id;
+        return customizeView({ saving: true }).run(
+          ResetWorkflowViewCommand.make({ factoryId }).pipe(ends("view", "Reset workflow view to default")),
         );
       },
       DrawerTurnSent: ({ sessionId, message: text }) =>
@@ -515,7 +367,8 @@ export const WorkflowDetailPage = Html.component({
         $.send(ToastProvider, toast.error({ id: "wf-err", title: "Workflow action failed", description: text })).evolve(
           afterAction($.model, action, text),
         ),
-    }),
+    });
+  },
   view: (h, model) =>
     QueryView(h, h.queries.hierarchy, {
       errorTitle: "Unable to load workflow execution",
@@ -534,10 +387,6 @@ export const WorkflowDetailPage = Html.component({
         };
 
         const viewCfg = data.workflowViewConfig ?? DEFAULT_WORKFLOW_VIEW;
-        const isSecEnabled = (id: WorkflowViewSectionId): boolean => {
-          const found = viewCfg.sections.find((s) => s.id === id);
-          return found ? found.enabled : true;
-        };
         const allTabs: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string; readonly count?: number }> = [
           entries
             ? { id: "compact", label: "Entries", count: entries.filter((entry) => entry.status !== "forgotten").length }
@@ -577,7 +426,7 @@ export const WorkflowDetailPage = Html.component({
           WorkflowDetailTabBar(h, {
             tabs,
             activeTab: effectiveTab,
-            showRelationshipsToggle: isSecEnabled("relationships"),
+            showRelationshipsToggle: isSectionShown(viewCfg, "relationships"),
             relationshipsExpanded: model.relationshipsExpanded,
             childCount: data.childrenTree.length,
             onSelectTab: (tab) => DetailMsg.SetTab({ tab }),
@@ -585,7 +434,7 @@ export const WorkflowDetailPage = Html.component({
           }),
 
           // Collapsible 38px Input and Results strip (collapsed by default)
-          isSecEnabled("input_results")
+          isSectionShown(viewCfg, "input_results")
             ? WorkflowInputResultsPanel(h, {
                 data,
                 expanded: model.inputResultsExpanded,
@@ -594,7 +443,7 @@ export const WorkflowDetailPage = Html.component({
             : null,
 
           // Shown when toggled open, or when there are child runs
-          isSecEnabled("relationships") && (model.relationshipsExpanded || hasChildren)
+          isSectionShown(viewCfg, "relationships") && (model.relationshipsExpanded || hasChildren)
             ? WorkflowRelationshipsPanel(h, {
                 data,
                 expanded: model.relationshipsExpanded || hasChildren,
@@ -697,12 +546,7 @@ export const WorkflowDetailPage = Html.component({
             signals: data.signals ?? [],
             entrySignals: entrySignals(entries ?? []),
             onClose: DetailMsg.CloseSignalModal(),
-            onSelectPreset: (signalName, payloadJson, wakeRun) =>
-              DetailMsg.SignalPresetSelected({ signalName, payloadJson, wakeRun }),
-            onSignalNameInput: (value) => DetailMsg.SignalNameChanged({ value }),
-            onPayloadInput: (value) => DetailMsg.SignalPayloadChanged({ value }),
-            onNoteInput: (value) => DetailMsg.SignalNoteChanged({ value }),
-            onToggleWakeRun: DetailMsg.SignalWakeToggled(),
+            onChange: (state) => DetailMsg.SignalChanged({ state }),
             onSubmit: DetailMsg.SubmitSignal(),
           }),
 
@@ -711,11 +555,7 @@ export const WorkflowDetailPage = Html.component({
             state: model.customizeView,
             currentConfig: viewCfg,
             onClose: DetailMsg.CloseCustomizeView(),
-            onChangeDefaultTab: (tab) => DetailMsg.CustomizeDefaultTab({ tab }),
-            onToggleTab: (tab) => DetailMsg.CustomizeToggleTab({ tab }),
-            onToggleSection: (sectionId) => DetailMsg.CustomizeToggleSection({ sectionId }),
-            onToggleAction: (action) => DetailMsg.CustomizeToggleAction({ action }),
-            onMetaFieldsInput: (value) => DetailMsg.CustomizeMetaFields({ value }),
+            onChange: (state) => DetailMsg.CustomizeViewChanged({ state }),
             onReset: DetailMsg.ResetCustomizeView(),
             onSave: DetailMsg.SaveCustomizeView(),
           }),

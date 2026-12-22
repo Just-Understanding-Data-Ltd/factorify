@@ -1,15 +1,15 @@
 import { Schema } from "effect";
-import { Command, UiSchema } from "effect/ui";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
+import { factoryChoices, EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { CopyableId } from "@wb/components/shared/copyable-id";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { FormModal } from "@wb/components/ui/form-modal";
-import { Input } from "@wb/components/ui/input";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { formatWorkbenchError } from "@wb/domain/errors";
 import { webhookTestToast } from "@wb/domain/action-outcome";
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -18,10 +18,12 @@ import {
   CreateWebhookCommand,
   DeleteWebhookCommand,
   FactoriesQuery,
-  RefreshTagsCommand,
   TestWebhookCommand,
   ToggleWebhookCommand,
   WebhooksListQuery,
+  answeredBy,
+  refresh,
+  loadedOr,
 } from "@wb/queries";
 
 const WebhookMsg = UiSchema.TaggedEnum({
@@ -45,8 +47,10 @@ const WebhookMsg = UiSchema.TaggedEnum({
   Failed: { error: Schema.String },
 });
 
-const SELECT_CLS =
-  "h-8 w-full rounded-md border border-input bg-zinc-900 px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring";
+const ends = answeredBy((error) => WebhookMsg.Failed({ error }));
+const did = (message: string) => WebhookMsg.Done({ message });
+
+const EMPTY_FORM = { name: "", queueId: "default", armId: "auto", filterPath: "", filterValue: "" };
 
 export const WebhooksSection = Html.component({
   name: "SignedWebhooksSection",
@@ -70,28 +74,16 @@ export const WebhooksSection = Html.component({
 }).make({
   init: () => ({
     createOpen: false,
-    name: "",
+    ...EMPTY_FORM,
     factoryId: "",
-    queueId: "default",
-    armId: "auto",
-    filterPath: "",
-    filterValue: "",
     busy: false,
     newSecretBanner: null,
   }),
   update: ($, message) =>
     WebhookMsg.match(message, {
       OpenCreate: () => {
-        const facs = $.queries.factories._tag === "Success" ? $.queries.factories.value : [];
-        return $.evolve({
-          createOpen: true,
-          name: "",
-          factoryId: $.model.factoryId || facs[0]?.id || "example-editorial",
-          queueId: "default",
-          armId: "auto",
-          filterPath: "",
-          filterValue: "",
-        });
+        const factoryId = $.model.factoryId || loadedOr($.queries.factories, [])[0]?.id || EXAMPLE_FACTORY;
+        return $.evolve({ ...EMPTY_FORM, createOpen: true, factoryId });
       },
       CloseCreate: () => $.evolve({ createOpen: false }),
       NameChanged: ({ value }) => $.evolve({ name: value }),
@@ -112,13 +104,7 @@ export const WebhooksSection = Html.component({
             armId: $.model.armId.trim() || "auto",
             ...($.model.filterPath.trim() ? { filterPath: $.model.filterPath.trim() } : {}),
             ...($.model.filterValue.trim() ? { filterValue: $.model.filterValue.trim() } : {}),
-          }).pipe(
-            Command.match({
-              onSuccess: (res) =>
-                WebhookMsg.CreatedSecret({ secret: res.signingSecretOnce, name: res.trigger.name }),
-              onFailure: (e) => WebhookMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends((res) => WebhookMsg.CreatedSecret({ secret: res.signingSecretOnce, name: res.trigger.name }))),
         );
       },
       CreatedSecret: ({ secret, name }) =>
@@ -129,37 +115,22 @@ export const WebhooksSection = Html.component({
       DismissSecret: () => $.evolve({ newSecretBanner: null }),
       ToggleEnabled: ({ id, enabled }) =>
         $.evolve({ busy: true }).run(
-          ToggleWebhookCommand.make({ id, enabled }).pipe(
-            Command.match({
-              onSuccess: () => WebhookMsg.Done({ message: enabled ? "Webhook enabled" : "Webhook paused" }),
-              onFailure: (e) => WebhookMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          ToggleWebhookCommand.make({ id, enabled }).pipe(ends(() => did(enabled ? "Webhook enabled" : "Webhook paused"))),
         ),
       SendTest: ({ id }) =>
         $.evolve({ busy: true }).run(
           TestWebhookCommand.make({ id }).pipe(
-            Command.match({
-              onSuccess: (r) => {
-                const shown = webhookTestToast(r);
-                return shown.tone === "success"
-                  ? WebhookMsg.Done({ message: shown.message })
-                  : WebhookMsg.Warn({ message: shown.message });
-              },
-              onFailure: (e) => WebhookMsg.Failed({ error: formatWorkbenchError(e) }),
+            ends((r) => {
+              const { tone, message: said } = webhookTestToast(r);
+              return tone === "success" ? did(said) : WebhookMsg.Warn({ message: said });
             }),
           ),
         ),
       DeleteOne: ({ id }) =>
         $.evolve({ busy: true }).run(
-          DeleteWebhookCommand.make({ id }).pipe(
-            Command.match({
-              onSuccess: () => WebhookMsg.Done({ message: "Deleted webhook trigger" }),
-              onFailure: (e) => WebhookMsg.Failed({ error: formatWorkbenchError(e) }),
-            }),
-          ),
+          DeleteWebhookCommand.make({ id }).pipe(ends(() => did("Deleted webhook trigger"))),
         ),
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop)),
+      Refresh: () => $.run(refresh("all")),
       Done: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `wh-${text}`, title: text })).evolve({ busy: false }),
       Warn: ({ message: text }) =>
@@ -174,7 +145,7 @@ export const WebhooksSection = Html.component({
       errorTitle: "Unable to load signed webhooks",
       onRetry: WebhookMsg.Refresh(),
       render: (triggers) => {
-        const factories = h.queries.factories._tag === "Success" ? h.queries.factories.value : [];
+        const factories = loadedOr(h.queries.factories, []);
         return h.div.class("space-y-4").children(
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             h.div.children(
@@ -263,71 +234,19 @@ export const WebhooksSection = Html.component({
             onClose: WebhookMsg.CloseCreate(),
             body: h.div.class("space-y-3").children(
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Trigger Name"),
-                  Input(h, {
-                    class: "h-8 text-xs bg-zinc-900",
-                    props: { value: model.name },
-                    onUpdate: ({ value }) => WebhookMsg.NameChanged({ value }),
-                  }).attr("placeholder", "e.g. CMS Publish or Sentry Fatal"),
-                ),
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Target Factory"),
-                  h.select
-                    .class(SELECT_CLS)
-                    .prop("value", model.factoryId)
-                    .on("change", ({ value }) => WebhookMsg.FactoryChanged({ value }))
-                    .children(
-                      factories.map((f) => h.option.key(f.id).attr("value", f.id).children(`${f.name} (${f.id})`)),
-                    ),
-                ),
+                TextField(h, { label: "Trigger Name", value: model.name, onChange: WebhookMsg.NameChanged, placeholder: "e.g. CMS Publish or Sentry Fatal" }),
+                SelectField(h, { label: "Target Factory", value: model.factoryId, onChange: WebhookMsg.FactoryChanged, options: factoryChoices(factories) }),
               ),
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Intake Queue"),
-                  Input(h, {
-                    class: "h-8 text-xs font-mono bg-zinc-900",
-                    props: { value: model.queueId },
-                    onUpdate: ({ value }) => WebhookMsg.QueueChanged({ value }),
-                  }).attr("placeholder", "default"),
-                ),
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Arm Selection"),
-                  Input(h, {
-                    class: "h-8 text-xs font-mono bg-zinc-900",
-                    props: { value: model.armId },
-                    onUpdate: ({ value }) => WebhookMsg.ArmChanged({ value }),
-                  }).attr("placeholder", "auto (Thompson Sampling)"),
-                ),
+                TextField(h, { label: "Intake Queue", value: model.queueId, onChange: WebhookMsg.QueueChanged, placeholder: "default", mono: true }),
+                TextField(h, { label: "Arm Selection", value: model.armId, onChange: WebhookMsg.ArmChanged, placeholder: "auto (Thompson Sampling)", mono: true }),
               ),
               h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Optional Filter Path (dot path)"),
-                  Input(h, {
-                    class: "h-8 text-xs font-mono bg-zinc-900",
-                    props: { value: model.filterPath },
-                    onUpdate: ({ value }) => WebhookMsg.FilterPathChanged({ value }),
-                  }).attr("placeholder", "e.g. event or data.severity"),
-                ),
-                h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Must Equal Value"),
-                  Input(h, {
-                    class: "h-8 text-xs font-mono bg-zinc-900",
-                    props: { value: model.filterValue },
-                    onUpdate: ({ value }) => WebhookMsg.FilterValueChanged({ value }),
-                  }).attr("placeholder", "e.g. post.published"),
-                ),
+                TextField(h, { label: "Optional Filter Path (dot path)", value: model.filterPath, onChange: WebhookMsg.FilterPathChanged, placeholder: "e.g. event or data.severity", mono: true }),
+                TextField(h, { label: "Must Equal Value", value: model.filterValue, onChange: WebhookMsg.FilterValueChanged, placeholder: "e.g. post.published", mono: true }),
               ),
             ),
-            footer: h.div.class("flex justify-end gap-2").children(
-              Button(h, { variant: "ghost", size: "xs" })
-                .on("click", () => WebhookMsg.CloseCreate())
-                .children("Cancel"),
-              Button(h, { size: "xs" })
-                .prop("disabled", model.busy || !model.name.trim())
-                .on("click", () => WebhookMsg.SubmitCreate())
-                .children("Create Webhook"),
-            ),
+            footer: FormActions(h, { onCancel: WebhookMsg.CloseCreate(), onSubmit: WebhookMsg.SubmitCreate(), submit: "Create Webhook", disabled: model.busy || !model.name.trim() }),
           }),
         );
       },

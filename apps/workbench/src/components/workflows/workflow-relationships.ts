@@ -5,7 +5,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import type { ChildWorkflowNode, WorkflowHierarchyData } from "@wb/domain/types";
-import { currentStep } from "@wb/domain/run-status";
+import { currentStep, runDurationMs } from "@wb/domain/run-status";
 import { flattenChildWorkflows } from "@wb/domain/workflow-history";
 import { fmtDuration } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
@@ -125,7 +125,7 @@ export const WorkflowRelationshipsPanel = <Msg>(
                           TableCell(h, { class: "font-mono text-xs" }).children(c.factory_id),
                           TableCell(h, { class: "font-mono text-xs" }).children(currentStep(c) ?? "-"),
                           TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(
-                            fmtDuration(Math.max(0, Date.parse(c.updated_at) - Date.parse(c.created_at))),
+                            fmtDuration(runDurationMs(c)),
                           ),
                         ),
                     ),
