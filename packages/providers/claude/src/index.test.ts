@@ -1,0 +1,154 @@
+import { type AgentProcess, type ReasoningLevel, readStreamLine } from "@tx-agent-kit/provider-core";
+import { turnProcess } from "@tx-agent-kit/provider-core/node";
+import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { describe, expect, it } from "vitest";
+import { claudeAgent, claudeProvider } from "./index";
+
+const init = { type: "system", subtype: "init", session_id: "claude-uuid-1", tools: ["Read"] };
+const result = (fields: object) => ({ type: "result", session_id: "claude-uuid-1", ...fields });
+const standIn = cliStandIn({
+  answers: {
+    lines: [
+      init,
+      {
+        type: "assistant",
+        session_id: "claude-uuid-1",
+        message: { role: "assistant", content: [{ type: "text", text: ANSWER }], usage: { input_tokens: 100, output_tokens: 20 } },
+      },
+      result({ subtype: "success", is_error: false, result: ANSWER, total_cost_usd: 0.0123, usage: { input_tokens: 100, output_tokens: 20 } }),
+    ],
+  },
+  fails: { lines: [init, result({ subtype: "error_during_execution", is_error: true, result: SOMETHING_BROKE })], exitCode: 1 },
+  "is rate limited": { lines: [init, result({ subtype: "success", is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
+  "is signed out": { lines: [init, result({ subtype: "success", is_error: true, result: "Not logged in · Please run /login" })], exitCode: 1 },
+}, {
+  argument: "--input-format",
+  lines: [
+    { type: "system", subtype: "ui_invalidate" },
+    {
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "models",
+        response: {
+          models: [
+            { value: "sonnet", resolvedModel: "claude-sonnet-9", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
+            { value: "opus", resolvedModel: "claude-opus-9", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["high", "xhigh", "max"] },
+            { value: "haiku", displayName: "Haiku" },
+          ],
+        },
+      },
+    },
+  ],
+});
+
+describeProvider(claudeProvider, standIn, (_id, value) => `"--effort","${String(value)}"`);
+
+const readLine = (line: object, seq = 1) => readStreamLine(claudeAgent.readLine, JSON.stringify(line), "turn_1", seq);
+const start = (changes?: RequestChanges): AgentProcess => turnProcess(claudeAgent, turnRequest({ prompt: "Go", ...changes }));
+
+describe("Claude Code's command", () => {
+  it("starts, resumes and forks a conversation, away from the user's settings", () => {
+    expect(start()).toMatchObject({ bin: "claude", stdinText: "Go\n" });
+    const flags = (fork?: boolean) => start(fork === undefined ? {} : { conversation: { nativeSessionId: "n-1", fork } }).args.join(" ");
+    expect(flags()).toContain("--setting-sources");
+    expect(flags()).not.toContain("--resume");
+    expect(flags(false)).toMatch(/--resume n-1$/);
+    expect(flags(true)).toMatch(/--resume n-1 --fork-session$/);
+  });
+
+  it("is as it always was for a turn without settings", () => {
+    expect(start({ model: "claude-cli:auto", reasoning: undefined, options: {} }).args.join(" ")).toBe(
+      '-p --output-format stream-json --verbose --setting-sources  --settings {"disableAllHooks":true} --permission-mode dontAsk ' +
+        '--disable-slash-commands --strict-mcp-config --mcp-config {"mcpServers":{}} --model sonnet',
+    );
+  });
+
+  it("checks a model by its full name too, and its default when none is named", async () => {
+    const reasonFor = async (model: string, reasoning: ReasoningLevel) => {
+      const ended = await (await tryTurn(claudeProvider, standIn, "answers", { model, reasoning })).run();
+      return ended._tag === "Failure" ? ended.failure.message : "answered";
+    };
+    expect(await reasonFor("claude-opus-9", "max")).toBe("answered");
+    expect(await reasonFor("auto", "medium")).toBe("answered");
+    expect(await reasonFor("auto", "max")).toMatch(/"sonnet" does not take the reasoning level "max". It takes: low, medium, high/);
+    expect(await reasonFor("haiku", "low")).toMatch(/does not let its reasoning be set/);
+  });
+
+  it("uses the program, settings folder, key and address the operator set, and no key of the host's", () => {
+    const setup = { binaryPath: "/opt/claude-2", homePath: "/srv/claude-b", apiKey: " user-key ", baseUrl: "https://gateway.example/v1" };
+    expect(start({ setup, env: { ANTHROPIC_API_KEY: "host" } })).toMatchObject({
+      bin: "/opt/claude-2",
+      env: { CLAUDE_CONFIG_DIR: "/srv/claude-b", ANTHROPIC_API_KEY: "user-key", ANTHROPIC_BASE_URL: "https://gateway.example/v1" },
+    });
+    expect(start({ env: { ANTHROPIC_API_KEY: "host", PATH: "/usr/bin" } }).env).toEqual({ PATH: "/usr/bin" });
+  });
+
+  it("signs in with the operator's program and folder, and opens no page on the worker", () => {
+    const { host } = turnRequest({ env: { ANTHROPIC_API_KEY: "host" } });
+    const login = claudeProvider.signIn?.login?.({ binaryPath: "/opt/claude-2", homePath: "/srv/claude-b" }, host);
+    expect(login).toMatchObject({ bin: "/opt/claude-2", args: ["auth", "login"], env: { CLAUDE_CONFIG_DIR: "/srv/claude-b", BROWSER: "echo" } });
+    expect(login?.env).not.toHaveProperty("ANTHROPIC_API_KEY");
+  });
+});
+
+describe("Claude Code's output", () => {
+  it("reads thinking, tool calls, text and cached usage", () => {
+    const out = readLine({
+      type: "assistant",
+      session_id: "claude-uuid-123",
+      message: {
+        content: [
+          { type: "thinking", thinking: "Inspecting stage output first." },
+          { type: "tool_use", id: "tool_1", name: "Bash", input: { command: "ls -la" } },
+          { type: "text", text: "Stage looks healthy." },
+        ],
+        usage: { input_tokens: 100, cache_creation_input_tokens: 500, cache_read_input_tokens: 400, output_tokens: 20 },
+      },
+    });
+    expect(out.nativeSessionId).toBe("claude-uuid-123");
+    expect(out.finalAssistantText).toBe("Stage looks healthy.");
+    expect(out.events.map((e) => e.itemType)).toEqual(["reasoning", "command_execution", "message_delta", "token_usage"]);
+    expect(out.events[3]?.usedTokens).toBe(1020);
+    expect(out.events[3]?.cachedTokens).toBe(400);
+  });
+
+  it("keeps nested tool input values", () => {
+    const input = { command: "ls", opts: { all: [true] } };
+    const out = readLine({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input }] } });
+    expect(out.events.map((ev) => ev.title)).toEqual(["ls"]);
+    expect(out.events.map((ev) => ev.detailText)).toEqual([JSON.stringify(input, null, 2)]);
+  });
+
+  // A failed turn is {"type":"result","is_error":true}; it was read as the assistant's answer, so
+  // a usage-limit turn was never flagged as a rate limit.
+  it("flags a usage-limit result as a rate-limited failed turn, not an answer", () => {
+    const out = readLine(result({ subtype: "success", is_error: true, result: "Claude AI usage limit reached|1766300000" }));
+    expect(out).toMatchObject({ turnFailed: true, rateLimited: true, errorMessage: expect.stringContaining("usage limit") });
+    expect(out.finalAssistantText).toBeUndefined();
+    expect(out.events.find((e) => e.itemType === "message_delta")).toBeUndefined();
+    expect(out.events.some((e) => e.status === "failed")).toBe(true);
+  });
+
+  it("flags any other error result as a failed turn, and leaves a normal one alone", () => {
+    const failed = readLine(result({ subtype: "error_max_turns", is_error: true }));
+    expect(failed).toMatchObject({ turnFailed: true, errorMessage: expect.stringContaining("error_max_turns") });
+    expect(failed.rateLimited).toBeUndefined();
+    const fine = readLine(result({ subtype: "success", is_error: false, result: "Done." }));
+    expect(fine.turnFailed).toBeUndefined();
+    expect(fine.finalAssistantText).toBe("Done.");
+  });
+
+  it("fails a turn that Claude Code says failed after it had begun to answer", async () => {
+    const text = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Half an ans" }] } };
+    const broken = cliStandIn({ answers: { lines: [init, text, result({ is_error: true, result: SOMETHING_BROKE })] }, fails: { lines: [] }, "is rate limited": { lines: [] }, "is signed out": { lines: [] } });
+    const trial = await tryTurn(claudeProvider, broken, "answers");
+    expect(await trial.run()).toMatchObject({ failure: { reason: "failed", said: "Half an ans", message: expect.stringContaining(SOMETHING_BROKE) } });
+  });
+
+  it("reports what a turn cost, whether it answered or not", async () => {
+    const trial = await tryTurn(claudeProvider, standIn, "answers");
+    expect(await trial.run()).toMatchObject({ success: { costMillicents: 1230, nativeSessionId: "claude-uuid-1" } });
+    expect(readLine(result({ is_error: true, result: "x", total_cost_usd: 0.000001 })).costMillicents).toBe(1);
+  });
+});

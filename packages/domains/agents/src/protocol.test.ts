@@ -27,7 +27,7 @@ describe("Standardized Client-to-Agent Protocol (4 OAuth adapters) & AI Spend Ca
     {
       slug: "agy-gemini",
       name: "Antigravity Gemini",
-      protocol: "acp",
+      protocol: "agy-stream-json",
       accountEmail: "reviewer@example.com",
       hostSlug: "server",
       defaultModel: "gemini-4-neon-medium",
@@ -81,7 +81,7 @@ describe("Standardized Client-to-Agent Protocol (4 OAuth adapters) & AI Spend Ca
         ),
     };
     const acpAdapter: AgentProtocolAdapter = {
-      protocol: "acp",
+      protocol: "agy-stream-json",
       sendTurn: (p, req) =>
         Effect.succeed({
           threadId: req.threadId,
@@ -120,7 +120,7 @@ describe("Standardized Client-to-Agent Protocol (4 OAuth adapters) & AI Spend Ca
       Effect.gen(function* () {
         const client = yield* makeStandardizedAgentClient({
           providers,
-          adapters: { "claude-agent-rpc": claudeAdapter, acp: acpAdapter },
+          adapters: { "claude-agent-rpc": claudeAdapter, "agy-stream-json": acpAdapter },
           env: {},
         });
         const reply = yield* client.sendTurnWithFailover("claude-main", {
@@ -133,7 +133,7 @@ describe("Standardized Client-to-Agent Protocol (4 OAuth adapters) & AI Spend Ca
     );
 
     expect(res.reply.providerSlug).toBe("agy-gemini");
-    expect(res.reply.protocol).toBe("acp");
+    expect(res.reply.protocol).toBe("agy-stream-json");
     expect(res.history.some((e) => e._tag === "RateLimited")).toBe(true);
     expect(res.history.some((e) => e._tag === "TurnCompleted")).toBe(true);
   });

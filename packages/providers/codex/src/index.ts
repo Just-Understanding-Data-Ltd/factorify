@@ -1,0 +1,155 @@
+/** Codex: `codex exec --json`. */
+import { join } from "node:path";
+import {
+  type AgentLine,
+  chosenModel,
+  type LineEvents,
+  messageEvent,
+  type OptionDescriptor,
+  type ProviderModel,
+  reasoningOption,
+  usageEvents,
+} from "@tx-agent-kit/provider-core";
+import { type CliAgent, cliProvider, makeIsolatedHome, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
+import { Option, Schema } from "effect";
+import { codexInfo } from "./info";
+
+const EFFORT = "reasoning_effort";
+const SERVICE_TIER = "service_tier";
+
+const decodeCatalog = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      models: Schema.Array(
+        Schema.Struct({
+          slug: Schema.String,
+          display_name: Schema.optional(Schema.String),
+          visibility: Schema.optional(Schema.String),
+          default_reasoning_level: Schema.optional(Schema.NullOr(Schema.String)),
+          supported_reasoning_levels: Schema.optional(
+            Schema.Array(Schema.Struct({ effort: Schema.String, description: Schema.optional(Schema.NullOr(Schema.String)) })),
+          ),
+          service_tiers: Schema.optional(
+            Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.optional(Schema.NullOr(Schema.String)) })),
+          ),
+        }),
+      ),
+    }),
+  ),
+);
+
+/** `codex debug models`: the models of the account, without those Codex hides from its own picker. */
+const readModels = (stdout: string): ReadonlyArray<ProviderModel> | undefined =>
+  Option.getOrUndefined(decodeCatalog(stdout))
+    ?.models.filter(({ visibility }) => visibility !== "hide")
+    .map((model) => {
+      const levels = (model.supported_reasoning_levels ?? []).map(({ effort, description }) => ({ id: effort, description: description ?? undefined }));
+      const tiers = (model.service_tiers ?? []).map(({ id, name, description }) => ({ id, label: name, ...(description ? { description } : {}) }));
+      const options: ReadonlyArray<OptionDescriptor> = [
+        ...(levels.length > 0 ? [reasoningOption(EFFORT, "Reasoning effort", levels, model.default_reasoning_level)] : []),
+        ...(tiers.length > 0 ? [{ id: SERVICE_TIER, label: "Service tier", type: "select" as const, options: tiers }] : []),
+      ];
+      return { id: model.slug, label: model.display_name ?? model.slug, options };
+    });
+
+/** Codex restarts item ids (item_0, item_1, ...) in every run, so they are scoped to the turn. */
+const readItem = ({ type, item }: AgentLine, turnId: string, seq: number): LineEvents | undefined => {
+  if (!item) return undefined;
+  const status = type === "item.completed" ? "completed" : "inProgress";
+  const itemId = (fallback: string) => (item.id ? `${turnId}_${item.id}` : `${turnId}_${fallback}`);
+  if (item.type === "agent_message" && item.text) {
+    return {
+      finalAssistantText: item.text,
+      events: [messageEvent(turnId, item.text, { done: status === "completed", itemId: itemId("msg") })],
+    };
+  }
+  if (item.type === "reasoning" && item.text) {
+    return {
+      events: [
+        {
+          itemId: itemId(`reason_${seq}`),
+          itemType: "reasoning",
+          status,
+          title: item.text.slice(0, 80).replace(/\s+/g, " "),
+          detailText: item.text,
+        },
+      ],
+    };
+  }
+  if (item.type === "command_execution") {
+    return {
+      events: [
+        {
+          itemId: itemId(`cmd_${seq}`),
+          itemType: "command_execution",
+          status,
+          title: item.command || "command",
+          detailText: item.aggregated_output || "",
+          payloadJson: JSON.stringify({ command: item.command ?? "", exitCode: item.exit_code ?? 0 }),
+        },
+      ],
+    };
+  }
+  return undefined;
+};
+
+export const codexAgent: CliAgent = {
+  info: codexInfo,
+  capabilities: { resume: true, fork: true, models: true },
+  bin: "codex",
+  homeVariable: "CODEX_HOME",
+  chosenModel: (model) => chosenModel(model, /^codex:/, "gpt-5.4-codex"),
+  listModels: { start: { args: ["debug", "models"] }, read: readModels },
+  // No fallbackOptions: which levels there are depends on the model.
+  turn: ({ model, settings, prompt, nativeSessionId, fork }) => {
+    const override = (key: string, value: string | boolean | undefined) => (value === undefined ? [] : ["-c", `${key}=${JSON.stringify(value)}`]);
+    const modelArgs = [
+      ...(model === undefined ? [] : ["--model", model]),
+      ...override("model_reasoning_effort", settings[EFFORT]),
+      ...override("service_tier", settings[SERVICE_TIER]),
+    ];
+    return {
+      args: nativeSessionId
+        ? [
+            "exec",
+            fork ? "fork" : "resume",
+            nativeSessionId,
+            "--json",
+            "--skip-git-repo-check",
+            // These two have no --sandbox flag; the config override keeps them read-only whatever
+            // the copied ~/.codex/config.toml says.
+            "-c",
+            'sandbox_mode="read-only"',
+            ...modelArgs,
+            prompt,
+          ]
+        : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", ...modelArgs, prompt],
+    };
+  },
+  apiKeyEnv: (apiKey, baseUrl) => ({ OPENAI_API_KEY: apiKey, ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}) }),
+  readLine: (line, turnId, seq) =>
+    line.type === "item.completed" || line.type === "item.started"
+      ? readItem(line, turnId, seq)
+      : line.type === "turn.completed"
+        ? { events: usageEvents(turnId, line.usage) }
+        : undefined,
+  isolateHome: (realHome, isolatedHome) => {
+    makeIsolatedHome(realHome, isolatedHome, [".codex"]);
+    const codexHome = join(isolatedHome, ".codex");
+    for (const file of ["auth.json", "config.toml"]) safeCopyIfNotDesktop(join(realHome, ".codex", file), join(codexHome, file));
+    return { env: { HOME: isolatedHome, CODEX_HOME: codexHome } };
+  },
+  signIn: {
+    loginArgs: ["login", "--device-auth"],
+    hosts: ["auth.openai.com", "chatgpt.com", "openai.com"],
+    command: "codex login",
+    status: ({ home }) =>
+      statusFromFile(join(home, ".codex", "auth.json"), (text) =>
+        text.includes("token")
+          ? { oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" }
+          : { oauthStatus: "unauthenticated", oauthAccount: null },
+      ),
+  },
+};
+
+export const codexProvider = cliProvider(codexAgent);

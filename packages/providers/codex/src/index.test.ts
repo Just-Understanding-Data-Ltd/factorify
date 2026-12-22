@@ -1,0 +1,102 @@
+import { readStreamLine } from "@tx-agent-kit/provider-core";
+import { turnProcess } from "@tx-agent-kit/provider-core/node";
+import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, turnRequest } from "@tx-agent-kit/provider-testing";
+import { describe, expect, it } from "vitest";
+import { codexAgent, codexProvider } from "./index";
+
+const started = { type: "thread.started", thread_id: "codex-th-1" };
+const failed = (message: string) => ({ lines: [started, { type: "turn.failed", error: { message } }], exitCode: 1 });
+
+describeProvider(
+  codexProvider,
+  cliStandIn({
+    answers: {
+      lines: [
+        started,
+        { type: "turn.started" },
+        { type: "item.completed", item: { id: "item_0", type: "reasoning", text: "Saying hello" } },
+        { type: "item.completed", item: { id: "item_1", type: "agent_message", text: ANSWER } },
+        { type: "turn.completed", usage: { input_tokens: 24763, cached_input_tokens: 24448, output_tokens: 122 } },
+      ],
+    },
+    fails: failed(SOMETHING_BROKE),
+    "is rate limited": failed("You have hit your usage limit."),
+    "is signed out": failed("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header"),
+  }, {
+    argument: "debug",
+    lines: [
+      {
+        models: [
+          {
+            slug: "gpt-a",
+            display_name: "GPT A",
+            visibility: "list",
+            default_reasoning_level: "medium",
+            supported_reasoning_levels: ["low", "medium", "ultra"].map((effort) => ({ effort, description: `${effort} effort` })),
+            service_tiers: [{ id: "priority", name: "Fast", description: "Faster, at a higher price" }],
+          },
+          { slug: "gpt-b", display_name: "GPT B", visibility: "list", supported_reasoning_levels: [{ effort: "low", description: null }, { effort: "xhigh" }], service_tiers: [] },
+          { slug: "gpt-internal", visibility: "hide", supported_reasoning_levels: [{ effort: "low" }] },
+        ],
+      },
+    ],
+  }),
+  // As the program is given it, in the JSON its stand-in writes down.
+  (id, value) => JSON.stringify(`${id === "reasoning_effort" ? "model_reasoning_effort" : id}="${String(value)}"`),
+);
+
+const readLine = (line: object, turnId = "turn_1") => readStreamLine(codexAgent.readLine, JSON.stringify(line), turnId, 1);
+const start = (changes?: RequestChanges) => turnProcess(codexAgent, turnRequest({ prompt: "Go", ...changes }));
+
+describe("Codex's command", () => {
+  it("starts a read-only conversation in its own home", () => {
+    const { args, env } = start({ setup: { apiKey: "user-key" } });
+    expect(args.join(" ")).toBe("exec --json --skip-git-repo-check --sandbox read-only Go");
+    expect(env).toMatchObject({ OPENAI_API_KEY: "user-key", CODEX_HOME: expect.stringMatching(/isolated\/\.codex$/) });
+  });
+
+  // A resume or fork turn dropped --sandbox read-only and --model, so it ran with whatever
+  // the copied ~/.codex/config.toml said and the default model.
+  it("keeps a resume or fork read-only, on the chosen model", () => {
+    for (const fork of [false, true]) {
+      const { args } = start({ model: "codex:gpt-5.5", conversation: { nativeSessionId: "th_1", fork } });
+      expect(args.slice(0, 3)).toEqual(["exec", fork ? "fork" : "resume", "th_1"]);
+      expect(args[args.indexOf('sandbox_mode="read-only"') - 1]).toBe("-c");
+      expect(args[args.indexOf("--model") + 1]).toBe("gpt-5.5");
+    }
+  });
+});
+
+describe("Codex's output", () => {
+  it("reads a usage limit in a failed turn", () => {
+    const out = readLine({ type: "turn.failed", error: { message: "You have hit your usage limit." } });
+    expect(out).toMatchObject({ rateLimited: true, errorMessage: expect.stringContaining("usage limit") });
+    expect(out.events[0]?.status).toBe("failed");
+  });
+
+  // Codex numbers its items item_0, item_1, ... afresh in every run. Used as-is, the second
+  // run's items hit the stream table's primary key (500, dropped by the worker) and a later
+  // turn in the same run overwrote the earlier turn's items.
+  it("scopes item ids to the turn so they never collide across turns or runs", () => {
+    const line = { type: "item.completed", item: { id: "item_0", type: "agent_message", text: "Done." } };
+    expect(readLine(line, "turn_a").events.map((ev) => ev.itemId)).toEqual(["turn_a_item_0"]);
+    expect(readLine(line, "turn_b").events.map((ev) => ev.itemId)).toEqual(["turn_b_item_0"]);
+    for (const type of ["reasoning", "command_execution"] as const) {
+      const { events } = readLine({ type: "item.started", item: { id: "item_3", type, text: "x", command: "ls" } }, "turn_c");
+      expect(events.map((ev) => ev.itemId)).toEqual(["turn_c_item_3"]);
+    }
+  });
+
+  it("drops a field of an unexpected type instead of discarding the line", () => {
+    const out = readLine({ type: "item.completed", item: { id: "item_1", type: "agent_message", text: "Hi", exit_code: "n/a" }, usage: "unknown" });
+    expect(out.finalAssistantText).toBe("Hi");
+    expect(out.events.map((ev) => ev.itemType)).toEqual(["message_delta"]);
+  });
+
+  // Codex's input_tokens already include cached_input_tokens (OpenAI usage semantics), so
+  // adding them again doubled the context usage shown for every cached turn.
+  it("counts cached input once", () => {
+    const out = readLine({ type: "turn.completed", usage: { input_tokens: 24763, cached_input_tokens: 24448, output_tokens: 122 } });
+    expect(out.events).toMatchObject([{ itemType: "token_usage", usedTokens: 24763 + 122, cachedTokens: 24448 }]);
+  });
+});

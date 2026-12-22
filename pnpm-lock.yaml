@@ -121,6 +121,12 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../../packages/application
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../../packages/providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../../packages/providers/registry
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -179,6 +185,12 @@ importers:
       '@tx-agent-kit/hosts':
         specifier: workspace:*
         version: link:../domains/hosts
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../providers/registry
       '@tx-agent-kit/queues':
         specifier: workspace:*
         version: link:../domains/queues
@@ -211,6 +223,12 @@ importers:
       '@tx-agent-kit/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../../providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../../providers/registry
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../runtime
@@ -377,6 +395,180 @@ importers:
 
   packages/domains/spend: {}
 
+  packages/providers/acp:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/antigravity:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/claude:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/codex:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/core:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/providers/cursor:
+    dependencies:
+      '@tx-agent-kit/provider-acp':
+        specifier: workspace:*
+        version: link:../acp
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/kiro:
+    dependencies:
+      '@tx-agent-kit/provider-acp':
+        specifier: workspace:*
+        version: link:../acp
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/openai-compat:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/opencode:
+    dependencies:
+      '@tx-agent-kit/provider-acp':
+        specifier: workspace:*
+        version: link:../acp
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/pi:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@tx-agent-kit/provider-testing':
+        specifier: workspace:*
+        version: link:../testing
+
+  packages/providers/registry:
+    dependencies:
+      '@tx-agent-kit/provider-antigravity':
+        specifier: workspace:*
+        version: link:../antigravity
+      '@tx-agent-kit/provider-claude':
+        specifier: workspace:*
+        version: link:../claude
+      '@tx-agent-kit/provider-codex':
+        specifier: workspace:*
+        version: link:../codex
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      '@tx-agent-kit/provider-cursor':
+        specifier: workspace:*
+        version: link:../cursor
+      '@tx-agent-kit/provider-kiro':
+        specifier: workspace:*
+        version: link:../kiro
+      '@tx-agent-kit/provider-openai-compat':
+        specifier: workspace:*
+        version: link:../openai-compat
+      '@tx-agent-kit/provider-opencode':
+        specifier: workspace:*
+        version: link:../opencode
+      '@tx-agent-kit/provider-pi':
+        specifier: workspace:*
+        version: link:../pi
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/providers/testing:
+    dependencies:
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   packages/runtime:
     dependencies:
       drizzle-orm:
@@ -421,6 +613,12 @@ importers:
       '@tx-agent-kit/application':
         specifier: workspace:*
         version: link:../application
+      '@tx-agent-kit/provider-core':
+        specifier: workspace:*
+        version: link:../providers/core
+      '@tx-agent-kit/provider-registry':
+        specifier: workspace:*
+        version: link:../providers/registry
       '@tx-agent-kit/sdk':
         specifier: workspace:*
         version: link:../sdk

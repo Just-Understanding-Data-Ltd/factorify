@@ -7,20 +7,20 @@ import { copyFileSync, createReadStream, mkdirSync, realpathSync, statSync } fro
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
-  agentProviderById,
-  buildSanitizedOAuthEnv,
   type ClaimSpendLimits,
   isRetryableStatus,
   MAX_STAGE_OUTPUT_CHARS,
   pendingOperatorTurn,
   putR2File,
 } from "@tx-agent-kit/application/control-plane/worker";
+import { buildSanitizedOAuthEnv, runProcess } from "@tx-agent-kit/provider-core/node";
+import { providerById, providerForProtocol } from "@tx-agent-kit/provider-registry";
+import type { WantedSettings } from "@tx-agent-kit/provider-core";
 import type { Artifact } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Option, Schedule, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import type { AgentThread, ClaimedRun, ControlPlaneClient, WorkerClientError } from "./client";
 import { r2ConfigOf, type WorkerRuntimeConfig } from "./executors";
-import { runProcess } from "./subprocess";
 
 const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
@@ -88,8 +88,10 @@ export const waitingOperatorMessage = (thread: AgentThread, stageId: string): Ag
   return waiting?.metadata_json === FACTORY_QUESTION ? undefined : waiting;
 };
 
-export interface AgentQuestion {
+/** `reasoning` and `options` are checked against the model that answers. */
+export interface AgentQuestion extends WantedSettings {
   readonly prompt: string;
+  /** A configured provider: a built-in one, or one with its own sign-in, home or address. */
   readonly provider?: string | undefined;
   readonly model?: string | undefined;
   readonly timeoutSec?: number | undefined;
@@ -119,12 +121,15 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const { run, stageId, arm, client, folder } = site;
       const armProvider = nonBlank(arm["provider"]);
       const providerId = question.provider ?? armProvider ?? "claude";
-      const provider = agentProviderById(providerId);
+      const unavailable = (doing: string) => (err: WorkerClientError) =>
+        failed({ retryable: isRetryableStatus(err.status), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
+      const builtIn = providerById(providerId);
+      const instance = builtIn ? undefined : yield* patiently(client.resolveProviderCredential(providerId)).pipe(Effect.result);
+      if (instance?._tag === "Failure") return unavailable(`look up the agent "${providerId}"`)(instance.failure);
+      const provider = builtIn ?? providerForProtocol(instance?.success.protocol ?? "");
       if (provider === undefined) {
         return failed({ errorSignature: "unknown_agent_provider", errorMessage: `"${stageId}" names the agent "${providerId}", which this worker does not have` });
       }
-      const unavailable = (doing: string) => (err: WorkerClientError) =>
-        failed({ retryable: isRetryableStatus(err.status), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
 
       const before = yield* patiently(client.getRunHierarchy(run.id)).pipe(Effect.result);
       if (before._tag === "Failure") return unavailable("read the run's conversation")(before.failure);
@@ -138,7 +143,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
             sessionId,
             runId: run.id,
             stageId,
-            protocol: provider.protocol,
+            protocol: provider.info.protocol,
             providerId,
             nativeSessionId: sessionId,
             workspacePath: folder,
@@ -161,7 +166,11 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       }
       const session = hierarchy.sessions.find(({ session_id }) => session_id === sessionId);
       // A model belongs to its provider, and an operator may be talking to another one.
-      const sameAgent = session === undefined ? provider.providerId === "claude" : session.protocol === provider.protocol;
+      const answers = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : undefined;
+      const sameAgent =
+        answers !== undefined
+          ? answers === providerId
+          : session === undefined ? provider.info.id === "claude" : providerForProtocol(session.protocol) === provider;
       const model = question.model ?? (providerId === (armProvider ?? "claude") ? nonBlank(arm["model"]) : undefined);
       const turn = yield* runAgentTurn({
         run,
@@ -172,7 +181,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         workspacePath: folder,
         signal,
         spendLimits: question.spendLimits,
-        stage: { timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000, model: sameAgent ? model : undefined },
+        stage: { timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000, model: sameAgent ? model : undefined, ...(sameAgent ? { reasoning: question.reasoning, options: question.options } : {}) },
       });
       const spend: Spend = { costMillicents: turn.costMillicents, providerId: turn.providerId };
       if (turn.ok && turn.answer !== undefined) return { ok: true as const, value: { text: turn.answer, sessionId }, spend };

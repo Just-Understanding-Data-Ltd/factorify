@@ -1,0 +1,42 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { acpSetting, acpStandIn, describeProvider, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { describe, expect, it } from "vitest";
+import { openCodeAgent, openCodeProvider } from "./index";
+
+const standIn = acpStandIn({
+  capabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {} } },
+});
+
+describeProvider(openCodeProvider, standIn, acpSetting);
+
+describe("OpenCode", () => {
+  it("is told to ask before it does anything, in settings of its own", () => {
+    const { home, isolatedHome } = turnRequest().host;
+    const { env } = openCodeAgent.isolateHome?.(home, isolatedHome) ?? expect.unreachable();
+    expect(JSON.parse(readFileSync(join(env["XDG_CONFIG_HOME"] ?? "", "opencode", "opencode.json"), "utf8"))).toEqual({
+      permissions: [{ action: "*", resource: "*", effect: "ask" }],
+    });
+    expect(env).not.toHaveProperty("OPENCODE_DB");
+    expect(existsSync(join(home, ".config"))).toBe(false);
+  });
+
+  it("uses the accounts the user signed in to", () => {
+    const { home, isolatedHome } = turnRequest().host;
+    const data = join(home, ".local", "share", "opencode");
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, "opencode.db"), "accounts");
+    expect(openCodeAgent.isolateHome?.(home, isolatedHome).env["OPENCODE_DB"]).toBe(join(data, "opencode.db"));
+  });
+
+  it("runs the model a turn names", async () => {
+    const trial = await tryTurn(openCodeProvider, standIn, "answers", { model: "opencode:vendor/model-1" });
+    expect(await trial.run()).toMatchObject({ _tag: "Success" });
+    expect(trial.seen()).toContain('"configId":"model","value":"vendor/model-1"');
+  });
+
+  it("keeps its own keys, and needs somebody at the machine to sign in", () => {
+    expect(openCodeProvider.missingSetup({ apiKey: "k" })).toContain("opencode auth login");
+    expect(openCodeProvider.signIn?.login).toBeUndefined();
+  });
+});

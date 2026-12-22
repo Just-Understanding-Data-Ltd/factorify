@@ -12,6 +12,8 @@
   "dependencies": {
     "@tx-agent-kit/bandit-arms": "workspace:*",
     "@tx-agent-kit/factory-runs": "workspace:*",
+    "@tx-agent-kit/provider-core": "workspace:*",
+    "@tx-agent-kit/provider-registry": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
     "@tx-agent-kit/spend": "workspace:*",
     "drizzle-orm": "catalog:",
