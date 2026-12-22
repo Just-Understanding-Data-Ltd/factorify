@@ -36,6 +36,8 @@ process.env["HOME"] = home;
 process.env["TMPDIR"] = temporary;
 // Would lead to the developer's own T3 Code, which runs all the time and has no program to be found by.
 delete process.env["T3CODE_HOME"];
+// Would lead to the folder where the developer's own workers share this machine's GPU.
+for (const name of ["XDG_STATE_HOME", "FACTORIFY_MACHINE_DIR", "FACTORIFY_HOLDS_GPU"]) delete process.env[name];
 
 afterAll(() => {
   rmSync(machine, { recursive: true, force: true, maxRetries: 3 });

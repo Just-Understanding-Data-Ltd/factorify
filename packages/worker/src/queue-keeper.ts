@@ -1,4 +1,5 @@
 import {
+  hasOwnRoom,
   type HostLoad,
   initialResourceState,
   mayStart,
@@ -12,6 +13,10 @@ import {
 } from "@factorify/application/control-plane/worker";
 import { agentCapability } from "@factorify/sdk/settings";
 import { Deferred, Effect, type Scope, Semaphore } from "effect";
+import { ALONE, type MachineShare } from "./machine-share";
+
+/** How soon a step that waits sees that another worker of the machine has made room for it. */
+const LOOK_AGAIN_MS = 1_000;
 
 /** A queue for agents of every kind, by either of its names. Without one a worker asks no agents. */
 export const isAgentQueue = ({ name }: WorkerQueue): boolean => name === "agent" || name === "agent-bridge";
@@ -31,6 +36,10 @@ interface Asking extends WaitingTask {
 const sameQueues = (one: ReadonlyArray<WorkerQueue>, other: ReadonlyArray<WorkerQueue>): boolean =>
   one.length === other.length && one.every((queue) => other.includes(queue));
 
+/** Whether it takes of what the workers of a machine share. */
+const isShared = ({ queues }: WaitingTask): boolean => queues.some(({ resource }) => resource !== "provider");
+const isOnGpu = ({ resource }: WorkerQueue): boolean => resource === "gpu";
+
 /**
  * What a worker's queues hold and who waits for them. The rules for who may start are in the hosts domain.
  * `unlimited` are the capabilities the worker has without a queue. There is always room for them, except
@@ -42,11 +51,16 @@ export const makeQueueKeeper = (
     unlimited = [],
     onBackOff = () => undefined,
     clock = Date.now,
+    machine = ALONE,
+    lookAgainMs = LOOK_AGAIN_MS,
   }: {
     readonly unlimited?: ReadonlyArray<string>;
     /** Told when a resource was full and its queues may run fewer tasks for a while. */
     readonly onBackOff?: (resource: string, from: number, to: number) => void;
     readonly clock?: () => number;
+    /** The other workers of this machine, which use the same GPU and memory; none when absent. */
+    readonly machine?: MachineShare;
+    readonly lookAgainMs?: number;
   } = {},
 ) => {
   interface Resource {
@@ -66,7 +80,8 @@ export const makeQueueKeeper = (
   const deciding = Semaphore.makeUnsafe(1);
   /** While the control plane is asked for a run nothing starts, so that what it was told is free stays free. */
   let isClaiming = false;
-  const holding = new Set<Asking>();
+  /** The steps that hold their queues, and since when. */
+  const holding = new Map<Asking, number>();
   /** Those that asked first come first. */
   let waiting: ReadonlyArray<Asking> = [];
   /** The first run in line on the control plane, while this worker has no room for it. */
@@ -74,21 +89,42 @@ export const makeQueueKeeper = (
   /** Whether that run could come here now: a worker with as many runs as it may have asks for none. */
   let takesRuns = true;
   let load: HostLoad | undefined;
+  /** The tasks of the machine's other workers, as last read. */
+  let others = machine.others();
 
-  const now = () => ({ running: [...holding].flatMap((step) => step.queues), limitOf, load, atMs: clock() });
-  const inLine = (): ReadonlyArray<WaitingTask | Asking> =>
-    passedOver && takesRuns ? [...waiting, passedOver].sort((a, b) => a.sinceMs - b.sinceMs) : waiting;
+  const ownQueues = () => [...holding.keys()].flatMap((step) => step.queues);
+  const now = () => ({ running: [...ownQueues(), ...others.running.flatMap((task) => task.queues)], limitOf, load, atMs: clock() });
+  const ownLine = (): ReadonlyArray<WaitingTask> => (passedOver && takesRuns ? [...waiting, passedOver] : waiting);
+  const inLine = (): ReadonlyArray<WaitingTask> => [...ownLine(), ...others.waiting].sort((a, b) => a.sinceMs - b.sinceMs);
 
+  /** Give room to those that may have it, in turn with the machine's other workers, and tell these what is taken now. */
   const startThoseThatMay = () => {
-    if (isClaiming) return;
-    for (;;) {
-      const next = nextToStart(inLine(), now());
+    others = machine.others();
+    const started: Array<Asking> = [];
+    let turn: "not asked" | "ours" | "refused" = "not asked";
+    while (!isClaiming) {
+      // Without the turn a step that takes of what is shared keeps its place in line, and only the rest may start.
+      const line = turn === "refused" ? inLine().map((task) => (isShared(task) ? { ...task, isAway: true } : task)) : inLine();
+      const next = nextToStart(line, now());
       const step = waiting.find((each) => each === next);
-      if (step === undefined) return;
+      if (step === undefined) break;
+      if (turn === "not asked" && isShared(step)) {
+        const heard = machine.takeTurn();
+        turn = heard ? "ours" : "refused";
+        others = heard ?? others;
+        continue;
+      }
       waiting = waiting.filter((each) => each !== step);
-      holding.add(step);
-      Deferred.doneUnsafe(step.started, Effect.void);
+      holding.set(step, clock());
+      started.push(step);
     }
+    machine.tell({
+      running: [...holding].map(([{ queues }, sinceMs]) => ({ queues, sinceMs })),
+      // Also a run that waits on the control plane: this worker takes it as soon as there is room.
+      waiting: ownLine().filter((task) => hasOwnRoom(task.queues, now())),
+    });
+    // Only now, for by then every other worker can know of them.
+    for (const step of started) Deferred.doneUnsafe(step.started, Effect.void);
   };
 
   const leave = (step: Asking) => {
@@ -96,6 +132,12 @@ export const makeQueueKeeper = (
     holding.delete(step);
     // Also one that only waited may have kept room for itself.
     startThoseThatMay();
+  };
+
+  /** How many tasks of this worker the resource may have at once: on the GPU, what the other workers leave of it. */
+  const ownLimitOf = (key: string): number => {
+    const { limit } = resources.get(key)?.state ?? { limit: 0 };
+    return key === "gpu" ? Math.max(0, limit - others.running.flatMap((task) => task.queues).filter(isOnGpu).length) : limit;
   };
 
   const queueOf = (capability: string) =>
@@ -111,7 +153,9 @@ export const makeQueueKeeper = (
     const view = { ...now(), ahead: line };
     // The run that was passed over is offered all it needs: the room kept for it must not keep it out.
     const itsTurn = passedOver && mayStart(passedOver.queues, { ...view, ahead: line.slice(0, line.indexOf(passedOver)) }) ? passedOver.queues : [];
-    const isFree = (queue: WorkerQueue) => itsTurn.includes(queue) || mayStart([queue], view);
+    const isFree = (queue: WorkerQueue) =>
+      // Nobody can say what is left while another worker takes some of it.
+      !(others.isDeciding && queue.resource !== "provider") && (itsTurn.includes(queue) || mayStart([queue], view));
     return [
       ...queues.filter(isFree).map(({ name }) => name),
       ...unlimited.filter((capability) => {
@@ -164,15 +208,25 @@ export const makeQueueKeeper = (
         );
         if (holding.has(step)) return "taken";
         if (!wait) return "elsewhere";
-        return yield* Deferred.await(started).pipe(Effect.onInterrupt(() => Effect.sync(() => leave(step))), Effect.as("taken" as const));
+        // Another worker that makes room says so in its file alone, so the first in line looks there for them all.
+        const lookAgain = Effect.sync(() => {
+          if (waiting[0] === step) startThoseThatMay();
+        });
+        return yield* Deferred.await(started).pipe(
+          Effect.raceFirst(Effect.forever(Effect.delay(lookAgain, lookAgainMs))),
+          Effect.onInterrupt(() => Effect.sync(() => leave(step))),
+          Effect.as("taken" as const),
+        );
       });
     },
     /** Ask for a run with the room there is. */
     claimWithRoom: <A extends ClaimAnswer, E, R>(claim: (room: ReadonlyArray<string>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       deciding.withPermits(1)(
         Effect.suspend(() => {
-          isClaiming = true;
           takesRuns = true;
+          // Room that another worker has made since goes to the steps that wait here, before a new run is asked for.
+          startThoseThatMay();
+          isClaiming = true;
           return claim(available());
         }).pipe(
           Effect.tap((answer) => Effect.sync(() => hear(answer))),
@@ -202,35 +256,37 @@ export const makeQueueKeeper = (
       const atMs = clock();
       // One failed reading must not make the GPU look like one that shares the host's memory.
       load = { ...reading, gpuMemoryTotalGb: reading.gpuMemoryTotalGb ?? load?.gpuMemoryTotalGb };
-      const { running } = now();
+      others = machine.others();
+      const running = ownQueues();
+      const othersSinceMs = others.running.flatMap(({ queues, sinceMs }) => queues.filter(isOnGpu).map(() => sinceMs));
       for (const [key, resource] of resources) {
         const { state, rateLimited } = resource;
         const taken = running.filter((queue) => resourceKey(queue) === key).length;
-        resource.state = nextResourceState(resource.queues, state, { running: taken, load, rateLimited, atMs });
+        resource.state = nextResourceState(resource.queues, state, { running: taken, othersSinceMs, load, rateLimited, atMs });
         resource.rateLimited = false;
         if (resource.state.holdUntilMs !== state.holdUntilMs && resource.state.limit < state.limit) onBackOff(key, state.limit, resource.state.limit);
       }
       startThoseThatMay();
     },
-    /** Each queue as it is now. `limit` is how many of its tasks may run beside what the resource's other queues run. */
+    /** Each queue as it is now. `limit` is how many of its tasks may run beside what else runs on the resource. */
     report: (): ReadonlyArray<WorkerQueueLoad> => {
-      const { running } = now();
+      const running = ownQueues();
       return queues.map((queue) => {
         const key = resourceKey(queue);
         const own = running.filter((each) => each === queue).length;
-        const others = running.filter((each) => resourceKey(each) === key).length - own;
+        const beside = running.filter((each) => resourceKey(each) === key).length - own;
         return {
           name: queue.name,
           resource: queue.resource,
-          limit: Math.min(queue.slots, Math.max(0, limitOf(queue) - others)),
+          limit: Math.min(queue.slots, Math.max(0, ownLimitOf(key) - beside)),
           slots: queue.slots,
           running: own,
           waiting: waiting.filter((step) => step.queues.includes(queue)).length,
         };
       });
     },
-    /** How many tasks may run at once in all. */
-    limit: () => [...resources.values()].reduce((sum, { state }) => sum + state.limit, 0),
+    /** How many tasks this worker may run at once in all. */
+    limit: () => [...resources.keys()].reduce((sum, key) => sum + ownLimitOf(key), 0),
   };
 };
 
