@@ -22,9 +22,6 @@ export const REFRESH_SCOPES = [
   "queue",
   "annotate",
   "bandits",
-  "events",
-  "sessions",
-  "audit",
   "all",
 ] as const;
 
@@ -35,13 +32,10 @@ const SCOPE_TAG = {
   queue: QueueTag,
   annotate: AnnotateTag,
   bandits: BanditsTag,
-  events: EventsTag,
-  sessions: SessionsTag,
-  audit: AuditTag,
 };
 
 /** The cached queries a Refresh button, poll or live event makes stale. Some lists go stale only with "all". */
 export const tagsForRefreshScope = (scope: (typeof REFRESH_SCOPES)[number]) =>
   scope === "all"
-    ? [...Object.values(SCOPE_TAG), FactoriesTag, SchedulesTag, ProvidersTag, WebhooksTag, BenchmarksTag]
+    ? [...Object.values(SCOPE_TAG), EventsTag, SessionsTag, AuditTag, FactoriesTag, SchedulesTag, ProvidersTag, WebhooksTag, BenchmarksTag]
     : [SCOPE_TAG[scope]];

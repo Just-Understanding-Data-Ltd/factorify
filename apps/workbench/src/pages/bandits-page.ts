@@ -1,13 +1,14 @@
 import { Schema } from "effect";
-import { Command, Head, UiSchema } from "effect/ui";
+import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
+import { PageTitle } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS } from "@wb/domain/table-url-state";
+import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange } from "@wb/domain/table-url-state";
 import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
 import { GepaPanel } from "@wb/components/workflows/gepa-panel";
 import { armAgentsLine, armLike } from "@wb/domain/arm-agents";
@@ -15,30 +16,28 @@ import { banditTargetFactory } from "@wb/domain/bandit-target";
 import { Input } from "@wb/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
-import { formatWorkbenchError } from "@wb/domain/errors";
 import type { BanditArmRow } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
 import {
+  answeredBy,
   BanditsQuery,
   CreateBanditArmCommand,
   DecayBanditsCommand,
+  loadedOr,
   ProvidersListQuery,
-  RefreshTagsCommand,
+  refresh,
   SampleBanditCommand,
   SetBanditArmStatusCommand,
   TriggerGepaCommand,
   UpsertProviderQuotaCommand,
 } from "@wb/queries";
-import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/routes";
+import { navigateTable, openRun, WorkbenchRoute } from "@wb/routes";
 
 const BanditsMsg = UiSchema.TaggedEnum({
   Refresh: {},
   SampleArm: { factoryId: Schema.String, pacingEnabled: Schema.Boolean },
   ApplyDecay: {},
-  ArmSearchChanged: { value: Schema.String },
-  ArmSortChanged: { key: Schema.String, dir: Schema.Literals(["asc", "desc"]) },
-  ArmPageChanged: { page: Schema.Number },
-  ArmPageSizeChanged: { pageSize: Schema.Number },
+  TableChanged: { change: TableChange },
   ProviderIdChanged: { value: Schema.String },
   WeeklyPctChanged: { value: Schema.String },
   SaveQuota: {},
@@ -54,6 +53,9 @@ const BanditsMsg = UiSchema.TaggedEnum({
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
+
+const ends = answeredBy((message) => BanditsMsg.ActionFailed({ message }));
+const did = (message: string) => BanditsMsg.ActionSucceeded({ message });
 
 const armAlpha = (a: BanditArmRow): number => 1 + Math.max(0, a.reward_sum ?? 0);
 const armBeta = (a: BanditArmRow): number => 1 + Math.max(0, (a.trials ?? 0) - (a.reward_sum ?? 0));
@@ -95,35 +97,15 @@ export const BanditsPage = Html.component({
   head: () => [Head.title("Bandits & GEPA · Factorify")],
   update: ($, message) =>
     BanditsMsg.match(message, {
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "bandits" }).pipe(Command.asNoop)),
-      ArmSearchChanged: ({ value }) =>
-        $.run(navigateReplace(WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, { q: value, page: null }) }))),
-      ArmSortChanged: ({ key, dir }) =>
-        $.run(navigateReplace(WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, { sort: key, dir, page: null }) }))),
-      ArmPageChanged: ({ page }) =>
-        $.run(navigatePush(WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, { page }) }))),
-      ArmPageSizeChanged: ({ pageSize }) =>
-        $.run(navigateReplace(WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, { pageSize, page: null }) }))),
+      Refresh: () => $.run(refresh("bandits")),
+      TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Bandits({ search: mergeUrlSearch($.props, change.search) }))),
       SampleArm: ({ factoryId, pacingEnabled }) =>
         $.evolve({ busy: true }).run(
-          SampleBanditCommand.make({ factoryId, pacingEnabled }).pipe(
-            Command.match({
-              onSuccess: () =>
-                BanditsMsg.ActionSucceeded({
-                  message: pacingEnabled ? "Sampled quota-paced arm" : "Sampled Thompson arm",
-                }),
-              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          SampleBanditCommand.make({ factoryId, pacingEnabled }).pipe(ends(() => did(pacingEnabled ? "Sampled quota-paced arm" : "Sampled Thompson arm"))),
         ),
       ApplyDecay: () =>
         $.evolve({ busy: true }).run(
-          DecayBanditsCommand.make($.props.factory ? { factoryId: $.props.factory } : {}).pipe(
-            Command.match({
-              onSuccess: () => BanditsMsg.ActionSucceeded({ message: "Applied 0.95x weekly drift decay" }),
-              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          DecayBanditsCommand.make($.props.factory ? { factoryId: $.props.factory } : {}).pipe(ends(() => did("Applied 0.95x weekly drift decay"))),
         ),
       ProviderIdChanged: ({ value }) => $.evolve({ providerDraft: value }),
       WeeklyPctChanged: ({ value }) => $.evolve({ weeklyPctDraft: value }),
@@ -136,34 +118,18 @@ export const BanditsPage = Html.component({
           UpsertProviderQuotaCommand.make({
             providerId: $.model.providerDraft.trim(),
             weeklyRemainingPct: pct,
-          }).pipe(
-            Command.match({
-              onSuccess: () =>
-                BanditsMsg.ActionSucceeded({ message: `Saved quota for ${$.model.providerDraft.trim()}` }),
-              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends(() => did(`Saved quota for ${$.model.providerDraft.trim()}`))),
         );
       },
       ProposeInstructions: ({ factoryId }) =>
         $.evolve({ busy: true }).run(
-          TriggerGepaCommand.make({ factoryId }).pipe(
-            Command.match({
-              onSuccess: ({ runId, agent, notice }) => BanditsMsg.ActionSucceeded({ message: notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}` }),
-              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          TriggerGepaCommand.make({ factoryId }).pipe(ends(({ runId, agent, notice }) => did(notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}`))),
         ),
       DecideCandidate: ({ armId, slug, status }) =>
         $.evolve({ busy: true }).run(
-          SetBanditArmStatusCommand.make({ armId, status }).pipe(
-            Command.match({
-              onSuccess: () => BanditsMsg.ActionSucceeded({ message: status === "active" ? `New runs may now use "${slug}"` : `Retired "${slug}"` }),
-              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          SetBanditArmStatusCommand.make({ armId, status }).pipe(ends(() => did(status === "active" ? `New runs may now use "${slug}"` : `Retired "${slug}"`))),
         ),
-      OpenRun: ({ runId }) => $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
+      OpenRun: ({ runId }) => $.run(openRun(runId)),
       EditAgents: ({ armId, slug, configJson }) =>
         $.evolve({ editing: { armId, slug: `${slug}-2`, config: parseJsonSafe(Schema.JsonObject, configJson, {}) } }),
       ArmSlugChanged: ({ slug }) => ($.model.editing ? $.evolve({ editing: { ...$.model.editing, slug } }) : $),
@@ -171,15 +137,10 @@ export const BanditsPage = Html.component({
       CloseAgents: () => $.evolve({ editing: null }),
       SaveArm: () => {
         const { editing } = $.model;
-        const arm = $.queries.data._tag === "Success" ? $.queries.data.value.arms.find(({ id }) => id === editing?.armId) : undefined;
+        const arm = loadedOr($.queries.data, null)?.arms.find(({ id }) => id === editing?.armId);
         if (!editing || !arm) return $;
         return $.evolve({ busy: true }).run(
-          CreateBanditArmCommand.make(armLike(arm, editing.slug, editing.config)).pipe(
-            Command.match({
-              onSuccess: (saved) => BanditsMsg.ArmSaved({ slug: saved.arm.slug }),
-              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          CreateBanditArmCommand.make(armLike(arm, editing.slug, editing.config)).pipe(ends((saved) => BanditsMsg.ArmSaved({ slug: saved.arm.slug }))),
         );
       },
       ArmSaved: ({ slug }) =>
@@ -200,18 +161,6 @@ export const BanditsPage = Html.component({
         const kappa = Number(data.alignment?.cohensKappa ?? data.alignment?.kappa ?? 0);
         const pairs = Number(data.alignment?.totalPairs ?? data.alignment?.sampleCount ?? 0);
         const agreementPct = Math.round(Number(data.alignment?.agreementRate ?? 0) * 100);
-
-        const tableUrl = readTableUrlState(h.props, { sortKey: "mean", sortDir: "desc", pageSize: 25 });
-        const q = tableUrl.q.trim().toLowerCase();
-        const filteredArms = q
-          ? data.arms.filter(
-              (a) =>
-                a.slug.toLowerCase().includes(q) ||
-                a.factory_id.toLowerCase().includes(q) ||
-                a.status.toLowerCase().includes(q) ||
-                (a.role ?? "").toLowerCase().includes(q),
-            )
-          : data.arms;
 
         const armColumns: ReadonlyArray<DataTableColumn<BanditArmRow, typeof BanditsMsg.Type>> = [
           {
@@ -307,7 +256,7 @@ export const BanditsPage = Html.component({
             ? ArmAgentsModal(h, {
                 arm: editedArm,
                 agents: data.factories.find(({ id }) => id === editedArm.factory_id)?.agents ?? [],
-                providers: h.queries.providers._tag === "Success" ? h.queries.providers.value : [],
+                providers: loadedOr(h.queries.providers, []),
                 slug: editing.slug,
                 config: editing.config,
                 saving: model.busy,
@@ -318,12 +267,10 @@ export const BanditsPage = Html.component({
               })
             : null,
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-            h.div.class("space-y-0.5").children(
-              h.h1.class("text-xl font-semibold tracking-tight").children("Bandits, Provider Pacing & GEPA"),
-              h.p.class("text-xs text-muted-foreground").children(
-                `Two-level Thompson Sampling with opt-in weekly quota pacing. Human-vs-AI kappa: ${kappa.toFixed(2)} (${pairs} paired annotations, ${agreementPct}% agreement).`,
-              ),
-            ),
+            PageTitle(h, {
+              title: "Bandits, Provider Pacing & GEPA",
+              text: `Two-level Thompson Sampling with opt-in weekly quota pacing. Human-vs-AI kappa: ${kappa.toFixed(2)} (${pairs} paired annotations, ${agreementPct}% agreement).`,
+            }),
             h.div.class("flex flex-wrap items-center gap-2").children(
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy || targetFactoryId === null } })
                 .on("click", () => BanditsMsg.SampleArm({ factoryId: targetFactoryId ?? "", pacingEnabled: false }))
@@ -338,30 +285,16 @@ export const BanditsPage = Html.component({
           ),
 
           DataTable(h, {
-            rows: filteredArms,
+            rows: data.arms,
             rowKey: (a) => a.id,
             columns: armColumns,
             search: {
-              value: tableUrl.q,
               placeholder: "Filter workflow & model arms by slug, factory, role...",
-              onInput: (value) => BanditsMsg.ArmSearchChanged({ value }),
+              words: (a) => [a.slug, a.factory_id, a.status, a.role],
             },
-            toolbarRight: Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
-              `${data.arms.length} arms`,
-            ),
-            sort: {
-              sortKey: tableUrl.sortKey,
-              sortDir: tableUrl.sortDir,
-              onSort: (key, dir) => BanditsMsg.ArmSortChanged({ key, dir }),
-            },
-            pagination: {
-              mode: "offset",
-              page: tableUrl.page,
-              pageSize: tableUrl.pageSize,
-              totalCount: filteredArms.length,
-              onPageChange: (page) => BanditsMsg.ArmPageChanged({ page }),
-              onPageSizeChange: (pageSize) => BanditsMsg.ArmPageSizeChanged({ pageSize }),
-            },
+            toolbarRight: () => Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`${data.arms.length} arms`),
+            url: readTableUrlState(h.props, "mean"),
+            onChange: (change) => BanditsMsg.TableChanged({ change }),
             emptyTitle: "No bandit arms match",
             maxHeightClass: "lg:max-h-[420px]",
           }),

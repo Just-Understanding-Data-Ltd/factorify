@@ -9,5 +9,6 @@ export * from "./read-queries";
 export * from "./commands";
 export * from "./provider-queries";
 export * from "./webhooks-benchmarks-queries";
+export * from "./results";
 
 export const WorkbenchServicesLayer = Layer.mergeAll(ReadQueriesLayer, CommandsLayer, ProviderQueriesLayer, WebhooksBenchmarksLayer);

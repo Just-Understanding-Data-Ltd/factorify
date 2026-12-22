@@ -1,28 +1,26 @@
 import { Schema } from "effect";
-import { Command, Head, UiSchema } from "effect/ui";
+import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
-import { StatusBadge } from "@wb/components/shared/status-badge";
-import { Badge } from "@wb/components/ui/badge";
+import { FactoryFilter, factoryOptions } from "@wb/components/shared/factory-filter";
+import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { runColumns } from "@wb/components/shared/run-columns";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { Input } from "@wb/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
-import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { currentStep } from "@wb/domain/run-status";
-import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS } from "@wb/domain/table-url-state";
-import type { RunRow } from "@wb/domain/types";
+import { NativeSelect } from "@wb/components/ui/native-select";
+import { DataTable } from "@wb/components/ui/data-table";
+import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange, turnPage } from "@wb/domain/table-url-state";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
-import { formatWorkbenchError } from "@wb/domain/errors";
-import { fmtShortTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { GitBranchIcon, RefreshCcwIcon, SparklesIcon, UploadIcon } from "@wb/lib/icons";
-import { FactoriesQuery, PushCsvCommand, RefreshTagsCommand, RunsListQuery } from "@wb/queries";
-import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/routes";
+import { GitBranchIcon, SparklesIcon, UploadIcon } from "@wb/lib/icons";
+import { answeredBy, FactoriesQuery, loadedOr, PushCsvCommand, refresh, RunsListQuery } from "@wb/queries";
+import { annotateRun, navigatePush, navigateReplace, navigateTable, openRun, WorkbenchRoute } from "@wb/routes";
 
-const BUCKETS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
-  { id: "human-approval", label: "Human Approval" },
+const WAITING_FOR_A_PERSON = "human-approval";
+const BUCKETS = [
+  { id: WAITING_FOR_A_PERSON, label: "Human Approval" },
   { id: "in-flight", label: "In Flight" },
   { id: "queued", label: "Queued" },
   { id: "paused", label: "Paused / Failed" },
@@ -35,9 +33,8 @@ const QueueMsg = UiSchema.TaggedEnum({
   SetBucket: { bucket: Schema.String },
   SetFactory: { factory: Schema.String },
   SearchChanged: { value: Schema.String },
-  NextPage: { cursor: Schema.String },
-  PrevPage: {},
-  SortChanged: { key: Schema.String, dir: Schema.Literals(["asc", "desc"]) },
+  PageTurned: { next: Schema.NullOr(Schema.String) },
+  TableChanged: { change: TableChange },
   ToggleCsvPush: {},
   CsvDraftChanged: { value: Schema.String },
   CsvFactoryChanged: { value: Schema.String },
@@ -47,6 +44,7 @@ const QueueMsg = UiSchema.TaggedEnum({
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
+const ends = answeredBy((message) => QueueMsg.ActionFailed({ message }));
 
 export const QueuePage = Html.component({
   name: "QueuePage",
@@ -59,7 +57,6 @@ export const QueuePage = Html.component({
   model: Schema.Struct({
     searchDraft: Schema.String,
     cursorHistory: Schema.Array(Schema.String),
-
     showCsv: Schema.Boolean,
     csvDraft: Schema.String,
     csvFactoryId: Schema.String,
@@ -71,7 +68,7 @@ export const QueuePage = Html.component({
     runs: {
       query: RunsListQuery,
       args: ({ props }) => ({
-        bucket: props.bucket ?? "human-approval",
+        bucket: props.bucket ?? WAITING_FOR_A_PERSON,
         ...(props.factory ? { factoryId: props.factory } : {}),
         ...(props.stage ? { stage: props.stage } : {}),
         ...(props.q ? { search: props.q } : {}),
@@ -84,80 +81,28 @@ export const QueuePage = Html.component({
   init: ($) => ({
     searchDraft: $.props.q ?? "",
     cursorHistory: [],
-
     showCsv: false,
     csvDraft: 'title,payload\nSample Run 1,{"topic":"intro"}',
     csvFactoryId: $.props.factory ?? "example-editorial",
     pushing: false,
   }),
   head: () => [Head.title("Queue | Factorify")],
-  update: ($, message) =>
-    QueueMsg.match(message, {
-      Refresh: () => $.run(RefreshTagsCommand.make({ scope: "queue" }).pipe(Command.asNoop)),
-      SetBucket: ({ bucket }) =>
-        $.evolve({ cursorHistory: [] }).run(
-          navigatePush(
-            WorkbenchRoute.Queue({
-              search: {
-                bucket,
-                ...($.props.factory ? { factory: $.props.factory } : {}),
-                ...($.props.q ? { q: $.props.q } : {}),
-              },
-            }),
-          ),
-        ),
-      SetFactory: ({ factory }) =>
-        $.evolve({ cursorHistory: [] }).run(
-          navigatePush(
-            WorkbenchRoute.Queue({
-              search: {
-                bucket: $.props.bucket ?? "human-approval",
-                ...(factory ? { factory } : {}),
-                ...($.props.q ? { q: $.props.q } : {}),
-              },
-            }),
-          ),
-        ),
-      SearchChanged: ({ value }) =>
-        $.evolve({ searchDraft: value, cursorHistory: [] }).run(
-          navigateReplace(
-            WorkbenchRoute.Queue({
-              search: {
-                bucket: $.props.bucket ?? "human-approval",
-                ...($.props.factory ? { factory: $.props.factory } : {}),
-                ...(value.trim() ? { q: value.trim() } : {}),
-              },
-            }),
-          ),
-        ),
-      NextPage: ({ cursor }) =>
-        $.evolve({ cursorHistory: [...$.model.cursorHistory, $.props.cursor ?? ""] }).run(
-          navigatePush(
-            WorkbenchRoute.Queue({
-              search: {
-                bucket: $.props.bucket ?? "human-approval",
-                ...($.props.factory ? { factory: $.props.factory } : {}),
-                ...($.props.q ? { q: $.props.q } : {}),
-                cursor,
-              },
-            }),
-          ),
-        ),
-      PrevPage: () => {
-        const prev = $.model.cursorHistory.at(-1) ?? "";
-        return $.evolve({ cursorHistory: $.model.cursorHistory.slice(0, -1) }).run(
-          navigatePush(
-            WorkbenchRoute.Queue({
-              search: {
-                bucket: $.props.bucket ?? "human-approval",
-                ...($.props.factory ? { factory: $.props.factory } : {}),
-                ...($.props.q ? { q: $.props.q } : {}),
-                ...(prev ? { cursor: prev } : {}),
-              },
-            }),
-          ),
-        );
+  update: ($, message) => {
+    /** The list with one filter changed. The table's order and page are left out. */
+    const filtered = (change: { readonly [filter: string]: string | undefined }) =>
+      WorkbenchRoute.Queue({
+        search: mergeUrlSearch({ bucket: $.props.bucket ?? WAITING_FOR_A_PERSON, factory: $.props.factory, q: $.props.q }, change),
+      });
+    return QueueMsg.match(message, {
+      Refresh: () => $.run(refresh("queue")),
+      SetBucket: ({ bucket }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ bucket }))),
+      SetFactory: ({ factory }) => $.evolve({ cursorHistory: [] }).run(navigatePush(filtered({ factory }))),
+      SearchChanged: ({ value }) => $.evolve({ searchDraft: value, cursorHistory: [] }).run(navigateReplace(filtered({ q: value.trim() }))),
+      PageTurned: ({ next }) => {
+        const { history, cursor } = turnPage($.model.cursorHistory, $.props.cursor, next);
+        return $.evolve({ cursorHistory: history }).run(navigatePush(filtered({ cursor })));
       },
+      TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Queue({ search: mergeUrlSearch($.props, change.search) }))),
       ToggleCsvPush: () => $.evolve({ showCsv: !$.model.showCsv }),
       CsvDraftChanged: ({ value }) => $.evolve({ csvDraft: value }),
       CsvFactoryChanged: ({ value }) => $.evolve({ csvFactoryId: value }),
@@ -167,23 +112,10 @@ export const QueuePage = Html.component({
             queueId: "default",
             factoryId: $.model.csvFactoryId || "example-editorial",
             csvText: $.model.csvDraft,
-          }).pipe(
-            Command.match({
-              onSuccess: () => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" }),
-              onFailure: (e) => QueueMsg.ActionFailed({ message: formatWorkbenchError(e) }),
-            }),
-          ),
+          }).pipe(ends(() => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" }))),
         ),
-      OpenAnnotate: ({ runId }) => $.run(navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: {} }))),
-      SortChanged: ({ key, dir }) =>
-        $.run(
-          navigateReplace(
-            WorkbenchRoute.Queue({
-              search: mergeUrlSearch($.props, { sort: key, dir }),
-            }),
-          ),
-        ),
-      OpenWorkflow: ({ runId }) => $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
+      OpenAnnotate: ({ runId }) => $.run(annotateRun(runId)),
+      OpenWorkflow: ({ runId }) => $.run(openRun(runId)),
       ActionSucceeded: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `q-${text}`, title: text })).evolve({
           pushing: false,
@@ -193,27 +125,20 @@ export const QueuePage = Html.component({
         $.send(ToastProvider, toast.error({ id: "q-err", title: "Queue action failed", description: text })).evolve({
           pushing: false,
         }),
-    }),
+    });
+  },
   view: (h, model) => {
-    const tableUrl = readTableUrlState(h.props, { sortKey: "updated", sortDir: "desc" });
-    const activeBucket = h.props.bucket ?? "human-approval";
-    const factories = h.queries.factories._tag === "Success" ? h.queries.factories.value : [];
+    const activeBucket = h.props.bucket ?? WAITING_FOR_A_PERSON;
+    const factories = loadedOr(h.queries.factories, []);
 
     return h.div.class("space-y-4").children(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-        h.div.class("space-y-0.5").children(
-          h.h1.class("text-xl font-semibold tracking-tight").children("Queue"),
-          h.p.class("text-xs text-muted-foreground").children(
-            "Runs by where they stand. Opens on those that wait for a person.",
-          ),
-        ),
+        PageTitle(h, { title: "Queue", text: "Runs by where they stand. Opens on those that wait for a person." }),
         h.div.class("flex items-center gap-2").children(
           Button(h, { variant: "outline", size: "xs" })
             .on("click", () => QueueMsg.ToggleCsvPush())
             .children(Icon(h, UploadIcon, { class: "size-3.5" }), "Bulk CSV Push"),
-          Button(h, { variant: "outline", size: "xs" })
-            .on("click", () => QueueMsg.Refresh())
-            .children(Icon(h, RefreshCcwIcon, { class: "size-3.5" }), "Refresh"),
+          RefreshButton(h, QueueMsg.Refresh()),
         ),
       ),
 
@@ -226,9 +151,7 @@ export const QueuePage = Html.component({
                 class: "w-56 text-xs",
                 value: model.csvFactoryId,
                 onChange: ({ value }) => QueueMsg.CsvFactoryChanged({ value }),
-              }).children(
-                factories.map((f) => NativeSelectOption(h).key(f.id).attr("value", f.id).children(f.name)),
-              ),
+              }).children(factoryOptions(h, factories)),
               Textarea(h, {
                 class: "min-h-[96px] font-mono text-xs",
                 props: { value: model.csvDraft },
@@ -256,15 +179,7 @@ export const QueuePage = Html.component({
           props: { value: model.searchDraft },
           onUpdate: ({ value }) => QueueMsg.SearchChanged({ value }),
         }).attr("placeholder", "Filter by Run ID, title, or step..."),
-        NativeSelect(h, {
-          size: "sm",
-          class: "w-44 text-xs",
-          value: h.props.factory ?? "",
-          onChange: ({ value }) => QueueMsg.SetFactory({ factory: value }),
-        }).children(
-          NativeSelectOption(h).attr("value", "").children("All Factories"),
-          factories.map((f) => NativeSelectOption(h).key(f.id).attr("value", f.id).children(f.name)),
-        ),
+        FactoryFilter(h, factories, h.props.factory, ({ value }) => QueueMsg.SetFactory({ factory: value })),
       ),
 
       QueryView(h, h.queries.runs, {
@@ -272,84 +187,44 @@ export const QueuePage = Html.component({
         emptyDescription: "Switch buckets or push new runs into the factory.",
         isEmpty: (p) => p.runs.length === 0,
         render: (page) => {
-          const columns: ReadonlyArray<DataTableColumn<RunRow, typeof QueueMsg.Type>> = [
-            {
-              id: "status",
-              header: "Status",
-              sortValue: (r) => r.status,
-              render: (r) => StatusBadge(h, r.status),
-            },
-            {
-              id: "run",
-              header: "Run",
-              sortValue: (r) => r.title,
-              render: (r) =>
-                h.div.class("flex flex-col max-w-[240px]").children(
-                  h.span.class("text-xs font-medium truncate").children(r.title),
-                  h.span.class("font-mono text-[10px] text-muted-foreground truncate").children(r.id),
-                ),
-            },
-            {
-              id: "factory",
-              header: "Factory",
-              sortValue: (r) => r.factory_id,
-              render: (r) => Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(r.factory_id),
-            },
-            {
-              id: "stage",
-              header: "Step",
-              sortValue: (r) => currentStep(r) ?? "",
-              cellClass: "font-mono text-xs",
-              render: (r) => currentStep(r) ?? "-",
-            },
-            {
-              id: "rubric",
-              header: "Rubric",
-              sortValue: (r) => r.rubric_score ?? -1,
-              cellClass: "font-mono text-xs",
-              render: (r) => (r.rubric_score !== null ? `${r.rubric_score}/100` : "-"),
-            },
-            {
-              id: "updated",
-              header: "Updated",
-              sortValue: (r) => r.updated_at,
-              cellClass: "font-mono text-xs text-muted-foreground",
-              render: (r) => fmtShortTime(r.updated_at),
-            },
-            {
-              id: "actions",
-              header: "Actions",
-              align: "right",
-              render: (r) =>
-                h.div.class("inline-flex items-center gap-1.5").children(
-                  Button(h, { variant: "default", size: "xs" })
-                    .on("click", () => QueueMsg.OpenAnnotate({ runId: r.id }))
-                    .children(Icon(h, SparklesIcon, { class: "size-3" }), "Annotate"),
-                  Button(h, { variant: "outline", size: "xs" })
-                    .on("click", () => QueueMsg.OpenWorkflow({ runId: r.id }))
-                    .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Workflow"),
-                ),
-            },
-          ];
-
+          const { status, factory, step, rubric, updated } = runColumns<typeof QueueMsg.Type>(h);
           return DataTable(h, {
             rows: page.runs,
             rowKey: (r) => r.id,
-            columns,
-            sort: {
-              sortKey: tableUrl.sortKey,
-              sortDir: tableUrl.sortDir,
-              onSort: (key, dir) => QueueMsg.SortChanged({ key, dir }),
-            },
-            pagination: {
-              mode: "cursor",
-              shownCount: page.runs.length,
-              totalCount: page.totalCount,
-              hasPrev: model.cursorHistory.length > 0,
-              hasNext: page.hasMore && Boolean(page.nextCursor),
-              onPrev: QueueMsg.PrevPage(),
-              onNext: QueueMsg.NextPage({ cursor: page.nextCursor ?? "" }),
-            },
+            columns: [
+              status,
+              {
+                id: "run",
+                header: "Run",
+                sortValue: (r) => r.title,
+                render: (r) =>
+                  h.div.class("flex flex-col max-w-[240px]").children(
+                    h.span.class("text-xs font-medium truncate").children(r.title),
+                    h.span.class("font-mono text-[10px] text-muted-foreground truncate").children(r.id),
+                  ),
+              },
+              factory,
+              step,
+              rubric,
+              updated,
+              {
+                id: "actions",
+                header: "Actions",
+                align: "right",
+                render: (r) =>
+                  h.div.class("inline-flex items-center gap-1.5").children(
+                    Button(h, { variant: "default", size: "xs" })
+                      .on("click", () => QueueMsg.OpenAnnotate({ runId: r.id }))
+                      .children(Icon(h, SparklesIcon, { class: "size-3" }), "Annotate"),
+                    Button(h, { variant: "outline", size: "xs" })
+                      .on("click", () => QueueMsg.OpenWorkflow({ runId: r.id }))
+                      .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Workflow"),
+                  ),
+              },
+            ],
+            url: readTableUrlState(h.props, "updated"),
+            onChange: (change) => QueueMsg.TableChanged({ change }),
+            cursor: { history: model.cursorHistory, page, onTurn: (next) => QueueMsg.PageTurned({ next }) },
           });
         },
       }),

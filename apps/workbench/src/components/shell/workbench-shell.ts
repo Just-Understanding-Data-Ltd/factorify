@@ -78,11 +78,26 @@ const renderNavList = <Msg>(
   );
 };
 
+const settingsLinks = <Msg>(h: Html.H<Msg>, route: WorkbenchRouteValue, paddingX: string, onNavigate: (target: WorkbenchRouteValue) => Msg) =>
+  WORKBENCH_SETTINGS_ITEMS.map((item) =>
+    h.a
+      .key(item.id)
+      .attr("href", item.href)
+      .class(
+        cn(
+          "flex items-center gap-2 rounded-md py-1.5 text-xs transition-colors",
+          paddingX,
+          item.isActive(route) ? "bg-accent text-accent-foreground font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+        ),
+      )
+      .on("click", () => onNavigate(item.route()), { preventDefault: true })
+      .children(Icon(h, item.icon, { class: "size-3.5 shrink-0" }), h.span.children(item.label)),
+  );
+
 export const WorkbenchShell = <Msg, R>(
   h: Html.H<Msg>,
   opts: {
     readonly route: WorkbenchRouteValue;
-    readonly sseConnected: boolean;
     readonly pendingApprovals: number;
     readonly mobileDrawerOpen: boolean;
     readonly settingsMenuOpen: boolean;
@@ -107,7 +122,6 @@ export const WorkbenchShell = <Msg, R>(
               h.span.class("size-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"),
               h.span.children("Factorify"),
             ),
-
         ),
         renderNavList(h, opts.route, opts.pendingApprovals, opts.onNavigate),
         h.div.class("relative px-3 py-2.5 border-t border-border/60").children(
@@ -119,25 +133,7 @@ export const WorkbenchShell = <Msg, R>(
                   h.div.class("px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground").children(
                     "System Logs & Settings",
                   ),
-                  WORKBENCH_SETTINGS_ITEMS.map((item) => {
-                    const active = item.isActive(opts.route);
-                    return h.a
-                      .key(item.id)
-                      .attr("href", item.href)
-                      .class(
-                        cn(
-                          "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
-                          active
-                            ? "bg-accent text-accent-foreground font-medium"
-                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                        ),
-                      )
-                      .on("click", () => opts.onNavigate(item.route()), { preventDefault: true })
-                      .children(
-                        Icon(h, item.icon, { class: "size-3.5 shrink-0" }),
-                        h.span.children(item.label),
-                      );
-                  }),
+                  settingsLinks(h, opts.route, "px-2", opts.onNavigate),
                 )
             : null,
           h.div.class("flex items-center justify-between gap-2").children(
@@ -157,7 +153,6 @@ export const WorkbenchShell = <Msg, R>(
                 Icon(h, SettingsIcon, { class: "size-4 shrink-0" }),
                 h.span.children("Settings"),
               ),
-
           ),
         ),
       ),
@@ -179,7 +174,6 @@ export const WorkbenchShell = <Msg, R>(
           h.span.class("text-muted-foreground text-xs").children("/"),
           h.span.class("text-xs text-muted-foreground truncate").children(pageTitleForRoute(opts.route)),
         ),
-
       ),
 
     // Mobile Left Slide-Out Drawer (only visible when toggled)
@@ -205,21 +199,7 @@ export const WorkbenchShell = <Msg, R>(
                 Icon(h, SettingsIcon, { class: "size-3" }),
                 "Settings & Logs",
               ),
-              WORKBENCH_SETTINGS_ITEMS.map((item) =>
-                h.a
-                  .key(item.id)
-                  .attr("href", item.href)
-                  .class(
-                    cn(
-                      "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs transition-colors",
-                      item.isActive(opts.route)
-                        ? "bg-accent text-accent-foreground font-medium"
-                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                    ),
-                  )
-                  .on("click", () => opts.onNavigate(item.route()), { preventDefault: true })
-                  .children(Icon(h, item.icon, { class: "size-3.5 shrink-0" }), h.span.children(item.label)),
-              ),
+              settingsLinks(h, opts.route, "px-2.5", opts.onNavigate),
             ),
           ),
         )
