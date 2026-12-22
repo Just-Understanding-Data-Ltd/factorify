@@ -44,6 +44,7 @@ const everyDep = {
   runArtifacts: true,
   runSpans: true,
   serviceAccounts: true,
+  build: true,
 } satisfies Record<keyof ControlPlaneDeps, true>;
 
 const resources = async () => {
@@ -56,6 +57,7 @@ const resources = async () => {
     secretsCipher: await Effect.runPromise(createSecretsCipher(":memory:")),
     bus: makeEventBus(),
     artifactsRoot: join(dir, "artifacts"),
+    build: { version: "1.4.0+0a1b2c3", pageBuilt: () => true },
   };
 };
 

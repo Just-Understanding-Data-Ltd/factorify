@@ -24,15 +24,44 @@ const median = (values: ReadonlyArray<number>): number => {
   return sorted.length % 2 === 1 ? at(half) : (at(half - 1) + at(half)) / 2;
 };
 
+/**
+ * What each of these steps usually takes: the median of the last runs of the same factory and arm that passed,
+ * since another arm may well ask a slower model. A step without enough history is left out.
+ */
+export const usualStepMs = (
+  db: ControlPlaneSqlite,
+  run: { readonly runId: string; readonly factoryId: string; readonly armId: string },
+  names: ReadonlyArray<string>,
+): ReadonlyMap<string, number> => {
+  if (names.length === 0) return new Map();
+  // CROSS JOIN keeps SQLite to this order: the runs by their index, then each journal row by its unique key.
+  const earlier = Schema.decodeUnknownSync(Durations)(
+    db.all(sql`SELECT steps.value AS name, j.duration_ms
+      FROM (SELECT id FROM (
+          SELECT id, arm_id, created_at FROM factory_runs
+          WHERE factory_id = ${run.factoryId} AND status = 'passed'
+          ORDER BY created_at DESC, id DESC LIMIT ${MAX_RUNS_READ})
+        WHERE arm_id = ${run.armId} AND id <> ${run.runId} ORDER BY created_at DESC, id DESC LIMIT ${MAX_SAMPLES}) runs
+      CROSS JOIN json_each(${JSON.stringify(names)}) steps
+      CROSS JOIN workflow_journal j ON j.idempotency_key = 'step:' || runs.id || ':' || steps.value
+      WHERE j.status = 'completed' AND j.duration_ms IS NOT NULL`),
+  );
+  return new Map(
+    names.flatMap((name) => {
+      const samples = earlier.filter((step) => step.name === name).map(({ duration_ms }) => duration_ms);
+      return samples.length < MIN_SAMPLES ? [] : [[name, median(samples)] as const];
+    }),
+  );
+};
+
 export interface StepPace {
   readonly tookMs: number;
   readonly usualMs: number;
 }
 
 /**
- * The time an attempt's finished steps took together, and the time they usually take: the median of the last
- * runs of the same factory and arm that passed, since another arm may well ask a slower model. Steps without
- * enough history are left out of both.
+ * The time an attempt's finished steps took together, and the time they usually take. Steps without enough
+ * history are left out of both.
  */
 export const stepPace = (
   db: ControlPlaneSqlite,
@@ -44,25 +73,11 @@ export const stepPace = (
       finishedBy === attempt.attempt && status === "completed" && tookMs !== null && !isNote(name) ? [{ name, tookMs }] : [],
     )
     .slice(-MAX_STEPS);
-  if (steps.length === 0) return { tookMs: 0, usualMs: 0 };
-  // CROSS JOIN keeps SQLite to this order: the runs by their index, then each journal row by its unique key.
-  const earlier = Schema.decodeUnknownSync(Durations)(
-    db.all(sql`SELECT steps.value AS name, j.duration_ms
-      FROM (SELECT id FROM (
-          SELECT id, arm_id, created_at FROM factory_runs
-          WHERE factory_id = ${attempt.factoryId} AND status = 'passed'
-          ORDER BY created_at DESC, id DESC LIMIT ${MAX_RUNS_READ})
-        WHERE arm_id = ${attempt.armId} AND id <> ${attempt.runId} ORDER BY created_at DESC, id DESC LIMIT ${MAX_SAMPLES}) runs
-      CROSS JOIN json_each(${JSON.stringify(steps.map(({ name }) => name))}) steps
-      CROSS JOIN workflow_journal j ON j.idempotency_key = 'step:' || runs.id || ':' || steps.value
-      WHERE j.status = 'completed' AND j.duration_ms IS NOT NULL`),
-  );
+  const usual = usualStepMs(db, attempt, steps.map(({ name }) => name));
   return steps.reduce(
     (pace, { name, tookMs }): StepPace => {
-      const samples = earlier.filter((step) => step.name === name).map(({ duration_ms }) => duration_ms);
-      return samples.length < MIN_SAMPLES
-        ? pace
-        : { tookMs: pace.tookMs + tookMs, usualMs: pace.usualMs + median(samples) };
+      const usualMs = usual.get(name);
+      return usualMs === undefined ? pace : { tookMs: pace.tookMs + tookMs, usualMs: pace.usualMs + usualMs };
     },
     { tookMs: 0, usualMs: 0 },
   );

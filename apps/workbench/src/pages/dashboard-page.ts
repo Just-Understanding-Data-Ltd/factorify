@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { queueRoomText, slowedText } from "@wb/domain/queue-room";
 import { currentStep, runDurationMs } from "@wb/domain/run-status";
-import type { DashboardSnapshotData } from "@wb/domain/types";
+import type { DashboardSnapshotData, WorkerRow } from "@wb/domain/types";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { AlertCircleIcon, ArrowRightIcon, GitBranchIcon, PlusIcon } from "@wb/lib/icons";
@@ -91,6 +91,37 @@ const figureCard = <Msg>(h: Html.H<Msg>, title: View.Content<Msg>, figure: strin
     ),
   );
 
+/** One closed line, because these are worth knowing and never urgent. Nothing when every setting counts. */
+const settingsNotice = <Msg>(h: Html.H<Msg>, warnings: DashboardSnapshotData["configWarnings"]) =>
+  warnings.length === 0
+    ? null
+    : h.details.class("rounded-lg border border-border/60 px-3 py-2 text-xs text-muted-foreground").children(
+        h.summary.class("cursor-pointer").children(
+          warnings.length === 1
+            ? "1 setting in config.toml does not work as written"
+            : `${warnings.length} settings in config.toml do not work as written`,
+        ),
+        h.ul.class("mt-2 space-y-1").children(
+          warnings.map((warning) =>
+            h.li
+              .key(`${warning.line} ${warning.setting}`)
+              .class("break-words")
+              .children(`Line ${warning.line}: ${warning.message}`),
+          ),
+        ),
+      );
+
+/** Whether a worker that takes work, or finishes what it has, runs other code than the control plane. */
+const runsOtherVersion = (worker: WorkerRow, version: string | null): boolean =>
+  version !== null && worker.status !== "offline" && worker.version !== version;
+
+/** A line in amber under a queue or a worker. */
+const caution = <Msg>(h: Html.H<Msg>, words: string) =>
+  h.div.class("basis-full flex items-start gap-1.5 text-[11px] text-amber-200").children(
+    Icon(h, AlertCircleIcon, { class: "size-3.5 shrink-0" }),
+    h.span.class("min-w-0 break-words").children(words),
+  );
+
 const renderDashboardContent = (
   h: Html.H<typeof DashboardMsg.Type>,
   data: DashboardSnapshotData,
@@ -118,6 +149,9 @@ const renderDashboardContent = (
     h.div.class("flex flex-wrap items-center justify-between gap-3").children(
       PageTitle(h, { title: "Dashboard", text: "Fleet health, queues, worker saturation, and workflow run throughput." }),
       h.div.class("flex flex-wrap items-center gap-2").children(
+        data.version === null
+          ? null
+          : Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`Version ${data.version}`),
         Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
           spendEnforced ? "Spend Caps: ON" : "Spend Caps: OFF (config.toml)",
         ),
@@ -151,6 +185,8 @@ const renderDashboardContent = (
           ),
         )
       : null,
+
+    settingsNotice(h, data.configWarnings),
 
     FactoryFloorGrid(h, {
       runs: data.recentRuns,
@@ -282,12 +318,7 @@ const renderDashboardContent = (
                       .on("click", () => DashboardMsg.QueueAction({ queueId: q.id, action: q.status === "paused" ? "resume" : "pause" }))
                       .children(q.status === "paused" ? "Resume" : "Pause"),
                   ),
-                  slowed
-                    ? h.div.class("basis-full flex items-start gap-1.5 text-[11px] text-amber-200").children(
-                        Icon(h, AlertCircleIcon, { class: "size-3.5 shrink-0" }),
-                        h.span.class("min-w-0 break-words").children(slowed),
-                      )
-                    : null,
+                  slowed ? caution(h, slowed) : null,
                 );
             }),
           ),
@@ -313,13 +344,16 @@ const renderDashboardContent = (
                         ),
                       ),
                       h.div.class("font-mono text-[10px] text-muted-foreground").children(
-                        `${w.host_slug} · RAM ${w.ram_free_gb?.toFixed(1) ?? "-"} GB · Disk ${w.disk_free_gb?.toFixed(0) ?? "-"} GB · hb ${fmtShortTime(w.last_heartbeat_at)}`,
+                        `${w.host_slug} · ${w.version ?? "unknown version"} · RAM ${w.ram_free_gb?.toFixed(1) ?? "-"} GB · Disk ${w.disk_free_gb?.toFixed(0) ?? "-"} GB · hb ${fmtShortTime(w.last_heartbeat_at)}`,
                       ),
                     ),
                     w.status === "online"
                       ? Button(h, { variant: "outline", size: "xs" })
                           .on("click", () => DashboardMsg.DrainWorker({ workerId: w.worker_id }))
                           .children("Drain")
+                      : null,
+                    runsOtherVersion(w, data.version)
+                      ? caution(h, `Not the control plane's version (${data.version}). Update this machine, or start the worker again.`)
                       : null,
                     WorkerLoadView(h, w),
                   ),

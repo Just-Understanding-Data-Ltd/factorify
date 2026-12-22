@@ -178,7 +178,8 @@ describe("factory event log", () => {
     expect(ids(second)).toEqual(["b", "a"]);
     expect(second.hasMore).toBe(false);
 
-    expect(ids(await run(log.list({ eventType: "run_claimed" })))).toEqual(["c", "b"]);
+    expect(ids(await run(log.list({ eventTypes: ["run_claimed"] })))).toEqual(["c", "b"]);
+    expect(ids(await run(log.list({ eventTypes: ["run_created", "run_passed"] })))).toEqual(["d", "a"]);
     expect(ids(await run(log.list({ runId: "r1" })))).toEqual(["b", "a"]);
     expect(ids(await run(log.list({ factoryId: "f1" })))).toEqual(["d"]);
     expect(ids(await run(log.list({ workerId: "w1" })))).toEqual(["c"]);

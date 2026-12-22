@@ -48,6 +48,22 @@ export const reviewRun = contract({
   input: RunIdInput,
 });
 
+export const diagnoseRun = contract({
+  id: "runs.diagnose",
+  summary: "Say in plain words why a run is where it is: what it waits for, what keeps it from running or why it failed, and what to do about it.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/diagnosis" },
+  input: RunIdInput,
+});
+
+export const listWaitingReviews = contract({
+  id: "runs.reviews",
+  summary: "List the runs that wait for a person to decide, the longest first, with their score and the steps each may be sent back to.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/reviews" },
+  input: Schema.Struct({ factoryId: Schema.optional(Schema.String) }),
+});
+
 export const spawnChildRun = contract({
   id: "runs.spawnChild",
   summary: "Spawn a sub-workflow run under a parent run's step.",
@@ -116,6 +132,8 @@ export const runContracts = [
   getRunHierarchy,
   listRunEntries,
   reviewRun,
+  diagnoseRun,
+  listWaitingReviews,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

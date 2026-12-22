@@ -2,6 +2,10 @@
 
 The control plane writes its settings to `~/.config/factorify/config.toml` the first time it starts, and keeps its data in `.factorify/local.db`. [`config.toml.example`](../config.toml.example) lists every setting.
 
+The file is read when the control plane starts, so a change counts after a restart. A setting that nothing reads, or a value that cannot be used, never stops it: it says which line is wrong, and what counts instead, in its log, on the dashboard and in `GET /v1/config`.
+
+A queue under `[[queues]]` that does not exist yet is made at the start. One that exists keeps the limits it has, so change those with `pnpm factorify cp queues.create`, which writes the file too.
+
 ## Environment variables
 
 | Variable | Used by | What it does |
@@ -105,7 +109,7 @@ slow_step_factor = 0
 
 `slow_step_factor = 3` also shrinks a queue when a run's steps took three times as long as they usually do for that factory and arm. It needs five earlier runs that passed to compare with. Use it only for factories whose steps always take about as long: where some films are short and others long, the long ones would keep the limit low. It is `0`, which is off, unless you set it.
 
-The dashboard shows each queue's limit and what last lowered it, and every change is an event, `queue_limit_changed`. The file is read at every decision, so a change counts without a restart. When you turn it off, queues take their maximum again at once.
+The dashboard shows each queue's limit and what last lowered it, and every change is an event, `queue_limit_changed`. When you turn it off, queues take their maximum again.
 
 ## Better instructions (GEPA)
 

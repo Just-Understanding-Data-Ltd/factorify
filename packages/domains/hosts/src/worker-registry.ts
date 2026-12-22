@@ -226,6 +226,17 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
         ) > 0,
     ),
 
+  /** Undo a drain, and answer the status it has now: one that is gone stays offline. Undefined when it is not registered. */
+  resume: (workerId: string): Effect.Effect<WorkerStatus | undefined, WorkerRegistryError> =>
+    attempt("get", () =>
+      db
+        .update(workers)
+        .set({ status: sql`CASE WHEN ${workers.status} = 'draining' THEN 'online' ELSE ${workers.status} END` })
+        .where(eq(workers.worker_id, workerId))
+        .returning({ status: workers.status })
+        .get()?.status,
+    ),
+
   /** Every registered worker, by status, then host, then id. */
   list: (): Effect.Effect<ReadonlyArray<Worker>, WorkerRegistryError> =>
     attempt("all", () =>

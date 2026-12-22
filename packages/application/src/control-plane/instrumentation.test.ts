@@ -17,13 +17,13 @@ describe("instrumentation", () => {
   it("announces an event on the bus only when the log did not already hold it", async () => {
     const { db, announced, instrumentation } = await setup();
     const saved = await Effect.runPromise(
-      instrumentation.emit({ eventType: "run_created", actor: "operator", runId: "r1", payload: { armId: "a1" } }),
+      instrumentation.emit({ eventType: "run_created", actor: "operator", runId: "r1", queueId: "q1", payload: { armId: "a1" } }),
     );
     await Effect.runPromise(instrumentation.ingest(saved));
     expect(announced).toHaveLength(1);
     expect(announced[0]).toMatchObject({
       type: "run_created",
-      payload: { eventId: saved.eventId, actor: "operator", runId: "r1", factoryId: null, armId: "a1" },
+      payload: { eventId: saved.eventId, actor: "operator", runId: "r1", factoryId: null, queueId: "q1", armId: "a1" },
     });
     db.raw.close();
   });

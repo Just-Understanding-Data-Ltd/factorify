@@ -4,8 +4,8 @@ import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platf
 import { programEnvironment, readWorkerQueues, takeGpu } from "@factorify/worker";
 import { Effect, Layer, Queue, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
+import type { CommandResult } from "./commands/command";
 import { readFlags } from "./flags";
-import type { CommandResult } from "./worker-start";
 
 /** How long what the command started may take to end once it is told to. */
 const GRACE_MS = 10_000;

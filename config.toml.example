@@ -97,6 +97,14 @@ backoff_coefficient = 2
 max_interval_sec = 600
 max_attempts = 5
 
+# Your other machines, for `factorify update --all`. ssh is what you type after ssh, and folder is the checkout there.
+# verticals are folders in verticals/ that git ignores: they are copied there before each update.
+# [[machines]]
+# name = "builder"
+# ssh = "me@builder"
+# folder = "~/factorify"
+# verticals = ["my-work"]
+
 # Queues: new queues created via API/CLI/UI are added here automatically without a spend cap.
 [[queues]]
 id = "default"

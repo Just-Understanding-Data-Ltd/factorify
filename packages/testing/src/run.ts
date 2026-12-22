@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
@@ -18,9 +18,10 @@ export const must = <A>(value: A | null | undefined, what: string): A => {
 /** The value of a JSON column or body, to compare with. */
 export const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
-/** A new folder, removed when the test that asks for it and its `afterEach` hooks are done. */
+/** A new folder by its real path, removed when the test that asks for it and its `afterEach` hooks are done. */
 export const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-test-"));
+  // The temporary folder of a Mac is a link.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "factorify-test-")));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };

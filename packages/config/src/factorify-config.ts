@@ -7,6 +7,18 @@ export interface FactorifyQueueConfig {
   readonly spendCapMillicents: number | null;
 }
 
+/** Another machine that `factorify update --all` keeps up to date. */
+export interface FactorifyMachine {
+  /** What it is called here. */
+  readonly name: string;
+  /** What to type after `ssh` to reach it. */
+  readonly ssh: string;
+  /** The Factorify checkout on it. */
+  readonly folder: string;
+  /** Git-ignored folders in verticals/ that are copied there first. */
+  readonly verticals: ReadonlyArray<string>;
+}
+
 export interface FactorifyConfig {
   readonly controlPlane: {
     /** A file of environment variables where the CLI looks for the worker token. */
@@ -114,6 +126,7 @@ export interface FactorifyConfig {
     readonly maxIntervalSec: number;
     readonly maxAttempts: number;
   };
+  readonly machines: ReadonlyArray<FactorifyMachine>;
 }
 
 /** Where the control plane listens and keeps things when its environment variables do not say. */
@@ -201,6 +214,7 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     maxIntervalSec: 600,
     maxAttempts: 5,
   },
+  machines: [],
 };
 
 export const mergeFactorifyConfig = (
@@ -218,6 +232,7 @@ export const mergeFactorifyConfig = (
     readonly schedules: Partial<FactorifyConfig["schedules"]>;
     readonly retention: Partial<FactorifyConfig["retention"]>;
     readonly retry: Partial<FactorifyConfig["retry"]>;
+    readonly machines: ReadonlyArray<FactorifyMachine>;
   }>,
 ): FactorifyConfig => ({
   controlPlane: { ...defaultFactorifyConfig.controlPlane, ...overrides.controlPlane },
@@ -233,4 +248,5 @@ export const mergeFactorifyConfig = (
   schedules: { ...defaultFactorifyConfig.schedules, ...overrides.schedules },
   retention: { ...defaultFactorifyConfig.retention, ...overrides.retention },
   retry: { ...defaultFactorifyConfig.retry, ...overrides.retry },
+  machines: overrides.machines ?? defaultFactorifyConfig.machines,
 });

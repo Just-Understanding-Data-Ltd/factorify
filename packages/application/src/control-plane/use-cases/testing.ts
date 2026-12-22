@@ -10,7 +10,7 @@ import { createSecretsCipher } from "../db/secrets-crypto";
 import { openSqliteDb } from "../db/sqlite";
 import { makeControlPlaneDeps } from "../deps";
 import type { ControlPlaneError, SseEvent } from "../schemas";
-import type { ControlPlaneDeps } from "../use-case";
+import type { ControlPlaneBuild, ControlPlaneDeps } from "../use-case";
 import { controlPlaneUseCases } from "./index";
 
 /** The error code a use case failed with, or "succeeded". */
@@ -40,14 +40,19 @@ export const openUseCaseTestDb = Effect.fnUntraced(function* (dbPath?: string) {
 export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfig): ConfigStore => ({
   configPath: ":memory:",
   getConfig: () => config,
-  getTomlText: () => "",
+  getReading: () => ({ config, warnings: [], queueSettings: [] }),
+  isOutdated: () => false,
   syncQueueToToml: () => Effect.succeed(config),
 });
 
 /** Every control-plane service, built the way the server builds them, over an in-memory database. */
 export const openUseCaseTestDeps = Effect.fnUntraced(function* (
   configStore: ConfigStore = fixedConfigStore(),
-  { dbPath = ":memory:", artifactsRoot = join(tmpdir(), "factorify-use-case-artifacts") }: { readonly dbPath?: string; readonly artifactsRoot?: string } = {},
+  {
+    dbPath = ":memory:",
+    artifactsRoot = join(tmpdir(), "factorify-use-case-artifacts"),
+    build = { version: "1.4.0+0a1b2c3", pageBuilt: () => true },
+  }: { readonly dbPath?: string; readonly artifactsRoot?: string; readonly build?: ControlPlaneBuild } = {},
 ) {
   const testDb = yield* openUseCaseTestDb(dbPath);
   const deps = makeControlPlaneDeps({
@@ -57,6 +62,7 @@ export const openUseCaseTestDeps = Effect.fnUntraced(function* (
     secretsCipher: yield* createSecretsCipher(":memory:"),
     bus: testDb.bus,
     artifactsRoot,
+    build,
   });
   return { ...testDb, deps };
 });

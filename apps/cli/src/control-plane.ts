@@ -1,0 +1,104 @@
+/** The control plane, as the CLI talks to it. */
+import {
+  type ControlPlaneCallOptions,
+  type ControlPlaneClientError,
+  type ControlPlaneFetch,
+  type ControlPlaneReply,
+  makeControlPlaneClient,
+  type UseCaseContract,
+} from "@factorify/application/control-plane/catalog";
+import { sentence } from "@factorify/application/control-plane/schemas";
+import { Effect, Option, Schema } from "effect";
+import { type CommandFailure, refuse } from "./commands/command";
+
+/** Calls give up after 30 s, unless they say otherwise. */
+const CALL_TIMEOUT_MS = 30_000;
+
+export interface Answered<A> {
+  /** As the control plane sent it. */
+  readonly text: string;
+  readonly value: A;
+}
+
+const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String) }));
+
+/** Nothing is there. With the code `transport`, as it may be back in a moment. */
+const silent = (baseUrl: string, why: string): CommandFailure =>
+  refuse(`No control plane answers at ${baseUrl} (${why}). Start it, or say where it is with FACTORIFY_URL.`, "transport");
+
+const inWords = (baseUrl: string, { reason, status, message, body }: ControlPlaneClientError): CommandFailure => {
+  const notOurs = `What answers at ${baseUrl} is not a control plane of this version. Is the address right, and is it up to date?`;
+  if (reason === "transport") return silent(baseUrl, message);
+  if (reason === "decode") return refuse(notOurs);
+  if (reason === "input") return refuse(message);
+  const { code, path } = Option.getOrElse(decodeRefusal(body), () => ({ code: undefined, path: undefined }));
+  if (status === 401) return refuse(`${sentence(message)} Set FACTORIFY_OPERATOR_TOKEN to the token that the control plane was started with.`, code);
+  if (code !== undefined) return refuse(sentence(message), code);
+  // A proxy says so when the control plane behind it is away.
+  if (status >= 500) return silent(baseUrl, `HTTP ${status}`);
+  // It names the path that it does not know.
+  return refuse(status === 404 && path !== undefined ? `The control plane at ${baseUrl} is older than this command. Update it: factorify update` : notOurs);
+};
+
+export const makeControlPlane = (options: {
+  readonly baseUrl: string;
+  readonly workerToken: string;
+  readonly operatorToken: string;
+  readonly fetch?: ControlPlaneFetch | undefined;
+}) => {
+  const { workerToken, operatorToken } = options;
+  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+  const fetchFn: ControlPlaneFetch = options.fetch ?? fetch;
+  const client = makeControlPlaneClient({ baseUrl, fetch: fetchFn });
+  const bearer = (token: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
+  /** The token a use case asks for; an operator's call without an operator token sends the worker's, if any. */
+  const authFor = (auth: UseCaseContract["auth"]) => bearer(auth === "worker-bearer" ? workerToken : operatorToken || workerToken);
+
+  const call = <C extends UseCaseContract>(
+    entry: C,
+    input: C["input"]["Encoded"],
+    more: ControlPlaneCallOptions = {},
+  ): Effect.Effect<ControlPlaneReply, ControlPlaneClientError> =>
+    Effect.suspend(() =>
+      client.call(entry, input, { ...more, headers: { ...authFor(entry.auth), ...more.headers }, signal: more.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) }),
+    );
+
+  return {
+    baseUrl,
+    call,
+    /** A call whose answer is shown to a person: as text and decoded, or why there is none in words. */
+    ask: <C extends UseCaseContract, A, I>(
+      entry: C,
+      input: C["input"]["Encoded"],
+      answer: Schema.Codec<A, I>,
+      more?: ControlPlaneCallOptions,
+    ): Effect.Effect<Answered<A>, CommandFailure> =>
+      call(entry, input, more).pipe(
+        Effect.mapError((error) => inWords(baseUrl, error)),
+        Effect.flatMap(({ text, body }) =>
+          Schema.decodeUnknownEffect(answer)(body).pipe(
+            Effect.map((value) => ({ text, value })),
+            Effect.mapError(() => refuse(`What answers at ${baseUrl} is not a control plane of this version. Is the address right, and is it up to date?`)),
+          ),
+        ),
+      ),
+    /** Why nothing came of a call that this did not make. */
+    silent: (why: string) => silent(baseUrl, why),
+    /** The live events, as the control plane writes them. Whoever takes them has to read or cancel them. */
+    liveEvents: Effect.tryPromise({
+      try: (signal) => fetchFn(`${baseUrl}/v1/events`, { headers: authFor("tailscale-operator"), signal }),
+      catch: (cause) => silent(baseUrl, cause instanceof Error ? cause.message : String(cause)),
+    }).pipe(
+      Effect.timeoutOrElse({ duration: CALL_TIMEOUT_MS, orElse: () => Effect.fail(silent(baseUrl, "it took too long")) }),
+      Effect.flatMap(({ ok, status, body }) =>
+        ok && body
+          ? Effect.succeed(body)
+          : Effect.promise(async () => body?.cancel()).pipe(
+              Effect.andThen(Effect.fail(status >= 500 ? silent(baseUrl, `HTTP ${status}`) : refuse(`${baseUrl} does not let its events be followed (HTTP ${status}).`))),
+            ),
+      ),
+    ),
+  };
+};
+
+export type ControlPlane = ReturnType<typeof makeControlPlane>;

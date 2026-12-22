@@ -7,7 +7,8 @@ import { Effect } from "effect";
 import type { RunActivity } from "@factorify/factory-runs";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
 import type { ExecutionRepo } from "../db/execution-repo";
-import type { RunRow } from "../db/rows";
+import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
+import { waitingReviews } from "../diagnosis/waiting-reviews";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";
 import type { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, refuse, useCase } from "../use-case";
@@ -17,7 +18,7 @@ import { RunIdInput } from "../catalog/runs";
 const noSuchRun = (runId: string): ControlPlaneError => refuse("not_found", `Run "${runId}" not found`);
 
 /** The run, or not_found: every run route answers 404 for a run that does not exist. */
-export const requireRun = (execRepo: ExecutionRepo, runId: string): Effect.Effect<RunRow, ControlPlaneError> =>
+export const requireRun = (execRepo: ExecutionRepo, runId: string) =>
   execRepo.getRun(runId).pipe(Effect.flatMap((run) => (run ? Effect.succeed(run) : Effect.fail(noSuchRun(runId)))));
 
 /**
@@ -156,6 +157,18 @@ export const reviewRun = useCase({
       const { annotations } = yield* deps.annotations.list({ runId }, { limit: MOST_ANNOTATIONS });
       return { ...subject, annotations, settings: yield* deps.reviewSettings.get(subject.run.factoryId) };
     }).pipe(Effect.mapError(fromDomainError)),
+});
+
+export const diagnoseRun = useCase({
+  ...contract.diagnoseRun,
+  deps: ["db", "configStore", "execRepo", "workerRegistry", "instrumentation"],
+  run: (deps, { runId }) => requireRun(deps.execRepo, runId).pipe(Effect.flatMap((run) => diagnose(deps, run))),
+});
+
+export const listWaitingReviews = useCase({
+  ...contract.listWaitingReviews,
+  deps: ["db", "execRepo", "workflow"],
+  run: (deps, { factoryId }) => waitingReviews(deps, factoryId),
 });
 
 export const spawnChildRun = useCase({
@@ -347,6 +360,8 @@ export const runUseCases = [
   getRunHierarchy,
   listRunEntries,
   reviewRun,
+  diagnoseRun,
+  listWaitingReviews,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

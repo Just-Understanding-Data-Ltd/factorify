@@ -3,7 +3,7 @@
  * DDL reject UPDATE and DELETE), one row per event id, read back newest first by keyset paging.
  * Announcing a recorded event is the caller's job; `record` says whether the event was new.
  */
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -23,7 +23,8 @@ export interface FactoryEventPosition {
 }
 
 export interface FactoryEventFilter {
-  readonly eventType?: string | undefined;
+  /** Events of any of these types; of every type when absent. */
+  readonly eventTypes?: ReadonlyArray<string> | undefined;
   readonly runId?: string | undefined;
   readonly factoryId?: string | undefined;
   readonly workerId?: string | undefined;
@@ -107,7 +108,7 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
         .from(factoryEvents)
         .where(
           and(
-            filter.eventType ? eq(factoryEvents.event_type, filter.eventType) : undefined,
+            filter.eventTypes ? inArray(factoryEvents.event_type, [...filter.eventTypes]) : undefined,
             filter.runId ? eq(factoryEvents.run_id, filter.runId) : undefined,
             filter.factoryId ? eq(factoryEvents.factory_id, filter.factoryId) : undefined,
             filter.workerId ? eq(factoryEvents.worker_id, filter.workerId) : undefined,

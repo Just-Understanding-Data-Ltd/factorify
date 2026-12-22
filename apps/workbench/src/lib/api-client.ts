@@ -24,7 +24,7 @@ import {
   BenchmarkSuiteCreatedSchema,
   BenchmarkSuiteDetailViewSchema,
   BenchmarkSuiteSummarySchema,
-  ControlPlaneConfigSnapshotSchema,
+  ConfigResponseSchema,
   CreateBanditArmResponseSchema,
   DashboardAnalyticsSchema,
   EventsPageSchema,
@@ -61,6 +61,8 @@ const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSch
 const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) });
 const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
 const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
+/** Without a version from a control plane that is older than this page. */
+const HealthResponse = Schema.Struct({ version: Schema.optionalKey(Schema.String) });
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
@@ -173,8 +175,9 @@ const makeClient = () => {
           runs: call(RunsPageDataSchema, cp.runTelemetry.listRuns, { limit: "12" }),
           analytics: call(DashboardAnalyticsSchema, cp.studio.getAnalytics, {}),
           runtime: call(Schema.Struct({ runtime: Schema.NullOr(RuntimeMetricsSchema) }), cp.studio.getRuntimeMetrics, {}),
-          config: call(Schema.Struct({ config: ControlPlaneConfigSnapshotSchema }), cp.studio.getConfig, {}),
+          config: call(ConfigResponseSchema, cp.studio.getConfig, {}),
           spend: call(SpendResponse, cp.studio.getSpend, {}),
+          health: call(HealthResponse, cp.admin.checkHealth, {}),
         },
         { concurrency: "unbounded" },
       ).pipe(
@@ -189,6 +192,8 @@ const makeClient = () => {
           analytics: r.analytics,
           runtime: r.runtime.runtime,
           config: r.config.config,
+          configWarnings: r.config.warnings ?? [],
+          version: r.health.version ?? null,
           spendTodayMillicents: r.spend.summary.dailyUtcMillicents,
         })),
       ),

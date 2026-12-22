@@ -1,0 +1,218 @@
+/** What the diagnosis of the whole system says, over a control plane that is brought into each state. */
+import { Effect, Schema } from "effect";
+import { expect, it } from "vitest";
+import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { sweepControlPlane } from "../maintenance";
+import { later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
+import { SystemDiagnosisSchema } from "../schemas-diagnosis";
+import type { ControlPlaneDeps } from "../use-case";
+import { execute, fixedConfigStore } from "../use-cases/testing";
+
+useWorkflowTest();
+
+const VERSION = "1.4.0+0a1b2c3";
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const diagnose = (deps: ControlPlaneDeps = t.deps) =>
+  execute(deps, "admin.diagnose", {}).pipe(Effect.map(({ output }) => Schema.decodeUnknownSync(SystemDiagnosisSchema)(output)));
+/** The checks with one of these codes, without the times beside them. */
+const checks = (codes: ReadonlyArray<string>, deps?: ControlPlaneDeps) =>
+  diagnose(deps).pipe(
+    Effect.map((diagnosis) =>
+      diagnosis.checks.filter(({ code }) => codes.includes(code)).map(({ code: _code, since: _since, until: _until, ...check }) => check),
+    ),
+  );
+const test = <A, E>(name: string, body: () => Effect.Effect<A, E>) => it(name, () => Effect.runPromise(Effect.suspend(body)));
+
+const register = (workerId: string, over: object = {}) =>
+  execute(t.deps, "workers.register", {
+    workerId,
+    hostSlug: "studio",
+    name: workerId,
+    capabilities: [],
+    workflows: ["article@1"],
+    version: VERSION,
+    caller: "worker",
+    ...over,
+  });
+const backedUp = (r2Key: string) => t.deps.instrumentation.emit({ eventType: "backup_completed", actor: "operator", payload: { integrityOk: true, r2Key, prunedCount: 0 } });
+const setQueue = (columns: string) => t.db.raw.exec(`UPDATE queues SET ${columns} WHERE id = 'default'`);
+const withR2 = (): ControlPlaneDeps => ({ ...t.deps, r2Config: { accountId: "a", bucket: "b", accessKeyId: "k", secretAccessKey: "s" } });
+
+test("says of a system that lacks nothing how each part is, and that nothing needs doing", () => Effect.gen(function* () {
+  yield* register("w1", { workflows: ["article@1", "news@2"] });
+  yield* backedUp("local");
+  yield* t.push("r1");
+  yield* t.push("r2");
+  yield* t.take("r1");
+  later(MINUTE);
+  const { checks: all, ...rest } = yield* diagnose();
+  expect(all.map(({ text }) => text)).toEqual([
+    "The control plane runs 1.4.0+0a1b2c3.",
+    "The workbench's page is built.",
+    "Every setting in config.toml is in use.",
+    "w1 (studio) is online, runs 1.4.0+0a1b2c3 and has article@1 and news@2.",
+    "Every queue is open, with 1 run under way and 1 waiting.",
+    "No alert is open.",
+    "The database was last backed up 1 minute ago, on the control plane's machine only. Without R2 that does not happen by itself.",
+  ]);
+  expect(all.filter(({ todo }) => todo !== undefined)).toEqual([]);
+  expect(rest).toEqual({
+    version: VERSION,
+    pageBuilt: true,
+    workers: [{ workerId: "w1", host: "studio", version: VERSION, status: "online", lastHeartbeatAt: "2026-06-01T12:00:00.000Z" }],
+    lastBackupAt: "2026-06-01T12:00:00.000Z",
+  });
+}));
+
+test("says that the page is not built, and that files were changed after the commit", () => Effect.gen(function* () {
+  const deps: ControlPlaneDeps = { ...t.deps, build: { version: `${VERSION}.changed`, pageBuilt: () => false } };
+  expect(yield* checks(["version", "page"], deps)).toEqual([
+    { text: "The control plane runs 1.4.0+0a1b2c3.changed: files were changed after that commit." },
+    {
+      text: "The workbench's page is not built, so a browser only gets a note that says so.",
+      todo: "Build it in the control plane's checkout: pnpm --filter @factorify/workbench build",
+    },
+  ]);
+}));
+
+test("lists what config.toml says to no effect, and that it was changed since it was read", () => Effect.gen(function* () {
+  const warnings = [
+    { line: 4, setting: "control_plane.port", message: "control_plane.port does nothing: set FACTORIFY_PORT." },
+    { line: 9, setting: "extra", message: "[extra] is read by nothing." },
+  ];
+  const store = fixedConfigStore();
+  const deps: ControlPlaneDeps = {
+    ...t.deps,
+    configStore: { ...store, getReading: () => ({ config: defaultFactorifyConfig, warnings, queueSettings: [] }), isOutdated: () => true },
+  };
+  expect(yield* checks(["settings", "settings_changed"], deps)).toEqual([
+    {
+      text: "2 settings in config.toml do nothing, or not what they say.",
+      details: ["line 4: control_plane.port does nothing: set FACTORIFY_PORT.", "line 9: [extra] is read by nothing."],
+      todo: "Change or delete those lines, and restart the control plane.",
+    },
+    { text: "config.toml was changed after the control plane read it.", todo: "Restart the control plane, so that the changes count." },
+  ]);
+}));
+
+test("says which workers are behind, draining, away or missing", () => Effect.gen(function* () {
+  yield* register("w3", { hostSlug: "mini" });
+  later(3 * DAY);
+  yield* sweepControlPlane(t.deps, new Date());
+  yield* register("w1", { version: "1.3.0+fffffff" });
+  yield* register("w2", { hostSlug: "tower" });
+  yield* execute(t.deps, "workers.drain", { workerId: "w2", caller: "operator" });
+  expect(yield* checks(["worker", "no_worker"])).toEqual([
+    { text: "w2 (tower) is draining: it takes nothing new until it is started again.", todo: "Start it again on its machine: factorify worker start" },
+    {
+      text: "w3 (mini) is offline: it was last heard from 3 days ago, and ran 1.4.0+0a1b2c3.",
+      todo: "Start it again on its machine with factorify worker start, or forget it: factorify cp workers.deregister --workerId w3",
+    },
+    {
+      text: "w1 (studio) is online, but runs 1.3.0+fffffff while the control plane runs 1.4.0+0a1b2c3.",
+      todo: "Update the one that is behind, on its machine: factorify update",
+    },
+  ]);
+  t.db.raw.exec("DELETE FROM workers");
+  expect(yield* checks(["worker", "no_worker"])).toEqual([{ text: "No worker is registered, so no run is carried out.", todo: "Start one: factorify worker start" }]);
+}));
+
+test("groups the queued runs that no online worker can take, by what is missing", () => Effect.gen(function* () {
+  const film = yield* t.begin("film");
+  yield* film.elsewhere("render", ["gpu", "editor"]);
+  yield* register("w1", { capabilities: ["gpu"] });
+  for (const runId of ["n1", "n2", "n3", "n4"]) yield* t.push(runId);
+  t.db.raw.exec(`UPDATE factory_runs SET manifest_json = '{"workflow":{"name":"news","version":3}}' WHERE id LIKE 'n%'`);
+  yield* t.push("fine");
+  expect(yield* checks(["runs_without_worker"])).toEqual([
+    {
+      text: "No online worker can take 5 queued runs.",
+      details: ["article@1: no worker that has it also offers editor (film)", "news@3: no worker has it (n1, n2, n3 and 1 more)"],
+      todo: "See more of one: factorify diagnose film",
+    },
+  ]);
+  later(3 * DAY);
+  yield* sweepControlPlane(t.deps, new Date());
+  expect(yield* checks(["runs_without_worker"])).toEqual([
+    { text: "6 runs are queued, and no worker is online to take them.", todo: "Start a worker: factorify worker start" },
+  ]);
+}));
+
+test("says which queues are stopped or slowed, and which of that needs doing something", () => Effect.gen(function* () {
+  const codes = ["queues", "queue_paused", "queue_draining", "queue_slowed", "queue_lowered"];
+  setQueue("status = 'paused'");
+  expect(yield* checks(codes)).toEqual([{ text: 'The queue "default" is paused. No run waits in it.' }]);
+  yield* t.push("r1");
+  expect(yield* checks(codes)).toEqual([
+    { text: 'The queue "default" is paused, and 1 run waits in it.', todo: "Resume it: factorify cp queues.resume --queueId default" },
+  ]);
+  setQueue("status = 'active', consecutive_failures = 3, last_failure_sig = 'provider_auth'");
+  expect(yield* checks(codes)).toEqual([
+    {
+      text: 'The queue "default" takes one run at a time: 3 runs in a row failed the same way (provider_auth). It speeds up again when a run passes.',
+      todo: "See why they failed: factorify cp runs.list --status failed --limit 5",
+    },
+  ]);
+  yield* reopen(mergeFactorifyConfig({ adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, enabled: true } }));
+  setQueue("cwnd = 2, last_signal = 'rate_limit'");
+  expect(yield* checks(codes)).toEqual([{ text: 'The queue "default" lowered its own limit to 2 of 8, last because of a rate limit.' }]);
+}));
+
+test("says that a spend cap stops everything for today, or one queue", () => Effect.gen(function* () {
+  yield* reopen(mergeFactorifyConfig({ spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] } }));
+  setQueue("spend_cap_millicents = 200000");
+  const first = yield* t.begin("r1");
+  yield* first.startStep("draw");
+  yield* first.finishStep("draw", ok(), { costMillicents: 600_000 });
+  yield* first.finish();
+  expect((yield* checks(["daily_cap", "queue_spent"])).map(({ text }) => text)).toEqual([
+    "Today's spend cap is reached: $6.00 of $5.00, with what the runs under way may still spend. Nothing starts before midnight UTC, in 12 hours.",
+    'The queue "default" has spent its cap for today: $6.00 of $2.00, with what its runs may still spend. It starts nothing before midnight UTC, in 12 hours.',
+  ]);
+}));
+
+test("lists the alerts nobody has acknowledged", () => Effect.gen(function* () {
+  const raise = (title: string) =>
+    t.deps.alerts.raiseDeduped({ dedupeKey: title, kind: "andon", severity: "warning", title, detail: `More about ${title}.`, fromAddress: "", cooldownMinutes: 1 });
+  const first = yield* raise("One");
+  later(HOUR);
+  const second = yield* raise("Two");
+  later(HOUR);
+  expect(yield* checks(["alerts"])).toEqual([
+    {
+      text: "2 alerts are open.",
+      details: [`Two: More about Two. (1 hour ago, ${second.id})`, `One: More about One. (2 hours ago, ${first.id})`],
+      todo: `Once one is dealt with: factorify cp alerts.acknowledge --alertId ${second.id}`,
+    },
+  ]);
+  yield* execute(t.deps, "alerts.acknowledge", { alertId: second.id });
+  expect((yield* checks(["alerts"]))[0]?.text).toBe("1 alert is open.");
+}));
+
+test("says when the last backup was, or that there is none", () => Effect.gen(function* () {
+  const now = "Make one now: factorify cp admin.backupDb";
+  const hourly = "For one every hour, set the R2 variables (docs/SETTINGS.md).";
+  expect(yield* checks(["backup"])).toEqual([{ text: "The database was never backed up, and without R2 that does not happen by itself.", todo: `${now}. ${hourly}` }]);
+  yield* backedUp("local");
+  later(8 * DAY);
+  expect(yield* checks(["backup"])).toEqual([
+    { text: "The database was last backed up 8 days ago, on the control plane's machine only. Without R2 that does not happen by itself.", todo: `${now}. ${hourly}` },
+  ]);
+}));
+
+test("expects a backup every hour once R2 is set, but not in the first hours after a start", () => Effect.gen(function* () {
+  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was never backed up. The first one comes an hour after the start." }]);
+  yield* backedUp("backups/sqlite/x.db");
+  later(HOUR);
+  expect(yield* checks(["backup"], withR2())).toEqual([{ text: "The database was last backed up 1 hour ago, to R2." }]);
+  later(2 * HOUR);
+  expect(yield* checks(["backup"], withR2())).toEqual([
+    {
+      text: "The database was last backed up 3 hours ago, to R2. That should happen every hour.",
+      todo: "See in the control plane's log why it fails, or try it now: factorify cp admin.backupDb",
+    },
+  ]);
+}));

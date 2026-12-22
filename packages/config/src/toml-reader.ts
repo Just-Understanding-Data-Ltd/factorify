@@ -1,0 +1,151 @@
+/** Reading the settings of a config.toml, and saying which of them do nothing. */
+import type { TomlDocument, TomlSetting, TomlTable, TomlValue } from "./toml.ts";
+
+export interface ConfigWarning {
+  /** The line of config.toml it is about, from 1. */
+  readonly line: number;
+  /** As in "storage.r2_bucket", or only the name of a table. */
+  readonly setting: string;
+  /** What does nothing, or what is used instead of what is written. */
+  readonly message: string;
+}
+
+const shown = (value: TomlValue): string => {
+  const text = typeof value === "string" || Array.isArray(value) ? JSON.stringify(value) : String(value);
+  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
+};
+
+const soUsed = (value: TomlValue): string => (value === null ? "so there is no limit" : `so ${shown(value)} is used`);
+
+const either = (choices: ReadonlyArray<string>): string => `${choices.slice(0, -1).map(shown).join(", ")} or ${shown(choices.at(-1) ?? "")}`;
+
+const headerOf = ({ name, isListed }: Pick<TomlTable, "name" | "isListed">): string => (isListed ? `[[${name}]]` : `[${name}]`);
+
+const asIs = <A>(value: A): A => value;
+
+export const between =
+  (min: number, max = Infinity) =>
+  (value: number): number =>
+    Math.min(max, Math.max(min, value));
+
+export const wholeBetween =
+  (min: number, max: number) =>
+  (value: number): number =>
+    Math.floor(between(min, max)(value));
+
+/**
+ * Hands out the settings of each table that is asked for. What nobody has asked for by the end does nothing,
+ * so there is no list of valid names to keep in step. `gone` says what does the work now of a setting that
+ * once did something.
+ */
+export const makeTomlReader = (document: TomlDocument, gone: ReadonlyMap<string, string>) => {
+  const warnings: Array<ConfigWarning> = [];
+  const read = new Set<TomlSetting>();
+  /** The tables that were asked for, and whether as [[one of several]]. */
+  const asked = new Map<string, boolean>();
+
+  const settingsOf = (table: string, settings: ReadonlyArray<TomlSetting>, headerLine?: number) => {
+    const warn = (key: string, line: number, what: string) => {
+      warnings.push({ line, setting: `${table}.${key}`, message: `${table}.${key} ${what}` });
+    };
+
+    const find = (key: string): TomlSetting | undefined => {
+      const written = settings.filter((setting) => setting.key === key);
+      const counts = written.at(-1);
+      for (const setting of written) {
+        if (counts && setting !== counts && !read.has(setting)) warn(key, setting.line, `is set again on line ${counts.line}, which counts.`);
+        read.add(setting);
+      }
+      return counts;
+    };
+
+    /** The value that is written, made fit for use, or the fallback when it is not of this kind. */
+    const take = <A extends TomlValue>(key: string, fallback: A, kind: string, pick: (value: TomlValue) => A | undefined, fit: (value: A) => A = asIs): A => {
+      const usual = fit(fallback);
+      const setting = find(key);
+      if (setting === undefined) return usual;
+      const { value, line } = setting;
+      const picked = pick(value);
+      if (picked === undefined) {
+        warn(key, line, `${value === null ? "has no value" : `must be ${kind}, not ${shown(value)}`}, ${soUsed(usual)}.`);
+        return usual;
+      }
+      const used = fit(picked);
+      if (used !== picked) warn(key, line, `cannot be ${shown(value)}, ${soUsed(used)}.`);
+      return used;
+    };
+
+    const asNumber = (value: TomlValue) => (typeof value === "number" ? value : undefined);
+    const asText = (value: TomlValue) => (typeof value === "string" ? value.trim() : undefined);
+
+    return {
+      number: (key: string, fallback: number, fit?: (value: number) => number): number => take(key, fallback, "a number", asNumber, fit),
+      /** Null is no limit. */
+      limit: (key: string, fallback: number | null): number | null =>
+        take(key, fallback, "a number", (value) => (value === null ? null : asNumber(value))),
+      flag: (key: string, fallback: boolean): boolean =>
+        take(key, fallback, "true or false", (value) => (typeof value === "boolean" ? value : undefined)),
+      text: (key: string, fallback: string, fit?: (value: string) => string): string => take(key, fallback, "text in quotes", asText, fit),
+      texts: (key: string, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
+        take(key, fallback, "a list in brackets", (value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : undefined)),
+      choice: <const Choice extends string>(key: string, choices: ReadonlyArray<Choice>, fallback: Choice): Choice =>
+        take(key, fallback, either(choices), (value) => choices.find((choice) => choice === value)),
+      /** Text without which the whole [[table]] means nothing. */
+      needed: (key: string): string | undefined => {
+        const text = asText(find(key)?.value ?? null);
+        if (text) return text;
+        const header = headerOf({ name: table, isListed: true });
+        warnings.push({ line: headerLine ?? 1, setting: table, message: `This ${header} does nothing without ${key} = "...".` });
+        for (const setting of settings) read.add(setting);
+        return undefined;
+      },
+      /** Where the setting is, when it is written at all. */
+      lineOf: (key: string): number | undefined => find(key)?.line,
+      /** Say of a setting that was read that it does nothing all the same. */
+      warn: (key: string, what: string): void => {
+        const setting = find(key);
+        if (setting) warn(key, setting.line, what);
+      },
+    };
+  };
+
+  const tablesNamed = (name: string, isListed: boolean): ReadonlyArray<TomlTable> => {
+    asked.set(name, isListed);
+    return document.tables.filter((table) => table.name === name && table.isListed === isListed);
+  };
+
+  const unread = (table: string, { key, line }: TomlSetting): ConfigWarning => {
+    const setting = `${table}.${key}`;
+    const now = gone.get(setting);
+    return { line, setting, message: now === undefined ? `${setting} does nothing: there is no such setting.` : `${setting} does nothing any more. ${now}` };
+  };
+
+  const unreadIn = (table: TomlTable): ReadonlyArray<ConfigWarning> => {
+    const { name, line, settings } = table;
+    const isListed = asked.get(name);
+    if (isListed === table.isListed) return settings.filter((setting) => !read.has(setting)).map((setting) => unread(name, setting));
+    if (settings.some(({ key }) => gone.has(`${name}.${key}`))) return settings.map((setting) => unread(name, setting));
+    const what = settings.length === 0 ? `${headerOf(table)} does nothing` : `${headerOf(table)} and what is under it do nothing`;
+    const why = isListed === undefined ? "there is no such table" : `write ${headerOf({ name, isListed })}`;
+    return [{ line, setting: name, message: `${what}: ${why}.` }];
+  };
+
+  return {
+    /** All that is written under [name]. */
+    table: (name: string) => settingsOf(name, tablesNamed(name, false).flatMap(({ settings }) => settings)),
+    /** Each [[name]] by itself. */
+    list: (name: string) => tablesNamed(name, true).map(({ settings, line }) => settingsOf(name, settings, line)),
+    /** What does nothing, or not what it says, by line. Ask once everything has been read. */
+    warnings: (): ReadonlyArray<ConfigWarning> =>
+      [
+        ...warnings,
+        ...document.loose.map(({ key, line }) => ({ line, setting: key, message: `${key} does nothing: it stands above the first table.` })),
+        ...document.unreadable.map(({ text, line }) => ({
+          line,
+          setting: text,
+          message: `${shown(text)} does nothing: a setting is written as name = value.`,
+        })),
+        ...document.tables.flatMap(unreadIn),
+      ].sort((one, other) => one.line - other.line),
+  };
+};

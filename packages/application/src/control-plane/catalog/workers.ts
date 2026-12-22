@@ -15,8 +15,9 @@ const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
 
 export const listWorkers = contract({
   id: "workers.list",
-  summary: "List every registered worker with its status and capacity.",
+  summary: "List every registered worker with its status, its capacity and the runs it holds. Callable by a worker or an operator.",
   auth: "tailscale-operator",
+  alsoFor: "workers",
   http: { method: "GET", path: "/v1/workers" },
   input: Schema.Struct({}),
 });
@@ -52,6 +53,15 @@ export const drainWorker = contract({
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/drain" },
+  input: WorkerIdInput,
+});
+
+export const resumeWorker = contract({
+  id: "workers.resume",
+  summary: "Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline. Callable by the worker or an operator.",
+  auth: "tailscale-operator",
+  alsoFor: "workers",
+  http: { method: "POST", path: "/v1/workers/:workerId/resume" },
   input: WorkerIdInput,
 });
 
@@ -135,4 +145,4 @@ export const finishRun = contract({
   input: Schema.Struct({ ...FinishRunInputSchema.fields, ...WorkerIdInput.fields }),
 });
 
-export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, askWait, leaveRun, finishRun] as const;
+export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, askWait, leaveRun, finishRun] as const;

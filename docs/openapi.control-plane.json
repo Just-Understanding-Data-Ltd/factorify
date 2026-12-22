@@ -2481,6 +2481,7 @@
               "worker_lease_renewed",
               "worker_lease_lost",
               "worker_drained",
+              "worker_resumed",
               "worker_deregistered",
               "worker_reclaimed",
               "worker_complete_retried",
@@ -4860,7 +4861,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Whether the control plane is up, and how many workers are online",
-        "description": "Returns live service readiness and active worker/queue/SSE counts.",
+        "description": "Returns live service readiness and active worker/queue/SSE counts. version is the code that is running: the package's version and the git commit, with .changed after it when tracked files were changed. pageBuilt says whether the workbench's page is there to serve.",
         "security": [
           {
             "operatorBearer": []
@@ -6216,7 +6217,7 @@
             "name": "eventType",
             "in": "query",
             "required": false,
-            "description": "Filter by canonical eventType (e.g. run_created, run_passed)",
+            "description": "Filter by canonical eventType, or several separated by commas (e.g. run_created,run_passed)",
             "schema": {
               "type": "string"
             }
@@ -6889,7 +6890,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Read the settings, without secrets",
-        "description": "Returns active Factorify config with all secrets/tokens redacted.",
+        "description": "Returns the settings in use, without storage paths or other host-only ones. `warnings` lists each line of config.toml that does not count as it is written, and what counts instead.",
         "security": [
           {
             "operatorBearer": []
@@ -8581,6 +8582,85 @@
         }
       }
     },
+    "/v1/runs/{runId}/diagnosis": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Say in plain words why a run is where it is: what it waits for, what keeps it from running or why it failed, and what to do about it.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/reviews": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "List the runs that wait for a person to decide, the longest first, with their score and the steps each may be sent back to.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
     "/v1/factories/{factoryId}/review-settings": {
       "get": {
         "tags": [
@@ -8940,6 +9020,74 @@
         "parameters": [
           {
             "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/diagnosis": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Say in plain words whether everything is set up: versions, the workbench's page, dead settings, workers, runs nobody can take, queues, alerts and backups. A check with a todo needs doing.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/resume": {
+      "post": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline. Callable by the worker or an operator.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
             "in": "path",
             "required": true,
             "schema": {

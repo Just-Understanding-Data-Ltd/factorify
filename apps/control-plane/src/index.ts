@@ -1,13 +1,15 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
-import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
+import { codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import {
+  configWarnings,
   type ControlPlaneError,
   controlPlaneUseCases,
   createConfigStore,
+  createConfiguredQueues,
   createSecretsCipher,
   loadVerticalPluginsFromDir,
   makeControlPlaneDeps,
@@ -21,13 +23,15 @@ import {
   type SqliteDb,
   sweepControlPlane,
 } from "@factorify/application/control-plane";
-import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
+import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
+import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
 import { handleTransportRoute } from "./routes-transport";
 import { makeUseCaseRouter } from "./use-case-http";
 import { makeUseCaseMcp } from "./use-case-mcp";
+import { makeWebPage } from "./web-page";
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 /**
@@ -40,18 +44,6 @@ const MAX_DISCARDED_BODY_BYTES = 64 * 1024 * 1024;
 const BODY_TIMEOUT = "120 seconds";
 /** How long any request may take to arrive: a worker's finished video over a slow link. */
 const REQUEST_TIMEOUT_MS = 30 * 60_000;
-
-const MIME_BY_EXT: Readonly<Record<string, string>> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".mp4": "video/mp4",
-  ".woff2": "font/woff2",
-};
 
 const endSseSafely = (res: ServerResponse): void => {
   try {
@@ -80,7 +72,10 @@ export interface ControlPlaneServerOptions {
   readonly host: string;
   readonly port: number;
   readonly verticalsDir?: string;
+  /** Where the workbench is built into. */
   readonly webDistDir?: string;
+  /** Which code this is, as `codeVersion` read it at the start. */
+  readonly version?: string;
   readonly allowedArtifactsRoot?: string;
   readonly workerBearerToken?: string;
   /** Asked of every operator request when set (FACTORIFY_OPERATOR_TOKEN); required beyond loopback. */
@@ -163,6 +158,11 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       opts.allowedArtifactsRoot ?? join(dirname(resolvedDbPath), "artifacts"),
     );
 
+    const page = makeWebPage(opts.webDistDir);
+    if (opts.webDistDir !== undefined && !page.isBuilt()) {
+      yield* Effect.logWarning(`The workbench is not built: there is no page in ${opts.webDistDir}. Build it with: ${BUILD_PAGE}`);
+    }
+
     const secretsCipher = yield* createSecretsCipher(opts.secretsKeyPath ?? (opts.dbPath === ":memory:" ? ":memory:" : undefined));
     const useCaseDeps = makeControlPlaneDeps({
       db,
@@ -174,6 +174,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(opts.resendApiKey ? { resendApiKey: opts.resendApiKey } : {}),
       ...(opts.r2Config ? { r2Config: opts.r2Config } : {}),
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
+      build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt },
     });
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     const tokens: ControlPlaneTokens = {
@@ -182,7 +183,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       // A lookup that fails admits nobody.
       accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
     };
-    const { execRepo, runtimeMetrics, backup: runBackup } = useCaseDeps;
+    const { runtimeMetrics, backup: runBackup } = useCaseDeps;
     // Seeds the built-in providers too.
     const providers = yield* useCaseDeps.providerCredentials.listProviders().pipe(
       Effect.mapError(({ code, message }) => refuse(code, message)),
@@ -191,43 +192,17 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, tokens);
     const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens);
 
-    yield* execRepo.ensureQueue("default", 4);
+    yield* createConfiguredQueues(useCaseDeps);
+    for (const { line, message } of yield* configWarnings(useCaseDeps)) {
+      yield* Effect.logWarning(`${resolvedConfigPath}, line ${line}: ${message}`);
+    }
     if (opts.verticalsDir) {
       yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
     }
 
-    const webDir = opts.webDistDir && existsSync(opts.webDistDir) ? realpathSync(opts.webDistDir) : undefined;
     const services = yield* Effect.context<never>();
     const runPromise = Effect.runPromiseWith(services);
     const runPromiseExit = Effect.runPromiseExitWith(services);
-
-    const serveStatic = (method: string, pathname: string, res: ServerResponse): boolean => {
-      if (!webDir || !existsSync(webDir)) return false;
-      // API and health paths never fall back to the workbench page: an unknown one is a JSON 404.
-      if (/^\/(?:v1|health)(?:\/|$)/.test(pathname)) return false;
-      let decoded: string;
-      try {
-        decoded = decodeURIComponent(pathname);
-      } catch {
-        return false;
-      }
-      const safeRel = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
-      const candidate = resolve(webDir, safeRel);
-      let target = join(webDir, "index.html");
-      if (candidate.startsWith(`${webDir}${sep}`) && existsSync(candidate) && statSync(candidate).isFile()) {
-        const realCand = realpathSync(candidate);
-        if (realCand.startsWith(`${webDir}${sep}`)) target = realCand;
-      }
-      if (!existsSync(target)) return false;
-      const buf = readFileSync(target);
-      res.writeHead(200, {
-        ...BASE_SECURITY_HEADERS,
-        "Content-Type": MIME_BY_EXT[extname(target)] ?? "application/octet-stream",
-        "Content-Length": String(buf.byteLength),
-      });
-      res.end(method === "HEAD" ? undefined : buf);
-      return true;
-    };
 
     const server = createServer((req, res) => {
       const reqStart = performance.now();
@@ -283,7 +258,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
 
         if (yield* handleRunAttachmentUpload(ctx, useCaseDeps)) return;
 
-        if ((method === "GET" || method === "HEAD") && serveStatic(method, url.pathname, res)) return;
+        if ((method === "GET" || method === "HEAD") && page.serve(method, url.pathname, res)) return;
         sendJson(res, 404, { error: "Not found", path: url.pathname });
       }).pipe(
         Effect.catch((err) =>
@@ -385,6 +360,7 @@ if (isMain) {
       configPath: process.env.FACTORIFY_CONFIG_PATH ?? CONTROL_PLANE_DEFAULTS.configPath,
       verticalsDir,
       webDistDir,
+      version: codeVersion(),
       ...(process.env.FACTORIFY_ARTIFACTS_ROOT ? { allowedArtifactsRoot: process.env.FACTORIFY_ARTIFACTS_ROOT } : {}),
       ...(process.env.FACTORIFY_WORKER_TOKEN ? { workerBearerToken: process.env.FACTORIFY_WORKER_TOKEN } : {}),
       ...(process.env.FACTORIFY_OPERATOR_TOKEN ? { operatorToken: process.env.FACTORIFY_OPERATOR_TOKEN } : {}),

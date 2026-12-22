@@ -12,7 +12,7 @@ export const eventSchema = contract({
 
 export const eventLog = contract({
   id: "events.log",
-  summary: "Page through the instrumentation event log, filtered by type, run, factory or worker.",
+  summary: "Page through the instrumentation event log, newest first, filtered by type (several with commas), run, factory or worker.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/events/log" },
   input: Schema.Struct({

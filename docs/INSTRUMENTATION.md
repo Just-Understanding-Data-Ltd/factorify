@@ -55,6 +55,7 @@
         "worker_lease_renewed",
         "worker_lease_lost",
         "worker_drained",
+        "worker_resumed",
         "worker_deregistered",
         "worker_reclaimed",
         "worker_complete_retried",

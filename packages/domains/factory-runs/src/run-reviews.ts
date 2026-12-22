@@ -10,7 +10,7 @@ import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type Revie
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
-import { entryWait, findEntry, listRunEntries, liveEntries } from "./run-entries";
+import { entryWait, findEntry, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
 import { isTerminalRunStatus } from "./run-state-machine";
 import { runInput } from "./run-version-pin";
 import { approvalGates, artifacts, runEnrichments } from "./schema";
@@ -142,10 +142,10 @@ const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUnderRevi
   if (!run) return undefined;
   const entries = listRunEntries(db, runId);
   const live = entries.filter(({ status }) => status !== "forgotten");
-  const steps = reviewSteps(live);
   const files = reviewFiles(db, runId, entries);
   const gate = waitingGate(db, runId);
-  const asked = gate ? findEntry(db, runId, gate.gate_id) : liveEntries(db, runId).filter(({ kind }) => kind === "review").at(-1);
+  const rows = liveEntries(db, runId);
+  const asked = gate ? findEntry(db, runId, gate.gate_id) : rows.filter(({ kind }) => kind === "review").at(-1);
   const wait = asked && entryWait(asked);
   const { show = null, page = null } = wait?.kind === "review" ? wait : {};
   return {
@@ -166,12 +166,11 @@ const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUnderRevi
       ? {
           approvalId: gate.id,
           name: gate.gate_id,
-          // Going back to a judge would only judge the same work again.
-          steps: steps.filter(({ kind }) => kind === "step" || kind === "child").map(({ name }) => name),
+          steps: placesToGoBack(rows),
           sendsBackTo: rewindTargetOf(db, gate) ?? null,
         }
       : null,
-    steps,
+    steps: reviewSteps(live),
     files,
     main: mainFiles(files, show, run.final_artifact_uri),
   };

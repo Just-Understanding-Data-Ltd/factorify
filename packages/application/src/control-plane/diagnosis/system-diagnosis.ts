@@ -1,0 +1,215 @@
+/** Whether everything is set up, in plain words, and what to do about what is not. It only reads. */
+import { Effect, Option, Schema } from "effect";
+import type { Alert } from "@factorify/audit";
+import type { ConfigWarning } from "@factorify/config";
+import type { FactoryEvent } from "@factorify/factory-runs";
+import type { Worker } from "@factorify/hosts";
+import { decodeStrings } from "@factorify/runtime";
+import { claimLimits } from "../claim-rules";
+import { configWarnings } from "../configured-queues";
+import type { ExecutionRepo, UnservedRuns } from "../db/execution-repo";
+import { queueRules } from "../queue-limit";
+import type { Finding, SystemDiagnosis } from "../schemas-diagnosis";
+import { type ControlPlaneDeps, fromDomainError } from "../use-case";
+import { ago, BUILD_PAGE, counted, listed, loweredBy, oneLine, sentence } from "../words";
+import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed } from "./parts";
+
+type Deps = Pick<
+  ControlPlaneDeps,
+  "configStore" | "execRepo" | "workerRegistry" | "instrumentation" | "alerts" | "runtimeMetrics" | "build" | "r2Config"
+>;
+type Queue = Effect.Success<ReturnType<ExecutionRepo["listQueues"]>>[number];
+
+const HOUR = 3_600_000;
+const WEEK = 7 * 24 * HOUR;
+
+/** At most `most` lines, and how many more there are. */
+const lines = (all: ReadonlyArray<string>, most = 10): ReadonlyArray<string> =>
+  all.length > most ? [...all.slice(0, most), `and ${all.length - most} more`] : all;
+
+const itself = ({ version, pageBuilt }: Deps["build"]): ReadonlyArray<Finding> => [
+  { code: "version", text: `The control plane runs ${version}${version.endsWith(".changed") ? ": files were changed after that commit." : "."}` },
+  pageBuilt()
+    ? { code: "page", text: "The workbench's page is built." }
+    : {
+        code: "page",
+        text: "The workbench's page is not built, so a browser only gets a note that says so.",
+        todo: `Build it in the control plane's checkout: ${BUILD_PAGE}`,
+      },
+];
+
+const settings = (warnings: ReadonlyArray<ConfigWarning>, isOutdated: boolean): ReadonlyArray<Finding> => {
+  const dead = warnings.length === 1 ? "1 setting in config.toml does nothing, or not what it says." : `${warnings.length} settings in config.toml do nothing, or not what they say.`;
+  return [
+    warnings.length === 0
+      ? { code: "settings", text: "Every setting in config.toml is in use." }
+      : {
+          code: "settings",
+          text: dead,
+          details: warnings.map(({ line, message }) => `line ${line}: ${message}`),
+          todo: "Change or delete those lines, and restart the control plane.",
+        },
+    ...(isOutdated
+      ? [{ code: "settings_changed", text: "config.toml was changed after the control plane read it.", todo: "Restart the control plane, so that the changes count." }]
+      : []),
+  ];
+};
+
+const oneWorker = (worker: Worker, version: string, now: number): Finding => {
+  const name = nameOf(worker);
+  const runs = worker.version ?? "an unknown version";
+  if (worker.status === "draining") return { code: "worker", ...isDraining(worker) };
+  if (worker.status === "offline") {
+    return {
+      code: "worker",
+      text: `${name} is offline: it ${lastHeardFrom(worker, now)}, and ran ${runs}.`,
+      todo: `Start it again on its machine with ${START_WORKER}, or forget it: factorify cp workers.deregister --workerId ${worker.worker_id}`,
+    };
+  }
+  const workflows = Option.getOrElse(decodeStrings(worker.workflows_json), () => []);
+  if (workflows.length === 0) {
+    return {
+      code: "worker",
+      text: `${name} is online, but has no workflow, so it carries out nothing.`,
+      todo: "Put a vertical in the verticals folder on its machine, and start it again.",
+    };
+  }
+  return worker.version === version
+    ? { code: "worker", text: `${name} is online, runs ${runs} and has ${listed(workflows)}.` }
+    : {
+        code: "worker",
+        text: `${name} is online, but runs ${runs} while the control plane runs ${version}.`,
+        todo: "Update the one that is behind, on its machine: factorify update",
+      };
+};
+
+const withoutWorker = (unserved: ReadonlyArray<UnservedRuns>): ReadonlyArray<Finding> => {
+  const [first] = unserved.flatMap(({ runIds }) => runIds);
+  if (first === undefined) return [];
+  const count = unserved.reduce((sum, { runIds }) => sum + runIds.length, 0);
+  const details = unserved.map(({ workflow, missing, runIds }) => {
+    const why = missing === undefined ? "no worker has it" : `no worker that has it also offers ${listed(missing)}`;
+    return `${workflow}: ${why} (${listed(runIds, 3)})`;
+  });
+  return [
+    {
+      code: "runs_without_worker",
+      text: `No online worker can take ${counted(count, "queued run")}.`,
+      details: lines([...details].sort()),
+      todo: `See more of one: factorify diagnose ${first}`,
+    },
+  ];
+};
+
+/** What is out of the ordinary about a queue. Only a queue that keeps runs waiting needs something done. */
+const oneQueue = (queue: Queue, repeatedFailures: number): Finding | undefined => {
+  const { id, status, queued, limit, max_concurrency, adapting, last_signal } = queue;
+  const its = `The queue "${id}"`;
+  if (status !== "active") {
+    const code = `queue_${status}`;
+    const waits = `${counted(queued, "run")} ${queued === 1 ? "waits" : "wait"} in it`;
+    return queued === 0
+      ? { code, text: `${its} is ${status}. No run waits in it.` }
+      : { code, text: `${its} is ${status}, and ${waits}.`, todo: resumeQueue(id) };
+  }
+  const slowed = whySlowed(queue, repeatedFailures);
+  if (slowed !== undefined) return { code: "queue_slowed", text: `${its} takes one run at a time: ${slowed}`, todo: WHY_THEY_FAIL };
+  if (!adapting || limit >= max_concurrency) return undefined;
+  const last = last_signal ? `, last because of ${loweredBy(last_signal)}` : "";
+  return { code: "queue_lowered", text: `${its} lowered its own limit to ${limit} of ${max_concurrency}${last}.` };
+};
+
+const allQueues = (queues: ReadonlyArray<Queue>, repeatedFailures: number): ReadonlyArray<Finding> => {
+  const unusual = queues.flatMap((queue) => oneQueue(queue, repeatedFailures) ?? []);
+  if (unusual.length > 0) return unusual;
+  const total = (count: (queue: Queue) => number) => queues.reduce((sum, queue) => sum + count(queue), 0);
+  const running = total((queue) => queue.running);
+  const queued = total((queue) => queue.queued);
+  return [{ code: "queues", text: `Every queue is open, with ${running === 0 ? "no run" : counted(running, "run")} under way and ${queued === 0 ? "none" : queued} waiting.` }];
+};
+
+const openAlerts = (alerts: ReadonlyArray<Alert>, now: number): Finding => {
+  const open = alerts.filter(({ acknowledged }) => acknowledged === 0);
+  const [latest] = open;
+  if (latest === undefined) return { code: "alerts", text: "No alert is open." };
+  return {
+    code: "alerts",
+    text: `${counted(open.length, "alert")} ${open.length === 1 ? "is" : "are"} open.`,
+    details: lines(
+      open.map(({ id, title, detail, created_at }) => `${title}: ${sentence(oneLine(detail))} (${ago(created_at, now)}, ${id})`),
+      NAMED,
+    ),
+    todo: `Once one is dealt with: factorify cp alerts.acknowledge --alertId ${latest.id}`,
+  };
+};
+
+const decodeBackup = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ r2Key: Schema.String })));
+
+/** With R2 the control plane makes one an hour after its start, and then every hour. */
+const lastBackup = (last: FactoryEvent | undefined, isHourly: boolean, upMs: number, now: number): Finding => {
+  const age = last === undefined ? Number.POSITIVE_INFINITY : now - Date.parse(last.occurred_at);
+  const isLocal = Option.getOrUndefined(decodeBackup(last?.payload_json))?.r2Key === "local";
+  const when = last === undefined ? "never backed up" : `last backed up ${ago(last.occurred_at, now)}, ${isLocal ? "on the control plane's machine only" : "to R2"}`;
+  if (isHourly) {
+    if (Math.min(age, upMs) > 2 * HOUR) {
+      return {
+        code: "backup",
+        text: `The database was ${when}. That should happen every hour.`,
+        todo: "See in the control plane's log why it fails, or try it now: factorify cp admin.backupDb",
+      };
+    }
+    return { code: "backup", text: `The database was ${when}.${last === undefined ? " The first one comes an hour after the start." : ""}` };
+  }
+  const byItself = "without R2 that does not happen by itself.";
+  return {
+    code: "backup",
+    text: `The database was ${when}${last === undefined ? `, and ${byItself}` : `. W${byItself.slice(1)}`}`,
+    ...(age > WEEK ? { todo: "Make one now: factorify cp admin.backupDb. For one every hour, set the R2 variables (docs/SETTINGS.md)." } : {}),
+  };
+};
+
+export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
+  const now = Date.now();
+  const config = deps.configStore.getConfig();
+  const rules = queueRules(config);
+  const { version } = deps.build;
+  const workers = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
+  const online = workers.filter(({ status }) => status === "online").map(({ worker_id }) => worker_id);
+  const queues = yield* deps.execRepo.listQueues(rules);
+  const queued = queues.reduce((sum, queue) => sum + queue.queued, 0);
+  const { dailyCap, refusals } = yield* deps.execRepo.explainQueues(
+    queues.map(({ id }) => id),
+    { ...claimLimits(config), now: new Date(now) },
+  );
+  const { events } = yield* deps.instrumentation.listEventsKeyset({ eventTypes: ["backup_completed"], limit: 1 });
+  const [backup] = events;
+  const waiting: Finding = {
+    code: "runs_without_worker",
+    text: `${counted(queued, "run")} ${queued === 1 ? "is" : "are"} queued, and no worker is online to take ${queued === 1 ? "it" : "them"}.`,
+    todo: `Start a worker: ${START_WORKER}`,
+  };
+  return {
+    version,
+    pageBuilt: deps.build.pageBuilt(),
+    checks: [
+      ...itself(deps.build),
+      ...settings(yield* configWarnings(deps), deps.configStore.isOutdated()),
+      ...workers.map((worker) => oneWorker(worker, version, now)),
+      ...(workers.length > 0 ? [] : [{ code: "no_worker", text: "No worker is registered, so no run is carried out.", todo: `Start one: ${START_WORKER}` }]),
+      ...(online.length > 0 ? withoutWorker(yield* deps.execRepo.unservedRuns(online)) : workers.length > 0 && queued > 0 ? [waiting] : []),
+      ...allQueues(queues, rules.repeatedFailures),
+      ...(dailyCap ? [reachedDailyCap(dailyCap, now)] : []),
+      ...[...refusals].flatMap(([id, refusal]) => (refusal.reason === "spent" ? [spentQueue(`The queue "${id}"`, id, refusal, now)] : [])),
+      openAlerts(yield* deps.alerts.list().pipe(Effect.mapError(fromDomainError)), now),
+      lastBackup(backup, deps.r2Config !== undefined, deps.runtimeMetrics.snapshot().uptimeSec * 1000, now),
+    ],
+    workers: workers.map((worker) => ({
+      workerId: worker.worker_id,
+      host: worker.host_slug,
+      version: worker.version,
+      status: worker.status,
+      lastHeartbeatAt: worker.last_heartbeat_at,
+    })),
+    lastBackupAt: backup?.occurred_at ?? null,
+  } satisfies SystemDiagnosis;
+});
