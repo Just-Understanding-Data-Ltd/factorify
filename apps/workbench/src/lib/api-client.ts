@@ -1,6 +1,5 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import {
-  contract,
   controlPlaneContracts as cp,
   type ControlPlaneCallOptions,
   type ControlPlaneClientError,
@@ -10,7 +9,8 @@ import {
 import { RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
 import { resolveApprovalBody } from "@wb/domain/approval";
 import { WorkbenchApiError } from "@wb/domain/errors";
-import { pinnedWorkflow } from "@wb/domain/run-entries";
+import { pinnedWorkflow, shownForReview } from "@wb/domain/run-entries";
+import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
   AlertRowSchema,
@@ -67,15 +67,6 @@ const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) })
 const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
 
 type Input<C extends UseCaseContract> = C["input"]["Encoded"];
-
-/** A typed workflow's journal. Use the catalog's own contract once it has one. */
-const runEntries = contract({
-  id: "runs.entries",
-  summary: "Read the entries a typed workflow's run has made so far.",
-  auth: "tailscale-operator",
-  http: { method: "GET", path: "/v1/runs/:runId/entries" },
-  input: Schema.Struct({ runId: Schema.String }),
-});
 
 const toWorkbenchError = (path: string) => (error: ControlPlaneClientError) =>
   new WorkbenchApiError({
@@ -153,7 +144,7 @@ const makeClient = () => {
   const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
   const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
-  const listRunEntries = (runId: string) => call(EntriesResponse, runEntries, { runId }).pipe(Effect.map((r) => r.entries));
+  const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
   return {
     loadDashboard: () =>
@@ -213,13 +204,19 @@ const makeClient = () => {
         return { latest };
       }),
     getRunDetail: (runId: string) =>
-      Effect.all(
-        {
-          detail: call(RunDetailResponseSchema, cp.runs.getRun, { runId }),
-          enrich: call(Schema.Struct({ enrichments: Schema.Array(RunEnrichmentRowSchema) }), cp.enrichments.listRunEnrichments, { runId }),
-        },
-        { concurrency: "unbounded" },
-      ).pipe(Effect.map(({ detail, enrich }): RunDetailData => ({ ...detail, enrichments: enrich.enrichments }))),
+      Effect.gen(function* () {
+        const { detail, enrich } = yield* Effect.all(
+          {
+            detail: call(RunDetailResponseSchema, cp.runs.getRun, { runId }),
+            enrich: call(Schema.Struct({ enrichments: Schema.Array(RunEnrichmentRowSchema) }), cp.enrichments.listRunEnrichments, { runId }),
+          },
+          { concurrency: "unbounded" },
+        );
+        const inReview = detail.run.status === RUN_WAITING_FOR_HUMAN && pinnedWorkflow(detail.run.manifest_json) !== null;
+        const toReview = inReview ? shownForReview(yield* listRunEntries(runId)) : [];
+        const data: RunDetailData = { ...detail, enrichments: enrich.enrichments, toReview };
+        return data;
+      }),
     uploadAttachment,
     saveWorkflowView: (factoryId: string, config: WorkflowDetailViewConfig) =>
       call(ApiAckResponseSchema, cp.factories.saveWorkflowView, { ...config, factoryId }),

@@ -2,6 +2,7 @@ import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
+import { JsonViewer } from "@wb/components/shared/json-viewer";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -84,7 +85,7 @@ const keyboardStream: Stream.Stream<string> = Stream.callback<string>((queue) =>
   ),
 );
 
-const AnnotateDetailPanel = Html.component({
+export const AnnotateDetailPanel = Html.component({
   name: "AnnotateDetailPanel",
   props: Schema.Struct({
     runId: Schema.String,
@@ -289,6 +290,7 @@ const AnnotateDetailPanel = Html.component({
               ),
             ),
             CardContent(h, { class: "space-y-3" }).children(
+              detail.toReview.map(({ name, text }) => JsonViewer(h, `To review: ${name}`, text).key(name)),
               h.div
                 .class("w-full h-[320px] sm:h-[420px] lg:h-[500px] rounded-xl bg-black border border-border/60 flex items-center justify-center overflow-hidden relative")
                 .attrs({ "data-fixed-media-stage": "true" })

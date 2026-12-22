@@ -463,6 +463,8 @@ export const RunDetailResponseSchema = Schema.Struct(runDetailFields);
 export const RunDetailDataSchema = Schema.Struct({
   ...runDetailFields,
   enrichments: Schema.Array(RunEnrichmentRowSchema),
+  /** What a typed workflow asks the reviewer to look at. */
+  toReview: Schema.Array(Schema.Struct({ name: Schema.String, text: Schema.String })),
 });
 export type RunDetailData = typeof RunDetailDataSchema.Type;
 

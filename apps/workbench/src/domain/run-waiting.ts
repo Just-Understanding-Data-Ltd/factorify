@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 import { type RunEntry, workflowKey } from "@tx-agent-kit/sdk/protocol";
 import { fmtDateTime, parseJsonSafe } from "../lib/format";
-import { currentEntries } from "./run-entries";
+import { currentEntries, valueText } from "./run-entries";
 import { isRunOver } from "./run-status";
 import type { RunRow, WorkerRow, WorkflowRun } from "./types";
 
@@ -13,9 +13,11 @@ export interface RunWait {
   /** The entry that waits, to look it up. */
   readonly entryName?: string;
   readonly childRunId?: string;
+  /** What a review asks the reviewer to look at. */
+  readonly show?: string;
 }
 
-const parseCapabilities = (json: string | null | undefined): ReadonlyArray<string> =>
+const parseNames = (json: string | null | undefined): ReadonlyArray<string> =>
   parseJsonSafe(Schema.Array(Schema.String), json, []);
 
 const waitText = (entry: RunEntry): string => {
@@ -38,7 +40,7 @@ const listInWords = new Intl.ListFormat("en", { type: "conjunction" });
 
 const waitForWorker = (needs: ReadonlyArray<string>, able: ReadonlyArray<WorkerRow>): RunWait => {
   const having = able.filter((worker) => {
-    const has = parseCapabilities(worker.capabilities_json);
+    const has = parseNames(worker.capabilities_json);
     return needs.every((need) => has.includes(need));
   });
   const worker = `A worker with ${listInWords.format(needs)}`;
@@ -63,12 +65,13 @@ export const describeWaits = (
       stuck: false,
       entryName: entry.name,
       ...(entry.childRunId === null ? {} : { childRunId: entry.childRunId }),
+      ...(entry.show === undefined ? {} : { show: valueText(entry.show) }),
     }));
   if (run.status === "running") return waits;
 
   const key = workflowKey(workflow);
-  const able = workers.filter((worker) => worker.status === "online" && (worker.workflows ?? []).includes(key));
-  const needs = parseCapabilities(run.required_capabilities);
+  const able = workers.filter((worker) => worker.status === "online" && parseNames(worker.workflows_json).includes(key));
+  const needs = parseNames(run.required_capabilities);
   if (able.length === 0) {
     const also = needs.length === 0 ? "" : `, and the next step needs ${listInWords.format(needs)}`;
     return [...waits, { text: `No online worker runs ${key}${also}`, stuck: true }];

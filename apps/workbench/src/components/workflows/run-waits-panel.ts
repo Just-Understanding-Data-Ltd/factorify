@@ -1,4 +1,5 @@
 import type { Html } from "effect/ui/html";
+import { JsonViewer } from "@wb/components/shared/json-viewer";
 import type { RunWait } from "@wb/domain/run-waiting";
 import { cn } from "@wb/lib/utils";
 
@@ -23,7 +24,7 @@ export const RunWaitsPanel = <Msg>(
     )
     .children(
       h.div.class("text-[10px] font-medium uppercase tracking-wider text-muted-foreground").children("Waiting for"),
-      opts.waits.map(({ text, stuck: needsHelp, entryName, childRunId }) =>
+      opts.waits.map(({ text, stuck: needsHelp, entryName, childRunId, show }) =>
         h.div.key(text).class("flex flex-wrap items-center gap-2").children(
           h.span.class(needsHelp ? "text-rose-200" : "text-foreground").children(text),
           childRunId !== undefined
@@ -39,6 +40,7 @@ export const RunWaitsPanel = <Msg>(
                   .on("click", () => opts.onSelectEntry(entryName))
                   .children("Show")
               : null,
+          show === undefined ? null : JsonViewer(h, "To review", show, { class: "basis-full" }),
         ),
       ),
     );

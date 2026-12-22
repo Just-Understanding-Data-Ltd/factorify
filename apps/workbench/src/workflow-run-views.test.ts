@@ -5,13 +5,14 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
 import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
-import type { FactoryRow, WorkflowHierarchyData } from "./domain/types";
+import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
 import { entry, stageRunData, worker, workflowRunData } from "./testing/fixtures";
 import { openWorkbench } from "./testing/views";
 
 type Workbench = Awaited<ReturnType<typeof openWorkbench>>;
 let workbench: Workbench;
 let WorkflowDetailPage: typeof import("./pages/workflow-detail-page").WorkflowDetailPage;
+let AnnotateDetailPanel: typeof import("./pages/annotate-page").AnnotateDetailPanel;
 let FactoriesCard: typeof import("./components/shared/factories-card").FactoriesCard;
 let FactoryShape: typeof import("./components/shared/factories-card").FactoryShape;
 let ResumeRunCommand: typeof import("./queries").ResumeRunCommand;
@@ -22,6 +23,7 @@ let client: typeof import("./lib/api-client");
 beforeAll(async () => {
   workbench = await openWorkbench();
   ({ WorkflowDetailPage } = await workbench.ssrLoadModule("/src/pages/workflow-detail-page.ts"));
+  ({ AnnotateDetailPanel } = await workbench.ssrLoadModule("/src/pages/annotate-page.ts"));
   ({ FactoriesCard, FactoryShape } = await workbench.ssrLoadModule("/src/components/shared/factories-card.ts"));
   ({ ResumeRunCommand, SendWorkflowSignalCommand } = await workbench.ssrLoadModule("/src/queries/index.ts"));
   const { ControlPlaneClient, ControlPlaneClientLive } = await workbench.ssrLoadModule("/src/lib/api-client.ts");
@@ -68,6 +70,32 @@ const article: ReadonlyArray<RunEntry> = [
   entry("approve", 10, null, { kind: "review", status: "waiting" }),
 ];
 const waiting = workflowRunData(article, { run: { status: "sleeping" } });
+const reviewed: RunDetailData = {
+  run: { ...waiting.run, status: "waiting-human-review" },
+  childCount: 0,
+  artifacts: [],
+  sessions: [],
+  spans: [],
+  events: [],
+  activities: [],
+  messages: [],
+  enrichments: [],
+  toReview: [],
+  viewConfig: {
+    id: "v",
+    factoryId: "articles",
+    presetName: "Default",
+    tableColumns: [],
+    defaultFilters: { unannotatedOnly: true },
+    viewerPanels: [],
+    verdictActions: [],
+    visibleCriterionIds: [],
+    quickTags: [],
+    autoPlay: false,
+    autoAdvance: false,
+    mobileCompactMode: false,
+  },
+};
 
 describe("the page of a typed workflow's run", () => {
   it("names the workflow, and lists each entry with who did it and what came of it", () => {
@@ -103,7 +131,7 @@ describe("the page of a typed workflow's run", () => {
     open(waiting)
       .expect(panel).toHaveText(/The child run clip \(run_2\).*A review: approve/)
       .expect(text("No online worker runs article@1")).toBeAbsent();
-    open(workflowRunData([], { run: { status: "queued" }, workers: [worker("studio-1", { workflows: [] })] }))
+    open(workflowRunData([], { run: { status: "queued" }, workers: [worker("studio-1", { workflows_json: "[]" })] }))
       .expect(panel).toHaveText(/No online worker runs article@1/);
     open(workflowRunData([], { run: { status: "running" } })).expect(panel).toBeAbsent();
   });
@@ -123,6 +151,18 @@ describe("the page of a typed workflow's run", () => {
       .type(HtmlLocator.label("Note for draft-1"), "Shorter")
       .click(button("Rewind to draft-1"))
       .expectHas(rewind("draft-1", "Shorter"));
+  });
+
+  it("shows a reviewer what the workflow asks them to look at, beside the wait and in the entry", () => {
+    const review = (show: Schema.Json) => workflowRunData([entry("approve", 1, null, { kind: "review", status: "waiting", show })]);
+    open(review("The draft to approve"))
+      .expect(attr("data-run-waits")).toHaveText(/A review: approve.*To review.*The draft to approve/)
+      .click(row("approve@1"))
+      .expect(row("approve@1")).toExist();
+    open(review({ score: 91 })).expect(attr("data-run-waits")).toHaveText(/"score": 91/);
+    HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
+      .loaded("detail", { ...reviewed, toReview: [{ name: "approve", text: "The draft to approve" }] })
+      .expect(text("The draft to approve")).toExist();
   });
 
   it("offers the finished entries, not stages, to a reviewer who sends the run back", () => {
@@ -212,6 +252,15 @@ describe("the control plane client", () => {
     expect([...asked].sort()).toEqual(["/v1/runs/run_1/entries", "/v1/runs/run_1/hierarchy", "/v1/workers"]);
     const { latest } = await read((api) => api.getLatestWorkflowRun("articles"));
     expect(latest?.entries).toEqual(article);
+  });
+
+  it("reads what a reviewer is asked to look at with the run they annotate", async () => {
+    const { enrichments, toReview: _, ...detail } = reviewed;
+    const entries = [entry("approve", 1, null, { kind: "review", status: "waiting", show: { score: 91 } })];
+    vi.stubGlobal("fetch", (url: string) =>
+      Promise.resolve(Response.json(url.endsWith("/entries") ? { entries } : url.endsWith("/enrichments") ? { enrichments } : detail)),
+    );
+    expect((await read((api) => api.getRunDetail("run_1"))).toReview).toEqual([{ name: "approve", text: '{"score":91}' }]);
   });
 
   it("asks for no entries of a JSON-stage run", async () => {

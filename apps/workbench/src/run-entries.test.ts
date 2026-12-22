@@ -98,13 +98,13 @@ describe("what a run waits for", () => {
     const gpu = worker("studio-2", { capabilities_json: '["gpu","ffmpeg","agent"]' });
     expect(waits([], { run })).toEqual(["A worker with gpu and ffmpeg, and none is online"]);
     expect(waits([], { run, workers: [worker("studio-1"), gpu] })).toEqual(["A worker with gpu and ffmpeg: studio-2"]);
-    expect(waits([], { run, workers: [worker("studio-1"), { ...gpu, workflows: [] }] })).toEqual(["A worker with gpu and ffmpeg, and none is online"]);
+    expect(waits([], { run, workers: [worker("studio-1"), { ...gpu, workflows_json: "[]" }] })).toEqual(["A worker with gpu and ffmpeg, and none is online"]);
   });
 
   it("says when no online worker runs the workflow at its version", () => {
     const run = { status: "queued" };
     expect(waits([], { run })).toEqual([]);
-    for (const workers of [[], [worker("a", { status: "offline" })], [worker("a", { workflows: ["article@2"] })], [worker("a", { workflows: null })]]) {
+    for (const workers of [[], [worker("a", { status: "offline" })], [worker("a", { workflows_json: '["article@2"]' })]]) {
       expect(waits([], { run, workers })).toEqual(["No online worker runs article@1"]);
     }
     expect(waits([], { run: { ...run, required_capabilities: '["gpu"]' }, workers: [] })).toEqual([
