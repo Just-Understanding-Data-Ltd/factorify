@@ -4,6 +4,7 @@
  * needs only the facts in AcpAgent.
  */
 import { readFileSync } from "node:fs";
+import type { ContentBlock } from "@agentclientprotocol/sdk";
 import {
   type AgentProvider,
   checkSettings,
@@ -34,8 +35,8 @@ import {
   programSignIn,
   runProcess,
 } from "@tx-agent-kit/provider-core/node";
-import { Clock, Effect, Fiber, Option, type Schema } from "effect";
-import { type Connection, makeConnection, noAnswer } from "./connection";
+import { Clock, Effect, Fiber, Option } from "effect";
+import { type Connection, type Listener, makeConnection } from "./connection";
 import { optionFor, type PermissionPolicy, readWorkspaceOnly } from "./permissions";
 import { sessionsOf } from "./session";
 import { choicesOf, descriptorsOf, modelOption } from "./settings";
@@ -70,7 +71,7 @@ export interface AcpAgent {
 const SETUP_TIMEOUT = "60 seconds";
 /** Do no more than get ready within that time. */
 const gettingReady = <A>(displayName: string, work: Effect.Effect<A, TurnFailure>): Effect.Effect<A, TurnFailure> =>
-  Effect.timeoutOrElse(work, { duration: SETUP_TIMEOUT, orElse: () => Effect.fail(noAnswer(displayName, "while it was starting")) });
+  Effect.timeoutOrElse(work, { duration: SETUP_TIMEOUT, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });
 /** Reading every model's settings takes a request each, and a turn may be waiting for them. */
 const LISTING_TIME_MS = 30_000;
 const MAX_MODELS = 60;
@@ -86,16 +87,16 @@ const stoppedShort = (stopReason: string, log: TurnLog): TurnFailure | undefined
   return turnFailure("failed", `The agent stopped before it was done (${stopReason})`, { ...log.facts(), said });
 };
 
-const imageBlocks = (images: ReadonlyArray<TurnImage>): Effect.Effect<ReadonlyArray<Schema.JsonObject>, TurnFailure> =>
+const imageBlocks = (images: ReadonlyArray<TurnImage>): Effect.Effect<ReadonlyArray<ContentBlock>, TurnFailure> =>
   Effect.try({
-    try: () => images.map(({ path, mimeType }) => ({ type: "image", mimeType, data: readFileSync(path).toString("base64") })),
+    try: () => images.map(({ path, mimeType }): ContentBlock => ({ type: "image", mimeType, data: readFileSync(path).toString("base64") })),
     catch: (err) => turnFailure("failed", `Could not read an image for the prompt: ${String(err)}`),
   });
 
 /** Open the conversation, set it up and put the prompt to it. */
 const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updates: UpdateReader, log: TurnLog): Effect.Effect<TurnResult, TurnFailure> => {
   const { displayName } = agent.info;
-  const { ask, strange, greet, start, reopen, chooseModel, applySettings, applySafeguards } = sessionsOf(agent, link, log);
+  const { ask, understood, greet, start, reopen, chooseModel, applySettings, applySafeguards } = sessionsOf(agent, link, log);
 
   const prepare = gettingReady(displayName, Effect.gen(function* () {
     const can = yield* greet;
@@ -120,7 +121,8 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
         )
       : {};
     yield* applySafeguards(yield* applySettings(session, settings));
-    return { id: session.id, isNew: continued === undefined, prompt: [{ type: "text", text: request.prompt }, ...(yield* imageBlocks(images))] };
+    const words: ContentBlock = { type: "text", text: request.prompt };
+    return { id: session.id, isNew: continued === undefined, prompt: [words, ...(yield* imageBlocks(images))] };
   }));
 
   return Effect.gen(function* () {
@@ -134,9 +136,8 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
         return Fiber.await(answering).pipe(Effect.timeoutOption(GOODBYE));
       }),
     );
-    const ended = decodePromptEnd(answered);
-    if (Option.isNone(ended)) return yield* strange("session/prompt");
-    const short = stoppedShort(ended.value.stopReason, log);
+    const { stopReason } = yield* understood("session/prompt", decodePromptEnd(answered));
+    const short = stoppedShort(stopReason, log);
     if (short) return yield* short;
     const text = log.answer();
     return text ? { ...log.facts(), text } : yield* turnFailure("failed", `${displayName} ended without an answer`, log.facts());
@@ -148,7 +149,7 @@ const withProgram = <A>(
   agent: AcpAgent,
   { setup, host }: ProviderInstance,
   place: { readonly cwd: () => string; readonly log: TurnLog },
-  listener: Parameters<typeof makeConnection>[0],
+  listener: Listener,
   use: (link: Connection, cwd: string) => Effect.Effect<A, TurnFailure>,
 ): Effect.Effect<A, TurnFailure> =>
   Effect.gen(function* () {
@@ -194,12 +195,11 @@ const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResul
       request,
       { cwd: () => workspacePath, log },
       {
-        onNotice: (method, params) => {
-          const output = method === "session/update" ? updates.read(params) : undefined;
+        onUpdate: (params) => {
+          const output = updates.read(params);
           if (output) log.add(output);
         },
-        onRequest: (method, params) => {
-          if (method !== "session/request_permission" || params === undefined) return undefined;
+        onPermission: (params) => {
           const asked = Option.getOrUndefined(decodePermission(params));
           if (asked === undefined) return { outcome: { outcome: "cancelled" } };
           const tool = { ...updates.toolCall(asked.toolCall.toolCallId), ...asked.toolCall };
@@ -219,7 +219,7 @@ const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResul
 const listModels = (agent: AcpAgent, instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
   Effect.suspend(() => {
     const log = makeTurnLog(() => undefined);
-    return withProgram(agent, instance, { cwd: () => modelsFolder(instance.host), log }, { onNotice: () => undefined, onRequest: () => undefined }, (link, folder) =>
+    return withProgram(agent, instance, { cwd: () => modelsFolder(instance.host), log }, {}, (link, folder) =>
       Effect.gen(function* () {
         const { greet, start, choose } = sessionsOf(agent, link, log);
         const opened = yield* gettingReady(agent.info.displayName, Effect.andThen(greet, start(folder)));
