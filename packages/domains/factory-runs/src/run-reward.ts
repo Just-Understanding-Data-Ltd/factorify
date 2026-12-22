@@ -1,10 +1,10 @@
 /** What runs earn their arms, by the reward formula of their factory if it has one. Everything here joins the caller's transaction. */
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { type RewardFormula, RewardFormulaSchema, SCORE_METRIC } from "@tx-agent-kit/sdk/factory-settings";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { rewardOf } from "./metrics";
-import { runMetrics } from "./schema";
+import { factoryEvents, runMetrics } from "./schema";
 
 const FormulaRows = Schema.Array(Schema.Struct({ reward_json: Schema.NullOr(Schema.String) }));
 const decodeFormula = Schema.decodeUnknownOption(Schema.fromJsonString(RewardFormulaSchema));
@@ -21,18 +21,24 @@ interface PassedRun {
   readonly endedAt: string;
 }
 
+/** From the event log, which outlives the journal of a closed run. */
+const lastReplaced = (db: ControlPlaneSqlite, runId: string): string | null =>
+  db
+    .select({ at: max(factoryEvents.occurred_at) })
+    .from(factoryEvents)
+    .where(and(eq(factoryEvents.run_id, runId), sql`json_extract(${factoryEvents.payload_json}, '$.replacedWork') = 1`))
+    .get()?.at ?? null;
+
 const rewardBy = (db: ControlPlaneSqlite, formula: RewardFormula | undefined, { runId, ...run }: PassedRun): number => {
   const counted = formula?.metrics.map(({ metric }) => metric) ?? [];
-  const metrics =
-    counted.length === 0
-      ? []
-      : db
-          .select()
-          .from(runMetrics)
-          .where(and(eq(runMetrics.run_id, runId), inArray(runMetrics.metric_key, counted)))
-          .orderBy(asc(sql`rowid`))
-          .all();
-  return rewardOf(formula, { ...run, metrics });
+  if (counted.length === 0) return rewardOf(formula, { ...run, metrics: [], replacedAt: null });
+  const metrics = db
+    .select()
+    .from(runMetrics)
+    .where(and(eq(runMetrics.run_id, runId), inArray(runMetrics.metric_key, counted)))
+    .orderBy(asc(sql`rowid`))
+    .all();
+  return rewardOf(formula, { ...run, metrics, replacedAt: lastReplaced(db, runId) });
 };
 
 /** What a run earns its arm as it passes, from its score and the metrics that are in already. */

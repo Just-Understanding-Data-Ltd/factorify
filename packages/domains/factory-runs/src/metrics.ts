@@ -12,6 +12,8 @@ interface Known {
   readonly metrics: ReadonlyArray<Measurement>;
   /** When it passed. */
   readonly endedAt: string;
+  /** When it last went back to do finished work again. Null when it never did. */
+  readonly replacedAt: string | null;
 }
 
 const HOUR_MS = 3_600_000;
@@ -30,10 +32,16 @@ const isInWindow = ({ afterHours }: RewardTerm, { lag_hours, observed_at }: Meas
   return hours >= afterHours.from && hours <= afterHours.to;
 };
 
+/** Whether it was measured before the run's work was replaced. An unreadable time does not tell, so it counts. */
+const isOutdated = ({ observed_at }: Measurement, replacedAt: string | null): boolean =>
+  replacedAt !== null && Date.parse(observed_at) < Date.parse(replacedAt);
+
 /** The measurement a term goes by: the latest, and of two at once the one recorded last. */
-const latestFor = (term: RewardTerm, { metrics, endedAt }: Known): Measurement | undefined =>
+const latestFor = (term: RewardTerm, { metrics, endedAt, replacedAt }: Known): Measurement | undefined =>
   metrics
-    .filter((each) => each.metric_key === term.metric && Number.isFinite(each.value) && isInWindow(term, each, endedAt))
+    .filter(
+      (each) => each.metric_key === term.metric && Number.isFinite(each.value) && !isOutdated(each, replacedAt) && isInWindow(term, each, endedAt),
+    )
     .reduce<Measurement | undefined>((latest, each) => (latest && instant(latest.observed_at) > instant(each.observed_at) ? latest : each), undefined);
 
 const metricShare = ({ hitAt, fullMarkAt }: RewardTerm, { value, unit }: Measurement): number =>

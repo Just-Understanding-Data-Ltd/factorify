@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { Agent, judge, type JudgeOptions, type StepHandler, workflow } from "./index";
+import { verdictOf } from "./rubric";
 import { type TestAgent, testWorkflow } from "./testing";
 
 const run = Effect.runPromise;
@@ -97,6 +98,48 @@ describe("a judge that goes by criterion", () => {
       Effect.gen(function* () {
         const test = yield* judged({ criteria: [result("true", 100, true), result("clear", 51, true)] }, JSON.stringify(criteria.map((each) => ({ ...each, weight: 0 }))));
         expect(test.state()).toMatchObject({ value: { score: 75.5, blockers: 0 } });
+      }),
+    ));
+
+  // @spec INV-WF-044
+  it("rounds the exact mean, so that work at the pass mark passes", () => {
+    const scored = (weights: ReadonlyArray<number>, scores: ReadonlyArray<number>) => {
+      const rubric = weights.map((weight, place) => ({ id: `c${place}`, label: "", weight, hardBlocker: false }));
+      return verdictOf(rubric, scores.map((score, place) => result(`c${place}`, score, true)), 85);
+    };
+    // The mean is 84.95.
+    expect(scored([16, 11, 18, 8, 4, 3], [92, 78, 82, 84, 97, 77])).toMatchObject({ score: 85, passed: true });
+    expect(scored([1, 1], [85, 84.8])).toMatchObject({ score: 84.9, passed: false });
+    for (const size of [Number.MAX_VALUE, 1e300, 1e-300, Number.MIN_VALUE]) expect(scored([size, size, 0], [100, 80, 7]).score).toBe(90);
+    expect(scored([Number.MAX_VALUE, Number.MIN_VALUE], [100, 0]).score).toBe(100);
+
+    let seed = 1;
+    const pick = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    for (let turn = 0; turn < 20_000; turn++) {
+      const each = Array.from({ length: 2 + pick(5) }, () => ({ weight: 1 + pick(20), score: 70 + pick(31) }));
+      const total = each.reduce((sum, { weight }) => sum + weight, 0);
+      const earned = each.reduce((sum, { weight, score }) => sum + weight * score, 0);
+      // Rounded half up in whole numbers, where nothing is lost.
+      const exact = Math.floor((20 * earned + total) / (2 * total)) / 10;
+      expect(scored(each.map(({ weight }) => weight), each.map(({ score }) => score)).score).toBe(exact);
+    }
+  });
+
+  // @spec INV-WF-044
+  it("does not mind a space around an id, and gives back the rubric's own", () =>
+    run(
+      Effect.gen(function* () {
+        const rubric = JSON.stringify([{ ...criteria[0], id: "true" }, { ...criteria[1], id: "clear " }]);
+        for (const id of ["clear", "clear ", " clear"]) {
+          const test = yield* judged({ criteria: [result("true ", 100, true), result(id, 80, true)] }, rubric);
+          expect(test.asked()).toHaveLength(1);
+          expect(test.asked()[0]?.prompt).toContain("- clear: A newcomer can follow it");
+          expect(test.state()).toMatchObject({ value: { score: 95, criteria: [{ id: "true" }, { id: "clear " }] } });
+        }
+        const repeated = yield* judged({ criteria: [first, second, result(" clear", 10, false)] }, rubric);
+        expect(repeated.state()).toMatchObject({ status: "failed", error: { signature: "no_verdict" } });
+        const same = yield* judged({ criteria: good }, JSON.stringify([...criteria, { ...criteria[1], id: "clear " }]));
+        expect(same.state()).toMatchObject({ status: "failed", error: { signature: "rubric_unreadable" } });
       }),
     ));
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cancelRun } from "../use-cases/run-control";
 import { recordRunMetric } from "../use-cases/run-telemetry";
 import { resumeRun } from "../use-cases/runs";
-import { openWorkflowTest, T0, type WorkflowTest } from "./testing";
+import { failed, openWorkflowTest, T0, type WorkflowTest } from "./testing";
 
 let t: WorkflowTest;
 
@@ -28,8 +28,17 @@ const armReward = () => Number(arm()["reward_sum"]);
 const earned = (runId: string) => t.db.raw.prepare(`SELECT arm_reward FROM factory_runs WHERE id = ?`).get(runId)?.["arm_reward"];
 const earnedByAll = () => Number(t.db.raw.prepare(`SELECT COALESCE(SUM(arm_reward), 0) AS total FROM factory_runs WHERE arm_id = 'arm-1'`).get()?.["total"]);
 
-const metric = (runId: string, metricKey: string, value: number, observedAt?: string) =>
-  recordRunMetric.run(t.deps, { runId, metricKey, value, unit: metricKey === "score" ? "score" : "ratio", source: "manual", ...(observedAt ? { observedAt } : {}) });
+const metric = (runId: string, metricKey: string, value: number, observedAt?: string, lagHours?: number) =>
+  recordRunMetric.run(t.deps, {
+    runId,
+    metricKey,
+    value,
+    unit: metricKey === "score" ? "score" : "ratio",
+    source: "manual",
+    ...(observedAt ? { observedAt } : {}),
+    ...(lagHours === undefined ? {} : { lagHours }),
+  });
+const hourLater = Effect.sync(() => vi.setSystemTime(Date.now() + 3_600_000));
 const again = (runId: string) => resumeRun.run(t.deps, { runId, fromStage: "write" });
 
 /** Take up a queued run, and end it with this score; a score below 80 fails it. */
@@ -121,6 +130,69 @@ it("lets no measurement touch the arm of a factory without a formula, but its sc
   expect(arm()).toEqual({ trials: 1, successes: 1, reward_sum: 0.4 });
 })));
 
+// @spec INV-WF-045
+it("leaves out what was measured of work that was replaced since", () => Effect.runPromise(Effect.gen(function* () {
+  yield* useFormula({ scoreWeight: 0, metrics: [{ metric: "hold", weight: 1 }, { metric: "day", weight: 1, afterHours: { from: 20, to: 30 } }] });
+  yield* judged("r1", 90);
+  yield* hourLater;
+  const measuredAt = new Date().toISOString();
+  yield* metric("r1", "hold", 0);
+  yield* metric("r1", "day", 0.2, undefined, 24);
+  expect(armReward()).toBeCloseTo(0.1);
+  yield* hourLater;
+  yield* again("r1");
+  yield* hourLater;
+  yield* finish("r1", 100);
+  expect(armReward()).toBe(1);
+  // An old measurement that comes in late is still about the old work.
+  yield* metric("r1", "hold", 0, measuredAt);
+  expect(armReward()).toBe(1);
+  yield* metric("r1", "day", 0.6, undefined, 24);
+  expect(armReward()).toBeCloseTo(0.6);
+
+  // The journal of a closed run is deleted in time. What was replaced must stay known.
+  t.db.raw.exec("DELETE FROM workflow_journal");
+  yield* metric("r1", "hold", 0, measuredAt);
+  expect(armReward()).toBeCloseTo(0.6);
+  expect(armReward()).toBeCloseTo(earnedByAll());
+})));
+
+// @spec INV-WF-045
+it("leaves out what was measured before a reviewer sent the work back", () => Effect.runPromise(Effect.gen(function* () {
+  yield* useFormula(HALF);
+  yield* t.push("r1");
+  const first = yield* t.take("r1");
+  yield* first.step("write");
+  yield* first.ask({ kind: "review", name: "review" });
+  yield* first.waitFor("review");
+  yield* metric("r1", "hold", 0);
+  yield* hourLater;
+  yield* t.deps.workflow.resolveApprovalGate(yield* t.gate("r1", "review"), { decision: "rewind", rewindToStage: "write", reviewer: "ann" });
+  yield* finish("r1", 80);
+  expect(armReward()).toBeCloseTo(0.8);
+  yield* metric("r1", "hold", 0.4);
+  expect(armReward()).toBeCloseTo(0.6);
+})));
+
+// @spec INV-WF-045
+it("still counts what was measured of work that stands when only what failed is tried again", () => Effect.runPromise(Effect.gen(function* () {
+  yield* useFormula(HALF);
+  yield* t.push("r1");
+  const first = yield* t.take("r1");
+  yield* first.step("write");
+  yield* first.judge("judge", 80);
+  yield* first.startStep("announce");
+  yield* first.finishStep("announce", failed("no_answer"));
+  expect(yield* first.finish(failed("no_answer"))).toBe("failed");
+  yield* metric("r1", "hold", 0.4);
+  yield* hourLater;
+  yield* resumeRun.run(t.deps, { runId: "r1" });
+  const second = yield* t.take("r1");
+  yield* second.step("announce");
+  expect(yield* second.finish()).toBe("passed");
+  expect(armReward()).toBeCloseTo(0.6);
+})));
+
 // @spec INV-WF-041, INV-WF-045
 it("keeps the arm at the sum of what its runs earned through any order of events", () => Effect.runPromise(Effect.gen(function* () {
   let seed = 7;
@@ -137,6 +209,7 @@ it("keeps the arm at the sum of what its runs earned through any order of events
     if (act === "score") yield* metric(runId, "score", pick([0, 55, 100]));
     if (act === "formula") yield* useFormula(pick([null, HALF, { scoreWeight: 0, metrics: [{ metric: "clicks", weight: 3, fullMarkAt: 2 }, { metric: "hold", weight: 1, hitAt: 0.5 }] }]));
     if (act === "again") {
+      yield* hourLater;
       yield* again(runId);
       yield* finish(runId, pick([20, 85, 100]), metric(runId, "hold", pick([0.1, 0.7])));
     }
