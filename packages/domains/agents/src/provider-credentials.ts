@@ -1,6 +1,6 @@
 /**
  * Provider credentials on the control-plane SQLite database: the agent CLIs and API endpoints a
- * studio worker runs stages with, their encrypted BYOK keys and the OAuth sign-in flows a worker
+ * worker runs stages with, their encrypted BYOK keys and the OAuth sign-in flows a worker
  * drives. The caller hands in the cipher; plaintext keys reach only `resolveForWorker`, and no
  * view, log line or error carries a key or its ciphertext.
  */

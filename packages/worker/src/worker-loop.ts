@@ -25,7 +25,7 @@ const PLACING_TIMEOUT_MS = 1_000;
 
 const NO_WORKFLOWS: WorkflowRegistry = { keys: [], find: () => undefined };
 
-export interface StudioWorkerOptions {
+export interface WorkerLoopOptions {
   readonly controlPlaneUrl: string;
   readonly bearerToken: string;
   readonly workerId: string;
@@ -50,7 +50,7 @@ export interface StudioWorkerOptions {
   readonly completeRetryBaseMs?: number;
 }
 
-export const startStudioWorker = (opts: StudioWorkerOptions) =>
+export const startWorker = (opts: WorkerLoopOptions) =>
   Effect.gen(function* () {
     const client = makeControlPlaneClient({
       baseUrl: opts.controlPlaneUrl,
@@ -295,7 +295,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         yield* reportOwed("lease_lost", owed);
       }).pipe(
         // Whatever breaks outside the workflow is logged: it must never end the worker.
-        Effect.catchDefect((defect) => Effect.logError("Studio worker job step failed unexpectedly", String(defect))),
+        Effect.catchDefect((defect) => Effect.logError("A job step failed unexpectedly", String(defect))),
         Effect.ensuring(
           Effect.sync(() => {
             stopRenewing();

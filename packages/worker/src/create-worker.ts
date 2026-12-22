@@ -1,4 +1,4 @@
-/** A worker as a value: what a script, the CLI and this package's own program all start. */
+/** A worker as a value: what a script and `factorify worker start` both start. */
 import { hostname } from "node:os";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
@@ -12,7 +12,7 @@ import { makeControlPlaneClient, type WorkerClientError } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
-import { startStudioWorker } from "./worker-loop";
+import { startWorker } from "./worker-loop";
 
 /** Why a worker could not start; `message` says what to do about it. */
 export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("WorkerStartError", {
@@ -136,7 +136,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       return yield* Effect.scoped(
         Effect.gen(function* () {
           yield* Effect.acquireRelease(
-            startStudioWorker({
+            startWorker({
               controlPlaneUrl: url,
               bearerToken: options.token ?? "",
               workerId,

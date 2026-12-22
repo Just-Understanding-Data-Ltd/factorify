@@ -1,6 +1,6 @@
 /**
  * Runs: one run's detail and hierarchy, its sub-workflows, Temporal-style activities and
- * attachments, and resuming or forking it from a step. Studio workers record activities; an
+ * attachments, and resuming or forking it from a step. Workers record activities; an
  * operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";

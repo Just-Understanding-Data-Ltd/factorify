@@ -4,7 +4,7 @@
 
 ## Architecture
 
-- Every lifecycle transition across `control-plane`, `studio-worker`, `cli`, and `workbench` emits a schema-validated `FactoryEventEnvelope`.
+- Every lifecycle transition of the control plane, a worker (`studio-worker`), the CLI and the workbench emits a schema-validated `FactoryEventEnvelope`.
 - Events persist in the append-only SQLite `factory_events` table (guarded by `BEFORE UPDATE` / `BEFORE DELETE` immutability triggers) with composite keyset cursor indexes (`occurred_at DESC, event_id DESC`).
 - Every event with a `runId` automatically carries a deterministic W3C 32-hex `traceId` matching `run_spans` and OTLP exports.
 - Query live via `GET /v1/events/log?eventType=run_created&runId=...`, inspect the live Draft 2020-12 JSON Schema at `GET /v1/events/schema`, or ingest worker/UI events via `POST /v1/events/ingest`.

@@ -1,6 +1,6 @@
 /**
  * Run transcripts: the agent messages and live stream items of a run's sessions, and compacting
- * a session's context. Only the studio worker writes transcript items; an operator's message to
+ * a session's context. Only the worker writes transcript items; an operator's message to
  * the agent goes through `runs.resume`.
  */
 import { Effect } from "effect";

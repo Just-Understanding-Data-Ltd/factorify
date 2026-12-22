@@ -1,5 +1,5 @@
 /**
- * Providers: the agent CLIs and API endpoints a studio worker runs stages with. An operator adds,
+ * Providers: the agent CLIs and API endpoints a worker runs stages with. An operator adds,
  * edits and removes providers and signs them in; plaintext keys never leave the control plane
  * except to a worker holding the bearer token. Every change is audited and announced on the bus.
  */

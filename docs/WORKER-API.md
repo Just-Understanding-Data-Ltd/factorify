@@ -447,9 +447,9 @@ Response (200): `{"events":[],"hasMore":false,"nextCursor":null,"countsByType":[
 
 ### `POST /v1/events/ingest`
 
-**Ingest a standardized FactoryEventEnvelope from studio-worker, CLI, or Workbench** (Instrumentation & Events, auth: `worker-bearer`)
+**Ingest a standardized FactoryEventEnvelope from a worker, the CLI or the workbench** (Instrumentation & Events, auth: `worker-bearer`)
 
-Validates against FactoryEventEnvelopeSchema; requires Bearer auth when source is studio-worker.
+Validates against FactoryEventEnvelopeSchema; requires Bearer auth when source is `studio-worker` (any worker) or `cli`.
 
 - **Request Schema:** `FactoryEventEnvelope`
 

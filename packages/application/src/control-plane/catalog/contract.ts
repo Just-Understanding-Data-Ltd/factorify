@@ -7,7 +7,7 @@
 import { Option, Schema, SchemaGetter } from "effect";
 
 /**
- * Who may call a use case: a studio worker holding the bearer token, an operator on the tailnet,
+ * Who may call a use case: a worker holding the bearer token, an operator on the tailnet,
  * or an outside sender whose body the use case itself verifies against an HMAC signature.
  */
 export type ControlPlaneAuth = "worker-bearer" | "tailscale-operator" | "signed-webhook";

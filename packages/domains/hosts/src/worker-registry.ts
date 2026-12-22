@@ -1,5 +1,5 @@
 /**
- * The studio worker registry on the control-plane SQLite database: registration, heartbeats with a
+ * The worker registry on the control-plane SQLite database: registration, heartbeats with a
  * short rolling history, draining and removal. Claiming and lease reclaim run inside the caller's
  * transaction on factory_runs and use the free functions here for the worker side.
  */

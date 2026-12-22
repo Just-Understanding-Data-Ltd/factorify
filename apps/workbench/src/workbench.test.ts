@@ -163,7 +163,7 @@ describe("Factorify Effect UI Workbench domain logic", () => {
         artifact_sha256: "abc",
         transcript_text: null,
         tags_json: "[]",
-        // The shape the studio worker writes: JSON.stringify of MediaItemProbe[].
+        // The shape the worker writes: JSON.stringify of MediaItemProbe[].
         items_json: JSON.stringify([
           { index: 0, filename: "slide-1.png", mediaKind: "image", mimeType: "image/png", sizeBytes: 2048, width: 1080, height: 1350, aspectRatioCategory: "4:5", hasVideo: false, hasAudio: false },
           { index: 1, filename: "slide-2.png", mediaKind: "image", mimeType: "image/png", sizeBytes: 4096, width: 1080, height: 1350, aspectRatioCategory: "4:5", hasVideo: false, hasAudio: false },

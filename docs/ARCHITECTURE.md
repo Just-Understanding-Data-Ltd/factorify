@@ -22,9 +22,8 @@ packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true
 apps/control-plane        HTTP routes, MCP and the workbench's files
-apps/studio-worker        Starts a worker from the environment, as a service
 apps/workbench            The web interface, written with effect/ui
-apps/cli                  The factorify command
+apps/cli                  The factorify command, which also starts a worker
 verticals/<name>          Your own factories, git-ignored apart from the example
 ```
 

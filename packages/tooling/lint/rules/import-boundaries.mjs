@@ -24,7 +24,7 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/media-elevenlabs",
   // The control plane's application layer: its store and every use case. Server only.
   "@tx-agent-kit/application/control-plane",
-  // What the studio worker needs to execute claimed runs, without the store.
+  // What the worker needs to execute claimed runs, without the store.
   "@tx-agent-kit/application/control-plane/worker",
   // The worker, which apps start. It reaches the control plane over HTTP only.
   "@tx-agent-kit/worker",

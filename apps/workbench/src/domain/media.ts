@@ -3,7 +3,7 @@ import { parseJsonSafe } from "../lib/format";
 import type { ArtifactRow, RunEnrichmentRow, RunRow } from "./types";
 
 /**
- * One item of the core-media-probe enrichment's items_json, as the studio worker writes it
+ * One item of the core-media-probe enrichment's items_json, as the worker writes it
  * (packages/domains/factory-runs MediaItemProbe).
  */
 const ProbedMediaItemSchema = Schema.Struct({

@@ -9,7 +9,7 @@ import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core
  * declarations list the columns only, and a Drizzle baseline migration would have to add the direction.
  */
 
-/** A studio worker: its host, capacity, last reported resources and liveness. */
+/** A worker: its host, capacity, last reported resources and liveness. */
 export const workers = sqliteTable("workers", {
   worker_id: text("worker_id").primaryKey(),
   host_slug: text("host_slug").notNull(),

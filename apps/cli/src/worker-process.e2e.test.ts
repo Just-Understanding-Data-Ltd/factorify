@@ -10,41 +10,50 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const { tempDir, openLab, fakeClaude } = e2e();
 const CLI = fileURLToPath(new URL("./factorify-cli.ts", import.meta.url));
 
-const killing: Array<() => Promise<void>> = [];
+const killing: Array<() => Promise<object>> = [];
 afterEach(async () => {
   for (const kill of killing.splice(0)) await kill();
 });
 
-/** Start the command, and answer once it takes work. It reads no settings and no login of this machine. */
-const startWorker = (url: string, verticals: string, name: string): Promise<{ readonly kill: () => Promise<void> }> =>
-  new Promise((resolve, reject) => {
-    const home = tempDir();
-    const worker = spawn(process.execPath, ["--import", "tsx", CLI, "worker", "start", "--name", name, "--lanes", "agent-bridge=2"], {
-      env: {
-        PATH: process.env["PATH"],
-        HOME: home,
-        FACTORIFY_URL: url,
-        FACTORIFY_CONFIG_PATH: join(home, "config.toml"),
-        FACTORIFY_VERTICALS_DIR: verticals,
-        FACTORIFY_WORKER_TOKEN: WORKER_TOKEN,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const ended = new Promise<void>((done) => worker.once("exit", () => done()));
-    const kill = () => {
-      worker.kill("SIGKILL");
-      return ended;
-    };
-    killing.push(kill);
-    let output = "";
+/** The command as a service manager runs it, with no settings and no login of this machine. */
+const spawnWorker = (url: string, verticals: string, name: string) => {
+  const home = tempDir();
+  const worker = spawn(process.execPath, ["--import", "tsx", CLI, "worker", "start", "--name", name, "--lanes", "agent-bridge=2"], {
+    env: {
+      PATH: process.env["PATH"],
+      HOME: home,
+      FACTORIFY_URL: url,
+      FACTORIFY_CONFIG_PATH: join(home, "config.toml"),
+      FACTORIFY_VERTICALS_DIR: verticals,
+      FACTORIFY_WORKER_TOKEN: WORKER_TOKEN,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  const ready = new Promise<void>((resolve) => {
     const read = (chunk: Buffer) => {
       output += chunk.toString();
-      if (/^Worker .* takes /m.test(output)) resolve({ kill });
+      if (/^Worker .* takes /m.test(output)) resolve();
     };
     worker.stdout.on("data", read);
     worker.stderr.on("data", read);
-    void ended.then(() => reject(new Error(`The worker ended: ${output}`)));
   });
+  const ended = new Promise<{ readonly code: number | null; readonly output: string }>((resolve) => worker.once("close", (code) => resolve({ code, output })));
+  /** Answers with how it ended. */
+  const kill = (signal: "SIGKILL" | "SIGTERM" | "SIGINT") => {
+    worker.kill(signal);
+    return ended;
+  };
+  killing.push(() => kill("SIGKILL"));
+  return { ready, ended, kill };
+};
+
+/** Start the command, and answer once it takes work. */
+const startWorker = async (url: string, verticals: string, name: string) => {
+  const worker = spawnWorker(url, verticals, name);
+  await Promise.race([worker.ready, worker.ended.then(({ output }) => Promise.reject(new Error(`The worker ended: ${output}`)))]);
+  return worker;
+};
 
 describe("factorify worker start, as a process", () => {
   // @spec INV-WF-003
@@ -60,7 +69,7 @@ describe("factorify worker start, as a process", () => {
       timeout: 20_000,
     });
     await vi.waitFor(() => expect([...linesOf(did)].sort()).toEqual(["quick", "slow-1", "slow-2"]), { timeout: 20_000 });
-    await first.kill();
+    await first.kill("SIGKILL");
     // Nobody told the control plane, so the run stays leased until the lease runs out.
     expect(await lab.view("run_crash")).toMatchObject({ status: "running", attempts: 1 });
     await startWorker(lab.base, verticals, "second");
@@ -72,6 +81,27 @@ describe("factorify worker start, as a process", () => {
     expect((await lab.entry("run_crash", "quick")).attempt).toBe(1);
     expect((await lab.entry("run_crash", "last")).attempt).toBe(2);
   }, 90_000);
+
+  it("told to stop by its service manager, hands back its run and ends well", async () => {
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const dir = tempDir();
+    const did = join(dir, "did");
+    const lab = await openLab(verticals);
+    await lab.push("crashes", "run_stopped", { did, go: join(dir, "go") });
+    const worker = await startWorker(lab.base, verticals, "first");
+    await vi.waitFor(() => expect(linesOf(did)).toHaveLength(3), { timeout: 20_000 });
+    expect(await worker.kill("SIGTERM")).toMatchObject({ code: 0, output: expect.stringContaining("Worker stopped") });
+    // Another worker need not wait for the lease to run out.
+    expect(await lab.view("run_stopped")).toMatchObject({ status: "queued" });
+    expect((await (await startWorker(lab.base, verticals, "second")).kill("SIGINT")).code).toBe(0);
+  }, 90_000);
+
+  it("started before its control plane, ends with 1 and says why, so that its service manager starts it again", async () => {
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const { code, output } = await spawnWorker("http://127.0.0.1:1", verticals, "early").ended;
+    expect(code).toBe(1);
+    expect(output).toContain("Worker not started: No control plane answers at http://127.0.0.1:1");
+  }, 30_000);
 
   it("carries the example from the queue to the article a person approved", async () => {
     const asked = fakeClaude(`

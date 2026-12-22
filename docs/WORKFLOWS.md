@@ -485,6 +485,34 @@ process.once("SIGINT", () => Effect.runFork(Fiber.interrupt(worker)));
 
 A worker on another machine sets `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. What it may do at once is set in [`FACTORIFY_LANES`](SETTINGS.md#lanes).
 
+### Run it as a service
+
+Let the service manager run the command from a checkout that has your verticals, with its settings in a file only that user can read. For systemd:
+
+```ini
+[Unit]
+Description=Factorify worker
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/factorify
+EnvironmentFile=/etc/factorify/worker.env
+ExecStart=/usr/bin/node --import tsx apps/cli/src/factorify-cli.ts worker start
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+
+With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must have the agent programs that the steps ask for.
+
+- **Restart it always.** The worker ends with 1 when it cannot start, also when the control plane is not up yet. Once it runs, it waits by itself for a control plane that went away.
+- **Stop it with SIGTERM.** It finishes what it can in a few seconds, hands back the rest and ends with 0.
+- **Keep its id.** The id comes from the machine's name and `FACTORIFY_WORKER_NAME`. Set `FACTORIFY_WORKER_ID` when either may change.
+
+`pnpm factorify worker start --help` lists the other settings.
+
 ## Going further
 
 - [The example](../verticals/example/index.ts): research, draft, judge, review, publish.

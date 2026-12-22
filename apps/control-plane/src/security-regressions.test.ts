@@ -477,7 +477,7 @@ describe("control plane security regressions", () => {
     expect(ttlSec).toBeGreaterThan(590);
     expect(ttlSec).toBeLessThan(610);
 
-    // A renewal without an explicit TTL (what the studio worker now sends) keeps the configured lease.
+    // A renewal without an explicit TTL (what the worker now sends) keeps the configured lease.
     const renew = await fetch(`${base}/v1/workers/w1/renew-lease`, {
       method: "POST",
       headers: auth,
