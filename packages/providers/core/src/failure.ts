@@ -25,4 +25,4 @@ export const imagesRefused = (displayName: string, images: ReadonlyArray<TurnIma
 
 /** Why an agent that cannot be lent tools cannot run a turn that has some. Without them it would answer as if it had looked. */
 export const toolsRefused = (displayName: string, tools: ReadonlyArray<TurnTool> | undefined): TurnFailure | undefined =>
-  tools?.length ? turnFailure("unsupported", `${displayName} cannot be given tools of our own (${tools.map(({ name }) => name).join(", ")})`) : undefined;
+  tools?.length ? turnFailure("unsupported", `${displayName} cannot be given the tools of a step (${tools.map(({ name }) => name).join(", ")})`) : undefined;

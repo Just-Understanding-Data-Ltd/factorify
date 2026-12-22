@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readStreamLine } from "@tx-agent-kit/provider-core";
 import { turnProcess } from "@tx-agent-kit/provider-core/node";
 import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
@@ -44,6 +45,14 @@ describeProvider(
   piProvider,
   cliStandIn({
     answers: { lines: [session, { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: ANSWER } }, end] },
+    "uses a tool": {
+      lines: [
+        session,
+        { type: "tool_execution_start", toolCallId: "call_1", toolName: "mcp__factorify__look_up_price", args: { sku: "A1" } },
+        { type: "tool_execution_end", toolCallId: "call_1", toolName: "mcp__factorify__look_up_price", result: {}, isError: false },
+        end,
+      ],
+    },
     fails: { lines: [session, { type: "error", error: { message: SOMETHING_BROKE } }] },
     "is rate limited": { lines: [session, { type: "error", error: { message: "429 rate_limit_error" } }] },
     "is signed out": { lines: [], stderr: "No API key found for anthropic. Use /login to sign in.\n", exitCode: 1 },
@@ -66,6 +75,9 @@ describe("Pi's models", { timeout: 30_000 }, () => {
   });
 });
 
+/** Where the turn's tools would be served. */
+const server = { url: "http://127.0.0.1:4321/mcp", token: "the-token", names: ["look_up", "note"], within: (env: Readonly<Record<string, string>>) => env, wasAsked: () => true };
+
 describe("Pi's command", () => {
   const turn = (changes?: RequestChanges) => turnProcess(piAgent, turnRequest({ prompt: "Go", ...changes }));
   const start = (changes?: RequestChanges) => turn(changes).args.join(" ");
@@ -80,6 +92,17 @@ describe("Pi's command", () => {
     expect(start().replace(/--session-dir \S+/, "--session-dir X")).toBe(
       "--print --mode json --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --session-dir X",
     );
+  });
+
+  it("is allowed the turn's tools and nothing more, and no argument or file holds their token", () => {
+    const { args } = turnProcess(piAgent, turnRequest(), {}, server);
+    const extension = args.find((arg) => arg.endsWith(".js")) ?? "";
+    expect(args.slice(0, -2).join(" ").replace(extension, "X")).toBe(
+      "--print --mode json --no-extensions --extension builtin:mcp --extension X --tools mcp__factorify__look_up,mcp__factorify__note " +
+        "--no-approve --no-skills --no-context-files --no-prompt-templates",
+    );
+    expect(extension).toMatch(/\/isolated\/\.pi\/factorify-tools\.js$/);
+    expect(readFileSync(extension, "utf8")).not.toMatch(/the-token|4321/);
   });
 
   it("takes a prompt that looks like a flag or a file, or is longer than an argument may be", () => {

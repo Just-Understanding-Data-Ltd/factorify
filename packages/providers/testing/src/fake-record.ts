@@ -19,7 +19,9 @@ export type FakeFile =
   | "listing"
   | "listingArgument"
   /** What a test wrote for fake-acp.ts. */
-  | "plan";
+  | "plan"
+  /** The tool that either of them calls, with its input. */
+  | "tool";
 
 export const [, , folder = "", ...args] = process.argv;
 

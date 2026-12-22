@@ -18,6 +18,14 @@ const standIn = cliStandIn({
       result({ subtype: "success", is_error: false, result: ANSWER, total_cost_usd: 0.0123, usage: { input_tokens: 100, output_tokens: 20 } }),
     ],
   },
+  "uses a tool": {
+    lines: [
+      init,
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "tool_1", name: "mcp__factorify__look_up_price", input: { sku: "A1" } }] } },
+      { type: "assistant", message: { content: [{ type: "text", text: ANSWER }] } },
+      result({ subtype: "success", is_error: false, result: ANSWER }),
+    ],
+  },
   fails: { lines: [init, result({ subtype: "error_during_execution", is_error: true, result: SOMETHING_BROKE })], exitCode: 1 },
   "is rate limited": { lines: [init, result({ subtype: "success", is_error: true, result: "Claude AI usage limit reached|1766300000" })] },
   "is signed out": { lines: [init, result({ subtype: "success", is_error: true, result: "Not logged in · Please run /login" })], exitCode: 1 },
@@ -47,6 +55,9 @@ describeProvider(claudeProvider, standIn, (_id, value) => `"--effort","${String(
 const readLine = (line: object, seq = 1) => readStreamLine(claudeAgent.readLine, JSON.stringify(line), "turn_1", seq);
 const start = (changes?: RequestChanges): AgentProcess => turnProcess(claudeAgent, turnRequest({ prompt: "Go", ...changes }));
 
+/** Where the turn's tools would be served. */
+const server = { url: "http://127.0.0.1:4321/mcp", token: "the-token", names: ["look_up", "note"], within: (env: Readonly<Record<string, string>>) => env, wasAsked: () => true };
+
 describe("Claude Code's command", { timeout: 30_000 }, () => {
   it("starts, resumes and forks a conversation, away from the user's settings", () => {
     expect(start()).toMatchObject({ bin: "claude", stdinText: "Go\n" });
@@ -62,6 +73,28 @@ describe("Claude Code's command", { timeout: 30_000 }, () => {
       '-p --output-format stream-json --verbose --setting-sources  --settings {"disableAllHooks":true} --permission-mode dontAsk ' +
         '--disable-slash-commands --strict-mcp-config --mcp-config {"mcpServers":{}} --model sonnet',
     );
+  });
+
+  it("is allowed the turn's tools and nothing more, and no argument holds their token", () => {
+    const { args, env } = turnProcess(claudeAgent, turnRequest(), {}, server);
+    const without = start().args;
+    const config = {
+      type: "http",
+      url: "${FACTORIFY_TOOLS_URL}",
+      headers: { Authorization: "Bearer ${FACTORIFY_TOOLS_TOKEN}" },
+      timeout: 86_400_000,
+      alwaysLoad: true,
+    };
+    const place = without.indexOf("--mcp-config") + 1;
+    expect(args).toEqual([
+      ...without.slice(0, place),
+      JSON.stringify({ mcpServers: { factorify: config } }),
+      "--allowedTools",
+      "mcp__factorify__look_up,mcp__factorify__note",
+      ...without.slice(place + 1),
+    ]);
+    // It would otherwise answer without a tool that takes over two minutes.
+    expect(env["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"]).toBe("0");
   });
 
   it("checks a model by its full name too, and its default when none is named", async () => {
@@ -118,6 +151,11 @@ describe("Claude Code's output", () => {
     const out = readLine({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input }] } });
     expect(out.events.map((ev) => ev.title)).toEqual(["ls"]);
     expect(out.events.map((ev) => ev.detailText)).toEqual([JSON.stringify(input, null, 2)]);
+  });
+
+  it("does not judge a tool of a server's by its name", () => {
+    const itemType = (name: string) => readLine({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name, input: {} }] } }).events[0]?.itemType;
+    expect(["mcp__factorify__write_note", "WebSearch"].map(itemType)).toEqual(["mcp_tool_call", "web_search"]);
   });
 
   // A failed turn is {"type":"result","is_error":true}; it was read as the assistant's answer, so

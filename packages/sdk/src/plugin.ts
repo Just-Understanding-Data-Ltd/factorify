@@ -1,9 +1,10 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
 import type { ReasoningLevel } from "@tx-agent-kit/provider-core/model";
 import type { Schema } from "effect";
+import type { Agent } from "./agent";
 import type { Improve, RewardFormula } from "./factory-settings";
 import type { RubricCriterion } from "./rubric";
-import type { Agent, WrittenSettings } from "./settings";
+import type { AgentSchema, WrittenSettings } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
 export type OutputType =
@@ -124,7 +125,7 @@ export interface VerticalPlugin {
     readonly improve?: Improve;
     readonly defaultAnnotationView?: AnnotationView;
     readonly workflow: AnyWorkflow;
-    readonly agents: ReadonlyArray<Agent>;
+    readonly agents: ReadonlyArray<typeof AgentSchema.Type>;
     /** For workers only: the control plane knows a run's version from the run. */
     readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
   }>;
@@ -168,7 +169,7 @@ export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: P
     ...(factory.improve ? { improve: factory.improve } : {}),
     ...(factory.defaultAnnotationView ? { defaultAnnotationView: factory.defaultAnnotationView } : {}),
     workflow: factory.workflow,
-    agents: factory.agents ?? [],
+    agents: (factory.agents ?? []).map(({ tools, ...agent }) => ({ ...agent, ...(tools ? { tools: tools.map(({ name: tool }) => tool) } : {}) })),
     ...(factory.previousWorkflows ? { previousWorkflows: factory.previousWorkflows } : {}),
   })),
   // A rubric that several factories share is listed once.

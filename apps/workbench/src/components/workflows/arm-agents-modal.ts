@@ -1,4 +1,4 @@
-import type { Agent } from "@tx-agent-kit/sdk/settings";
+import type { NamedAgent } from "@tx-agent-kit/sdk/settings";
 import type { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -17,7 +17,7 @@ export const ArmAgentsModal = <Msg>(
   h: Html.H<Msg>,
   opts: {
     readonly arm: BanditArmRow;
-    readonly agents: ReadonlyArray<Agent>;
+    readonly agents: ReadonlyArray<NamedAgent>;
     readonly providers: ReadonlyArray<ProviderCredentialView>;
     readonly slug: string;
     readonly config: Schema.JsonObject;
@@ -41,7 +41,7 @@ export const ArmAgentsModal = <Msg>(
       );
   };
 
-  const section = (agent: Agent | undefined) => {
+  const section = (agent: NamedAgent | undefined) => {
     const form = agentForm(opts.config, agent, opts.providers);
     const { set, inherited, models } = form;
     const who = agent?.name ?? "every agent";

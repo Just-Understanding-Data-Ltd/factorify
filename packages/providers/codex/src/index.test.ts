@@ -22,6 +22,15 @@ describeProvider(
         { type: "turn.completed", usage: { input_tokens: 24763, cached_input_tokens: 24448, output_tokens: 122 } },
       ],
     },
+    "uses a tool": {
+      lines: [
+        started,
+        { type: "item.started", item: { id: "item_0", type: "mcp_tool_call", server: "factorify", tool: "look_up_price", arguments: { sku: "A1" }, status: "in_progress" } },
+        { type: "item.completed", item: { id: "item_0", type: "mcp_tool_call", server: "factorify", tool: "look_up_price", arguments: { sku: "A1" }, status: "completed" } },
+        { type: "item.completed", item: { id: "item_1", type: "agent_message", text: ANSWER } },
+        { type: "turn.completed", usage: { input_tokens: 10, output_tokens: 2 } },
+      ],
+    },
     fails: failed(SOMETHING_BROKE),
     "is rate limited": failed("You have hit your usage limit."),
     "is signed out": failed("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header"),
@@ -51,12 +60,31 @@ describeProvider(
 const readLine = (line: object, turnId = "turn_1") => readStreamLine(codexAgent.readLine, JSON.stringify(line), turnId, 1);
 const start = (changes?: RequestChanges) => turnProcess(codexAgent, turnRequest({ prompt: "Go", ...changes }));
 
+/** Where the turn's tools would be served. */
+const server = { url: "http://127.0.0.1:4321/mcp", token: "the-token", names: ["look_up", "note"], within: (env: Readonly<Record<string, string>>) => env, wasAsked: () => true };
+
 describe("Codex's command", () => {
   it("starts a read-only conversation in its own home", () => {
     const { args, stdinText, env } = start();
     expect(args.join(" ")).toBe("exec --json --skip-git-repo-check --sandbox read-only -");
     expect(stdinText).toBe("Go");
     expect(env["CODEX_HOME"]).toMatch(/isolated\/\.codex$/);
+  });
+
+  it("is allowed the turn's tools and nothing more, and no argument holds their token", () => {
+    const given = (conversation?: RequestChanges["conversation"]) => turnProcess(codexAgent, turnRequest({ conversation }), {}, server).args;
+    const lent = [
+      'url="http://127.0.0.1:4321/mcp"',
+      'bearer_token_env_var="FACTORIFY_TOOLS_TOKEN"',
+      'enabled_tools=["look_up","note"]',
+      'default_tools_approval_mode="approve"',
+      "required=true",
+      "tool_timeout_sec=86400",
+    ].flatMap((setting) => ["-c", `mcp_servers.factorify.${setting}`]);
+    for (const conversation of [undefined, { nativeSessionId: "th_1" }]) {
+      const without = start({ conversation }).args;
+      expect(given(conversation)).toEqual([...without.slice(0, -1), ...lent, "-"]);
+    }
   });
 
   // `codex exec` reads its key from CODEX_API_KEY only. Given in OPENAI_API_KEY, it was passed over for the ChatGPT account.

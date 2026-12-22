@@ -32,7 +32,7 @@ const T3Settings = Schema.Struct({ ...Settings.fields, type: Schema.Literal("t3"
 /** The same as Factorify names it everywhere: its own instance "t3", and a model that says which of T3's instances has it. */
 const inT3 = ({ instanceId, model }: { readonly instanceId: string; readonly model: string }) => ({ instanceId: "t3", model: `${instanceId}/${model}` });
 
-const settled = (settings: typeof Settings.Type | typeof T3Settings.Type): typeof Settings.Type => {
+export const settled = (settings: typeof Settings.Type | typeof T3Settings.Type): typeof Settings.Type => {
   if (!("type" in settings)) return settings;
   const { type: _, ...rest } = settings;
   return { ...rest, ...inT3(rest) };
@@ -46,17 +46,21 @@ export type AgentSettings = typeof AgentSettings.Type;
 /** The settings as an author writes them. */
 export type WrittenSettings = typeof AgentSettings.Encoded;
 
-/** An agent with a name, which any step can ask and an arm can set differently. */
-export interface Agent<Name extends string = string> extends AgentSettings {
+/** An agent with a name, which an arm can set differently. */
+export interface NamedAgent<Name extends string = string> extends AgentSettings {
   readonly name: Name;
 }
-export const Agent = <const Name extends string>(name: Name, settings: WrittenSettings = {}): Agent<Name> => ({ ...settled(settings), name });
 /** An agent as a factory lists it. */
-export const AgentSchema = Schema.Struct({ name: Schema.NonEmptyString, ...Settings.fields });
+export const AgentSchema = Schema.Struct({
+  name: Schema.NonEmptyString,
+  ...Settings.fields,
+  /** The names of the tools it has, whatever the arm. */
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+});
 
-interface Asked {
+interface Asked<A> {
   readonly thread?: undefined;
-  readonly agent?: Agent | undefined;
+  readonly agent?: A | undefined;
   readonly reasoning?: ReasoningLevel | undefined;
   readonly options?: TurnSettings | undefined;
 }
@@ -65,7 +69,7 @@ interface Asked {
  * Whom to ask: a conversation to carry on, which keeps its agent, or else an agent, an instance, one that
  * T3 Code runs, or none of these.
  */
-export type Whom =
+export type Whom<A extends NamedAgent = NamedAgent> =
   | {
       readonly thread: AgentThread;
       readonly agent?: undefined;
@@ -75,8 +79,8 @@ export type Whom =
       readonly reasoning?: undefined;
       readonly options?: undefined;
     }
-  | (Asked & { readonly type?: undefined; readonly instanceId?: string | undefined; readonly model?: string | undefined })
-  | (Asked & { readonly type: "t3"; readonly instanceId: string; readonly model: string });
+  | (Asked<A> & { readonly type?: undefined; readonly instanceId?: string | undefined; readonly model?: string | undefined })
+  | (Asked<A> & { readonly type: "t3"; readonly instanceId: string; readonly model: string });
 
 type Layer = { readonly [K in keyof AgentSettings]?: AgentSettings[K] | undefined };
 type Setup = Layer & { readonly instanceId: string };
@@ -154,7 +158,7 @@ const sameChoice = Schema.toEquivalence(AgentChoiceSchema);
  * Who answers for each of a factory's agents that this arm changes. A factory without named agents has one,
  * which the arm's own provider, model and reasoning set. Fails when the arm names an agent the factory lacks.
  */
-export const choicesSetBy = (arm: Schema.JsonObject, agents: ReadonlyArray<Agent>): Result.Result<ReadonlyArray<AgentChoice>, string> =>
+export const choicesSetBy = (arm: Schema.JsonObject, agents: ReadonlyArray<NamedAgent>): Result.Result<ReadonlyArray<AgentChoice>, string> =>
   Result.gen(function* () {
     const { agents: replacements = {} } = yield* readArm(arm);
     const unknown = Object.keys(replacements).filter((name) => !agents.some((agent) => agent.name === name));

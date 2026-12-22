@@ -1,13 +1,12 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
 import { type GeneratedMedia, GeneratedMediaSchema, type MediaAsk, mediaCapability, type MediaKind, mediaRequest, type NoOptions, providerOf } from "@tx-agent-kit/media-core";
 import { Cause, Effect, Option, Schema, type Scope } from "effect";
-import { type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
+import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
 import { type Artifact, CriterionResultSchema } from "./protocol";
 import { criteriaPrompt, GivenCriteria, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { type RunInfo, StepContext, WorkflowRun } from "./runtime";
-import type { Agent } from "./settings";
 import { type SavedAs, savedText, savedWith } from "./values";
 
 /** What does a step's work. It may use `StepContext`, and resources that are released when the step ends. */

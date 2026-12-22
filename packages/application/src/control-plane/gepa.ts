@@ -28,7 +28,7 @@ import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Propo
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import { ImproveSchema } from "@tx-agent-kit/sdk/factory-settings";
 import { workflowKey } from "@tx-agent-kit/sdk/protocol";
-import { type Agent, agentCapability, choose } from "@tx-agent-kit/sdk/settings";
+import { agentCapability, choose, type NamedAgent } from "@tx-agent-kit/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
 import { checkArmAgents, declaredAgents } from "./arm-agents";
 import type { BanditArmRow, FactoryRow } from "./db/rows";
@@ -103,7 +103,7 @@ export const proposalOf = (arm: BanditArmRow) =>
   );
 
 /** The instructions an agent is given under an arm. */
-const instructionsUnder = (arm: Schema.JsonObject, agent: Agent): string =>
+const instructionsUnder = (arm: Schema.JsonObject, agent: NamedAgent): string =>
   Result.match(choose(arm, { agent }), { onFailure: () => "", onSuccess: ({ instructions = "" }) => instructions });
 
 /** The rules the new instructions must respect: the rubric's criteria, and what the factory asks to keep. */

@@ -2,6 +2,7 @@
 import { createInterface } from "node:readline";
 import type * as Schema from "effect/Schema";
 import { decodeMessage, decodePlan, type Setting } from "./acp-plan.ts";
+import { answerOfTool } from "./fake-tools.ts";
 import { note, noteStart, startStubbornHelper, written } from "./fake-record.ts";
 
 type Params = Schema.JsonObject;
@@ -38,6 +39,15 @@ const finish = () => {
     process.stderr.write(ends.stderr);
     process.exit(ends.exitCode);
   }
+};
+
+const useTool = async () => {
+  const call = { toolCallId: "t1", title: "factorify_look_up_price" };
+  update({ sessionUpdate: "tool_call", ...call, kind: "other", status: "pending" });
+  const text = await answerOfTool();
+  update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
+  update({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: text ?? "" } });
+  write({ id: promptId, result: { stopReason: "end_turn" } });
 };
 
 const open = (id: string | number, continued: string | undefined) => {
@@ -87,6 +97,7 @@ const receive = (line: string) => {
   if (method === "session/set_config_option") return change(id, params?.configId, params?.value);
   if (method !== "session/prompt") return write({ id, result: {} });
   promptId = id;
+  if (written("tool") !== undefined) return void useTool();
   if (plan.ends === "never" || plan.ends === "when cancelled") startStubbornHelper();
   if (plan.asks.length === 0) return finish();
   for (const [index, { method: asked, params: about }] of plan.asks.entries()) write({ id: `ask-${index}`, method: asked, params: { sessionId, ...about } });

@@ -54,7 +54,7 @@ export const makeStepHost = (job: {
     return {
       folder,
       addCost: ({ millicents, providerId }) => record({ costMillicents: millicents, providerId }),
-      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, thread, timeoutSec }) =>
+      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, thread, timeoutSec, tools }) =>
         Effect.suspend(() => {
           const capability = agentCapability(instanceId);
           if (!lanes.has(capability)) {
@@ -71,6 +71,7 @@ export const makeStepHost = (job: {
             options,
             thread,
             timeoutSec,
+            tools,
             sessionId,
             spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
             onCutShort: record,

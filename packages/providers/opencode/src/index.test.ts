@@ -19,6 +19,35 @@ describe("OpenCode", { timeout: 30_000 }, () => {
     expect(existsSync(join(home, ".config"))).toBe(false);
   });
 
+  it("is allowed the turn's tools and nothing more, and no file holds their token", () => {
+    const { home, isolatedHome } = turnRequest().host;
+    const settings = (hasTools: boolean) => {
+      const { env } = openCodeAgent.isolateHome?.(home, isolatedHome, hasTools) ?? expect.unreachable();
+      return readFileSync(join(env["XDG_CONFIG_HOME"] ?? "", "opencode", "opencode.json"), "utf8");
+    };
+    expect(JSON.parse(settings(true))).toEqual({
+      permissions: [
+        { action: "*", resource: "*", effect: "ask" },
+        { action: "factorify_*", resource: "*", effect: "allow" },
+      ],
+      mcp: {
+        servers: {
+          factorify: {
+            type: "remote",
+            url: "{env:FACTORIFY_TOOLS_URL}",
+            headers: { Authorization: "Bearer {env:FACTORIFY_TOOLS_TOKEN}" },
+            oauth: false,
+            codemode: false,
+            pool: false,
+          },
+        },
+      },
+    });
+    // A turn without tools may run on the same machine at the same time.
+    expect(settings(false)).not.toContain("factorify");
+    expect(settings(true)).toContain("factorify");
+  });
+
   it("uses the accounts the user signed in to", () => {
     const { home, isolatedHome } = turnRequest().host;
     const data = join(home, ".local", "share", "opencode");
