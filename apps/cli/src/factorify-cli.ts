@@ -20,6 +20,7 @@ import { status } from "./commands/status";
 import { watch } from "./commands/watch";
 import { makeControlPlane } from "./control-plane";
 import { readFlags } from "./flags";
+import { type Machine, thisMachine } from "./machine/machine";
 import { runWorkerCommand } from "./worker-start";
 
 /** The commands that speak to a person. The others print what the control plane answers. */
@@ -39,6 +40,10 @@ interface FactorifyCliOptions {
   readonly bearerToken?: string;
   readonly operatorToken?: string;
   readonly fetchImpl?: ControlPlaneFetch;
+  /** The settings, instead of this process's own. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The machine that is installed on and updated, instead of this one. */
+  readonly machine?: Machine;
   /** Where a command that keeps running prints as it goes. */
   readonly print?: (line: string) => void;
   /** Ends a command that keeps running. */
@@ -203,16 +208,12 @@ export const runFactorifyCli = async (
   argv: ReadonlyArray<string>,
   opts: FactorifyCliOptions = {},
 ): Promise<CommandResult> => {
-  const baseUrl = (
-    opts.baseUrl ||
-    process.env.FACTORIFY_URL ||
-    process.env.FACTORIFY_CONTROL_PLANE_URL ||
-    "http://127.0.0.1:4310"
-  ).replace(/\/$/, "");
+  const { env = process.env } = opts;
+  const baseUrl = (opts.baseUrl || env["FACTORIFY_URL"] || env["FACTORIFY_CONTROL_PLANE_URL"] || "http://127.0.0.1:4310").replace(/\/$/, "");
   const plane = makeControlPlane({
     baseUrl,
-    workerToken: opts.bearerToken ?? process.env.FACTORIFY_WORKER_TOKEN ?? "",
-    operatorToken: opts.operatorToken ?? process.env.FACTORIFY_OPERATOR_TOKEN ?? "",
+    workerToken: opts.bearerToken ?? env["FACTORIFY_WORKER_TOKEN"] ?? "",
+    operatorToken: opts.operatorToken ?? env["FACTORIFY_OPERATOR_TOKEN"] ?? "",
     fetch: opts.fetchImpl,
   });
   const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], options?: ControlPlaneCallOptions): Promise<Answer> =>
@@ -260,7 +261,7 @@ export const runFactorifyCli = async (
   }
 
   const command = COMMANDS.get(group);
-  if (command) return runCommand(command, argv.slice(1), { env: process.env, plane, print: opts.print ?? (() => undefined), stop: opts.stop });
+  if (command) return runCommand(command, argv.slice(1), { env, plane, machine: opts.machine ?? thisMachine(), print: opts.print ?? (() => undefined), stop: opts.stop });
 
   if (group === "skills" && sub === "install") {
     const targetRoot = resolve(getFlag(argv, "--dir") ?? ".agents/skills");
@@ -418,7 +419,7 @@ export const runFactorifyCli = async (
 
   if (group === "worker") {
     return runWorkerCommand(argv.slice(1), {
-      env: process.env,
+      env,
       baseUrl,
       print: opts.print ?? (() => undefined),
       ...(opts.stop ? { stop: opts.stop } : {}),

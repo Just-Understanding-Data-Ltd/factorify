@@ -1,0 +1,188 @@
+/** Factorify's services as the control plane sees them: what they run, what they hold, and whether they are back. */
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { counted, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
+import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
+import { workerIdOf } from "@factorify/worker";
+import { Effect, Option, Schedule, Schema } from "effect";
+import { type CommandContext, refuse } from "../commands/command";
+import { type ControlPlane, makeControlPlane } from "../control-plane";
+import { findToken } from "../worker-start";
+import type { Machine } from "./machine";
+import type { Code } from "./processes";
+import type { KnownService, Service, ServiceManager } from "./services";
+
+interface Served {
+  /** What launchd or systemd calls the service. */
+  readonly id: string;
+  /** The checkout that it runs from. */
+  readonly folder: string;
+  /** The control plane that it is, or that it works for. */
+  readonly plane: ControlPlane;
+}
+export interface RunningPlane extends Served {
+  readonly role: "control-plane";
+}
+export interface RunningWorker extends Served {
+  readonly role: "worker";
+  /** What its control plane calls it. */
+  readonly workerId: string;
+}
+export type Running = RunningPlane | RunningWorker;
+
+const LOCAL = `http://127.0.0.1:${CONTROL_PLANE_DEFAULTS.port}`;
+
+const addressOf = ({ role, settings }: Code): string => {
+  if (role === "worker") return settings["FACTORIFY_URL"] || settings["FACTORIFY_CONTROL_PLANE_URL"] || LOCAL;
+  const bound = settings["FACTORIFY_BIND_HOST"] || CONTROL_PLANE_DEFAULTS.host;
+  const host = bound === "0.0.0.0" || bound === "::" ? "127.0.0.1" : bound;
+  return `http://${host.includes(":") ? `[${host}]` : host}:${settings["FACTORIFY_PORT"] || CONTROL_PLANE_DEFAULTS.port}`;
+};
+
+/** One name for an address that may be written in two ways. */
+const sameName = (address: string): string => address.replace(/\/+$/, "").replace("//localhost", "//127.0.0.1");
+
+/**
+ * The services that are known to run Factorify, each with the control plane that speaks for it. That is asked
+ * with the service's own tokens, and as the operator when a control plane on this machine, or the shell, has that token.
+ */
+export const runningOf = Effect.fnUntraced(function* (services: ReadonlyArray<KnownService>, { machine, env, plane, print }: Pick<CommandContext, "machine" | "env" | "plane" | "print">) {
+  const known = services.flatMap(({ id, code }) => (code === undefined ? [] : [{ id, code, address: addressOf(code) }]));
+  const operators = new Map([
+    [sameName(plane.baseUrl), env["FACTORIFY_OPERATOR_TOKEN"]],
+    ...known.flatMap(({ code: { role, settings }, address }) => (role === "control-plane" ? [[sameName(address), settings["FACTORIFY_OPERATOR_TOKEN"]] as const] : [])),
+  ]);
+  return yield* Effect.forEach(
+    known,
+    Effect.fnUntraced(function* ({ id, code: { role, folder, settings }, address }) {
+      const token = yield* findToken(settings, print, machine.home);
+      const served = { id, folder, plane: makeControlPlane({ baseUrl: address, workerToken: token?.value ?? "", operatorToken: operators.get(sameName(address)) ?? "" }) };
+      if (role === "control-plane") return { ...served, role } satisfies Running;
+      const workerId = settings["FACTORIFY_WORKER_ID"] || workerIdOf(settings["FACTORIFY_HOST_SLUG"] || machine.host, settings["FACTORIFY_WORKER_NAME"]);
+      return { ...served, role, workerId } satisfies Running;
+    }),
+  );
+});
+
+/** Older control planes leave out what is optional here. */
+const Health = Schema.Struct({ version: Schema.optionalKey(Schema.String) });
+const Row = Schema.Struct({
+  worker_id: Schema.String,
+  status: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  in_flight: Schema.Number,
+  last_heartbeat_at: Schema.String,
+  holds: Schema.optionalKey(Schema.Array(Schema.Struct({ runId: Schema.String, title: Schema.String, step: Schema.String }))),
+});
+
+const rowOf = ({ plane, workerId }: RunningWorker) =>
+  Effect.map(plane.ask(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Row) })), ({ value }) => value.workers.find(({ worker_id }) => worker_id === workerId));
+
+export interface Sign {
+  /** Undefined when it does not say, as older ones do not. */
+  readonly version: string | undefined;
+  readonly status: string;
+  /** When a worker was last heard from. */
+  readonly at: string | undefined;
+}
+
+/** What is heard of a service now. Undefined for a worker that its control plane does not have. */
+export const signOf = (running: Running) =>
+  running.role === "worker"
+    ? Effect.map(rowOf(running), (row): Sign | undefined => row && { version: row.version ?? undefined, status: row.status, at: row.last_heartbeat_at })
+    : Effect.map(running.plane.ask(cp.admin.checkHealth, {}, Health), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
+
+const Done = Schema.Struct({ ok: Schema.Literal(true) });
+
+/** Lets a worker finish what it holds, and take nothing new. */
+export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.drainWorker, { workerId }, Done));
+/** Lets a worker that was drained take runs again. */
+export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.resumeWorker, { workerId }, Done));
+
+/** What a worker does for a run now, in the words of the diagnosis when it may be asked for that. */
+const doingFor = ({ plane, workerId }: RunningWorker, runId: string, step: string) =>
+  plane.ask(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema).pipe(
+    Effect.map(({ value }) => value.findings[0]?.text),
+    Effect.orElseSucceed(() => undefined),
+    Effect.map((text) => text ?? `${workerId} is at "${step}".`),
+  );
+
+/** How long a control plane may be away while a worker of it is waited for. */
+const MAY_BE_AWAY = "5 minutes";
+
+/** Waits until none of these workers holds a run, and says what they hold whenever that changes. */
+export const untilIdle = Effect.fnUntraced(function* (workers: ReadonlyArray<RunningWorker>, { machine, print }: Pick<CommandContext, "machine" | "print">) {
+  const told = new Set<string>();
+  const tell = (what: string, line: Effect.Effect<string>) =>
+    Effect.suspend(() => {
+      if (told.has(what)) return Effect.void;
+      told.add(what);
+      return Effect.map(line, print);
+    });
+  const holdsNothing = Effect.fnUntraced(function* (worker: RunningWorker) {
+    const { in_flight = 0, holds } = (yield* rowOf(worker)) ?? {};
+    // An older control plane says only how many.
+    if (holds === undefined) {
+      if (in_flight > 0) yield* tell(`${worker.workerId} ${in_flight}`, Effect.succeed(`  ${worker.workerId} holds ${counted(in_flight, "run")}.`));
+      return in_flight === 0;
+    }
+    for (const { runId, title, step } of holds) {
+      yield* tell(`${runId} ${step}`, Effect.map(doingFor(worker, runId, step), (doing) => `  "${title}" (${runId}): ${doing}`));
+    }
+    return holds.length === 0;
+  });
+  yield* Effect.forEach(workers, holdsNothing).pipe(
+    Effect.retry({ while: ({ code }) => code === "transport", schedule: Schedule.spaced(machine.pace).pipe(Schedule.upTo({ duration: MAY_BE_AWAY })) }),
+    Effect.repeat({ until: (all) => all.every(Boolean), schedule: Schedule.spaced(machine.pace) }),
+  );
+});
+
+/** What workers called every version before they knew their own. */
+const NO_VERSION: ReadonlySet<string | undefined> = new Set([undefined, "1.0.0"]);
+
+/**
+ * Starts or restarts a service, which `act` does, and waits until it is there with this version. One whose
+ * program is not known has only to have a process.
+ */
+export const bringUp = Effect.fnUntraced(function* (
+  { pace, patience }: Machine,
+  manager: ServiceManager,
+  { id, pid }: Service,
+  running: Running | undefined,
+  version: string,
+  act: ReturnType<ServiceManager["restart"]>,
+) {
+  /** Why it does not count as back yet. */
+  let missing = "It has no process.";
+  const until = <R>(look: Effect.Effect<string | undefined, { readonly message: string }, R>) =>
+    look.pipe(
+      Effect.catch(({ message }) => Effect.succeed(message)),
+      Effect.map((why) => {
+        missing = why ?? missing;
+        return why === undefined;
+      }),
+      Effect.repeat({ until: (isBack) => isBack, schedule: Schedule.spaced(pace) }),
+    );
+  const back = Effect.gen(function* () {
+    // Until the old process has gone it may still answer.
+    yield* until(Effect.map(manager.list, (all) => (all.some((one) => one.id === id && one.pid !== undefined && one.pid !== pid) ? undefined : "It has no new process.")));
+    if (running === undefined) return;
+    const before = Option.getOrUndefined(yield* Effect.option(signOf(running)));
+    yield* until(
+      Effect.map(signOf(running), (sign) => {
+        const isHeard = sign !== undefined && sign.status === "online" && (running.role === "control-plane" || sign.at !== before?.at);
+        if (!isHeard) return `${running.plane.baseUrl} has not heard from it.`;
+        return sign.version === version || NO_VERSION.has(sign.version) ? undefined : `It runs ${sign.version}.`;
+      }),
+    );
+  });
+  yield* act;
+  yield* back.pipe(
+    Effect.timeoutOrElse({
+      duration: patience,
+      orElse: () =>
+        Effect.flatMap(manager.lastLines(id), (log) =>
+          Effect.fail(refuse(`${id} was started and is not there with ${version}. ${missing}${log === "" ? "" : `\nThe end of its log:\n${log}`}`)),
+        ),
+    }),
+  );
+});

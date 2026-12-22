@@ -2,7 +2,9 @@
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { ago, BUILD_PAGE, listed, workerName } from "@factorify/application/control-plane/schemas";
 import { Clock, Effect, Option, Schema } from "effect";
+import type { ControlPlane } from "../control-plane";
 import { type Command, printed } from "./command";
+import { table } from "./table";
 
 /** An older control plane says neither. */
 const Health = Schema.Struct({ version: Schema.optionalKey(Schema.String), pageBuilt: Schema.optionalKey(Schema.Boolean) });
@@ -29,12 +31,6 @@ const Queue = Schema.Struct({
 
 const decodeNames = Schema.decodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
-/** Lines whose columns stand below each other. */
-const table = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> => {
-  const widths = (rows[0] ?? []).map((_, column) => Math.max(...rows.map((row) => row[column]?.length ?? 0)));
-  return rows.map((row) => `  ${row.map((cell, column) => cell.padEnd(widths[column] ?? 0)).join("  ")}`.trimEnd());
-};
-
 const workerRow = (worker: typeof Worker.Type, version: string | undefined, now: number): ReadonlyArray<string> => {
   const theirs = worker.version ?? "unknown version";
   const differs = version !== undefined && worker.version !== version;
@@ -54,6 +50,20 @@ const queueRow = ({ id, status, running, queued, limit, max_concurrency }: typeo
   `${running} of ${limit} running${limit < max_concurrency ? `, lowered from ${max_concurrency}` : ""}`,
   queued === undefined ? "" : `${queued} waiting`,
 ];
+
+/** A control plane and its workers, each with its machine and its version, as lines. */
+export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
+  const { version, pageBuilt } = (yield* plane.ask(cp.admin.checkHealth, {}, Health)).value;
+  const { workers } = (yield* plane.ask(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Worker) }))).value;
+  const now = yield* Clock.currentTimeMillis;
+  const page = pageBuilt === undefined ? "" : pageBuilt ? " The workbench's page is built." : ` The workbench's page is not built: ${BUILD_PAGE}`;
+  return [
+    `Factorify ${version ?? "of an unknown version"} at ${plane.baseUrl}.${page}`,
+    "",
+    "Workers",
+    ...(workers.length === 0 ? ["  None is registered. Start one: factorify worker start"] : table(workers.map((worker) => workerRow(worker, version, now)))),
+  ];
+});
 
 export const status: Command = {
   usage: [
@@ -75,21 +85,8 @@ export const status: Command = {
       );
       return printed(answers.map(({ line }) => line).join("\n"), answers.every(({ ok }) => ok) ? 0 : 1);
     }
-    const { version, pageBuilt } = (yield* plane.ask(cp.admin.checkHealth, {}, Health)).value;
-    const { workers } = (yield* plane.ask(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Worker) }))).value;
+    const fleet = yield* describeFleet(plane);
     const { queues } = (yield* plane.ask(cp.queues.listQueues, {}, Schema.Struct({ queues: Schema.Array(Queue) }))).value;
-    const now = yield* Clock.currentTimeMillis;
-    const page = pageBuilt === undefined ? "" : pageBuilt ? " The workbench's page is built." : ` The workbench's page is not built: ${BUILD_PAGE}`;
-    return printed(
-      [
-        `Factorify ${version ?? "of an unknown version"} at ${plane.baseUrl}.${page}`,
-        "",
-        "Workers",
-        ...(workers.length === 0 ? ["  None is registered. Start one: factorify worker start"] : table(workers.map((worker) => workerRow(worker, version, now)))),
-        "",
-        "Queues",
-        ...table(queues.map(queueRow)),
-      ].join("\n"),
-    );
+    return printed([...fleet, "", "Queues", ...table(queues.map(queueRow))].join("\n"));
   }),
 };

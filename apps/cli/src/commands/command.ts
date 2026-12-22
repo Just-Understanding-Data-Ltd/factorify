@@ -3,6 +3,7 @@ import { NodeServices } from "@effect/platform-node";
 import { Data, Effect } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { type CommandLine, readCommandLine, type Takes } from "../flags";
+import type { Machine } from "../machine/machine";
 
 export interface CommandResult {
   readonly exitCode: number;
@@ -25,6 +26,7 @@ export const misuse = (message: string): CommandFailure => new CommandFailure({ 
 export interface CommandContext {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly plane: ControlPlane;
+  readonly machine: Machine;
   /** Where a command that takes a while says how far it is. */
   readonly print: (line: string) => void;
 }
