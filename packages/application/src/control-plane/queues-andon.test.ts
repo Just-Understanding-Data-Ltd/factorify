@@ -72,7 +72,7 @@ const setup = async (config = defaultFactorifyConfig) => {
   vi.setSystemTime(T0);
   const testDb = await run(openFactoryTestDeps(fixedConfigStore(config)));
   const { deps, db } = testDb;
-  await run(deps.execRepo.ensureQueue("default", "intake", 4));
+  await run(deps.execRepo.ensureQueue("default", 4));
   await run(registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }));
 
   const push = (runId: string) =>

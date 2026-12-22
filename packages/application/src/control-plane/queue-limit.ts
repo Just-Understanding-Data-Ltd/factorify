@@ -18,7 +18,7 @@ export const overloadSignal = (
   return signal !== undefined && signature !== undefined && !retryable && failedByChild(db, runId, signature) ? undefined : signal;
 };
 
-export interface QueueAttempt {
+interface QueueAttempt {
   readonly runId: string;
   readonly attempt: number;
   readonly factoryId: string;

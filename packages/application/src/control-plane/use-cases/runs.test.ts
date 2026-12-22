@@ -20,7 +20,7 @@ import { openFactoryTestDeps } from "../run-workflow/testing";
 // The use cases run straight against an in-memory database: no HTTP server, no ports.
 const setup = async () => {
   const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
-  await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
+  await Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
   await Effect.runPromise(
     deps.queueAndon.pushBatch("default", {
       factoryId: "example-editorial",

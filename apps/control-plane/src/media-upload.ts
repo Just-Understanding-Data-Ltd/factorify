@@ -28,7 +28,7 @@ const EXT_BY_MIME: Readonly<Record<string, string>> = {
 const normalizeMime = (raw: string | undefined): string =>
   (raw ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 
-export const detectMagicMime = (buf: Buffer): string | null => {
+const detectMagicMime = (buf: Buffer): string | null => {
   if (
     buf.length >= 8 &&
     buf[0] === 0x89 &&
@@ -148,7 +148,7 @@ const readRawStream = (req: IncomingMessage, maxBytes: number): Effect.Effect<Bu
     });
   });
 
-export interface UploadedAttachment {
+interface UploadedAttachment {
   readonly artifactId: string;
   readonly runId: string;
   readonly filename: string;
@@ -162,7 +162,7 @@ export interface UploadedAttachment {
   readonly mediaUrl: string;
 }
 
-export const receiveAndStoreAttachment = (params: {
+const receiveAndStoreAttachment = (params: {
   readonly req: IncomingMessage;
   readonly runId: string;
   readonly queryFilename?: string;

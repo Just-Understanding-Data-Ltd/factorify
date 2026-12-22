@@ -27,7 +27,7 @@ import type { ControlPlaneDeps } from "./use-case";
 import { makeSqliteWorkflowOrchestrator } from "./workflow-engine";
 
 /** What the host supplies: open resources and configuration. Everything else is built from them. */
-export interface ControlPlaneResources {
+interface ControlPlaneResources {
   /** A migrated control-plane database. */
   readonly db: SqliteDb;
   /** Its file path (`:memory:` for none), whose size runtime metrics report. */

@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 
-export interface RuntimeMetricsSnapshot {
+interface RuntimeMetricsSnapshot {
   readonly uptimeSec: number;
   readonly totalRequests: number;
   readonly error4xxCount: number;

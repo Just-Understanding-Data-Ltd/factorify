@@ -16,7 +16,7 @@ const ActivityRows = Schema.Array(
 const setup = async () => {
   const testDeps = await Effect.runPromise(openFactoryTestDeps());
   const { deps } = testDeps;
-  await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
+  await Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
   await Effect.runPromise(
     deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] }),
   );

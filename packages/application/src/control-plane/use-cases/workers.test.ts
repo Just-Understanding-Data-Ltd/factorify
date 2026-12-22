@@ -35,7 +35,7 @@ const execute = (deps: Awaited<ReturnType<typeof setup>>["deps"], id: string, ra
 const setup = async () => {
   const testDeps = await Effect.runPromise(openFactoryTestDeps());
   const { deps } = testDeps;
-  await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
+  await Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
   await Effect.runPromise(
     deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] }),
   );
@@ -149,7 +149,7 @@ describe("spend limits on a claim", () => {
         spend: { enforced, perRunMaxMillicents: 5_000, allowedBilledProviders: ["elevenlabs"] },
       });
       const { db, deps } = await Effect.runPromise(openFactoryTestDeps(fixedConfigStore(config)));
-      await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
+      await Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
       await Effect.runPromise(
         registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }),
       );

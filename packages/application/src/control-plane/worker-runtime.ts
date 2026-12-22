@@ -43,12 +43,12 @@ export const nextRenewDelayMs = (configuredIntervalMs: number, grantedTtlSec: nu
   grantedTtlSec === undefined ? configuredIntervalMs : Math.min(configuredIntervalMs, (grantedTtlSec * 1_000) / 3);
 
 /** launchd sends SIGKILL this long after SIGTERM unless the plist sets ExitTimeOut. */
-export const LAUNCHD_STOP_TIMEOUT_MS = 20_000;
+const LAUNCHD_STOP_TIMEOUT_MS = 20_000;
 
 const STOP_MARGIN_MS = 1_000;
 const STOP_CALL_TIMEOUT_MS = 2_000;
 
-export interface ShutdownBudget {
+interface ShutdownBudget {
   /** Request timeout for telling the control plane the worker is draining. */
   readonly drainTimeoutMs: number;
   /** How long in-flight jobs may finish before they are aborted. */
@@ -122,7 +122,7 @@ export const completionFailureKind = (errorSignature: string | undefined): "stag
       : "stage";
 
 /** The completion the worker sends for an attempt it aborted. */
-export interface AbortedAttemptReport {
+interface AbortedAttemptReport {
   readonly runId: string;
   readonly attempt: number;
   readonly stageId: string;

@@ -77,7 +77,7 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
     bus: makeEventBus(),
     artifactsRoot,
   });
-  yield* deps.execRepo.ensureQueue("default", "intake", 8);
+  yield* deps.execRepo.ensureQueue("default", 8);
   yield* registerVerticalPlugin(db, {
     id: "test",
     name: "Test",

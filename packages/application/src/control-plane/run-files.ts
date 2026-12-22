@@ -8,16 +8,19 @@ import { mkdirSync, realpathSync, renameSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { Effect, Stream } from "effect";
-import { holdsRunLease, isSafeRunId, publishedFileAt, recordStepOutput } from "@tx-agent-kit/factory-runs";
+import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, recordStepOutput } from "@tx-agent-kit/factory-runs";
 import { putR2File } from "./adapters";
-import { type ArtifactSource, locatePublishedPath } from "./artifacts";
-import { ControlPlaneError } from "./schemas";
-import { type ControlPlaneDeps, fromDomainError } from "./use-case";
+import { type ArtifactSource, locatePublishedPath, type StoredRunFile } from "./artifacts";
+import type { ControlPlaneError } from "./schemas";
+import { type ControlPlaneDeps, fromDomainError, refuse } from "./use-case";
 
-export interface RunFileUpload {
+interface RunLease {
   readonly workerId: string;
   readonly runId: string;
   readonly attempt: number;
+}
+
+export interface RunFileUpload extends RunLease {
   readonly name: string;
   readonly sha256: string;
   readonly mimeType: string | undefined;
@@ -26,17 +29,11 @@ export interface RunFileUpload {
   readonly body: AsyncIterable<Uint8Array>;
 }
 
-export interface StoredRunFile {
-  readonly uri: string;
-  readonly sha256: string;
-  readonly mimeType: string;
-  readonly bytes: number;
-}
-
 const SAFE_NAME = /^[A-Za-z0-9][\w.-]{0,199}$/;
 const MIME = /^[a-z0-9][\w.+-]{0,63}\/[a-z0-9][\w.+-]{0,127}$/;
 
-const refuse = (code: ControlPlaneError["code"], message: string) => new ControlPlaneError({ code, message });
+const leaseLost = ({ workerId, runId, attempt }: RunLease) =>
+  refuse("conflict", `Worker ${workerId} does not hold attempt ${attempt} of run ${runId}`);
 
 /** The attempt's folder, made if missing. A run folder that links out of the artifacts root is refused. */
 const attemptFolder = (artifactsRoot: string, runId: string, attempt: number): Effect.Effect<string, ControlPlaneError> =>
@@ -82,11 +79,11 @@ const receive = (
  */
 export const locateForWorker = (
   deps: Pick<ControlPlaneDeps, "db" | "runArtifacts" | "artifactsRoot" | "r2Config">,
-  { uri, ...lease }: { readonly workerId: string; readonly runId: string; readonly attempt: number; readonly uri: string },
+  { uri, ...lease }: RunLease & { readonly uri: string },
 ): Effect.Effect<ArtifactSource, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!holdsRunLease(deps.db.orm, { ...lease, at: new Date().toISOString() })) {
-      return yield* refuse("conflict", `Worker ${lease.workerId} does not hold attempt ${lease.attempt} of run ${lease.runId}`);
+      return yield* leaseLost(lease);
     }
     const path = uri.startsWith("file://") ? uri.slice("file://".length) : "";
     if (!publishedFileAt(path)) return yield* refuse("bad_request", "Not the address of a published file");
@@ -111,16 +108,15 @@ export const receiveRunFile = (
     const mimeType = MIME.test(declaredMime) ? declaredMime : "application/octet-stream";
 
     const holdsLease = () => holdsRunLease(deps.db.orm, { runId, workerId, attempt, at: new Date().toISOString() });
-    const lost = () => refuse("conflict", `Worker ${workerId} does not hold attempt ${attempt} of run ${runId}`);
     // Before anything is received, so a caller without the lease cannot fill the disk.
-    if (!holdsLease()) return yield* lost();
+    if (!holdsLease()) return yield* leaseLost(upload);
     const maxBytes = deps.configStore.getConfig().storage.workerUploadMaxMb * 1024 * 1024;
     if ((upload.declaredBytes ?? 0) > maxBytes) return yield* refuse("payload_too_large", `The file exceeds ${maxBytes} bytes`);
 
     const folder = yield* attemptFolder(deps.artifactsRoot, runId, attempt);
     const partial = join(folder, `.${randomUUID()}.part`);
     const { r2Config } = deps;
-    const key = `runs/${runId}/attempt-${attempt}/${name}`;
+    const key = publishedR2Key({ runId, folder: `attempt-${attempt}`, name });
     const target = join(folder, name);
     const uri = r2Config ? `r2://${r2Config.bucket}/${key}` : `file://${target}`;
 
@@ -151,7 +147,7 @@ export const receiveRunFile = (
             recordStepOutput(deps.db.orm, { runId, ...stored }, new Date().toISOString());
             return true;
           });
-          return kept ? stored : yield* lost();
+          return kept ? stored : yield* leaseLost(upload);
         }),
       (file) =>
         Effect.promise(() => file.close().then(() => rm(partial, { force: true }))).pipe(

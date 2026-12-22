@@ -13,7 +13,7 @@ const decodeActiveArms = Schema.decodeUnknownSync(
 const Total = Schema.Struct({ total: Schema.NullOr(Schema.Number) });
 const ProviderSpend = Schema.Struct({ provider_id: Schema.String, cost_kind: Schema.String, total_millicents: Schema.Number });
 
-export interface SpendSummary {
+interface SpendSummary {
   readonly dailyUtcMillicents: number;
   readonly totalMillicents: number;
   readonly byProvider: ReadonlyArray<typeof ProviderSpend.Type>;
@@ -154,31 +154,6 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
         }
         return { updatedArms, decayFactor: factor };
       }),
-
-    recordSpend: (params: {
-      readonly runId?: string;
-      readonly queueId?: string;
-      readonly factoryId?: string;
-      readonly providerId: string;
-      readonly costKind: "billed" | "subscription-equivalent";
-      readonly millicents: number;
-      readonly unitsJson?: string;
-    }) =>
-      db.run(
-        `INSERT INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          `spd_${randomUUID().slice(0, 12)}`,
-          params.runId ?? null,
-          params.queueId ?? null,
-          params.factoryId ?? null,
-          params.providerId,
-          params.costKind,
-          params.millicents,
-          params.unitsJson ?? "{}",
-          nowIso(),
-        ],
-      ),
 
     getSpendSummary: (): Effect.Effect<SpendSummary, ControlPlaneError> =>
       Effect.gen(function* () {

@@ -21,7 +21,7 @@ import { buildOpenApiSpec, renderInteractiveDocsHtml, renderWorkerApiMarkdown } 
 import { type HttpCtx, sendJson } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment } from "./http-security";
 
-export interface TransportDeps
+interface TransportDeps
   extends Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
   readonly bus: EventBus;
   /** Open event streams, ended on shutdown. */

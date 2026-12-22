@@ -22,7 +22,7 @@ import { type HttpCtx, sendJson } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, errorResponse } from "./http-security";
 import { invokeUseCase } from "./use-case-http";
 
-export const MCP_PATH = "/v1/mcp";
+const MCP_PATH = "/v1/mcp";
 
 /** Headers that describe the Node connection rather than the request; the body is passed whole. */
 const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "upgrade", "host"]);

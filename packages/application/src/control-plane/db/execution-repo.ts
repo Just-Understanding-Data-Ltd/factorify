@@ -24,7 +24,7 @@ const QueueWithRunning = Schema.Struct({ ...QueueRow.fields, running: Schema.Num
 const RunWithPassMark = Schema.Struct({ ...RunRow.fields, pass_threshold: Schema.Number });
 
 /** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
-export interface LeaseRelease {
+interface LeaseRelease {
   readonly requeued: number;
   readonly deadLettered: number;
   /** Runs that held a pending cancel request and so ended cancelled (INV-DISPATCH-004). */
@@ -34,7 +34,7 @@ export interface LeaseRelease {
 }
 
 /** The answer to a lease renewal (INV-DISPATCH-002, 005). */
-export interface LeaseRenewal {
+interface LeaseRenewal {
   readonly renewed: boolean;
   /** The lease's new expiry, or null when the renewal was refused. */
   readonly leaseExpiresAt: string | null;
@@ -193,18 +193,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   };
 
   return {
-    ensureQueue: (
-      id: string,
-      kind: "intake" | "resource" = "intake",
-      maxConc = 3,
-      priorityPolicy: "fifo" | "priority" | "deadline" = "priority",
-      spendCapMillicents: number | null = null,
-    ) =>
+    /** Create an intake queue, unless it already exists. */
+    ensureQueue: (id: string, maxConcurrency: number) =>
       db.run(
-        `INSERT INTO queues (id, kind, status, priority_policy, min_concurrency, max_concurrency, cwnd, ssthresh, spend_cap_millicents, updated_at)
-         VALUES (?, ?, 'active', ?, 1, ?, 1, ?, ?, ?)
+        `INSERT INTO queues (id, kind, status, priority_policy, min_concurrency, max_concurrency, cwnd, ssthresh, updated_at)
+         VALUES (?, 'intake', 'active', 'priority', 1, ?, 1, ?, ?)
          ON CONFLICT(id) DO NOTHING`,
-        [id, kind, priorityPolicy, maxConc, maxConc, spendCapMillicents, nowIso()],
+        [id, maxConcurrency, maxConcurrency, nowIso()],
       ),
 
     createOrUpdateQueue: (params: {
@@ -215,8 +210,6 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       readonly spendCapMillicents: number | null;
     }) =>
       db.withImmediateTx(() => {
-        const ts = nowIso();
-        const maxC = Math.max(1, Math.min(64, Math.floor(params.maxConcurrency)));
         db.raw
           .prepare(
             `INSERT INTO queues (id, kind, status, priority_policy, min_concurrency, max_concurrency, cwnd, ssthresh, spend_cap_millicents, updated_at)
@@ -228,7 +221,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
                spend_cap_millicents = excluded.spend_cap_millicents,
                updated_at = excluded.updated_at`,
           )
-          .run(params.id, params.kind, params.priorityPolicy, maxC, maxC, params.spendCapMillicents, ts);
+          .run(params.id, params.kind, params.priorityPolicy, params.maxConcurrency, params.maxConcurrency, params.spendCapMillicents, nowIso());
         return Schema.decodeUnknownSync(QueueRow)(db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id));
       }),
 
@@ -391,35 +384,6 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         };
       }),
 
-    listRuns: (filters?: {
-      readonly factoryId?: string;
-      readonly status?: string;
-      readonly unannotatedOnly?: boolean;
-      readonly limit?: number;
-    }) => {
-      const clauses: Array<string> = [];
-      const params: Array<string | number> = [];
-      if (filters?.factoryId) {
-        clauses.push("factory_id = ?");
-        params.push(filters.factoryId);
-      }
-      if (filters?.status) {
-        clauses.push("status = ?");
-        params.push(filters.status);
-      }
-      if (filters?.unannotatedOnly) {
-        clauses.push("human_verdict IS NULL");
-      }
-      const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-      const limit = filters?.limit ?? 200;
-      params.push(limit);
-      return db.all(
-        RunRow,
-        `SELECT * FROM factory_runs ${where} ORDER BY created_at DESC LIMIT ?`,
-        params,
-      );
-    },
-
     /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
     getRun: (id: string) =>
       db.get(
@@ -427,15 +391,6 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         `SELECT *, ${RUN_PASS_THRESHOLD_SQL} AS pass_threshold FROM factory_runs WHERE id = ?`,
         [id],
       ),
-
-    hasInputHash: (factoryId: string, inputSha256: string) =>
-      db
-        .get(
-          Schema.Struct({ id: Schema.String }),
-          `SELECT id FROM factory_runs WHERE factory_id = ? AND input_sha256 = ? LIMIT 1`,
-          [factoryId, inputSha256],
-        )
-        .pipe(Effect.map((row) => row !== undefined)),
   };
 };
 

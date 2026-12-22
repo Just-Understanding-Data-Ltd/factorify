@@ -71,7 +71,7 @@ const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, 
 /** What the server does at boot before it serves anything. */
 const boot = (deps: ControlPlaneDeps) =>
   Effect.runPromise(
-    Effect.all([deps.execRepo.ensureQueue("default", "intake", 4), deps.providerCredentials.ensureDefaults()]),
+    Effect.all([deps.execRepo.ensureQueue("default", 4), deps.providerCredentials.ensureDefaults()]),
   );
 
 const BASE_IDS = {

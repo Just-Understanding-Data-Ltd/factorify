@@ -35,7 +35,7 @@ const setup = async (configToml?: string) => {
   if (configToml !== undefined) writeFileSync(join(dir, "config.toml"), configToml);
   const configStore = await Effect.runPromise(createConfigStore(join(dir, "config.toml")));
   const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps(configStore));
-  await Effect.runPromise(deps.execRepo.ensureQueue("default", "intake", 4));
+  await Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
   return { deps, events, close: () => db.raw.close() };
 };
 

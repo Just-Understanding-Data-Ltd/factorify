@@ -240,7 +240,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, tokens);
     const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens);
 
-    yield* execRepo.ensureQueue("default", "intake", 4);
+    yield* execRepo.ensureQueue("default", 4);
     if (opts.verticalsDir) {
       yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
     }

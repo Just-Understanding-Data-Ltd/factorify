@@ -4,7 +4,7 @@
  * are those of any run. Nothing here changes an active arm, or makes one active: that is for a person or a
  * benchmark. It takes the switch in config.toml and `improve` on the factory (docs/SETTINGS.md).
  */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   ArmProposalSchema,
   collectProposalEvidence,
@@ -22,7 +22,7 @@ import {
   withInstructions,
 } from "@tx-agent-kit/bandit-arms";
 import { hashRunConfig } from "@tx-agent-kit/factories";
-import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope } from "@tx-agent-kit/factory-runs";
+import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope, sha256Hex } from "@tx-agent-kit/factory-runs";
 import { someWorkerOffers } from "@tx-agent-kit/hosts";
 import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@tx-agent-kit/optimizer";
 import { ensureIntakeQueue } from "@tx-agent-kit/queues";
@@ -185,7 +185,7 @@ const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date
   const runId = `run_gepa_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const runConfig = { ...input, factoryId: PROPOSAL_FACTORY_ID, armId: "default", priority: "normal", schemaVersion: "1.0.0" };
   const runConfigSha256 = hashRunConfig(runConfig);
-  const inputSha256 = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const inputSha256 = sha256Hex(JSON.stringify(input));
   ensureIntakeQueue(db.orm, { id: PROPOSAL_QUEUE_ID, maxConcurrency: 1, cwnd: 1, ssthresh: 1, updatedAt: now.toISOString() });
   writeVerticalPlugin(db, optimizerPlugin);
   insertQueuedRootRun(db.orm, {

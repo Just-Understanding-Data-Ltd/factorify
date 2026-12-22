@@ -13,7 +13,7 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const setup = async (status: string) => {
   const opened = await run(openFactoryTestDeps());
   const { db, deps } = opened;
-  await run(deps.execRepo.ensureQueue("default", "intake", 4));
+  await run(deps.execRepo.ensureQueue("default", 4));
   await run(
     deps.queueAndon.pushBatch("default", {
       factoryId: "example-editorial",
