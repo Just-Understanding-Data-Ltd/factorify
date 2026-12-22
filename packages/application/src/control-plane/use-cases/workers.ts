@@ -1,5 +1,5 @@
 /**
- * Studio workers: registration, liveness, leases, claiming runs and reporting how attempts ended. Every
+ * Workers: registration, liveness, leases, claiming runs and reporting how attempts ended. Every
  * worker RPC needs the worker Bearer token; an operator may also drain a worker from the workbench.
  */
 import { Effect, Schema } from "effect";

@@ -6408,8 +6408,8 @@
         "tags": [
           "Instrumentation & Events"
         ],
-        "summary": "Ingest a standardized FactoryEventEnvelope from studio-worker, CLI, or Workbench",
-        "description": "Validates against FactoryEventEnvelopeSchema; requires Bearer auth when source is studio-worker.",
+        "summary": "Ingest a standardized FactoryEventEnvelope from a worker, the CLI or the workbench",
+        "description": "Validates against FactoryEventEnvelopeSchema; requires Bearer auth when source is `studio-worker` (any worker) or `cli`.",
         "security": [
           {
             "workerBearer": []

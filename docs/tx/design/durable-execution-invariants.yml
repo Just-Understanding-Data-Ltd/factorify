@@ -6,7 +6,7 @@ version: 1
 
 problem_definition: |
   Factorify runs factories as durable runs, modelled on Temporal: a run row in factory_runs, steps
-  carried out by studio workers under leases, a workflow journal, durable signals, human approval gates,
+  carried out by workers under leases, a workflow journal, durable signals, human approval gates,
   child runs and durable clocks. A gap analysis against Temporal's durable-execution guarantees
   (classification: 45 catalogue items, 4 enforced and tested, 26 partial, 12 missing, 3 not applicable)
   found that the run lifecycle has no declared state machine, terminal states are not final, state

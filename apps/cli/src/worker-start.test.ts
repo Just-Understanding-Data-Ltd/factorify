@@ -89,6 +89,32 @@ describe("factorify worker start", () => {
     expect(cp.registered[0]?.body).toContain("article");
   });
 
+  it("reads who it is and how often it asks from the environment, for a machine that is set up once", async () => {
+    const { env } = project();
+    const cp = await controlPlane();
+    const { lines } = await run([], { ...env, FACTORIFY_WORKER_ID: "studio-one", FACTORIFY_WORKER_NAME: "Render box", FACTORIFY_HOST_SLUG: "studio", FACTORIFY_POLL_MS: "250", FACTORIFY_HEARTBEAT_MS: " " }, cp.url);
+    expect(lines.at(-1)).toMatch(/^Worker studio-one takes /);
+    expect(cp.registered[0]?.body).toContain('"hostSlug":"studio"');
+    expect(cp.registered[0]?.body).toContain('"name":"Render box"');
+    await run(["--name", "Kitchen"], { ...env, FACTORIFY_WORKER_NAME: "Render box" }, cp.url);
+    expect(cp.registered[1]?.body).toContain('"name":"Kitchen"');
+  });
+
+  it("refuses an interval that would make it ask without a pause, or never", async () => {
+    const { env } = project();
+    const cp = await controlPlane();
+    for (const [name, value] of [
+      ["FACTORIFY_POLL_MS", "3s"],
+      ["FACTORIFY_POLL_MS", "0"],
+      ["FACTORIFY_HEARTBEAT_MS", "-5"],
+      ["FACTORIFY_HEARTBEAT_MS", "999"],
+    ] as const) {
+      const { exitCode, stderr } = await run([], { ...env, [name]: value }, cp.url);
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain(`${name} must be a whole number of milliseconds`);
+    }
+  });
+
   it("takes the token from the flag, then the environment, then the file the settings name", async () => {
     const { dir, env } = project();
     const cp = await controlPlane();

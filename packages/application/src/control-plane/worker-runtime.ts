@@ -1,5 +1,5 @@
 /**
- * The studio worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
+ * The worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
  * packages/worker calls. The worker keeps no policy of its own: which control-plane failures it
  * retries, when it renews a lease, how long it may take to stop, what it
  * reports for an aborted attempt, which folder a run's steps work in and which operator turn

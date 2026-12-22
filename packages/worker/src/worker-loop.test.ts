@@ -9,7 +9,7 @@ import { Effect, type Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeOwedSpendStore } from "./owed-spend";
 import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
-import { startStudioWorker, type StudioWorkerOptions } from "./worker-loop";
+import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
 const fake = fakeControlPlanes();
 const stopping: Array<() => Promise<void>> = [];
@@ -39,7 +39,7 @@ interface Shift {
   readonly jobs: ReadonlyArray<ReturnType<typeof claimedRun>>;
   readonly engine: Engine;
   readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
-  readonly options?: Partial<StudioWorkerOptions>;
+  readonly options?: Partial<WorkerLoopOptions>;
 }
 
 /** A worker given these jobs, one with each claim. An operator's message waits for the step "tea" of every run. */
@@ -57,7 +57,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     return undefined;
   });
   const worker = await Effect.runPromise(
-    startStudioWorker({
+    startWorker({
       controlPlaneUrl: cp.url,
       bearerToken: "t",
       workerId: "w1",
