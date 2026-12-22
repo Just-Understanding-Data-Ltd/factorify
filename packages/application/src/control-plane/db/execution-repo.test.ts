@@ -4,6 +4,7 @@ import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { holdsRunLease, requestRunCancel, retryDelaySec } from "@tx-agent-kit/factory-runs";
 import { run } from "@tx-agent-kit/testing/testing";
 import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
+import { queueRules } from "../queue-limit";
 import { claimRun } from "../use-cases/workers";
 
 // Claim, lease renewal and lease release against the exact production DDL (runMigrations), with
@@ -72,7 +73,7 @@ const addRun = (
 };
 
 const claim = async (t: UseCaseTestDeps, workerId: string, now: Date = T0) =>
-  (await run(t.deps.execRepo.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, now })))?.job ??
+  (await run(t.deps.execRepo.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now })))?.job ??
   null;
 
 const lease = (t: UseCaseTestDeps, runId: string) =>

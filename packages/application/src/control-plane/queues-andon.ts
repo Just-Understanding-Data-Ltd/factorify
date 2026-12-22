@@ -117,7 +117,6 @@ interface QueueAndonDeps {
   readonly instrumentation: Instrumentation;
   readonly bus: EventBus;
   readonly notifier: AlertNotifier;
-  readonly andonThreshold?: number;
   /** The live config.toml; the built-in defaults when absent (tests). */
   readonly getConfig?: () => FactorifyConfig;
 }
@@ -311,7 +310,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
         const { alerts, retry, adaptiveQueues } = config();
-        const andonThreshold = deps.andonThreshold ?? alerts.andonConsecutiveFailures;
+        const andonThreshold = Math.max(1, alerts.andonConsecutiveFailures);
         const ts = new Date().toISOString();
 
         const outcome = yield* deps.db.withImmediateTx(() => {
@@ -472,33 +471,35 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
           let andonTriggered = false;
           let andonSig = "";
+          let failuresInARow = 0;
           if (input.ok) {
             deps.db.raw
               .prepare(`UPDATE queues SET consecutive_failures = 0, last_failure_sig = NULL, updated_at = ? WHERE id = ?`)
               .run(ts, run.queue_id);
           } else if (nextStatus === "queued" && signal !== undefined) {
             // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
-            // counting them would pause the queue before that can help. The last try of each still counts.
+            // counting them would slow the queue to one run before that can help. The last try of each still counts.
           } else if (nextStatus !== "cancelled" && failureKind !== "aborted") {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
-            // failure, so it never pauses the queue. Repeated spend refusals do: each would fail the
-            // next run too, and pausing keeps the rest of the queue from burning down.
+            // failure, so it never slows the queue. Repeated spend refusals do: each would fail the
+            // next run too, and one run at a time keeps the rest of the queue from burning down.
             const sig = `${input.stageId}:${input.errorSignature ?? input.errorMessage ?? "unknown"}`;
             const [q] = Schema.decodeUnknownSync(AndonRows)(
               deps.db.orm.all(sql`SELECT consecutive_failures, last_failure_sig FROM queues WHERE id = ${run.queue_id}`),
             );
             const nextCount = q && q.last_failure_sig === sig ? q.consecutive_failures + 1 : 1;
-            const pause = nextCount >= andonThreshold;
             deps.db.raw
               .prepare(
                 `UPDATE queues
-                 SET consecutive_failures = ?, last_failure_sig = ?, status = CASE WHEN ? THEN 'paused' ELSE status END, updated_at = ?
+                 SET consecutive_failures = ?, last_failure_sig = ?, updated_at = ?
                  WHERE id = ?`,
               )
-              .run(nextCount, sig, pause ? 1 : 0, ts, run.queue_id);
-            if (pause) {
+              .run(nextCount, sig, ts, run.queue_id);
+            // The queue goes on, one run at a time (queueLimit), so this says it again as the failures go on.
+            if (nextCount % andonThreshold === 0) {
               andonTriggered = true;
               andonSig = sig;
+              failuresInARow = nextCount;
             }
           }
           const limitChanged = saysHowMuch
@@ -523,6 +524,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             attemptClosed,
             andonTriggered,
             andonSig,
+            failuresInARow,
           };
         });
 
@@ -536,7 +538,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           });
         }
 
-        const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig } = outcome;
+        const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig, failuresInARow } = outcome;
         deps.instrumentation.announce(attemptClosed);
         // The parent's child settlement, the children's parent-close and a new queue limit were recorded with the transition.
         for (const related of relatedEvents) deps.instrumentation.announce(related);
@@ -550,8 +552,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         });
 
         if (andonTriggered) {
-          const alertTitle = `Andon cord pulled on queue "${run.queue_id}"`;
-          const alertDetail = `${andonThreshold} consecutive identical failures (${andonSig})`;
+          const alertTitle = `Queue "${run.queue_id}" keeps failing the same way`;
+          const alertDetail = `${failuresInARow} failures in a row (${andonSig}). It runs one at a time until one passes.`;
           const res = yield* alertLog.raiseDeduped({
             dedupeKey: `andon:${run.queue_id}:${andonSig}`,
             kind: "dlq_threshold",
@@ -567,7 +569,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             queueId: run.queue_id,
             factoryId: run.factory_id,
             runId: input.runId,
-            payload: { signature: andonSig, alertId: res.id },
+            payload: { signature: andonSig, failures: failuresInARow, alertId: res.id },
           });
           deps.bus.emit("andon.triggered", {
             queueId: run.queue_id,

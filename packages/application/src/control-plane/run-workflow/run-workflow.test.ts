@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@tx-agent-kit/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@tx-agent-kit/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
-import { failed, later, NEVER_PAUSES, ok, reopen, t, useWorkflowTest } from "./testing";
+import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
 import { listWorkers } from "../use-cases/workers";
@@ -241,7 +241,7 @@ describe("retries", () => {
 
   // @spec INV-WF-009, INV-WF-028
   it("saves the failure once the attempts are used up, and a failure that is not retryable at once", () => Effect.runPromise(Effect.gen(function* () {
-    yield* reopen(NEVER_PAUSES);
+    yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
     for (let n = 1; n < maxAttempts; n += 1) {
@@ -263,7 +263,7 @@ describe("retries", () => {
   })));
 
   it("counts a try that only noted a paid job, so that a job which keeps failing is not paid for without end", () => Effect.runPromise(Effect.gen(function* () {
-    yield* reopen(NEVER_PAUSES);
+    yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
     const { maxAttempts } = defaultFactorifyConfig.retry;
     for (let n = 1; n <= maxAttempts; n += 1) {

@@ -201,7 +201,7 @@ it("shrinks for a child run's failure once: its parent, which fails with it, met
     yield* again ? parent.retry("write", rateLimited) : parent.finish(failed(rateLimited.signature));
     expect(queue().cwnd).toBe(2);
     t.db.raw.exec(`UPDATE factory_runs SET status = 'cancelled' WHERE status = 'queued'`);
-    t.db.raw.exec(`UPDATE queues SET status = 'active', consecutive_failures = 0`);
+    t.db.raw.exec(`UPDATE queues SET consecutive_failures = 0`);
     later(100_000);
   }
 })));
@@ -305,7 +305,7 @@ it("keeps the limit within a maximum that is changed, and looks for the new room
 })));
 
 // @spec INV-DISPATCH-036
-it("does not pause for a burst that it can answer by running less at once", () => Effect.runPromise(Effect.gen(function* () {
+it("does not count a burst that it can answer by running less at once", () => Effect.runPromise(Effect.gen(function* () {
   setLimit(8);
   yield* pushMany(8);
   const runs = yield* takeAll;
@@ -316,21 +316,21 @@ it("does not pause for a burst that it can answer by running less at once", () =
   expect(failures()).toEqual({ status: "active", consecutive_failures: 1 });
   expect(queue().cwnd).toBe(4);
   for (const run of runs.slice(6)) yield* run.retry("write", { signature: "renderer_crashed", message: "" });
-  expect(failures()).toEqual({ status: "paused", consecutive_failures: 3 });
+  expect(failures()).toEqual({ status: "active", consecutive_failures: 3 });
 })));
 
 // @spec INV-DISPATCH-036
-it("still pauses when runs fail for good, whatever they failed with", () => Effect.runPromise(Effect.gen(function* () {
+it("counts runs that fail for good, whatever they failed with", () => Effect.runPromise(Effect.gen(function* () {
   setLimit(8);
   yield* pushMany(3);
   for (const run of yield* takeAll) yield* run.finish(failed("command_timeout"));
-  expect(failures().status).toBe("paused");
+  expect(failures().consecutive_failures).toBe(3);
   expect(queue().cwnd).toBe(4);
 })));
 
-it("pauses for a burst of rate limits as before while the switch is off", () => Effect.runPromise(Effect.gen(function* () {
+it("counts a burst of rate limits while the switch is off", () => Effect.runPromise(Effect.gen(function* () {
   live = { ...live, enabled: false };
   yield* pushMany(3);
   for (const run of yield* takeAll) yield* run.retry("write", rateLimited);
-  expect(failures()).toEqual({ status: "paused", consecutive_failures: 3 });
+  expect(failures()).toEqual({ status: "active", consecutive_failures: 3 });
 })));
