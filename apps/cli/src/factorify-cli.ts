@@ -221,7 +221,7 @@ export const runFactorifyCli = async (
           "  factorify queues push-csv <file.csv> [queueId] [factoryId]",
           "  factorify runs list [--bucket human-approval] [--status <s>] [--factory <id>] [--limit 25] [--cursor <nextCursor>]",
           "  factorify runs show <runId>",
-          "  factorify runs resume <runId> --from <stageId>",
+          "  factorify runs resume <runId> [--from <step>]",
           "  factorify workers list | drain <workerId>",
           "  factorify worker start [--url <control plane>] (worker start --help lists the rest)",
           "  factorify bandits status [--factory <fid>] | select --factory <fid> | decay [--factory <fid>] [--factor 0.95]",
@@ -409,9 +409,13 @@ export const runFactorifyCli = async (
       return toCliResult(await send(cp.runs.getRun, { runId: arg3 }));
     }
     if (sub === "resume" && arg3 && !arg3.startsWith("-")) {
+      if (flagMissingValue(argv, "--from")) {
+        return { exitCode: 2, stdout: "", stderr: "--from needs a step's name; leave it out to carry on where the run failed\n" };
+      }
       const fromStage = getFlag(argv, "--from");
-      if (!fromStage) return { exitCode: 2, stdout: "", stderr: "Usage: factorify runs resume <runId> --from <stageId>\n" };
-      return toCliResult(await send(cp.runs.resumeRun, { runId: arg3, fromStage, invalidateDownstream: true }));
+      return toCliResult(
+        await send(cp.runs.resumeRun, { runId: arg3, ...(fromStage ? { fromStage } : {}), invalidateDownstream: true }),
+      );
     }
   }
 
