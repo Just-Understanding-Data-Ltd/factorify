@@ -15,9 +15,9 @@ import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS, TableChange
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
-import { GitBranchIcon, SparklesIcon, UploadIcon } from "@wb/lib/icons";
+import { BadgeCheckIcon, GitBranchIcon, UploadIcon } from "@wb/lib/icons";
 import { answeredBy, FactoriesQuery, loadedOr, PushCsvCommand, refresh, RunsListQuery } from "@wb/queries";
-import { annotateRun, navigatePush, navigateReplace, navigateTable, openRun, WorkbenchRoute } from "@wb/routes";
+import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/routes";
 
 const WAITING_FOR_A_PERSON = "human-approval";
 const BUCKETS = [
@@ -40,7 +40,7 @@ const QueueMsg = UiSchema.TaggedEnum({
   CsvDraftChanged: { value: Schema.String },
   CsvFactoryChanged: { value: Schema.String },
   SubmitCsv: {},
-  OpenAnnotate: { runId: Schema.String },
+  OpenReview: { runId: Schema.String },
   OpenWorkflow: { runId: Schema.String },
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
@@ -115,7 +115,7 @@ export const QueuePage = Html.component({
             csvText: $.model.csvDraft,
           }).pipe(ends(() => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" }))),
         ),
-      OpenAnnotate: ({ runId }) => $.run(annotateRun(runId)),
+      OpenReview: ({ runId }) => $.run(reviewRun(runId)),
       OpenWorkflow: ({ runId }) => $.run(openRun(runId)),
       ActionSucceeded: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `q-${text}`, title: text })).evolve({
@@ -216,8 +216,8 @@ export const QueuePage = Html.component({
                 render: (r) =>
                   h.div.class("inline-flex items-center gap-1.5").children(
                     Button(h, { variant: "default", size: "xs" })
-                      .on("click", () => QueueMsg.OpenAnnotate({ runId: r.id }))
-                      .children(Icon(h, SparklesIcon, { class: "size-3" }), "Annotate"),
+                      .on("click", () => QueueMsg.OpenReview({ runId: r.id }))
+                      .children(Icon(h, BadgeCheckIcon, { class: "size-3" }), "Review"),
                     Button(h, { variant: "outline", size: "xs" })
                       .on("click", () => QueueMsg.OpenWorkflow({ runId: r.id }))
                       .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Workflow"),

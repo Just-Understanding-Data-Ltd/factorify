@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
-import {
-  AnnotationViewConfigSchema as ControlPlaneAnnotationViewConfigSchema,
-  defaultAnnotationViewConfig,
-} from "@factorify/application/control-plane/schemas";
-import { annotateQueueSearch } from "./domain/annotate-queue";
 import { LIVE_EVENT_NAMES, refreshScopeForEvent, refreshScopeOnStreamConnect } from "./domain/live-events";
 import appSource from "./app.ts?raw";
-import annotatePageSource from "./pages/annotate-page.ts?raw";
-import { resolveApprovalBody } from "./domain/approval";
 import * as QueryTags from "./queries/tags";
 import { banditTargetFactory } from "./domain/bandit-target";
 import { scheduleTriggerToast, webhookTestToast } from "./domain/action-outcome";
@@ -16,16 +9,14 @@ import { turnProtocolField } from "./domain/agent-turn";
 import { providerFormDraft } from "./domain/provider-form";
 import { serializeTypedDraftToJson } from "./domain/typed-draft";
 import { attachmentUploadRequest } from "./domain/upload";
-import { annotateHotkey } from "./domain/hotkeys";
 import apiClientSource from "./lib/api-client.ts?raw";
 import providersPageSource from "./pages/providers-page.ts?raw";
 import banditsPageSource from "./pages/bandits-page.ts?raw";
 import workflowDetailPageSource from "./pages/workflow-detail-page.ts?raw";
 import { buildCompactGroups, buildTimelineBars, flattenChildWorkflows } from "./domain/workflow-history";
-import { resolvePrimaryMedia } from "./domain/media";
 import { computeContextUsage } from "./domain/context-usage";
 import { paginateOffsetRows, sortDataTableRows } from "./domain/data-table-utils";
-import { AnnotationViewConfigSchema, type AgentStreamItemRow, type RunActivityRow } from "./domain/types";
+import type { AgentStreamItemRow, RunActivityRow } from "./domain/types";
 import { floorCounts, RUN_STATUSES, spanStatus } from "./domain/run-status";
 import workflowsPageSource from "./pages/workflows-page.ts?raw";
 import factoryFloorSource from "./components/shared/factory-floor-grid.ts?raw";
@@ -76,34 +67,6 @@ describe("Factorify Effect UI Workbench domain logic", () => {
     const bars = buildTimelineBars(groups, true);
     expect(bars.length).toBe(2);
     expect(flattenChildWorkflows(sampleHierarchy.childrenTree).length).toBe(1);
-  });
-
-  it("resolves multi-slide image carousels from core-media-probe arrays", () => {
-    const media = resolvePrimaryMedia(sampleHierarchy.run, [], [
-      {
-        id: "enr_1",
-        run_id: "run_1",
-        factory_id: "example-editorial",
-        enricher_id: "core-media-probe",
-        schema_version: "1.0.0",
-        artifact_sha256: "abc",
-        transcript_text: null,
-        tags_json: "[]",
-        // The shape the worker writes: JSON.stringify of MediaItemProbe[].
-        items_json: JSON.stringify([
-          { index: 0, filename: "slide-1.png", mediaKind: "image", mimeType: "image/png", sizeBytes: 2048, width: 1080, height: 1350, aspectRatioCategory: "4:5", hasVideo: false, hasAudio: false },
-          { index: 1, filename: "slide-2.png", mediaKind: "image", mimeType: "image/png", sizeBytes: 4096, width: 1080, height: 1350, aspectRatioCategory: "4:5", hasVideo: false, hasAudio: false },
-        ]),
-        features_json: "{}",
-        embedding_model: null,
-        created_at: "2026-12-21T07:00:00Z",
-        updated_at: "2026-12-21T07:00:00Z",
-      },
-    ]);
-    expect(media.kind).toBe("carousel");
-    expect(media.slides.length).toBe(2);
-    expect(media.url).toBe("/v1/artifacts/run_1/slide-1.png");
-    expect(media.probeSummary).toMatchObject({ sizeBytes: 2048, aspectRatioCategory: "4:5" });
   });
 
   it("computes T3 context window usage, tool counts, streaming state, and compactions", () => {
@@ -167,47 +130,12 @@ describe("Factorify Effect UI Workbench domain logic", () => {
   });
 });
 
-describe("approval decisions sent to the control plane", () => {
-  // The workbench sent "approve" and "reject", which the control plane's
-  // ApprovalResolveInputSchema (approved | rejected | rewind) refuses with 400, so every Good,
-  // Bad, Approve and Reject on a gated run failed and the run stayed suspended.
-  it("sends the decision values the control plane accepts", () => {
-    expect(resolveApprovalBody({ approvalId: "ap_1", decision: "approve", reviewer: "op" })).toEqual({
-      decision: "approved",
-      reviewer: "op",
-    });
-    expect(resolveApprovalBody({ approvalId: "ap_1", decision: "reject", reviewer: "op" }).decision).toBe("rejected");
-    expect(resolveApprovalBody({ approvalId: "ap_1", decision: "rewind", reviewer: "op", note: "fix" })).toEqual({
-      decision: "rewind",
-      reviewer: "op",
-      note: "fix",
-    });
-  });
-});
-
-describe("annotate queue navigation", () => {
-  it("keeps the factory and unannotated filters when moving to the next run", () => {
-    expect(annotateQueueSearch({ factory: "example-short", unannotatedOnly: "false" })).toEqual({
-      factory: "example-short",
-      unannotatedOnly: "false",
-    });
-    expect(annotateQueueSearch({})).toEqual({});
-  });
-
-  // The N hotkey and auto-advance after a verdict navigated with search: {}, so an operator
-  // reviewing one factory's queue drifted into every factory's runs after the first verdict.
-  it("every move to the next run in the annotate page goes through annotateQueueSearch", () => {
-    const nextRunMoves = annotatePageSource.match(/AnnotateRun\(\{\s*params: \{ runId: \$\.props\.nextRunId \}[^)]*\)/g) ?? [];
-    expect(nextRunMoves.length).toBeGreaterThanOrEqual(1);
-    for (const move of nextRunMoves) expect(move).toContain("annotateQueueSearch(");
-  });
-});
-
 describe("live events", () => {
   it("refreshes only what an event can change", () => {
     expect(LIVE_EVENT_NAMES).toContain("annotation.created");
     expect(LIVE_EVENT_NAMES).not.toContain("annotation.recorded");
     expect(refreshScopeForEvent("annotation.created")).toBe("annotate");
+    expect(refreshScopeForEvent("review-settings.updated")).toBe("annotate");
     expect(refreshScopeForEvent("worker.registered")).toBe("dashboard");
     expect(refreshScopeForEvent("bandit.updated")).toBe("bandits");
     // agent.stream fires for every streamed chunk; refetching every query each time stalls the UI.
@@ -338,34 +266,6 @@ describe("attachment upload request", () => {
   it("is the request the API client sends", () => {
     expect(apiClientSource).toContain("attachmentUploadRequest(");
     expect(apiClientSource).not.toContain('"X-Filename"');
-  });
-});
-
-// The workbench read and saved viewConfig.autoAdvanceOnVerdict, a field the server schema does
-// not have (it is autoAdvance), so the server default (on) showed as OFF and saving the toggle
-// was silently dropped.
-describe("annotation view config", () => {
-  it("is the control plane's schema, so the workbench cannot drift from its fields", () => {
-    expect(AnnotationViewConfigSchema).toBe(ControlPlaneAnnotationViewConfigSchema);
-    const decoded = Schema.decodeUnknownSync(AnnotationViewConfigSchema)(defaultAnnotationViewConfig("example-editorial"));
-    expect(decoded.autoAdvance).toBe(true);
-    expect(annotatePageSource).not.toContain("autoAdvanceOnVerdict");
-  });
-});
-
-describe("annotate hotkeys", () => {
-  const press = { key: "g", repeat: false, metaKey: false, ctrlKey: false, altKey: false, targetTag: "BODY", targetEditable: false };
-  it("counts a first press only, never a held key's repeats", () => {
-    expect(annotateHotkey(press)).toBe("g");
-    expect(annotateHotkey({ ...press, key: "B" })).toBe("b");
-    expect(annotateHotkey({ ...press, repeat: true })).toBeNull();
-  });
-  it("ignores typing in fields and contenteditable areas", () => {
-    expect(annotateHotkey({ ...press, targetTag: "TEXTAREA" })).toBeNull();
-    expect(annotateHotkey({ ...press, targetTag: "DIV", targetEditable: true })).toBeNull();
-  });
-  it("is what the annotate page listens with", () => {
-    expect(annotatePageSource).toContain("annotateHotkey(");
   });
 });
 

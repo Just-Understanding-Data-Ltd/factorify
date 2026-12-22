@@ -3,7 +3,8 @@ import { Command, Route, Router } from "effect/ui";
 import { optStr } from "@wb/domain/field-schemas";
 import { TABLE_URL_SEARCH_FIELDS, type TableChange } from "@wb/domain/table-url-state";
 
-const annotateSearch = { ...TABLE_URL_SEARCH_FIELDS, factory: optStr, unannotatedOnly: optStr, view: optStr };
+/** The list a reviewer goes through: `waiting` for a person, or `unjudged`. */
+const reviewSearch = { factory: optStr, queue: optStr };
 
 export const WorkbenchRoute = Route.union({
   Dashboard: Route.make("/"),
@@ -35,10 +36,16 @@ export const WorkbenchRoute = Route.union({
       stage: optStr,
     },
   }),
-  Annotate: Route.make("/annotate", { search: annotateSearch }),
-  AnnotateRun: Route.make("/annotate/:runId", {
-    params: { runId: Schema.String },
-    search: annotateSearch,
+  Annotate: Route.make("/annotate", { search: reviewSearch }),
+  AnnotateRun: Route.make("/annotate/:runId", { params: { runId: Schema.String }, search: reviewSearch }),
+  Annotations: Route.make("/annotations", {
+    search: {
+      ...TABLE_URL_SEARCH_FIELDS,
+      factory: optStr,
+      run: optStr,
+      verdict: optStr,
+      tag: optStr,
+    },
   }),
   Benchmarks: Route.make("/benchmarks", { search: { suiteId: optStr } }),
   Bandits: Route.make("/bandits", {
@@ -73,7 +80,7 @@ export type WorkbenchRouteValue = typeof WorkbenchRoute.Type;
 export const navigatePush = (route: WorkbenchRouteValue) => Router.push(WorkbenchRoute, route).pipe(Command.asNoop);
 export const navigateReplace = (route: WorkbenchRouteValue) => Router.replace(WorkbenchRoute, route).pipe(Command.asNoop);
 export const openRun = (runId: string) => navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }));
-export const annotateRun = (runId: string) => navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: {} }));
+export const reviewRun = (runId: string) => navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: {} }));
 
 /** Goes where a table's change leads. */
 export const navigateTable = ({ how }: TableChange, route: WorkbenchRouteValue) => (how === "push" ? navigatePush : navigateReplace)(route);

@@ -1,20 +1,18 @@
 import { Schema } from "effect";
 import {
-  AnnotationViewConfigSchema,
   AttachmentRefSchema,
   BenchmarkComparisonMatrix,
   WebhookFilterRuleSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
-  type AnnotationViewConfig,
   type AttachmentRef,
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@factorify/application/control-plane/schemas";
 import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
-import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { AnnotationSchema, RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 
@@ -23,12 +21,10 @@ import { NullableNumber, NullableString } from "./field-schemas";
  * Shapes the control plane already owns as Schemas are imported, not copied.
  */
 export {
-  AnnotationViewConfigSchema,
   AttachmentRefSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
-  type AnnotationViewConfig,
   type AttachmentRef,
   type WorkflowDetailViewConfig,
   type WorkflowViewSectionId,
@@ -300,23 +296,6 @@ const ProviderQuotaWeightSchema = Schema.Struct({
   reason: Schema.String,
 });
 
-export const RunEnrichmentRowSchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  factory_id: Schema.String,
-  enricher_id: Schema.String,
-  schema_version: Schema.String,
-  artifact_sha256: Schema.String,
-  transcript_text: NullableString,
-  tags_json: Schema.String,
-  items_json: Schema.String,
-  features_json: Schema.String,
-  embedding_model: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-});
-export type RunEnrichmentRow = typeof RunEnrichmentRowSchema.Type;
-
 export const DashboardAnalyticsSchema = Schema.Struct({
   scoreBuckets: Schema.Array(
     Schema.Struct({ bucket: Schema.String, count: Schema.optionalKey(Schema.Number), cnt: Schema.optionalKey(Schema.Number) }),
@@ -384,6 +363,7 @@ export const RunsPageDataSchema = Schema.Struct({
   hasMore: Schema.Boolean,
   totalCount: Schema.Number,
 });
+export type RunsPageData = typeof RunsPageDataSchema.Type;
 export const ResumeRunResponseSchema = Schema.Struct({
   ok: Schema.optionalKey(Schema.Boolean),
   runId: Schema.optionalKey(Schema.String),
@@ -428,29 +408,6 @@ export const WorkflowHierarchyDataSchema = Schema.Struct({
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;
 
-const runDetailFields = {
-  run: RunRowSchema,
-  childCount: Schema.Number,
-  artifacts: Schema.Array(ArtifactRowSchema),
-  sessions: Schema.Array(SessionRowSchema),
-  spans: Schema.Array(RunSpanRowSchema),
-  events: Schema.Array(FactoryEventRowSchema),
-  activities: Schema.Array(RunActivityRowSchema),
-  messages: Schema.Array(AgentMessageRowSchema),
-  viewConfig: AnnotationViewConfigSchema,
-};
-
-/** GET /v1/runs/:id: the run detail without its enrichments, which load from their own route. */
-export const RunDetailResponseSchema = Schema.Struct(runDetailFields);
-
-export const RunDetailDataSchema = Schema.Struct({
-  ...runDetailFields,
-  enrichments: Schema.Array(RunEnrichmentRowSchema),
-  /** What a typed workflow asks the reviewer to look at. */
-  toReview: Schema.Array(Schema.Struct({ name: Schema.String, text: Schema.String })),
-});
-export type RunDetailData = typeof RunDetailDataSchema.Type;
-
 export const ProviderPacingSchema = Schema.Struct({
   config: ProviderPacingConfigSchema,
   weights: Schema.Array(ProviderQuotaWeightSchema),
@@ -466,6 +423,17 @@ export const AnnotationAlignmentSchema = Schema.Struct({
   falsePositiveRate: Schema.optionalKey(Schema.Number),
   falseNegativeRate: Schema.optionalKey(Schema.Number),
 });
+
+/** GET /v1/annotations. */
+export const AnnotationsPageSchema = Schema.Struct({
+  annotations: Schema.Array(AnnotationSchema),
+  /** How many match, on all pages. */
+  total: Schema.Number,
+  hasMore: Schema.Boolean,
+  nextCursor: NullableString,
+  alignment: AnnotationAlignmentSchema,
+});
+export type AnnotationsPageData = typeof AnnotationsPageSchema.Type;
 
 /** Whether GEPA is on, how to switch it on when it is not, and the factories that opted in. */
 export const GepaStateSchema = Schema.Struct({

@@ -212,6 +212,16 @@ invariants:
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
+  - id: INV-DUR-030
+    rule: "When a reviewer decides a review, the control plane shall keep the verdict, note, tags and the review page's own fields as one annotation in the transaction of the decision, and shall hand the same to the workflow as the review's value, or to the step the run is sent back to."
+    enforcement: integration_test
+    subsystem: approvals
+    test_ref: packages/domains/factory-runs/src/durable-approvals.test.ts
+  - id: INV-DUR-031
+    rule: "The control plane shall take a good or bad verdict outside a review only for a run that has ended, and refuse any other with conflict; a note shall be kept at any time and shall not change the run."
+    enforcement: integration_test
+    subsystem: approvals
+    test_ref: packages/domains/factory-runs/src/run-reviews.test.ts
 
 failure_modes:
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."

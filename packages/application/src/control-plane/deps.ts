@@ -1,6 +1,6 @@
 import { makeServiceAccounts } from "@factorify/auth";
 import { makeAgentSessions, makeAgentTranscripts, makeProviderCredentials, makeProviderQuotas } from "@factorify/agents";
-import { makeAnnotationViews } from "@factorify/annotations";
+import { makeAnnotations, makeReviewSettings } from "@factorify/annotations";
 import { makeAlerts } from "@factorify/audit";
 import { makeBenchmarks, makeWebhookTriggers, makeWorkflowSchedules, makeWorkflowViews } from "@factorify/factories";
 import {
@@ -8,6 +8,7 @@ import {
   makeRunEnrichments,
   makeRunHierarchy,
   makeRunMetrics,
+  makeRunReviews,
   makeRunSpans,
 } from "@factorify/factory-runs";
 import { makeWorkerRegistry } from "@factorify/hosts";
@@ -102,7 +103,9 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     serviceAccounts: makeServiceAccounts(db.orm),
     agentSessions: makeAgentSessions(db.orm),
     runMetrics: makeRunMetrics(db.orm),
-    annotationViews: makeAnnotationViews(db.orm),
+    annotations: makeAnnotations(db.orm),
+    reviewSettings: makeReviewSettings(db.orm),
+    runReviews: makeRunReviews(db.orm),
     workflowViews: makeWorkflowViews(db.orm),
     workerRegistry: makeWorkerRegistry(db.orm),
     alerts: makeAlerts(db.orm),

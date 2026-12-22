@@ -40,6 +40,14 @@ export const listRunEntries = contract({
   input: RunIdInput,
 });
 
+export const reviewRun = contract({
+  id: "runs.review",
+  summary: "Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, and the review page's settings.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/review" },
+  input: RunIdInput,
+});
+
 export const spawnChildRun = contract({
   id: "runs.spawnChild",
   summary: "Spawn a sub-workflow run under a parent run's step.",
@@ -107,6 +115,7 @@ export const runContracts = [
   getRun,
   getRunHierarchy,
   listRunEntries,
+  reviewRun,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

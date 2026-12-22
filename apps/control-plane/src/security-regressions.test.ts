@@ -555,15 +555,15 @@ describe("control plane security regressions", () => {
     });
     const runId = must((await readJson(pushed, Enqueued)).enqueued[0], "an enqueued run");
     const annotate = (body: Record<string, string>) =>
-      postJson(`${base}/v1/annotations`, { verdict: "good", reviewer: "op", ...body });
+      postJson(`${base}/v1/annotations`, { verdict: "note", reviewer: "op", ...body });
     expect((await annotate({ runId: "run_missing", factoryId: "example-editorial" })).status).toBe(404);
     expect((await annotate({ runId, factoryId: "example-short" })).status).toBe(400);
     expect((await annotate({ runId, factoryId: "example-editorial" })).status).toBe(201);
     const listed = await readJson(
       fetch(`${base}/v1/annotations`),
-      Schema.Struct({ annotations: Schema.Array(Schema.Struct({ run_id: Schema.String, factory_id: Schema.String })) }),
+      Schema.Struct({ annotations: Schema.Array(Schema.Struct({ runId: Schema.String, factoryId: Schema.String })) }),
     );
-    expect(listed.annotations.map((a) => [a.run_id, a.factory_id])).toEqual([[runId, "example-editorial"]]);
+    expect(listed.annotations).toEqual([{ runId, factoryId: "example-editorial" }]);
   });
 
   // Promote flipped any arm id to 'active', so a mistyped or another factory's arm joined

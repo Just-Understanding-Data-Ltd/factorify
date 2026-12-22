@@ -6,15 +6,13 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
-import { RunEntrySchema } from "@factorify/sdk/protocol";
-import { resolveApprovalBody } from "@wb/domain/approval";
+import { type AnnotationVerdict, type Remarks, type ReviewSettings, ReviewSubjectSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/domain/errors";
-import { pinnedWorkflow, shownForReview } from "@wb/domain/run-entries";
-import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
+import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
   AlertRowSchema,
-  AnnotationAlignmentSchema,
+  AnnotationsPageSchema,
   ApiAckResponseSchema,
   ApprovalRowSchema,
   AttachmentRefSchema,
@@ -39,8 +37,6 @@ import {
   ProviderResponseSchema,
   QueueRowSchema,
   ResumeRunResponseSchema,
-  RunDetailResponseSchema,
-  RunEnrichmentRowSchema,
   RunHierarchyResponseSchema,
   RunsPageDataSchema,
   RuntimeMetricsSchema,
@@ -52,12 +48,10 @@ import {
   WebhookTestResultSchema,
   WebhookTriggerViewSchema,
   WorkerRowSchema,
-  type AnnotationViewConfig,
   type AttachmentUploaded,
   type BanditsPageData,
   type DashboardSnapshotData,
   type LatestWorkflowRun,
-  type RunDetailData,
   type WorkflowDetailViewConfig,
   type WorkflowHierarchyData,
 } from "@wb/domain/types";
@@ -141,11 +135,28 @@ type RunListParams = Omit<Input<typeof cp.runTelemetry.listRuns>, "rootsOnly" | 
   readonly limit?: number | undefined;
 };
 
+/** What a reviewer says of a run. */
+export interface ReviewAnswer extends Remarks {
+  readonly runId: string;
+  readonly factoryId: string;
+  /** The review it answers; null outside one. */
+  readonly approvalId: string | null;
+  readonly verdict: AnnotationVerdict;
+  /** The step to send the run back to; where the review says when absent. */
+  readonly to?: string | undefined;
+}
+
+/** Who a verdict given in the workbench is from. */
+const REVIEWER = "operator";
+const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as const;
+
 const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
 
 const makeClient = () => {
   const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
   const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
+
+  const listAnnotations = (p: Input<typeof cp.annotations.listAnnotations>) => call(AnnotationsPageSchema, cp.annotations.listAnnotations, p);
 
   const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
   const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
@@ -207,20 +218,6 @@ const makeClient = () => {
         const latest: LatestWorkflowRun = { run, entries: yield* listRunEntries(run.id) };
         return { latest };
       }),
-    getRunDetail: (runId: string) =>
-      Effect.gen(function* () {
-        const { detail, enrich } = yield* Effect.all(
-          {
-            detail: call(RunDetailResponseSchema, cp.runs.getRun, { runId }),
-            enrich: call(Schema.Struct({ enrichments: Schema.Array(RunEnrichmentRowSchema) }), cp.enrichments.listRunEnrichments, { runId }),
-          },
-          { concurrency: "unbounded" },
-        );
-        const inReview = detail.run.status === RUN_WAITING_FOR_HUMAN && pinnedWorkflow(detail.run.manifest_json) !== null;
-        const toReview = inReview ? shownForReview(yield* listRunEntries(runId)) : [];
-        const data: RunDetailData = { ...detail, enrichments: enrich.enrichments, toReview };
-        return data;
-      }),
     uploadAttachment,
     saveWorkflowView: (factoryId: string, config: WorkflowDetailViewConfig) =>
       call(ApiAckResponseSchema, cp.factories.saveWorkflowView, { ...config, factoryId }),
@@ -242,12 +239,21 @@ const makeClient = () => {
     ackAlert: (alertId: string) => call(ApiAckResponseSchema, cp.studio.acknowledgeAlert, { alertId }),
     backupDb: () => call(ApiAckResponseSchema, cp.admin.backupDatabase, {}),
 
-    recordAnnotation: (p: Input<typeof cp.annotations.createAnnotation>) => call(ApiAckResponseSchema, cp.annotations.createAnnotation, p),
-    resolveApproval: (p: Parameters<typeof resolveApprovalBody>[0]) =>
-      call(ApiAckResponseSchema, cp.approvals.resolveApproval, { ...resolveApprovalBody(p), approvalId: p.approvalId }),
-    saveAnnotationView: (factoryId: string, config: AnnotationViewConfig) =>
-      call(ApiAckResponseSchema, cp.annotations.saveAnnotationView, { ...config, factoryId }),
-    resetAnnotationView: (factoryId: string) => call(ApiAckResponseSchema, cp.annotations.resetAnnotationView, { factoryId }),
+    getReview: (runId: string) => call(ReviewSubjectSchema, cp.runs.reviewRun, { runId }),
+    listAnnotations,
+    /** A verdict answers the review that waits. A note does not, and without a review either is a remark on the run. */
+    submitReview: ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer) => {
+      if (verdict === "note" || (approvalId === null && verdict !== "rewind")) {
+        return call(ApiAckResponseSchema, cp.annotations.createAnnotation, { runId, factoryId, verdict, reviewer: REVIEWER, ...remarks });
+      }
+      const { resolveApproval } = cp.approvals;
+      if (approvalId === null) {
+        return Effect.fail(new WorkbenchApiError({ status: 409, message: "Only a run that waits for its review can be sent back", path: resolveApproval.http.path }));
+      }
+      return call(ApiAckResponseSchema, resolveApproval, { approvalId, decision: DECISIONS[verdict], reviewer: REVIEWER, rewindToStage: to, ...remarks });
+    },
+    saveReviewSettings: (factoryId: string, settings: ReviewSettings) => call(ApiAckResponseSchema, cp.factories.saveReviewSettings, { ...settings, factoryId }),
+    resetReviewSettings: (factoryId: string) => call(ApiAckResponseSchema, cp.factories.resetReviewSettings, { factoryId }),
     listFactories,
     listApprovals,
 
@@ -268,7 +274,7 @@ const makeClient = () => {
           bandits: call(Schema.Struct({ arms: Schema.Array(BanditArmRowSchema), gepa: GepaStateSchema }), cp.bandits.listBandits, { factoryId }),
           factories: listFactories(),
           providerPacing: call(ProviderPacingSchema, cp.quotas.listProviderQuotas, {}),
-          annotations: call(Schema.Struct({ alignment: AnnotationAlignmentSchema }), cp.annotations.listAnnotations, {}),
+          annotations: listAnnotations({ factoryId, limit: "1" }),
         },
         { concurrency: "unbounded" },
       ).pipe(

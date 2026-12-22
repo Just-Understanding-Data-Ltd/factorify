@@ -1,7 +1,9 @@
+import { AnnotationVerdictSchema, ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { Layer, Schema } from "effect";
 import { Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
+  AnnotationsPageSchema,
   ApprovalRowSchema,
   AuditPageSchema,
   BanditsPageDataSchema,
@@ -9,7 +11,6 @@ import {
   EventsPageSchema,
   FactoryRowSchema,
   FactoryShapeSchema,
-  RunDetailDataSchema,
   RunsPageDataSchema,
   SchedulesListDataSchema,
   SessionRowSchema,
@@ -111,14 +112,26 @@ export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.getWorkflowHierarchy));
 }
 
-export class RunDetailQuery extends Query.Service<RunDetailQuery>()("workbench/RunDetail", {
+/** Everything a person needs to judge a run. */
+export class ReviewQuery extends Query.Service<ReviewQuery>()("workbench/Review", {
   args: { runId: Schema.String },
-  success: RunDetailDataSchema,
+  success: ReviewSubjectSchema,
   error: WorkbenchApiError,
   staleTime: "10 seconds",
   tags: [RunDetailTag, AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ runId }) => api.getRunDetail(runId)));
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ runId }) => api.getReview(runId)));
+}
+
+/** What people said about runs, of all factories unless one is picked. */
+export class AnnotationsQuery extends Query.Service<AnnotationsQuery>()("workbench/Annotations", {
+  args: { factoryId: optStr, runId: optStr, verdict: Schema.optional(AnnotationVerdictSchema), tag: optStr, search: optStr, cursor: optStr },
+  success: AnnotationsPageSchema,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.listAnnotations));
 }
 
 export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandits", {
@@ -169,7 +182,8 @@ export const ReadQueriesLayer = Layer.mergeAll(
   ApprovalsQuery.layer,
   RunsListQuery.layer,
   WorkflowHierarchyQuery.layer,
-  RunDetailQuery.layer,
+  ReviewQuery.layer,
+  AnnotationsQuery.layer,
   BanditsQuery.layer,
   EventsLogQuery.layer,
   SessionsListQuery.layer,

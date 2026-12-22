@@ -9,7 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
 
 const FactoryDefinitionRows = Schema.Array(
@@ -21,6 +21,9 @@ const FactoryDefinitionRows = Schema.Array(
 );
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 const decodeWorkflowManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ workflow: WorkflowRefSchema })));
+const decodeInput = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ payload: Schema.optional(Schema.Json), payloadJson: Schema.optional(Schema.String) })),
+);
 
 /** A factory's version and workflow as they stand now, or undefined for an unknown factory. */
 const liveFactory = (
@@ -57,3 +60,9 @@ export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manife
 /** The typed workflow a run carries out, or undefined for one made of the stages that came before workflows. */
 export const pinnedWorkflow = (manifestJson: string): WorkflowRef | undefined =>
   Option.getOrUndefined(decodeWorkflowManifest(manifestJson))?.workflow;
+
+/** What a run was asked for. A child run also keeps the text it was given, because its payload holds objects only. */
+export const runInput = (manifestJson: string): Schema.Json => {
+  const manifest = Option.getOrUndefined(decodeInput(manifestJson));
+  return Option.getOrElse(decodeJson(manifest?.payloadJson), () => manifest?.payload ?? {});
+};

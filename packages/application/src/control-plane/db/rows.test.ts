@@ -1,10 +1,9 @@
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
 import { openTestDb } from "../use-cases/testing";
-import { AnnotationRow, AuditLogRow, BanditArmRow, FactoryRow, QueueRow, RubricRow, RunRow } from "./rows";
+import { AuditLogRow, BanditArmRow, FactoryRow, QueueRow, RubricRow, RunRow } from "./rows";
 
 const TABLES = {
-  annotations: AnnotationRow,
   audit_log: AuditLogRow,
   bandit_arms: BanditArmRow,
   factories: FactoryRow,

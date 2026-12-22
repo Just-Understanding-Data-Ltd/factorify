@@ -1,6 +1,6 @@
 /** Reading a typed workflow's run: its journal's entries, in the order they started. */
-import { Option, Schema } from "effect";
-import { type CriterionResult, CriterionResultSchema, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@factorify/sdk/protocol";
+import { Schema } from "effect";
+import { criteriaIn, type CriterionResult, isNote, type RunEntry, WorkflowRefSchema, type WorkflowRef } from "@factorify/sdk/protocol";
 import { parseJsonSafe } from "../lib/format";
 import type { TimelineItem } from "./workflow-history";
 
@@ -49,17 +49,8 @@ export const entryDurationMs = ({ durationMs, startedAt, finishedAt }: RunEntry)
 /** A value as a person reads it: text stays text, anything else is JSON. */
 export const valueText = (value: Schema.Json): string => (typeof value === "string" && value !== "" ? value : JSON.stringify(value));
 
-/** What the reviews that wait ask a person to look at. */
-export const shownForReview = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<{ readonly name: string; readonly text: string }> =>
-  currentEntries(entries).flatMap(({ name, status, show }) =>
-    status === "waiting" && show !== undefined ? [{ name, text: valueText(show) }] : [],
-  );
-
-const decodeCriteria = Schema.decodeUnknownOption(Schema.Struct({ criteria: Schema.Array(CriterionResultSchema) }));
-
 /** How each criterion of the rubric did, when an eval was judged by criterion. */
-export const criteriaOf = ({ kind, outcome }: RunEntry): ReadonlyArray<CriterionResult> =>
-  kind === "eval" && outcome?.ok ? Option.match(decodeCriteria(outcome.value), { onNone: () => [], onSome: ({ criteria }) => criteria }) : [];
+export const criteriaOf = ({ kind, outcome }: RunEntry): ReadonlyArray<CriterionResult> => (kind === "eval" && outcome?.ok ? criteriaIn(outcome.value) : []);
 
 /** An entry's output or error as text, or null while it has neither. */
 export const outcomeText = ({ outcome }: RunEntry): string | null => {

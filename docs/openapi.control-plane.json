@@ -1782,16 +1782,6 @@
           "reviewer": {
             "type": "string"
           },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "rewindToStage": {
             "anyOf": [
               {
@@ -1802,66 +1792,6 @@
               }
             ]
           },
-          "verdictActionId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "criterionOverridesJson": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "decision",
-          "reviewer"
-        ],
-        "additionalProperties": true
-      },
-      "AnnotationCreateInput": {
-        "type": "object",
-        "properties": {
-          "runId": {
-            "type": "string"
-          },
-          "factoryId": {
-            "type": "string"
-          },
-          "verdict": {
-            "type": "string",
-            "enum": [
-              "good",
-              "bad",
-              "rewind"
-            ]
-          },
-          "reviewer": {
-            "type": "string"
-          },
           "note": {
             "anyOf": [
               {
@@ -1885,20 +1815,10 @@
               }
             ]
           },
-          "criterionOverridesJson": {
+          "data": {
             "anyOf": [
               {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "aiPassed": {
-            "anyOf": [
-              {
-                "type": "boolean"
+                "type": "object"
               },
               {
                 "type": "null"
@@ -1907,165 +1827,8 @@
           }
         },
         "required": [
-          "runId",
-          "factoryId",
-          "verdict",
+          "decision",
           "reviewer"
-        ],
-        "additionalProperties": true
-      },
-      "AnnotationViewConfig": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "factoryId": {
-            "type": "string"
-          },
-          "presetName": {
-            "type": "string"
-          },
-          "tableColumns": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "defaultFilters": {
-            "type": "object",
-            "properties": {
-              "unannotatedOnly": {
-                "type": "boolean"
-              },
-              "status": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "onlyDisagreements": {
-                "anyOf": [
-                  {
-                    "type": "boolean"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "unannotatedOnly"
-            ],
-            "additionalProperties": true
-          },
-          "viewerPanels": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "primary-output",
-                "timeline-ast",
-                "contact-sheet",
-                "rubric-ai-evidence",
-                "agent-thread",
-                "run-manifest",
-                "lagged-metrics"
-              ]
-            }
-          },
-          "verdictActions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "hotkey": {
-                  "type": "string"
-                },
-                "tone": {
-                  "type": "string",
-                  "enum": [
-                    "positive",
-                    "negative",
-                    "warning",
-                    "neutral"
-                  ]
-                },
-                "workflowDecision": {
-                  "type": "string",
-                  "enum": [
-                    "approved",
-                    "rejected",
-                    "rewind"
-                  ]
-                },
-                "rewindToStage": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "label",
-                "hotkey",
-                "tone",
-                "workflowDecision"
-              ],
-              "additionalProperties": true
-            }
-          },
-          "visibleCriterionIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "quickTags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "autoPlay": {
-            "type": "boolean"
-          },
-          "autoAdvance": {
-            "type": "boolean"
-          },
-          "mobileCompactMode": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "factoryId",
-          "presetName",
-          "tableColumns",
-          "defaultFilters",
-          "viewerPanels",
-          "verdictActions",
-          "visibleCriterionIds",
-          "quickTags",
-          "autoPlay",
-          "autoAdvance",
-          "mobileCompactMode"
         ],
         "additionalProperties": true
       },
@@ -2709,6 +2472,7 @@
               "approval_requested",
               "approval_resolved",
               "annotation_recorded",
+              "review_settings_updated",
               "annotation_view_updated",
               "metric_recorded",
               "worker_booted",
@@ -3510,6 +3274,89 @@
           "customPanels"
         ]
       },
+      "FactoriesSaveReviewSettingsInput": {
+        "type": "object",
+        "properties": {
+          "quickTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "autoPlay": {
+            "type": "boolean"
+          },
+          "autoAdvance": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "quickTags",
+          "autoPlay",
+          "autoAdvance"
+        ]
+      },
+      "AnnotationsCreateInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "good",
+              "bad",
+              "note"
+            ]
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "factoryId",
+          "verdict",
+          "reviewer"
+        ]
+      },
       "ServiceAccountsCreateInput": {
         "type": "object",
         "properties": {
@@ -3945,6 +3792,16 @@
                   "show": {
                     "anyOf": [
                       {},
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "page": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
                       {
                         "type": "null"
                       }
@@ -5674,7 +5531,7 @@
             "name": "bucket",
             "in": "query",
             "required": false,
-            "description": "Server-side queue bucket (human-approval, in-flight, queued, paused, passed, all)",
+            "description": "Server-side queue bucket (human-approval, unjudged, in-flight, queued, paused, passed, all)",
             "schema": {
               "type": "string"
             }
@@ -6292,7 +6149,7 @@
           "Approvals & Annotations"
         ],
         "summary": "Answer a review (409 when it already has an answer)",
-        "description": "Atomically resolves pending gate, records annotation with ai_passed, writes audit_log, and emits approval_resolved.",
+        "description": "Sends the run on, ends it, or sends it back to a step. The note, the tags and the review page's own fields (`data`) are kept as one annotation, and go to the workflow or to the step the run goes back to.",
         "security": [
           {
             "operatorBearer": []
@@ -6334,169 +6191,6 @@
           },
           "409": {
             "description": "Approval gate already resolved"
-          }
-        }
-      }
-    },
-    "/v1/annotations": {
-      "post": {
-        "tags": [
-          "Approvals & Annotations"
-        ],
-        "summary": "Record a person's verdict on a run, and compare it with the judge's",
-        "description": "Persists human verdict, tags, and notes; emits annotation_recorded instrumentation event.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnnotationCreateInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      },
-      "get": {
-        "tags": [
-          "Approvals & Annotations"
-        ],
-        "summary": "List people's verdicts",
-        "description": "Returns verdict history, rubric criterion toggles, and reviewer notes.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "factoryId",
-            "in": "query",
-            "required": false,
-            "description": "Optional factory ID filter",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/factories/{factoryId}/annotation-view": {
-      "put": {
-        "tags": [
-          "Approvals & Annotations"
-        ],
-        "summary": "Change how a factory's annotation page is laid out",
-        "description": "Stores toggled panels, quick defect tags, verdict hotkeys, autoPlay/autoAdvance, and mobileCompactMode.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "factoryId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnnotationViewConfig"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      },
-      "get": {
-        "tags": [
-          "Approvals & Annotations"
-        ],
-        "summary": "Read how a factory's annotation page is laid out",
-        "description": "Returns SQLite-persisted AnnotationViewConfig (or factory default preset).",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "factoryId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
           }
         }
       }
@@ -7233,45 +6927,6 @@
             "operatorBasic": []
           },
           {}
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed (ControlPlaneError bad_request)"
-          },
-          "404": {
-            "description": "Resource not found"
-          }
-        }
-      }
-    },
-    "/v1/factories/{factoryId}/annotation-view/reset": {
-      "post": {
-        "tags": [
-          "Approvals & Annotations"
-        ],
-        "summary": "Lay a factory's annotation page out as it was at first",
-        "description": "Discards custom layout edits and restores the view the factory's vertical plugin supplies, or the generic default AnnotationViewConfig when it supplies none.",
-        "security": [
-          {
-            "operatorBearer": []
-          },
-          {
-            "operatorBasic": []
-          },
-          {}
-        ],
-        "parameters": [
-          {
-            "name": "factoryId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
         ],
         "responses": {
           "200": {
@@ -8876,6 +8531,319 @@
         ],
         "responses": {
           "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/runs/{runId}/review": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, and the review page's settings.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/review-settings": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read how a factory's work is reviewed: the tags on offer, and whether films play and the next run comes up by themselves.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Change how a factory's work is reviewed.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FactoriesSaveReviewSettingsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/review-settings/reset": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Go back to the review settings the factory's vertical gives, or to the defaults when it gives none.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/annotations": {
+      "get": {
+        "tags": [
+          "Approvals & Annotations"
+        ],
+        "summary": "Page through what people said about runs, newest first, filtered by factory, run, verdict, reviewer, review, tag or text, with how often the judge agrees with them.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "verdict",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reviewer",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "review",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Filters or pages the result.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Approvals & Annotations"
+        ],
+        "summary": "Say something about a run outside a review: a verdict once it has ended, or a note at any time, with tags and fields of your own.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationsCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": "Success"
           },
           "400": {

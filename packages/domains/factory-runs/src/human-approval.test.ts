@@ -29,4 +29,21 @@ describe("human approval signals", () => {
       rewindToStage: "script",
     });
   });
+
+  it("reads the tags and fields of a review page beside the decision", () => {
+    const sent = { decision: "bad", note: " ", tags: ["hands"], data: { likeness: 2 } };
+    expect(parseHumanApprovalSignalPayload(JSON.stringify(sent), "ann", "from the signal")).toEqual({
+      decision: "rejected",
+      reviewer: "ann",
+      note: "from the signal",
+      tags: ["hands"],
+      data: { likeness: 2 },
+    });
+  });
+
+  it("finds no decision in a payload that is no JSON, or says something else", () => {
+    for (const payload of ["{", "[]", '{"decision":"maybe"}', '{"decision":"constructor"}', '{"decision":"good","tags":"hands"}']) {
+      expect(parseHumanApprovalSignalPayload(payload, "ann"), payload).toBeNull();
+    }
+  });
 });

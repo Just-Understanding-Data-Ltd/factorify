@@ -1,47 +1,34 @@
 import { Schema } from "effect";
-import { AnnotationCreateInputSchema, AnnotationViewConfigSchema } from "../schemas";
-import { contract } from "./contract";
-import { FactoryIdInput } from "./factories";
+import { AnnotationVerdictSchema } from "@factorify/sdk/protocol";
+import { AnnotationCreateInputSchema } from "../schemas";
+import { contract, QueryWholeNumber } from "./contract";
 
 export const listAnnotations = contract({
   id: "annotations.list",
-  summary: "List annotations, optionally for one factory, with the AI judge's agreement with reviewers.",
+  summary: "Page through what people said about runs, newest first, filtered by factory, run, verdict, reviewer, review, tag or text, with how often the judge agrees with them.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/annotations" },
-  input: Schema.Struct({ factoryId: Schema.optional(Schema.String) }),
+  input: Schema.Struct({
+    factoryId: Schema.optional(Schema.String),
+    runId: Schema.optional(Schema.String),
+    verdict: Schema.optional(AnnotationVerdictSchema),
+    reviewer: Schema.optional(Schema.String),
+    /** The name of the review it was given at. */
+    review: Schema.optional(Schema.String),
+    tag: Schema.optional(Schema.String),
+    /** Text in the note, a tag, the review page's own fields, or the run's title or id. */
+    search: Schema.optional(Schema.String),
+    cursor: Schema.optional(Schema.String),
+    limit: QueryWholeNumber(50),
+  }),
 });
 
 export const createAnnotation = contract({
   id: "annotations.create",
-  summary: "Record a reviewer's verdict on a run, with optional note, tags and criterion overrides.",
+  summary: "Say something about a run outside a review: a verdict once it has ended, or a note at any time, with tags and fields of your own.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/annotations", successStatus: 201 },
   input: AnnotationCreateInputSchema,
 });
 
-export const getAnnotationView = contract({
-  id: "annotations.getView",
-  summary: "Read the layout of a factory's annotation screen.",
-  auth: "tailscale-operator",
-  http: { method: "GET", path: "/v1/factories/:factoryId/annotation-view" },
-  input: FactoryIdInput,
-});
-
-export const saveAnnotationView = contract({
-  id: "annotations.saveView",
-  summary: "Save the layout of a factory's annotation screen.",
-  auth: "tailscale-operator",
-  http: { method: "PUT", path: "/v1/factories/:factoryId/annotation-view" },
-  input: AnnotationViewConfigSchema,
-});
-
-export const resetAnnotationView = contract({
-  id: "annotations.resetView",
-  summary: "Put a factory's annotation screen back to its default layout.",
-  auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/factories/:factoryId/annotation-view/reset" },
-  input: FactoryIdInput,
-  effects: { idempotent: true },
-});
-
-export const annotationContracts = [listAnnotations, createAnnotation, getAnnotationView, saveAnnotationView, resetAnnotationView] as const;
+export const annotationContracts = [listAnnotations, createAnnotation] as const;

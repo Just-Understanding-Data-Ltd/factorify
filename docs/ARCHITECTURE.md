@@ -10,7 +10,7 @@ One control plane keeps the state. Workers connect out to it, so they can sit on
 
 ```text
 packages/domains/<name>   Tables (schema.ts), rules and queries for one part of the product
-packages/sdk              Writing workflows, and the engine that runs them
+packages/sdk              Writing workflows and review pages, and the engine that runs the workflows
 packages/optimizer        The built-in workflow that proposes better instructions for an agent
 packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
 packages/media/<provider> One provider: its models as data, and the calls to its API
@@ -34,7 +34,8 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 | `queues` | Where runs wait, and how many run at once |
 | `hosts` | Workers, their heartbeats and their worker queues |
 | `agents` | Agent providers, their sign-ins and quotas, sessions and transcripts |
-| `rubrics`, `annotations` | How work is scored, by machine and by people |
+| `rubrics` | How work is scored |
+| `annotations` | What people said about runs, and the settings of review pages |
 | `bandit-arms` | Variants of a factory's settings, and which to try next |
 | `spend` | Budgets |
 | `audit`, `auth` | Alerts, and service accounts |
@@ -108,6 +109,14 @@ Status changes go through one state machine (`run-state-machine.ts`). The rules 
 Starts and finishes share one counter per run. Going back to a step forgets it and everything that started after it finished, because only those can have used its result. Forgotten rows are kept for history.
 
 A step that is still under way can keep *notes*, which are rows of their own named `<step>##<key>`. `generate` notes a paid job as soon as the provider has it, with its cost, so a crash cannot lose either. When the real cost comes later than the estimate, a second note holds the difference, which may be below zero. Notes are not progress: they do not renew a step's retries, and a run cannot go back to one.
+
+## Reviewing
+
+`runs.review` answers with all that a person needs to judge a run: its files as it stands now, what each step made, the review that waits, and what was said before (`ReviewSubject` in the SDK's `protocol.ts`). The workbench gives that to a *review page*, a component that answers with the reviewer's decision. The standard page and the pieces it is made of are in `packages/sdk/src/review`, so a vertical with [a page of its own](WORKFLOWS.md#a-review-page-of-your-own) needs nothing else of ours.
+
+The workbench is built with the pages of the verticals in its checkout, each in a file that is loaded when it is first needed (`lib/review-pages.ts`). It shows the page that the review names, else the one named after the factory, else the standard one, which also steps in for a page that fails.
+
+Whatever page it comes from, an answer is one row of `annotations`, with the page's own fields as JSON. It is written together with what it does to the run.
 
 ## Files
 

@@ -1,11 +1,11 @@
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema, Struct } from "effect";
 import type { PublicProviderView } from "@factorify/agents";
-import { applyVerticalAnnotationView } from "@factorify/annotations";
+import { applyVerticalReviewSettings } from "@factorify/annotations";
 import { type Improve, ImproveSchema, RewardFormulaSchema } from "@factorify/sdk/factory-settings";
+import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { checkArmAgents } from "./arm-agents";
 import { isJsonObject, parseJsonObject } from "@factorify/runtime";
 import {
-  AnnotationViewConfigSchema,
   ControlPlaneError,
   VerticalArmSpecSchema,
   VerticalFactoryCoreSchema,
@@ -28,7 +28,7 @@ const PluginHeaderSchema = Schema.fromJsonString(
 );
 const decodeHeader = Schema.decodeUnknownOption(PluginHeaderSchema);
 const decodeFactory = Schema.decodeUnknownOption(VerticalFactoryCoreSchema);
-const decodeView = Schema.decodeUnknownOption(AnnotationViewConfigSchema);
+const decodeReview = Schema.decodeUnknownResult(ReviewSettingsSchema.mapFields(Struct.map(Schema.optionalKey)), { onExcessProperty: "error" });
 const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
 const decodeRubric = Schema.decodeUnknownOption(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownOption(VerticalArmSpecSchema);
@@ -82,8 +82,8 @@ const readImprove = (given: Schema.Json, agents: VerticalFactorySpec["agents"] =
 /**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
- * it, a malformed annotation view falls back to the default view, and a reward that makes no sense to
- * the run's score, so one typo never hides a whole vertical or stores what cannot be used.
+ * it, and a setting that makes no sense is left out, so one typo never hides a whole vertical or stores
+ * what cannot be used.
  */
 export const checkVerticalPlugin = (
   source: string,
@@ -116,18 +116,8 @@ export const checkVerticalPlugin = (
         };
         const improve = optIn("improve", (given) => readImprove(given, core.agents), "nothing will propose improvements to it");
         const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
-        const factory = { ...core, ...(improve ? { improve } : {}), ...(reward ? { reward } : {}) };
-        const view = jsonField(item, "defaultAnnotationView");
-        if (view === undefined) return factory;
-        return Option.match(decodeView(view), {
-          onNone: () => {
-            warnings.push(
-              `${source}: factory ${factory.id} has an invalid defaultAnnotationView (check its brackets: a factory may be nested inside it); using the default view`,
-            );
-            return factory;
-          },
-          onSome: (defaultAnnotationView) => ({ ...factory, defaultAnnotationView }),
-        });
+        const review = optIn("review", (given) => Result.mapError(decodeReview(given), ({ message }) => `has an invalid review (${message})`), "its review page has the default settings");
+        return { ...core, ...(improve ? { improve } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}) };
       }),
     (item, index) =>
       jsonField(item, "workflow") === undefined
@@ -207,7 +197,7 @@ export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugi
         f.improve ? JSON.stringify(f.improve) : null,
         ts,
       );
-    applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });
+    applyVerticalReviewSettings(db.orm, { factoryId: f.id, settings: f.review, at: ts });
   }
 
   for (const arm of plugin.arms) {

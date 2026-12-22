@@ -18,6 +18,7 @@ const STATUS_STYLE: Readonly<Record<string, string>> = {
   waiting: "bg-amber-500/15 text-amber-300 border-amber-500/30",
   paused: "bg-amber-500/15 text-amber-300 border-amber-500/30",
   draining: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  "sent back": "bg-amber-500/15 text-amber-300 border-amber-500/30",
   failed: "bg-rose-500/15 text-rose-300 border-rose-500/30",
   rejected: "bg-rose-500/15 text-rose-300 border-rose-500/30",
   bad: "bg-rose-500/15 text-rose-300 border-rose-500/30",

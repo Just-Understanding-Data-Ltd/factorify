@@ -24,6 +24,7 @@ export * from "./run-spans";
 export * from "./run-state-machine";
 export * from "./run-spend";
 export * from "./run-progress";
+export * from "./run-reviews";
 export * from "./run-reward";
 export * from "./run-version-pin";
 export * from "./run-reset";

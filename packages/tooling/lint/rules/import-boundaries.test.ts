@@ -36,7 +36,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: worker, code: "import { sha256Hex } from '@factorify/application/control-plane/worker'; import { StepError } from '@factorify/sdk'; import { runWorkflow } from '@factorify/sdk/engine'; import { boundedTurn } from '@factorify/provider-core'; import { runProcess } from '@factorify/provider-core/node'; import { AGENT_PROVIDERS } from '@factorify/provider-registry';" },
     { filename: domain, code: "import { PROVIDER_CATALOG } from '@factorify/provider-registry/catalog'; import { ProviderModelSchema } from '@factorify/provider-core/model';" },
     { filename: domain, code: "import { RewardFormulaSchema } from '@factorify/sdk/factory-settings';" },
-    { filename: browser, code: "import { AgentSettings } from '@factorify/sdk/settings';" },
+    { filename: browser, code: "import { AgentSettings } from '@factorify/sdk/settings'; import { ReviewPage } from '@factorify/sdk/review';" },
     { filename: browser, code: "import { AGENT_PROTOCOLS } from '@factorify/provider-registry/catalog'; import { ProviderModelSchema } from '@factorify/provider-core/model';" },
     { filename: claude, code: "import { spawn } from 'node:child_process'; import { chosenModel } from '@factorify/provider-core'; import { cliProvider } from '@factorify/provider-core/node'; import { claudeInfo } from './info';" },
     { filename: provider("claude/src/index.test.ts"), code: "import { describeProvider } from '@factorify/provider-testing';" },

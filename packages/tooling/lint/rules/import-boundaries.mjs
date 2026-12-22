@@ -14,6 +14,8 @@ const PUBLIC_ENTRIES = new Set([
   "@factorify/sdk/protocol",
   // How agents are set and what an arm makes of that. Plain data and pure rules.
   "@factorify/sdk/settings",
+  // The page a run is reviewed on, and what such pages are put together from.
+  "@factorify/sdk/review",
   // What a factory may opt in to, as `defineFactory` takes it and the control plane reads it. Schemas only.
   "@factorify/sdk/factory-settings",
   // The built-in workflow that proposes better instructions, for the control plane that asks and the worker that does it.
@@ -41,6 +43,7 @@ const AGENT_RUNNERS = new Set(["@factorify/provider-registry", "@factorify/provi
 const BROWSER_ENTRIES = new Set([
   "@factorify/provider-core/model",
   "@factorify/sdk/protocol",
+  "@factorify/sdk/review",
   "@factorify/sdk/settings",
   "@factorify/sdk/factory-settings",
   "@factorify/application/control-plane/schemas",

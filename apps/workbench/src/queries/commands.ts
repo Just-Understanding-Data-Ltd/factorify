@@ -1,9 +1,9 @@
 import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
+import { AnnotationVerdictSchema, RemarksSchema, ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import {
-  AnnotationViewConfigSchema,
   ApiAckResponseSchema,
   AttachmentRefSchema,
   CreateBanditArmResponseSchema,
@@ -269,69 +269,41 @@ export class CompactSessionCommand extends Command.Service<CompactSessionCommand
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.compactSession));
 }
 
-export class SubmitVerdictCommand extends Command.Service<SubmitVerdictCommand>()(
-  "workbench/SubmitVerdict",
-  {
-    args: {
-      runId: Schema.String,
-      factoryId: Schema.String,
-      approvalId: optStr,
-      decision: Schema.Literals(["approve", "reject", "rewind"]),
-      verdict: Schema.Literals(["good", "bad", "needs-edit"]),
-      reviewer: Schema.String,
-      note: optStr,
-      tags: Schema.Array(Schema.String),
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
+/** Says what a reviewer thinks of a run. */
+export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()("workbench/SubmitReview", {
+  args: {
+    runId: Schema.String,
+    factoryId: Schema.String,
+    /** The review it answers; null outside one. */
+    approvalId: Schema.NullOr(Schema.String),
+    verdict: AnnotationVerdictSchema,
+    /** The step to send the run back to. */
+    to: optStr,
+    ...RemarksSchema.fields,
   },
-) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => (args) =>
-    args.approvalId
-      ? api.resolveApproval({
-          approvalId: args.approvalId,
-          decision: args.decision,
-          reviewer: args.reviewer,
-          note: args.note,
-          tags: args.tags,
-        })
-      : api.recordAnnotation({
-          runId: args.runId,
-          factoryId: args.factoryId,
-          // Without a gate to rewind, "needs edit" is recorded as the verdict it stands for.
-          verdict: args.verdict === "needs-edit" ? "rewind" : args.verdict,
-          reviewer: args.reviewer,
-          note: args.note,
-          tags: args.tags,
-        })));
+  success: ApiAckResponseSchema,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.submitReview));
 }
 
-export class SaveAnnotationViewCommand extends Command.Service<SaveAnnotationViewCommand>()(
-  "workbench/SaveAnnotationView",
-  {
-    args: {
-      factoryId: Schema.String,
-      config: AnnotationViewConfigSchema,
-    },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [AnnotateTag, RunDetailTag],
-  },
-) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId, config }) => api.saveAnnotationView(factoryId, config)));
+export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSettingsCommand>()("workbench/SaveReviewSettings", {
+  args: { factoryId: Schema.String, settings: ReviewSettingsSchema },
+  success: ApiAckResponseSchema,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId, settings }) => api.saveReviewSettings(factoryId, settings)));
 }
 
-export class ResetAnnotationViewCommand extends Command.Service<ResetAnnotationViewCommand>()(
-  "workbench/ResetAnnotationView",
-  {
-    args: { factoryId: Schema.String },
-    success: ApiAckResponseSchema,
-    error: WorkbenchApiError,
-    invalidates: () => [AnnotateTag, RunDetailTag],
-  },
-) {
-  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.resetAnnotationView(factoryId)));
+export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSettingsCommand>()("workbench/ResetReviewSettings", {
+  args: { factoryId: Schema.String },
+  success: ApiAckResponseSchema,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.resetReviewSettings(factoryId)));
 }
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {
@@ -423,9 +395,9 @@ export const CommandsLayer = Layer.mergeAll(
   ResumeRunCommand.layer,
   SendWorkflowSignalCommand.layer,
   CompactSessionCommand.layer,
-  SubmitVerdictCommand.layer,
-  SaveAnnotationViewCommand.layer,
-  ResetAnnotationViewCommand.layer,
+  SubmitReviewCommand.layer,
+  SaveReviewSettingsCommand.layer,
+  ResetReviewSettingsCommand.layer,
   SampleBanditCommand.layer,
   DecayBanditsCommand.layer,
   UpsertProviderQuotaCommand.layer,

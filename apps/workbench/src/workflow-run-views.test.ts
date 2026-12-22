@@ -4,16 +4,15 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Effect, Schema } from "effect";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
-import type { FactoryRow, RunDetailData, WorkflowHierarchyData } from "./domain/types";
+import type { FactoryRow, WorkflowHierarchyData } from "./domain/types";
 import { Answered, anyAnswer, button } from "./testing";
 import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";
 import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { WorkbenchApiError } from "./domain/errors";
 import { currentStep } from "./domain/run-status";
-import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveAnnotationViewCommand, SendWorkflowSignalCommand, SubmitVerdictCommand } from "./queries";
+import { AddRunToBenchmarkCommand, ResumeRunCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
-import { AnnotateDetailPanel } from "./pages/annotate-page";
 import { navigatePush, WorkbenchRoute } from "./routes";
 
 const { attr, inside, text } = Locator;
@@ -21,11 +20,6 @@ const row = (key: string) => attr("data-entry", key);
 
 const open = (data: WorkflowHierarchyData, props: { readonly tab?: string; readonly stage?: string } = {}) =>
   HtmlScene.start(WorkflowDetailPage, { runId: data.run.id, ...props }).loaded("hierarchy", data);
-
-const approval = {
-  id: "approval_1", run_id: "run_1", factory_id: "articles", gate_id: "approve", mode: "human", status: "pending",
-  decision: null, reviewer: null, note: null, created_at: "2026-01-01T00:00:00.000Z",
-};
 
 /** What names the machinery underneath, in a text, a hint or a placeholder. */
 const machinery = Locator.make("the words of the machinery", (root) =>
@@ -63,32 +57,6 @@ const article: ReadonlyArray<RunEntry> = [
   entry("approve", 10, null, { kind: "review", status: "waiting" }),
 ];
 const waiting = workflowRunData(article, { run: { status: "sleeping" } });
-const reviewed: RunDetailData = {
-  run: { ...waiting.run, status: "waiting-human-review" },
-  childCount: 0,
-  artifacts: [],
-  sessions: [],
-  spans: [],
-  events: [],
-  activities: [],
-  messages: [],
-  enrichments: [],
-  toReview: [],
-  viewConfig: {
-    id: "v",
-    factoryId: "articles",
-    presetName: "Default",
-    tableColumns: [],
-    defaultFilters: { unannotatedOnly: true },
-    viewerPanels: [],
-    verdictActions: [],
-    visibleCriterionIds: [],
-    quickTags: [],
-    autoPlay: false,
-    autoAdvance: false,
-    mobileCompactMode: false,
-  },
-};
 
 describe("a run's page", () => {
   it("names the workflow, and lists each entry with who did it and what came of it", () => {
@@ -230,38 +198,6 @@ describe("a run's page", () => {
       .click(row("approve@1"))
       .expect(row("approve@1")).toExist();
     open(review({ score: 91 })).expect(attr("data-run-waits")).toHaveText(/"score": 91/);
-    HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
-      .loaded("detail", { ...reviewed, toReview: [{ name: "approve", text: "The draft to approve" }] })
-      .expect(text("The draft to approve")).toExist();
-  });
-
-  // Sent without its approval, the verdict was only written down: the run left the queue and never went on.
-  it("sends no verdict on a run that waits for one until it knows which approval to answer", () => {
-    const annotate = () =>
-      HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 }).loaded("detail", { ...reviewed, toReview: [] });
-    const sent = (scene: ReturnType<typeof annotate>) =>
-      scene.click(button(/^Good/)).pending.map(({ command }) => command.name).includes(SubmitVerdictCommand.key);
-    expect(sent(annotate().keepPending("approvals"))).toBe(false);
-    expect(sent(annotate().loaded("approvals", []))).toBe(false);
-    expect(sent(annotate().loaded("approvals", [approval]))).toBe(true);
-  });
-
-  it("keeps the note a reviewer is writing when they save how the page looks", () => {
-    const note = HtmlLocator.placeholder("Optional feedback for rubric calibration & GEPA...");
-    HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
-      .loaded("detail", { ...reviewed, toReview: [] })
-      .loaded("approvals", [approval])
-      .type(note, "Too long")
-      .click(button("Customize"))
-      .click(button("Save Layout"))
-      .resolve(SaveAnnotationViewCommand, { ok: true })
-      .expect(note).toHaveValue("Too long");
-  });
-
-  it("does not offer the next run when there is none", () => {
-    HtmlScene.start(AnnotateDetailPanel, { runId: "run_1", nextRunId: null, queueCount: 1 })
-      .loaded("detail", { ...reviewed, toReview: [] })
-      .expect(button(/^Skip/)).toBeDisabled();
   });
 
   it("offers the finished entries to a reviewer who sends the run back", () => {
@@ -457,15 +393,6 @@ describe("the control plane client", () => {
       expect(await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
       expect(await read((api) => api.listFactories())).toEqual([factory]);
     }
-  });
-
-  it("reads what a reviewer is asked to look at with the run they annotate", async () => {
-    const { enrichments, toReview: _, ...detail } = reviewed;
-    const entries = [entry("approve", 1, null, { kind: "review", status: "waiting", show: { score: 91 } })];
-    vi.stubGlobal("fetch", (url: string) =>
-      Promise.resolve(Response.json(url.endsWith("/entries") ? { entries } : url.endsWith("/enrichments") ? { enrichments } : detail)),
-    );
-    expect((await read((api) => api.getRunDetail("run_1"))).toReview).toEqual([{ name: "approve", text: '{"score":91}' }]);
   });
 
   it("asks for no entries of a run from before workflows were code", async () => {

@@ -11,11 +11,11 @@ import { fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
   ArrowLeftIcon,
+  BadgeCheckIcon,
   BotIcon,
   ChevronRightIcon,
   RefreshCcwIcon,
   Settings2Icon,
-  SparklesIcon,
   WavesIcon,
 } from "@wb/lib/icons";
 
@@ -26,7 +26,7 @@ export const WorkflowSummaryHeader = <Msg>(
     readonly data: WorkflowHierarchyData;
     readonly onBack: Msg;
     readonly onRefresh: Msg;
-    readonly onOpenAnnotate: Msg;
+    readonly onOpenReview: Msg;
     readonly onSelectBreadcrumb: (runId: string) => Msg;
     readonly onOpenAgentDrawer: (stageId: string, sessionId: string | null) => Msg;
     readonly onOpenSignalModal: Msg;
@@ -102,8 +102,8 @@ export const WorkflowSummaryHeader = <Msg>(
           : null,
         actions.annotate
           ? Button(h, { variant: "outline", size: "xs" })
-              .on("click", () => opts.onOpenAnnotate)
-              .children(Icon(h, SparklesIcon, { class: "size-3.5" }), "Annotate")
+              .on("click", () => opts.onOpenReview)
+              .children(Icon(h, BadgeCheckIcon, { class: "size-3.5" }), "Review")
           : null,
         onAddToBenchmark
           ? Button(h, { variant: "outline", size: "xs" })

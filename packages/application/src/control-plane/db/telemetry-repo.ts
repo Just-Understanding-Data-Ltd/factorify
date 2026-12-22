@@ -1,11 +1,10 @@
 import { Effect, Schema } from "effect";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { newId } from "@factorify/runtime";
-import { type AnnotationCreateInput, ControlPlaneError } from "../schemas";
-import { AnnotationRow, BanditArmRow, FactoryRow, RubricRow } from "./rows";
+import type { ControlPlaneError } from "../schemas";
+import { BanditArmRow, FactoryRow, RubricRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
-const decodeRunFactory = Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.Struct({ factory_id: Schema.String })));
 const decodeActiveArms = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ id: Schema.String, trials: Schema.Number, successes: Schema.Number, reward_sum: Schema.Number })),
 );
@@ -29,59 +28,6 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
     getFactory: (id: string) => db.get(FactoryRow, `SELECT * FROM factories WHERE id = ?`, [id]),
 
     listRubrics: () => db.all(RubricRow, `SELECT * FROM rubrics ORDER BY id`),
-
-    recordAnnotation: (input: AnnotationCreateInput) =>
-      db.withImmediateTx(() => {
-        // The verdict belongs to a real run and counts only toward that run's own factory.
-        const run = decodeRunFactory(db.raw.prepare(`SELECT factory_id FROM factory_runs WHERE id = ?`).get(input.runId));
-        if (!run) return { _tag: "RunNotFound" as const };
-        if (run.factory_id !== input.factoryId) return { _tag: "FactoryMismatch" as const, runFactoryId: run.factory_id };
-        const id = newId("ann");
-        const ts = nowIso();
-        db.raw
-          .prepare(
-            `INSERT INTO annotations (id, run_id, factory_id, verdict, reviewer, note, tags_json, criterion_overrides_json, ai_passed, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            id,
-            input.runId,
-            input.factoryId,
-            input.verdict,
-            input.reviewer,
-            input.note ?? null,
-            JSON.stringify(input.tags ?? []),
-            input.criterionOverridesJson ?? "{}",
-            input.aiPassed === undefined ? null : input.aiPassed ? 1 : 0,
-            ts,
-          );
-        db.raw
-          .prepare(`UPDATE factory_runs SET human_verdict = ?, updated_at = ? WHERE id = ?`)
-          .run(input.verdict, ts, input.runId);
-        return { _tag: "Recorded" as const, id, createdAt: ts };
-      }).pipe(
-        Effect.flatMap((out) =>
-          out._tag === "Recorded"
-            ? Effect.succeed({ id: out.id, createdAt: out.createdAt })
-            : Effect.fail(
-                out._tag === "RunNotFound"
-                  ? new ControlPlaneError({ code: "not_found", message: `Run ${input.runId} not found` })
-                  : new ControlPlaneError({
-                      code: "bad_request",
-                      message: `Run ${input.runId} belongs to factory ${out.runFactoryId}, not ${input.factoryId}`,
-                    }),
-              ),
-        ),
-      ),
-
-    listAnnotations: (factoryId?: string) =>
-      factoryId
-        ? db.all(
-            AnnotationRow,
-            `SELECT * FROM annotations WHERE factory_id = ? ORDER BY created_at DESC LIMIT 300`,
-            [factoryId],
-          )
-        : db.all(AnnotationRow, `SELECT * FROM annotations ORDER BY created_at DESC LIMIT 300`),
 
     listBanditArms: (factoryId?: string) =>
       factoryId

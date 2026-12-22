@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Schema } from "effect";
+import { annotations } from "@factorify/annotations/schema";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
 import { openTestDb, run } from "@factorify/testing/testing";
@@ -7,7 +8,7 @@ import { openReviewGate } from "./approval-gates";
 import { holdRunForReview } from "./control-plane-runs";
 import type { SignalLimits } from "./durable-workflow";
 import { findEntry, startEntry } from "./run-entries";
-import { approvalGates, factoryEvents, runActivities, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
+import { approvalGates, artifacts, factoryEvents, runActivities, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 export const createFactoryEventsFactory = rowBuilder(factoryEvents);
 export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
@@ -63,11 +64,11 @@ export const createControlPlaneRunsTable = (raw: DatabaseSync): void => {
  * An in-memory control-plane database for the durable workflow tests. The signal, gate, journal,
  * event and activity tables are created from their Drizzle definitions and factory_runs from the migrated DDL
  * (drizzle-parity.test.ts in the application package proves both match the live tables).
- * annotations, factories and rubrics have no control-plane Drizzle definition yet, so they get the
- * columns these functions use.
+ * factories and rubrics have no control-plane Drizzle definition yet, so they get the columns these
+ * functions use.
  */
 export const openDurableWorkflowDb = () => {
-  const opened = openTestDb(workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities);
+  const opened = openTestDb(workflowSignals, approvalGates, workflowJournal, factoryEvents, runActivities, annotations, artifacts, runEnrichments);
   const { raw } = opened;
   createControlPlaneRunsTable(raw);
   // The live DDL keeps this index newest first, which Drizzle's index builder cannot declare; SQLite
@@ -77,11 +78,6 @@ export const openDurableWorkflowDb = () => {
     CREATE INDEX idx_workflow_signals_run ON workflow_signals(run_id, created_at DESC);
   `);
   raw.exec(`
-    CREATE TABLE annotations (
-      id TEXT PRIMARY KEY, run_id TEXT NOT NULL, factory_id TEXT NOT NULL, verdict TEXT NOT NULL,
-      reviewer TEXT NOT NULL, note TEXT, tags_json TEXT NOT NULL DEFAULT '[]',
-      criterion_overrides_json TEXT NOT NULL DEFAULT '{}', ai_passed INTEGER, created_at TEXT NOT NULL
-    );
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
       workflow_name TEXT, workflow_version INTEGER

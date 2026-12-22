@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { openTestDb, run } from "@factorify/testing/testing";
+import { type AnnotationFilter, insertAnnotation, makeAnnotations, type NewAnnotation } from "./annotations";
+import { annotations } from "./schema";
+
+const setup = () => {
+  const { raw, db } = openTestDb(annotations);
+  // The runs domain's table; only its title is read here.
+  raw.exec(`CREATE TABLE factory_runs (id TEXT PRIMARY KEY, title TEXT NOT NULL);
+    INSERT INTO factory_runs VALUES ('r1', 'Opposites trap'), ('r2', 'Row and column'), ('r3', '100% proof')`);
+  let minute = 0;
+  const say = (more: Partial<NewAnnotation> = {}) => {
+    minute += 1;
+    const createdAt = `2026-12-21T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    return insertAnnotation(db, { runId: "r1", factoryId: "films", verdict: "good", reviewer: "ann", aiPassed: null, createdAt, ...more });
+  };
+  const service = makeAnnotations(db);
+  const found = async (filter: AnnotationFilter) => (await run(service.list(filter, { limit: 50 }))).annotations.map(({ id }) => id);
+  return { db, service, say, found };
+};
+
+describe("annotations", () => {
+  it("keeps what people say about any run in one place, each with the fields of its own review page", async () => {
+    const { service, say } = setup();
+    say({ runId: "r1", review: "cut", verdict: "rewind", note: "Fix the hands", tags: ["hands"], data: { likeness: 2, faults: ["Lip sync"] }, aiPassed: 1 });
+    say({ runId: "a1", factoryId: "articles", verdict: "note", reviewer: "bob", data: { clearest: "Intro" }, aiPassed: 0 });
+    const { annotations: all, hasMore } = await run(service.list({}, { limit: 50 }));
+    expect(all.map(({ id }) => id)).toEqual([expect.stringMatching(/^ann_/), expect.stringMatching(/^ann_/)]);
+    expect(all).toEqual([
+      expect.objectContaining({ runId: "a1", runTitle: "a1", factoryId: "articles", verdict: "note", reviewer: "bob", note: null, tags: [], review: null, data: { clearest: "Intro" }, judgePassed: false }),
+      {
+        id: all[1]?.id,
+        runId: "r1",
+        runTitle: "Opposites trap",
+        factoryId: "films",
+        verdict: "rewind",
+        reviewer: "ann",
+        note: "Fix the hands",
+        tags: ["hands"],
+        review: "cut",
+        data: { likeness: 2, faults: ["Lip sync"] },
+        judgePassed: true,
+        createdAt: "2026-12-21T00:01:00.000Z",
+      },
+    ]);
+    expect(hasMore).toBe(false);
+  });
+
+  it("finds them by factory, run, verdict, reviewer, review, tag and text", async () => {
+    const { say, found } = setup();
+    const film = say({ review: "cut", verdict: "rewind", note: "Fix the HANDS", tags: ["hands", "pacing"], data: { faults: ["Lip sync"] } });
+    const other = say({ runId: "r2", verdict: "bad", tags: ["hands-off"] });
+    const proof = say({ runId: "r3", reviewer: "bob", tags: ["100%"] });
+    const article = say({ runId: "a1", factoryId: "articles", verdict: "note", note: "A 'quoted' line" });
+
+    expect(await found({})).toEqual([article, proof, other, film]);
+    expect(await found({ factoryId: "films" })).toEqual([proof, other, film]);
+    expect(await found({ runId: "r1" })).toEqual([film]);
+    expect(await found({ verdict: "bad" })).toEqual([other]);
+    expect(await found({ reviewer: "bob" })).toEqual([proof]);
+    expect(await found({ review: "cut" })).toEqual([film]);
+    // A whole tag, not a part of one.
+    expect(await found({ tag: "hands" })).toEqual([film]);
+    expect(await found({ factoryId: "films", verdict: "rewind", tag: "pacing" })).toEqual([film]);
+    // Text is looked for in the note, the tags, the page's own fields, and the run's title and id.
+    expect(await found({ search: "hands" })).toEqual([other, film]);
+    expect(await found({ search: "lip SYNC" })).toEqual([film]);
+    expect(await found({ search: "row and" })).toEqual([other]);
+    expect(await found({ search: "a1" })).toEqual([article]);
+    expect(await found({ search: "'quoted'" })).toEqual([article]);
+    // Not a pattern.
+    expect(await found({ search: "0%" })).toEqual([proof]);
+    expect(await found({ search: "_" })).toEqual([]);
+    expect(await found({ search: "  " })).toHaveLength(4);
+  });
+
+  it("gives them a page at a time, newest first, also when several were given at the same moment", async () => {
+    const { service, say } = setup();
+    const createdAt = "2026-12-21T09:00:00.000Z";
+    const ids = [say({ createdAt }), say({ createdAt }), say({ createdAt }), say({ createdAt: "2026-12-21T08:00:00.000Z" })];
+    const first = await run(service.list({}, { limit: 2 }));
+    expect(first.hasMore).toBe(true);
+    const last = first.annotations.at(-1);
+    const second = await run(service.list({}, { limit: 2, after: { createdAt: last?.createdAt ?? "", id: last?.id ?? "" } }));
+    expect(second.hasMore).toBe(false);
+    expect([...first.annotations, ...second.annotations].map(({ id }) => id).sort()).toEqual([...ids].sort());
+    expect(second.annotations.at(-1)?.id).toBe(ids[3]);
+  });
+
+  it("counts them, and compares every verdict with the judge's, whatever the page holds", async () => {
+    const { service, say } = setup();
+    say({ aiPassed: 1 });
+    say({ verdict: "rewind", aiPassed: 1 });
+    say({ verdict: "bad", aiPassed: 0 });
+    say({ verdict: "bad", aiPassed: null });
+    // It says nothing about whether the run is good.
+    say({ verdict: "note", aiPassed: 1 });
+    say({ factoryId: "articles", runId: "a1", aiPassed: 0 });
+    const films = await run(service.summary({ factoryId: "films" }));
+    expect(films.total).toBe(5);
+    expect(films.judged.map(({ aiPass, humanPass }) => [aiPass, humanPass]).sort()).toEqual([[false, false], [true, false], [true, true]]);
+    expect(await run(service.summary({}))).toMatchObject({ total: 6 });
+  });
+});

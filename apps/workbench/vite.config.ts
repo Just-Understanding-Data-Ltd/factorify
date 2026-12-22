@@ -1,19 +1,39 @@
 import tailwindcss from "@tailwindcss/vite";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+const repo = fileURLToPath(new URL("../..", import.meta.url));
 
 // A linked worktree has its own ports (`pnpm worktree setup`); the main checkout uses the defaults.
-const devEnv = fileURLToPath(new URL("../../.factorify/dev.env", import.meta.url));
+const devEnv = join(repo, ".factorify/dev.env");
 if (existsSync(devEnv)) process.loadEnvFile(devEnv);
 const controlPlane = `http://127.0.0.1:${process.env["FACTORIFY_PORT"] ?? "4310"}`;
 
+// The verticals bring the pages their runs are reviewed on (src/lib/review-pages.ts). A linked worktree has links to the private ones.
+const verticals = resolve(repo, process.env["FACTORIFY_VERTICALS_DIR"] ?? "verticals");
+const linkedTo = (existsSync(verticals) ? readdirSync(verticals) : [])
+  .map((name) => join(verticals, name))
+  .filter((path) => existsSync(path))
+  .map((path) => realpathSync(path));
+
+/** Has Tailwind read the review pages too: they are outside this package, and git ignores most of them. */
+const reviewPageStyles: Plugin = {
+  name: "factorify:review-page-styles",
+  enforce: "pre",
+  transform: (code, id) => (id.endsWith("/src/style.css") ? `${code}\n@source "${verticals}/*/review/*.ts";\n` : undefined),
+};
+
 export default defineConfig({
-  plugins: [tailwindcss()],
+  plugins: [reviewPageStyles, tailwindcss()],
   resolve: {
     alias: {
-      "@wb": fileURLToPath(new URL("./src", import.meta.url)),
+      "@wb": join(repo, "apps/workbench/src"),
+      "@verticals": verticals,
     },
+    // A page from another checkout still runs in this workbench, on its Effect.
+    dedupe: ["effect", "@factorify/sdk"],
   },
   build: {
     outDir: "dist",
@@ -36,6 +56,7 @@ export default defineConfig({
     host: "127.0.0.1",
     port: Number(process.env["FACTORIFY_WORKBENCH_PORT"] ?? "4311"),
     strictPort: true,
+    fs: { allow: [repo, verticals, ...linkedTo] },
     proxy: {
       "/v1": controlPlane,
       "/health": controlPlane,

@@ -13,7 +13,8 @@ const reviews = savedWith(ReviewValueSchema);
 
 /**
  * Wait for a person to approve, or for the factory's rule to do so. A reviewer who sends the run back
- * restarts it from a step: `rewindTo`, unless they name another.
+ * restarts it from a step: `rewindTo`, unless they name another. What the review page asked for besides
+ * the verdict is in `data`; nothing is, when the review passed by itself.
  */
 export const humanReview = (
   name: string,
@@ -21,6 +22,8 @@ export const humanReview = (
     readonly rewindTo?: string | undefined;
     /** What the reviewer is asked to look at. */
     readonly show?: Schema.Json | undefined;
+    /** The review page to show it on: `review/<page>.ts` of a vertical. The factory's own by default. */
+    readonly page?: string | undefined;
   } = {},
 ): Effect.Effect<ReviewValue, StepFailed, WorkflowRun> =>
   WorkflowRun.use((run) => run.wait({ kind: "review", name, ...options })).pipe(Effect.flatMap((value) => reviews.decode(value, name)));

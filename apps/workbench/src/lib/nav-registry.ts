@@ -1,5 +1,6 @@
 import type { IconData } from "@wb/lib/icon";
 import {
+  BadgeCheckIcon,
   BookOpenIcon,
   BotIcon,
   CalendarDaysIcon,
@@ -84,12 +85,21 @@ export const WORKBENCH_NAV_ITEMS: ReadonlyArray<NavItem> = [
   },
   {
     id: "annotate",
-    label: "Annotate",
+    label: "Review",
     group: "evaluate",
-    icon: SparklesIcon,
+    icon: BadgeCheckIcon,
     href: "/annotate",
     route: () => WorkbenchRoute.Annotate({ search: {} }),
     isActive: (r) => r._tag === "Annotate" || r._tag === "AnnotateRun",
+  },
+  {
+    id: "annotations",
+    label: "Annotations",
+    group: "evaluate",
+    icon: FileTextIcon,
+    href: "/annotations",
+    route: () => WorkbenchRoute.Annotations({ search: {} }),
+    isActive: (r) => r._tag === "Annotations",
   },
   {
     id: "benchmarks",
@@ -171,7 +181,9 @@ export const pageTitleForRoute = (route: WorkbenchRouteValue): string => {
       return "Queue";
     case "Annotate":
     case "AnnotateRun":
-      return "Annotate";
+      return "Review";
+    case "Annotations":
+      return "Annotations";
     case "Benchmarks":
       return "Benchmarks";
     case "Bandits":

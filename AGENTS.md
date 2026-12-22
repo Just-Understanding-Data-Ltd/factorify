@@ -28,6 +28,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 - **Expected failures are typed Effect failures.** No `throw`, `async` functions or `new Promise` in domains or the application layer, and Effects run only in apps and tests.
 - The exceptions listed in `.oxlintrc.json` and `packages/tooling/lint/pinned.ts` may only shrink. Never add to them or loosen a setting yourself: say what is in the way, and a person decides.
 - **Workflows live in verticals**, as code: `verticals/<name>/`. Outside a step, a workflow only decides: no clock, no randomness, no side effects, because that code runs again on every replay. Changing one that has runs under way means a new version.
+- **So do review pages**, in `verticals/<name>/review/`. They are [Effect UI components](docs/WORKFLOWS.md#a-review-page-of-your-own) for the browser, so they import nothing from Node.
 - **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a step gains a setting that isn't secret.
 - **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent steps use each CLI's own login.
 - Before adding a helper, look for one. Keep modules under 800 lines of code (`factorify/max-file-lines`).

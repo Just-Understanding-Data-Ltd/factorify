@@ -2,15 +2,16 @@
  * Human approvals as workflow signals: a signal named "human_approval" or "human_approval:<gateId>"
  * whose payload is a reviewer's decision resolves the run's pending approval gate.
  */
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
+import { type Remarks, RemarksSchema } from "@factorify/sdk/protocol";
 
-const ApprovalResolutionSchema = Schema.Struct({
-  decision: Schema.Literals(["approved", "rejected", "rewind"]),
-  reviewer: Schema.String,
-  note: Schema.optional(Schema.String),
-  rewindToStage: Schema.optional(Schema.String),
-});
-export type ApprovalResolution = typeof ApprovalResolutionSchema.Type;
+/** A reviewer's answer to a gate, with what the review page asked for besides. */
+export interface ApprovalDecision extends Remarks {
+  readonly decision: "approved" | "rejected" | "rewind";
+  readonly reviewer: string;
+  /** The step a rewind goes back to; without one, where the review says, else the step before it. */
+  readonly rewindToStage?: string | undefined;
+}
 
 export const HUMAN_APPROVAL_SIGNAL = "human_approval" as const;
 
@@ -20,44 +21,42 @@ export const humanApprovalSignalName = (gateId?: string): string =>
 export const isHumanApprovalSignal = (signalName: string): boolean =>
   signalName === HUMAN_APPROVAL_SIGNAL || signalName.startsWith(`${HUMAN_APPROVAL_SIGNAL}:`);
 
-const RawHumanApprovalSignalJsonSchema = Schema.fromJsonString(
-  Schema.Struct({
-    decision: Schema.String,
-    reviewer: Schema.optional(Schema.String),
-    note: Schema.optional(Schema.String),
-    rewindToStage: Schema.optional(Schema.String),
-  }),
+const decodePayload = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      decision: Schema.String,
+      reviewer: Schema.optional(Schema.String),
+      ...RemarksSchema.fields,
+      rewindToStage: Schema.optional(Schema.String),
+    }),
+  ),
 );
 
-export const parseHumanApprovalSignalPayload = (
-  payloadJson: string,
-  fallbackReviewer: string,
-  fallbackNote?: string,
-): ApprovalResolution | null => {
-  try {
-    const raw = Schema.decodeUnknownSync(RawHumanApprovalSignalJsonSchema)(payloadJson);
-    const rawDecision = raw.decision.toLowerCase();
-    const decision: "approved" | "rejected" | "rewind" | null =
-      rawDecision === "approved" || rawDecision === "approve" || rawDecision === "good"
-        ? "approved"
-        : rawDecision === "rejected" || rawDecision === "reject" || rawDecision === "bad"
-          ? "rejected"
-          : rawDecision === "rewind"
-            ? "rewind"
-            : null;
-    if (!decision) return null;
-    const reviewer = raw.reviewer && raw.reviewer.trim().length > 0 ? raw.reviewer.trim() : fallbackReviewer;
-    const note = raw.note && raw.note.trim().length > 0 ? raw.note.trim() : fallbackNote;
-    const rewindToStage =
-      raw.rewindToStage && raw.rewindToStage.trim().length > 0 ? raw.rewindToStage.trim() : undefined;
-    return {
-      decision,
-      reviewer,
-      ...(note !== undefined ? { note } : {}),
-      ...(rewindToStage !== undefined ? { rewindToStage } : {}),
-    };
-  } catch {
-    return null;
-  }
-};
+/** The words a decision may be sent with. */
+const DECISIONS: ReadonlyMap<string, ApprovalDecision["decision"]> = new Map([
+  ["approved", "approved"],
+  ["approve", "approved"],
+  ["good", "approved"],
+  ["rejected", "rejected"],
+  ["reject", "rejected"],
+  ["bad", "rejected"],
+  ["rewind", "rewind"],
+]);
 
+/** The decision in a signal's payload, or null when it holds none. */
+export const parseHumanApprovalSignalPayload = (payloadJson: string, fallbackReviewer: string, fallbackNote?: string): ApprovalDecision | null => {
+  const sent = Option.getOrUndefined(decodePayload(payloadJson));
+  const decision = sent && DECISIONS.get(sent.decision.toLowerCase());
+  if (!sent || !decision) return null;
+  const { tags, data } = sent;
+  const note = sent.note?.trim() || fallbackNote;
+  const rewindToStage = sent.rewindToStage?.trim();
+  return {
+    decision,
+    reviewer: sent.reviewer?.trim() || fallbackReviewer,
+    ...(note === undefined ? {} : { note }),
+    ...(tags ? { tags } : {}),
+    ...(data ? { data } : {}),
+    ...(rewindToStage ? { rewindToStage } : {}),
+  };
+};

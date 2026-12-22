@@ -46,6 +46,7 @@
         "approval_requested",
         "approval_resolved",
         "annotation_recorded",
+        "review_settings_updated",
         "annotation_view_updated",
         "metric_recorded",
         "worker_booted",

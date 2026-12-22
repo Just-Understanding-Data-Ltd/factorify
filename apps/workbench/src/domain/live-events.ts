@@ -24,8 +24,8 @@ export const LIVE_EVENT_NAMES = [
   "worker.reclaimed",
   "approval.resolved",
   "annotation.created",
-  "annotation-view.updated",
-  "annotation-view.reset",
+  "review-settings.updated",
+  "review-settings.reset",
   "andon.triggered",
   "gepa.candidate_created",
   "gepa.updated",
@@ -43,7 +43,7 @@ export const refreshScopeForEvent = (eventType: string): RefreshScope => {
   if (eventType === "agent.stream") return "run-detail";
   if (eventType.startsWith("worker.") || eventType.startsWith("andon.")) return "dashboard";
   if (eventType.startsWith("gepa.") || eventType.startsWith("bandit.")) return "bandits";
-  if (eventType.startsWith("approval.") || eventType.startsWith("annotation")) return "annotate";
+  if (eventType.startsWith("approval.") || eventType.startsWith("annotation.") || eventType.startsWith("review-settings.")) return "annotate";
   return "all";
 };
 

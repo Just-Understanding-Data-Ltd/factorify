@@ -38,6 +38,7 @@ import {
   registerSignalWaiter,
   restartEntry,
   type RunEntryRow,
+  runInput,
   type RunSpans,
   spawnChildRun,
   type SpawnedChildRun,
@@ -74,7 +75,7 @@ import { storeRunText } from "../artifacts";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../db/sqlite";
 import type { Instrumentation } from "../instrumentation";
-import { decodeJson, isJsonObject, newHexId } from "@factorify/runtime";
+import { newHexId } from "@factorify/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
@@ -83,19 +84,8 @@ import { fromDomainError, refuse } from "../use-case";
 /** A timer past this is a mistake, and its wake time would no longer compare as text. */
 const MAX_TIMER_MS = 10 * 365 * 86_400_000;
 
-const decodeManifest = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      config: Schema.optional(Schema.Json),
-      payload: Schema.optional(Schema.Json),
-      payloadJson: Schema.optional(Schema.String),
-    }),
-  ),
-);
-
-/** A run's input. A child run also keeps the text it was given, because its payload holds objects only. */
-const inputOf = (manifest: Option.Option.Value<ReturnType<typeof decodeManifest>> | undefined): Schema.Json =>
-  Option.getOrElse(decodeJson(manifest?.payloadJson), () => manifest?.payload ?? {});
+/** The arm's settings, which a run is created with. */
+const decodeArm = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ config: Schema.JsonObject })));
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -152,13 +142,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   const open = (workerId: string, input: OpenRunInput): Effect.Effect<OpenRun, ControlPlaneError> =>
     leased(workerId, input, (run): OpenRun => {
-      const manifest = Option.getOrUndefined(decodeManifest(run.manifest_json));
       const feedback = feedbackFor(run.runId);
       return {
         workflow: run.workflow,
         title: run.title,
-        input: inputOf(manifest),
-        arm: isJsonObject(manifest?.config) ? manifest.config : {},
+        input: runInput(run.manifest_json),
+        arm: Option.match(decodeArm(run.manifest_json), { onNone: () => ({}), onSome: ({ config }) => config }),
         ...(run.criteria_json === null ? {} : { rubric: run.criteria_json }),
         passMark: factoryPassMark(orm, run.factory_id),
         finished: finishedEntries(liveEntries(orm, run.runId)).map(({ row, outcome }) => ({ name: row.activity_name, kind: row.kind, outcome })),

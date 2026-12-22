@@ -96,20 +96,6 @@ export const RubricRow = Schema.Struct({
 });
 export type RubricRow = typeof RubricRow.Type;
 
-export const AnnotationRow = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  factory_id: Schema.String,
-  verdict: Schema.String,
-  reviewer: Schema.String,
-  note: Schema.NullOr(Schema.String),
-  tags_json: Schema.String,
-  criterion_overrides_json: Schema.String,
-  ai_passed: Schema.NullOr(Schema.Number),
-  created_at: Schema.String,
-});
-export type AnnotationRow = typeof AnnotationRow.Type;
-
 export const BanditArmRow = Schema.Struct({
   id: Schema.String,
   factory_id: Schema.String,

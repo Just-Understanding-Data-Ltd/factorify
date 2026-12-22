@@ -1,3 +1,2 @@
-export * from "./api";
-export * from "./control-plane-annotations";
-export * from "./annotation-views";
+export * from "./annotations";
+export * from "./review-settings";

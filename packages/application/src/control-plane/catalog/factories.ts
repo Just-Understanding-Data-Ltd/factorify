@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { WorkflowDetailViewConfigSchema } from "@factorify/factories/api";
+import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { contract } from "./contract";
 
 export const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
@@ -37,4 +38,37 @@ export const resetWorkflowView = contract({
   effects: { idempotent: true },
 });
 
-export const factoryContracts = [listFactories, getWorkflowView, saveWorkflowView, resetWorkflowView] as const;
+export const getReviewSettings = contract({
+  id: "factories.getReviewSettings",
+  summary: "Read how a factory's work is reviewed: the tags on offer, and whether films play and the next run comes up by themselves.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/factories/:factoryId/review-settings" },
+  input: FactoryIdInput,
+});
+
+export const saveReviewSettings = contract({
+  id: "factories.saveReviewSettings",
+  summary: "Change how a factory's work is reviewed.",
+  auth: "tailscale-operator",
+  http: { method: "PUT", path: "/v1/factories/:factoryId/review-settings" },
+  input: Schema.Struct({ ...ReviewSettingsSchema.fields, ...FactoryIdInput.fields }),
+});
+
+export const resetReviewSettings = contract({
+  id: "factories.resetReviewSettings",
+  summary: "Go back to the review settings the factory's vertical gives, or to the defaults when it gives none.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/factories/:factoryId/review-settings/reset" },
+  input: FactoryIdInput,
+  effects: { idempotent: true },
+});
+
+export const factoryContracts = [
+  listFactories,
+  getWorkflowView,
+  saveWorkflowView,
+  resetWorkflowView,
+  getReviewSettings,
+  saveReviewSettings,
+  resetReviewSettings,
+] as const;

@@ -5,8 +5,10 @@
  */
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notLike, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
+import { filledIn, readRemarks } from "@factorify/annotations";
+import { annotations } from "@factorify/annotations/schema";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
-import { NOTE_MARK } from "@factorify/sdk/protocol";
+import { type Feedback, NOTE_MARK } from "@factorify/sdk/protocol";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { approvalGates, factoryEvents, runActivities, workflowJournal } from "./schema";
 
@@ -49,15 +51,17 @@ export const recordDecidedGate = (db: ControlPlaneSqlite, gate: DecidedGate): vo
  * Where a run was last sent back to, and what was asked for. A later approval does not hide it: other
  * branches may be approved while the step has yet to run again.
  */
-export const lastSentBack = (db: ControlPlaneSqlite, runId: string): { readonly step: string; readonly note: string } | undefined => {
+export const lastSentBack = (db: ControlPlaneSqlite, runId: string): Omit<Feedback, "previous"> | undefined => {
   const last = db
-    .select({ note: approvalGates.note, step: approvalGates.rewind_to_stage })
+    .select({ note: approvalGates.note, step: approvalGates.rewind_to_stage, tags_json: annotations.tags_json, data_json: annotations.data_json })
     .from(approvalGates)
+    // An operator's resume goes back to a step without an annotation.
+    .leftJoin(annotations, eq(annotations.id, approvalGates.annotation_id))
     .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.status, "resolved"), eq(approvalGates.decision, "rewind")))
-    .orderBy(desc(approvalGates.resolved_at), desc(sql`rowid`))
+    .orderBy(desc(approvalGates.resolved_at), desc(sql`${approvalGates}.rowid`))
     .limit(1)
     .get();
-  return last?.step ? { step: last.step, note: last.note ?? "" } : undefined;
+  return last?.step ? { step: last.step, note: last.note ?? "", ...filledIn(readRemarks(last)) } : undefined;
 };
 
 /**

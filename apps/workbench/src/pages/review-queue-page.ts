@@ -1,0 +1,117 @@
+import { Schema } from "effect";
+import { Head, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { RunReview } from "@wb/components/review/run-review";
+import { QueryView } from "@wb/components/shell/query-view";
+import { FactoryFilter } from "@wb/components/shared/factory-filter";
+import { PageTitle } from "@wb/components/shared/page-title";
+import { Button } from "@wb/components/ui/button";
+import { optStr } from "@wb/domain/field-schemas";
+import { filled } from "@wb/domain/table-url-state";
+import type { RunsPageData } from "@wb/domain/types";
+import { FactoriesQuery, lastLoaded, loadedOr, refresh, RunsListQuery } from "@wb/queries";
+import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/routes";
+
+/** The two lists a reviewer goes through. */
+const QUEUES = {
+  waiting: { label: "Waiting for you", bucket: "human-approval", empty: "Nothing waits for you", about: "Runs that go on when somebody has judged them." },
+  unjudged: { label: "Finished, not judged", bucket: "unjudged", empty: "Every finished run has been judged", about: "Runs that passed without a person's verdict." },
+} as const;
+const QueueName = Schema.Literals(["waiting", "unjudged"]);
+type QueueName = typeof QueueName.Type;
+
+const queueOf = ({ queue }: { readonly queue?: string | undefined }): QueueName => (queue === "unjudged" ? "unjudged" : "waiting");
+
+const Message = UiSchema.TaggedEnum({
+  /** One of the lists has been read. */
+  Listed: {},
+  PickedQueue: { queue: QueueName },
+  PickedFactory: { factory: Schema.String },
+  WentOn: { runId: Schema.String },
+  Retried: {},
+});
+
+const props = Schema.Struct({ runId: optStr, factory: optStr, queue: optStr });
+
+/** What the address keeps while the reviewer goes through a list. */
+const listAddress = ({ factory, queue }: typeof props.Type) => filled({ factory, queue });
+
+/** Where a run stands in the list, and the one after it. The last is followed by the first. */
+const placeOf = (runId: string, { runs, totalCount }: Pick<RunsPageData, "runs" | "totalCount">) => {
+  const at = runs.findIndex(({ id }) => id === runId);
+  const next = runs[(at + 1) % runs.length]?.id;
+  const place = totalCount === 0 ? "" : at < 0 ? `${totalCount} to review` : `${at + 1} of ${totalCount}`;
+  return { place, next: next === undefined || next === runId ? null : next };
+};
+
+/** The runs of a list; of the one that is not looked at, only how many there are. */
+const listOf = (name: QueueName) => ({
+  query: RunsListQuery,
+  args: ({ props: { factory, queue } }: { readonly props: typeof props.Type }) => ({
+    bucket: QUEUES[name].bucket,
+    ...(factory ? { factoryId: factory } : {}),
+    limit: queueOf({ queue }) === name ? 100 : 1,
+  }),
+  // Another factory's runs are not the ones to show while this one's load.
+  dropPrevious: true as const,
+  onChange: (result: { readonly _tag: string; readonly waiting: boolean }) => (result._tag === "Success" && !result.waiting ? Message.Listed() : undefined),
+});
+
+export const ReviewQueuePage = Html.component({
+  name: "ReviewQueuePage",
+  props,
+  model: Schema.Struct({}),
+  message: Message,
+  queries: { factories: { query: FactoriesQuery, args: () => ({}) }, waiting: listOf("waiting"), unjudged: listOf("unjudged") },
+}).make({
+  init: () => ({}),
+  head: () => [Head.title("Review · Factorify")],
+  update: {
+    // The run stays put from then on: one that joins the list later does not take its place under the reviewer's hands.
+    Listed: ($) => {
+      const first = lastLoaded($.queries[queueOf($.props)])?.runs[0];
+      if ($.props.runId !== undefined || first === undefined) return $.model;
+      return $.run(navigateReplace(WorkbenchRoute.AnnotateRun({ params: { runId: first.id }, search: listAddress($.props) })));
+    },
+    PickedQueue: ($, { queue }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, queue }) }))),
+    PickedFactory: ($, { factory }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, factory }) }))),
+    WentOn: ($, { runId }) => $.run(navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: listAddress($.props) }))),
+    Retried: ($) => $.run(refresh("queue")),
+  },
+  view: (h) => {
+    const queue = queueOf(h.props);
+    const other: QueueName = queue === "waiting" ? "unjudged" : "waiting";
+    const list = lastLoaded(h.queries[queue]);
+    const runId = h.props.runId ?? list?.runs[0]?.id;
+    const countOf = (name: QueueName) => lastLoaded(h.queries[name])?.totalCount;
+
+    return h.div.class("space-y-4").children(
+      h.div.class("flex flex-wrap items-end justify-between gap-2").children(
+        PageTitle(h, { title: "Review", text: QUEUES[queue].about }),
+        h.div.class("flex flex-wrap items-center gap-2").children(
+          h.div.class("flex items-center gap-1.5").attrs({ role: "group", "aria-label": "Runs to review" }).children(
+            QueueName.literals.map((name) =>
+              Button(h, { variant: name === queue ? "default" : "outline", size: "xs" })
+                .key(name)
+                .attr("aria-pressed", `${name === queue}`)
+                .on("click", Message.PickedQueue({ queue: name }))
+                .children(`${QUEUES[name].label}${countOf(name) === undefined ? "" : ` (${countOf(name)})`}`),
+            ),
+          ),
+          FactoryFilter(h, loadedOr(h.queries.factories, []), h.props.factory, ({ value }) => Message.PickedFactory({ factory: value })),
+        ),
+      ),
+      runId === undefined
+        ? QueryView(h, h.queries[queue], {
+            errorTitle: "The runs to review can't be read",
+            onRetry: Message.Retried(),
+            render: () =>
+              h.div.class("space-y-3 rounded-xl border border-border/60 py-10 text-center text-sm").children(
+                h.p.class("font-medium").children(QUEUES[queue].empty),
+                (countOf(other) ?? 0) > 0 && Button(h, { variant: "outline", size: "sm" }).on("click", Message.PickedQueue({ queue: other })).children(`${QUEUES[other].label} (${countOf(other)})`),
+              ),
+          })
+        : RunReview(h, { key: runId, props: { runId, ...placeOf(runId, list ?? { runs: [], totalCount: 0 }) }, onEmit: { WentOn: ({ runId: next }) => Message.WentOn({ runId: next }) } }),
+    );
+  },
+});

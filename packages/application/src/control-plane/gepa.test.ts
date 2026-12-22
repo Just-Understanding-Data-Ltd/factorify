@@ -576,11 +576,13 @@ describe("proposals among everything else", () => {
     const seen = async () => {
       const { factories, rubrics } = await run(listFactories.run(test.deps, {}));
       const review = await run(test.deps.enterpriseRepo.listRunsKeyset({ bucket: "human-approval" }));
+      const unjudged = await run(test.deps.enterpriseRepo.listRunsKeyset({ bucket: "unjudged" }));
       const toAnnotate = await run(test.deps.enterpriseRepo.listRunsKeyset({ unannotatedOnly: true }));
       return {
         factories: factories.map(({ id }) => id),
         rubrics: rubrics.map(({ id }) => id),
         review: review.runs.map(({ id }) => id),
+        unjudged: unjudged.runs.map(({ id }) => id),
         toAnnotate: toAnnotate.runs.map(({ id }) => id),
         analytics: await run(test.deps.enterpriseRepo.getDashboardAnalytics()),
       };

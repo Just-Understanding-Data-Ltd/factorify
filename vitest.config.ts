@@ -7,8 +7,14 @@ export default defineConfig({
   test: {
     projects: [
       {
-        // The workbench's modules import each other as `@wb/...`.
-        resolve: { alias: { "@wb": fileURLToPath(new URL("./apps/workbench/src", import.meta.url)) } },
+        // The workbench's modules import each other as `@wb/...`, and it loads the verticals' review pages. See its vite.config.ts.
+        resolve: {
+          alias: {
+            "@wb": fileURLToPath(new URL("./apps/workbench/src", import.meta.url)),
+            "@verticals": fileURLToPath(new URL("./verticals", import.meta.url)),
+          },
+          dedupe: ["effect", "@factorify/sdk"],
+        },
         test: {
           name: "unit",
           environment: "node",

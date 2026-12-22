@@ -18,7 +18,10 @@ const FoundRun = Schema.UndefinedOr(Schema.Struct({ id: Schema.String }));
 
 /** The review queue's buckets, each as the SQL its list filters by and its count sums. */
 const BUCKET_SQL: ReadonlyMap<string, string> = new Map([
-  ["human-approval", `(status = 'waiting-human-review' OR (status = 'passed' AND human_verdict IS NULL) OR ${RUN_HAS_PENDING_APPROVAL_SQL})`],
+  // Waits for a person.
+  ["human-approval", `(status = 'waiting-human-review' OR ${RUN_HAS_PENDING_APPROVAL_SQL})`],
+  // Passed, and no person has said whether it is any good.
+  ["unjudged", "status = 'passed' AND human_verdict IS NULL"],
   ["in-flight", "status = 'running'"],
   ["queued", "status IN ('queued', 'sleeping')"],
   // Paused, or ended without passing.

@@ -1,5 +1,6 @@
 /**
- * What a worker and the control plane say to each other while a worker carries out a typed workflow.
+ * What a worker and the control plane say to each other while a worker carries out a typed workflow, and
+ * at the end what a person is shown of a run and says about it.
  *
  * A workflow is code. The worker that leased a run calls it from the top each time; every named thing
  * it does (a step, a review, a timer, a signal, a child run) is one entry in the run's journal, which
@@ -9,7 +10,7 @@
  * whose lease has moved on with a conflict, and the worker then drops the attempt.
  */
 import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
 export const MAX_ENTRY_VALUE_CHARS = 262_144;
@@ -74,10 +75,39 @@ export const CriterionResultSchema = Schema.Struct({
 });
 export type CriterionResult = typeof CriterionResultSchema.Type;
 
+const decodeCriteria = Schema.decodeUnknownOption(Schema.Struct({ criteria: Schema.Array(CriterionResultSchema) }));
+/** How each criterion did in an eval's value; none when the work was judged as a whole. */
+export const criteriaIn = (value: Schema.Json): ReadonlyArray<CriterionResult> =>
+  Option.match(decodeCriteria(value), { onNone: () => [], onSome: ({ criteria }) => criteria });
+
+/** Names a review page: the file `review/<page>.ts` of a vertical. */
+export const PageNameSchema = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/)));
+
+/** The most characters a review page's own fields may take as JSON. */
+export const MAX_ANNOTATION_DATA_CHARS = 65_536;
+
+/** What a review page asks for besides the verdict, such as scores or ticked faults. Every page has fields of its own. */
+export const AnnotationDataSchema = Schema.JsonObject.pipe(
+  Schema.check(
+    Schema.makeFilter((data) => {
+      const size = JSON.stringify(data).length;
+      return size > MAX_ANNOTATION_DATA_CHARS ? `The page's own fields take ${size} characters; the most is ${MAX_ANNOTATION_DATA_CHARS}` : undefined;
+    }),
+  ),
+);
+
+/** What a reviewer can say with any answer. */
+export const RemarksSchema = Schema.Struct({
+  note: Schema.optional(Schema.String),
+  tags: Schema.optional(Schema.Array(Schema.String)),
+  data: Schema.optional(AnnotationDataSchema),
+});
+export type Remarks = typeof RemarksSchema.Type;
+
 /** What a review resolves to. */
 export const ReviewValueSchema = Schema.Struct({
   by: Schema.String,
-  note: Schema.optional(Schema.String),
+  ...RemarksSchema.fields,
   /** True when the factory's approval rule passed the work without a person. */
   automatic: Schema.Boolean,
 });
@@ -87,6 +117,7 @@ export type ReviewValue = typeof ReviewValueSchema.Type;
 export const FeedbackSchema = Schema.Struct({
   /** The step the run went back to; only it is given the note. */
   step: Schema.String,
+  ...RemarksSchema.fields,
   note: Schema.String,
   /** What that step produced before it was sent back. */
   previous: Schema.optional(Schema.Json),
@@ -167,6 +198,13 @@ export const AgentThreadSchema = Schema.Struct({
 });
 export type AgentThread = typeof AgentThreadSchema.Type;
 
+/** What an agent's step saves: the answer, and the conversation that a later step can carry on. */
+export const SavedAnswerSchema = Schema.Struct({ value: Schema.Json, thread: AgentThreadSchema });
+const savedAnswer = Schema.decodeUnknownOption(SavedAnswerSchema);
+
+/** A step's value for a person or a prompt: of an agent's, only the answer. */
+export const answerIn = (value: Schema.Json): Schema.Json => Option.match(savedAnswer(value), { onNone: () => value, onSome: (saved) => saved.value });
+
 export const FinishStepInputSchema = Schema.Struct({
   ...Lease,
   name: EntryNameSchema,
@@ -221,6 +259,8 @@ export const WaitSchema = Schema.Union([
     rewindTo: Schema.optional(EntryNameSchema),
     /** What the reviewer is asked to look at. */
     show: Schema.optional(Schema.Json),
+    /** The page it is reviewed on; the factory's own when absent. */
+    page: Schema.optional(PageNameSchema),
   }),
   Schema.Struct({ kind: Schema.Literal("timer"), name: EntryNameSchema, durationMs: Schema.Number }),
   Schema.Struct({ kind: Schema.Literal("signal"), name: EntryNameSchema }),
@@ -308,3 +348,113 @@ export const RunEntrySchema = Schema.Struct({
   show: Schema.optional(Schema.Json),
 });
 export type RunEntry = typeof RunEntrySchema.Type;
+
+// What a review page is given, and what everyone's annotations look like.
+
+/** `rewind` sent the run back; `note` says something without judging the run. */
+export const AnnotationVerdictSchema = Schema.Literals(["good", "bad", "rewind", "note"]);
+export type AnnotationVerdict = typeof AnnotationVerdictSchema.Type;
+
+/** Something a person said about a run. All of them have this shape; `data` differs with the page it was said on. */
+export const AnnotationSchema = Schema.Struct({
+  id: Schema.String,
+  runId: Schema.String,
+  runTitle: Schema.String,
+  factoryId: Schema.String,
+  verdict: AnnotationVerdictSchema,
+  reviewer: Schema.String,
+  note: Schema.NullOr(Schema.String),
+  tags: Schema.Array(Schema.String),
+  /** The review it was given at; null outside one. */
+  review: Schema.NullOr(Schema.String),
+  data: Schema.JsonObject,
+  /** Whether the judge had passed the run; null when nothing had judged it. */
+  judgePassed: Schema.NullOr(Schema.Boolean),
+  createdAt: Schema.String,
+});
+export type Annotation = typeof AnnotationSchema.Type;
+
+/** A file a run published. */
+export const ReviewFileSchema = Schema.Struct({
+  name: Schema.String,
+  /** Where the workbench loads it from. */
+  url: Schema.String,
+  mimeType: Schema.String,
+  bytes: Schema.Number,
+  /** The step that published it; null for the run's own result. */
+  step: Schema.NullOr(Schema.String),
+  /** What the worker measured of a film, picture or sound. */
+  width: Schema.NullOr(Schema.Number),
+  height: Schema.NullOr(Schema.Number),
+  seconds: Schema.NullOr(Schema.Number),
+});
+export type ReviewFile = typeof ReviewFileSchema.Type;
+
+/** A step or a verdict of the run that still counts. */
+export const ReviewStepSchema = Schema.Struct({
+  name: Schema.String,
+  kind: EntryKindSchema,
+  /** What it made. An agent's is its answer alone. Null when it failed. */
+  value: Schema.Json,
+  error: Schema.NullOr(EntryErrorSchema),
+  score: Schema.NullOr(Schema.Number),
+  blockers: Schema.NullOr(Schema.Number),
+  /** How each criterion of the rubric did, when it was judged by criterion. */
+  criteria: Schema.Array(CriterionResultSchema),
+});
+export type ReviewStep = typeof ReviewStepSchema.Type;
+
+/** The settings of a factory's review page. Its vertical supplies them, and a person can change them in the workbench. */
+export const ReviewSettingsSchema = Schema.Struct({
+  /** Tags a reviewer can add with one click. */
+  quickTags: Schema.Array(Schema.String),
+  /** Films and sounds play by themselves. */
+  autoPlay: Schema.Boolean,
+  /** The next run is shown after an answer. */
+  autoAdvance: Schema.Boolean,
+});
+export type ReviewSettings = typeof ReviewSettingsSchema.Type;
+
+export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = { quickTags: [], autoPlay: true, autoAdvance: true };
+
+/** Everything a person needs to judge a run. */
+export const ReviewSubjectSchema = Schema.Struct({
+  run: Schema.Struct({
+    id: Schema.String,
+    factoryId: Schema.String,
+    title: Schema.String,
+    status: Schema.String,
+    /** A run that has ended can still be judged, but no longer sent back. */
+    ended: Schema.Boolean,
+    armId: Schema.String,
+    input: Schema.Json,
+    /** Its latest score, 0 to 100. */
+    score: Schema.NullOr(Schema.Number),
+    createdAt: Schema.String,
+  }),
+  /** The page the workflow asks for; null for the factory's own. */
+  page: Schema.NullOr(Schema.String),
+  /** What the workflow asks the reviewer to look at: `show` of the review that waits, or else of the last one. Null when there is none. */
+  show: Schema.Json,
+  /** The review that waits for an answer; null when none does. */
+  review: Schema.NullOr(
+    Schema.Struct({
+      approvalId: Schema.String,
+      name: Schema.String,
+      /** The steps the run can go back to, in the order they finished. */
+      steps: Schema.Array(Schema.String),
+      /** The one it goes back to when the reviewer names none. */
+      sendsBackTo: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** What the run has finished, in order. */
+  steps: Schema.Array(ReviewStepSchema),
+  /** Every file it published, oldest first. */
+  files: Schema.Array(ReviewFileSchema),
+  /** What to look at first: its film, its sound, or its pictures in order. Empty when it made none. */
+  main: Schema.Array(ReviewFileSchema),
+  /** What people said about it so far, newest first. */
+  annotations: Schema.Array(AnnotationSchema),
+  settings: ReviewSettingsSchema,
+});
+export type ReviewSubject = typeof ReviewSubjectSchema.Type;

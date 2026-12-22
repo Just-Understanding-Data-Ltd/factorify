@@ -1,0 +1,150 @@
+/**
+ * What people say about runs, all in one table: a reviewer's answer, a verdict on a run that has ended, or
+ * a remark. Every row has the same verdict, note and tags. What else a review page asked for is in `data`,
+ * so each factory can have fields of its own.
+ */
+import { and, count, desc, eq, isNotNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { Data, Effect, Option } from "effect";
+import { type ControlPlaneSqlite, decodeStrings, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
+import type { Annotation, AnnotationVerdict, Remarks } from "@factorify/sdk/protocol";
+import { annotations } from "./schema";
+
+export class AnnotationError extends Data.TaggedError("AnnotationError")<{
+  readonly code: "conflict" | "db_error";
+  readonly message: string;
+}> {}
+
+export interface NewAnnotation extends Remarks {
+  readonly runId: string;
+  readonly factoryId: string;
+  readonly verdict: AnnotationVerdict;
+  readonly reviewer: string;
+  /** The review it was given at. */
+  readonly review?: string | undefined;
+  /** Whether the judge passed the run (1 or 0), or null when nothing judged it. */
+  readonly aiPassed: number | null;
+  readonly createdAt: string;
+}
+
+/** Keep what someone said about a run. Joins the caller's transaction, and returns the annotation's id. */
+export const insertAnnotation = (db: ControlPlaneSqlite, said: NewAnnotation): string => {
+  const id = newId("ann");
+  db.insert(annotations)
+    .values({
+      id,
+      run_id: said.runId,
+      factory_id: said.factoryId,
+      verdict: said.verdict,
+      reviewer: said.reviewer,
+      note: said.note ?? null,
+      tags_json: JSON.stringify(said.tags ?? []),
+      ai_passed: said.aiPassed,
+      created_at: said.createdAt,
+      review: said.review ?? null,
+      data_json: JSON.stringify(said.data ?? {}),
+    })
+    .run();
+  return id;
+};
+
+/** The tags and the page's own fields of a row, or none for a row that has gone. */
+export const readRemarks = (row: { readonly tags_json: string | null; readonly data_json: string | null }): Pick<Annotation, "tags" | "data"> => ({
+  tags: Option.getOrElse(decodeStrings(row.tags_json), () => []),
+  data: parseJsonObject(row.data_json),
+});
+
+/** The tags and fields that hold something. A workflow is not given empty ones. */
+export const filledIn = ({ tags, data }: Remarks) => ({
+  ...(tags && tags.length > 0 ? { tags } : {}),
+  ...(data && Object.keys(data).length > 0 ? { data } : {}),
+});
+
+export interface AnnotationFilter {
+  readonly factoryId?: string | undefined;
+  readonly runId?: string | undefined;
+  readonly verdict?: AnnotationVerdict | undefined;
+  readonly reviewer?: string | undefined;
+  readonly review?: string | undefined;
+  readonly tag?: string | undefined;
+  /** Text in the note, a tag, the page's own fields, or the run's title or id. */
+  readonly search?: string | undefined;
+}
+
+export interface AnnotationPage {
+  readonly limit: number;
+  /** The last one of the page before. */
+  readonly after?: { readonly createdAt: string; readonly id: string } | undefined;
+}
+
+/** The run's title, or its id once retention has removed the run. */
+const RUN_TITLE = sql`COALESCE((SELECT title FROM factory_runs WHERE factory_runs.id = ${annotations.run_id}), ${annotations.run_id})`.mapWith(String);
+
+const matches = (filter: AnnotationFilter): SQL | undefined => {
+  const { factoryId, runId, verdict, reviewer, review, tag } = filter;
+  const search = filter.search?.trim().toLowerCase();
+  const holds = (text: SQL | typeof annotations.note) => sql`instr(lower(${text}), ${search}) > 0`;
+  return and(
+    factoryId ? eq(annotations.factory_id, factoryId) : undefined,
+    runId ? eq(annotations.run_id, runId) : undefined,
+    verdict ? eq(annotations.verdict, verdict) : undefined,
+    reviewer ? eq(annotations.reviewer, reviewer) : undefined,
+    review ? eq(annotations.review, review) : undefined,
+    tag ? sql`EXISTS (SELECT 1 FROM json_each(${annotations.tags_json}) WHERE value = ${tag})` : undefined,
+    search ? or(holds(annotations.note), holds(sql`${annotations.tags_json}`), holds(sql`${annotations.data_json}`), holds(sql`${annotations.run_id}`), holds(RUN_TITLE)) : undefined,
+  );
+};
+
+const attempt = sqliteAttempt((failure) => new AnnotationError(failure));
+
+/** The annotations service on the control-plane database. */
+export const makeAnnotations = (db: ControlPlaneSqlite) => ({
+  /** A page of the annotations that match, newest first. */
+  list: (
+    filter: AnnotationFilter,
+    { limit, after }: AnnotationPage,
+  ): Effect.Effect<{ readonly annotations: ReadonlyArray<Annotation>; readonly hasMore: boolean }, AnnotationError> =>
+    attempt("all", () => {
+      const found = db
+        .select({ row: annotations, runTitle: RUN_TITLE })
+        .from(annotations)
+        .where(and(matches(filter), after ? sql`(${annotations.created_at}, ${annotations.id}) < (${after.createdAt}, ${after.id})` : undefined))
+        .orderBy(desc(annotations.created_at), desc(annotations.id))
+        .limit(limit + 1)
+        .all();
+      return {
+        hasMore: found.length > limit,
+        annotations: found.slice(0, limit).map(({ row, runTitle }) => ({
+          id: row.id,
+          runId: row.run_id,
+          runTitle,
+          factoryId: row.factory_id,
+          verdict: row.verdict,
+          reviewer: row.reviewer,
+          note: row.note,
+          ...readRemarks(row),
+          review: row.review,
+          judgePassed: row.ai_passed === null ? null : row.ai_passed === 1,
+          createdAt: row.created_at,
+        })),
+      };
+    }),
+
+  /** How many match, and beside each verdict among them the judge's. */
+  summary: (
+    filter: AnnotationFilter,
+  ): Effect.Effect<
+    { readonly total: number; readonly judged: ReadonlyArray<{ readonly runId: string; readonly aiPass: boolean; readonly humanPass: boolean }> },
+    AnnotationError
+  > =>
+    attempt("all", () => ({
+      total: db.select({ n: count() }).from(annotations).where(matches(filter)).get()?.n ?? 0,
+      judged: db
+        .select({ runId: annotations.run_id, aiPassed: annotations.ai_passed, verdict: annotations.verdict })
+        .from(annotations)
+        .where(and(matches(filter), isNotNull(annotations.ai_passed), ne(annotations.verdict, "note")))
+        .all()
+        .map(({ runId, aiPassed, verdict }) => ({ runId, aiPass: aiPassed === 1, humanPass: verdict === "good" })),
+    })),
+});
+
+export type Annotations = ReturnType<typeof makeAnnotations>;

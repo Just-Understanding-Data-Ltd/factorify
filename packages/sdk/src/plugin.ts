@@ -3,6 +3,7 @@ import type { ReasoningLevel } from "@factorify/provider-core/model";
 import type { Schema } from "effect";
 import type { Agent } from "./agent";
 import type { Improve, RewardFormula } from "./factory-settings";
+import type { ReviewSettings } from "./protocol";
 import type { RubricCriterion } from "./rubric";
 import type { AgentSchema, WrittenSettings } from "./settings";
 import type { AnyWorkflow } from "./workflow";
@@ -15,35 +16,6 @@ export type OutputType =
   | "audio/mpeg"
   | "web/bundle"
   | "application/json";
-
-/** The layout of a factory's annotation screen. */
-export interface AnnotationView {
-  readonly id: string;
-  readonly factoryId: string;
-  readonly presetName: string;
-  readonly tableColumns: ReadonlyArray<string>;
-  readonly defaultFilters: {
-    readonly unannotatedOnly: boolean;
-    readonly status?: string;
-    readonly onlyDisagreements?: boolean;
-  };
-  readonly viewerPanels: ReadonlyArray<
-    "primary-output" | "timeline-ast" | "contact-sheet" | "rubric-ai-evidence" | "agent-thread" | "run-manifest" | "lagged-metrics"
-  >;
-  readonly verdictActions: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly hotkey: string;
-    readonly tone: "positive" | "negative" | "warning" | "neutral";
-    readonly workflowDecision: "approved" | "rejected" | "rewind";
-    readonly rewindToStage?: string;
-  }>;
-  readonly visibleCriterionIds: ReadonlyArray<string>;
-  readonly quickTags: ReadonlyArray<string>;
-  readonly autoPlay: boolean;
-  readonly autoAdvance: boolean;
-  readonly mobileCompactMode: boolean;
-}
 
 /** Only listed agents: without a list, `never`, no name will do. */
 type ReplacedAgents<Name extends string> = [Name] extends [never] ? { readonly [name: string]: never } : { readonly [N in Name]?: WrittenSettings };
@@ -98,7 +70,8 @@ export interface FactoryDefinition<Name extends string = string> {
   readonly reward?: RewardFormula;
   /** Lets Factorify propose better instructions for these agents, as arms that wait for you to make them active. */
   readonly improve?: Omit<Improve, "agents"> & { readonly agents: ReadonlyArray<NoInfer<Name>> };
-  readonly defaultAnnotationView?: AnnotationView;
+  /** Settings of the factory's review page. The page itself, when it has one of its own, is the vertical's `review/<factory id>.ts`. */
+  readonly review?: Partial<ReviewSettings>;
 }
 
 export interface PluginDefinition {
@@ -123,7 +96,7 @@ export interface VerticalPlugin {
     readonly autoApproveMinScore?: number;
     readonly reward?: RewardFormula;
     readonly improve?: Improve;
-    readonly defaultAnnotationView?: AnnotationView;
+    readonly review?: Partial<ReviewSettings>;
     readonly workflow: AnyWorkflow;
     readonly agents: ReadonlyArray<typeof AgentSchema.Type>;
     /** For workers only: the control plane knows a run's version from the run. */
@@ -167,7 +140,7 @@ export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: P
     ...(factory.autoApproveMinScore === undefined ? {} : { autoApproveMinScore: factory.autoApproveMinScore }),
     ...(factory.reward ? { reward: factory.reward } : {}),
     ...(factory.improve ? { improve: factory.improve } : {}),
-    ...(factory.defaultAnnotationView ? { defaultAnnotationView: factory.defaultAnnotationView } : {}),
+    ...(factory.review ? { review: factory.review } : {}),
     workflow: factory.workflow,
     agents: (factory.agents ?? []).map(({ tools, ...agent }) => ({ ...agent, ...(tools ? { tools: tools.map(({ name: tool }) => tool) } : {}) })),
     ...(factory.previousWorkflows ? { previousWorkflows: factory.previousWorkflows } : {}),

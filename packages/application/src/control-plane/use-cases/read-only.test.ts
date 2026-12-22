@@ -5,7 +5,6 @@ import { controlPlaneCatalog } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import type { ControlPlaneDeps } from "../use-case";
 import { addBenchmarkCase, createBenchmark, createWebhook, startProviderOAuth, testWebhook } from "./index";
-import { getAnnotationView, saveAnnotationView } from "./annotations";
 import { getWorkflowView, saveWorkflowView } from "./factories";
 import { execute, openUseCaseTestDeps } from "./testing";
 
@@ -128,7 +127,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   });
   await seed(deps, "signals.await", { runId: IDS.runId, signalName: "go", stageId: "script", workerId: "w-read", attempt: 1 });
   await seed(deps, "enrichments.upsert", { runId: IDS.runId, enricherId: "probe", tags: ["a"] });
-  await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "good", reviewer: "operator" });
+  await seed(deps, "annotations.create", { runId: IDS.runId, factoryId: IDS.factoryId, verdict: "note", reviewer: "operator", data: { likeness: 7 } });
   await seed(deps, "bandits.createArm", { factoryId: IDS.factoryId, slug: "arm-b", configJson: "{}" });
   await seed(deps, "serviceAccounts.create", { name: "ci", role: "operator" });
   await seed(deps, "quotas.upsert", { providerId: "claude", weeklyRemainingPct: 50 });
@@ -183,8 +182,7 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
     INSERT INTO eval_results (id, run_id, rubric_id, rubric_version, overall_score, passed, judge_model, created_at)
       VALUES ('eval-read', 'run-read', 'rb', '1', 90, 1, 'judge', '2026-12-01T00:00:00Z');
   `);
-  const { config: annotationView } = await Effect.runPromise(getAnnotationView.run(deps, { factoryId: IDS.factoryId }));
-  await Effect.runPromise(saveAnnotationView.run(deps, { ...annotationView, presetName: "Read preset" }));
+  await seed(deps, "factories.saveReviewSettings", { factoryId: IDS.factoryId, quickTags: ["hands"], autoPlay: true, autoAdvance: true });
   const { config: workflowView } = await Effect.runPromise(getWorkflowView.run(deps, { factoryId: IDS.factoryId }));
   await Effect.runPromise(saveWorkflowView.run(deps, { ...workflowView, factoryId: IDS.factoryId }));
   const { suite } = await Effect.runPromise(createBenchmark.run(deps, { name: "Read suite", factoryId: IDS.factoryId }));

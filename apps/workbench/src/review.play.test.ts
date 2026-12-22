@@ -1,0 +1,59 @@
+/** A reviewer at work, with the workbench as it runs. */
+import { Effect } from "effect";
+import { Router } from "effect/ui";
+import { HtmlLocator } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+import { afterEach, expect, it, vi } from "vitest";
+import { WorkbenchRoute } from "./routes";
+import { button, inWorkbench, stubControlPlane } from "./testing";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const underReview = Locator.make("the run under review", (root) => Locator.all(root, Locator.tag("header")).slice(-1));
+
+it("goes through the runs that wait, each on the page of its factory", () => {
+  const sent = stubControlPlane([
+    { run: { id: "tides", title: "Tides", factoryId: "example-editorial" }, review: { steps: ["research", "draft"], sendsBackTo: "draft" }, show: "The moon pulls the sea." },
+    { run: { id: "moons", title: "Moons", factoryId: "letters" }, show: "Dear moon" },
+  ]);
+  return inWorkbench("/annotate", (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(underReview).toHaveText(/Tides.*1 of 2/);
+      expect(yield* Router.currentRoute(WorkbenchRoute)).toMatchObject({ _tag: "AnnotateRun", params: { runId: "tides" } });
+
+      yield* play.click(button("4"));
+      yield* play.click(button("filler"));
+      yield* play.type(HtmlLocator.label("Note"), "Say why the sea bulges twice");
+      yield* play.click(button(/^Send back/));
+      expect(sent).toEqual([
+        {
+          path: "/v1/approvals/appr_tides/resolve",
+          body: JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage: "draft", note: "Say why the sea bulges twice", data: { clarity: 4, faults: ["filler"] } }),
+        },
+      ]);
+
+      yield* play.expect(underReview).toHaveText(/Moons.*1 of 1/);
+      yield* play.expect(Locator.text("Sent back")).toExist();
+      yield* play.expect(Locator.text("Clarity")).toBeAbsent();
+      yield* play.expect(HtmlLocator.label("Note")).toHaveValue("");
+      yield* play.click(button(/^Approve/));
+      expect(sent.at(-1)).toEqual({ path: "/v1/approvals/appr_moons/resolve", body: JSON.stringify({ decision: "approved", reviewer: "operator" }) });
+    }),
+  );
+});
+
+it("keeps what a reviewer has filled in while the settings of the page are saved", () => {
+  stubControlPlane([{ run: { id: "tides", title: "Tides", factoryId: "example-editorial" } }]);
+  return inWorkbench("/annotate/tides", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button("4"));
+      yield* play.type(HtmlLocator.label("Note"), "Half a thought");
+      yield* play.click(button("Page settings"));
+      yield* play.click(button("Save"));
+      yield* play.expect(Locator.text("Page settings saved")).toExist();
+      yield* play.expect(button("Save")).toBeAbsent();
+      yield* play.expect(HtmlLocator.label("Note")).toHaveValue("Half a thought");
+      yield* play.expect(button("4")).toHaveAttribute("aria-pressed", "true");
+    }),
+  );
+});

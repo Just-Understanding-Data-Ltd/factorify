@@ -12,7 +12,7 @@ export type DetailAction = typeof DetailAction.Type;
 export const DetailMsg = UiSchema.TaggedEnum({
   Refresh: {},
   GoBack: {},
-  GoAnnotate: {},
+  GoReview: {},
   GoWorkflow: { runId: Schema.String },
   SetTab: { tab: WorkflowViewTabIdSchema },
   ToggleInputResults: {},

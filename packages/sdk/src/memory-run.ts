@@ -1,7 +1,7 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
 import { Duration, Effect, type Schema } from "effect";
 import { JournalError, type RunJournal } from "./journal";
-import type { AskedAgent, EntryKind, EntryOutcome, Feedback, OpenRun, Wait, WorkflowRef } from "./protocol";
+import type { AskedAgent, EntryKind, EntryOutcome, Feedback, OpenRun, Remarks, Wait, WorkflowRef } from "./protocol";
 
 export interface MemoryEntry {
   readonly name: string;
@@ -49,7 +49,7 @@ export interface MemoryRun {
   /** Answer a review, a signal or a child run. A signal may come before the workflow asks for it. */
   readonly answer: (name: string, outcome: EntryOutcome) => void;
   readonly passTime: (duration: Duration.Input) => void;
-  readonly rewind: (to: string, note: string) => void;
+  readonly rewind: (to: string, note: string, more?: Omit<Remarks, "note">) => void;
   /** Queue a failed run again, without what failed. */
   readonly rerun: () => void;
   readonly requestCancel: () => void;
@@ -208,11 +208,11 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       now += Duration.toMillis(duration);
       ringTimers();
     },
-    rewind: (to, note) => {
+    rewind: (to, note, more) => {
       const target = entries.get(to);
       const finishedSeq = target?.finishedSeq;
       if (!target?.outcome || finishedSeq === undefined) return;
-      feedback = { step: to, note, ...(target.outcome.ok ? { previous: target.outcome.value } : {}) };
+      feedback = { step: to, note, ...more, ...(target.outcome.ok ? { previous: target.outcome.value } : {}) };
       // What started before the step finished cannot depend on what it produced.
       forget((entry) => entry === target || entry.startedSeq > finishedSeq);
       status = "queued";

@@ -39,7 +39,6 @@ import { WorkflowRelationshipsPanel } from "@wb/components/workflows/workflow-re
 import { WorkflowSummaryHeader } from "@wb/components/workflows/workflow-summary-header";
 import { entrySignals, entryTimelineItems } from "@wb/domain/run-entries";
 import { describeWaits } from "@wb/domain/run-waiting";
-import { EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
 import { type WorkflowHierarchyData, type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@wb/domain/types";
 import { turnProtocolField } from "@wb/domain/agent-turn";
 import { buildCompactGroups } from "@wb/domain/workflow-history";
@@ -54,12 +53,12 @@ import {
   ResumeRunCommand,
   SaveWorkflowViewCommand,
   SendWorkflowSignalCommand,
-  SubmitVerdictCommand,
+  SubmitReviewCommand,
   UploadAttachmentsCommand,
   WorkflowHierarchyQuery,
 } from "@wb/queries";
 import { type DetailAction, DetailMsg } from "@wb/pages/workflow-detail-message";
-import { annotateRun, navigatePush, openRun, WorkbenchRoute } from "@wb/routes";
+import { navigatePush, openRun, reviewRun, WorkbenchRoute } from "@wb/routes";
 
 const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFailed({ action, message });
 /** How the page hears that an action ended, and what it says once that went well. */
@@ -187,7 +186,7 @@ export const WorkflowDetailPage = Html.component({
     return DetailMsg.match(message, {
       Refresh: () => $.run(refresh("run-detail")),
       GoBack: () => $.run(navigatePush(WorkbenchRoute.Workflows({ search: {} }))),
-      GoAnnotate: () => $.run(annotateRun($.props.runId)),
+      GoReview: () => $.run(reviewRun($.props.runId)),
       GoWorkflow: ({ runId }) => $.run(openRun(runId)),
       SetTab: ({ tab }) => $.evolve({ activeTab: tab, userPickedTab: true }),
       ToggleInputResults: () => $.evolve({ inputResultsExpanded: !$.model.inputResultsExpanded }),
@@ -242,19 +241,10 @@ export const WorkflowDetailPage = Html.component({
       DrawerToggleWorkGroup: ({ groupId }) => drawer({ expandedGroupIds: toggled($.model.drawer.expandedGroupIds, groupId) }),
       DrawerToggleWorkItem: ({ itemId }) => drawer({ expandedItemIds: toggled($.model.drawer.expandedItemIds, itemId) }),
       DrawerResolveApproval: ({ approvalId, decision }) => {
-        if ($.model.drawer.submitting) return $.model;
-        const factoryId = hierarchy?.run.factory_id ?? EXAMPLE_FACTORY;
-        const verdict = decision === "approve" ? "good" : decision === "reject" ? "bad" : "needs-edit";
+        if (hierarchy === null || $.model.drawer.submitting) return $.model;
+        const verdict = ({ approve: "good", reject: "bad", rewind: "rewind" } as const)[decision];
         return drawer({ submitting: true }).run(
-          SubmitVerdictCommand.make({
-            runId: $.props.runId,
-            factoryId,
-            approvalId,
-            decision,
-            verdict,
-            reviewer: "operator",
-            tags: [],
-          }).pipe(ends("send", `Approval ${decision} resolved`)),
+          SubmitReviewCommand.make({ runId: $.props.runId, factoryId: hierarchy.run.factory_id, approvalId, verdict }).pipe(ends("send", `Approval ${decision} resolved`)),
         );
       },
       DrawerPromptChanged: ({ value }) => drawer({ prompt: value, error: null }),
@@ -410,7 +400,7 @@ export const WorkflowDetailPage = Html.component({
             data,
             onBack: DetailMsg.GoBack(),
             onRefresh: DetailMsg.Refresh(),
-            onOpenAnnotate: DetailMsg.GoAnnotate(),
+            onOpenReview: DetailMsg.GoReview(),
             onSelectBreadcrumb: (runId) => DetailMsg.GoWorkflow({ runId }),
             onOpenAgentDrawer: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
             onOpenSignalModal: DetailMsg.OpenSignalModal(),

@@ -1,11 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { makeAnnotations } from "@factorify/annotations";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { run } from "@factorify/testing/testing";
 import { holdRunForReview } from "./control-plane-runs";
 import { makeDurableWorkflow } from "./durable-workflow";
-import { findEntry, finishEntry, startEntry } from "./run-entries";
+import { entryOutcome, findEntry, finishEntry, startEntry } from "./run-entries";
+import { lastSentBack } from "./run-progress";
 import { RUN_STATUSES } from "./run-state-machine";
 import { failureCode, holdAtReview, openDurableWorkflowDb, runState, seedRun, signalLimits, signalsOf } from "./testing";
 
@@ -108,6 +110,37 @@ describe("deciding a gate whose run moved on", () => {
       { gate_id: "first", status: "superseded" },
       { gate_id: "second", status: "resolved" },
     ]);
+  });
+});
+
+describe("what a reviewer says with a decision", () => {
+  const said = { tags: ["hands"], data: { likeness: 2, faults: ["Lip sync"] } };
+
+  // @spec INV-DUR-030
+  it("is kept with the review it was given at, and is the value the workflow gets", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1", score: 90 });
+    const approvalId = holdAtReview(db, { runId: "r1", gateId: "cut" });
+    await run(makeDurableWorkflow(db).resolveApprovalGate(approvalId, { decision: "approved", reviewer: "ann", note: "Good", ...said }));
+    const { annotations } = await run(makeAnnotations(db).list({ runId: "r1" }, { limit: 5 }));
+    expect(annotations).toMatchObject([{ factoryId: "f1", verdict: "good", reviewer: "ann", note: "Good", review: "cut", judgePassed: true, ...said }]);
+    const entry = findEntry(db, "r1", "cut");
+    expect(entry && entryOutcome(entry)).toEqual({ ok: true, value: { by: "ann", note: "Good", ...said, automatic: false } });
+  });
+
+  // @spec INV-DUR-030
+  it("goes to the step the run is sent back to", async () => {
+    const { raw, db } = openDurableWorkflowDb();
+    const workflow = makeDurableWorkflow(db);
+    seedRun(raw, { id: "r1" });
+    const approvalId = reviewedPass(db, "r1");
+    await run(workflow.resolveApprovalGate(approvalId, { decision: "rewind", reviewer: "ann", rewindToStage: "draft", note: "Fix the hands", ...said }));
+    expect(lastSentBack(db, "r1")).toEqual({ step: "draft", note: "Fix the hands", ...said });
+
+    // Nothing but a note: no empty tags or fields are handed on.
+    seedRun(raw, { id: "r2" });
+    await run(workflow.resolveApprovalGate(reviewedPass(db, "r2"), { decision: "rewind", reviewer: "ann", note: "Again", tags: [], data: {} }));
+    expect(lastSentBack(db, "r2")).toEqual({ step: "layout", note: "Again" });
   });
 });
 

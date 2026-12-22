@@ -9,7 +9,7 @@ import { articleWorker, postJson, readJson, testServers } from "./test-http";
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
   const { boot, tempDir } = testServers();
 
-  it("survives full server crash/restart preserving the step journal, a pending review, SessionStore, and custom AnnotationView", async () => {
+  it("survives full server crash/restart preserving the step journal, a pending review, SessionStore, and changed review settings", async () => {
     const dir = tempDir();
 
     const { base: base1, close: close1 } = await boot({ dir, workerBearerToken: "tok" });
@@ -31,7 +31,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     // The payload was not JSON: the workflow starts with an empty input.
     expect(await worker1.call("open-run", "crash-run-1", 1)).toMatchObject({ input: {}, finished: [] });
 
-    // A paid step, then a review that puts the run down; then a SessionStore entry and a custom AnnotationView
+    // A paid step, then a review that puts the run down; then a SessionStore entry and changed review settings
     expect(await worker1.call("start-step", "crash-run-1", 1, { name: "draft", kind: "step" })).toMatchObject({ next: "run" });
     await worker1.call("finish-step", "crash-run-1", 1, {
       name: "draft",
@@ -58,23 +58,8 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       }),
     });
 
-    await fetch(`${base1}/v1/factories/example-editorial/annotation-view`, {
-      method: "PUT",
-      body: JSON.stringify({
-        id: "view:persisted",
-        factoryId: "example-editorial",
-        presetName: "crash-survivor",
-        tableColumns: ["runId", "status"],
-        defaultFilters: { unannotatedOnly: false },
-        viewerPanels: ["primary-output"],
-        verdictActions: [{ id: "ok", label: "OK", hotkey: "G", tone: "positive", workflowDecision: "approved" }],
-        visibleCriterionIds: [],
-        quickTags: ["tag1"],
-        autoPlay: false,
-        autoAdvance: false,
-        mobileCompactMode: true,
-      }),
-    });
+    const settings = { quickTags: ["tag1"], autoPlay: false, autoAdvance: false };
+    await fetch(`${base1}/v1/factories/example-editorial/review-settings`, { method: "PUT", body: JSON.stringify(settings) });
 
     // Stop the server, then boot a second one on the same SQLite file
     await close1();
@@ -109,18 +94,14 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     });
     expect(await worker2.call("start-step", "crash-run-1", 2, { name: "draft", kind: "step" })).toEqual({ next: "run", runSpentMillicents: 1500 });
 
-    // SessionStore & custom AnnotationView survived restart
+    // The SessionStore entry and the review settings survived the restart
     const sess = await readJson(
       fetch(`${base2}/v1/sessions/canon-crash-1`),
       Schema.Struct({ session: Schema.Struct({ native_session_id: Schema.String }) }),
     );
     expect(sess.session.native_session_id).toBe("agy-conv-777");
 
-    const view = await readJson(
-      fetch(`${base2}/v1/factories/example-editorial/annotation-view`),
-      Schema.Struct({ config: Schema.Struct({ presetName: Schema.String }) }),
-    );
-    expect(view.config.presetName).toBe("crash-survivor");
+    expect(await readJson(fetch(`${base2}/v1/factories/example-editorial/review-settings`), Schema.Json)).toEqual({ factoryId: "example-editorial", settings });
   });
 
   it("takes a paid step's outcome from the journal after a crash, and does not pay for it again", async () => {

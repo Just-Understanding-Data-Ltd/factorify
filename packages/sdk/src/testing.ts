@@ -1,5 +1,5 @@
 /**
- * Test a workflow without a server, a worker or an agent:
+ * Test a workflow without a server, a worker or an agent, and a review page without a run (`reviewProps`):
  *
  * ```ts
  * const test = yield* testWorkflow(article, { input: { title: "Tides" }, agent: ({ prompt }) => `Answer to: ${prompt}` });
@@ -15,7 +15,8 @@ import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
 import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
-import type { Artifact, EntryError, EntryOutcome } from "./protocol";
+import { type Artifact, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import type { ReviewProps } from "./review/page";
 import type { Workflow } from "./workflow";
 
 export { type MemoryEntry, type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "./memory-run";
@@ -126,9 +127,9 @@ export interface WorkflowTest<O> {
   readonly entries: () => ReadonlyArray<Readonly<MemoryEntry>>;
   /** What agents were asked so far: the step, the prompt, whom it went to with which settings, and the thread it carried on. */
   readonly asked: () => ReadonlyArray<AgentAsk & { readonly step: string }>;
-  readonly approve: (review: string, options?: { readonly by?: string; readonly note?: string }) => Effect.Effect<TestState<O>>;
-  /** Send the run back to a step, which is given the note and what it made before. */
-  readonly sendBack: (to: string, note: string) => Effect.Effect<TestState<O>>;
+  readonly approve: (review: string, options?: Remarks & { readonly by?: string }) => Effect.Effect<TestState<O>>;
+  /** Send the run back to a step, which is given the note, the review page's tags and fields, and what it made before. */
+  readonly sendBack: (to: string, note: string, more?: Omit<Remarks, "note">) => Effect.Effect<TestState<O>>;
   /** Send a signal, even before the workflow waits for it. */
   readonly signal: (name: string, value: Schema.Json) => Effect.Effect<TestState<O>>;
   /** End a child run with what it produced. */
@@ -185,11 +186,14 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
       state: () => state,
       entries: memory.entries,
       asked: () => asked,
-      approve: (review, { by = "tester", note } = {}) =>
-        answer(review, { ok: true, value: { by, automatic: false, ...(note === undefined ? {} : { note }) } }),
-      sendBack: (to, note) =>
+      approve: (review, { by = "tester", note, tags, data } = {}) =>
+        answer(review, {
+          ok: true,
+          value: { by, automatic: false, ...(note === undefined ? {} : { note }), ...(tags ? { tags } : {}), ...(data ? { data } : {}) },
+        }),
+      sendBack: (to, note, more) =>
         memory.entries().some((entry) => entry.name === to && entry.outcome)
-          ? after(() => memory.rewind(to, note))
+          ? after(() => memory.rewind(to, note, more))
           : Effect.die(`The run cannot go back to "${to}", which has not finished`),
       signal: (name, value) => after(() => memory.answer(name, { ok: true, value })),
       finishChild: (name, value) => answer(name, { ok: true, value }),
@@ -198,3 +202,43 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
       rerun: after(memory.rerun),
     };
   });
+
+/** What a test says of a run under review. The rest is made up. */
+export interface TestReview extends Partial<Omit<ReviewProps, "run" | "review" | "settings">> {
+  readonly run?: Partial<ReviewSubject["run"]>;
+  /** The review that waits; null when none does. */
+  readonly review?: Partial<NonNullable<ReviewSubject["review"]>> | null;
+  readonly settings?: Partial<ReviewSettings>;
+}
+
+/**
+ * What a review page is given, of a run that waits for its review unless the test says otherwise:
+ *
+ * ```ts
+ * const scene = yield* HtmlScene.make(FilmReview, reviewProps({ show: "The draft" }));
+ * ```
+ */
+export const reviewProps = ({ run, review = {}, settings, ...more }: TestReview = {}): ReviewProps => ({
+  run: {
+    id: "run_1",
+    factoryId: "factory",
+    title: "A run",
+    status: "waiting-human-review",
+    ended: false,
+    armId: "default",
+    input: {},
+    score: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...run,
+  },
+  page: null,
+  show: null,
+  review: review && { approvalId: "appr_1", name: "review", steps: [], sendsBackTo: null, ...review },
+  steps: [],
+  files: [],
+  main: [],
+  annotations: [],
+  settings: { ...DEFAULT_REVIEW_SETTINGS, ...settings },
+  sending: false,
+  ...more,
+});

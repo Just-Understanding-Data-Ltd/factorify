@@ -1,5 +1,6 @@
 import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
+import { Facts } from "./facts";
 
 /** The first draft, and at most two more when the check turns one down. */
 const MAX_DRAFTS = 3;
@@ -11,8 +12,6 @@ const MAX_DRAFTS = 3;
 const Researcher = Agent("researcher");
 const Writer = Agent("writer", { instructions: "You write articles in Markdown. Answer with the article alone." });
 const Critic = Agent("critic");
-
-const Facts = Schema.Struct({ facts: Schema.Array(Schema.String) });
 
 /** Judges an article, given with its facts, in a step of this name. */
 type Check = (name: string, work: string, run: RunInfo) => ReturnType<typeof judge>;

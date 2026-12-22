@@ -250,7 +250,7 @@ describe("durable workflow approval gates", () => {
     seedRun(raw, { id: "r1", score: 95 });
     const entry = holdAtReview(db, { runId: "r1", gateId: "final" });
     const approvalId = entry;
-    const decision = { decision: "approved", reviewer: "reviewer-1", tags: ["tone"], criterionOverridesJson: '{"c":1}' } as const;
+    const decision = { decision: "approved", reviewer: "reviewer-1", tags: ["tone"] } as const;
 
     expect(await run(workflow.resolveApprovalGate(approvalId, decision))).toEqual({
       approvalId,

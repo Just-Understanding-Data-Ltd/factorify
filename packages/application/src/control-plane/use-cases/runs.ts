@@ -1,25 +1,24 @@
 /**
- * Runs: one run's detail and hierarchy, its sub-workflows, Temporal-style activities and
- * attachments, and resuming or forking it from a step. Workers record activities; an
- * operator spawns children, uploads attachments and resumes.
+ * Runs: one run's detail and hierarchy, what a review page shows of it, its sub-workflows,
+ * Temporal-style activities and attachments, and resuming or forking it from a step. Workers record
+ * activities; an operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
 import type { RunActivity } from "@factorify/factory-runs";
+import type { ReviewSubject } from "@factorify/sdk/protocol";
 import type { ExecutionRepo } from "../db/execution-repo";
 import type { RunRow } from "../db/rows";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";
-import { ControlPlaneError } from "../schemas";
-import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, useCase } from "../use-case";
+import type { ControlPlaneError } from "../schemas";
+import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/runs";
 import { RunIdInput } from "../catalog/runs";
 
+const noSuchRun = (runId: string): ControlPlaneError => refuse("not_found", `Run "${runId}" not found`);
+
 /** The run, or not_found: every run route answers 404 for a run that does not exist. */
 export const requireRun = (execRepo: ExecutionRepo, runId: string): Effect.Effect<RunRow, ControlPlaneError> =>
-  execRepo.getRun(runId).pipe(
-    Effect.flatMap((run) =>
-      run ? Effect.succeed(run) : Effect.fail(new ControlPlaneError({ code: "not_found", message: `Run "${runId}" not found` })),
-    ),
-  );
+  execRepo.getRun(runId).pipe(Effect.flatMap((run) => (run ? Effect.succeed(run) : Effect.fail(noSuchRun(runId)))));
 
 /**
  * A use-case precondition for routes that write to a run: a missing run answers 404 before the
@@ -63,7 +62,6 @@ export const getRun = useCase({
     "execRepo",
     "runMetrics",
     "agentSessions",
-    "annotationViews",
     "runSpans",
     "instrumentation",
     "runHierarchy",
@@ -78,11 +76,10 @@ export const getRun = useCase({
       const sessions = yield* deps.agentSessions.list(runId).pipe(Effect.mapError(fromDomainError));
       const spans = yield* deps.runSpans.listForRun(runId).pipe(Effect.mapError(fromDomainError));
       const { events } = yield* deps.instrumentation.listEventsKeyset({ runId, limit: 200 });
-      const viewConfig = yield* deps.annotationViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
       const childCount = yield* deps.runHierarchy.countDirectChildren(runId).pipe(Effect.mapError(fromDomainError));
       const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
       const messages = yield* deps.agentTranscripts.listMessages(runId).pipe(Effect.mapError(fromDomainError));
-      return { run, childCount, artifacts, metrics, sessions, spans, events, activities, messages, viewConfig };
+      return { run, childCount, artifacts, metrics, sessions, spans, events, activities, messages };
     }),
 });
 
@@ -144,6 +141,21 @@ export const listRunEntries = useCase({
       Effect.andThen(deps.workflow.listEntriesForRun(runId)),
       Effect.map((entries) => ({ entries })),
     ),
+});
+
+/** Annotations a review page is given: more than anyone writes about one run. */
+const MOST_ANNOTATIONS = 200;
+
+export const reviewRun = useCase({
+  ...contract.reviewRun,
+  deps: ["runReviews", "annotations", "reviewSettings"],
+  run: (deps, { runId }): Effect.Effect<ReviewSubject, ControlPlaneError> =>
+    Effect.gen(function* () {
+      const subject = yield* deps.runReviews.subject(runId);
+      if (!subject) return yield* noSuchRun(runId);
+      const { annotations } = yield* deps.annotations.list({ runId }, { limit: MOST_ANNOTATIONS });
+      return { ...subject, annotations, settings: yield* deps.reviewSettings.get(subject.run.factoryId) };
+    }).pipe(Effect.mapError(fromDomainError)),
 });
 
 export const spawnChildRun = useCase({
@@ -334,6 +346,7 @@ export const runUseCases = [
   getRun,
   getRunHierarchy,
   listRunEntries,
+  reviewRun,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

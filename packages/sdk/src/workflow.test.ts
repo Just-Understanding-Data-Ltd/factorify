@@ -81,6 +81,31 @@ describe("an author's workflow", () => {
       }),
     ));
 
+  it("gives what the review page asked for to the workflow, and to the step the run goes back to", () =>
+    run(
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        const film = workflow("film", { version: 1, input: Topic }, () =>
+          Effect.gen(function* () {
+            yield* agent("cut", { prompt: "Cut it" });
+            const { by, note, tags, data } = yield* humanReview("look", { rewindTo: "cut", page: "film" });
+            return { by, note: note ?? null, tags: tags ?? null, data: data ?? null };
+          }),
+        );
+        const test = yield* testWorkflow(film, { input, agent: ({ prompt }) => (asked.push(prompt), "a cut") });
+        yield* test.sendBack("cut", "Fix the hands", { tags: ["hands", "sound"], data: { likeness: 2 } });
+        expect(asked[1]).toBe(
+          'Cut it\n\nYour previous version:\na cut\n\nIt was sent back with this note:\nFix the hands\n\nThe reviewer marked it: hands, sound\n\nThe reviewer\'s own fields:\n{"likeness":2}',
+        );
+        yield* test.sendBack("cut", "", { data: { likeness: 3 } });
+        expect(asked[2]).toMatch(/It was sent back\.\n\nThe reviewer's own fields:\n{"likeness":3}$/);
+        expect(yield* test.approve("look", { note: "Yes", tags: ["ready"], data: { likeness: 5 } })).toEqual({
+          status: "finished",
+          value: { by: "tester", note: "Yes", tags: ["ready"], data: { likeness: 5 } },
+        });
+      }),
+    ));
+
   it("lets a workflow rework with a loop and numbered names", () =>
     run(
       Effect.gen(function* () {

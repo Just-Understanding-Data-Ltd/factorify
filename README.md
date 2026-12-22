@@ -131,7 +131,8 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Agents: Claude Code, Codex, pi and others, with the model, settings and tools chosen per step | Working, through each agent's own login |
 | Agents that T3 Code runs | New, and tried with T3 Code 0.1.16. It reports no tokens or cost, and takes no tools |
 | Images, video and sound | ElevenLabs only so far. Other providers need [an adapter](docs/WORKFLOWS.md#images-video-and-sound) |
-| Judges, rework and human review | Working. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#asking-a-person) |
+| Judges, rework and human review | Working. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#rewarding-what-happened-afterwards) |
+| [Review pages of your own](docs/WORKFLOWS.md#a-review-page-of-your-own), one per factory or per review, written with Effect UI | Working. What people say on any of them is kept in one list |
 | Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Agent turns are not metered before they run |
 | Worker queues that follow the machine's load | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |

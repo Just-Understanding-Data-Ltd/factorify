@@ -17,7 +17,9 @@ export default definePlugin({
 });
 ```
 
-`definePlugin` checks the types of everything in it. The control plane reads the factories, rubrics and arms, and workers carry out the workflows, so both must have your vertical and both must be restarted after you change it. Set `FACTORIFY_VERTICALS_DIR` to keep verticals in another folder, such as one [in a project of your own](../docs/WORKFLOWS.md#in-a-project-of-your-own).
+`definePlugin` checks the types of everything in it. The control plane reads the factories, rubrics and arms, and workers carry out the workflows, so both must have your vertical and both must be restarted after you change it. Its `review` folder can hold [the pages its runs are reviewed on](../docs/WORKFLOWS.md#a-review-page-of-your-own), which are built into the workbench.
+
+Set `FACTORIFY_VERTICALS_DIR` to keep verticals in another folder, such as one [in a project of your own](../docs/WORKFLOWS.md#in-a-project-of-your-own). Set it for the workbench's build too.
 
 [Writing workflows](../docs/WORKFLOWS.md) explains how to write and test one.
 

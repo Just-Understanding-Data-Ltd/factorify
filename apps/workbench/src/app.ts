@@ -6,13 +6,14 @@ import { Toaster, ToastProvider } from "@wb/components/ui/sonner";
 import { filled } from "@wb/domain/table-url-state";
 import { refreshScopeForEvent, refreshScopeOnStreamConnect } from "@wb/domain/live-events";
 import { makeSseStream } from "@wb/lib/sse-stream";
-import { AnnotatePage } from "@wb/pages/annotate-page";
+import { AnnotationsPage } from "@wb/pages/annotations-page";
 import { BanditsPage } from "@wb/pages/bandits-page";
 import { BenchmarksPage } from "@wb/pages/benchmarks-page";
 import { DashboardPage } from "@wb/pages/dashboard-page";
 import { AuditPage, EventsPage, SessionsPage } from "@wb/pages/ops-pages";
 import { ProvidersPage } from "@wb/pages/providers-page";
 import { QueuePage } from "@wb/pages/queue-page";
+import { ReviewQueuePage } from "@wb/pages/review-queue-page";
 import { SchedulesPage } from "@wb/pages/schedules-page";
 import { WorkflowDetailPage } from "@wb/pages/workflow-detail-page";
 import { WorkflowsPage } from "@wb/pages/workflows-page";
@@ -44,9 +45,11 @@ export const RouteContent = Html.component({
       case "Queue":
         return QueuePage(h, { props: filled(route.search) });
       case "Annotate":
-        return AnnotatePage(h, { props: filled(route.search) });
+        return ReviewQueuePage(h, { props: filled(route.search) });
       case "AnnotateRun":
-        return AnnotatePage(h, { props: { ...filled(route.search), runId: route.params.runId } });
+        return ReviewQueuePage(h, { props: { ...filled(route.search), runId: route.params.runId } });
+      case "Annotations":
+        return AnnotationsPage(h, { props: filled(route.search) });
       case "Benchmarks":
         return BenchmarksPage(h, { props: filled(route.search) });
       case "Bandits":

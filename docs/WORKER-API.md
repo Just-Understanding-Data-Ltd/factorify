@@ -60,6 +60,9 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `GET /v1/bandits/provider-quotas` | operator | Read how much of each provider's quota is left |
 | `POST /v1/bandits/provider-quotas` | operator | Record how much of a provider's quota is left |
 | `POST /v1/bandits/arms` | operator | Create an arm |
+| `GET /v1/factories/{factoryId}/review-settings` | operator | Read how a factory's work is reviewed: the tags on offer, and whether films play and the next run comes up by themselves |
+| `PUT /v1/factories/{factoryId}/review-settings` | operator | Change how a factory's work is reviewed |
+| `POST /v1/factories/{factoryId}/review-settings/reset` | operator | Go back to the review settings the factory's vertical gives, or to the defaults when it gives none |
 | `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
 | `POST /v1/service-accounts` | operator | Create a named operator or worker token. The token is in this answer only |
 | `DELETE /v1/service-accounts/{accountId}` | operator | Revoke a service account, so its token stops working at once |
@@ -140,6 +143,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/factories/{factoryId}/workflow-view/reset` | operator | Lay a factory's run page out as it was at first |
 | `GET /v1/schedules/{scheduleId}` | operator | Read one schedule |
 | `GET /v1/runs/{runId}/entries` | operator | List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past |
+| `GET /v1/runs/{runId}/review` | operator | Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, and the review page's settings |
 
 ### Approvals & Annotations
 
@@ -147,11 +151,8 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | --- | --- | --- |
 | `GET /v1/approvals` | operator | List the reviews that wait for a person |
 | `POST /v1/approvals/{approvalId}/resolve` | operator | Answer a review (409 when it already has an answer) |
-| `POST /v1/annotations` | operator | Record a person's verdict on a run, and compare it with the judge's |
-| `PUT /v1/factories/{factoryId}/annotation-view` | operator | Change how a factory's annotation page is laid out |
-| `GET /v1/factories/{factoryId}/annotation-view` | operator | Read how a factory's annotation page is laid out |
-| `POST /v1/factories/{factoryId}/annotation-view/reset` | operator | Lay a factory's annotation page out as it was at first |
-| `GET /v1/annotations` | operator | List people's verdicts |
+| `GET /v1/annotations` | operator | Page through what people said about runs, newest first, filtered by factory, run, verdict, reviewer, review, tag or text, with how often the judge agrees with them |
+| `POST /v1/annotations` | operator | Say something about a run outside a review: a verdict once it has ended, or a note at any time, with tags and fields of your own |
 
 ### Instrumentation & Events
 

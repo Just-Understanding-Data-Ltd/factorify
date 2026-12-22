@@ -184,7 +184,6 @@ CREATE TABLE IF NOT EXISTS annotations (
   reviewer TEXT NOT NULL,
   note TEXT,
   tags_json TEXT NOT NULL DEFAULT '[]',
-  criterion_overrides_json TEXT NOT NULL DEFAULT '{}',
   ai_passed INTEGER,
   created_at TEXT NOT NULL
 );
@@ -676,7 +675,16 @@ const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> =
   ["awaited", "INTEGER"],
 ];
 
-/** plugin_config_json: the view the vertical last supplied (what a reload follows and Reset restores). */
+/** review: the review it was given at. data_json: what that review's page asked for besides the verdict. */
+const ANNOTATIONS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["review", "TEXT"],
+  ["data_json", "TEXT NOT NULL DEFAULT '{}'"],
+];
+
+/** annotation_id: what the reviewer said with the decision. */
+const APPROVAL_GATES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["annotation_id", "TEXT"]];
+
+/** plugin_config_json: the review settings the vertical last supplied (what a reload follows and Reset restores). */
 const ANNOTATION_VIEWS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["plugin_config_json", "TEXT"]];
 
 const PROVIDER_CREDENTIALS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -713,6 +721,8 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_place ON artifacts(${PLACE_SQL});
 CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_annotations_factory ON annotations(factory_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_annotations_created ON annotations(created_at DESC, id DESC);
 `;
 
 const decodeTableColumns = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
@@ -770,6 +780,8 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "bandit_arms", BANDIT_ARMS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "annotations", ANNOTATIONS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "approval_gates", APPROVAL_GATES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);

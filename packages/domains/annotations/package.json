@@ -6,11 +6,11 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./api": "./src/api.ts",
     "./schema": "./src/schema.ts"
   },
   "dependencies": {
     "@factorify/runtime": "workspace:*",
+    "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

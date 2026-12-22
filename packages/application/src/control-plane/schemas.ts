@@ -1,8 +1,7 @@
 import { Data, Schema } from "effect";
-import type { AnnotationViewConfig } from "@factorify/annotations/api";
 import { WorkerLoadSchema } from "@factorify/hosts/api";
 import type { Improve, RewardFormula } from "@factorify/sdk/factory-settings";
-import { WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { RemarksSchema, type ReviewSettings, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { AgentSchema } from "@factorify/sdk/settings";
 import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
 
@@ -28,14 +27,6 @@ export const OutputTypeSchema = Schema.Literals([
   "application/json",
 ]);
 export type OutputType = typeof OutputTypeSchema.Type;
-
-export {
-  AnnotationActionButtonSchema,
-  ViewerPanelSchema,
-  AnnotationViewConfigSchema,
-  type AnnotationViewConfig,
-  defaultAnnotationViewConfig,
-} from "@factorify/annotations/api";
 
 export {
   BenchmarkComparisonMatrix,
@@ -131,26 +122,20 @@ export type QueuePushBody = typeof QueuePushBodySchema.Type;
 export const ApprovalResolveInputSchema = Schema.Struct({
   decision: Schema.Literals(["approved", "rejected", "rewind"]),
   reviewer: Schema.String,
-  note: Schema.optional(Schema.String),
   /** The step a rewind goes back to; without one, where the review says, else the step before it. */
   rewindToStage: Schema.optional(Schema.String),
-  verdictActionId: Schema.optional(Schema.String),
-  tags: Schema.optional(Schema.Array(Schema.String)),
-  criterionOverridesJson: Schema.optional(Schema.String),
+  ...RemarksSchema.fields,
 });
 export type ApprovalResolveInput = typeof ApprovalResolveInputSchema.Type;
 
 export const AnnotationCreateInputSchema = Schema.Struct({
   runId: Schema.String,
   factoryId: Schema.String,
-  verdict: Schema.Literals(["good", "bad", "rewind"]),
+  /** `note` says something without judging the run, so it can be given at any time. */
+  verdict: Schema.Literals(["good", "bad", "note"]),
   reviewer: Schema.String,
-  note: Schema.optional(Schema.String),
-  tags: Schema.optional(Schema.Array(Schema.String)),
-  criterionOverridesJson: Schema.optional(Schema.String),
-  aiPassed: Schema.optional(Schema.Boolean),
+  ...RemarksSchema.fields,
 });
-export type AnnotationCreateInput = typeof AnnotationCreateInputSchema.Type;
 
 export const MetricIngestInputSchema = Schema.Struct({
   metricKey: Schema.String,
@@ -281,7 +266,7 @@ export interface SseEvent {
   readonly payload: Readonly<Record<string, string | number | boolean | null>>;
 }
 
-/** A vertical factory without its annotation view, reward and improve, which are checked on their own. */
+/** A vertical factory without its review settings, reward and improve, which are checked on their own. */
 export const VerticalFactoryCoreSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -297,7 +282,7 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
 });
 
 export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
-  readonly defaultAnnotationView?: AnnotationViewConfig;
+  readonly review?: Partial<ReviewSettings>;
   /** Opt-in: what a run earns its arm, from its score and from metrics. */
   readonly reward?: RewardFormula;
   readonly improve?: Improve;

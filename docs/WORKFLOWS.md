@@ -158,9 +158,67 @@ With `by: "criterion"` the judge scores each criterion of the rubric and says wh
 yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value });
 ```
 
-The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note. Sending it back to a step forgets that step and everything that started after it finished. `agent` adds the note to its prompt by itself.
+The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. Sending it back to a step forgets that step and everything that started after it finished. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
 
 With `approvalMode: "auto_approve"` on the factory, a review passes by itself when the last verdict did, or when nothing judged the work.
+
+### A review page of your own
+
+Every factory has a review page: its film, sound, pictures or text, the scores, and the buttons. To make your own, write an Effect UI component in a file named after the factory, `verticals/<name>/review/<factory id>.ts`:
+
+```ts
+import { Decision, Media, reviewPage, ReviewEvents, ReviewProps, Score } from "@factorify/sdk/review";
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+const Message = UiSchema.TaggedEnum({ Scored: { likeness: Schema.NullOr(Schema.Number) }, Decided: { event: ReviewEvents } });
+
+export const FilmReview = Html.component({
+  name: "FilmReview",
+  props: ReviewProps,
+  events: ReviewEvents,
+  message: Message,
+  model: Schema.Struct({ likeness: Schema.NullOr(Schema.Number) }),
+}).make({
+  init: () => ({ likeness: null }),
+  update: {
+    Scored: ($, { likeness }) => $.evolve({ likeness }),
+    Decided: ($, { event }) => $.emit(event),
+  },
+  view: (h, model) =>
+    h.div(
+      Media(h, { files: h.props.main }),
+      Score(h, { label: "Likeness", of: 5, score: model.likeness, onPick: (likeness) => Message.Scored({ likeness }) }),
+      Decision(h, { props: { ...h.props, data: model }, onEmit: (event) => Message.Decided({ event }) }),
+    ),
+});
+
+export default reviewPage(FilmReview);
+```
+
+- **`h.props`** has all there is to know about the run: its `input`, its `steps` with what each made and scored, its `files`, what to look at first (`main`), what the review shows (`show`), and what people said before (`annotations`).
+- **`Decision`** is the note, the tags and the buttons with their keys. `data` holds the fields of your page, whatever they are. They are kept with the verdict, `humanReview` answers with them, and a step that the run is sent back to is given them.
+- **The other pieces** are `Ticks` for faults, `mediaTime` and `playMedia` to mark a moment in a film and go back to it, `Section`, `Press`, `Value`, `Scores`, `Steps` and `Earlier`. For the rest there is `h` and Tailwind's classes.
+- **For one review,** name another page: `humanReview("cut", { page: "film-cut" })` uses `review/film-cut.ts`.
+
+Build the workbench after you change a page (`pnpm --filter @factorify/workbench build`). While you write one, `pnpm --filter @factorify/workbench dev` shows each change at once. When a page is missing or breaks, the standard one takes its place and says why, so a review never waits for a page.
+
+A page runs in the browser. What it shares with the workflow, such as the schema of a step's value, goes in a file that imports nothing from Node. To test one, give it `reviewProps` from `@factorify/sdk/testing`, as [the example does](../verticals/example/review/example-editorial.test.ts).
+
+A few settings need no page. A person can change them in the workbench too:
+
+```ts
+defineFactory({ id: "films", review: { quickTags: ["great hook", "too slow"], autoPlay: false } /* ... */ });
+```
+
+### Everything people said
+
+Each answer is an *annotation*: the verdict, the note, the tags and the fields of the page it was given on. All of them are on the workbench's Annotations page, from every factory. Filter them by factory, run, verdict, tag or text. The fields of a factory's page are columns there. To read them elsewhere:
+
+```sh
+pnpm factorify cp annotations.list --factoryId films
+```
 
 ## Rewarding what happened afterwards
 

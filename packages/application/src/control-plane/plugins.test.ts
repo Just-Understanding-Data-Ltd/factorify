@@ -1,24 +1,15 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { makeAnnotationViews } from "@factorify/annotations";
+import { makeReviewSettings } from "@factorify/annotations";
+import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
 import { tempDir } from "@factorify/testing/testing";
-import { controlPlaneSchema } from "./db/schema";
 import { importPluginFiles } from "./plugin-files";
 import { checkVerticalPlugin, loadVerticalPluginsFromDir } from "./plugins";
-import { defaultAnnotationViewConfig } from "./schemas";
 import { openTestDb } from "./use-cases/testing";
 
-const { annotationViews } = controlPlaneSchema;
-
-const storedView = (db: Parameters<typeof loadVerticalPluginsFromDir>[0], factoryId: string) =>
-  db.orm.select().from(annotationViews).where(eq(annotationViews.factory_id, factoryId)).get();
-
-const StoredPreset = Schema.fromJsonString(Schema.Struct({ presetName: Schema.String }));
-
-/** A vertical with a misplaced bracket: a whole factory sits inside the previous factory's verdictActions. */
+/** A vertical with one factory whose review settings hold a mistake, one that is fine, and a broken arm. */
 const VERTICAL = `export const plugin = {
   id: "broken-vertical",
   name: "Broken",
@@ -33,12 +24,17 @@ const VERTICAL = `export const plugin = {
       workflow: { name: "film", version: 1 },
       defaultRubricId: "rb",
       approvalMode: "needs_human_approve",
-      defaultAnnotationView: {
-        verdictActions: [
-          { id: "good", label: "Good", hotkey: "G", tone: "positive", workflowDecision: "approved" },
-          { id: "fac-nested", name: "Nested", version: "1", outputType: "video/mp4", workflow: { name: "film", version: 1 } },
-        ],
-      },
+      review: { quickTags: "hands" },
+    },
+    {
+      id: "fac-tagged",
+      name: "Tagged",
+      version: "1",
+      outputType: "video/mp4",
+      workflow: { name: "film", version: 1 },
+      defaultRubricId: "rb",
+      approvalMode: "needs_human_approve",
+      review: { quickTags: ["hands"], autoPlay: false },
     },
   ],
   arms: [
@@ -101,13 +97,12 @@ describe("vertical plugin loading", () => {
     const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
 
     expect(loaded).toHaveLength(1);
-    expect(loaded[0]?.factoriesCount).toBe(1);
-    const warnings = loaded[0]?.warnings ?? [];
-    expect(warnings.some((w) => w.includes("fac-ok") && w.includes("defaultAnnotationView"))).toBe(true);
-    expect(warnings.some((w) => w.includes("arm-bad"))).toBe(true);
+    expect(loaded[0]?.factoriesCount).toBe(2);
+    expect(loaded[0]?.warnings).toEqual([expect.stringMatching(/fac-ok has an invalid review .*quickTags/s), expect.stringContaining("arm-bad")]);
 
-    const view = storedView(db, "fac-ok");
-    expect(view?.config_json).toBe(JSON.stringify(defaultAnnotationViewConfig("fac-ok")));
+    const settings = makeReviewSettings(db.orm);
+    expect(await Effect.runPromise(settings.get("fac-ok"))).toEqual(DEFAULT_REVIEW_SETTINGS);
+    expect(await Effect.runPromise(settings.get("fac-tagged"))).toEqual({ quickTags: ["hands"], autoPlay: false, autoAdvance: true });
     const arms = db.raw.prepare(`SELECT id FROM bandit_arms WHERE factory_id = 'fac-ok' ORDER BY id`).all();
     expect(arms.map((a) => String(a["id"]))).toEqual(["arm-ok"]);
     await Effect.runPromise(db.close());
@@ -169,48 +164,24 @@ describe("vertical plugin loading", () => {
   });
 });
 
-describe("vertical annotation views", () => {
-  const verticalWithView = (presetName: string | null) => {
-    const view = presetName === null ? "{ verdictActions: [{ id: 'x' }] }" : JSON.stringify({ ...defaultAnnotationViewConfig("fac-v"), presetName });
-    return `export const plugin = {
-  id: "view-vertical", name: "Views", version: "1.0.0",
-  rubrics: [{ id: "rb", name: "Rubric", version: "1", passThreshold: 80, criteriaJson: "[]" }],
-  factories: [{ id: "fac-v", name: "F", version: "1", outputType: "video/mp4", workflow: { name: "film", version: 1 }, defaultRubricId: "rb",
-    approvalMode: "needs_human_approve", defaultAnnotationView: ${view} }],
-  arms: [],
-};
-`;
+describe("a vertical's review settings", () => {
+  const checked = (review: object) => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve", review };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [factory] });
+    return { review: plugin?.factories[0]?.review, warnings };
   };
-  const loadVersion = async (db: Parameters<typeof loadVerticalPluginsFromDir>[0], presetName: string | null) => {
-    const root = tempDir();
-    writeVertical(root, "v", verticalWithView(presetName));
-    await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
-  };
-  const storedPreset = (db: Parameters<typeof loadVerticalPluginsFromDir>[0]) =>
-    Schema.decodeUnknownSync(StoredPreset)(storedView(db, "fac-v")?.config_json).presetName;
 
-  it("a repaired or updated vertical view replaces the one it stored before", async () => {
-    const db = await Effect.runPromise(openTestDb());
-    await loadVersion(db, null);
-    expect(storedPreset(db)).toBe(defaultAnnotationViewConfig("fac-v").presetName);
-    await loadVersion(db, "vertical-v1");
-    expect(storedPreset(db)).toBe("vertical-v1");
-    await loadVersion(db, "vertical-v2");
-    expect(storedPreset(db)).toBe("vertical-v2");
-    await Effect.runPromise(db.close());
-  });
-
-  it("keeps an operator's edited view, and Reset restores the vertical's view", async () => {
-    const db = await Effect.runPromise(openTestDb());
-    const repo = makeAnnotationViews(db.orm);
-    await loadVersion(db, "vertical-v1");
-    await Effect.runPromise(repo.save("fac-v", { ...defaultAnnotationViewConfig("fac-v"), presetName: "operator-edit" }));
-    await loadVersion(db, "vertical-v2");
-    expect(storedPreset(db)).toBe("operator-edit");
-    const reset = await Effect.runPromise(repo.reset("fac-v"));
-    expect(reset.presetName).toBe("vertical-v2");
-    expect(storedPreset(db)).toBe("vertical-v2");
-    await Effect.runPromise(db.close());
+  it("may give some of them, and are left out with the reason when they make no sense", () => {
+    expect(checked({ quickTags: ["hands", "pacing"] })).toEqual({ review: { quickTags: ["hands", "pacing"] }, warnings: [] });
+    for (const [wrong, why] of [
+      [{ quickTags: "hands" }, "quickTags"],
+      [{ quicktags: ["hands"] }, "quicktags"],
+    ] as const) {
+      const { review, warnings } = checked(wrong);
+      expect(review).toBeUndefined();
+      expect(warnings).toEqual([expect.stringMatching(/^news: factory news has an invalid review \(.*; its review page has the default settings$/s)]);
+      expect(warnings[0]).toContain(why);
+    }
   });
 });
 

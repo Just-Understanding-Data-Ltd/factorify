@@ -4,11 +4,11 @@
  * one joins the caller's transaction.
  */
 import { and, eq } from "drizzle-orm";
-import { insertRunVerdictAnnotation } from "@factorify/annotations";
+import { filledIn, insertAnnotation } from "@factorify/annotations";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
-import { humanApprovalSignalName } from "./human-approval";
+import { type ApprovalDecision, humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
 import { recordDecidedGate } from "./run-progress";
@@ -18,15 +18,6 @@ import { approvalGates, workflowSignals } from "./schema";
 import { supersedeApprovalGate, supersedePendingApprovals } from "./stale-run-work";
 
 export type ApprovalGate = typeof approvalGates.$inferSelect;
-
-export interface ApprovalDecision {
-  readonly decision: "approved" | "rejected" | "rewind";
-  readonly reviewer: string;
-  readonly note?: string | undefined;
-  readonly rewindToStage?: string | undefined;
-  readonly tags?: ReadonlyArray<string> | undefined;
-  readonly criterionOverridesJson?: string | undefined;
-}
 
 /**
  * What an approval decision does to its run. An approved review is one more thing finished: the run
@@ -46,9 +37,9 @@ const reviewEntry = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" |
 };
 
 /** Save a decision as its review's outcome. A rewind saves none: the review is forgotten with the work it judged. */
-const finishReview = (db: ControlPlaneSqlite, review: RunEntryRow, { decision, reviewer, note }: ApprovalDecision, at: string): void => {
+const finishReview = (db: ControlPlaneSqlite, review: RunEntryRow, { decision, reviewer, note, ...more }: ApprovalDecision, at: string): void => {
   if (decision === "approved") {
-    finishEntry(db, review, { outcome: { ok: true, value: { by: reviewer, ...(note ? { note } : {}), automatic: false } }, at });
+    finishEntry(db, review, { outcome: { ok: true, value: { by: reviewer, ...(note ? { note } : {}), ...filledIn(more), automatic: false } }, at });
   } else if (decision === "rejected") {
     finishEntry(db, review, { outcome: { ok: false, error: { signature: "rejected", message: note ?? `Rejected by ${reviewer}` } }, at });
   }
@@ -56,8 +47,8 @@ const finishReview = (db: ControlPlaneSqlite, review: RunEntryRow, { decision, r
 
 /**
  * Resolve a pending approval gate inside the caller's open transaction: mark the gate resolved,
- * move its run on, forget what `rewind` planned with the move, and record the human verdict next to
- * the AI's (the run's rubric score against its rubric's pass mark).
+ * move its run on, forget what `rewind` planned with the move, and keep what the reviewer said next to
+ * the AI's verdict (the run's rubric score against its rubric's pass mark).
  */
 export const applyApprovalDecision = (
   db: ControlPlaneSqlite,
@@ -66,22 +57,35 @@ export const applyApprovalDecision = (
   rewind: RunResetPlan | undefined,
   at: string,
 ): { readonly events: ReadonlyArray<FactoryEventEnvelope>; readonly nextStatus: string } => {
+  const { humanVerdict, nextStatus } = approvalOutcome(input.decision);
+  const { reviewer, note, tags, data } = input;
+  const annotationId = insertAnnotation(db, {
+    runId: gate.run_id,
+    factoryId: gate.factory_id,
+    review: gate.gate_id,
+    verdict: humanVerdict,
+    reviewer,
+    note,
+    tags,
+    data,
+    aiPassed: runAiPassed(db, gate.run_id),
+    createdAt: at,
+  });
   db.update(approvalGates)
     .set({
       status: "resolved",
       decision: input.decision,
-      reviewer: input.reviewer,
-      note: input.note ?? null,
+      reviewer,
+      note: note ?? null,
       rewind_to_stage: input.rewindToStage ?? null,
+      annotation_id: annotationId,
       resolved_at: at,
     })
     .where(eq(approvalGates.id, gate.id))
     .run();
 
-  const { humanVerdict, nextStatus } = approvalOutcome(input.decision);
   const review = reviewEntry(db, gate);
   if (review) finishReview(db, review, input, at);
-  const aiPassed = runAiPassed(db, gate.run_id);
   const cancelledChildren: Array<FactoryEventEnvelope> = [];
   const settled = settleRunVerdict(
     db,
@@ -102,31 +106,21 @@ export const applyApprovalDecision = (
       return rewind.entries.length > 0 ? detail : {};
     },
   );
-  insertRunVerdictAnnotation(db, {
-    runId: gate.run_id,
-    factoryId: gate.factory_id,
-    verdict: humanVerdict,
-    reviewer: input.reviewer,
-    note: input.note ?? null,
-    tags: input.tags ?? [],
-    criterionOverridesJson: input.criterionOverridesJson ?? "{}",
-    aiPassed,
-    createdAt: at,
-  });
   return { events: [...cancelledChildren, ...transitionEvents(settled)], nextStatus };
 };
 
-/** A rewind that names no step goes where the review says, else to the step before it. */
-export const withRewindTarget = <D extends Pick<ApprovalDecision, "decision" | "rewindToStage">>(
-  db: ControlPlaneSqlite,
-  gate: Pick<ApprovalGate, "run_id" | "gate_id">,
-  input: D,
-): D => {
-  if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
+/** Where a rewind goes when the reviewer names no step: where the review says, else the step before it. */
+export const rewindTargetOf = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">): string | undefined => {
   const review = reviewEntry(db, gate);
-  if (!review) return input;
+  if (!review) return undefined;
   const wait = entryWait(review);
-  const target = (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(liveEntries(db, gate.run_id), review);
+  return (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(liveEntries(db, gate.run_id), review);
+};
+
+/** A reviewer's decision with the step that a rewind goes back to. */
+export const withRewindTarget = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">, input: ApprovalDecision): ApprovalDecision => {
+  if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
+  const target = rewindTargetOf(db, gate);
   return target === undefined ? input : { ...input, rewindToStage: target };
 };
 

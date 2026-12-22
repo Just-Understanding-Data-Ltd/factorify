@@ -1,12 +1,13 @@
 /**
- * Factories as the studio sees them: each with the payload fields its runs take, and the layout of
- * its workflow detail page, which an operator can change or reset.
+ * Factories as the workbench shows them: each with the payload fields its runs take, the layout of its
+ * workflow detail page and the settings of its review page. An operator can change or reset both.
  */
 import { Effect } from "effect";
 import { inferPayloadFieldsForFactory } from "@factorify/factories";
 import { optimizerPlugin } from "@factorify/optimizer";
 import { declaredAgents } from "../arm-agents";
-import { fromDomainError, useCase } from "../use-case";
+import type { ReviewSettings } from "@factorify/sdk/protocol";
+import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/factories";
 
 export const listFactories = useCase({
@@ -70,4 +71,59 @@ export const resetWorkflowView = useCase({
     ),
 });
 
-export const factoryUseCases = [listFactories, getWorkflowView, saveWorkflowView, resetWorkflowView] as const;
+export const getReviewSettings = useCase({
+  ...contract.getReviewSettings,
+  deps: ["reviewSettings"],
+  run: (deps, { factoryId }) =>
+    deps.reviewSettings.get(factoryId).pipe(
+      Effect.mapError(fromDomainError),
+      Effect.map((settings) => ({ factoryId, settings })),
+    ),
+});
+
+/** Every change of the settings is audited and announced, whether they were edited or put back. */
+const reviewSettingsChanged = (
+  deps: Pick<ControlPlaneDeps, "enterpriseRepo" | "instrumentation" | "bus">,
+  change: "updated" | "reset",
+  factoryId: string,
+  { quickTags, autoPlay, autoAdvance }: ReviewSettings,
+) =>
+  Effect.gen(function* () {
+    const detail = { change, quickTags: quickTags.join(", "), autoPlay, autoAdvance };
+    yield* deps.enterpriseRepo.recordAudit({ actor: "operator", action: `review-settings.${change}`, resourceType: "factory", resourceId: factoryId, detail });
+    yield* deps.instrumentation.emit({ eventType: "review_settings_updated", actor: "operator", factoryId, payload: detail });
+    deps.bus.emit(`review-settings.${change}`, { factoryId });
+  });
+
+export const saveReviewSettings = useCase({
+  ...contract.saveReviewSettings,
+  deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
+  run: (deps, { factoryId, ...settings }) =>
+    Effect.gen(function* () {
+      yield* deps.reviewSettings.save(factoryId, settings).pipe(Effect.mapError(fromDomainError));
+      yield* reviewSettingsChanged(deps, "updated", factoryId, settings);
+      return { ok: true as const, factoryId, settings };
+    }),
+});
+
+export const resetReviewSettings = useCase({
+  ...contract.resetReviewSettings,
+  deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
+  run: (deps, { factoryId }) =>
+    Effect.gen(function* () {
+      const settings = yield* deps.reviewSettings.reset(factoryId).pipe(Effect.mapError(fromDomainError));
+      yield* reviewSettingsChanged(deps, "reset", factoryId, settings);
+      return { ok: true as const, factoryId, settings };
+    }),
+});
+
+export const factoryUseCases = [
+  listFactories,
+  getWorkflowView,
+  saveWorkflowView,
+  resetWorkflowView,
+  getReviewSettings,
+  saveReviewSettings,
+  resetReviewSettings,
+] as const;
+

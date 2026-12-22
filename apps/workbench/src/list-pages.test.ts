@@ -4,8 +4,8 @@ import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { WorkbenchApiError } from "./domain/errors";
-import type { AuditRow, BanditsPageData, FactoryEventRow, SessionRow } from "./domain/types";
-import { AnnotatePage } from "./pages/annotate-page";
+import type { AnnotationsPageData, AuditRow, BanditsPageData, FactoryEventRow, SessionRow } from "./domain/types";
+import { AnnotationsPage } from "./pages/annotations-page";
 import { BanditsPage } from "./pages/bandits-page";
 import { AuditPage, EventsPage, SessionsPage } from "./pages/ops-pages";
 import { QueuePage } from "./pages/queue-page";
@@ -17,7 +17,7 @@ import { armRow, factoryRow, runRow } from "./testing/fixtures";
 
 const { inside, tag, text } = Locator;
 const { placeholder } = HtmlLocator;
-const { Annotate, AnnotateRun, Audit, Bandits, Events, Queue, Sessions, WorkflowDetail, Workflows } = WorkbenchRoute;
+const { AnnotateRun, Annotations, Audit, Bandits, Events, Queue, Sessions, WorkflowDetail, Workflows } = WorkbenchRoute;
 
 const row = (words: string) =>
   Locator.make(`the row of ${words}`, (root) => Locator.all(root, tag("tr")).filter((tr) => Locator.textOf(tr).includes(words)));
@@ -41,9 +41,9 @@ describe("the queue", () => {
   const later = { ...ordered, cursor: "c1" };
   const open = (props: Partial<typeof later> = {}) => HtmlScene.start(QueuePage, props).loaded("factories", factories).loaded("runs", runs);
 
-  it("lists where each run stands, and opens one to annotate or to inspect", () => {
+  it("lists where each run stands, and opens one to review or to inspect", () => {
     open().expect(row("Tides")).toHaveText(/run_1.*articles.*draft-1.*81\/100/).expect(text("Showing 2 of 40")).toExist();
-    open().click(button("Annotate").pipe(inside(row("Moons")))).expectHas(navigatePush(AnnotateRun({ params: { runId: "run_2" }, search: {} })));
+    open().click(button("Review").pipe(inside(row("Moons")))).expectHas(navigatePush(AnnotateRun({ params: { runId: "run_2" }, search: {} })));
     open().click(button("Workflow").pipe(inside(row("Moons")))).expectHas(inspect("run_2"));
     open().click(button("Refresh")).expectHas(refresh("queue"));
   });
@@ -110,25 +110,62 @@ describe("the workflows", () => {
   });
 });
 
-describe("the table to annotate from", () => {
-  const at = { view: "table", factory: "articles", page: "2" };
-  const open = (props: { readonly q?: string } = {}) => HtmlScene.start(AnnotatePage, { ...at, ...props }).loaded("runs", runs);
+describe("what people said about runs", () => {
+  const said = (id: string, over: Partial<AnnotationsPageData["annotations"][number]>): AnnotationsPageData["annotations"][number] => ({
+    id, runId: "run_1", runTitle: "Tides", factoryId: "articles", verdict: "good", reviewer: "operator", note: null, tags: [], review: null, data: {},
+    judgePassed: null, createdAt: "2026-12-21T07:00:00Z", ...over,
+  });
+  const page = (annotations: AnnotationsPageData["annotations"]): AnnotationsPageData => ({
+    annotations, total: 40, hasMore: true, nextCursor: "c2", alignment: { totalPairs: 8, agreementRate: 0.75 },
+  });
+  const article = said("a1", { note: "Clear", tags: ["great"], data: { clarity: 4, faults: ["filler"] }, judgePassed: false });
+  const clip = said("a2", { runId: "run_2", runTitle: "Moons", factoryId: "clips", verdict: "rewind", review: "cut", data: { likeness: 2 }, judgePassed: true });
+  const later = { q: "tide", verdict: "good", sort: "when", dir: "asc", cursor: "c1" };
+  const { cursor: _, ...ordered } = later;
+  const open = (props: Partial<typeof later & { factory: string; run: string; tag: string }> = {}, annotations = [article, clip]) =>
+    HtmlScene.start(AnnotationsPage, props).loaded("factories", factories).loaded("page", page(annotations));
+  const heading = (name: string) => tag("th").pipe(Locator.and(text(name)));
 
-  it("lists each run with its verdict, and opens one in the player or as a workflow", () => {
-    open().expect(row("Tides")).toHaveText(/81\/100.*good/).expect(row("Moons")).toHaveText(/clips.*unannotated/);
-    open({ q: "GOOD" }).expect(row("Tides")).toExist().expect(row("Moons")).toBeAbsent().expect(text("1 runs")).toExist();
-    const player = navigatePush(AnnotateRun({ params: { runId: "run_2" }, search: { ...at, view: "queue" } }));
-    open().click(row("Moons")).expectHas(player);
-    open().click(button("Annotate").pipe(inside(row("Moons")))).expectHas(player);
+  it("is one list for every factory, with each page's own fields beside the verdict", () => {
+    open()
+      .expect(text("40 annotations. The judge agrees with 75% of 8 verdicts.")).toExist()
+      .expect(row("Tides")).toHaveText(/articles.*good.*Clear.*great.*clarity.*4.*faults.*filler.*operator.*did not pass/)
+      .expect(row("Moons")).toHaveText(/clips.*sent back.*at cut.*likeness.*2.*operator.*passed/)
+      .expect(button("clarity")).toBeAbsent();
   });
 
-  it("starts again at the first page when what it lists changes", () => {
-    const first = { view: "table", factory: "articles" };
-    open().type(placeholder("Filter annotation queue by title, run ID, factory, verdict..."), "x").expectHas(navigateReplace(Annotate({ search: { ...first, q: "x" } })));
-    open().click(button("Factory")).expectHas(navigateReplace(Annotate({ search: { ...first, sort: "factory", dir: "asc" } })));
-    open().change(choice("50"), "50").expectHas(navigateReplace(Annotate({ search: { ...first, pageSize: "50" } })));
-    open().click(button("Unannotated Only")).expectHas(navigatePush(Annotate({ search: { ...first, unannotatedOnly: "false" } })));
-    open().click(button("1-Tap Queue")).expectHas(navigatePush(Annotate({ search: { ...at, view: "queue" } })));
+  it("has a column for each field once all the rows are of one factory", () => {
+    open({ factory: "articles" }, [article, said("a3", { data: { clarity: 2 } })])
+      .expect(button("clarity")).toExist()
+      .expect(button("faults")).toExist()
+      .expect(heading("Fields")).toBeAbsent()
+      .click(button("clarity"))
+      .expectHas(navigateReplace(Annotations({ search: { factory: "articles", sort: "field:clarity", dir: "asc" } })));
+  });
+
+  it("is filtered by factory, run, verdict, tag and text, from the first page on", () => {
+    open(later).change(choice("clips"), "clips").expectHas(navigatePush(Annotations({ search: { ...ordered, factory: "clips" } })));
+    open(later).change(choice("rewind"), "rewind").expectHas(navigatePush(Annotations({ search: { ...ordered, verdict: "rewind" } })));
+    open(later).click(button("Show only Moons")).expectHas(navigatePush(Annotations({ search: { ...ordered, run: "run_2" } })));
+    open(later).click(button("great")).expectHas(navigatePush(Annotations({ search: { ...ordered, tag: "great" } })));
+    open(later).type(HtmlLocator.label("Search annotations"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: "moon" } })));
+  });
+
+  it("lets go of a run when another factory is picked, and of any filter by itself", () => {
+    open({ factory: "articles", run: "run_1" }, [article]).change(choice("clips"), "clips").expectHas(navigatePush(Annotations({ search: { factory: "clips" } })));
+    open({ run: "run_1", tag: "great" }, [article]).click(button("Show every run")).expectHas(navigatePush(Annotations({ search: { tag: "great" } })));
+    open({ run: "run_1", tag: "great" }, [article]).click(button("Show every tag")).expectHas(navigatePush(Annotations({ search: { run: "run_1" } })));
+  });
+
+  it("goes on by cursor and back the way it came, and opens a run's review", () => {
+    const next = navigatePush(Annotations({ search: { ...ordered, cursor: "c2" } }));
+    open(later).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Annotations({ search: later })));
+    open().click(button("Moons")).expectHas(navigatePush(AnnotateRun({ params: { runId: "run_2" }, search: {} })));
+  });
+
+  it("says whether nobody has said anything, or nothing matches", () => {
+    open({}, []).expect(text("Nobody has said anything yet")).toExist();
+    open({ tag: "great" }, []).expect(text("No annotation matches")).toExist();
   });
 });
 

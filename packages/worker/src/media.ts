@@ -4,8 +4,8 @@ import { callProvider, mediaCapability, type MediaProvider, MediaProviderError }
 import { makeMedia, type MediaFailure } from "@factorify/media-core/node";
 import { elevenLabs } from "@factorify/media-elevenlabs";
 import { StepError, type StepNotes, type StepTools } from "@factorify/sdk";
-import { noteName, type OpenRun } from "@factorify/sdk/protocol";
-import { Effect, Redacted } from "effect";
+import { type Feedback, noteName } from "@factorify/sdk/protocol";
+import { Effect, Redacted, type Schema } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { WorkerRuntimeConfig } from "./runtime-config";
 import type { SpendLedger } from "./spend-ledger";
@@ -52,6 +52,12 @@ const readPublished =
     );
   };
 
+/** What a step was sent back with, which makes the same request a new job. A failed step tried again says nothing new, and may still collect the one it paid for. */
+const whyAgain = ({ note, tags = [], data = {}, previous }: Feedback): Schema.Json | undefined => {
+  const more = tags.length > 0 || Object.keys(data).length > 0 ? [{ tags, data }] : [];
+  return note !== "" || previous !== undefined || more.length > 0 ? [note, previous ?? null, ...more] : undefined;
+};
+
 /** The tool behind `generate`. */
 export const mediaTool = (job: {
   readonly runtime: WorkerRuntimeConfig;
@@ -59,7 +65,7 @@ export const mediaTool = (job: {
   readonly client: ControlPlaneClient;
   readonly step: string;
   readonly folder: string;
-  readonly feedback: OpenRun["feedback"];
+  readonly feedback: Feedback | undefined;
   readonly notes: StepNotes;
   readonly spendLimits: ClaimSpendLimits | undefined;
   readonly ledger: SpendLedger;
@@ -72,8 +78,7 @@ export const mediaTool = (job: {
     readFile: readPublished({ runtime, run, client }),
     step: `${run.id}/${step}`,
     folder,
-    // A failed step tried again says nothing new, and may still collect the job it paid for.
-    because: feedback && (feedback.note !== "" || feedback.previous !== undefined) ? [feedback.note, feedback.previous ?? null] : undefined,
+    because: feedback && whyAgain(feedback),
     notes,
     hold: ({ key, providerId, estimatedMillicents }) =>
       Effect.suspend(() => {

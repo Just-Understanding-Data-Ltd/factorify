@@ -6,7 +6,7 @@ import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/con
 import type { MediaProvider } from "@factorify/media-core";
 import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core/testing";
 import { buildSanitizedOAuthEnv } from "@factorify/provider-core/node";
-import { type AnyWorkflow, generate, generateMedia, step, workflow } from "@factorify/sdk";
+import { type AnyWorkflow, generate, generateMedia, humanReview, step, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
 import { memoryRun } from "@factorify/sdk/testing";
 import { tempDir } from "@factorify/testing/testing";
@@ -133,6 +133,20 @@ describe("generate on a worker", () => {
     await machine({ media: [reader], runtime: { r2 } }).attempt(flow, memory);
     expect(asked[0]).toBe("https://acc.r2.cloudflarestorage.com/films/runs/1/a.png");
     expect(read).toEqual(["a picture"]);
+  });
+
+  it("is asked again each time the run is sent back, also with nothing but other scores", async () => {
+    const film = step("film", {}, Effect.as(generateMedia({ kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4 }), "done"));
+    const flow = workflow("film", options, () => film.pipe(Effect.andThen(humanReview("cut")), Effect.as("done")));
+    const memory = memoryRun({ workflow: flow, input: null });
+    const provider = fakeMedia();
+    const { attempt } = machine({ media: [provider] });
+    await attempt(flow, memory);
+    for (const likeness of [2, 3]) {
+      memory.rewind("film", "", { data: { likeness } });
+      await attempt(flow, memory);
+    }
+    expect(provider.paid).toHaveLength(3);
   });
 
   it("can make two files in one step", async () => {

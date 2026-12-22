@@ -1,6 +1,7 @@
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { failureOf, run } from "@factorify/testing/testing";
+import type { SqliteDb } from "../db/sqlite";
 import { decodeUseCaseInput } from "../use-case";
 import { findSimilarRuns, upsertRunEnrichment } from "./enrichments";
 import { listRunSpans, listRuns, recordRunMetric } from "./run-telemetry";
@@ -56,18 +57,37 @@ describe("query-string input", () => {
   });
 });
 
+/** A copy of run `like` with another status. */
+const addRun = ({ raw }: SqliteDb, like: string, id: string, status: string) =>
+  raw
+    .prepare(
+      `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage, created_at, updated_at)
+       SELECT ?, factory_id, queue_id, title, ?, manifest_json, ?, current_stage, created_at, updated_at FROM factory_runs WHERE id = ?`,
+    )
+    .run(id, id, status, like);
+
 describe("run telemetry use cases", () => {
+  // Passed runs used to be among those that wait, so a reviewer had to look for the ones they hold up.
+  it("lists the runs that wait for a person apart from those that passed and nobody has judged", async () => {
+    const { db, deps, runId } = await setup();
+    for (const status of ["waiting-human-review", "passed", "failed", "running"]) addRun(db, runId, status, status);
+    addRun(db, runId, "judged", "passed");
+    db.raw.exec(`UPDATE factory_runs SET human_verdict = 'good' WHERE id = 'judged'`);
+    // Another branch of this run is still at work while its review waits.
+    addRun(db, runId, "half-waiting", "running");
+    db.raw.exec(`INSERT INTO approval_gates (id, run_id, factory_id, gate_id, mode, status, deferred_token, created_at)
+      VALUES ('ap1', 'half-waiting', 'example-editorial', 'check', 'needs_human_approve', 'pending', 't', 'now')`);
+    const listed = async (bucket: string) => (await run(listRuns.run(deps, { bucket, rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 50 }))).runs.map(({ id }) => id);
+    expect((await listed("human-approval")).sort()).toEqual(["half-waiting", "waiting-human-review"]);
+    expect(await listed("unjudged")).toEqual(["passed"]);
+    expect((await run(deps.enterpriseRepo.getDashboardAnalytics())).bucketCounts).toMatchObject({ "human-approval": 2, unjudged: 1 });
+    db.raw.close();
+  });
+
   it("lists every run that stopped short of passing in the paused bucket", async () => {
     const { db, deps, runId } = await setup();
     const statuses = ["paused", "failed", "rejected", "cancelled", "terminated", "timed_out", "passed", "running"];
-    for (const status of statuses) {
-      db.raw
-        .prepare(
-          `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage, created_at, updated_at)
-           SELECT ?, factory_id, queue_id, title, ?, manifest_json, ?, current_stage, created_at, updated_at FROM factory_runs WHERE id = ?`,
-        )
-        .run(`run_${status}`, `sha_${status}`, status, runId);
-    }
+    for (const status of statuses) addRun(db, runId, `run_${status}`, status);
     const page = await run(
       listRuns.run(deps, { bucket: "paused", rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 50 }),
     );

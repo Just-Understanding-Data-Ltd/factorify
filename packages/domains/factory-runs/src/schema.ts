@@ -127,6 +127,8 @@ export const approvalGates = sqliteTable(
     rewind_to_stage: text("rewind_to_stage"),
     created_at: text("created_at").notNull(),
     resolved_at: text("resolved_at"),
+    /** What the reviewer said with the decision, in the annotations domain's table. */
+    annotation_id: text("annotation_id"),
   },
   (t) => [
     index("idx_approvals_status").on(t.status, t.created_at),
