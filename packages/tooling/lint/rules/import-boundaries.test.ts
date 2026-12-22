@@ -16,6 +16,8 @@ const claude = resolve(root, "packages/providers/claude/src/index.ts");
 const provider = (file: string) => resolve(root, "packages/providers", file);
 const media = resolve(root, "packages/media/elevenlabs/src/provider.ts");
 const browser = resolve(root, "apps/workbench/src/domain/types.ts");
+const sdk = resolve(root, "packages/sdk/src/engine.ts");
+const vertical = resolve(root, "verticals/example/index.ts");
 
 const reported = (messageId: string, filename: string, imports: ReadonlyArray<string>) =>
   imports.map((code) => ({ filename, code, errors: [{ messageId }] }));
@@ -46,6 +48,8 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: appTest, code: "import { signWebhookPayload } from '@tx-agent-kit/factories/testing';" },
     { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@tx-agent-kit/application/control-plane/schemas'; import { makeControlPlaneClient } from '@tx-agent-kit/application/control-plane/catalog';" },
     { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
+    { filename: sdk, code: "import { Activity } from 'effect/workflow';" },
+    { filename: vertical, code: "import { step, workflow } from '@tx-agent-kit/sdk';" },
   ],
   invalid: [
     ...reported("domain", app, [
@@ -113,6 +117,13 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
       "import { rowBuilder } from '@tx-agent-kit/testing';",
       "import { createWorkersFactory } from '@tx-agent-kit/hosts/testing';",
     ]),
+    ...[domain, domainTest, useCase, app, worker, vertical].flatMap((filename) =>
+      reported("workflow", filename, [
+        "import { Workflow } from 'effect/workflow';",
+        "import { make } from 'effect/workflow/Activity';",
+        "const engine = import('effect/workflow');",
+      ]),
+    ),
     ...reported("upward", domain, [
       "import { makeEventBus } from '@tx-agent-kit/application/control-plane';",
       "import { controlPlaneCatalog } from '@tx-agent-kit/application/control-plane/catalog';",
