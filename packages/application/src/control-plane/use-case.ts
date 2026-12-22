@@ -16,6 +16,7 @@ import type { TelemetryRepo } from "./db/telemetry-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { QueueAndonService } from "./queues-andon";
 import type { RunStages } from "./run-stages";
+import type { RunWorkflow } from "./run-workflow";
 import type { RuntimeMetricsTracker } from "./runtime-metrics";
 import { ControlPlaneError } from "./schemas";
 import type { SqliteWorkflowOrchestrator } from "./workflow-engine";
@@ -54,6 +55,7 @@ export interface ControlPlaneDeps {
   readonly workflow: SqliteWorkflowOrchestrator;
   readonly queueAndon: QueueAndonService;
   readonly runStages: RunStages;
+  readonly runWorkflow: RunWorkflow;
   readonly schedules: WorkflowSchedules;
   readonly webhooks: WebhookTriggers;
   readonly providerCredentials: ProviderCredentials;

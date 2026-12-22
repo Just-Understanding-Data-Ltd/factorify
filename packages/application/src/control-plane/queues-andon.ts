@@ -5,7 +5,6 @@ import { makeAlerts } from "@tx-agent-kit/audit";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
-import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import {
   attemptsUsed,
   recordSpendEntry,
@@ -14,7 +13,7 @@ import {
   closeAttempt,
   computeTopicHash,
   finishCancelRequest,
-  isPlannedRun,
+  continuesFromJournal,
   isSafeRunId,
   pendingCancelRequest,
   NEW_RUN_STAGE,
@@ -26,6 +25,7 @@ import {
   UNSUCCESSFUL_RUN_STATUSES,
 } from "@tx-agent-kit/factory-runs";
 import type { AlertNotifier, EventBus } from "./adapters";
+import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { ExecutionRepo } from "./db/execution-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
@@ -294,67 +294,24 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           });
         }
         const at = new Date().toISOString();
-        const { runs } = config();
         const res = yield* deps.db.withImmediateTx(() =>
-          spawnChildRun(
-            deps.db.orm,
-            { ...input, parentRunId, at },
-            {
-              maxChildrenPerRun: runs.maxChildrenPerRun,
-              defaultParentClosePolicy: runs.parentClosePolicy,
-              resolveArm: (factoryId, armRef) => resolveRunArm(deps.db.orm, factoryId, armRef),
-              ensureQueue: (queueId) =>
-                ensureIntakeQueue(deps.db.orm, {
-                  id: queueId,
-                  maxConcurrency: 3,
-                  cwnd: 1,
-                  ssthresh: 3,
-                  updatedAt: at,
-                }),
-            },
-          ),
+          spawnChildRun(deps.db.orm, { ...input, parentRunId, at }, childSpawnContext(deps.db.orm, config().runs, at)),
         );
         if (!res.ok) return yield* new ControlPlaneError({ code: res.code, message: res.message });
 
         // A repeated spawn created nothing, so there is nothing to announce.
-        if (res.created) {
-          yield* deps.instrumentation.emit({
-            eventType: "child_workflow_started",
-            actor: "control-plane",
-            runId: parentRunId,
-            factoryId: input.factoryId,
-            stageId: input.parentStageId,
-            payload: {
-              childRunId: res.child.childRunId,
-              depth: res.child.depth,
-              activityId: res.child.activityId,
-            },
-          });
-          yield* deps.instrumentation.emit({
-            eventType: "run_created",
-            actor: "control-plane",
-            runId: res.child.childRunId,
-            factoryId: input.factoryId,
-            payload: {
-              parentRunId,
-              parentStageId: input.parentStageId,
-              depth: res.child.depth,
-            },
-          });
-          deps.bus.emit("run.child_spawned", {
-            parentRunId,
-            childRunId: res.child.childRunId,
-            parentStageId: input.parentStageId,
-          });
-        }
+        if (res.created) yield* announceChildSpawn(deps, res.child, input.factoryId);
         return res.child;
       }),
 
     completeWorkerRun: (
       workerId: string,
       input: WorkerCompleteInput,
-      /** `stageReported`: the stage's own completion was already announced, so only the run's is. */
-      options?: { readonly stageReported?: boolean },
+      /**
+       * `stageReported`: the stage's own completion was already announced, so only the run's is.
+       * `value`: what a typed workflow returned, for a parent workflow that waits on this run.
+       */
+      options?: { readonly stageReported?: boolean; readonly value?: Schema.Json | undefined },
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
@@ -371,7 +328,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const cancelRequest = pendingCancelRequest(deps.db.orm, input.runId);
           // A failure the worker calls retryable goes back on its queue after the retry backoff
           // while the run has attempts left; any other failure, or the last attempt's, fails it.
-          const used = attemptsUsed(deps.db.orm, { id: input.runId, attempts: run.attempts, planned: isPlannedRun(run.manifest_json) });
+          const used = attemptsUsed(deps.db.orm, { id: input.runId, attempts: run.attempts, planned: continuesFromJournal(run.manifest_json) });
           const retryAt =
             cancelRequest === undefined && !input.ok && input.retryable === true && used < retry.maxAttempts
               ? nextNotBefore(used, retry, new Date(ts))
@@ -408,6 +365,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             at: ts,
             // For a child run, what its parent's child_workflow activity records once the run ends.
             childResult: {
+              value: options?.value,
               durationMs: input.durationMs,
               outputJson: JSON.stringify({ artifactUri: input.artifactUri ?? null, rubricScore: input.rubricScore0to100 ?? null }),
               failureJson: JSON.stringify({

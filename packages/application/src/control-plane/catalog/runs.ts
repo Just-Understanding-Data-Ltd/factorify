@@ -32,6 +32,14 @@ export const getRunHierarchy = contract({
   }),
 });
 
+export const listRunEntries = contract({
+  id: "runs.entries",
+  summary: "List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past.",
+  auth: "tailscale-operator",
+  http: { method: "GET", path: "/v1/runs/:runId/entries" },
+  input: RunIdInput,
+});
+
 export const spawnChildRun = contract({
   id: "runs.spawnChild",
   summary: "Spawn a sub-workflow run under a parent run's stage.",
@@ -67,7 +75,7 @@ export const listRunAttachments = contract({
 
 export const resumeRun = contract({
   id: "runs.resume",
-  summary: "Resume a run from a stage, or fork its agent session, optionally with a prompt and attachments.",
+  summary: "Resume a run from a stage or workflow step (a workflow without one carries on where it failed), or fork its agent session, optionally with a prompt and attachments.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/resume" },
   input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
@@ -98,6 +106,7 @@ export const terminateRun = contract({
 export const runContracts = [
   getRun,
   getRunHierarchy,
+  listRunEntries,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

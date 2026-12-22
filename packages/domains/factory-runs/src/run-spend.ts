@@ -25,11 +25,15 @@ export const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: st
         ${spend.providerId ?? "elevenlabs"}, 'billed', ${spend.costMillicents}, '{}', ${at})`).changes,
   ) > 0;
 
-/** Record what a stage cost in the ledger, on the run and on its arm. Joins the caller's transaction. */
-export const recordRunSpend = (db: ControlPlaneSqlite, spend: RunSpend & { readonly arm_id: string }, at: string): void => {
-  if (!recordSpendEntry(db, spend, at)) return;
+/**
+ * Record what a stage cost in the ledger, on the run and on its arm. Answers whether this report was
+ * new. Joins the caller's transaction.
+ */
+export const recordRunSpend = (db: ControlPlaneSqlite, spend: RunSpend & { readonly arm_id: string }, at: string): boolean => {
+  if (!recordSpendEntry(db, spend, at)) return false;
   const cost = spend.costMillicents ?? 0;
   db.run(sql`UPDATE factory_runs SET cost_millicents = cost_millicents + ${cost}, updated_at = ${at} WHERE id = ${spend.runId}`);
   db.run(sql`UPDATE bandit_arms SET total_cost_millicents = total_cost_millicents + ${cost}, updated_at = ${at}
     WHERE factory_id = ${spend.factory_id} AND (id = ${spend.arm_id} OR slug = ${spend.arm_id})`);
+  return true;
 };

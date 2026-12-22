@@ -1,6 +1,7 @@
 import { Data, Effect, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
 import { StageResultSchema } from "@tx-agent-kit/factories/api";
+import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 
 export class ControlPlaneError extends Data.TaggedError("ControlPlaneError")<{
   readonly code:
@@ -71,6 +72,8 @@ export const WorkerRegisterInputSchema = Schema.Struct({
   capabilities: Schema.Array(Schema.String),
   maxConcurrency: Schema.optional(Schema.Number),
   version: Schema.optional(Schema.String),
+  /** The typed workflows it can carry out, each `name@version`. It is given no run of any other workflow. */
+  workflows: Schema.optional(Schema.Array(Schema.String)),
 });
 export type WorkerRegisterInput = typeof WorkerRegisterInputSchema.Type;
 
@@ -324,7 +327,10 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
   name: Schema.String,
   version: Schema.String,
   outputType: OutputTypeSchema,
-  stagesJson: Schema.String,
+  /** Its stages, as JSON text. A factory with a typed workflow needs none. */
+  stagesJson: Schema.optional(Schema.String),
+  /** The typed workflow its runs carry out instead of its stages. */
+  workflow: Schema.optional(WorkflowRefSchema),
   defaultRubricId: Schema.String,
   approvalMode: Schema.Literals(["needs_human_approve", "auto_approve"]),
   autoApproveMinScore: Schema.optional(Schema.Number),

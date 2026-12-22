@@ -42,6 +42,7 @@ export {
   type FactoryEventPayloadValue,
   type FactoryEventType,
   isPlannedRun,
+  pinnedWorkflow,
   isSafeRunId,
   makeFactoryEventEnvelope,
   type MediaItemProbe,

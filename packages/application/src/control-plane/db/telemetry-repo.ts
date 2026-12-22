@@ -19,6 +19,9 @@ export interface FactoryRow {
   readonly auto_approve_min_score: number | null;
   readonly plugin_id: string;
   readonly payload_schema_json?: string;
+  /** The typed workflow its runs carry out; both null for a factory of stages. */
+  readonly workflow_name: string | null;
+  readonly workflow_version: number | null;
   readonly updated_at: string;
 }
 
