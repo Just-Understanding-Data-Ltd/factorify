@@ -96,7 +96,9 @@ export const antigravityAgent: CliAgent = {
     if (line.event !== "result" || typeof line.result !== "object") return undefined;
     const text = line.result.response?.trim();
     const usage = usageEvents(turnId, line.result.usage);
-    return text ? { finalAssistantText: text, events: [messageEvent(turnId, text, { done: true }), ...usage] } : { events: usage };
+    // Older versions exit 0 after an error, with what had been said as the response.
+    const failed = line.result.status === "ERROR" ? { turnFailed: true, errorMessage: line.result.error ?? "The agent ended with an error" } : {};
+    return text ? { ...failed, finalAssistantText: text, events: [messageEvent(turnId, text, { done: true }), ...usage] } : { ...failed, events: usage };
   },
   isolateHome: (realHome, isolatedHome) => {
     makeIsolatedHome(realHome, isolatedHome, [".gemini"]);

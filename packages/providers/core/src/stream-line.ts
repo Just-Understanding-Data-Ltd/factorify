@@ -95,6 +95,7 @@ const RawJsonObj = Schema.Struct({
         conversation_id: lenient(Schema.String),
         status: lenient(Schema.String),
         response: lenient(Schema.String),
+        error: lenient(Schema.String),
         usage: lenient(RawUsage),
       }),
     ]),
