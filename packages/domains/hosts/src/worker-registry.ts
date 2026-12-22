@@ -96,6 +96,19 @@ export const workerClaimProfile = (db: ControlPlaneSqlite, workerId: string): Wo
   };
 };
 
+/** Whether an online worker lists this workflow, as `name@version`, and this capability. */
+export const someWorkerOffers = (db: ControlPlaneSqlite, { workflow, capability }: { readonly workflow: string; readonly capability: string }): boolean =>
+  db
+    .select({ capabilities: workers.capabilities_json, workflows: workers.workflows_json })
+    .from(workers)
+    .where(eq(workers.status, "online"))
+    .all()
+    .some(
+      (worker) =>
+        Option.exists(decodeNames(worker.capabilities), (names) => names.includes(capability)) &&
+        Option.exists(decodeNames(worker.workflows), (names) => names.includes(workflow)),
+    );
+
 /**
  * The workers that still count as live (online or draining) but last beat before `cutoff`.
  * Joins the caller's transaction.

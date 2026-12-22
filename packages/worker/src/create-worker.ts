@@ -2,8 +2,10 @@
 import { hostname } from "node:os";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
+import { improveInstructions } from "@tx-agent-kit/optimizer";
 import type { AnyWorkflow } from "@tx-agent-kit/sdk";
 import { runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
+import { workflowKey } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Schema } from "effect";
 import { makeOffer } from "./agent-instances";
 import { makeControlPlaneClient, type WorkerClientError } from "./client";
@@ -24,6 +26,9 @@ export interface R2Settings {
   readonly accessKeyId: string;
   readonly secretAccessKey: string;
 }
+
+/** Every worker can do these without being told to. The control plane has runs of them only when it is set to. */
+const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
 
 /** What a worker takes when nobody says: steps ask for these by name in `needs`. */
 const DEFAULT_LANES = "gpu:heavy=1,gpu:light=2,render=3,agent-bridge=4";
@@ -64,7 +69,7 @@ export interface WorkerOptions {
 
 export interface StartedWorker {
   readonly workerId: string;
-  /** `name@version` of each workflow. */
+  /** `name@version` of each workflow it was given. */
   readonly workflows: ReadonlyArray<string>;
   /** Each lane as `capability=max`. */
   readonly lanes: ReadonlyArray<string>;
@@ -98,7 +103,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
   run: () =>
     Effect.gen(function* () {
       const { url, workflows, name, capabilities = [] } = options;
-      const registry = yield* workflowRegistry(workflows).pipe(
+      const registry = yield* workflowRegistry([...workflows, ...BUILT_IN_WORKFLOWS]).pipe(
         Effect.mapError(({ message }) => new WorkerStartError({ reason: "duplicate_workflow", message })),
       );
       const parsed = parseLanes(options.lanes ?? DEFAULT_LANES);
@@ -153,8 +158,9 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
           );
           yield* offer.keepUp;
           yield* Effect.forkScoped(Effect.forever(Effect.delay(offer.keepUp, heartbeatIntervalMs)));
-          if (options.onStarted) options.onStarted({ workerId, workflows: registry.keys, lanes: lanes.map(({ capability, max }) => `${capability}=${max}`), capabilities: [...offer.capabilities] });
-          else yield* Effect.log(`Worker ${workerId} takes ${registry.keys.join(", ")} from ${url}`);
+          const own = [...new Set(workflows.map(workflowKey))];
+          if (options.onStarted) options.onStarted({ workerId, workflows: own, lanes: lanes.map(({ capability, max }) => `${capability}=${max}`), capabilities: [...offer.capabilities] });
+          else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
           return yield* Effect.never;
         }),
       );

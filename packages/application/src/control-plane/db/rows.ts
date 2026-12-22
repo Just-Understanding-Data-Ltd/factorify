@@ -59,6 +59,9 @@ export const QueueRow = Schema.Struct({
   last_failure_sig: Schema.NullOr(Schema.String),
   updated_at: Schema.String,
   spend_cap_millicents: Schema.NullOr(Schema.Number),
+  healthy_streak: Schema.Number,
+  shrunk_at: Schema.NullOr(Schema.String),
+  last_signal: Schema.NullOr(Schema.String),
 });
 export type QueueRow = typeof QueueRow.Type;
 
@@ -78,6 +81,8 @@ export const FactoryRow = Schema.Struct({
   workflow_version: Schema.NullOr(Schema.Number),
   /** The workflow's named agents, as JSON. */
   agents_json: Schema.String,
+  reward_json: Schema.NullOr(Schema.String),
+  improve_json: Schema.NullOr(Schema.String),
 });
 export type FactoryRow = typeof FactoryRow.Type;
 
@@ -118,6 +123,8 @@ export const BanditArmRow = Schema.Struct({
   reward_sum: Schema.Number,
   total_cost_millicents: Schema.Number,
   updated_at: Schema.String,
+  /** Where a proposed arm came from; null for every other arm. */
+  proposal_json: Schema.NullOr(Schema.String),
 });
 export type BanditArmRow = typeof BanditArmRow.Type;
 

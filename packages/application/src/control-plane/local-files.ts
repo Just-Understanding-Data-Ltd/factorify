@@ -1,0 +1,183 @@
+/**
+ * Moves the finished files of closed runs from the artifacts folder to R2, when `[storage]
+ * move_local_files_to_r2` asks for it. It runs beside the maintenance sweeps rather than as one of
+ * them, because an upload may take minutes and stale workers must not wait for it.
+ */
+import { type Dirent, existsSync, realpathSync } from "node:fs";
+import { readdir, statfs } from "node:fs/promises";
+import { join } from "node:path";
+import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
+import {
+  isPublishedFolder,
+  listSettledRuns,
+  moveLocalFile,
+  publishedFileAt,
+  publishedPath,
+  removeEmptiedFolders,
+} from "@tx-agent-kit/factory-runs";
+import { ControlPlaneError } from "./schemas";
+import { type ControlPlaneDeps, fromDomainError } from "./use-case";
+
+type MoverDeps = Pick<ControlPlaneDeps, "db" | "configStore" | "instrumentation" | "alerts" | "artifactsRoot" | "r2Config">;
+
+/** A pass ends after this many files or bytes, so that its event comes soon and a new setting counts. */
+const FILES_PER_PASS = 50;
+const BYTES_PER_PASS = 4 * 1024 ** 3;
+const DAY_MS = 86_400_000;
+/** A worker whose run was just stopped may still be copying a file. */
+const QUIET_MS = 10 * 60_000;
+/** How long to leave R2 alone after it failed. */
+const R2_PAUSE_MS = 10 * 60_000;
+const TOLD_PROBLEMS = 10;
+
+/** Whether it is less than `forMs` since `at`. A time yet to come does not count: the clock was wrong and has been put right. */
+const isRecent = (at: number | undefined, forMs: number, now: Date): boolean => at !== undefined && at <= now.getTime() && now.getTime() < at + forMs;
+
+const diskError = (why: string) => new ControlPlaneError({ code: "external_error", message: `Could not read the artifacts folder: ${why}` });
+
+/** What is in a folder; nothing when it has gone. */
+const entriesOf = (folder: string): Effect.Effect<ReadonlyArray<Dirent>, ControlPlaneError> =>
+  Effect.suspend(() => (existsSync(folder) ? Effect.tryPromise({ try: () => readdir(folder, { withFileTypes: true }), catch: (err) => diskError(String(err)) }) : Effect.succeed([])));
+
+/** The folders among them. A link is neither a folder nor a file here, so none is followed. */
+const folderNames = (entries: ReadonlyArray<Dirent>) => entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
+
+const freeGb = (folder: string): Effect.Effect<number, ControlPlaneError> =>
+  Effect.map(Effect.tryPromise({ try: () => statfs(folder), catch: (err) => diskError(String(err)) }), ({ bavail, bsize }) => (bavail * bsize) / 1024 ** 3);
+
+interface Tally {
+  movedFiles: number;
+  movedBytes: number;
+  refusedFiles: number;
+  failedFiles: number;
+  readonly problems: Array<string>;
+}
+
+/**
+ * One pass over the artifacts folder, each time it is called. It takes the files of closed runs, the
+ * one closed longest ago first: those past the configured age and, while the disk has less room than
+ * the configured minimum, any. Only a file it did not try before, or tried over a day ago, is tried.
+ */
+export const makeLocalFileMover = (deps: MoverDeps): ((now: Date) => Effect.Effect<void, ControlPlaneError>) => {
+  /** Files that could not be moved, by path, and when that was. */
+  const setAside = new Map<string, number>();
+  let r2FailedAt: number | undefined;
+  let saidR2IsMissing = false;
+
+  const tell = (key: string, title: string, detail: string) =>
+    deps.alerts
+      .raiseDeduped({
+        dedupeKey: `local_files:${key}`,
+        kind: "local_files_not_moved",
+        severity: "warning",
+        title,
+        detail,
+        fromAddress: deps.configStore.getConfig().alerts.fromAddress,
+        cooldownMinutes: DAY_MS / 60_000,
+      })
+      .pipe(Effect.mapError(fromDomainError), Effect.andThen(Effect.logWarning(`${title}: ${detail}`)));
+
+  const report = (root: string, tally: Tally, now: Date) =>
+    Effect.gen(function* () {
+      const { problems, ...counts } = tally;
+      if (counts.movedFiles + counts.refusedFiles + counts.failedFiles === 0) return;
+      yield* deps.instrumentation.emit({
+        eventType: "local_files_moved",
+        actor: "system:local-files",
+        occurredAt: now.toISOString(),
+        payload: { ...counts, freeGb: Math.round((yield* freeGb(root)) * 10) / 10, problems: problems.length > 0 ? problems.join("\n") : null },
+      });
+      if (problems.length === 0) return;
+      yield* tell(counts.failedFiles > 0 ? "r2" : "refused", "Finished files were left on the disk", problems.join("\n"));
+    });
+
+  const movePass = (root: string, r2: NonNullable<MoverDeps["r2Config"]>, now: Date, tally: Tally) =>
+    Effect.gen(function* () {
+      const { localFilesMaxAgeDays, localFilesMinFreeGb } = deps.configStore.getConfig().storage;
+      const oldBefore = new Date(now.getTime() - localFilesMaxAgeDays * DAY_MS).toISOString();
+      const quietSince = new Date(now.getTime() - QUIET_MS);
+      const mayMove = (closedAt: string) =>
+        closedAt < oldBefore || localFilesMinFreeGb === 0 ? Effect.succeed(closedAt < oldBefore) : Effect.map(freeGb(root), (free) => free < localFilesMinFreeGb);
+
+      const leaveAlone = (path: string, reason: string) => {
+        setAside.set(path, now.getTime());
+        if (tally.problems.length < TOLD_PROBLEMS) tally.problems.push(`${path}: ${reason}`);
+      };
+      /** What is in one folder of a run. One that cannot be read must not hold the others up. */
+      const contents = (path: string) =>
+        isRecent(setAside.get(path), DAY_MS, now)
+          ? Effect.succeed([])
+          : entriesOf(join(root, path)).pipe(
+              Effect.catch(({ message }) =>
+                Effect.sync((): ReadonlyArray<Dirent> => {
+                  leaveAlone(path, message);
+                  tally.refusedFiles += 1;
+                  return [];
+                }),
+              ),
+            );
+
+      const runs = yield* listSettledRuns(deps.db.orm, folderNames(yield* entriesOf(root))).pipe(Effect.mapError(fromDomainError));
+      for (const { id: runId, closedAt } of runs) {
+        const folders = folderNames(yield* contents(runId)).filter(isPublishedFolder);
+        for (const folder of folders) {
+          for (const entry of yield* contents(`${runId}/${folder}`)) {
+            const file = entry.isFile() ? publishedFileAt(`${runId}/${folder}/${entry.name}`) : undefined;
+            if (!file) continue;
+            const path = publishedPath(file);
+            if (isRecent(setAside.get(path), DAY_MS, now)) continue;
+            if (tally.movedFiles + tally.refusedFiles >= FILES_PER_PASS || tally.movedBytes >= BYTES_PER_PASS) return;
+            // The runs after this one closed later still.
+            if (!(yield* mayMove(closedAt))) return;
+            const outcome = yield* moveLocalFile(deps.db.orm, { root, file, r2, quietSince }).pipe(Effect.mapError(fromDomainError));
+            if (outcome.kind === "skipped") continue;
+            if (outcome.kind === "moved") {
+              tally.movedFiles += 1;
+              tally.movedBytes += outcome.bytes;
+              continue;
+            }
+            leaveAlone(path, outcome.reason);
+            if (outcome.kind === "failed") {
+              tally.failedFiles += 1;
+              r2FailedAt = now.getTime();
+              return;
+            }
+            tally.refusedFiles += 1;
+          }
+        }
+        if (yield* mayMove(closedAt)) {
+          yield* removeEmptiedFolders(deps.db.orm, { root, runId, folders }).pipe(Effect.mapError(fromDomainError));
+        }
+      }
+    });
+
+  return (now) =>
+    Effect.gen(function* () {
+      if (!deps.configStore.getConfig().storage.moveLocalFilesToR2) return;
+      const { r2Config, artifactsRoot } = deps;
+      if (!r2Config) {
+        if (saidR2IsMissing) return;
+        saidR2IsMissing = true;
+        return yield* tell(
+          "no_r2",
+          "Finished files stay on the disk",
+          "[storage] move_local_files_to_r2 is on, but this control plane has no R2. Set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, or turn it off.",
+        );
+      }
+      if (isRecent(r2FailedAt, R2_PAUSE_MS, now) || !existsSync(artifactsRoot)) return;
+      const root = yield* Effect.try({ try: () => realpathSync(artifactsRoot), catch: (err) => diskError(String(err)) });
+      const tally: Tally = { movedFiles: 0, movedBytes: 0, refusedFiles: 0, failedFiles: 0, problems: [] };
+      // Also when the control plane stops in the middle of a pass, since the files have moved all the same.
+      yield* movePass(root, r2Config, now, tally).pipe(Effect.ensuring(report(root, tally, now).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not record moved files", Cause.pretty(cause))))));
+    });
+};
+
+/** Pass after pass for as long as it runs, each a while after the last has ended, so there are never two at once. */
+export const runLocalFileMover = (deps: MoverDeps, every: Duration.Input = "1 minute") =>
+  Effect.suspend(() => {
+    const pass = makeLocalFileMover(deps);
+    return Effect.flatMap(Clock.currentTimeMillis, (now) => pass(new Date(now))).pipe(
+      Effect.catchCause((cause) => Effect.logWarning("Could not move local files to R2", Cause.pretty(cause))),
+      Effect.repeat(Schedule.spaced(every)),
+    );
+  });

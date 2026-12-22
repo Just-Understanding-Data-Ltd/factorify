@@ -75,7 +75,9 @@ describe("factorify worker start, as a process", () => {
 
   it("carries the example from the queue to the article a person approved", async () => {
     const asked = fakeClaude(`
-      if (asked.includes("Judge the article")) return JSON.stringify(asked.includes("Second go") ? { score: 92, blockers: 0, problems: [] } : { score: 60, blockers: 0, problems: ["Say why it matters"] });
+      const good = asked.includes("Second go");
+      const judged = (id) => ({ id, score: good || id !== "reader_clarity" ? 100 : 40, passed: good || id !== "reader_clarity", evidence: good ? "Clear" : "Say why it matters" });
+      if (asked.includes("Judge the article")) return JSON.stringify({ criteria: ["fact_accuracy", "reader_clarity", "zero_slop"].map(judged) });
       if (asked.includes("List the facts")) return JSON.stringify({ facts: ["The moon pulls the sea."] });
       return asked.includes("Say why it matters") ? "# Second go" : "# First go";`);
     // The folder as a deployment has it, but without whatever else is in this checkout.
@@ -92,6 +94,8 @@ describe("factorify worker start, as a process", () => {
     expect(await lab.journal("run_article")).toEqual(
       ["research", "draft-1", "eval-1", "draft-2", "eval-2", "human-review", "publish"].map((name) => `${name}: completed`),
     );
+    // The score is calculated from the criteria and their weights in the factory's rubric.
+    expect(await lab.entry("run_article", "eval-1")).toMatchObject({ score: 82.9, outcome: { value: { note: "Clear reader-first explanation: Say why it matters" } } });
     const article = "# Second go\n";
     const sha256 = createHash("sha256").update(article).digest("hex");
     expect(await lab.download("run_article", sha256)).toBe(article);

@@ -29,7 +29,13 @@ export const QueueRowSchema = Schema.Struct({
   spend_cap_millicents: NullableNumber,
   updated_at: Schema.String,
   payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
+  running: Schema.Number,
+  /** How many may run at once now: `max_concurrency`, or less while the limit adapts. */
+  limit: Schema.Number,
+  adapting: Schema.Boolean,
+  last_signal: NullableString,
 });
+export type QueueRow = typeof QueueRowSchema.Type;
 
 export const WorkerRowSchema = Schema.Struct({
   worker_id: Schema.String,
@@ -82,6 +88,8 @@ export const RunRowSchema = Schema.Struct({
   /** The pass mark of the run's factory; only a single run's detail carries it. */
   pass_threshold: Schema.optionalKey(Schema.Number),
   blocker_count: NullableNumber,
+  /** What the run earned its arm, from 0 to 1; null while it is no trial of it. Absent from an older control plane. */
+  arm_reward: Schema.optionalKey(NullableNumber),
   human_verdict: NullableString,
   final_artifact_uri: NullableString,
   final_artifact_sha256: NullableString,

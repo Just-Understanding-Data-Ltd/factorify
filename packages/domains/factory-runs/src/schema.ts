@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { index, integer, real, sqliteTable, text, unique, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { PLACE_SQL } from "./published-file";
 
 /**
  * Tables of the control plane's SQLite database. Property keys equal the column names, so a selected row is the
@@ -238,7 +239,7 @@ export const artifacts = sqliteTable(
     retention_class: text("retention_class").notNull().default("final"),
     created_at: text("created_at").notNull(),
   },
-  (t) => [index("idx_artifacts_run").on(t.run_id)],
+  (t) => [index("idx_artifacts_run").on(t.run_id), index("idx_artifacts_place").on(sql.raw(PLACE_SQL))],
 );
 
 /** One W3C trace span per completed stage of a run, exportable as OTLP. */

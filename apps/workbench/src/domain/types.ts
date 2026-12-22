@@ -275,6 +275,11 @@ export const BanditArmRowSchema = Schema.Struct({
   ci95: Schema.optionalKey(Schema.Struct({ mean: Schema.Number, ciLow: Schema.Number, ciHigh: Schema.Number })),
   isLeader: Schema.optionalKey(Schema.Boolean),
   recommendedRetire: Schema.optionalKey(Schema.Boolean),
+  onFrontier: Schema.optionalKey(Schema.Boolean),
+  /** What a GEPA candidate changes, and why. */
+  proposal: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ runId: Schema.String, agent: Schema.String, diagnosis: Schema.String, before: Schema.String, after: Schema.String })),
+  ),
   updated_at: Schema.optionalKey(Schema.String),
 });
 export type BanditArmRow = typeof BanditArmRowSchema.Type;
@@ -458,7 +463,26 @@ export const AnnotationAlignmentSchema = Schema.Struct({
   falseNegativeRate: Schema.optionalKey(Schema.Number),
 });
 
+/** Whether GEPA is on, how to switch it on when it is not, and the factories that opted in. */
+export const GepaStateSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  howToEnable: NullableString,
+  factories: Schema.Array(
+    Schema.Struct({
+      factoryId: Schema.String,
+      agents: Schema.Array(Schema.String),
+      /** The last one that was asked for, and why it waits when no worker can carry it out. */
+      proposal: Schema.NullOr(Schema.Struct({ runId: Schema.String, status: Schema.String, notice: NullableString })),
+    }),
+  ),
+});
+export type GepaState = typeof GepaStateSchema.Type;
+
+/** POST /v1/bandits/gepa/trigger: the run that makes the proposal. */
+export const GepaAskedSchema = Schema.Struct({ runId: Schema.String, factoryId: Schema.String, agent: Schema.String, notice: NullableString });
+
 export const BanditsPageDataSchema = Schema.Struct({
+  gepa: GepaStateSchema,
   arms: Schema.Array(BanditArmRowSchema),
   factories: Schema.Array(FactoryRowSchema),
   providerPacing: ProviderPacingSchema,

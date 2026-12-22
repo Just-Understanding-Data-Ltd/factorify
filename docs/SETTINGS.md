@@ -31,8 +31,72 @@ The control plane writes its settings to `~/.config/factorify/config.toml` the f
 
 `FACTORIFY_LANES="gpu:heavy=1,agent-bridge=4,render=3"` allows one heavy GPU job, four agents and three renders at once. The worker lowers a lane when memory, the processor or a provider's rate limit is full, and raises it again when there is room.
 
+## Queues that find their own limit
+
+Without this, a queue takes up to its `max_concurrency` runs at once. Turned on, each queue finds how many it can take, as TCP finds how fast it can send:
+
+```toml
+[adaptive_queues]
+enabled = true
+grow_after_runs = 3
+shrink_factor = 0.5
+cooldown_sec = 60
+slow_step_factor = 0
+```
+
+- **It grows** by one with every good run while the queue is full, starting at one. Once something has been too much, it takes `grow_after_runs` good runs. It never passes `max_concurrency`.
+- **It shrinks** to `shrink_factor` of what it was when a run fails because of a rate limit, an overloaded or unreachable service, a timeout or a lack of memory. A bad answer, a low score, a spend limit or a cancellation does not shrink it, and neither does a run that fails because its child run did: the child has already counted.
+- **It then stays** where it is for `cooldown_sec`. Runs that had started before it shrank do not shrink it again.
+- **It does not pause** for such a failure while the run will be tried again. Without adaptive queues, `andon_consecutive_failures` runs that meet the same rate limit pause their queue. With them, the queue runs less at once instead, and only a run that fails for good counts towards the pause.
+
+`slow_step_factor = 3` also shrinks a queue when a run's steps took three times as long as they usually do for that factory and arm. It needs five earlier runs that passed to compare with. Use it only for factories whose steps always take about as long: where some films are short and others long, the long ones would keep the limit low. It is `0`, which is off, unless you set it.
+
+The dashboard shows each queue's limit and what last lowered it, and every change is an event, `queue_limit_changed`. The file is read at every decision, so a change counts without a restart. When you turn it off, queues take their maximum again at once.
+
+## Better instructions (GEPA)
+
+Factorify can have an agent read the runs that went wrong and write better instructions for one of a factory's agents. It is off, and it costs money, so it takes two switches. The first is in `config.toml`, followed by a restart of the control plane:
+
+```toml
+[gepa]
+enabled = true
+provider = "claude"  # who proposes: the id of a provider instance
+max_per_day = 3      # for all factories together, by UTC day
+every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after every 20 finished runs
+```
+
+The second is [`improve` on the factory](WORKFLOWS.md#better-instructions-from-runs-that-went-wrong), which names the agents.
+
+Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
+
+- **One at a time.** A factory gets its next proposal once the last one has ended. With `every_runs`, it also needs a run that ended or was remarked on since the last one, so nobody pays twice for the same lesson.
+- **Never resumed.** A proposal that failed or was cancelled stays as it is. Ask for a new one, which counts towards `max_per_day`.
+- **Waiting.** When no online worker can ask the provider, the proposal is queued, and the page says why it waits. A provider that is turned off is refused.
+- **Out of the way.** Proposals show under Workflows and on the Bandits page. They are not in the factory list, the review queue or the dashboard's figures.
+
 ## Where finished files go
 
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).
 
 To keep them in Cloudflare R2 instead, give both the control plane and the workers `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+
+Files made before you set up R2, or by workers that share the folder, stay on the control plane's disk. To move them to R2 as well, and free the disk:
+
+```toml
+[storage]
+move_local_files_to_r2 = true
+local_files_max_age_days = 30
+local_files_min_free_gb = 50
+```
+
+This takes the files of runs that ended over 30 days ago. While less than 50 GB is free it takes those of any run that has ended, oldest first, until there is room; `0` looks at age alone. A run that is not over keeps its files, and so do its parent and child runs.
+
+Each file is uploaded, read back from R2 and compared. Only when the bytes are the same is the local copy deleted. The file is still served at the same address, and a run that you send back to an earlier step can still use it as a reference. A command or an agent that opens a `file://` address by itself no longer finds it, so leave this off if your workflows do that.
+
+Once moved, the copy in R2 is the only one:
+
+- Do not set a lifecycle rule on the bucket that deletes `runs/`.
+- Give each control plane a bucket of its own. Two that share one keep their files under the same names, `runs/<run id>/...`, and can overwrite each other's.
+- Keep the R2 settings and the bucket, also when you turn this off. Without them the control plane cannot serve the files, and answers with where they are.
+
+A file that cannot be moved stays where it is, and an alert on the workbench says why: it is not what was recorded, R2 already has another file under its name, it is over 5 GiB, R2 refused it, or another run or record has the same name but for its case (`Post-1` and `post-1`), which a Mac keeps in one place. It is tried again a day later. Each pass that moved or left something is a `local_files_moved` event.

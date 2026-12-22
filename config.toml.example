@@ -10,6 +10,12 @@ secrets_env_path = "~/.config/factorify/runtime.env"
 [storage]
 # The largest finished file a worker without R2 or a shared folder may send through the control plane.
 worker_upload_max_mb = 2048
+# Opt-in, and needs R2: move the finished files of closed runs from the artifacts folder to R2. A local file is
+# deleted only once R2 has given back the same bytes, and stays reachable at the same address.
+move_local_files_to_r2 = false
+local_files_max_age_days = 30
+# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.
+local_files_min_free_gb = 0
 
 [spend]
 # Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.
@@ -35,6 +41,33 @@ enabled = false
 reserve_floor_pct = 5
 max_boost_multiplier = 1.8
 min_throttle_multiplier = 0.25
+
+[adaptive_queues]
+# Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after
+# grow_after_runs good runs while full, and is multiplied by shrink_factor when a run meets a rate limit, an overload
+# or a lack of memory. slow_step_factor = 3 also does that when steps take three times as long as usual. It suits
+# factories whose steps always take about as long; 0 ignores how long they take.
+enabled = false
+grow_after_runs = 3
+shrink_factor = 0.5
+cooldown_sec = 60
+slow_step_factor = 0
+
+[gepa]
+# Opt-in: an agent reads what went wrong in the runs of a factory that has `improve` set, and proposes better
+# instructions as a candidate arm. No run uses a candidate until you make it active.
+enabled = false
+# Propose by itself after this many more finished runs of a factory. 0 waits for you to ask.
+every_runs = 0
+# The most proposals in one UTC day, asked for or not.
+max_per_day = 3
+# A factory with this many undecided candidates gets no more by itself.
+max_open_candidates = 2
+max_traces = 8
+# Who proposes: a provider instance, and its model and reasoning (empty for its own default).
+provider = "claude"
+model = ""
+reasoning = ""
 
 [runs]
 # Durable signal bounds: a send over either limit is refused with payload_too_large.

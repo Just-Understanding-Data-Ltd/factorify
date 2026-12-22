@@ -266,6 +266,36 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/control-plane/artifacts.test.ts
+  - id: INV-WF-044
+    rule: "When a judge goes by criterion, the engine, not the judge, shall calculate the score, as the mean of the criteria's scores by weight, rounded exactly to one decimal, and count the failed hard blockers. A space around an id shall make no difference. An answer that leaves a criterion out, makes one up or gives one twice shall be tried again and never counted as 0, and a rubric whose criteria cannot be read shall fail the step for good before anything is asked. A judge that gives one score shall be as it is without this."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/sdk/src/rubric.test.ts
+  - id: INV-WF-045
+    rule: "An arm's reward shall equal the sum of what its runs have earned, but for decay. When a run passes, and when the metric `score` or one its factory's reward formula names is recorded for a passed run, the control plane shall calculate the run's reward from everything known and change the arm by the difference in the same transaction, whatever the order the metrics come in, how often one comes, and whether the formula changed since. What was measured before the run last went back to do finished work again shall not count. A number that is not finite shall never reach the arm, and a factory without a formula shall earn by its score alone."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/control-plane/run-workflow/reward-formula.test.ts
+  - id: INV-WF-050
+    rule: "The control plane shall delete a local file only after R2 has returned the same bytes as the file and every record of it, in one transaction, names the copy in R2; a file that no record of its run names shall be recorded then. A file that differs from its recorded hash, that changes meanwhile, or whose name in R2 is taken by other bytes shall stay as it is, and a move that stopped at any point shall be finished by a later pass."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/local-files.test.ts
+  - id: INV-WF-051
+    rule: "The control plane shall move only regular files that it finds, without following a link, in the attempt and attachment folders of a run that is closed and has no open run in its tree, and never a file that another run or record names but for its case or the way its letters are composed. It shall check this before it reads the file and again in the transaction that updates the records."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/local-files.test.ts
+  - id: INV-WF-052
+    rule: "A published file that moved to R2 shall be served at the address it had, and a step that is given its journalled `file://` address as a reference shall still read it, also when the run was sent back after it closed. When the run ends with that file again, it shall not be recorded a second time. A control plane without the settings that reach the file shall say where it is, as an error of the server."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/worker/src/moved-files.e2e.test.ts
+  - id: INV-WF-053
+    rule: "While move_local_files_to_r2 is off, or R2 is not set up, the control plane shall leave every local file and its records as they are."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/local-files.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

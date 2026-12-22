@@ -15,6 +15,12 @@ export interface FactorifyConfig {
   readonly storage: {
     /** The largest finished file a worker may send through the control plane. */
     readonly workerUploadMaxMb: number;
+    /** Opt-in: move the finished files of closed runs from the artifacts folder to R2. Needs R2. */
+    readonly moveLocalFilesToR2: boolean;
+    /** A file moves once its run has been closed this long. */
+    readonly localFilesMaxAgeDays: number;
+    /** Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone. */
+    readonly localFilesMinFreeGb: number;
   };
   readonly spend: {
     /** Spend caps are OFF by default; set enforced = true in config.toml to activate hard caps. */
@@ -39,6 +45,40 @@ export interface FactorifyConfig {
     readonly reserveFloorPct: number;
     readonly maxBoostMultiplier: number;
     readonly minThrottleMultiplier: number;
+  };
+  /**
+   * Opt-in: each queue finds how many runs at once it can take, between its minimum and its maximum,
+   * as TCP finds how fast it can send. Off, a queue always takes up to its maximum.
+   */
+  readonly adaptiveQueues: {
+    readonly enabled: boolean;
+    /** One more run at once after this many good runs in a row while the queue was full. */
+    readonly growAfterRuns: number;
+    /** What the limit is multiplied by when a run meets a rate limit, an overload or a lack of memory. */
+    readonly shrinkFactor: number;
+    /** How long the limit then stays where it is. */
+    readonly cooldownSec: number;
+    /**
+     * Steps this many times slower than they usually are count as an overload. 0 ignores how long they take:
+     * where work may be short or long, long work would keep the limit low.
+     */
+    readonly slowStepFactor: number;
+  };
+  /** Opt-in: an agent reads what went wrong in a factory's runs and proposes better instructions, as a candidate arm. */
+  readonly gepa: {
+    readonly enabled: boolean;
+    /** Propose by itself after this many more finished runs of a factory. 0 waits to be asked. */
+    readonly everyRuns: number;
+    /** The most proposals for all factories in one UTC day, asked for or not. */
+    readonly maxPerDay: number;
+    /** A factory with this many candidates nobody has decided on gets no more by itself. */
+    readonly maxOpenCandidates: number;
+    /** The most runs one proposal learns from. */
+    readonly maxTraces: number;
+    /** The provider instance that proposes, and its model and reasoning; empty for its own default. */
+    readonly provider: string;
+    readonly model: string;
+    readonly reasoning: string;
   };
   readonly runs: {
     /** A run holding this many waiting or delivered signals refuses new ones. */
@@ -91,6 +131,9 @@ export const defaultFactorifyConfig: FactorifyConfig = {
   },
   storage: {
     workerUploadMaxMb: 2048,
+    moveLocalFilesToR2: false,
+    localFilesMaxAgeDays: 30,
+    localFilesMinFreeGb: 0,
   },
   spend: {
     enforced: false,
@@ -113,6 +156,23 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     reserveFloorPct: 5,
     maxBoostMultiplier: 1.8,
     minThrottleMultiplier: 0.25,
+  },
+  adaptiveQueues: {
+    enabled: false,
+    growAfterRuns: 3,
+    shrinkFactor: 0.5,
+    cooldownSec: 60,
+    slowStepFactor: 0,
+  },
+  gepa: {
+    enabled: false,
+    everyRuns: 0,
+    maxPerDay: 3,
+    maxOpenCandidates: 2,
+    maxTraces: 8,
+    provider: "claude",
+    model: "",
+    reasoning: "",
   },
   runs: {
     maxOpenSignalsPerRun: 200,
@@ -151,6 +211,8 @@ export const mergeFactorifyConfig = (
     readonly alerts: Partial<FactorifyConfig["alerts"]>;
     readonly workers: Partial<FactorifyConfig["workers"]>;
     readonly providerPacing: Partial<FactorifyConfig["providerPacing"]>;
+    readonly adaptiveQueues: Partial<FactorifyConfig["adaptiveQueues"]>;
+    readonly gepa: Partial<FactorifyConfig["gepa"]>;
     readonly runs: Partial<FactorifyConfig["runs"]>;
     readonly queues: ReadonlyArray<FactorifyQueueConfig>;
     readonly schedules: Partial<FactorifyConfig["schedules"]>;
@@ -164,6 +226,8 @@ export const mergeFactorifyConfig = (
   alerts: { ...defaultFactorifyConfig.alerts, ...overrides.alerts },
   workers: { ...defaultFactorifyConfig.workers, ...overrides.workers },
   providerPacing: { ...defaultFactorifyConfig.providerPacing, ...overrides.providerPacing },
+  adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, ...overrides.adaptiveQueues },
+  gepa: { ...defaultFactorifyConfig.gepa, ...overrides.gepa },
   runs: { ...defaultFactorifyConfig.runs, ...overrides.runs },
   queues: overrides.queues ?? defaultFactorifyConfig.queues,
   schedules: { ...defaultFactorifyConfig.schedules, ...overrides.schedules },

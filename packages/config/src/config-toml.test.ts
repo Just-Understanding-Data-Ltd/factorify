@@ -15,6 +15,38 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(defaultFactorifyConfig.providerPacing.enabled).toBe(false);
   });
 
+  it("leaves adaptive queues, GEPA and moving local files off, by default and in files from before they existed", () => {
+    for (const { adaptiveQueues, gepa, storage } of [defaultFactorifyConfig, parseFactorifyConfigToml("[spend]\nenforced = false\n")]) {
+      expect(adaptiveQueues.slowStepFactor).toBe(0);
+      expect([adaptiveQueues.enabled, gepa.enabled, gepa.everyRuns, storage.moveLocalFilesToR2]).toEqual([false, false, 0, false]);
+    }
+  });
+
+  it("reads the opt-in features, and keeps their numbers within what works", () => {
+    const read = parseFactorifyConfigToml(
+      [
+        "[storage]",
+        "move_local_files_to_r2 = true",
+        "local_files_max_age_days = 0",
+        "local_files_min_free_gb = 50",
+        "[adaptive_queues]",
+        "enabled = true",
+        "grow_after_runs = 0",
+        "shrink_factor = 1",
+        "slow_step_factor = 0.5",
+        "[gepa]",
+        "enabled = true",
+        "every_runs = 25.5",
+        'provider = " "',
+        'model = "large"',
+      ].join("\n"),
+    );
+    expect(read.storage).toEqual({ workerUploadMaxMb: 2048, moveLocalFilesToR2: true, localFilesMaxAgeDays: 1, localFilesMinFreeGb: 50 });
+    expect(read.adaptiveQueues).toEqual({ enabled: true, growAfterRuns: 1, shrinkFactor: 0.9, cooldownSec: 60, slowStepFactor: 1.1 });
+    expect(read.gepa).toEqual({ ...defaultFactorifyConfig.gepa, enabled: true, everyRuns: 25, provider: "claude", model: "large" });
+    expect(parseFactorifyConfigToml(renderDocumentedConfigToml(read))).toEqual(read);
+  });
+
   it("round-trips documented config.toml cleanly", () => {
     const toml = renderDocumentedConfigToml(defaultFactorifyConfig);
     expect(toml).toContain("enabled = false");

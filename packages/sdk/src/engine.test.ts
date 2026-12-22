@@ -254,7 +254,7 @@ describe("failures", () => {
         const { lines, work } = makeLog();
         const flow = workflow("w", options, () =>
           Effect.gen(function* () {
-            const caught = yield* Effect.all([work("slow", 1000), failing("bad", false, 5), work("quick")], { concurrency: "unbounded" }).pipe(
+            const caught = yield* Effect.all([work("slow", 10_000), failing("bad", false, 300), work("quick")], { concurrency: "unbounded" }).pipe(
               Effect.as("all fine"),
               Effect.catchTag("StepFailed", (failed) => Effect.succeed(`${failed.step}: ${failed.signature}`)),
             );

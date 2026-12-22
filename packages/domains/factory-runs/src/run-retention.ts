@@ -47,7 +47,8 @@ export class RunRetentionError extends Data.TaggedError("RunRetentionError")<{
 
 const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
 
-const closedStatusList = sql.join(
+/** Every terminal status, for an SQL `IN`. */
+export const closedStatusList = sql.join(
   TERMINAL_RUN_STATUSES.map((status) => sql`${status}`),
   sql`, `,
 );

@@ -158,6 +158,7 @@ export const WorkflowSummaryHeader = <Msg>(
         `${run.rubric_score !== null ? `${run.rubric_score.toFixed(1)}/100` : "-"} · ${fmtUsd(run.cost_millicents)}`,
         run.rubric_score !== null && run.pass_threshold !== undefined && run.rubric_score >= run.pass_threshold ? "text-emerald-300" : "text-foreground",
       ),
+      run.arm_reward == null ? null : metaCell("Arm Reward", run.arm_reward.toFixed(2)),
       ...viewCfg.customMetadataFields
         .flatMap((field) => {
           const val = resolveDotPathFromJson(run.manifest_json || "{}", field.jsonPath);

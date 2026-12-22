@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { queueAdmitsClaim } from "@tx-agent-kit/queues";
+import { queueAdmitsClaim, queueLimit } from "@tx-agent-kit/queues";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
@@ -20,6 +20,7 @@ import type { ControlPlaneError } from "../schemas";
 import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
+const QueueWithRunning = Schema.Struct({ ...QueueRow.fields, running: Schema.Number });
 const RunWithPassMark = Schema.Struct({ ...RunRow.fields, pass_threshold: Schema.Number });
 
 /** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
@@ -157,13 +158,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   const nextClaimable = (
     capabilities: ReadonlyArray<string>,
     workflows: ReadonlyArray<string>,
-    { at, perRunCapMillicents }: { readonly at: string; readonly perRunCapMillicents: number | null },
+    { at, perRunCapMillicents, adaptive }: { readonly at: string; readonly perRunCapMillicents: number | null; readonly adaptive: boolean },
   ) => {
     const admitted = new Map<string, boolean>();
     const queueAdmits = (queueId: string): boolean => {
       const known = admitted.get(queueId);
       if (known !== undefined) return known;
-      const admits = queueAdmitsClaim(db.orm, queueId, { dayStartIso: utcDayStart(at), perRunCapMillicents });
+      const admits = queueAdmitsClaim(db.orm, queueId, { dayStartIso: utcDayStart(at), perRunCapMillicents, adaptive });
       admitted.set(queueId, admits);
       return admits;
     };
@@ -231,18 +232,20 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         return Schema.decodeUnknownSync(QueueRow)(db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id));
       }),
 
-    listQueues: () => db.all(QueueRow, `SELECT * FROM queues ORDER BY kind, id`),
+    /** Every queue, with how many of its runs run now, how many may, and whether that limit adapts. */
+    listQueues: (adaptive = false) =>
+      db
+        .all(
+          QueueWithRunning,
+          `SELECT q.*, (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running
+           FROM queues q ORDER BY q.kind, q.id`,
+        )
+        .pipe(Effect.map((queues) => queues.map((queue) => ({ ...queue, adapting: adaptive, limit: queueLimit(queue, adaptive) })))),
 
     getQueue: (id: string) => db.get(QueueRow, `SELECT * FROM queues WHERE id = ?`, [id]),
 
     setQueueStatus: (id: string, status: "active" | "paused" | "draining") =>
       db.run(`UPDATE queues SET status = ?, updated_at = ? WHERE id = ?`, [status, nowIso(), id]),
-
-    scaleQueue: (id: string, minConc: number, maxConc: number) =>
-      db.run(
-        `UPDATE queues SET min_concurrency = ?, max_concurrency = ?, cwnd = MIN(MAX(cwnd, ?), ?), updated_at = ? WHERE id = ?`,
-        [minConc, maxConc, minConc, maxConc, nowIso(), id],
-      ),
 
     /** Remove a worker after a graceful shutdown, releasing the runs it still held. */
     deregisterWorker: (workerId: string, retry: RetryPolicy, now: Date) =>
@@ -298,6 +301,8 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         readonly dailySpendCapMillicents: number | null;
         /** What one run may spend in all, when that is enforced. */
         readonly perRunCapMillicents?: number | null;
+        /** Each queue goes by the limit it found, not by its maximum. */
+        readonly adaptiveQueues?: boolean;
         readonly available?: ReadonlyArray<string> | undefined;
         readonly now: Date;
       },
@@ -320,7 +325,11 @@ export const makeExecutionRepo = (db: SqliteDb) => {
             if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return null;
           }
 
-          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, { at, perRunCapMillicents });
+          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, {
+            at,
+            perRunCapMillicents,
+            adaptive: params.adaptiveQueues ?? false,
+          });
           if (!candidate) return null;
           const attempt = candidate.attempts + 1;
           const claimed = transitionRun(db.orm, {

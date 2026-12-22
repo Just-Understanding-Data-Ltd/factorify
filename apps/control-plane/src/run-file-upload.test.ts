@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
+import { fakeR2Config, openFakeR2 } from "@tx-agent-kit/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { must, readJson, testServers } from "./test-http";
@@ -184,5 +185,59 @@ describe("files a worker sends for a run it holds", () => {
       storage_key: "runs/run_a/attempt-2/clip.mp4",
     });
     expect(files()).toEqual([]);
+  });
+
+  // @spec INV-WF-052
+  it("gives the worker that holds a run a published file by its address, before and after it moved to R2", async () => {
+    const r2 = await openFakeR2();
+    const { base, send, folder, dir } = await boot({ r2Config: fakeR2Config });
+    const read = (uri: string, over: { readonly attempt?: string; readonly auth?: string; readonly worker?: string } = {}) =>
+      fetch(`${base}/v1/workers/${over.worker ?? "w1"}/runs/run_a/published-file?${new URLSearchParams({ attempt: over.attempt ?? "2", uri })}`, {
+        headers: { Authorization: over.auth ?? `Bearer ${token}` },
+      });
+    vi.stubGlobal("fetch", r2.fetch);
+    // A child of the run published it, on a machine that knows the folder by another path.
+    const published = join(dir, "artifacts", "run_child", "attempt-1", "clip.mp4");
+    mkdirSync(join(published, ".."), { recursive: true });
+    writeFileSync(published, "the film");
+    expect(await (await read(`file://${published}`)).text()).toBe("the film");
+    await send("sent to R2");
+    r2.objects.set("runs/run_child/attempt-1/clip.mp4", Buffer.from("the film"));
+    rmSync(published);
+    expect(await (await read(`file://${published}`)).text()).toBe("the film");
+    expect(await (await read("file:///mnt/share/run_child/attempt-1/clip.mp4")).text()).toBe("the film");
+
+    const secret = join(dir, "attempt-1", "secrets.key");
+    mkdirSync(join(secret, ".."));
+    writeFileSync(secret, "secret");
+    const refusals = [
+      [read(`file://${published}`, { auth: "Bearer guess" }), 401],
+      [read(`file://${published}`, { attempt: "1" }), 409],
+      [read(`file://${published}`, { worker: "w2" }), 409],
+      [read(`file://${dir}/config.toml`), 400],
+      [read("https://example.com/run_child/attempt-1/clip.mp4"), 400],
+      [read(`file://${secret}`), 401],
+      [read(`file://${folder}/none.mp4`), 404],
+    ] as const;
+    for (const [answer, status] of refusals) expect((await answer).status).toBe(status);
+    await r2.close();
+  });
+
+  it("answers with an error of the server, which a worker tries again on, when a file is in R2 and it has no R2 settings", async () => {
+    const { base, raw } = await boot();
+    raw
+      .prepare(
+        `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)
+         VALUES ('a1', 'run_child', 'clip.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run_child/attempt-1/clip.mp4', 'r2://media/runs/run_child/attempt-1/clip.mp4', 'x', 1, '2026-12-21T00:00:00Z')`,
+      )
+      .run();
+    const uri = "file:///artifacts/run_child/attempt-1/clip.mp4";
+    for (const answer of [
+      await fetch(`${base}/v1/workers/w1/runs/run_a/published-file?${new URLSearchParams({ attempt: "2", uri })}`, { headers: { Authorization: `Bearer ${token}` } }),
+      await fetch(`${base}/v1/artifacts/run_child/clip.mp4`),
+    ]) {
+      expect(answer.status).toBe(500);
+      expect((await readJson(answer, Refused)).error).toBe("The file is in R2 at r2://media/runs/run_child/attempt-1/clip.mp4, and this control plane has no R2 settings");
+    }
   });
 });

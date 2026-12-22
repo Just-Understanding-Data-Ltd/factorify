@@ -99,9 +99,9 @@ export const applyApprovalDecision = (
       // A workflow may hold several reviews open. Once one is decided the run moves on, and asks for the rest again.
       supersedePendingApprovals(db, gate.run_id, at);
       if (!rewind) return {};
-      const { keys, events } = forgetPlanned(db, rewind, { actor: input.reviewer, at });
+      const { detail, events } = forgetPlanned(db, rewind, { actor: input.reviewer, at });
       cancelledChildren.push(...events);
-      return keys.length > 0 ? { invalidatedJournalKeys: JSON.stringify(keys) } : {};
+      return rewind.entries.length > 0 ? detail : {};
     },
   );
   insertRunVerdictAnnotation(db, {

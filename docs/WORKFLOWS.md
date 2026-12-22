@@ -157,6 +157,24 @@ The control plane also refuses such an arm before it runs: one that names an age
 
 In the workbench, a run shows for each step the agent, the instance, the model and the settings it was given. Under Bandits, **Edit** sets the agents of an arm from the reported models. It saves a new arm, because the results of the old one belong to its settings.
 
+### Better instructions from runs that went wrong
+
+Name the agents whose instructions may be improved, and what must stay as it is:
+
+```ts
+defineFactory({
+  // ...
+  agents: [Researcher, Writer],
+  improve: { agents: ["writer"], keep: ["Answer in Markdown"] },
+});
+```
+
+This does nothing until [GEPA is switched on](SETTINGS.md#better-instructions-gepa). Then an agent can be asked to read recent runs of an arm that were judged below the pass mark or stopped by a hard blocker, sent back or rejected by a reviewer, or marked bad by a person. It sees the verdicts, the notes and what the agent wrote, next to a few runs that did well.
+
+Why a run failed teaches nothing by itself. A crash, a rate limit and a `StepError` of your own look the same afterwards, so none of them is read. If your workflow checks the work with code, such as a limit on words, give the result as a verdict: `judge` takes a [handler](#judging-and-doing-it-again) that answers with a score. The rubric's criteria always stay, so `keep` is for the rest.
+
+The answer is a new candidate arm: the same settings, with new `instructions` for that one agent. With more than one agent in the list, they take turns.
+
 ### An agent inside a larger step
 
 `askAgent` takes the same options without a name, for a handler that does other work too. List the agent in `needs`, so the step goes to a worker that has it:
@@ -204,7 +222,7 @@ Rework is a loop:
 
 ```ts
 const Critic = Agent("critic", { instanceId: "claude-work" });
-const check = (n: number, text: string) => judge(`judge-${n}`, { agent: Critic, prompt: `${criteria}\n\n${text}` });
+const check = (n: number, text: string) => judge(`judge-${n}`, { agent: Critic, prompt: `Is this clear and true?\n\n${text}` });
 
 let draft = yield* agent("draft-1", { agent: Writer, prompt: brief });
 let verdict = yield* check(1, draft.value);
@@ -221,6 +239,19 @@ yield* judge("links", { handler: command(["check-links", "article.md"]) });
 ```
 
 If the last verdict turned the work down and nobody approved it since, the run ends as failed, whatever the workflow returns. The work is kept, so you can still read it.
+
+### By criterion
+
+Models are poor at arithmetic. With `by: "criterion"` the judge gives no total. It gives each criterion of the factory's rubric a score, says whether the work passed it, and names what decided that:
+
+```ts
+const verdict = yield* judge("eval", { agent: Critic, prompt: draft.value, by: "criterion" });
+// verdict.criteria: [{ id: "true", score: 40, passed: false, evidence: "The date is wrong" }]
+```
+
+The rest is calculated: `score` is the mean by the criteria's `weight`, to one decimal, and `blockers` counts the failed ones that are a `hardBlocker`. `note` holds the label and the evidence of each that failed. The agent is told the criteria, so leave them out of the prompt. A run's page lists the results under the step.
+
+An answer that leaves out a criterion, or makes one up, is tried again. A rubric without criteria fails the step before anything is asked. A `handler` answers with `{ criteria: [...] }`.
 
 ## Asking a person
 
@@ -244,6 +275,32 @@ To score a run after it finished, record the metric `score`:
 pnpm factorify cp runs.recordMetric --runId run_abc123 --json '{"metricKey":"score","value":82,"unit":"score","source":"manual"}'
 ```
 
+## Rewarding what happened afterwards
+
+A run that passed earns its arm its score, and the bandit prefers the arms that earn most. To count how the work did in the world too, give the factory a `reward`. It is off without one:
+
+```ts
+defineFactory({
+  // ...
+  reward: {
+    scoreWeight: 1,
+    metrics: [
+      { metric: "read_to_end", weight: 2, afterHours: { from: 20, to: 30 } }, // in percent: 100 earns everything
+      { metric: "signups", weight: 1, hitAt: 5 }, // everything from 5 on, nothing below
+      { metric: "views", weight: 1, fullMarkAt: 10_000 }, // half of it earns half
+    ],
+  },
+});
+```
+
+The reward is the weighted mean, from 0 to 1. Record each metric as above, under its name, with `observedAt` when it was measured earlier. Of several measurements the latest `observedAt` counts. `afterHours` keeps young and old runs comparable: it goes by the measurement's `lagHours`, or else by the hours since the run passed.
+
+A metric that is not in yet is left out of the mean, and while nothing the formula counts is known the run earns what it would without one. Each time a metric comes in, the run's reward is calculated again and its arm corrected by the difference. The formula is the one the factory has at that moment. Runs from before a change keep what they earned until something new is recorded. A failed run earns 0 whatever its metrics say.
+
+When a passed or reviewed run goes back and does finished work again, what was measured before that moment was about the old work and no longer counts, so record a late measurement with its `observedAt`. Resuming a run to try only what failed keeps what was measured.
+
+A formula that makes no sense is left out with a warning when the control plane starts.
+
 ## Waiting
 
 ```ts
@@ -251,7 +308,7 @@ yield* sleep("cooldown", "3 hours");
 const reply = yield* waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }));
 ```
 
-A waiting run holds no worker, however long it takes. Send a signal with the name the workflow waits for. One that comes early is kept until the workflow asks:
+A waiting run holds no worker, however long it takes, and a restart does not lose the time that has passed. The control plane looks for waits that are over every `heartbeat_interval_sec` (15 seconds by default), so a run may wake that much late. Send a signal with the name the workflow waits for. One that comes early is kept until the workflow asks:
 
 ```sh
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
@@ -289,7 +346,7 @@ const film = yield* step(
 return film; // the film is now the run's result
 ```
 
-`publishFile` answers with `{ uri, sha256, mimeType, bytes }`. Files go to your R2 bucket, or without one to the control plane's artifacts folder.
+`publishFile` answers with `{ uri, sha256, mimeType, bytes }`. Files go to your R2 bucket, or without one to the control plane's artifacts folder. Hand the address on as it is, for example as a reference of `generate`, and do not open it yourself: the file may [move to R2](SETTINGS.md#where-finished-files-go) once the run is over.
 
 ## Images, video and sound
 
@@ -329,6 +386,12 @@ const cover = yield* step("cover", drawCover).pipe(Effect.catchTag("StepFailed",
 A failure you caught is saved like a result, so the step fails the same way on every replay. You can run a failed run again: finished steps keep their values and failed ones get another try.
 
 `signature` is a short name for the kind of failure, such as `voice_quota`. A queue pauses itself when the same one keeps coming back, so leave ids and times out of it.
+
+With [`[adaptive_queues]`](SETTINGS.md#queues-that-find-their-own-limit) on, the signature also tells the queue to run less at once. That takes one of these in it, as whole words: `rate_limit`, `overloaded`, `out_of_memory`, `timeout` or `unreachable`. While such a failure will be tried again, it does not count towards the queue pausing itself:
+
+```ts
+return yield* new StepError({ signature: "renderer_overloaded", message, retryable: true });
+```
 
 ## Not doing things twice
 

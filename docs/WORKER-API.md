@@ -153,16 +153,16 @@ Response (200): `{"ok":true,"deregistered":"worker-01","releasedRuns":0,"deadLet
 
 ### `GET /v1/queues`
 
-**List all queues with TCP AIMD cwnd, ssthresh, and Andon failure counters** (Queues, auth: `tailscale-operator`)
+**List all queues with how much runs now, how much may, and Andon failure counters** (Queues, auth: `tailscale-operator`)
 
-Returns queue concurrency windows and pause/drain status.
+`running` runs of at most `limit` may run at once. With `[adaptive_queues]` on, `adapting` is true, `limit` moves between `min_concurrency` and `max_concurrency`, and `last_signal` says why it last came down. Otherwise `limit` is `max_concurrency`.
 
 
 ```bash
 curl $FACTORIFY_URL/v1/queues
 ```
 
-Response (200): `{"queues":[{"id":"default","status":"active","cwnd":1,"max_concurrency":4}]}`
+Response (200): `{"queues":[{"id":"default","status":"active","running":1,"limit":2,"adapting":true,"last_signal":"rate_limit","max_concurrency":4}]}`
 
 ### `POST /v1/queues/{queueId}/push`
 
@@ -502,17 +502,17 @@ Response (200): `{"ok":true,"sessionId":"sess_01"}`
 
 ### `POST /v1/bandits/gepa/trigger`
 
-**Manually trigger GEPA reflective candidate arm creation (also GET /v1/bandits)** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
+**Ask an agent for better instructions for one of a factory's agents (GEPA)** (Sessions, Bandits & Admin, auth: `tailscale-operator`)
 
-Auto-trigger is OFF by default; always creates candidate arms without mutating live prompts.
+Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider.
 
 - **Request Schema:** `GepaTriggerInput`
 
 ```bash
-curl -X POST $FACTORIFY_URL/v1/bandits/gepa/trigger -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","slug":"cand-1","mutationSummary":"Tighter hook"}'
+curl -X POST $FACTORIFY_URL/v1/bandits/gepa/trigger -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","agent":"writer"}'
 ```
 
-Response (201): `{"ok":true,"id":"arm_cand_1"}`
+Response (201): `{"ok":true,"runId":"run_gepa_4f0c1d2e3a4b","factoryId":"example-editorial","parentArmId":"arm-example-baseline","agent":"writer","learntFromRuns":3,"notice":null}`
 
 ### `GET /v1/bandits/funnel-templates`
 
@@ -1004,6 +1004,22 @@ curl -X PUT "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/files/clip.mp4?att
 ```
 
 Response (200): `{"uri":"file:///artifacts/run_123/attempt-1/clip.mp4","sha256":"9f86d081...","mimeType":"video/mp4","bytes":1048576}`
+
+### `GET /v1/workers/{workerId}/runs/{runId}/published-file`
+
+**Read a published file by the file:// address a step was given** (Workers, auth: `worker-bearer`)
+
+For the worker that holds the run's attempt. The address may name a file of any run, and still works after the file has moved from the artifacts folder to R2.
+
+- **Query Parameters:**
+  - `attempt`: The attempt the worker claimed (required)
+  - `uri`: The file:// address of the published file (required)
+
+```bash
+curl -G "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/published-file" -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -d attempt=2 --data-urlencode uri=file:///artifacts/run_123/attempt-1/clip.mp4 -o clip.mp4
+```
+
+Response (200): `(binary file)`
 
 ### `GET /v1/runs/{runId}/messages`
 
@@ -3984,17 +4000,19 @@ Response: 200
         }
       ]
     },
-    "slug": {
-      "type": "string"
-    },
-    "mutationSummary": {
-      "type": "string"
+    "agent": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
-    "factoryId",
-    "slug",
-    "mutationSummary"
+    "factoryId"
   ],
   "additionalProperties": true
 }
@@ -4461,9 +4479,12 @@ Response: 200
         "queue_paused",
         "queue_resumed",
         "queue_draining",
+        "queue_limit_changed",
         "andon_triggered",
         "session_upserted",
         "gepa_candidate_created",
+        "gepa_candidate_refused",
+        "gepa_proposal_skipped",
         "bandit_arm_selected",
         "bandit_arm_created",
         "bandit_drift_decayed",
@@ -4496,6 +4517,7 @@ Response: 200
         "schedule_deleted",
         "agent_stream_item",
         "run_history_pruned",
+        "local_files_moved",
         "run_attempt_closed"
       ]
     },

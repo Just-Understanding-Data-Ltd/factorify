@@ -1,13 +1,12 @@
 /** The work a worker can do for a step of a run. Failures are values, which step-host.ts reports. */
-import { createHash } from "node:crypto";
-import { copyFileSync, createReadStream, mkdirSync, realpathSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
-import { pipeline } from "node:stream/promises";
 import {
   type ClaimSpendLimits,
   isRetryableStatus,
   pendingOperatorTurn,
   putR2File,
+  sha256OfFile,
 } from "@tx-agent-kit/application/control-plane/worker";
 import { buildSanitizedOAuthEnv, runProcess } from "@tx-agent-kit/provider-core/node";
 import { providerById, providerForProtocol } from "@tx-agent-kit/provider-registry";
@@ -275,15 +274,6 @@ export const runCommand = (
       errorSignature: end.exitCode === null ? "command_not_started" : end.timedOut ? "command_timeout" : `command_exit_${end.exitCode}`,
       errorMessage: end.timedOut ? `${bin} was stopped after ${timeoutSec} s. ${why}` : `${bin}: ${why}`,
     });
-  });
-
-const sha256OfFile = (path: string): Effect.Effect<string, string> =>
-  Effect.tryPromise({
-    try: (signal) => {
-      const hash = createHash("sha256");
-      return pipeline(createReadStream(path), hash, { signal }).then(() => hash.digest("hex"));
-    },
-    catch: (err) => String(err),
   });
 
 const MAX_NAME_CHARS = 150;

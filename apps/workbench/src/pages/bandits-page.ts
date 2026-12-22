@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS } from "@wb/domain/table-url-state";
 import { ArmAgentsModal } from "@wb/components/workflows/arm-agents-modal";
+import { GepaPanel } from "@wb/components/workflows/gepa-panel";
 import { armAgentsLine, armLike } from "@wb/domain/arm-agents";
 import { banditTargetFactory } from "@wb/domain/bandit-target";
 import { Input } from "@wb/components/ui/input";
@@ -24,6 +25,7 @@ import {
   ProvidersListQuery,
   RefreshTagsCommand,
   SampleBanditCommand,
+  SetBanditArmStatusCommand,
   TriggerGepaCommand,
   UpsertProviderQuotaCommand,
 } from "@wb/queries";
@@ -40,9 +42,9 @@ const BanditsMsg = UiSchema.TaggedEnum({
   ProviderIdChanged: { value: Schema.String },
   WeeklyPctChanged: { value: Schema.String },
   SaveQuota: {},
-  GepaSlugChanged: { value: Schema.String },
-  GepaSummaryChanged: { value: Schema.String },
-  SubmitGepa: { factoryId: Schema.String },
+  ProposeInstructions: { factoryId: Schema.String },
+  DecideCandidate: { armId: Schema.String, slug: Schema.String, status: Schema.Literals(["active", "retired"]) },
+  OpenRun: { runId: Schema.String },
   EditAgents: { armId: Schema.String, slug: Schema.String, configJson: Schema.String },
   ArmSlugChanged: { slug: Schema.String },
   ArmConfigChanged: { config: Schema.JsonObject },
@@ -71,8 +73,6 @@ export const BanditsPage = Html.component({
   model: Schema.Struct({
     providerDraft: Schema.String,
     weeklyPctDraft: Schema.String,
-    gepaSlug: Schema.String,
-    gepaSummary: Schema.String,
     /** The arm whose agents are being set differently, and what they are set to so far. */
     editing: Schema.NullOr(Schema.Struct({ armId: Schema.String, slug: Schema.String, config: Schema.JsonObject })),
     busy: Schema.Boolean,
@@ -90,8 +90,6 @@ export const BanditsPage = Html.component({
     editing: null,
     providerDraft: "claude",
     weeklyPctDraft: "75",
-    gepaSlug: "gepa-candidate-v2",
-    gepaSummary: "Tighten opening hook pacing based on recent annotations",
     busy: false,
   }),
   head: () => [Head.title("Bandits & GEPA · Factorify")],
@@ -147,22 +145,25 @@ export const BanditsPage = Html.component({
           ),
         );
       },
-      GepaSlugChanged: ({ value }) => $.evolve({ gepaSlug: value }),
-      GepaSummaryChanged: ({ value }) => $.evolve({ gepaSummary: value }),
-      SubmitGepa: ({ factoryId }) =>
+      ProposeInstructions: ({ factoryId }) =>
         $.evolve({ busy: true }).run(
-          TriggerGepaCommand.make({
-            factoryId,
-            slug: $.model.gepaSlug.trim() || "gepa-candidate",
-            mutationSummary: $.model.gepaSummary.trim() || "Manual GEPA candidate mutation",
-          }).pipe(
+          TriggerGepaCommand.make({ factoryId }).pipe(
             Command.match({
-              onSuccess: () =>
-                BanditsMsg.ActionSucceeded({ message: `Created GEPA candidate "${$.model.gepaSlug}"` }),
+              onSuccess: ({ runId, agent, notice }) => BanditsMsg.ActionSucceeded({ message: notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}` }),
               onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
             }),
           ),
         ),
+      DecideCandidate: ({ armId, slug, status }) =>
+        $.evolve({ busy: true }).run(
+          SetBanditArmStatusCommand.make({ armId, status }).pipe(
+            Command.match({
+              onSuccess: () => BanditsMsg.ActionSucceeded({ message: status === "active" ? `New runs may now use "${slug}"` : `Retired "${slug}"` }),
+              onFailure: (e) => BanditsMsg.ActionFailed({ message: formatWorkbenchError(e) }),
+            }),
+          ),
+        ),
+      OpenRun: ({ runId }) => $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }))),
       EditAgents: ({ armId, slug, configJson }) =>
         $.evolve({ editing: { armId, slug: `${slug}-2`, config: parseJsonSafe(Schema.JsonObject, configJson, {}) } }),
       ArmSlugChanged: ({ slug }) => ($.model.editing ? $.evolve({ editing: { ...$.model.editing, slug } }) : $),
@@ -222,6 +223,11 @@ export const BanditsPage = Html.component({
                 h.span.class("font-mono text-xs font-medium text-foreground").children(a.slug),
                 a.isLeader
                   ? Badge(h, { variant: "secondary", class: "text-[10px] font-mono bg-emerald-500/15 text-emerald-300" }).children("leader")
+                  : null,
+                a.onFrontier
+                  ? Badge(h, { variant: "outline", class: "text-[10px] font-mono" })
+                      .attr("title", "No other active arm beats it on quality, agreement with people, cost and time at once")
+                      .children("frontier")
                   : null,
                 a.recommendedRetire
                   ? Badge(h, { variant: "outline", class: "text-[10px] font-mono border-rose-500/40 text-rose-300" }).children("retire?")
@@ -360,7 +366,7 @@ export const BanditsPage = Html.component({
             maxHeightClass: "lg:max-h-[420px]",
           }),
 
-          h.div.class("grid grid-cols-1 lg:grid-cols-2 gap-4").children(
+          h.div.children(
             Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70" }).children(
               CardHeader(h).children(
                 h.div.class("flex flex-wrap items-center justify-between gap-2").children(
@@ -418,33 +424,17 @@ export const BanditsPage = Html.component({
                     ),
               ),
             ),
-
-            Card(h, { size: "sm", class: "bg-zinc-950/90 border-border/70" }).children(
-              CardHeader(h).children(
-                CardTitle(h, { class: "text-sm" }).children("Manual GEPA Candidate Trigger (Auto-Trigger OFF)"),
-              ),
-              CardContent(h, { class: "space-y-3" }).children(
-                h.p.class("text-xs text-muted-foreground").children(
-                  "Proposes a versioned candidate arm using recent annotation feedback without mutating live arms ($2.00 cap).",
-                ),
-                h.div.class("flex flex-wrap items-end gap-2").children(
-                  Input(h, {
-                    class: "h-8 w-44 text-xs font-mono",
-                    props: { value: model.gepaSlug },
-                    onUpdate: ({ value }) => BanditsMsg.GepaSlugChanged({ value }),
-                  }),
-                  Input(h, {
-                    class: "h-8 flex-1 min-w-[180px] text-xs",
-                    props: { value: model.gepaSummary },
-                    onUpdate: ({ value }) => BanditsMsg.GepaSummaryChanged({ value }),
-                  }),
-                  Button(h, { size: "sm", props: { disabled: model.busy || targetFactoryId === null } })
-                    .on("click", () => BanditsMsg.SubmitGepa({ factoryId: targetFactoryId ?? "" }))
-                    .children("Create Candidate"),
-                ),
-              ),
-            ),
           ),
+
+          GepaPanel(h, {
+            gepa: data.gepa,
+            onlyFactory: h.props.factory,
+            arms: data.arms,
+            busy: model.busy,
+            onPropose: (factoryId) => BanditsMsg.ProposeInstructions({ factoryId }),
+            onDecide: (armId, slug, status) => BanditsMsg.DecideCandidate({ armId, slug, status }),
+            onOpenRun: (runId) => BanditsMsg.OpenRun({ runId }),
+          }),
         );
       },
     }),

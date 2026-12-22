@@ -1,6 +1,7 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import type { PublicProviderView } from "@tx-agent-kit/agents";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
+import { type Improve, ImproveSchema, RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
 import {
   AnnotationViewConfigSchema,
@@ -27,6 +28,7 @@ const PluginHeaderSchema = Schema.fromJsonString(
 const decodeHeader = Schema.decodeUnknownOption(PluginHeaderSchema);
 const decodeFactory = Schema.decodeUnknownOption(VerticalFactoryCoreSchema);
 const decodeView = Schema.decodeUnknownOption(AnnotationViewConfigSchema);
+const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
 const decodeRubric = Schema.decodeUnknownOption(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownOption(VerticalArmSpecSchema);
 
@@ -66,11 +68,23 @@ const workflowAsRef = (key: string, value: object | string | number | boolean | 
     ? { name: value.name, version: value.version }
     : value;
 
+const decodeImprove = Schema.decodeUnknownOption(ImproveSchema);
+
+/** What a factory's `improve` holds, or why it cannot be used. */
+const readImprove = (given: Schema.Json, agents: VerticalFactorySpec["agents"] = []): Result.Result<Improve, string> => {
+  const improve = decodeImprove(given);
+  if (Option.isNone(improve)) return Result.fail("has an invalid improve (it takes agents, a list of names, and keep, a list of rules)");
+  const unknown = improve.value.agents.filter((name) => !agents.some((agent) => agent.name === name));
+  if (unknown.length === 0) return Result.succeed(improve.value);
+  const known = agents.map(({ name }) => name).join(", ") || "none";
+  return Result.fail(`has an improve that names "${unknown.join('", "')}", which it does not declare. Its agents: ${known}`);
+};
+
 /**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
- * it, and a malformed annotation view falls back to the default view, so one typo never hides a
- * whole vertical or stores a view the UI cannot use.
+ * it, a malformed annotation view falls back to the default view, and a reward that makes no sense to
+ * the run's score, so one typo never hides a whole vertical or stores what cannot be used.
  */
 export const checkVerticalPlugin = (
   source: string,
@@ -88,7 +102,22 @@ export const checkVerticalPlugin = (
   const checkedFactories = decodeItems(
     factories,
     (item) =>
-      Option.map(decodeFactory(item), (factory): VerticalFactorySpec => {
+      Option.map(decodeFactory(item), (core): VerticalFactorySpec => {
+        /** A setting the factory may opt in to; a wrong one is left out with a warning. */
+        const optIn = <A>(key: string, read: (given: Schema.Json) => Result.Result<A, string>, otherwise: string): A | undefined => {
+          const given = jsonField(item, key);
+          if (given === undefined) return undefined;
+          return Result.match(read(given), {
+            onFailure: (why) => {
+              warnings.push(`${source}: factory ${core.id} ${why}; ${otherwise}`);
+              return undefined;
+            },
+            onSuccess: (value) => value,
+          });
+        };
+        const improve = optIn("improve", (given) => readImprove(given, core.agents), "nothing will propose improvements to it");
+        const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
+        const factory = { ...core, ...(improve ? { improve } : {}), ...(reward ? { reward } : {}) };
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
         return Option.match(decodeView(view), {
@@ -125,74 +154,78 @@ export const checkVerticalPlugin = (
   };
 };
 
-export const registerVerticalPlugin = (
-  db: SqliteDb,
-  plugin: FactorifyVerticalPlugin,
-): Effect.Effect<{ readonly pluginId: string; readonly factoriesCount: number }, ControlPlaneError> =>
-  db.withImmediateTx(() => {
-    const ts = new Date().toISOString();
-    for (const r of plugin.rubrics) {
-      db.raw
-        .prepare(
-          `INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
-             name = excluded.name,
-             version = excluded.version,
-             pass_threshold = excluded.pass_threshold,
-             criteria_json = excluded.criteria_json,
-             updated_at = excluded.updated_at`,
-        )
-        .run(r.id, r.name, r.version, r.passThreshold, r.criteriaJson, ts);
-    }
+/** Write a plugin's rubrics, factories and arms. Joins the caller's transaction. */
+export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): { readonly pluginId: string; readonly factoriesCount: number } => {
+  const ts = new Date().toISOString();
+  for (const r of plugin.rubrics) {
+    db.raw
+      .prepare(
+        `INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           version = excluded.version,
+           pass_threshold = excluded.pass_threshold,
+           criteria_json = excluded.criteria_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(r.id, r.name, r.version, r.passThreshold, r.criteriaJson, ts);
+  }
 
-    for (const f of plugin.factories) {
-      db.raw
-        .prepare(
-          `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, agents_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
-             name = excluded.name,
-             version = excluded.version,
-             output_type = excluded.output_type,
-             default_rubric_id = excluded.default_rubric_id,
-             approval_mode = excluded.approval_mode,
-             auto_approve_min_score = excluded.auto_approve_min_score,
-             plugin_id = excluded.plugin_id,
-             workflow_name = excluded.workflow_name,
-             workflow_version = excluded.workflow_version,
-             agents_json = excluded.agents_json,
-             updated_at = excluded.updated_at`,
-        )
-        .run(
-          f.id,
-          f.name,
-          f.version,
-          f.outputType,
-          f.defaultRubricId,
-          f.approvalMode,
-          f.autoApproveMinScore ?? null,
-          plugin.id,
-          f.workflow.name,
-          f.workflow.version,
-          JSON.stringify(f.agents ?? []),
-          ts,
-        );
-      applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });
-    }
+  for (const f of plugin.factories) {
+    db.raw
+      .prepare(
+        `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, agents_json, reward_json, improve_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           version = excluded.version,
+           output_type = excluded.output_type,
+           default_rubric_id = excluded.default_rubric_id,
+           approval_mode = excluded.approval_mode,
+           auto_approve_min_score = excluded.auto_approve_min_score,
+           plugin_id = excluded.plugin_id,
+           workflow_name = excluded.workflow_name,
+           workflow_version = excluded.workflow_version,
+           agents_json = excluded.agents_json,
+           reward_json = excluded.reward_json,
+           improve_json = excluded.improve_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        f.id,
+        f.name,
+        f.version,
+        f.outputType,
+        f.defaultRubricId,
+        f.approvalMode,
+        f.autoApproveMinScore ?? null,
+        plugin.id,
+        f.workflow.name,
+        f.workflow.version,
+        JSON.stringify(f.agents ?? []),
+        f.reward ? JSON.stringify(f.reward) : null,
+        f.improve ? JSON.stringify(f.improve) : null,
+        ts,
+      );
+    applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });
+  }
 
-    for (const arm of plugin.arms) {
-      db.raw
-        .prepare(
-          `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO NOTHING`,
-        )
-        .run(arm.id, arm.factoryId, arm.slug, arm.status, arm.configJson, ts);
-    }
+  for (const arm of plugin.arms) {
+    db.raw
+      .prepare(
+        `INSERT INTO bandit_arms (id, factory_id, slug, status, config_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .run(arm.id, arm.factoryId, arm.slug, arm.status, arm.configJson, ts);
+  }
 
-    return { pluginId: plugin.id, factoriesCount: plugin.factories.length };
-  });
+  return { pluginId: plugin.id, factoriesCount: plugin.factories.length };
+};
+
+export const registerVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugin): Effect.Effect<ReturnType<typeof writeVerticalPlugin>, ControlPlaneError> =>
+  db.withImmediateTx(() => writeVerticalPlugin(db, plugin));
 
 export interface LoadedVerticalPlugin {
   readonly pluginId: string;

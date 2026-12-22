@@ -17,12 +17,13 @@ import {
   runMigrations,
   runScheduleTicker,
   type SqliteDb,
+  runLocalFileMover,
   sweepControlPlane,
 } from "@tx-agent-kit/application/control-plane";
 import { sendJson } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
-import { handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
+import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
 import { handleTransportRoute } from "./routes-transport";
 import { makeUseCaseRouter } from "./use-case-http";
 import { makeUseCaseMcp } from "./use-case-mcp";
@@ -322,6 +323,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         if (yield* serveUseCase(ctx)) return;
         if (yield* serveMcp(ctx)) return;
         if (yield* handleRunFileUpload(ctx, useCaseDeps, tokens)) return;
+        if (yield* handlePublishedFileRead(ctx, useCaseDeps, tokens)) return;
 
         // Everything else is for operators: docs, live events, media, uploads and the workbench itself.
         if (tokens.operator !== undefined && !isOperatorRequest(ctx.authHeader, tokens)) return yield* operatorRequired();
@@ -376,6 +378,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       : undefined;
 
     const schedulerFiber = yield* runScheduleTicker(useCaseDeps).pipe(Effect.forkDetach);
+    const localFilesFiber = yield* runLocalFileMover(useCaseDeps).pipe(Effect.forkDetach);
 
     yield* Effect.callback<void>((resume) => {
       server.listen(opts.port, opts.host, () => resume(Effect.void));
@@ -391,6 +394,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         Effect.gen(function* () {
           clearInterval(reaperTimer);
           yield* Fiber.interrupt(schedulerFiber);
+          yield* Fiber.interrupt(localFilesFiber);
           if (backupTimer) clearInterval(backupTimer);
           for (const sseRes of Array.from(activeSseResponses)) {
             endSseSafely(sseRes);

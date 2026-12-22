@@ -71,7 +71,7 @@ export const setBanditArmStatus = contract({
 
 export const triggerGepa = contract({
   id: "bandits.triggerGepa",
-  summary: "Add a GEPA candidate arm for a factory from an operator's mutation summary.",
+  summary: "Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/gepa/trigger", successStatus: 201 },
   input: GepaTriggerInputSchema,

@@ -6,10 +6,10 @@ import { Button } from "@wb/components/ui/button";
 import { Textarea } from "@wb/components/ui/textarea";
 import { choiceDetails } from "@wb/domain/arm-agents";
 import { artifactUrl, storedFilename } from "@wb/domain/media";
-import { canRewindTo, doneAgainWith, entryDurationMs, outcomeText, valueText } from "@wb/domain/run-entries";
+import { canRewindTo, criteriaOf, doneAgainWith, entryDurationMs, outcomeText, valueText } from "@wb/domain/run-entries";
 import { fmtBytes, fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { BotIcon, FileIcon, GitBranchIcon, RotateCcwIcon } from "@wb/lib/icons";
+import { BotIcon, CheckIcon, FileIcon, GitBranchIcon, RotateCcwIcon, XIcon } from "@wb/lib/icons";
 
 export const entryKindLabel = (kind: RunEntry["kind"]): string => (kind === "child" ? "child run" : kind);
 
@@ -46,6 +46,7 @@ export const EntryDetail = <Msg>(
   const { artifact, childRunId, outcome } = entry;
   const output = outcomeText(entry);
   const sessionId = actions.sessionOf(entry.name);
+  const criteria = criteriaOf(entry);
 
   const facts: ReadonlyArray<readonly [label: string, value: string | null]> = [
     ["Started", fmtDateTime(entry.startedAt)],
@@ -72,6 +73,21 @@ export const EntryDetail = <Msg>(
             ],
       ),
     ),
+
+    criteria.length > 0
+      ? h.ul.attr("aria-label", "Criteria").class("space-y-1 text-xs").children(
+          criteria.map(({ id, score, passed, evidence }) =>
+            h.li.key(id).attr("data-criterion", id).class("flex items-baseline gap-2").children(
+              h.span.class(`inline-flex shrink-0 items-center gap-1 font-mono ${passed ? "text-emerald-300" : "text-rose-300"}`).children(
+                Icon(h, passed ? CheckIcon : XIcon, { class: "size-3.5 self-center" }),
+                `${passed ? "passed" : "failed"} ${score}`,
+              ),
+              h.span.class("shrink-0 font-mono font-medium").children(id),
+              h.span.class("min-w-0 break-words text-muted-foreground").children(evidence),
+            ),
+          ),
+        )
+      : null,
 
     entry.agents && entry.agents.length > 0
       ? h.ul.attr("aria-label", "Agents").class("space-y-1 text-xs font-mono").children(

@@ -87,10 +87,11 @@ describe("an OpenAI-compatible service", () => {
     const overloaded = (response: ServerResponse) => response.end(data({ error: { message: "overloaded" } }));
     const inStream = await tryTurn(openAiCompatProvider, () => serve(overloaded), "fails");
     expect(await inStream.run()).toMatchObject({ failure: { reason: "rate_limited" } });
-    const unreachable = await tryTurn(openAiCompatProvider, () => serve(SCENES.answers), "answers", { setup: { baseUrl: "http://127.0.0.1:1" } });
+    const unreachable = await tryTurn(openAiCompatProvider, () => serve(SCENES.answers), "answers", { setup: { baseUrl: "http://127.0.0.1:2" } });
     const failure = failureOf(await unreachable.run());
     expect(failure).toMatchObject({ reason: "failed", retryable: true });
-    expect(failure.message).toMatch(/^Request failed/);
+    // The code says why: the runtime's own words are only "fetch failed".
+    expect(failure.message).toMatch(/^Request failed: .*ECONNREFUSED/);
   });
 
   it("reports what the service says it charged", async () => {

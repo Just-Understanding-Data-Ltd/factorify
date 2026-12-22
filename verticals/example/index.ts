@@ -1,4 +1,4 @@
-import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, step, workflow } from "@tx-agent-kit/sdk";
+import { Agent, agent, ArtifactSchema, command, defineFactory, definePlugin, humanReview, judge, publishFile, type RunInfo, step, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Schema } from "effect";
 
 /** The first draft, and at most two more when the check turns one down. */
@@ -14,8 +14,11 @@ const Critic = Agent("critic");
 
 const Facts = Schema.Struct({ facts: Schema.Array(Schema.String) });
 
+/** Judges an article, given with its facts, in a step of this name. */
+type Check = (name: string, work: string, run: RunInfo) => ReturnType<typeof judge>;
+
 /** Research, write, have it judged, wait for a person, publish. The title is all it needs, so it asks for no input. */
-export const article = workflow("example-article", { version: 1, input: Schema.Struct({}) }, (_input, run) =>
+const articleWith = (version: number, judged: Check) => workflow("example-article", { version, input: Schema.Struct({}) }, (_input, run) =>
   Effect.gen(function* () {
     const found = yield* agent("research", {
       agent: Researcher,
@@ -24,8 +27,7 @@ export const article = workflow("example-article", { version: 1, input: Schema.S
     });
     const facts = found.value.facts.join("\n");
 
-    const check = (n: number, text: string) =>
-      judge(`eval-${n}`, { agent: Critic, prompt: `Judge the article against these criteria: ${run.rubric ?? ""}\n\nFacts:\n${facts}\n\nArticle:\n${text}` });
+    const check = (n: number, text: string) => judged(`eval-${n}`, `Facts:\n${facts}\n\nArticle:\n${text}`, run);
 
     const tone = typeof run.arm["tone"] === "string" ? run.arm["tone"] : "direct";
     let n = 1;
@@ -51,6 +53,14 @@ export const article = workflow("example-article", { version: 1, input: Schema.S
   }),
 );
 
+/** The critic judges each criterion of the rubric below, and the score is calculated from that. */
+export const article = articleWith(2, (name, work) => judge(name, { agent: Critic, by: "criterion", prompt: `Judge the article against its facts.\n\n${work}` }));
+
+/** Runs made before version 2 finish as they began, with one score from the critic. Remove it when they have all ended. */
+export const articleV1 = articleWith(1, (name, work, run) =>
+  judge(name, { agent: Critic, prompt: `Judge the article against these criteria: ${run.rubric ?? ""}\n\n${work}` }),
+);
+
 export const plugin = definePlugin({
   id: "example",
   name: "Example Reference Factories",
@@ -62,7 +72,10 @@ export const plugin = definePlugin({
       version: "1.0.0",
       outputType: "text/markdown",
       workflow: article,
+      previousWorkflows: [articleV1],
       agents: [Researcher, Writer, Critic],
+      // Does nothing until [gepa] is enabled in config.toml.
+      improve: { agents: ["writer"], keep: ["Answer with the article alone, in Markdown"] },
       approvalMode: "needs_human_approve",
       autoApproveMinScore: 90,
       rubric: {

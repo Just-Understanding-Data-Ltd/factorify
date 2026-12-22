@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { closeWaitingMessages } from "@tx-agent-kit/agents";
 import { makeAlerts } from "@tx-agent-kit/audit";
-import { resolveRunArm, scoreReward } from "@tx-agent-kit/bandit-arms";
+import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
 import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
 import {
@@ -17,7 +17,9 @@ import {
   finishCancelRequest,
   isSafeRunId,
   pendingCancelRequest,
+  currentAddress,
   recordStepOutput,
+  rewardForPassing,
   nextNotBefore,
   SAFE_RUN_ID_RULE,
   spawnChildRun,
@@ -29,6 +31,7 @@ import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { ExecutionRepo } from "./db/execution-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
+import { adaptQueueLimit, overloadSignal } from "./queue-limit";
 import { fromDomainError } from "./use-case";
 import { completionFailureKind } from "./worker-runtime";
 import { ControlPlaneError, type ChildWorkflowSpawnInput, type QueuePushBody, type WorkerCompleteInput } from "./schemas";
@@ -314,7 +317,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
-        const { alerts, retry } = config();
+        const { alerts, retry, adaptiveQueues } = config();
         const andonThreshold = deps.andonThreshold ?? alerts.andonConsecutiveFailures;
         const ts = new Date().toISOString();
 
@@ -340,7 +343,15 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const failureKind = input.ok ? undefined : completionFailureKind(input.errorSignature);
           const score = input.rubricScore0to100 ?? run.rubric_score;
           const armReward =
-            nextStatus === "passed" ? scoreReward(score) : nextStatus === "failed" && failureKind === "stage" ? 0 : null;
+            nextStatus === "passed"
+              ? rewardForPassing(deps.db.orm, { runId: input.runId, factoryId: run.factory_id, score, endedAt: ts })
+              : nextStatus === "failed" && failureKind === "stage"
+                ? 0
+                : null;
+          const artifactUri =
+            input.artifactUri && input.artifactSha256
+              ? currentAddress(deps.db.orm, { uri: input.artifactUri, sha256: input.artifactSha256 })
+              : input.artifactUri;
           const transition = transitionRun(deps.db.orm, {
             runId: input.runId,
             from: ["running"],
@@ -358,7 +369,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               ...(retryAt === null ? { current_stage: input.stageId } : {}),
               rubric_score: sql`COALESCE(${input.rubricScore0to100 ?? null}, rubric_score)`,
               blocker_count: sql`COALESCE(${input.blockerCount ?? null}, blocker_count)`,
-              final_artifact_uri: sql`COALESCE(${input.artifactUri ?? null}, final_artifact_uri)`,
+              final_artifact_uri: sql`COALESCE(${artifactUri ?? null}, final_artifact_uri)`,
               final_artifact_sha256: sql`COALESCE(${input.artifactSha256 ?? null}, final_artifact_sha256)`,
               last_error: input.ok ? null : (input.errorMessage ?? input.errorSignature ?? "stage_failed"),
               ...(nextStatus === "passed" ? { published_at: ts } : {}),
@@ -454,12 +465,27 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               run.arm_id,
             );
 
+          // One stopped from outside, or refused its spend, says nothing about how much room there is.
+          const saysHowMuch = nextStatus !== "cancelled" && (failureKind === undefined || failureKind === "stage");
+          const signal =
+            adaptiveQueues.enabled && saysHowMuch && !input.ok
+              ? overloadSignal(deps.db.orm, {
+                  runId: input.runId,
+                  signature: input.errorSignature,
+                  message: input.errorMessage,
+                  retryable: input.retryable === true,
+                })
+              : undefined;
+
           let andonTriggered = false;
           let andonSig = "";
           if (input.ok) {
             deps.db.raw
               .prepare(`UPDATE queues SET consecutive_failures = 0, last_failure_sig = NULL, updated_at = ? WHERE id = ?`)
               .run(ts, run.queue_id);
+          } else if (nextStatus === "queued" && signal !== undefined) {
+            // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
+            // counting them would pause the queue before that can help. The last try of each still counts.
           } else if (nextStatus !== "cancelled" && failureKind !== "aborted") {
             // An attempt stopped by a cancellation, a lost lease or a worker restart is not a stage
             // failure, so it never pauses the queue. Repeated spend refusals do: each would fail the
@@ -482,12 +508,25 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               andonSig = sig;
             }
           }
+          const limitChanged = saysHowMuch
+            ? adaptQueueLimit(deps.db.orm, adaptiveQueues, {
+                runId: input.runId,
+                attempt: input.attempt,
+                factoryId: run.factory_id,
+                armId: run.arm_id,
+                queueId: run.queue_id,
+                workerId,
+                at: ts,
+                ended: input.ok ? "passed" : "failed",
+                signal,
+              })
+            : [];
           return {
             kind: "ok" as const,
             run,
             status: nextStatus,
             event: transition.event,
-            relatedEvents: transition.relatedEvents,
+            relatedEvents: [...transition.relatedEvents, ...limitChanged],
             attemptClosed,
             andonTriggered,
             andonSig,
@@ -506,7 +545,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
         const { run, status, event, relatedEvents, attemptClosed, andonTriggered, andonSig } = outcome;
         deps.instrumentation.announce(attemptClosed);
-        // The parent's child settlement and the children's parent-close were recorded with the transition.
+        // The parent's child settlement, the children's parent-close and a new queue limit were recorded with the transition.
         for (const related of relatedEvents) deps.instrumentation.announce(related);
         deps.instrumentation.announce(event);
         deps.bus.emit("run.completed", {

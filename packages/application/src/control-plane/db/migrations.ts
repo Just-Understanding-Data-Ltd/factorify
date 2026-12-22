@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { retireStageRuns } from "@tx-agent-kit/factory-runs";
+import { PLACE_SQL, retireStageRuns } from "@tx-agent-kit/factory-runs";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 
@@ -631,6 +631,10 @@ const FACTORY_RUNS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["spend_cap_millicents", "INTEGER"],
+  // What an adaptive queue's limit (cwnd) goes by: see packages/domains/queues.
+  ["healthy_streak", "INTEGER NOT NULL DEFAULT 0"],
+  ["shrunk_at", "TEXT"],
+  ["last_signal", "TEXT"],
 ];
 
 const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -638,7 +642,13 @@ const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["workflow_name", "TEXT"],
   ["workflow_version", "INTEGER"],
   ["agents_json", "TEXT NOT NULL DEFAULT '[]'"],
+  // Null for a factory that did not opt in: its reward is its score, and nothing proposes changes to it.
+  ["reward_json", "TEXT"],
+  ["improve_json", "TEXT"],
 ];
+
+/** Where a proposed arm came from, as ArmProposalSchema JSON; null for every other arm. */
+const BANDIT_ARMS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["proposal_json", "TEXT"]];
 
 const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["workflows_json", "TEXT NOT NULL DEFAULT '[]'"]];
 
@@ -694,6 +704,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_service_accounts_token ON service_accounts
 const POST_MIGRATION_INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_runs_parent ON factory_runs(parent_run_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_runs_root ON factory_runs(root_run_id, depth ASC, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_runs_id_nocase ON factory_runs(id COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_artifacts_place ON artifacts(${PLACE_SQL});
 CREATE INDEX IF NOT EXISTS idx_runs_claimable ON factory_runs(status, not_before);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_signals_request
   ON workflow_signals(run_id, request_id) WHERE request_id IS NOT NULL;
@@ -753,6 +765,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "bandit_arms", BANDIT_ARMS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);

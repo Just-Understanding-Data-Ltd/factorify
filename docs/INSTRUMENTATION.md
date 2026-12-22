@@ -66,9 +66,12 @@
         "queue_paused",
         "queue_resumed",
         "queue_draining",
+        "queue_limit_changed",
         "andon_triggered",
         "session_upserted",
         "gepa_candidate_created",
+        "gepa_candidate_refused",
+        "gepa_proposal_skipped",
         "bandit_arm_selected",
         "bandit_arm_created",
         "bandit_drift_decayed",
@@ -101,6 +104,7 @@
         "schedule_deleted",
         "agent_stream_item",
         "run_history_pruned",
+        "local_files_moved",
         "run_attempt_closed"
       ]
     },

@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@tx-agent-kit/factories": "workspace:*",
+    "@tx-agent-kit/testing": "workspace:*",
     "esbuild": "^0.27.0"
   }
 }

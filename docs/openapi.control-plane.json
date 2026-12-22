@@ -2108,17 +2108,19 @@
               }
             ]
           },
-          "slug": {
-            "type": "string"
-          },
-          "mutationSummary": {
-            "type": "string"
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "factoryId",
-          "slug",
-          "mutationSummary"
+          "factoryId"
         ],
         "additionalProperties": true
       },
@@ -2550,9 +2552,12 @@
               "queue_paused",
               "queue_resumed",
               "queue_draining",
+              "queue_limit_changed",
               "andon_triggered",
               "session_upserted",
               "gepa_candidate_created",
+              "gepa_candidate_refused",
+              "gepa_proposal_skipped",
               "bandit_arm_selected",
               "bandit_arm_created",
               "bandit_drift_decayed",
@@ -2585,6 +2590,7 @@
               "schedule_deleted",
               "agent_stream_item",
               "run_history_pruned",
+              "local_files_moved",
               "run_attempt_closed"
             ]
           },
@@ -5181,8 +5187,8 @@
         "tags": [
           "Queues"
         ],
-        "summary": "List all queues with TCP AIMD cwnd, ssthresh, and Andon failure counters",
-        "description": "Returns queue concurrency windows and pause/drain status.",
+        "summary": "List all queues with how much runs now, how much may, and Andon failure counters",
+        "description": "`running` runs of at most `limit` may run at once. With `[adaptive_queues]` on, `adapting` is true, `limit` moves between `min_concurrency` and `max_concurrency`, and `last_signal` says why it last came down. Otherwise `limit` is `max_concurrency`.",
         "security": [
           {
             "operatorBearer": []
@@ -6574,8 +6580,8 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Manually trigger GEPA reflective candidate arm creation (also GET /v1/bandits)",
-        "description": "Auto-trigger is OFF by default; always creates candidate arms without mutating live prompts.",
+        "summary": "Ask an agent for better instructions for one of a factory's agents (GEPA)",
+        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider.",
         "security": [
           {
             "operatorBearer": []
@@ -7727,6 +7733,70 @@
             "in": "query",
             "required": false,
             "description": "The attempt the worker claimed (required)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "401": {
+            "description": "Missing or invalid worker Bearer token"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/workers/{workerId}/runs/{runId}/published-file": {
+      "get": {
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Read a published file by the file:// address a step was given",
+        "description": "For the worker that holds the run's attempt. The address may name a file of any run, and still works after the file has moved from the artifacts folder to R2.",
+        "security": [
+          {
+            "workerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "required": false,
+            "description": "The attempt the worker claimed (required)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uri",
+            "in": "query",
+            "required": false,
+            "description": "The file:// address of the published file (required)",
             "schema": {
               "type": "string"
             }

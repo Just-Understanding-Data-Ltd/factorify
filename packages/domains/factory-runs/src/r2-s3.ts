@@ -1,5 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
-import { openAsBlob } from "node:fs";
+import { createReadStream, openAsBlob } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import { Data, Effect } from "effect";
 
 export interface R2S3Config {
@@ -27,6 +28,16 @@ const hmacSha256 = (key: Buffer | string, data: string): Buffer =>
 
 export const sha256Hex = (data: Buffer | string): string =>
   createHash("sha256").update(data).digest("hex");
+
+/** The hash of a file of any size, read a piece at a time. Fails with what went wrong. */
+export const sha256OfFile = (path: string): Effect.Effect<string, string> =>
+  Effect.tryPromise({
+    try: (signal) => {
+      const hash = createHash("sha256");
+      return pipeline(createReadStream(path), hash, { signal }).then(() => hash.digest("hex"));
+    },
+    catch: (err) => String(err),
+  });
 
 const encodeRfc3986 = (str: string): string =>
   encodeURIComponent(str).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -151,8 +162,12 @@ export const putR2Buffer = (params: {
     return { key: params.key, uri: `r2://${params.cfg.bucket}/${params.key}`, sha256, bytes: params.body.byteLength };
   });
 
-/** The slowest upload worth waiting for, on top of the usual timeout. */
-const MIN_UPLOAD_BYTES_PER_MS = 500;
+/** The slowest transfer worth waiting for, on top of the usual timeout. */
+const MIN_BYTES_PER_MS = 500;
+
+/** Stops a request that moves `bytes` when it is interrupted or takes far too long. */
+const transferSignal = (interrupted: AbortSignal, bytes: number): AbortSignal =>
+  AbortSignal.any([interrupted, AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS + Math.ceil(bytes / MIN_BYTES_PER_MS))]);
 
 /**
  * Upload a file without reading it into memory. `sha256` and `bytes` are what the caller measured;
@@ -182,7 +197,7 @@ export const putR2File = (params: {
             method: "PUT",
             headers: req.headers,
             body,
-            signal: AbortSignal.any([interrupted, AbortSignal.timeout(DEFAULT_R2_TIMEOUT_MS + Math.ceil(params.bytes / MIN_UPLOAD_BYTES_PER_MS))]),
+            signal: transferSignal(interrupted, params.bytes),
           }),
         ),
       catch: (err) => new R2S3Error({ operation: "PUT", message: err instanceof Error ? err.message : String(err) }),
@@ -190,6 +205,32 @@ export const putR2File = (params: {
     void res.body?.cancel().catch(() => undefined);
     if (!res.ok) return yield* new R2S3Error({ operation: "PUT", message: `R2 PUT returned HTTP ${res.status}` });
     return { key: params.key, uri: `r2://${params.cfg.bucket}/${params.key}` };
+  });
+
+/**
+ * The hash of the bytes R2 gives back for a key, or undefined when it has no such object. `bytes` is
+ * the size it should have, which sets how long the download may take.
+ */
+export const sha256OfR2Object = (params: {
+  readonly cfg: R2S3Config;
+  readonly key: string;
+  readonly bytes: number;
+}): Effect.Effect<string | undefined, R2S3Error> =>
+  Effect.gen(function* () {
+    const req = buildR2SignedRequest({ cfg: params.cfg, method: "GET", key: params.key });
+    const hash = createHash("sha256");
+    const status = yield* Effect.tryPromise({
+      try: (interrupted) =>
+        fetch(req.url, { headers: req.headers, signal: transferSignal(interrupted, params.bytes) }).then((res) =>
+          res.ok && res.body
+            ? res.body.pipeTo(new WritableStream({ write: (chunk) => void hash.update(chunk) })).then(() => 200)
+            : (res.body?.cancel() ?? Promise.resolve()).then(() => res.status),
+        ),
+      catch: (err) => new R2S3Error({ operation: "GET", message: err instanceof Error ? err.message : String(err) }),
+    });
+    if (status === 200) return hash.digest("hex");
+    if (status === 404) return undefined;
+    return yield* new R2S3Error({ operation: "GET", message: `R2 GET returned HTTP ${status}` });
   });
 
 /** Stream R2 GET or HEAD response without buffering full MP4s into RAM (headers-only timeout so long video streams never cut off). */

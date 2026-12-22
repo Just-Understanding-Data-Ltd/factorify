@@ -5,6 +5,7 @@
 import { Cause, Clock, type Duration, Effect, Schedule } from "effect";
 import type { ScheduleTriggerOutcome } from "@tx-agent-kit/factories";
 import { pruneClosedRunHistory, timeOutExpiredRuns } from "@tx-agent-kit/factory-runs";
+import { sweepProposals } from "./gepa";
 import type { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 
@@ -146,6 +147,7 @@ const MAINTENANCE_SWEEPS: ReadonlyArray<readonly [string, MaintenanceSweep]> = [
   ["expire stale OAuth sign-ins", expireStaleOAuthFlows],
   ["prune closed-run history", pruneClosedRunHistoryDaily],
   ["time out overdue runs", timeOutOverdueRuns],
+  ["GEPA proposals", sweepProposals],
 ];
 
 /** Run every periodic sweep as of `now`. The server calls it on each heartbeat interval. */

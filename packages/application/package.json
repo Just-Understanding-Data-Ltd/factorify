@@ -20,6 +20,7 @@
     "@tx-agent-kit/factories": "workspace:*",
     "@tx-agent-kit/factory-runs": "workspace:*",
     "@tx-agent-kit/hosts": "workspace:*",
+    "@tx-agent-kit/optimizer": "workspace:*",
     "@tx-agent-kit/provider-core": "workspace:*",
     "@tx-agent-kit/provider-registry": "workspace:*",
     "@tx-agent-kit/queues": "workspace:*",
@@ -29,5 +30,8 @@
     "@tx-agent-kit/spend": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@tx-agent-kit/testing": "workspace:*"
   }
 }

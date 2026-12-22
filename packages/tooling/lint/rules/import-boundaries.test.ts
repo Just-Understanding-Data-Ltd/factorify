@@ -35,6 +35,7 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
     { filename: app, code: "import { createWorker } from '@tx-agent-kit/worker';" },
     { filename: worker, code: "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker'; import { StepError } from '@tx-agent-kit/sdk'; import { runWorkflow } from '@tx-agent-kit/sdk/engine'; import { boundedTurn } from '@tx-agent-kit/provider-core'; import { runProcess } from '@tx-agent-kit/provider-core/node'; import { AGENT_PROVIDERS } from '@tx-agent-kit/provider-registry';" },
     { filename: domain, code: "import { PROVIDER_CATALOG } from '@tx-agent-kit/provider-registry/catalog'; import { ProviderModelSchema } from '@tx-agent-kit/provider-core/model';" },
+    { filename: domain, code: "import { RewardFormulaSchema } from '@tx-agent-kit/sdk/factory-settings';" },
     { filename: browser, code: "import { AgentSettings } from '@tx-agent-kit/sdk/settings';" },
     { filename: browser, code: "import { AGENT_PROTOCOLS } from '@tx-agent-kit/provider-registry/catalog'; import { ProviderModelSchema } from '@tx-agent-kit/provider-core/model';" },
     { filename: claude, code: "import { spawn } from 'node:child_process'; import { chosenModel } from '@tx-agent-kit/provider-core'; import { cliProvider } from '@tx-agent-kit/provider-core/node'; import { claudeInfo } from './info';" },

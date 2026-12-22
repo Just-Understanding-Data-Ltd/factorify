@@ -61,7 +61,11 @@ the only app edits are wiring (the maintenance sweep call and the worker consumi
   renewLease moves here from enterprise-repo.ts (INV-DISPATCH-002..009).
 - packages/domains/queues/src/control-plane-queues.ts: queueAdmitsClaim(db, queueId, { dayStartIso, perRunCapMillicents }):
   active, running runs below max_concurrency, today's billed spend below spend_cap_millicents
-  (INV-DISPATCH-008).
+  (INV-DISPATCH-008). With adaptive queues on, below the queue's own limit instead, which
+  adjustQueueLimit moves by the rules in adaptive.ts (INV-DISPATCH-032 to 035).
+- packages/application/src/control-plane/queue-limit.ts: adaptQueueLimit, called where an attempt
+  ends (queues-andon.ts, run-workflow), reads what the attempt says and records the change. overloadSignal says
+  which failures are an overload, for the limit and for the queue's pause (INV-DISPATCH-036).
 - packages/domains/hosts/src/worker-registry.ts: workerClaimProfile(db, workerId): status, registered
   capabilities, max_concurrency and the number of running leases it holds (INV-DISPATCH-006, 007).
 - packages/application/src/control-plane/run-workflow: when a run is left for another worker, what
@@ -187,6 +191,11 @@ is dropped, renamed or made NOT NULL.
 | INV-DISPATCH-029 | A webhook delivery whose signature covers only its body shall be taken once per trigger, whatever delivery id its headers claim, and one whose signature covers `<delivery id>.<body>` once per delivery id. What a signature covers shall be taken once however it is split into an id and a body, so that a captured delivery cannot be replayed. An operator's test shall not use up a real delivery. (webhooks) | integration_test | packages/application/src/control-plane/db/webhook-triggers.test.ts |
 | INV-DISPATCH-030 | If a caller sends an event that records what the control plane itself did (a run's transitions, resets, cancel requests and attempts, or a retention pass), then the control plane shall refuse it: retry limits, execution timeouts and retention are decided by those events. (events) | integration_test | packages/application/src/control-plane/use-cases/operations.test.ts |
 | INV-DISPATCH-031 | While a per-run spend cap is enforced, the control plane shall count what the running runs may still spend under it against the daily cap and against their queue's cap when a worker claims, so that runs claimed together cannot pass those caps together; at most the last run claimed can pass one. (workers) | integration_test | packages/application/src/control-plane/run-workflow/spend-caps.test.ts |
+| INV-DISPATCH-032 | While queues are adaptive, the control plane shall keep each queue's limit between its min_concurrency (at least 1) and its max_concurrency, whatever runs report and however the bounds change, and shall lease a run only while fewer of the queue's runs than that limit are running. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-033 | While adaptive queues are switched off, the control plane shall admit runs up to max_concurrency and shall leave every queue's limit, streak, cooldown and last signal as they are. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-034 | When runs that were claimed before a queue's limit last came down fail with a congestion signal, or any run does within the cooldown, the control plane shall not lower the limit again. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-035 | When an attempt ends, the control plane shall adjust its queue's limit at most once, in the transaction that ends the attempt, however often its end is reported, and shall not lower it when a run fails with what its child run failed with. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
+| INV-DISPATCH-036 | While queues are adaptive, the control plane shall not count a failed attempt that says the outside is overloaded towards pausing its queue, nor take it for the end of another failure, when its run will be tried again; a run that fails for good shall count. (queues) | integration_test | packages/application/src/control-plane/run-workflow/adaptive-queues.test.ts |
 
 ## Failure Modes
 

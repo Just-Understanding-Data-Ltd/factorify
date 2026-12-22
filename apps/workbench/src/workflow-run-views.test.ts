@@ -107,6 +107,11 @@ describe("a run's page", () => {
       .expect(attr("href", /draft\.md/)).toHaveText(/draft\.md · text\/markdown · 2/);
   });
 
+  it("shows what the run earned its arm, once it has", () => {
+    open(workflowRunData(article, { run: { status: "passed", rubric_score: 80, arm_reward: 0.625 } })).expect(text("Arm Reward")).toExist().expect(text("0.63")).toExist();
+    open(waiting).expect(text("Arm Reward")).toBeAbsent();
+  });
+
   it("shows whom a step asked, on which instance and with which model and settings", () => {
     const agents = [
       { agent: "writer", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true, contextWindow: "1m" } },
@@ -117,6 +122,24 @@ describe("a run's page", () => {
       .click(row("write@1"))
       .expect(attr("data-agent-choice", "writer")).toHaveText(/writer.*claude-work.*opus.*reasoning high.*fastMode on.*contextWindow 1m/)
       .expect(attr("data-agent-choice", "")).toHaveText(/unnamed agent.*codex.*default model/);
+  });
+
+  it("lists how each criterion did under an eval that was judged by criterion", () => {
+    const criteria = [
+      { id: "true", score: 100, passed: true, evidence: "All sourced" },
+      { id: "clear", score: 40, passed: false, evidence: "Too many terms" },
+    ];
+    const evals = [
+      entry("eval-1", 1, 2, { kind: "eval", score: 80, blockers: 0, outcome: { ok: true, value: { score: 80, blockers: 0, note: "", passed: true, criteria } } }),
+      entry("eval-2", 3, 4, { kind: "eval", score: 90, blockers: 0, outcome: { ok: true, value: { score: 90, blockers: 0, note: "", passed: true } } }),
+    ];
+    open(workflowRunData(evals))
+      .click(row("eval-1@1"))
+      .expect(attr("data-criterion", "true")).toHaveText(/passed 100.*true.*All sourced/)
+      .expect(attr("data-criterion", "clear")).toHaveText(/failed 40.*clear.*Too many terms/)
+      .click(row("eval-1@1"))
+      .click(row("eval-2@3"))
+      .expect(attr("data-criterion")).toBeAbsent();
   });
 
   it("shows why an entry failed", () => {

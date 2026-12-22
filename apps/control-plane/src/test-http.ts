@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sweepControlPlane } from "@tx-agent-kit/application/control-plane";
+import { makeLocalFileMover, sweepControlPlane } from "@tx-agent-kit/application/control-plane";
 import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";
@@ -113,7 +113,9 @@ export const testServers = () => {
     cleanups.push(close);
     /** What the server does by itself every few seconds. */
     const sweep = Effect.suspend(() => sweepControlPlane(srv, new Date()));
-    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close, sweep };
+    /** One pass over the files on its disk, as if it were `at`. */
+    const moveFiles = (at: Date) => Effect.runPromise(makeLocalFileMover(srv)(at));
+    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, close, sweep, moveFiles };
   };
 
   return { boot, tempDir };

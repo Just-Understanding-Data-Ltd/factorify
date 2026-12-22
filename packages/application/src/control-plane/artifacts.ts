@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, type RunArtifact, sha256Hex } from "@tx-agent-kit/factory-runs";
+import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, mimeTypeOf, publishedFileAt, publishedPath, publishedR2Key, type RunArtifact, sha256Hex } from "@tx-agent-kit/factory-runs";
 import { putR2Buffer, type R2S3Config } from "./adapters";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
@@ -23,20 +23,6 @@ export interface LocatedArtifact {
 
 const SIBLING_FILENAME = /^[a-zA-Z0-9._-]{1,80}\.(png|jpg|jpeg|webp|gif|mp4|webm|mp3|wav|json|md)$/;
 
-const SIBLING_MIME: Readonly<Record<string, string>> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mp3": "audio/mpeg",
-  ".wav": "audio/wav",
-  ".json": "application/json",
-  ".md": "text/markdown",
-};
-
 const decodeProbeItems = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Struct({ filename: Schema.optional(Schema.String) }))));
 
 /**
@@ -44,7 +30,7 @@ const decodeProbeItems = Schema.decodeUnknownOption(Schema.fromJsonString(Schema
  * core-media-probe has named them, from the folder of the attempt that was running when it did.
  */
 const findSibling = (
-  deps: Pick<ControlPlaneDeps, "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
   runId: string,
   filename: string,
 ): Effect.Effect<LocatedArtifact | undefined, ControlPlaneError> =>
@@ -62,13 +48,7 @@ const findSibling = (
       .filter((each) => each.activity_kind === ATTEMPT_ACTIVITY_KIND && each.started_at !== null && each.started_at <= probe.created_at)
       .at(-1);
     if (!during) return undefined;
-    const mimeType = SIBLING_MIME[filename.slice(filename.lastIndexOf(".")).toLowerCase()] ?? "text/markdown";
-    const stored = [runId, `attempt-${during.attempt}`, filename];
-    const path = join(deps.artifactsRoot, ...stored);
-    // A worker without R2 may still share the artifacts folder of a control plane that has it.
-    return deps.r2Config && !existsSync(path)
-      ? { mimeType, source: { kind: "r2", cfg: deps.r2Config, key: ["runs", ...stored].join("/") } }
-      : { mimeType, source: yield* containedLocalFile(deps.artifactsRoot, path) };
+    return { mimeType: mimeTypeOf(filename), source: yield* locatePublishedPath(deps, join(deps.artifactsRoot, runId, `attempt-${during.attempt}`, filename)) };
   });
 
 /**
@@ -91,6 +71,43 @@ const containedLocalFile = (
     return { kind: "local", path: realTarget, size: statSync(realTarget).size };
   });
 
+/**
+ * A file whose record says it is in R2. Without the settings that reach it, the file is not lost but the
+ * control plane is set up wrongly, so this is an error of the server: a worker tries again later.
+ */
+const recordedInR2 = (
+  r2Config: R2S3Config | undefined,
+  { uri, storage_key }: Pick<RunArtifact, "uri" | "storage_key">,
+): Effect.Effect<Extract<ArtifactSource, { readonly kind: "r2" }>, ControlPlaneError> => {
+  const unreachable = (why: string) => Effect.fail(new ControlPlaneError({ code: "external_error", message: `The file is in R2 at ${uri}, and this control plane ${why}` }));
+  if (!r2Config) return unreachable("has no R2 settings");
+  if (uri.startsWith("r2://") && !uri.startsWith(`r2://${r2Config.bucket}/`)) return unreachable(`uses another bucket, ${r2Config.bucket}`);
+  return Effect.succeed({ kind: "r2", cfg: r2Config, key: storage_key });
+};
+
+/**
+ * Where the bytes of a published file are now: at its local path, or in R2 once they have moved there.
+ * What a run's journal saved keeps the `file://` address for good, and a database restored from a
+ * backup has it again. A worker without R2 may also share the folder of a control plane that has it.
+ */
+export const locatePublishedPath = (
+  { runArtifacts, artifactsRoot, r2Config }: Pick<ControlPlaneDeps, "runArtifacts" | "artifactsRoot" | "r2Config">,
+  localPath: string,
+): Effect.Effect<Exclude<ArtifactSource, { readonly kind: "record" }>, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const published = existsSync(localPath) ? undefined : publishedFileAt(localPath);
+    if (published) {
+      const moved = yield* runArtifacts.inR2(published).pipe(Effect.mapError(fromDomainError));
+      if (moved) return yield* recordedInR2(r2Config, moved);
+      if (r2Config) return { kind: "r2", cfg: r2Config, key: publishedR2Key(published) } as const;
+      return yield* new ControlPlaneError({
+        code: "not_found",
+        message: `${publishedPath(published)} is not in the artifacts folder, and this control plane has no R2 settings to look for it there`,
+      });
+    }
+    return yield* containedLocalFile(artifactsRoot, localPath);
+  });
+
 /** Find a run's artifact by filename and where its bytes may be served from. */
 export const locateRunArtifact = (
   deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
@@ -109,11 +126,9 @@ export const locateRunArtifact = (
     }
     const mimeType = artifact.mime_type;
     if (artifact.uri.startsWith("file://")) {
-      return { mimeType, source: yield* containedLocalFile(deps.artifactsRoot, artifact.uri.slice("file://".length)) };
+      return { mimeType, source: yield* locatePublishedPath(deps, artifact.uri.slice("file://".length)) };
     }
-    if (artifact.backend === "cloudflare-r2" && deps.r2Config) {
-      return { mimeType, source: { kind: "r2", cfg: deps.r2Config, key: artifact.storage_key } };
-    }
+    if (artifact.backend === "cloudflare-r2") return { mimeType, source: yield* recordedInR2(deps.r2Config, artifact) };
     return { mimeType, source: { kind: "record", artifact } };
   });
 

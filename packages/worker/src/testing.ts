@@ -2,7 +2,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
-import { ArtifactSchema, type WorkflowRef } from "@tx-agent-kit/sdk";
+import { type Agent, ArtifactSchema, type Improve, type RubricCriterion, type WorkflowRef } from "@tx-agent-kit/sdk";
+import type { fakeR2Config } from "@tx-agent-kit/testing/testing";
 import { Effect, Fiber, Schedule, Schema } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { createWorker, type WorkerOptions } from "./create-worker";
@@ -32,6 +33,7 @@ const Entries = Schema.Struct({
       attempt: Schema.Number,
       workerId: Schema.NullOr(Schema.String),
       costMillicents: Schema.NullOr(Schema.Number),
+      score: Schema.NullOr(Schema.Number),
       startedAt: Schema.String,
       finishedAt: Schema.NullOr(Schema.String),
       artifact: Schema.NullOr(ArtifactSchema),
@@ -47,6 +49,10 @@ export interface LabFactory {
   readonly previousWorkflows?: ReadonlyArray<WorkflowRef>;
   readonly approvalMode?: "needs_human_approve" | "auto_approve";
   readonly autoApproveMinScore?: number;
+  readonly agents?: ReadonlyArray<Agent>;
+  readonly improve?: Improve;
+  /** Of the rubric that all the factories of a plugin share. */
+  readonly criteria?: ReadonlyArray<RubricCriterion>;
 }
 
 type RunningWorker = Fiber.Fiber<never, { readonly message: string }>;
@@ -69,7 +75,7 @@ export const e2e = () => {
       id: "lab",
       name: "Lab",
       version: "1",
-      rubrics: [{ id: "rb", name: "R", version: "1", passThreshold: 80, criteriaJson: "[]" }],
+      rubrics: [{ id: "rb", name: "R", version: "1", passThreshold: 80, criteriaJson: JSON.stringify(factories.flatMap(({ criteria = [] }) => criteria)) }],
       factories: factories.map(({ workflow: { name, version }, ...factory }) => ({
         name: factory.id,
         version: "1",
@@ -86,11 +92,11 @@ export const e2e = () => {
   };
 
   /** A control plane with these verticals. A `dir` used before is one that starts again on the same database. */
-  const openLab = async (verticalsDir: string, options: { readonly dir?: string; readonly config?: string } = {}) => {
+  const openLab = async (verticalsDir: string, options: { readonly dir?: string; readonly config?: string; readonly r2Config?: typeof fakeR2Config } = {}) => {
     const dir = options.dir ?? tempDir();
     // Tries again at once, not after 30 seconds, unless the test is about that.
     writeFileSync(join(dir, "config.toml"), options.config ?? "[retry]\ninitial_interval_sec = 0\n");
-    const { srv, base, close, sweep } = await boot({ dir, verticalsDir, workerBearerToken: WORKER_TOKEN });
+    const { srv, base, close, sweep, moveFiles } = await boot({ dir, verticalsDir, workerBearerToken: WORKER_TOKEN, ...(options.r2Config ? { r2Config: options.r2Config } : {}) });
     /** What the control plane does by itself every few seconds: ring timers and take back lapsed leases. */
     const sweeping = Effect.runFork(Effect.repeat(sweep, Schedule.spaced("100 millis")));
     const stopSweeping = () => Effect.runPromise(Fiber.interrupt(sweeping));
@@ -134,6 +140,7 @@ export const e2e = () => {
         const { uri } = must(artifacts.find((artifact) => artifact.sha256 === sha256), "the published file");
         return (await fetch(`${base}/v1/artifacts/${runId}/${uri.split("/").at(-1)}`)).text();
       },
+      moveFiles,
       /** The run's lease has run out, as when its worker has said nothing for longer than the lease lasts. */
       lapse: async (runId: string) => {
         srv.db.raw.prepare(`UPDATE factory_runs SET lease_expires_at = ? WHERE id = ?`).run(new Date(Date.now() - 1).toISOString(), runId);

@@ -1,5 +1,6 @@
 import { Data, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
+import type { Improve, RewardFormula } from "@tx-agent-kit/sdk/factory-settings";
 import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 import { AgentSchema } from "@tx-agent-kit/sdk/settings";
 import { AgentProtocolSchema } from "./schemas-execution";
@@ -206,9 +207,10 @@ export * from "./schemas-execution";
 
 export const GepaTriggerInputSchema = Schema.Struct({
   factoryId: Schema.String,
+  /** The arm to improve; by default the best one that is active. */
   parentArmId: Schema.optional(Schema.String),
-  slug: Schema.String,
-  mutationSummary: Schema.String,
+  /** One of the factory's `improve.agents`; by default they take turns. */
+  agent: Schema.optional(Schema.String),
 });
 export type GepaTriggerInput = typeof GepaTriggerInputSchema.Type;
 
@@ -276,7 +278,7 @@ export interface SseEvent {
   readonly payload: Readonly<Record<string, string | number | boolean | null>>;
 }
 
-/** A vertical factory without its optional annotation view, which is checked on its own. */
+/** A vertical factory without its annotation view, reward and improve, which are checked on their own. */
 export const VerticalFactoryCoreSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -293,6 +295,9 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
 
 export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
   readonly defaultAnnotationView?: AnnotationViewConfig;
+  /** Opt-in: what a run earns its arm, from its score and from metrics. */
+  readonly reward?: RewardFormula;
+  readonly improve?: Improve;
 };
 
 export const VerticalRubricSpecSchema = Schema.Struct({

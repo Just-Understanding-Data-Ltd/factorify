@@ -137,11 +137,12 @@ export const claimRun = useCase({
   deps: ["execRepo", "instrumentation", "configStore"],
   run: (deps, { workerId, available }) =>
     Effect.gen(function* () {
-      const { spend, workers } = deps.configStore.getConfig();
+      const { spend, workers, adaptiveQueues } = deps.configStore.getConfig();
       const claimed = yield* deps.execRepo.claimNextRun(workerId, {
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
         dailySpendCapMillicents: spend.enforced ? spend.dailyUtcMaxMillicents : null,
         perRunCapMillicents: spend.enforced ? spend.perRunMaxMillicents : null,
+        adaptiveQueues: adaptiveQueues.enabled,
         available,
         now: new Date(),
       });

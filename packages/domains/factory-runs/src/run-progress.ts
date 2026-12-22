@@ -141,21 +141,7 @@ export const recordRunScore = (
   db.run(sql`UPDATE factory_runs SET rubric_score = ${verdict.score}, blocker_count = ${verdict.blockers}, updated_at = ${verdict.at} WHERE id = ${verdict.runId}`);
 };
 
-const ScoredRunRows = Schema.Array(Schema.Struct({ earned: Schema.NullOr(Schema.Number) }));
-
-/**
- * Score a run after the fact, without touching its status. `reward` is what its arm earns with that
- * score, if the run passed. Gives by how much the arm's reward changes. Joins the caller's transaction.
- */
-export const rescoreRun = (
-  db: ControlPlaneSqlite,
-  run: { readonly runId: string; readonly score: number; readonly reward: number; readonly at: string },
-): number => {
-  const [row] = Schema.decodeUnknownSync(ScoredRunRows)(
-    db.all(sql`SELECT CASE WHEN status = 'passed' THEN arm_reward END AS earned FROM factory_runs WHERE id = ${run.runId}`),
-  );
-  const earned = row?.earned ?? null;
-  db.run(sql`UPDATE factory_runs SET rubric_score = ${run.score}, arm_reward = ${earned === null ? sql`arm_reward` : run.reward}, updated_at = ${run.at}
-    WHERE id = ${run.runId}`);
-  return earned === null ? 0 : run.reward - earned;
+/** Score a run after the fact, without touching its status or its blockers. */
+export const rescoreRun = (db: ControlPlaneSqlite, run: { readonly runId: string; readonly score: number; readonly at: string }): void => {
+  db.run(sql`UPDATE factory_runs SET rubric_score = ${run.score}, updated_at = ${run.at} WHERE id = ${run.runId}`);
 };

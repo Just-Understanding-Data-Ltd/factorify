@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { constants } from "node:os";
 import { Effect } from "effect";
 import type { AgentProcess } from "./contract";
 import { AGENT_KILL_GRACE_MS, spawnUnlessAborted } from "./stop";
@@ -8,7 +9,7 @@ const MAX_STDERR_CHARS = 4000;
 const LAST_OUTPUT_MS = 1_000;
 
 export interface ProcessEnd {
-  /** Null when the program could not be started. */
+  /** Null when the program could not be started; 128 and the signal for one that a signal ended, as in a shell. */
   readonly exitCode: number | null;
   readonly timedOut: boolean;
   /** The end of what it wrote to stderr, or why it did not start. */
@@ -130,7 +131,7 @@ export const runProcess = (run: {
     child.on("exit", () => {
       leftBehind = setTimeout(() => stopChild(child), LAST_OUTPUT_MS);
     });
-    child.on("close", (code) => end(code ?? 1, stderr));
+    child.on("close", (code, signal) => end(code ?? (signal === null ? 1 : 128 + constants.signals[signal]), stderr));
 
     // Whoever interrupted this may let go of the job next, so wait until the program has gone.
     return Effect.callback<void>((stopped) => {

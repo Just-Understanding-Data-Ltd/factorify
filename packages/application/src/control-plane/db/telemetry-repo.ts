@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Effect, Schema } from "effect";
+import { PROPOSAL_FACTORY_ID } from "@tx-agent-kit/optimizer";
 import { type AnnotationCreateInput, ControlPlaneError } from "../schemas";
 import { AnnotationRow, BanditArmRow, FactoryRow, RubricRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
@@ -22,7 +23,8 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
 
   return {
-    listFactories: () => db.all(FactoryRow, `SELECT * FROM factories ORDER BY id`),
+    /** The factories people work with: not the built-in one that carries out GEPA proposals. */
+    listFactories: () => db.all(FactoryRow, `SELECT * FROM factories WHERE id <> ? ORDER BY id`, [PROPOSAL_FACTORY_ID]),
 
     getFactory: (id: string) => db.get(FactoryRow, `SELECT * FROM factories WHERE id = ?`, [id]),
 
@@ -118,31 +120,6 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
         .pipe(
           Effect.flatMap(() => db.get(BanditArmRow, `SELECT * FROM bandit_arms WHERE id = ?`, [id])),
         );
-    },
-
-    createCandidateArm: (params: {
-      readonly factoryId: string;
-      readonly slug: string;
-      readonly parentArmId?: string;
-      readonly optimizer: string;
-      readonly configJson: string;
-    }) => {
-      const id = `arm_${randomUUID().slice(0, 12)}`;
-      return db
-        .run(
-          `INSERT INTO bandit_arms (id, factory_id, slug, status, parent_arm_id, optimizer, config_json, updated_at)
-           VALUES (?, ?, ?, 'candidate', ?, ?, ?, ?)`,
-          [
-            id,
-            params.factoryId,
-            params.slug,
-            params.parentArmId ?? null,
-            params.optimizer,
-            params.configJson,
-            nowIso(),
-          ],
-        )
-        .pipe(Effect.map(() => ({ id, status: "candidate" as const })));
     },
 
     updateBanditArmStatus: (armId: string, status: "active" | "candidate" | "retired") =>

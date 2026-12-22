@@ -6,7 +6,7 @@ const QueueIdInput = Schema.Struct({ queueId: Schema.String });
 
 export const listQueues = contract({
   id: "queues.list",
-  summary: "List every queue with its concurrency window, status and spend cap.",
+  summary: "List every queue: how many of its runs run now and how many may (limit), whether that limit adapts, its status and spend cap.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/queues" },
   input: Schema.Struct({}),
