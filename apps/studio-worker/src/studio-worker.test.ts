@@ -697,6 +697,100 @@ describe("agent turn stop", () => {
   }, 20_000);
 });
 
+describe("agent turns by provider", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  const message = (session_id: string, turn_index: number, role: string, content_text: string) => ({
+    id: `${session_id}-${turn_index}-${role}`,
+    session_id,
+    stage_id: "build",
+    turn_index,
+    role,
+    mode: "normal",
+    content_text,
+    attachments_json: "[]",
+  });
+  const session = (session_id: string, protocol: string, extra: object = {}) => ({
+    session_id,
+    protocol,
+    provider_id: protocol,
+    native_session_id: null,
+    ...extra,
+  });
+
+  it("report a CLI that exits before reading its prompt, instead of crashing with EPIPE", async () => {
+    // Far larger than a pipe buffer, so the write is still pending when the CLI exits.
+    const t = fakeClaudeTurn(["exit 3"], { sessions: [], agentThread: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
+    try {
+      const outcome = await Effect.runPromise(tryExecutePendingAgentTurn(t.run, t.client, { workspacePath: t.workDir }));
+      expect(outcome).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it("refuse a protocol this worker does not know rather than running another agent", async () => {
+    const t = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], agentThread: [message("s1", 1, "user", "Go")] });
+    try {
+      const outcome = await Effect.runPromise(tryExecutePendingAgentTurn(t.run, t.client, { workspacePath: t.workDir }));
+      expect(outcome).toMatchObject({ ok: false, errorSignature: "unknown_agent_protocol" });
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it("send an OpenAI-compatible service the whole conversation at its own address, and nothing when it has none", async () => {
+    const t = fakeClaudeTurn([], {
+      sessions: [session("s0", "openai-compat"), session("s1", "openai-compat", { parent_session_id: "s0", forked_from_turn: 1 })],
+      agentThread: [
+        message("s0", 1, "user", "First question"),
+        message("s0", 1, "assistant", "First answer"),
+        message("s0", 2, "user", "Asked after the fork"),
+        message("s1", 1, "user", "Follow up"),
+      ],
+    });
+    const controlPlane = globalThis.fetch;
+    const chats: Array<{ readonly url: string; readonly body: string }> = [];
+    let credential: object = { providerId: "openai-compat", authMode: "oauth" };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/chat/completions")) {
+        chats.push({ url, body: String(init?.body) });
+        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\n'));
+      }
+      return url.endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init);
+    });
+    const attempt = (spendLimits?: ClaimSpendLimits) =>
+      Effect.runPromise(
+        tryExecutePendingAgentTurn(t.run, t.client, { workspacePath: t.workDir, ...(spendLimits ? { spendLimits } : {}) }),
+      );
+    try {
+      expect(await attempt()).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
+      expect(chats).toEqual([]);
+
+      credential = { providerId: "openai-compat", authMode: "api_key", apiKey: "k", baseUrl: "http://gateway.test/v1" };
+      const notAllowed = { perRunMaxMillicents: null, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 0 };
+      expect(await attempt(notAllowed)).toMatchObject({ ok: false, errorSignature: "spend_refused:provider-blocked" });
+      expect(chats).toEqual([]);
+
+      expect(await attempt()).toMatchObject({ ok: true });
+      expect(chats[0]?.url).toBe("http://gateway.test/v1/chat/completions");
+      const { messages } = JSON.parse(chats[0]?.body ?? "");
+      expect(messages.slice(0, 2)).toEqual([
+        { role: "user", content: "First question" },
+        { role: "assistant", content: "First answer" },
+      ]);
+      expect(messages).toHaveLength(3);
+      expect(messages[2].content).toContain("Follow up");
+      expect(t.posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
+    } finally {
+      t.cleanup();
+    }
+  });
+});
+
 describe("agent turn after the lease is lost", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

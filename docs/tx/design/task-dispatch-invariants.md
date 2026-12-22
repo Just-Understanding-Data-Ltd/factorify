@@ -101,23 +101,23 @@ the only app edits are wiring (the maintenance sweep call and the worker consumi
   apps/control-plane/src/chaos-security.test.ts:139.
 - Offline and draining workers cannot claim (execution-repo.ts:179); test chaos-security.test.ts:139.
 - Attempts increment on claim and are never reset by reclaim (execution-repo.ts:207, :70-83); tests
-  apps/control-plane/src/sweep-security.test.ts:87 and :548.
+  apps/control-plane/src/security-regressions.test.ts:87 and :548.
 - A stale attempt cannot renew or complete when it names its attempt (queues-andon.ts:407,
-  enterprise-repo.ts:225); test sweep-security.test.ts:548.
+  enterprise-repo.ts:225); test security-regressions.test.ts:548.
 - Dead-letter at the attempt limit with last_error max_attempts_exceeded (execution-repo.ts:70-77);
-  test sweep-security.test.ts:87.
+  test security-regressions.test.ts:87.
 - A completion that lost its lease records its spend once, and a retried accepted completion counts
-  spend once (queues-andon.ts:426-453); tests sweep-security.test.ts:384 and :410.
+  spend once (queues-andon.ts:426-453); tests security-regressions.test.ts:384 and :410.
 - The enforced global daily spend cap stops new claims (execution-repo.ts:182-187); test
-  sweep-security.test.ts:431.
-- Lease TTL clamped on claim and renew (schemas.ts:185-188); tests sweep-security.test.ts:461 and
+  security-regressions.test.ts:431.
+- Lease TTL clamped on claim and renew (schemas.ts:185-188); tests security-regressions.test.ts:461 and
   packages/application/src/control-plane/use-cases/operations.test.ts:91.
 - Schedule overlap policies skip, buffer_one, cancel_other and allow, and one firing per slot
   (packages/domains/factories/src/workflow-schedules.ts:144-176); test
   packages/application/src/control-plane/db/workflow-schedules.test.ts:16.
 - Webhook deliveries dedupe on (trigger_id, delivery_key) by unique index (migrations.ts:575-576).
 - Batch push limit of 500 and request body 413 (queues-andon.ts:114-119); tests
-  sweep-security.test.ts:681 and :949.
+  security-regressions.test.ts:681 and :949.
 
 ## Data Model
 

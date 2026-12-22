@@ -1,5 +1,6 @@
 import { Data, Effect, Schema } from "effect";
 import {
+  type AgentProtocolKind,
   makeFactoryEventEnvelope,
   type FactoryEventPayloadValue,
   type FactoryEventType,
@@ -71,12 +72,17 @@ const RunHierarchySchema = Schema.Struct({
   ),
 });
 
+export type AgentThread = (typeof RunHierarchySchema.Type)["agentThread"];
+export type AgentSession = (typeof RunHierarchySchema.Type)["sessions"][number];
+
 const ProviderCredentialSchema = Schema.Struct({
   providerId: Schema.String,
   authMode: Schema.Literals(["oauth", "api_key"]),
   apiKey: Schema.optionalKey(Schema.String),
   baseUrl: Schema.optionalKey(Schema.String),
   defaultModel: Schema.optionalKey(Schema.String),
+  homePath: Schema.optionalKey(Schema.String),
+  binaryPath: Schema.optionalKey(Schema.String),
 });
 export type ProviderCredential = typeof ProviderCredentialSchema.Type;
 
@@ -202,7 +208,7 @@ export const makeControlPlaneClient = (cfg: {
       readonly sessionId: string;
       readonly runId: string;
       readonly stageId: string;
-      readonly protocol: "acp" | "claude-agent-rpc" | "codex-app-server" | "pi-rpc" | "openai-compat";
+      readonly protocol: AgentProtocolKind;
       readonly providerId: string;
       readonly nativeSessionId: string;
       readonly workspacePath: string;

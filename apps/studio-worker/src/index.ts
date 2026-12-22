@@ -185,6 +185,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
 
         const outcome = yield* tryExecutePendingAgentTurn(job, client, {
           signal: abortCtrl.signal,
+          ...(claimed.spendLimits ? { spendLimits: claimed.spendLimits } : {}),
         }).pipe(
           Effect.flatMap((agentOutcome) =>
             agentOutcome

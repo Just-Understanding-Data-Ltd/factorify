@@ -1,134 +1,42 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, symlinkSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AGENT_KILL_GRACE_MS,
-  type AgentProtocolKind,
+  type AgentProcess,
+  agentProcess,
   agentWorkspacePath,
-  buildAgentSubprocessEnv,
-  buildProtocolSpawnSpec,
-  normalizeProtocolLine,
+  type ChatMessage,
+  type ClaimSpendLimits,
+  type CliAgentProvider,
+  findAgentProvider,
+  type NormalizedLineOutput,
+  paidCallRefusal,
   pendingOperatorTurn,
+  readAgentLine,
+  runChatTurn,
   spawnUnlessAborted,
 } from "@tx-agent-kit/application/control-plane/worker";
 import { Duration, Effect } from "effect";
-import type { ClaimedRun, ControlPlaneClient, ProviderCredential } from "./client";
+import type { AgentSession, AgentThread, ClaimedRun, ControlPlaneClient, ProviderCredential } from "./client";
 import type { ExecutionOutcome } from "./executors";
-import { safeCopyIfNotDesktop } from "./harness-files";
 
-const toProtocol = (raw: string | undefined): AgentProtocolKind => {
-  if (
-    raw === "claude-agent-rpc" ||
-    raw === "codex-app-server" ||
-    raw === "acp" ||
-    raw === "pi-rpc" ||
-    raw === "openai-compat"
-  ) {
-    return raw;
-  }
-  return "claude-agent-rpc";
-};
+/** Where agents keep their settings and sessions when they must not touch the user's own home. */
+const ISOLATED_HOME = join(tmpdir(), "factorify-harness-home");
+const TURN_TIMEOUT_MS = 180_000;
 
-const defaultModelForProtocol = (protocol: AgentProtocolKind): string => {
-  if (protocol === "claude-agent-rpc") return "sonnet";
-  if (protocol === "codex-app-server") return "auto";
-  if (protocol === "acp") return "auto";
-  if (protocol === "pi-rpc") return "auto";
-  return "gpt-4o-mini";
-};
-
-const providerForProtocol = (protocol: AgentProtocolKind): string => {
-  if (protocol === "claude-agent-rpc") return "claude";
-  if (protocol === "codex-app-server") return "codex";
-  if (protocol === "acp") return "agy";
-  if (protocol === "pi-rpc") return "pi";
-  return "openai-compat";
-};
-
-/**
- * Prepare an isolated HOME + harness config tree with zero ~/Desktop symlinks so
- * macOS launchd / background daemons never block on macOS TCC Desktop prompts.
- */
-const prepareIsolatedHarnessDirs = (
-  protocol: AgentProtocolKind,
-): {
-  readonly isolatedHomeDir?: string;
-  readonly codexHomeDir?: string;
-  readonly piAgentDir?: string;
-  readonly piSessionDir?: string;
-} => {
-  if (protocol === "claude-agent-rpc" || protocol === "openai-compat") {
-    // Claude Code uses macOS Keychain via real HOME and skips ~/Desktop via --setting-sources ""
-    return {};
-  }
-
-  const realHome = homedir();
-  const isoHome = join(tmpdir(), "factorify-harness-home");
-  const codexHome = join(isoHome, ".codex");
-  const piAgentDir = join(isoHome, ".pi", "agent");
-  const piSessionDir = join(isoHome, ".pi", "sessions");
-  const geminiDir = join(isoHome, ".gemini");
-  const configDir = join(isoHome, ".config");
-
-  for (const dir of [isoHome, codexHome, piAgentDir, piSessionDir, geminiDir, configDir]) {
-    mkdirSync(dir, { recursive: true });
-  }
-
-  // Symlink ~/Library so macOS Keychain & Application Support remain accessible
-  const libLink = join(isoHome, "Library");
-  if (!existsSync(libLink) && existsSync(join(realHome, "Library"))) {
-    try {
-      symlinkSync(join(realHome, "Library"), libLink);
-    } catch {
-      // Ignore if already exists
-    }
-  }
-
-  if (protocol === "codex-app-server") {
-    safeCopyIfNotDesktop(join(realHome, ".codex", "auth.json"), join(codexHome, "auth.json"));
-    safeCopyIfNotDesktop(join(realHome, ".codex", "config.toml"), join(codexHome, "config.toml"));
-    return { isolatedHomeDir: isoHome, codexHomeDir: codexHome };
-  }
-
-  if (protocol === "pi-rpc") {
-    safeCopyIfNotDesktop(join(realHome, ".pi", "agent", "auth.json"), join(piAgentDir, "auth.json"));
-    safeCopyIfNotDesktop(join(realHome, ".pi", "agent", "settings.json"), join(piAgentDir, "settings.json"));
-    // Prefer non-Desktop cached models.json staged during studio-worker deploy
-    const cachedModels = join(realHome, ".local", "opt", "factorify", "pi-models.json");
-    if (existsSync(cachedModels)) {
-      safeCopyIfNotDesktop(cachedModels, join(piAgentDir, "models.json"));
-    } else {
-      safeCopyIfNotDesktop(join(realHome, ".pi", "agent", "models.json"), join(piAgentDir, "models.json"));
-    }
-    return { isolatedHomeDir: isoHome, piAgentDir, piSessionDir };
-  }
-
-  // acp / agy: link non-Desktop entries from ~/.gemini and ~/.config
-  for (const dirName of [".gemini", ".config"] as const) {
-    const srcDir = join(realHome, dirName);
-    const dstDir = join(isoHome, dirName);
-    if (!existsSync(srcDir)) continue;
-    try {
-      for (const entry of readdirSync(srcDir)) {
-        if (entry === "GEMINI.md" || entry === "config") continue;
-        const dstEntry = join(dstDir, entry);
-        if (existsSync(dstEntry)) continue;
-        const srcEntry = join(srcDir, entry);
-        const st = lstatSync(srcEntry);
-        if (st.isSymbolicLink()) {
-          const target = readlinkSync(srcEntry);
-          if (target.includes("/Desktop/")) continue;
-        }
-        symlinkSync(srcEntry, dstEntry);
-      }
-    } catch {
-      // Ignore unreadable entries
-    }
-  }
-  return { isolatedHomeDir: isoHome };
-};
+/** How a turn ended, whether a CLI or an HTTP service ran it. */
+interface TurnEnd {
+  readonly ok: boolean;
+  readonly assistantText: string;
+  readonly nativeSessionId: string | null;
+  readonly rateLimited: boolean;
+  /** For a failure: which kind, and what the agent said about it. */
+  readonly errorSignature: string;
+  readonly errorMessage: string;
+}
 
 const MAX_STDERR_CHARS = 4000;
 
@@ -136,16 +44,172 @@ const MAX_STDERR_CHARS = 4000;
 export const DEFAULT_AGENT_WORKSPACE_ROOT = join(tmpdir(), "factorify-agent-workspaces");
 
 /**
+ * Run one CLI turn, passing each line of its output on as it arrives. Null when the attempt was
+ * aborted before the CLI could start.
+ */
+const runCliTurn = (turn: {
+  readonly provider: CliAgentProvider;
+  readonly process: AgentProcess;
+  readonly workspacePath: string;
+  readonly turnId: string;
+  readonly signal: AbortSignal | undefined;
+  readonly onOutput: (output: NormalizedLineOutput) => void;
+}): Effect.Effect<TurnEnd | null> =>
+  Effect.callback<TurnEnd | null>((resume) => {
+    // Stop the whole process group: SIGTERM first, then SIGKILL if anything is still
+    // holding on, so a CLI that ignores SIGTERM (or a child keeping stdout open) cannot
+    // keep this job, its lease and its worker slot alive.
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopChild = (child: ChildProcess) => {
+      const signalGroup = (sig: NodeJS.Signals) => {
+        try {
+          if (child.pid !== undefined) process.kill(-child.pid, sig);
+        } catch {
+          child.kill(sig);
+        }
+      };
+      signalGroup("SIGTERM");
+      killTimer ??= setTimeout(() => signalGroup("SIGKILL"), AGENT_KILL_GRACE_MS);
+    };
+
+    // The lease can be lost while the first stream event posts: never start the CLI then.
+    const spawned = spawnUnlessAborted(
+      turn.signal,
+      () =>
+        spawn(turn.process.bin, [...turn.process.args], {
+          cwd: turn.workspacePath,
+          env: turn.process.env,
+          stdio: ["pipe", "pipe", "pipe"],
+          // Own process group, so a stop reaches the CLI's children too.
+          detached: true,
+        }),
+      stopChild,
+    );
+    if (spawned === undefined) {
+      resume(Effect.succeed(null));
+      return;
+    }
+    const child = spawned.process;
+
+    // A child that exits before reading its prompt raises EPIPE here; its exit status reports the failure.
+    child.stdin.on("error", () => undefined);
+    if (turn.process.stdinText !== undefined) child.stdin.write(turn.process.stdinText);
+    child.stdin.end();
+
+    let buf = "";
+    let seq = 0;
+    let accumulatedText = "";
+    let finalText = "";
+    let lastErrorMsg = "";
+    let rateLimited = false;
+    let turnFailed = false;
+    let nativeSessionId: string | null = null;
+    let stderrText = "";
+
+    const readLine = (line: string) => {
+      seq += 1;
+      const output = readAgentLine(turn.provider, line, turn.turnId, seq);
+      nativeSessionId ??= output.nativeSessionId ?? null;
+      if (output.assistantDelta) accumulatedText += output.assistantDelta;
+      if (output.finalAssistantText) finalText = output.finalAssistantText;
+      if (output.errorMessage) lastErrorMsg = output.errorMessage;
+      if (output.rateLimited) rateLimited = true;
+      if (output.turnFailed) turnFailed = true;
+      turn.onOutput(output);
+    };
+
+    const decoder = new TextDecoder();
+    child.stdout.on("data", (chunk: Uint8Array) => {
+      buf += decoder.decode(chunk, { stream: true });
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() ?? "";
+      for (const line of lines) readLine(line);
+    });
+
+    // Keep only the tail of stderr: it is reported as the error message, and a verbose CLI
+    // must not grow worker memory or the completion payload without bound.
+    const stderrDecoder = new TextDecoder();
+    child.stderr.on("data", (chunk: Uint8Array) => {
+      stderrText = (stderrText + stderrDecoder.decode(chunk, { stream: true })).slice(-MAX_STDERR_CHARS);
+    });
+
+    const timer = setTimeout(() => stopChild(child), TURN_TIMEOUT_MS);
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      spawned.release();
+      resume(
+        Effect.succeed({
+          ok: false,
+          assistantText: `Failed to start ${turn.process.bin} (${turn.provider.displayName}): ${err.message}`,
+          nativeSessionId,
+          rateLimited: false,
+          errorSignature: "agent_exit_1",
+          errorMessage: err.message,
+        }),
+      );
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      spawned.release();
+      if (buf.trim().length > 0) readLine(buf);
+      const exitCode = code ?? 1;
+      const assistantText = (
+        finalText ||
+        accumulatedText ||
+        lastErrorMsg ||
+        stderrText.trim() ||
+        "Agent turn completed with no output."
+      ).trim();
+      resume(
+        Effect.succeed({
+          // A CLI can report a usage-limit or error result and still exit 0; that turn did not succeed.
+          ok: exitCode === 0 && !rateLimited && !turnFailed,
+          assistantText,
+          nativeSessionId,
+          rateLimited,
+          errorSignature: exitCode === 0 ? "agent_error_result" : `agent_exit_${exitCode}`,
+          errorMessage: stderrText || lastErrorMsg || assistantText,
+        }),
+      );
+    });
+
+    return Effect.sync(() => {
+      clearTimeout(timer);
+      child.kill("SIGTERM");
+    });
+  });
+
+/**
+ * What a session's conversation held before its pending turn, for an agent that keeps none itself.
+ * A fork starts from its parent's conversation up to the turn it was forked at.
+ */
+const earlierMessages = (
+  thread: AgentThread,
+  session: AgentSession | undefined,
+  sessionId: string,
+): ReadonlyArray<ChatMessage> => {
+  const turnsOf = (id: string, upTo = Number.POSITIVE_INFINITY): ReadonlyArray<ChatMessage> =>
+    thread.flatMap(({ session_id, role, content_text: content, turn_index }) =>
+      session_id === id && turn_index <= upTo && (role === "user" || role === "assistant") && content.trim() ? [{ role, content }] : [],
+    );
+  const parentId = session?.parent_session_id;
+  return [...(parentId ? turnsOf(parentId, session.forked_from_turn ?? undefined) : []), ...turnsOf(sessionId).slice(0, -1)];
+};
+
+/**
  * Inspect a claimed run to see if it was queued/resumed by an operator sending a chat turn
  * in the T3-style Agent Thread drawer. If the latest message in agentThread is a pending
- * operator turn (text or attachments), execute the real CLI harness (OAuth default or opt-in
- * BYOK API key), stream normalized T3 items live back to the control plane, and persist the
+ * operator turn (text or attachments), run it on the session's agent (its own login, or a key the
+ * operator configured), stream normalized T3 items live back to the control plane, and persist the
  * final assistant reply.
  */
 export const tryExecutePendingAgentTurn = (
   run: ClaimedRun,
   client: ControlPlaneClient,
-  opts?: { readonly workspacePath?: string; readonly signal?: AbortSignal },
+  opts?: { readonly workspacePath?: string; readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits },
 ): Effect.Effect<ExecutionOutcome | null> =>
   Effect.gen(function* () {
     const read = yield* client.getRunHierarchy(run.id).pipe(Effect.result);
@@ -183,10 +247,22 @@ export const tryExecutePendingAgentTurn = (
 
     const t0 = Date.now();
     const session = hierarchy.sessions.find((s) => s.session_id === latestMsg.session_id) ?? hierarchy.sessions[0];
-    const protocol = toProtocol(session?.protocol);
-    const providerId = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : providerForProtocol(protocol);
     const sessionId = latestMsg.session_id;
     const stageId = latestMsg.stage_id || run.current_stage || "build";
+    const requestedProtocol = session?.protocol ?? "claude-agent-rpc";
+    const provider = findAgentProvider(requestedProtocol);
+    if (provider === undefined) {
+      return {
+        ok: false,
+        stageId,
+        stageKind: "agent",
+        durationMs: 0,
+        errorSignature: "unknown_agent_protocol",
+        errorMessage: `This worker has no agent for the protocol "${requestedProtocol}"`,
+      };
+    }
+    const { protocol } = provider;
+    const providerId = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : provider.providerId;
     const turnId = `turn_${randomUUID().slice(0, 8)}`;
     mkdirSync(workspacePath, { recursive: true });
 
@@ -195,8 +271,6 @@ export const tryExecutePendingAgentTurn = (
       .resolveProviderCredential(providerId)
       .pipe(Effect.orElseSucceed((): ProviderCredential => ({ providerId, authMode: "oauth" })));
     const authMode = cred.authMode === "api_key" && cred.apiKey ? "api_key" : "oauth";
-
-    const isolatedDirs = prepareIsolatedHarnessDirs(protocol);
 
     const instruction = latestMsg.content_text.trim();
     const promptParts = [
@@ -210,7 +284,7 @@ export const tryExecutePendingAgentTurn = (
 
     const modelToUse =
       (cred.defaultModel && cred.defaultModel.trim().length > 0 ? cred.defaultModel.trim() : undefined) ??
-      defaultModelForProtocol(protocol);
+      provider.defaultModel;
 
     // A turn resumes its own session's native conversation. A fork session has none until its
     // first turn runs, so that turn forks the parent's native conversation (same protocol).
@@ -219,7 +293,7 @@ export const tryExecutePendingAgentTurn = (
       session?.native_session_id && session.native_session_id !== sessionId ? session.native_session_id : undefined;
     const parentSession =
       latestMsg.mode === "fork" && ownNativeId === undefined && session?.parent_session_id
-        ? hierarchy.sessions.find((s) => s.session_id === session.parent_session_id && toProtocol(s.protocol) === protocol)
+        ? hierarchy.sessions.find((s) => s.session_id === session.parent_session_id && s.protocol === protocol)
         : undefined;
     // A native fork copies the parent's whole conversation, so it is used only when the fork
     // point is the parent's latest turn; forking from an earlier turn starts fresh.
@@ -234,23 +308,6 @@ export const tryExecutePendingAgentTurn = (
         : undefined;
     const resumeFromNativeId = ownNativeId ?? parentNativeId;
 
-    const execReq = {
-      sessionId,
-      protocol,
-      providerId,
-      model: modelToUse,
-      prompt: fullPrompt,
-      workspacePath,
-      fork: ownNativeId === undefined && parentNativeId !== undefined,
-      ...(resumeFromNativeId !== undefined ? { nativeSessionId: resumeFromNativeId } : {}),
-      ...(authMode === "api_key" && cred.apiKey ? { byokApiKey: cred.apiKey } : {}),
-      ...(cred.baseUrl ? { byokBaseUrl: cred.baseUrl } : {}),
-      ...isolatedDirs,
-    };
-
-    const spec = buildProtocolSpawnSpec(execReq);
-    const spawnEnv = buildAgentSubprocessEnv(execReq, process.env);
-
     // Once the lease is lost (abort), this attempt no longer owns the run: start nothing and
     // write nothing to its transcript, which the new attempt is now working on.
     const leaseLost = (): ExecutionOutcome => ({
@@ -264,6 +321,28 @@ export const tryExecutePendingAgentTurn = (
       errorMessage: "Agent turn stopped: this attempt no longer holds the run's lease",
     });
     if (opts?.signal?.aborted) return leaseLost();
+
+    // A key is billed per use. What the turn will cost is not known beforehand, so the least it can
+    // cost is checked: a provider that is not allowed, or a run already at its cap, stops here.
+    const refusal =
+      provider.kind === "http" || authMode === "api_key"
+        ? paidCallRefusal(opts?.spendLimits, { providerId, estimatedMillicents: 1 })
+        : undefined;
+    // Without an address or a key there is nowhere this conversation was meant to go.
+    const unconfigured = provider.kind === "http" && !cred.baseUrl && authMode !== "api_key";
+    if (refusal !== undefined || unconfigured) {
+      return {
+        ok: false,
+        stageId,
+        stageKind: "agent",
+        durationMs: Date.now() - t0,
+        providerId,
+        ...(refusal ?? {
+          errorSignature: "agent_not_configured",
+          errorMessage: `Provider "${providerId}" has no base URL or API key, or this worker could not read them`,
+        }),
+      };
+    }
 
     // Notify drawer immediately that the agent turn is streaming live
     yield* client
@@ -294,177 +373,76 @@ export const tryExecutePendingAgentTurn = (
       );
     };
 
-    const execResult = yield* Effect.callback<{
-      readonly exitCode: number;
-      readonly assistantText: string;
-      readonly nativeSessionId: string | null;
-      readonly stderr: string;
-      readonly rateLimited: boolean;
-      readonly turnFailed: boolean;
-    } | null>((resume) => {
-      // Stop the whole process group: SIGTERM first, then SIGKILL if anything is still
-      // holding on, so a CLI that ignores SIGTERM (or a child keeping stdout open) cannot
-      // keep this job, its lease and its worker slot alive.
-      let killTimer: ReturnType<typeof setTimeout> | undefined;
-      const stopChild = (child: ChildProcess) => {
-        const signalGroup = (sig: NodeJS.Signals) => {
-          try {
-            if (child.pid !== undefined) process.kill(-child.pid, sig);
-          } catch {
-            child.kill(sig);
-          }
-        };
-        signalGroup("SIGTERM");
-        killTimer ??= setTimeout(() => signalGroup("SIGKILL"), AGENT_KILL_GRACE_MS);
-      };
-
-      // The lease can be lost while the first stream event posts: never start the CLI then.
-      const spawned = spawnUnlessAborted(
-        opts?.signal,
-        () =>
-          spawn(spec.bin, [...spec.args], {
-            cwd: workspacePath,
-            env: spawnEnv,
-            stdio: ["pipe", "pipe", "pipe"],
-            // Own process group, so a stop reaches the CLI's children too.
-            detached: true,
-          }),
-        stopChild,
-      );
-      if (spawned === undefined) {
-        resume(Effect.succeed(null));
-        return;
+    let reportedNativeId = false;
+    const onOutput = (output: NormalizedLineOutput) => {
+      if (output.nativeSessionId && ownNativeId === undefined && !reportedNativeId) {
+        reportedNativeId = true;
+        void runEffect(
+          client
+            .upsertSession({
+              sessionId,
+              protocol,
+              providerId,
+              nativeSessionId: output.nativeSessionId,
+              runId: run.id,
+              stageId,
+              workspacePath,
+              status: "active",
+            })
+            .pipe(Effect.ignore),
+        );
       }
-      const child = spawned.process;
-
-      // A child that exits before reading its prompt raises EPIPE here; its exit status reports the failure.
-      child.stdin.on("error", () => undefined);
-      if (spec.stdinText !== undefined) {
-        child.stdin.write(spec.stdinText);
+      for (const { payloadJson, ...event } of output.events) {
+        postStreamInOrder({ ...event, ...(payloadJson ? { payloadJson } : {}), sessionId, stageId, protocol, turnIndex: latestMsg.turn_index });
       }
-      child.stdin.end();
+    };
 
-      let buf = "";
-      let seq = 0;
-      let accumulatedText = "";
-      let finalText = "";
-      let lastErrorMsg = "";
-      let rateLimited = false;
-      let turnFailed = false;
-      let detectedNativeId: string | null =
-        session?.native_session_id && session.native_session_id !== sessionId ? session.native_session_id : null;
-      let stderrText = "";
-
-      const flushLine = (rawLine: string) => {
-        seq += 1;
-        const norm = normalizeProtocolLine(protocol, rawLine, turnId, seq);
-        if (norm.nativeSessionId && !detectedNativeId) {
-          detectedNativeId = norm.nativeSessionId;
-          void runEffect(
-            client
-              .upsertSession({
-                sessionId,
-                protocol,
-                providerId,
-                nativeSessionId: norm.nativeSessionId,
-                runId: run.id,
-                stageId,
-                workspacePath,
-                status: "active",
-              })
-              .pipe(Effect.ignore),
+    const setup = {
+      ...(authMode === "api_key" ? { apiKey: cred.apiKey } : {}),
+      baseUrl: cred.baseUrl,
+      homePath: cred.homePath,
+      binaryPath: cred.binaryPath,
+    };
+    const execResult: TurnEnd | null =
+      provider.kind === "cli"
+        ? yield* runCliTurn({
+            provider,
+            process: agentProcess(
+              provider,
+              { ...setup, isolatedHome: provider.isolateHome?.(homedir(), ISOLATED_HOME) },
+              {
+                model: modelToUse,
+                prompt: fullPrompt,
+                nativeSessionId: resumeFromNativeId,
+                fork: ownNativeId === undefined && parentNativeId !== undefined,
+              },
+              process.env,
+            ),
+            workspacePath,
+            turnId,
+            signal: opts?.signal,
+            onOutput,
+          })
+        : yield* runChatTurn({
+            turnId,
+            model: modelToUse,
+            messages: [...earlierMessages(hierarchy.agentThread, session, sessionId), { role: "user", content: fullPrompt }],
+            baseUrl: setup.baseUrl,
+            apiKey: setup.apiKey,
+            signal: opts?.signal
+              ? AbortSignal.any([opts.signal, AbortSignal.timeout(TURN_TIMEOUT_MS)])
+              : AbortSignal.timeout(TURN_TIMEOUT_MS),
+            onOutput,
+          }).pipe(
+            Effect.map(({ ok, text, rateLimited }) => ({
+              ok,
+              assistantText: text,
+              nativeSessionId: null,
+              rateLimited,
+              errorSignature: "agent_error_result",
+              errorMessage: text,
+            })),
           );
-        }
-        if (norm.assistantDelta) accumulatedText += norm.assistantDelta;
-        if (norm.finalAssistantText) finalText = norm.finalAssistantText;
-        if (norm.errorMessage) lastErrorMsg = norm.errorMessage;
-        if (norm.rateLimited) rateLimited = true;
-        if (norm.turnFailed) turnFailed = true;
-
-        for (const ev of norm.events) {
-          postStreamInOrder({
-            itemId: ev.itemId,
-            sessionId,
-            stageId,
-            protocol,
-            turnIndex: latestMsg.turn_index,
-            itemType: ev.itemType,
-            status: ev.status,
-            title: ev.title,
-            detailText: ev.detailText,
-            ...(ev.payloadJson ? { payloadJson: ev.payloadJson } : {}),
-            ...(ev.appendDelta !== undefined ? { appendDelta: ev.appendDelta } : {}),
-            ...(ev.usedTokens !== undefined ? { usedTokens: ev.usedTokens } : {}),
-            ...(ev.maxTokens !== undefined ? { maxTokens: ev.maxTokens } : {}),
-            ...(ev.cachedTokens !== undefined ? { cachedTokens: ev.cachedTokens } : {}),
-            ...(ev.reasoningTokens !== undefined ? { reasoningTokens: ev.reasoningTokens } : {}),
-          });
-        }
-      };
-
-      const decoder = new TextDecoder();
-      child.stdout.on("data", (chunk: Uint8Array) => {
-        buf += decoder.decode(chunk, { stream: true });
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() ?? "";
-        for (const line of lines) {
-          flushLine(line);
-        }
-      });
-
-      // Keep only the tail of stderr: it is reported as the error message, and a verbose CLI
-      // must not grow worker memory or the completion payload without bound.
-      const stderrDecoder = new TextDecoder();
-      child.stderr.on("data", (chunk: Uint8Array) => {
-        stderrText = (stderrText + stderrDecoder.decode(chunk, { stream: true })).slice(-MAX_STDERR_CHARS);
-      });
-
-      const timer = setTimeout(() => stopChild(child), 180_000);
-
-      child.on("error", (err) => {
-        clearTimeout(timer);
-        spawned.release();
-        resume(
-          Effect.succeed({
-            exitCode: 1,
-            assistantText: `Failed to start ${spec.bin} (${protocol}): ${err.message}`,
-            nativeSessionId: detectedNativeId,
-            stderr: err.message,
-            rateLimited: false,
-            turnFailed: false,
-          }),
-        );
-      });
-
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        if (killTimer) clearTimeout(killTimer);
-        spawned.release();
-        if (buf.trim().length > 0) flushLine(buf);
-        const text = (
-          finalText ||
-          accumulatedText ||
-          lastErrorMsg ||
-          stderrText.trim() ||
-          "Agent turn completed with no output."
-        ).trim();
-        resume(
-          Effect.succeed({
-            exitCode: code ?? 1,
-            assistantText: text,
-            nativeSessionId: detectedNativeId,
-            stderr: stderrText || lastErrorMsg,
-            rateLimited,
-            turnFailed,
-          }),
-        );
-      });
-
-      return Effect.sync(() => {
-        clearTimeout(timer);
-        child.kill("SIGTERM");
-      });
-    });
 
     if (execResult === null || opts?.signal?.aborted) return leaseLost();
 
@@ -482,8 +460,8 @@ export const tryExecutePendingAgentTurn = (
     if (signal?.aborted) return leaseLost();
 
     const durationMs = Date.now() - t0;
-    // A CLI can report a usage-limit or error result and still exit 0; that turn did not succeed.
-    const ok = execResult.exitCode === 0 && !execResult.rateLimited && !execResult.turnFailed;
+    const { ok } = execResult;
+    const nativeSessionId = ownNativeId ?? execResult.nativeSessionId;
 
     // Mark streaming bubble completed & persist canonical assistant message to agent_messages
     yield* client
@@ -513,8 +491,7 @@ export const tryExecutePendingAgentTurn = (
           protocol,
           providerId,
           authMode,
-          nativeSessionId: execResult.nativeSessionId,
-          exitCode: execResult.exitCode,
+          nativeSessionId,
           rateLimited: execResult.rateLimited,
           durationMs,
         }),
@@ -526,7 +503,7 @@ export const tryExecutePendingAgentTurn = (
         sessionId,
         protocol,
         providerId,
-        nativeSessionId: execResult.nativeSessionId ?? sessionId,
+        nativeSessionId: nativeSessionId ?? sessionId,
         workspacePath,
         runId: run.id,
         stageId,
@@ -543,12 +520,8 @@ export const tryExecutePendingAgentTurn = (
       costMillicents: 0,
       ...(!ok
         ? {
-            errorSignature: execResult.rateLimited
-              ? `provider_rate_limit_${providerId}`
-              : execResult.exitCode === 0
-                ? "agent_error_result"
-                : `agent_exit_${execResult.exitCode}`,
-            errorMessage: execResult.stderr || execResult.assistantText,
+            errorSignature: execResult.rateLimited ? `provider_rate_limit_${providerId}` : execResult.errorSignature,
+            errorMessage: execResult.errorMessage,
           }
         : {}),
     };

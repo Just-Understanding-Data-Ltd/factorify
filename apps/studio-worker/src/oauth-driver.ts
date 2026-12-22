@@ -1,9 +1,14 @@
 import { type ChildProcess, type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { buildSanitizedOAuthEnv } from "@tx-agent-kit/application/control-plane/worker";
-import { Effect, Option, Schema } from "effect";
+import {
+  type AgentProcess,
+  buildSanitizedOAuthEnv,
+  CLI_AGENT_PROVIDERS,
+  findAgentProvider,
+  loginProcess,
+  type SignInStatus,
+} from "@tx-agent-kit/application/control-plane/worker";
+import { Effect } from "effect";
 import type { ControlPlaneClient } from "./client";
 
 /**
@@ -52,113 +57,21 @@ const extractDeviceUserCode = (raw: string): string | undefined => {
   return m?.[1];
 };
 
-const runQuickCommand = (
-  bin: string,
-  args: ReadonlyArray<string>,
-  timeoutMs = 6000,
-): Promise<{ code: number; stdout: string }> =>
-  new Promise((resolve) => {
-    execFile(
-      bin,
-      [...args],
-      { env: buildSanitizedOAuthEnv(process.env), timeout: timeoutMs },
-      (err, stdout) => {
-        const exitCode = err && "code" in err && typeof err.code === "number" ? err.code : err ? 1 : 0;
-        resolve({ code: exitCode, stdout: String(stdout ?? "") });
-      },
-    );
+const runQuickCommand = (bin: string, args: ReadonlyArray<string>): Effect.Effect<{ readonly code: number; readonly stdout: string }> =>
+  Effect.callback((resume) => {
+    execFile(bin, [...args], { env: buildSanitizedOAuthEnv(process.env), timeout: 6_000 }, (err, stdout) => {
+      const code = err && "code" in err && typeof err.code === "number" ? err.code : err ? 1 : 0;
+      resume(Effect.succeed({ code, stdout }));
+    });
   });
 
-const decodeClaudeAuthStatus = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      loggedIn: Schema.optional(Schema.Boolean),
-      email: Schema.optional(Schema.NullOr(Schema.String)),
-      subscriptionType: Schema.optional(Schema.NullOr(Schema.String)),
-    }),
-  ),
-);
-const decodePiAuth = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
-
-/** Probe local CLI OAuth readiness without reading any ~/Desktop symlinks or secrets. */
-export const probeLocalProviderOAuthStatuses = async (): Promise<
-  ReadonlyArray<{
-    readonly providerId: string;
-    readonly oauthStatus: "authenticated" | "unauthenticated" | "unknown";
-    readonly oauthAccount?: string | null;
-  }>
-> => {
-  const home = homedir();
-  const out: Array<{
-    readonly providerId: string;
-    readonly oauthStatus: "authenticated" | "unauthenticated" | "unknown";
-    readonly oauthAccount?: string | null;
-  }> = [];
-
-  const claudeStatus = decodeClaudeAuthStatus((await runQuickCommand("claude", ["auth", "status"], 6000)).stdout.trim());
-  out.push(
-    Option.match(claudeStatus, {
-      onNone: () => ({ providerId: "claude", oauthStatus: "unknown", oauthAccount: null }),
-      onSome: (status) => ({
-        providerId: "claude",
-        oauthStatus: status.loggedIn ? "authenticated" : "unauthenticated",
-        oauthAccount: status.email ?? status.subscriptionType ?? null,
-      }),
-    }),
+/** Whether each agent CLI on this machine is signed in, without reading any ~/Desktop symlink or secret. */
+export const probeLocalProviderOAuthStatuses = (): Effect.Effect<ReadonlyArray<SignInStatus & { readonly providerId: string }>> =>
+  Effect.forEach(
+    CLI_AGENT_PROVIDERS,
+    ({ providerId, signInStatus }) => signInStatus(homedir(), runQuickCommand).pipe(Effect.map((status) => ({ providerId, ...status }))),
+    { concurrency: "unbounded" },
   );
-
-  try {
-    const codexAuth = join(home, ".codex", "auth.json");
-    if (existsSync(codexAuth)) {
-      const raw = readFileSync(codexAuth, "utf8");
-      const hasToken = raw.includes("access_token") || raw.includes("tokens");
-      out.push({
-        providerId: "codex",
-        oauthStatus: hasToken ? "authenticated" : "unauthenticated",
-        oauthAccount: hasToken ? "ChatGPT OAuth" : null,
-      });
-    } else {
-      out.push({ providerId: "codex", oauthStatus: "unauthenticated", oauthAccount: null });
-    }
-  } catch {
-    out.push({ providerId: "codex", oauthStatus: "unknown", oauthAccount: null });
-  }
-
-  try {
-    // agy has no sign-in status command: a working binary says it is installed, not signed in.
-    const agyRes = await runQuickCommand("agy", ["--version"], 4000);
-    out.push({
-      providerId: "agy",
-      oauthStatus: agyRes.code === 0 ? "unknown" : "unauthenticated",
-      oauthAccount: agyRes.code === 0 ? `agy ${agyRes.stdout.trim()} installed (sign-in not checked)` : null,
-    });
-  } catch {
-    out.push({ providerId: "agy", oauthStatus: "unknown", oauthAccount: null });
-  }
-
-  try {
-    const piAuth = join(home, ".pi", "agent", "auth.json");
-    if (existsSync(piAuth)) {
-      const keys = Option.map(decodePiAuth(readFileSync(piAuth, "utf8")), Object.keys);
-      out.push(
-        Option.match(keys, {
-          onNone: () => ({ providerId: "pi", oauthStatus: "unknown", oauthAccount: null }),
-          onSome: (names) => ({
-            providerId: "pi",
-            oauthStatus: names.length > 0 ? "authenticated" : "unauthenticated",
-            oauthAccount: names.length > 0 ? names.join(", ") : null,
-          }),
-        }),
-      );
-    } else {
-      out.push({ providerId: "pi", oauthStatus: "unauthenticated", oauthAccount: null });
-    }
-  } catch {
-    out.push({ providerId: "pi", oauthStatus: "unknown", oauthAccount: null });
-  }
-
-  return out;
-};
 
 interface ActiveLoginProc {
   readonly flowId: string;
@@ -167,30 +80,13 @@ interface ActiveLoginProc {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-const loginCommandForProtocol = (
-  protocol: string,
-  binaryPath: string | null,
-): { readonly bin: string; readonly args: ReadonlyArray<string> } => {
-  if (protocol === "claude-agent-rpc") {
-    return { bin: binaryPath || "claude", args: ["auth", "login"] };
-  }
-  if (protocol === "codex-app-server") {
-    return { bin: binaryPath || "codex", args: ["login", "--device-auth"] };
-  }
-  if (protocol === "acp") {
-    return { bin: binaryPath || "agy", args: ["login"] };
-  }
-  return { bin: binaryPath || "pi", args: ["auth", "login"] };
-};
-
 /** Start a login CLI. spawn throws at once for an invalid path or env; a missing program is an "error" event later. */
 const spawnLogin = (
-  spec: { readonly bin: string; readonly args: ReadonlyArray<string> },
-  env: Record<string, string>,
+  { bin, args, env }: AgentProcess,
 ): Effect.Effect<ChildProcessWithoutNullStreams, string> =>
   Effect.try({
     try: () => {
-      const child = spawn(spec.bin, [...spec.args], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin, [...args], { env, stdio: ["pipe", "pipe", "pipe"] });
       // Listen from the first moment: an "error" event nobody hears would crash the worker.
       child.on("error", () => undefined);
       return child;
@@ -221,7 +117,7 @@ export const createWorkerOAuthManager = (
   };
 
   const reportStatuses = (): Effect.Effect<void> =>
-    Effect.promise(() => probeLocalProviderOAuthStatuses()).pipe(
+    probeLocalProviderOAuthStatuses().pipe(
       Effect.flatMap((providerStatuses) => client.updateOAuthFlow({ providerStatuses }).pipe(Effect.ignore)),
       Effect.ignore,
     );
@@ -244,18 +140,21 @@ export const createWorkerOAuthManager = (
 
       for (const flow of poll.pendingFlows) {
         if (active.has(flow.flowId)) continue;
-        const spec = loginCommandForProtocol(flow.protocol, flow.binaryPath);
-        const env: Record<string, string> = {
-          ...buildSanitizedOAuthEnv(process.env),
-          BROWSER: "echo",
-        };
-        if (flow.homePath) {
-          if (flow.protocol === "claude-agent-rpc") env.CLAUDE_CONFIG_DIR = flow.homePath;
-          else if (flow.protocol === "codex-app-server") env.CODEX_HOME = flow.homePath;
-          else if (flow.protocol === "pi-rpc") env.PI_CODING_AGENT_DIR = flow.homePath;
+        const provider = findAgentProvider(flow.protocol);
+        if (provider?.kind !== "cli") {
+          runBg(
+            client
+              .updateOAuthFlow({
+                flowId: flow.flowId,
+                status: "failed",
+                detailMessage: `"${flow.protocol}" has no sign-in: set its base URL and API key instead.`,
+              })
+              .pipe(Effect.ignore),
+          );
+          continue;
         }
-
-        const started = yield* spawnLogin(spec, env).pipe(Effect.result);
+        const spec = loginProcess(provider, { homePath: flow.homePath ?? undefined, binaryPath: flow.binaryPath ?? undefined }, process.env);
+        const started = yield* spawnLogin(spec).pipe(Effect.result);
         if (started._tag === "Failure") {
           runBg(
             client

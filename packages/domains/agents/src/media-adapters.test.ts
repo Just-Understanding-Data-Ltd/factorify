@@ -4,81 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Layer, Stream } from "effect";
 import { enforceLocalFinalCachePolicy } from "@tx-agent-kit/factory-runs";
-import {
-  buildProtocolSpawnSpec,
-  buildSanitizedOAuthEnv,
-  extractNativeSessionId,
-} from "./oauth-adapters";
 import { makeElevenLabsAudioLayer, makeLocalMediaStubLayers } from "./media-adapters";
 import { MediaToolkit, MediaToolkitLive } from "./media-ports";
 
-describe("Phase 2: 4 OAuth Protocol Adapters, ElevenLabs Request Stitching & Self-Cleaning Disk", () => {
-  it("builds spawn specs with native session resume across all 4 OAuth protocols and strips ANTHROPIC_API_KEY", () => {
-    const clean = buildSanitizedOAuthEnv({
-      PATH: "/usr/bin",
-      ANTHROPIC_API_KEY: "sk-ant-forbidden",
-      ANTHROPIC_AUTH_TOKEN: "tok-forbidden",
-    });
-    expect(clean.ANTHROPIC_API_KEY).toBeUndefined();
-    expect(clean.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
-
-    const claude = buildProtocolSpawnSpec({
-      sessionId: "s1",
-      protocol: "claude-agent-rpc",
-      providerId: "claude-main",
-      model: "claude-cli:sonnet",
-      prompt: "Build scene",
-      workspacePath: "/tmp",
-      nativeSessionId: "uuid-123",
-    });
-    expect(claude.bin).toBe("claude");
-    expect(claude.args).toContain("--resume");
-    expect(claude.args).toContain("uuid-123");
-
-    const acp = buildProtocolSpawnSpec({
-      sessionId: "s2",
-      protocol: "acp",
-      providerId: "agy-gemini",
-      model: "gemini-4-neon-medium",
-      prompt: "Review",
-      workspacePath: "/tmp",
-      nativeSessionId: "conv-99",
-    });
-    expect(acp.bin).toBe("agy");
-    expect(acp.args).toContain("--conversation");
-
-    const codex = buildProtocolSpawnSpec({
-      sessionId: "s3",
-      protocol: "codex-app-server",
-      providerId: "codex-main",
-      model: "gpt-5",
-      prompt: "Patch",
-      workspacePath: "/tmp",
-      nativeSessionId: "thr-77",
-    });
-    expect(codex.bin).toBe("codex");
-    expect(codex.args.slice(0, 3)).toEqual(["exec", "resume", "thr-77"]);
-
-    const pi = buildProtocolSpawnSpec({
-      sessionId: "s4",
-      protocol: "pi-rpc",
-      providerId: "pi-local",
-      model: "qwen",
-      prompt: "Draft",
-      workspacePath: "/tmp",
-      nativeSessionId: "/tmp/s4.jsonl",
-    });
-    expect(pi.bin).toBe("pi");
-    expect(pi.args).toContain("--session");
-
-    expect(
-      extractNativeSessionId("claude-agent-rpc", '{"type":"init","session_id":"abc-uuid"}\n', "fb"),
-    ).toBe("abc-uuid");
-    expect(
-      extractNativeSessionId("codex-app-server", '{"thread_id":"codex-thr-1"}\n', "fb"),
-    ).toBe("codex-thr-1");
-  });
-
+describe("ElevenLabs narration and the local file cache", () => {
   it("wires live ElevenLabs AudioGenerationPort with request stitching + spend preflight into effect/ai MediaToolkit", async () => {
     const dir = mkdtempSync(join(tmpdir(), "factorify-p2-"));
     try {
