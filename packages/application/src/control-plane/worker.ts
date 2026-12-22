@@ -4,11 +4,13 @@
  * and R2 uploads. No SQLite store, so the worker bundle stays free of it.
  */
 export {
+  hasOwnRoom,
   type HostLoad,
   initialResourceState,
   mayStart,
   nextResourceState,
   nextToStart,
+  othersQueue,
   parseWorkerQueues,
   readWorkerQueues,
   resourceKey,
