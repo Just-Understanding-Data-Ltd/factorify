@@ -104,8 +104,8 @@ export const crashOf = (displayName: string, bin: string, end: ProcessEnd | null
 };
 
 /** How a turn whose program has ended went. A program can report a usage limit or an error and still exit 0. */
-const turnOutcome = (agent: AgentProgram, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure | TurnResult => {
-  if (end === null || end.exitCode !== 0) return crashOf(agent.info.displayName, bin, end, log);
+export const turnOutcome = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog): TurnFailure | TurnResult => {
+  if (end === null || end.exitCode !== 0) return crashOf(displayName, bin, end, log);
   const { message, rateLimited, turnFailed } = log.error();
   const facts = log.facts();
   const text = log.answer();
@@ -115,16 +115,16 @@ const turnOutcome = (agent: AgentProgram, bin: string, end: ProcessEnd | null, l
   }
   if (text) return { ...facts, text };
   const complaint = message || end.stderr.trim();
-  return turnFailure(reasonOf(complaint) ?? "failed", complaint || `${agent.info.displayName} ended without an answer`, { ...facts, exitCode: 0 });
+  return turnFailure(reasonOf(complaint) ?? "failed", complaint || `${displayName} ended without an answer`, { ...facts, exitCode: 0 });
 };
 
 /** The same for a program that says itself when its turn is over: how it leaves after that does not matter. */
-const talkOutcome = (agent: TalkingAgent, bin: string, end: ProcessEnd | null, log: TurnLog, isOver: boolean): TurnFailure | TurnResult => {
+const talkOutcome = (displayName: string, bin: string, end: ProcessEnd | null, log: TurnLog, isOver: boolean): TurnFailure | TurnResult => {
   // What it said about the turn comes before any warnings it printed.
-  if (isOver) return turnOutcome(agent, bin, end && { ...end, exitCode: 0, stderr: log.error().message ? "" : end.stderr }, log);
-  const outcome = turnOutcome(agent, bin, end, log);
+  if (isOver) return turnOutcome(displayName, bin, end && { ...end, exitCode: 0, stderr: log.error().message ? "" : end.stderr }, log);
+  const outcome = turnOutcome(displayName, bin, end, log);
   if (outcome instanceof TurnFailure) return outcome;
-  return turnFailure("failed", `${agent.info.displayName} ended before its turn was over`, { ...log.facts(), said: outcome.text, exitCode: 0 });
+  return turnFailure("failed", `${displayName} ended before its turn was over`, { ...log.facts(), said: outcome.text, exitCode: 0 });
 };
 
 const LISTING_TIMEOUT_MS = 20_000;
@@ -182,7 +182,8 @@ export const cliProvider = (agent: CliAgent | TalkingAgent): AgentProvider => {
         onStart: "hear" in agent ? (opened) => (input = opened) : undefined,
       });
       lines.end();
-      const outcome = "hear" in agent ? talkOutcome(agent, process.bin, end, log, isOver) : turnOutcome(agent, process.bin, end, log);
+      const outcome =
+        "hear" in agent ? talkOutcome(info.displayName, process.bin, end, log, isOver) : turnOutcome(info.displayName, process.bin, end, log);
       return outcome instanceof TurnFailure ? yield* outcome : outcome;
     });
   return {

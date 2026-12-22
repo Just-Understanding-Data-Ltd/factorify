@@ -93,7 +93,7 @@ describe("a typed workflow, end to end", () => {
     await lab.post("/v1/providers", { providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc" });
     await lab.until("run_letter", "passed");
     expect((await lab.entry("run_letter", "fix")).outcome).toMatchObject({ value: { value: "Answer 2", thread: { agent: "writer", instanceId: "claude-b", model: "opus" } } });
-    expect(linesOf(asked)).toEqual(['"Write about tides\\n"', '"Shorten it\\n"']);
+    expect(linesOf(asked)).toEqual(['"Write about tides"', '"Shorten it"']);
   }, 60_000);
 
   // @spec INV-WF-028

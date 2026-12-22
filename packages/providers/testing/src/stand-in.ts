@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
+import type { ModelInfo, SDKControlInitializeResponse, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderInstance, ProviderSetup } from "@tx-agent-kit/provider-core";
 import type { AcpPlan, WrittenPlan } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
@@ -47,9 +48,9 @@ const isAlive = (pid: number): boolean => {
   }
 };
 
-/** A program at `dir`/agent that runs one of the fakes with what was written for it. */
-const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>): StandIn => {
-  const binaryPath = join(dir, "agent");
+/** A program at `dir`/`name` that runs one of the fakes with what was written for it. */
+const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>, name = "agent"): StandIn => {
+  const binaryPath = join(dir, name);
   for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
   // For fake-agent.sh to find beside it.
   writeFileSync(join(dir, "node"), `${process.execPath}\n`);
@@ -109,6 +110,36 @@ export const talkingStandIn =
     ]);
     return program(dir, "fake-talk.ts", { plan: JSON.stringify({ ...talk, answers: Object.fromEntries(printed) } satisfies TalkPlan) });
   };
+
+interface ClaudeRecording extends Recording {
+  readonly lines: ReadonlyArray<SDKMessage>;
+}
+const introduction = (models: ReadonlyArray<ModelInfo>): string =>
+  JSON.stringify({ commands: [], agents: [], output_style: "default", available_output_styles: [], account: {}, models: [...models] } satisfies SDKControlInitializeResponse);
+
+/** Stand in for Claude Code, as its vendor's SDK starts it. */
+export const claudeStandIn =
+  (recordings: Readonly<Record<keyof CliRecordings, ClaudeRecording>>, models: ReadonlyArray<ModelInfo>) =>
+  (scene: Scene, dir: string): StandIn => {
+    const { lines, stderr = "", exitCode = 0 }: ClaudeRecording =
+      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
+    // One that hangs never comes to a result.
+    const printed = lines.filter(({ type }) => scene !== "hangs" || type !== "result").map((line) => `${JSON.stringify(line)}\n`);
+    return program(dir, "fake-claude.ts", {
+      lines: printed.flatMap((line) => [...(scene === "answers among garbage" ? GARBAGE.map((odd) => `${odd}\n`) : []), line]).join(""),
+      stderr,
+      exitCode: String(exitCode),
+      introduction: introduction(models),
+      ...(scene === "hangs" ? { hangs: "" } : {}),
+    });
+  };
+
+/**
+ * Put a `claude` in `dir` that is not signed in and carries out these lines of sh for a prompt, which
+ * they read from their input. What they print is what Claude Code says: a message of the SDK's a line.
+ */
+export const fakeClaude = (dir: string, script: ReadonlyArray<string>, models: ReadonlyArray<ModelInfo> = []): StandIn =>
+  program(dir, "fake-claude.ts", { script: script.join("\n"), introduction: introduction(models) }, "claude");
 
 const say = (text: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text } });
 const ANSWERING: ReadonlyArray<SessionUpdate> = [

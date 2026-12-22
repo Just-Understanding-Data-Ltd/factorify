@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import { memoryNotes, tinyFile } from "@tx-agent-kit/media-core/testing";
+import { fakeClaude as putClaude } from "@tx-agent-kit/provider-testing";
 import type { HostTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
 import { failureOf, fakeR2Config, must, openFakeR2, run } from "@tx-agent-kit/testing/testing";
@@ -88,9 +89,9 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
 const node = (body: string) => [process.execPath, "-e", `const fs=require("node:fs");${body}`] as const;
 
 /** A `claude` that takes a while, then answers with the question it was given, in a conversation of its own. */
-const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s","result":"Answer to: %s"}\\n' "$$" "$q"`): string => {
+const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s","result":"Answer to: %s"}\\n' "$$" "$q"`, models?: Parameters<typeof putClaude>[2]): string => {
   const bin = tempDir();
-  fakeProgram(bin, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', "q=$(cat)", `printf '%s\\n' "$*" >> "${bin}/calls"`, "sleep 0.2", script]);
+  putClaude(bin, ["q=$(cat)", `printf '%s\\n' "$*" >> "${bin}/calls"`, "sleep 0.2", script], models);
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   return join(bin, "calls");
 };
@@ -154,8 +155,9 @@ describe("asking an agent", () => {
   });
 
   it("runs the model and settings it is told, whatever the arm says, and answers with those it used", async () => {
-    const list = { type: "control_response", response: { response: { models: [{ value: "opus", supportedEffortLevels: ["low", "high"] }] } } };
-    const calls = fakeClaude(`case "$*" in *--input-format*) echo '${JSON.stringify(list)}';; *) echo '{"type":"result","session_id":"n","result":"Done"}';; esac`);
+    const calls = fakeClaude(`echo '{"type":"result","session_id":"n","result":"Done"}'`, [
+      { value: "opus", displayName: "Opus", description: "", supportedEffortLevels: ["low", "high"] },
+    ]);
     const { step } = await claimed({ arm: { provider: "codex", model: "arm-model" } });
     const { askAgent } = await step("draft");
     const { thread } = await run(askAgent({ agent: "writer", instanceId: "claude", model: "opus", reasoning: "high", prompt: "one" }));
@@ -174,9 +176,8 @@ describe("asking an agent", () => {
 
   // A step names one of several sign-ins to the same agent, each a provider of its own.
   it("asks the instance a step names, with that instance's own home, and no other when it cannot be read", async () => {
-    const calls = fakeClaude();
     const home = tempDir();
-    fakeProgram(dirname(calls), "claude", ["q=$(cat)", `printf '{"type":"result","result":"%s"}\\n' "$CLAUDE_CONFIG_DIR"`]);
+    fakeClaude(`printf '{"type":"result","result":"%s"}\\n' "$CLAUDE_CONFIG_DIR"`);
     const { step, base, costs } = await claimed();
     const added = await fetch(`${base}/v1/providers`, {
       method: "POST",
@@ -348,14 +349,13 @@ describe("carrying on a conversation", () => {
     writeFileSync(
       join(bin, "claude.cjs"),
       `const fs=require("node:fs"),args=process.argv.slice(2).join(" ");
-       if(process.argv[2]==="auth"||args.includes("--input-format"))process.exit(1);
        const asked=fs.readFileSync(0,"utf8").trim();
        fs.appendFileSync(${JSON.stringify(said)},JSON.stringify({args,asked})+"\\n");
        const n=fs.readFileSync(${JSON.stringify(said)},"utf8").trim().split("\\n").length;
        ${script}
        console.log(JSON.stringify({type:"result",session_id:"native-"+n,result:"Answer "+n}));`,
     );
-    fakeProgram(bin, "claude", [`exec '${process.execPath}' '${join(bin, "claude.cjs")}' "$@"`]);
+    putClaude(bin, [`exec '${process.execPath}' '${join(bin, "claude.cjs")}' "$@"`]);
     vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
     return () => readFileSync(said, "utf8").trim().split("\n").map((line) => Schema.decodeSync(Said)(line));
   };
@@ -374,12 +374,12 @@ describe("carrying on a conversation", () => {
     const [first, ...rest] = said();
     expect(first?.args).not.toContain("--resume");
     for (const { args, asked } of rest) {
-      expect(args).toContain("--resume native-1");
+      expect(args).toContain("--resume=native-1");
       expect(args).toContain("--fork-session");
       expect(asked).toMatch(/^(Shorten|Lengthen) it$/);
     }
     await run((await step("again")).askAgent({ ...ask, prompt: "Once more", thread: shorter.thread }));
-    expect(said().at(-1)?.args).toMatch(/--resume native-[23]/);
+    expect(said().at(-1)?.args).toMatch(/--resume=native-[23]/);
     // Its transcript is only what is new; what came before is its parent's.
     const { agentThread } = await transcript();
     expect(agentThread.filter(({ session_id }) => session_id === shorter.thread.sessionId).map(({ content_text }) => content_text)[0]).toBe("Shorten it");
