@@ -71,21 +71,14 @@ type RawUsage = typeof RawUsage.Type;
 
 const RawContentBlock = Schema.Struct({
   type: lenient(Schema.String),
-  id: lenient(Schema.String),
-  name: lenient(Schema.String),
   text: lenient(Schema.String),
   thinking: lenient(Schema.String),
-  input: lenient(Schema.Record(Schema.String, Schema.Json)),
 });
 
 const RawJsonObj = Schema.Struct({
   type: lenient(Schema.String),
   event: lenient(Schema.String),
-  subtype: lenient(Schema.String),
-  is_error: lenient(Schema.Boolean),
-  total_cost_usd: lenient(Schema.Number),
   id: lenient(Schema.String),
-  session_id: lenient(Schema.String),
   thread_id: lenient(Schema.String),
   conversation_id: lenient(Schema.String),
   result: lenient(
@@ -121,16 +114,7 @@ const RawJsonObj = Schema.Struct({
   ),
   error: lenient(Schema.Union([Schema.Struct({ message: lenient(Schema.String) }), Schema.String])),
   text: lenient(Schema.String),
-  delta: lenient(
-    Schema.Union([
-      Schema.String,
-      Schema.Struct({
-        type: lenient(Schema.String),
-        text: lenient(Schema.String),
-        thinking: lenient(Schema.String),
-      }),
-    ]),
-  ),
+  delta: lenient(Schema.String),
   item: lenient(
     Schema.Struct({
       id: lenient(Schema.String),
@@ -242,7 +226,6 @@ export const failureLine = (turnId: string, seq: number, message: string): LineE
 
 /** The provider's id for the conversation, under whichever name its lines give it. */
 const nativeSessionIdOf = (line: AgentLine): string | undefined =>
-  line.session_id ||
   line.thread_id ||
   line.conversation_id ||
   line.step_update?.conversation_id ||
@@ -253,19 +236,9 @@ const nativeSessionIdOf = (line: AgentLine): string | undefined =>
 const errorTextOf = ({ error, message }: AgentLine): string =>
   (typeof error === "string" ? error : error?.message) || (typeof message === "string" ? message : "") || "Agent turn failed";
 
-/** A bare piece of text or thinking, for lines no provider claims. */
-const looseDelta = (line: AgentLine, turnId: string, seq: number): LineEvents => {
-  const thinking = typeof line.delta === "object" && !line.delta.text ? line.delta.thinking : undefined;
-  if (thinking) {
-    return {
-      events: [
-        { itemId: `${turnId}_think_${seq}`, itemType: "reasoning", status: "inProgress", title: "Reasoning", detailText: thinking, appendDelta: true },
-      ],
-    };
-  }
-  const text = typeof line.delta === "string" ? line.delta : (line.delta?.text ?? line.text);
-  return text ? { assistantDelta: text, events: [messageEvent(turnId, text, { append: true })] } : { events: [] };
-};
+/** A bare piece of text, for lines no provider claims. */
+const looseDelta = ({ text, delta = text }: AgentLine, turnId: string): LineEvents =>
+  delta ? { assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true })] } : { events: [] };
 
 /**
  * Read one line of an agent CLI's NDJSON output as stream events. `readLine` knows the CLI's own
@@ -294,6 +267,6 @@ export const readStreamLine = (
       : readLine(agentLine, turnId, seq);
   return {
     ...(nativeSessionId ? { nativeSessionId } : {}),
-    ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId, seq)),
+    ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId)),
   };
 };
