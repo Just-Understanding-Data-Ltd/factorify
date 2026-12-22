@@ -106,6 +106,10 @@ export const checkSettings = (
 export const wantsSettings = ({ reasoning, options }: WantedSettings): boolean =>
   reasoning !== undefined || Object.keys(options ?? {}).length > 0;
 
+/** The listed model that a name means; the provider's default when there is no name. */
+export const findModel = (models: ReadonlyArray<ProviderModel>, model: string | undefined): ProviderModel | undefined =>
+  models.find(({ id, aliases, isDefault }) => (model === undefined ? isDefault === true : id === model || aliases?.includes(model) === true));
+
 /**
  * Check a turn against its own model. A turn with no settings asks for no list. A model that is not
  * listed runs without settings, so that a new one is never held back; with settings it needs the
@@ -125,7 +129,7 @@ export const settingsFor = (
     const { displayName, fallbackOptions } = agent;
     const listed = yield* Effect.result(agent.models);
     const models = listed._tag === "Success" ? listed.success : [];
-    const found = models.find(({ id, aliases, isDefault }) => (model === undefined ? isDefault === true : id === model || aliases?.includes(model) === true));
+    const found = findModel(models, model);
     const offered = found?.options ?? fallbackOptions;
     const subject = `${displayName}'s model "${model ?? found?.id ?? "default"}"`;
     if (offered !== undefined) return yield* checkSettings(subject, offered, wanted);

@@ -64,6 +64,18 @@ describe("the page of a typed workflow's run", () => {
       .expect(attr("href", /draft\.md/)).toHaveText(/draft\.md · text\/markdown · 2/);
   });
 
+  it("shows whom a step asked, on which instance and with which model and settings", () => {
+    const agents = [
+      { agent: "writer", instanceId: "claude-work", model: "opus", reasoning: "high", options: { fastMode: true, contextWindow: "1m" } },
+      { instanceId: "codex" },
+    ] as const;
+    open(workflowRunData([entry("write", 1, 2, { agents })]))
+      .expect(row("write@1")).toHaveText(/writer · opus, codex · default model/)
+      .click(row("write@1"))
+      .expect(attr("data-agent-choice", "writer")).toHaveText(/writer.*claude-work.*opus.*reasoning high.*fastMode on.*contextWindow 1m/)
+      .expect(attr("data-agent-choice", "")).toHaveText(/unnamed agent.*codex.*default model/);
+  });
+
   it("shows why an entry failed", () => {
     const failed = entry("render", 1, 2, { status: "failed", outcome: { ok: false, error: { signature: "exit_1", message: "ffmpeg failed" } } });
     open(workflowRunData([failed], { run: { status: "failed" } }))

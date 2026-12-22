@@ -1,8 +1,10 @@
 import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { JsonViewer } from "@wb/components/shared/json-viewer";
+import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Textarea } from "@wb/components/ui/textarea";
+import { choiceDetails } from "@wb/domain/arm-agents";
 import { artifactUrl, storedFilename } from "@wb/domain/media";
 import { canRewindTo, doneAgainWith, entryDurationMs, outcomeText } from "@wb/domain/run-entries";
 import { fmtBytes, fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
@@ -70,6 +72,20 @@ export const EntryDetail = <Msg>(
             ],
       ),
     ),
+
+    entry.agents && entry.agents.length > 0
+      ? h.ul.attr("aria-label", "Agents").class("space-y-1 text-xs font-mono").children(
+          entry.agents.map((choice, index) =>
+            h.li.key(String(index)).attr("data-agent-choice", choice.agent ?? "").class("flex flex-wrap items-center gap-1.5").children(
+              Icon(h, BotIcon, { class: "size-3.5 text-muted-foreground" }),
+              h.span.class("font-medium").children(choice.agent ?? "unnamed agent"),
+              choiceDetails(choice).map((detail) =>
+                Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).key(detail).children(detail),
+              ),
+            ),
+          ),
+        )
+      : null,
 
     artifact || childRunId || sessionId
       ? h.div.class("flex flex-wrap items-center gap-2").children(

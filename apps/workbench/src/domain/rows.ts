@@ -1,4 +1,5 @@
 /** The rows of a run, a factory, a queue and a worker, as the control plane's lists answer them. */
+import { AgentSchema } from "@tx-agent-kit/sdk/settings";
 import { Schema } from "effect";
 
 const NullableString = Schema.NullOr(Schema.String);
@@ -62,6 +63,8 @@ export const FactoryRowSchema = Schema.Struct({
   /** The typed workflow that carries out its runs; both null for a factory of JSON stages. */
   workflow_name: Schema.optionalKey(NullableString),
   workflow_version: Schema.optionalKey(NullableNumber),
+  /** The workflow's named agents. Absent from an older control plane. */
+  agents: Schema.optionalKey(Schema.Array(AgentSchema)),
   payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
 });
 export type FactoryRow = typeof FactoryRowSchema.Type;

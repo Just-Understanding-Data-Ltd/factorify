@@ -41,7 +41,8 @@ export const EXCEPTIONS: ReadonlyMap<string, number> = new Map([
   ["agent-kit/no-raw-sql", 7],
   // `step` and `workflow`: whether a schema is given decides the type of the answer.
   ["agent-kit/no-overloads", 2],
-  // `isWorkflow` finds the SDK's brand, which only `workflow` can put there.
+  // `isWorkflow` finds the SDK's brand, which only `workflow` can put there. `isAnswered` checks an agent's
+  // answer against its schema: whether one is given decides the type, which TypeScript cannot follow.
   ["agent-kit/no-type-predicate", 2],
 ]);
 

@@ -151,6 +151,10 @@ defineFactory({
 
 An arm can set `instanceId`, `model`, `reasoning`, `options` and `instructions`. A name that is not in the list does not compile. A run whose arm has settings that cannot be read fails with `arm_malformed`.
 
+The control plane also refuses such an arm before it runs: one that names an agent the factory does not list, or a setting that the agent's model did not offer when a worker last reported the models. An arm in a vertical's file is then skipped with a warning at start. A model that is not in the report is accepted, but only without settings, unless its provider says which ones all its models take.
+
+In the workbench, a run shows for each step the agent, the instance, the model and the settings it was given. Under Bandits, **Edit** sets the agents of an arm from the reported models. It saves a new arm, because the results of the old one belong to its settings.
+
 ### An agent inside a larger step
 
 `askAgent` takes the same options without a name, for a handler that does other work too. List the agent in `needs`, so the step goes to a worker that has it:
