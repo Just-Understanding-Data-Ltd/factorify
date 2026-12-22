@@ -153,6 +153,8 @@ describe("a step that is under way", () => {
     await lab.work("one", { workflows: [film], lanes });
     await vi.waitFor(() => expect(linesOf(did)).toEqual(["up"]), { timeout: 20_000 });
     await lab.work("two", { workflows: [film], lanes });
+    // Worker one takes nothing new, or it could be the one to get the run again.
+    await lab.post(`/v1/workers/${(await lab.view("run_film")).leased_by_worker}/drain`, {});
     // Worker one renews all the time, so the lease may need to run out more than once before it is taken back.
     await vi.waitFor(async () => {
       if ((await lab.view("run_film")).attempts === 1) await lab.lapse("run_film");
