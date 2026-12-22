@@ -82,8 +82,8 @@ describe("First-Factory Video Kit Primitives (TimelineAST, LastFrame/FirstFrame,
       { beatId: "b2", text: "Only option C has four." },
     ];
     const req = buildElevenLabsStitchedRequest(beats, 1, ["r1", "r2", "r3", "r4"], 3);
-    expect(req.previousText).toBe("Can you spot the odd shape out?");
-    expect(req.nextText).toBe("Only option C has four.");
-    expect(req.previousRequestIds).toEqual(["r2", "r3", "r4"]);
+    expect(req?.previousText).toBe("Can you spot the odd shape out?");
+    expect(req?.nextText).toBe("Only option C has four.");
+    expect(req?.previousRequestIds).toEqual(["r2", "r3", "r4"]);
   });
 });

@@ -1,7 +1,7 @@
 export { StepFailed } from "./failure";
 export * from "./journal";
 export * from "./plugin";
-export type { Artifact, EntryError, Feedback, ReviewValue, WorkflowRef } from "./protocol";
+export { type Artifact, ArtifactSchema, type EntryError, type Feedback, type ReviewValue, type WorkflowRef } from "./protocol";
 export { type RunInfo, StepContext, type WorkflowRun } from "./runtime";
 export {
   agent,

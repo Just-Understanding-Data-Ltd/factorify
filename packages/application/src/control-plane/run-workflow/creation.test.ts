@@ -76,9 +76,10 @@ it("takes only the name and version of the workflow a vertical exports, which is
   const { stagesJson: _none, ...spec } = factory("fac");
   const circular: { self?: object } = {};
   circular.self = circular;
-  const exported = Object.assign(() => "run", { version: 3, input: circular });
-  Object.defineProperty(exported, "name", { value: "poster" });
-  for (const workflow of [{ name: "poster", version: 3, input: circular, run: () => "run" }, exported]) {
+  const poster = () => "run";
+  poster.version = 3;
+  poster.input = circular;
+  for (const workflow of [{ name: "poster", version: 3, input: circular, run: () => "run" }, poster]) {
     const { plugin, warnings } = checkVerticalPlugin("test", { id: "v", name: "V", version: "1", rubrics: [], arms: [], factories: [{ ...spec, workflow }] });
     expect(warnings).toEqual([]);
     expect(plugin?.factories[0]?.workflow).toEqual({ name: "poster", version: 3 });

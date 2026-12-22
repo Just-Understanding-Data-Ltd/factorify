@@ -1,7 +1,7 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@tx-agent-kit/application/control-plane/worker";
-import { testServers } from "./test-http";
+import { readJson, testServers } from "./test-http";
 
 const { boot } = testServers();
 const start = (workerBearerToken?: string) =>
@@ -26,7 +26,7 @@ describe("control-plane request pipeline", () => {
     for (const [method, path, body] of attempts) {
       const res = await fetch(`${base}${path}`, { method, headers: crossSite, ...(body ? { body } : {}) });
       expect(res.status, `${method} ${path}`).toBe(401);
-      expect(await res.json(), `${method} ${path}`).toMatchObject({ code: "unauthorized" });
+      expect(await readJson(res, Schema.Json), `${method} ${path}`).toMatchObject({ code: "unauthorized" });
     }
     const queues = await Effect.runPromise(srv.execRepo.listQueues());
     expect(queues.map((q) => q.id)).toEqual(["default"]);
@@ -68,7 +68,7 @@ describe("control-plane request pipeline", () => {
       method: "POST",
       body: JSON.stringify({ queueId: "other" }),
     });
-    expect(await res.json()).toEqual({ ok: true, queueId: "default", status: "paused" });
+    expect(await readJson(res, Schema.Json)).toEqual({ ok: true, queueId: "default", status: "paused" });
     const queues = await Effect.runPromise(srv.execRepo.listQueues());
     expect(queues.find((q) => q.id === "default")?.status).toBe("paused");
   });

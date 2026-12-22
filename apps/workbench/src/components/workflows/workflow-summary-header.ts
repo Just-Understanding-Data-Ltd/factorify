@@ -160,9 +160,10 @@ export const WorkflowSummaryHeader = <Msg>(
         run.rubric_score !== null && run.pass_threshold !== undefined && run.rubric_score >= run.pass_threshold ? "text-emerald-300" : "text-foreground",
       ),
       ...viewCfg.customMetadataFields
-        .map((field) => ({ label: field.label, val: resolveDotPathFromJson(run.manifest_json || "{}", field.jsonPath) }))
-        .filter((f): f is { readonly label: string; readonly val: string } => f.val !== null)
-        .map((field) => metaCell(field.label, field.val)),
+        .flatMap((field) => {
+          const val = resolveDotPathFromJson(run.manifest_json || "{}", field.jsonPath);
+          return val === null ? [] : [metaCell(field.label, val)];
+        }),
     ),
   );
 };

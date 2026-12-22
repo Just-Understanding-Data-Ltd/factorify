@@ -65,10 +65,8 @@ export interface ReplayArm {
  * passes here by the rule a real run passes review by.
  */
 export const estimateReplayCellFromLiveArmMean = (c: ReplayCase, arm: ReplayArm, passMark: number): BenchmarkCellResult => {
-  const [jitterByte, costByte, durationByte] = createHash("sha256")
-    .update(`${c.input_sha256}:${arm.id}:${arm.config_json}`)
-    .digest();
-  const jitter = (jitterByte / 255 - 0.5) * 8;
+  const digest = createHash("sha256").update(`${c.input_sha256}:${arm.id}:${arm.config_json}`).digest();
+  const jitter = (digest.readUInt8(0) / 255 - 0.5) * 8;
   const historicalMean = arm.trials > 0 ? (arm.reward_sum / arm.trials) * 100 : 82;
   const base = c.baseline_score ?? 80;
   const rawScore = Math.max(40, Math.min(99.5, base * 0.45 + historicalMean * 0.55 + jitter));
@@ -80,8 +78,8 @@ export const estimateReplayCellFromLiveArmMean = (c: ReplayCase, arm: ReplayArm,
     armSlug: arm.slug,
     rubricScore,
     passed: rubricScore >= passMark,
-    costMillicents: Math.round(2800 + (costByte / 255) * 4200),
-    durationMs: Math.round(1400 + (durationByte / 255) * 3200),
+    costMillicents: Math.round(2800 + (digest.readUInt8(1) / 255) * 4200),
+    durationMs: Math.round(1400 + (digest.readUInt8(2) / 255) * 3200),
     notes: arm.status === "candidate" ? "Offline candidate replay (isolated from live bandit)" : "Offline replay",
   };
 };

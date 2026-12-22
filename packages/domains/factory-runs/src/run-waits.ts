@@ -10,7 +10,7 @@ import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { EntryOutcome } from "@tx-agent-kit/sdk/protocol";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { findEntry, finishEntry, isEntryRow, type RunEntryRow } from "./run-entries";
+import { asEntryRow, findEntry, finishEntry, type RunEntryRow } from "./run-entries";
 import { wakeForAnswer } from "./run-state-machine";
 import { workflowJournal, workflowSignals } from "./schema";
 
@@ -35,7 +35,7 @@ export const dueTimers = (db: ControlPlaneSqlite, now: string): ReadonlyArray<Ru
     .from(workflowJournal)
     .where(and(eq(workflowJournal.status, "sleeping"), lte(workflowJournal.wake_at, now), eq(workflowJournal.kind, "timer")))
     .all()
-    .filter(isEntryRow);
+    .flatMap((row) => asEntryRow(row) ?? []);
 
 const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
 

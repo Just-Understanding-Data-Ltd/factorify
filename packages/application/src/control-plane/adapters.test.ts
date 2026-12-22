@@ -6,7 +6,7 @@ describe("makeEventBus", () => {
   // open on keep-alive pings: that tab looked connected and never received another event.
   it("tells an evicted subscriber so its connection can be closed", () => {
     const bus = makeEventBus();
-    const subscribers = Array.from({ length: 129 }, () => ({ received: vi.fn(), evicted: vi.fn() }));
+    const subscribers = Array.from({ length: 129 }, () => ({ received: vi.fn<() => void>(), evicted: vi.fn<() => void>() }));
     for (const subscriber of subscribers) bus.subscribe(subscriber.received, subscriber.evicted);
     const evicted = subscribers.map((subscriber) => subscriber.evicted);
     const received = subscribers.map((subscriber) => subscriber.received);
@@ -22,7 +22,7 @@ describe("makeEventBus", () => {
 
   it("does not call onEvict when the subscriber leaves on its own", () => {
     const bus = makeEventBus();
-    const onEvict = vi.fn();
+    const onEvict = vi.fn<() => void>();
     const unsubscribe = bus.subscribe(() => undefined, onEvict);
     unsubscribe();
     expect(bus.subscriberCount()).toBe(0);

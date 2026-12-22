@@ -101,7 +101,7 @@ const film = workflow("film", { version: 1, input: Schema.Struct({ topic: Schema
   Effect.gen(function* () {
     const script = yield* step("script", agent({ prompt: `Write a one-minute script about ${topic}.` }));
     yield* humanReview("approve", { rewindTo: "script", show: script });
-    return yield* step("film", { needs: ["gpu:heavy"] }, command(["./film.sh"], { stdin: script }).pipe(Effect.andThen(publishFile("film.mp4"))));
+    return yield* step("film", { needs: ["gpu:heavy"], success: ArtifactSchema }, command(["./film.sh"], { stdin: script }).pipe(Effect.andThen(publishFile("film.mp4"))));
   }),
 );
 ```

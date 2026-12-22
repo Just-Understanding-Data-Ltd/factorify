@@ -56,11 +56,12 @@ it("reports the configured rules through real Oxlint, where each problem is", as
       "packages/domains/notes/package.json": JSON.stringify({ name: "@tx-agent-kit/notes" }),
       "packages/domains/notes/src/service.ts":
         "// A service that throws.\nthrow new Error('bad');\nexport type Handler = () => Promise<any>;\n",
-      "packages/domains/notes/src/service.test.ts": "export type FixtureInput = any;\n",
+      "packages/domains/notes/src/service.test.ts":
+        "export type FixtureInput = any;\n// A hidden one, which only the types show.\nexport const first: { id: string } = new Array(1)[0];\n",
       "packages/application/src/control-plane/notes.ts":
         "export const raw = (db: { select: () => { from: (t: object) => object } }, t: object) => db.select().from(t);\n",
-      "apps/control-plane/src/index.ts": "import { notes } from '@tx-agent-kit/notes'; export const all = notes;\n",
-      "apps/workbench/src/page.ts": "import { eq } from 'drizzle-orm'; export const same = eq;\n",
+      "apps/control-plane/src/index.ts": "export { notes } from '@tx-agent-kit/notes';\n",
+      "apps/workbench/src/page.ts": "export { eq } from 'drizzle-orm';\n",
     });
     const result = lintFixture(fixture, ["apps", "packages", "--format", "json", "--quiet", "--threads", "1"]);
     expect(result.status, result.stderr || result.stdout).toBe(1);
@@ -72,6 +73,7 @@ it("reports the configured rules through real Oxlint, where each problem is", as
       "apps/workbench/src/page.ts:1 import-boundaries",
       "packages/application/src/control-plane/notes.ts:1 no-raw-db-outside-domains",
       "packages/domains/notes/src/service.test.ts:1 no-explicit-any",
+      "packages/domains/notes/src/service.test.ts:3 no-unsafe-assignment",
       "packages/domains/notes/src/service.ts:2 effect-core",
       "packages/domains/notes/src/service.ts:3 no-explicit-any",
     ]);
@@ -86,10 +88,10 @@ it("reports the configured rules through real Oxlint, where each problem is", as
     await writeFixture(fixture, {
       "packages/domains/notes/src/service.ts": "export type Handler = () => Promise<{ id: string }>;\n",
       "packages/domains/notes/src/service.test.ts": "export type FixtureInput = { readonly id: string };\n",
-      "packages/application/src/control-plane/notes.ts": "import { notes } from '@tx-agent-kit/notes'; export const all = notes;\n",
+      "packages/application/src/control-plane/notes.ts": "export { notes } from '@tx-agent-kit/notes';\n",
       "apps/control-plane/src/index.ts":
-        "import { makeEventBus } from '@tx-agent-kit/application/control-plane'; export const bus = makeEventBus;\n",
-      "apps/workbench/src/page.ts": "import { Effect } from 'effect'; export const name = Effect.succeed('safe');\n",
+        "export { makeEventBus } from '@tx-agent-kit/application/control-plane';\n",
+      "apps/workbench/src/page.ts": "export { Effect } from 'effect';\n",
     });
     const valid = lintFixture(fixture, ["apps", "packages", "--deny-warnings"]);
     expect(valid.status, valid.stderr || valid.stdout).toBe(0);

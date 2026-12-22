@@ -29,9 +29,7 @@ const decodeView = Schema.decodeUnknownOption(AnnotationViewConfigSchema);
 const decodeRubric = Schema.decodeUnknownOption(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownOption(VerticalArmSpecSchema);
 
-// Array.isArray does not narrow a readonly JSON array, so this guard states the result.
-const isJsonObject = (item: Schema.Json): item is Schema.JsonObject =>
-  typeof item === "object" && item !== null && !Array.isArray(item);
+const isJsonObject = Schema.is(Schema.JsonObject);
 
 const jsonField = (item: Schema.Json, key: string): Schema.Json | undefined =>
   isJsonObject(item) ? item[key] : undefined;

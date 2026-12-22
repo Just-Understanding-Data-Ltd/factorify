@@ -121,8 +121,9 @@ export const buildElevenLabsStitchedRequest = (
   index: number,
   priorRequestIds: ReadonlyArray<string>,
   windowSize = 3,
-): ElevenLabsStitchedRequest => {
+): ElevenLabsStitchedRequest | undefined => {
   const current = beats[index];
+  if (!current) return undefined;
   const prev = index > 0 ? beats[index - 1] : undefined;
   const next = index + 1 < beats.length ? beats[index + 1] : undefined;
   return {

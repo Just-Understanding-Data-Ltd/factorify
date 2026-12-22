@@ -4,7 +4,7 @@
 
 ```sh
 pnpm lint:oxlint    # the rules, on one file at a time
-pnpm lint:project   # tables, package cycles and secrets
+pnpm lint:project   # tables, package cycles, secrets, suppressed checks and loosened settings
 pnpm lint:effect    # Effect's language-service diagnostics
 pnpm exec vitest run --project lint
 ```
@@ -26,13 +26,21 @@ pnpm exec vitest run --project lint
 | `agent-kit/effect-platform-io` | The CLI uses Effect's file system and processes, not Node's |
 | `agent-kit/effect-ui` | The workbench has no React, and calls the API through its one client |
 | `agent-kit/datatable-url-state` | Table sorting, filters and pages live in the URL |
+| `agent-kit/no-hidden-any` | No library call that answers `any` or believes a type argument: `JSON.parse`, `.json()`, `Reflect.*`, `Object.assign`, `new Proxy`, `sql<T>`, bare `vi.fn()` |
+| `agent-kit/no-type-predicate` | No written `x is T` or `asserts`, which TypeScript believes whatever the body does |
+| `agent-kit/no-overloads` | No overloads, which TypeScript compares only loosely with the body |
+| `agent-kit/no-invented-types` | No `declare`, namespaces, `!` after a name, or type parameter that only the answer mentions |
+| `agent-kit/no-jsdoc-casts` | The same for types written in the comments of a `.mjs` file |
+| `agent-kit/no-skipped-tests` | No test that is skipped, runs alone or is meant to fail |
 | `agent-kit/max-file-lines` | 800 lines of code in a module, 2,000 in a test or an app's entry |
-| `typescript/*` | No `any`, type assertions (except `as const`) or `!` |
+| `typescript/*` | No `any`, type assertions (except `as const`) or `!`, and with type information (`oxlint-tsgolint`) no use of a value whose type is a hidden `any` |
 
-Two lists of exempt files in `.oxlintrc.json` hold code from before a rule. `no-raw-sql-legacy.test.ts` and `type-assertions-legacy.test.ts` make sure they only shrink.
+Three rules list exceptions in `.oxlintrc.json`. `pinned.ts` holds how many each may have, and `exceptions.test.ts` fails when one is no longer needed.
 
 Each rule has a test beside it, and `plugin.test.ts` runs the real Oxlint with the real configuration over a small fixture repository. Oxlint's JavaScript plugins are still an alpha feature, so its version is pinned.
 
 ## Project checks
 
 `check-project.ts` checks that each table is declared once, that packages don't depend on each other in a circle, and that no account ids or live secrets are written in the source.
+
+It also checks what Oxlint can't check about itself (`loopholes.ts`). Oxlint obeys a disable comment even in a file where a rule forbids it, so comments that hide an error are looked for in the raw text of every file git knows. There are no `.d.ts` files, no second lint or TypeScript configuration, and no code that either checker skips. `.oxlintrc.json`, `tsconfig.json` and the scripts that run the checks are at least as strict as `pinned.ts` says. Test fixtures that need such a comment join it from parts.

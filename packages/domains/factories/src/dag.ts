@@ -179,7 +179,7 @@ export const canonicalizeRunConfig = (value: RunConfigValue): string => {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalizeRunConfig(item)).join(",")}]`;
+    return `[${value.map(canonicalizeRunConfig).join(",")}]`;
   }
   const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([k, item]) => `${JSON.stringify(k)}:${canonicalizeRunConfig(item)}`).join(",")}}`;

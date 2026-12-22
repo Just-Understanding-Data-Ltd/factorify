@@ -129,7 +129,7 @@ describe("Concurrent SQLite WAL Load & Soak Resilience", () => {
     expect(pushes.every((p) => p.status === 200)).toBe(true);
     expect(pushes.reduce((a, b) => a + b.count, 0)).toBe(40);
     expect(claims.every((c) => c.status === 200)).toBe(true);
-    const claimedIds = claims.map((c) => c.jobId).filter((id): id is string => id !== null);
+    const claimedIds = claims.map((c) => c.jobId).filter((id) => id !== null);
     expect(claimedIds.length).toBe(40);
     expect(new Set(claimedIds).size).toBe(40);
     expect(walk.pages).toBeGreaterThanOrEqual(3);

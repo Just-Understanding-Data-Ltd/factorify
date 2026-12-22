@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { type AnnotationCreateInput, ControlPlaneError } from "../schemas";
+import { AnnotationRow, BanditArmRow, FactoryRow, RubricRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
 const decodeRunFactory = Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.Struct({ factory_id: Schema.String })));
@@ -8,79 +9,24 @@ const decodeActiveArms = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ id: Schema.String, trials: Schema.Number, successes: Schema.Number, reward_sum: Schema.Number })),
 );
 
-export interface FactoryRow {
-  readonly id: string;
-  readonly name: string;
-  readonly version: string;
-  readonly output_type: string;
-  readonly stages_json: string;
-  readonly default_rubric_id: string;
-  readonly approval_mode: string;
-  readonly auto_approve_min_score: number | null;
-  readonly plugin_id: string;
-  readonly payload_schema_json?: string;
-  /** The typed workflow its runs carry out; both null for a factory of stages. */
-  readonly workflow_name: string | null;
-  readonly workflow_version: number | null;
-  readonly updated_at: string;
-}
-
-export interface RubricRow {
-  readonly id: string;
-  readonly name: string;
-  readonly version: string;
-  readonly pass_threshold: number;
-  readonly criteria_json: string;
-  readonly updated_at: string;
-}
-
-export interface BanditArmRow {
-  readonly id: string;
-  readonly factory_id: string;
-  readonly slug: string;
-  readonly status: string;
-  readonly parent_arm_id: string | null;
-  readonly optimizer: string | null;
-  readonly config_json: string;
-  readonly trials: number;
-  readonly successes: number;
-  readonly reward_sum: number;
-  readonly total_cost_millicents: number;
-  readonly updated_at: string;
-}
-
-export interface AnnotationRow {
-  readonly id: string;
-  readonly run_id: string;
-  readonly factory_id: string;
-  readonly verdict: string;
-  readonly reviewer: string;
-  readonly note: string | null;
-  readonly tags_json: string;
-  readonly criterion_overrides_json: string;
-  readonly ai_passed: number | null;
-  readonly created_at: string;
-}
+const Total = Schema.Struct({ total: Schema.NullOr(Schema.Number) });
+const ProviderSpend = Schema.Struct({ provider_id: Schema.String, cost_kind: Schema.String, total_millicents: Schema.Number });
 
 export interface SpendSummary {
   readonly dailyUtcMillicents: number;
   readonly totalMillicents: number;
-  readonly byProvider: ReadonlyArray<{
-    readonly provider_id: string;
-    readonly cost_kind: string;
-    readonly total_millicents: number;
-  }>;
+  readonly byProvider: ReadonlyArray<typeof ProviderSpend.Type>;
 }
 
 export const makeTelemetryRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
 
   return {
-    listFactories: () => db.all<FactoryRow>(`SELECT * FROM factories ORDER BY id`),
+    listFactories: () => db.all(FactoryRow, `SELECT * FROM factories ORDER BY id`),
 
-    getFactory: (id: string) => db.get<FactoryRow>(`SELECT * FROM factories WHERE id = ?`, [id]),
+    getFactory: (id: string) => db.get(FactoryRow, `SELECT * FROM factories WHERE id = ?`, [id]),
 
-    listRubrics: () => db.all<RubricRow>(`SELECT * FROM rubrics ORDER BY id`),
+    listRubrics: () => db.all(RubricRow, `SELECT * FROM rubrics ORDER BY id`),
 
     recordAnnotation: (input: AnnotationCreateInput) =>
       db.withImmediateTx(() => {
@@ -128,19 +74,21 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
 
     listAnnotations: (factoryId?: string) =>
       factoryId
-        ? db.all<AnnotationRow>(
+        ? db.all(
+            AnnotationRow,
             `SELECT * FROM annotations WHERE factory_id = ? ORDER BY created_at DESC LIMIT 300`,
             [factoryId],
           )
-        : db.all<AnnotationRow>(`SELECT * FROM annotations ORDER BY created_at DESC LIMIT 300`),
+        : db.all(AnnotationRow, `SELECT * FROM annotations ORDER BY created_at DESC LIMIT 300`),
 
     listBanditArms: (factoryId?: string) =>
       factoryId
-        ? db.all<BanditArmRow>(
+        ? db.all(
+            BanditArmRow,
             `SELECT * FROM bandit_arms WHERE factory_id = ? ORDER BY reward_sum DESC`,
             [factoryId],
           )
-        : db.all<BanditArmRow>(`SELECT * FROM bandit_arms ORDER BY factory_id, reward_sum DESC`),
+        : db.all(BanditArmRow, `SELECT * FROM bandit_arms ORDER BY factory_id, reward_sum DESC`),
 
     createBanditArm: (params: {
       readonly factoryId: string;
@@ -168,7 +116,7 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
           ],
         )
         .pipe(
-          Effect.flatMap(() => db.get<BanditArmRow>(`SELECT * FROM bandit_arms WHERE id = ?`, [id])),
+          Effect.flatMap(() => db.get(BanditArmRow, `SELECT * FROM bandit_arms WHERE id = ?`, [id])),
         );
     },
 
@@ -258,18 +206,17 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
     getSpendSummary: (): Effect.Effect<SpendSummary, ControlPlaneError> =>
       Effect.gen(function* () {
         const dayPrefix = nowIso().slice(0, 10);
-        const daily = yield* db.get<{ readonly total: number | null }>(
+        const daily = yield* db.get(
+          Total,
           `SELECT SUM(millicents) as total FROM spend_entries WHERE cost_kind = 'billed' AND created_at >= ?`,
           [`${dayPrefix}T00:00:00.000Z`],
         );
-        const total = yield* db.get<{ readonly total: number | null }>(
+        const total = yield* db.get(
+          Total,
           `SELECT SUM(millicents) as total FROM spend_entries WHERE cost_kind = 'billed'`,
         );
-        const byProvider = yield* db.all<{
-          readonly provider_id: string;
-          readonly cost_kind: string;
-          readonly total_millicents: number;
-        }>(
+        const byProvider = yield* db.all(
+          ProviderSpend,
           `SELECT provider_id, cost_kind, SUM(millicents) as total_millicents FROM spend_entries GROUP BY provider_id, cost_kind ORDER BY total_millicents DESC`,
         );
         return {

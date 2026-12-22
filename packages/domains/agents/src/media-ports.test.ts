@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import {
   AudioGenerationPort,
   ImageGenerationPort,
@@ -65,10 +65,20 @@ describe("Media Generation Ports & effect/ai MediaToolkit", () => {
 
     const toolkitLayer = MediaToolkitLive.pipe(Layer.provide(stubLayers));
 
+    const decodeMade = Schema.decodeUnknownEffect(
+      Schema.Struct({
+        result: Schema.Struct({
+          uri: Schema.String,
+          provider: Schema.String,
+          requestId: Schema.optional(Schema.String),
+          durationSec: Schema.optional(Schema.Number),
+        }),
+      }),
+    );
     const out = await Effect.runPromise(
       Effect.gen(function* () {
         const kit = yield* MediaToolkit;
-        const runTool = <A, E, R>(eff: Effect.Effect<Stream.Stream<A, E, R>, E, R>) => eff.pipe(Effect.flatMap(Stream.runHead), Effect.flatMap(Effect.fromOption));
+        const runTool = <A, E, R>(eff: Effect.Effect<Stream.Stream<A, E, R>, E, R>) => eff.pipe(Effect.flatMap(Stream.runHead), Effect.flatMap(Effect.fromOption), Effect.flatMap(decodeMade));
         const img = yield* runTool(kit.handle("generate_image", { prompt: "Clean maths diagram" }));
         const vid = yield* runTool(kit.handle("generate_video", { prompt: "Presenter intro", durationSec: 4.5 }));
         const aud = yield* runTool(kit.handle("generate_audio", {
@@ -77,10 +87,6 @@ describe("Media Generation Ports & effect/ai MediaToolkit", () => {
           previousRequestIds: ["req-100"],
         }));
         const mus = yield* runTool(kit.handle("generate_music", { prompt: "Soft marimba loop", durationSec: 30 }));
-        const isArtifact = (r: { readonly isFailure: boolean; readonly result: object }): r is { readonly isFailure: false; readonly result: { readonly uri: string; readonly provider: string; readonly requestId?: string; readonly durationSec?: number } } => !r.isFailure && "uri" in r.result;
-        if (!isArtifact(img) || !isArtifact(vid) || !isArtifact(aud) || !isArtifact(mus)) {
-          return { tools: [], imgUri: "", vidProvider: "", audRequestId: "", musDuration: 0 };
-        }
         return {
           tools: Object.keys(kit.tools).sort(),
           imgUri: img.result.uri,

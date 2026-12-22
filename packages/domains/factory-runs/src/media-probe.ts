@@ -378,7 +378,7 @@ export const summarizeProbedItems = (items: ReadonlyArray<MediaItemProbe>): Prob
     new Set(
       items
         .map((it) => it.aspectRatioCategory)
-        .filter((r): r is AspectRatioCategory => r !== undefined),
+        .filter((r) => r !== undefined),
     ),
   ),
   hasAnyVideo: items.some((it) => it.hasVideo),

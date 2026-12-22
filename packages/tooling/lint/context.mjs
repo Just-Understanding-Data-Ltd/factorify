@@ -65,8 +65,8 @@ export function domainPackageNames(root) {
     domainNames(key).flatMap((directory) => {
       const manifest = join(key, "packages/domains", directory, "package.json");
       if (!existsSync(manifest)) return [];
-      const { name } = JSON.parse(readFileSync(manifest, "utf8"));
-      return typeof name === "string" ? [name] : [];
+      const name = /"name"\s*:\s*"([^"]+)"/.exec(readFileSync(manifest, "utf8"))?.[1];
+      return name === undefined ? [] : [name];
     }),
   );
   domainPackagesCache.set(key, names);
@@ -137,4 +137,23 @@ export function memberName(node) {
   return !node.computed && node.property.type === "Identifier"
     ? node.property.name
     : staticString(node.property);
+}
+
+/**
+ * The exceptions a rule is given in .oxlintrc.json, each `path#name`. exceptions.test.ts holds the whole list.
+ * @param {import('./types.ts').RuleContext} context
+ */
+export function reviewedNames(context) {
+  const option = context.options[0];
+  const listed = typeof option === "object" && option !== null && !Array.isArray(option) ? option.reviewed : undefined;
+  return new Set(Array.isArray(listed) ? listed.filter((entry) => typeof entry === "string") : []);
+}
+
+/**
+ * The name a function is declared with, or that of the constant it is assigned to.
+ * @param {import('./types.ts').FunctionNode} node
+ */
+export function functionName(node) {
+  if (node.type !== "ArrowFunctionExpression" && node.id) return node.id.name;
+  return node.parent.type === "VariableDeclarator" && node.parent.id.type === "Identifier" ? node.parent.id.name : undefined;
 }

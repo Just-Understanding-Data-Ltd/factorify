@@ -62,7 +62,7 @@ yield* step("name", { needs: ["gpu:heavy"], success: MySchema }, handler);
 The first time, the handler runs and its value is saved under the name. After that the step answers with the saved value and the handler does not run again.
 
 - **Names** are unique within a run. In a loop, number them: `draft-1`, `draft-2`. Using a name twice fails the run and tells you which one.
-- **Values** must be JSON, of at most 262,144 characters. For anything else, such as a `Date`, give a `success` schema. Put large output in a [file](#files).
+- **Values** are text, which is what agents and commands answer with. For anything else give a `success` schema: `Schema.Number`, `Schema.Json` or one of your own. A replay checks the saved value against it. A value may take up at most 262,144 characters as JSON, so put large output in a [file](#files).
 - **`needs`** lists the lanes the step takes room in. If this worker lacks one, or has no room and nothing else of the run to do, the whole run moves to a worker that can take it.
 - Steps and waits go between steps, never inside a handler.
 
@@ -86,7 +86,7 @@ const subtitles = Effect.gen(function* () {
   return words.split("\n").length;
 });
 
-const lines = yield* step("subtitles", subtitles);
+const lines = yield* step("subtitles", { success: Schema.Number }, subtitles);
 ```
 
 Costs count towards the run's spend even when the step then fails. A command reports its own by printing a JSON object with `costMillicents` and `providerId`.
@@ -164,18 +164,18 @@ const answered = yield* Effect.raceFirst(
 const clip = yield* runChild("clip", clipWorkflow, { factoryId: "clips", title: "Opening", input: { scene: 1 } });
 ```
 
-This queues a run of another factory, waits for it and gives you what it returned. `factoryId` names the factory whose workflow is `clipWorkflow`. Any worker may take it, so ten children started at the same time can run on ten machines. If the child fails, `runChild` fails.
+This queues a run of another factory, waits for it and gives you what it returned: plain JSON, or whatever the `output` schema of `clipWorkflow` says when it has one. `factoryId` names the factory whose workflow is `clipWorkflow`. Any worker may take it, so ten children started at the same time can run on ten machines. If the child fails, `runChild` fails.
 
 ## Files
 
 Steps on one machine share a folder for the run. Commands and agents start in it, and your own handlers find it as `tools.folder`.
 
-**Do not count on a file from an earlier step.** If the run moved to another worker, the folder starts empty. Make and publish a file in the same step, and pass on what `publishFile` returned:
+**Do not count on a file from an earlier step.** If the run moved to another worker, the folder starts empty. Make and publish a file in the same step, and pass on what `publishFile` returned, for which the SDK has the schema:
 
 ```ts
 const film = yield* step(
   "film",
-  { needs: ["render"] },
+  { needs: ["render"], success: ArtifactSchema },
   command(["./film.sh", "film.mp4"]).pipe(Effect.andThen(publishFile("film.mp4"))),
 );
 return film; // the film is now the run's result
@@ -208,7 +208,7 @@ The worker calls your function from the top every time it takes up the run: afte
 
 | Do not, between steps | Instead |
 | --- | --- |
-| Read the clock: `Date.now()`, `new Date()` | Read it in a step and return it |
+| Read the clock: `Date.now()`, `new Date()` | Read it in a step with `success: Schema.Number`, and return it |
 | Use randomness: `Math.random()`, `randomUUID()` | Choose in a step and return the choice |
 | Read a file, a setting or a web page | Read it in a step |
 | Write a file, send a message, spend money | Do it in a step |
