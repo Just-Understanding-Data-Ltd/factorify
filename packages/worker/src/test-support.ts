@@ -3,7 +3,9 @@ import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Schema } from "effect";
+import { workflow } from "@tx-agent-kit/sdk";
+import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
+import { Effect, Schema } from "effect";
 import { afterEach } from "vitest";
 
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
@@ -23,6 +25,20 @@ export const fakeProgram = (folder: string, name: string, lines: ReadonlyArray<s
   return path;
 };
 
+export const tea = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.succeed("done"));
+
+/** A claimed run of a workflow, as the control plane hands it over. */
+export const claimedRun = (id: string, workflow: WorkflowRef = tea) => ({
+  id,
+  factory_id: "lab",
+  queue_id: "default",
+  arm_id: "a",
+  title: id,
+  current_stage: "tea",
+  manifest_json: JSON.stringify({ workflow }),
+  attempts: 2,
+});
+
 export interface FakeAnswer {
   readonly status?: number;
   readonly body?: Schema.Json;
@@ -40,8 +56,8 @@ export const fakeControlPlanes = () => {
   afterEach(async () => {
     for (const close of closing.splice(0)) await close();
   });
-  /** `answers` is asked first, by the last part of the path; what it leaves out gets a plain yes. */
-  return async (answers: (operation: string, body: Schema.Json) => FakeAnswer | undefined = () => undefined) => {
+  /** `answers` is asked first, by the last part of the path; what it leaves out gets a plain yes. An answer may take its time, or never come. */
+  return async (answers: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer> = () => undefined) => {
     const calls: Array<FakeCall> = [];
     const usual: Readonly<Record<string, Schema.Json>> = { claim: { job: null }, "renew-lease": { renewed: true, leaseTtlSec: 60 } };
     const server = createServer((req, res) => {
@@ -53,9 +69,10 @@ export const fakeControlPlanes = () => {
         const body = text ? parseJson(text) : null;
         calls.push({ path, auth: req.headers.authorization, body });
         const operation = path.split("/").at(-1) ?? "";
-        const answer = answers(operation, body) ?? {};
-        res.writeHead(answer.status ?? 200, { "content-type": "application/json" });
-        res.end(JSON.stringify(answer.body ?? usual[operation] ?? { ok: true }));
+        void Promise.resolve(answers(operation, body)).then((answer = {}) => {
+          res.writeHead(answer.status ?? 200, { "content-type": "application/json" });
+          res.end(JSON.stringify(answer.body ?? usual[operation] ?? { ok: true }));
+        });
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

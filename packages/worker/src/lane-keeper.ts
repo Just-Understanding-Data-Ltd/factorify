@@ -78,21 +78,9 @@ export const makeLaneKeeper = (
     available,
     /** Room for a step for as long as the scope is open; "elsewhere" when this worker cannot give it, or not now. */
     room,
-    /**
-     * Ask for work with the room there is, and take the slots of what was given before anyone else
-     * asks, so two jobs starting at once cannot both be given a lane's last slot.
-     */
-    take: <A, E, R>(
-      ask: (room: ReadonlyArray<string>) => Effect.Effect<A, E, R>,
-      needs: (given: A) => ReadonlyArray<string>,
-    ): Effect.Effect<{ readonly given: A; readonly release: () => void }, E, R> =>
-      deciding.withPermits(1)(
-        Effect.suspend(() => ask(available())).pipe(
-          Effect.map((given) => {
-            return { given, release: hold(needs(given)) };
-          }),
-        ),
-      ),
+    /** Ask for work with the room there is. No step takes a slot meanwhile, so the answer is about what is free. */
+    askWithRoom: <A, E, R>(ask: (room: ReadonlyArray<string>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      deciding.withPermits(1)(Effect.suspend(() => ask(available()))),
     /** A provider refused work that ran in these lanes. */
     rateLimited: (capabilities: ReadonlyArray<string>) => {
       for (const slot of slots) if (capabilities.includes(slot.lane.capability)) slot.rateLimited = true;

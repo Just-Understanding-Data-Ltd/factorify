@@ -6,22 +6,17 @@ import { elevenLabs } from "@tx-agent-kit/media-elevenlabs";
 import { StepError, type StepNotes, type StepTools } from "@tx-agent-kit/sdk";
 import { noteName, type OpenRun } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Redacted } from "effect";
-import { r2ConfigOf, type WorkerRuntimeConfig } from "./executors";
+import { r2ConfigOf, type WorkerRuntimeConfig } from "./runtime-config";
 import type { SpendLedger } from "./spend-ledger";
 
-export interface MediaOptions {
-  readonly elevenLabsApiKey?: string | undefined;
-  /** Providers besides those this worker is given a key for. */
-  readonly media?: ReadonlyArray<MediaProvider> | undefined;
-}
-
-export const mediaProviders = ({ elevenLabsApiKey, media = [] }: MediaOptions): ReadonlyArray<MediaProvider> => [
-  ...(elevenLabsApiKey ? [elevenLabs({ apiKey: Redacted.make(elevenLabsApiKey) })] : []),
-  ...media,
-];
+/** The providers whose key is in this environment. */
+export const mediaFromEnv = (env: Readonly<Record<string, string | undefined>>): ReadonlyArray<MediaProvider> => {
+  const elevenLabsKey = env["ELEVENLABS_API_KEY"]?.trim();
+  return elevenLabsKey ? [elevenLabs({ apiKey: Redacted.make(elevenLabsKey) })] : [];
+};
 
 /** What the worker registers, so that a run which needs a provider goes to a worker that has it. */
-export const mediaCapabilities = (options: MediaOptions): ReadonlyArray<string> => mediaProviders(options).map(({ id }) => mediaCapability(id));
+export const mediaCapabilities = (media: ReadonlyArray<MediaProvider> = []): ReadonlyArray<string> => media.map(({ id }) => mediaCapability(id));
 
 const asStepError = (error: MediaFailure | StepError): StepError => {
   switch (error._tag) {
@@ -65,7 +60,7 @@ export const mediaTool = (job: {
 }): StepTools["generateMedia"] => {
   const { runtime, runId, step, folder, feedback, notes, spendLimits, ledger, onRateLimit } = job;
   const make = makeMedia<StepError>({
-    providers: mediaProviders(runtime),
+    providers: runtime.media ?? [],
     readFile: readFromR2(runtime),
     step: `${runId}/${step}`,
     folder,

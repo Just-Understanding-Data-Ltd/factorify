@@ -5,7 +5,7 @@ import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@tx-agent-kit/sd
 import { workflowKey } from "@tx-agent-kit/sdk/protocol";
 import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
-import type { ExecutionOutcome, WorkerRuntimeConfig } from "./executors";
+import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import type { LaneKeeper } from "./lane-keeper";
 import { makeRunJournal } from "./run-journal";
 import { makeSpendLedger } from "./spend-ledger";
@@ -58,10 +58,13 @@ export const runWorkflowAttempt = (job: {
       errorMessage: errorMessage.slice(0, 2000),
       ...(retryable ? { retryable } : {}),
     });
-    const workflow = ref && job.registry.find(ref);
-    if (ref === undefined || workflow === undefined) {
-      const name = ref ? workflowKey(ref) : "the run's workflow";
-      return Effect.succeed({ outcome: failure("workflow_not_loaded", `This worker does not have ${name}`, true), owed: [] });
+    if (ref === undefined) {
+      const message = "The run was made before its factory had a workflow, so there is nothing to carry out. Queue it again";
+      return Effect.succeed({ outcome: failure("stages_removed", message, false), owed: [] });
+    }
+    const workflow = job.registry.find(ref);
+    if (workflow === undefined) {
+      return Effect.succeed({ outcome: failure("workflow_not_loaded", `This worker does not have ${workflowKey(ref)}`, true), owed: [] });
     }
 
     const ledger = makeSpendLedger();

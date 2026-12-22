@@ -1,13 +1,12 @@
 /** A worker as a value: what a script, the CLI and this package's own program all start. */
-import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { hostname } from "node:os";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
 import type { AnyWorkflow } from "@tx-agent-kit/sdk";
 import { runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { Effect, Schema } from "effect";
 import type { WorkerClientError } from "./client";
-import { r2ConfigOf, type WorkerRuntimeConfig } from "./executors";
+import type { WorkerRuntimeConfig } from "./runtime-config";
 import { mediaCapabilities } from "./media";
 import { startStudioWorker } from "./worker-loop";
 
@@ -24,7 +23,7 @@ export interface R2Settings {
   readonly secretAccessKey: string;
 }
 
-/** The capabilities of the built-in render path and of agents. */
+/** What a worker takes when nobody says: steps ask for these by name in `needs`. */
 const DEFAULT_LANES = "gpu:heavy=1,gpu:light=2,render=3,agent-bridge=4";
 
 export interface WorkerOptions {
@@ -52,9 +51,7 @@ export interface WorkerOptions {
   readonly shutdownGraceMs?: number | undefined;
   /** Where files go when this worker has its own way into R2. */
   readonly r2?: R2Settings | undefined;
-  /** For speech, sound effects and music, and for narration in the built-in render path. */
-  readonly elevenLabsApiKey?: string | undefined;
-  /** Other providers of images, video or audio, each with its key. */
+  /** The providers of images, video and audio its steps can use, each with its key. `mediaFromEnv` finds them in an environment. */
   readonly media?: ReadonlyArray<MediaProvider> | undefined;
   /** Told once the worker is registered and takes work; a line is logged when nobody asks. */
   readonly onStarted?: ((worker: StartedWorker) => void) | undefined;
@@ -85,11 +82,8 @@ const startError =
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
         : new WorkerStartError({ reason: "refused", message: `The control plane at ${url} did not register this worker: ${message}` });
 
-const runtimeOf = ({ artifactsRoot, r2, elevenLabsApiKey, media }: WorkerOptions): WorkerRuntimeConfig => ({
-  remotionCacheDir: join(tmpdir(), "factorify-remotion-cache"),
-  scratchDir: join(tmpdir(), "factorify-worker-jobs"),
+const runtimeOf = ({ artifactsRoot, r2, media }: WorkerOptions): WorkerRuntimeConfig => ({
   ...(artifactsRoot ? { artifactsRoot } : {}),
-  ...(elevenLabsApiKey ? { elevenLabsApiKey } : {}),
   ...(media ? { media } : {}),
   ...(r2 ? { r2AccountId: r2.accountId, r2Bucket: r2.bucket, r2AccessKeyId: r2.accessKeyId, r2SecretAccessKey: r2.secretAccessKey } : {}),
 });
@@ -105,10 +99,9 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const parsed = parseLanes(options.lanes ?? DEFAULT_LANES);
       if (!parsed.ok) return yield* new WorkerStartError({ reason: "invalid_lanes", message: `Lanes: ${parsed.message}` });
       const { lanes } = parsed;
-      const extra = [...new Set([...capabilities, ...mediaCapabilities(options)])].filter((capability) => !lanes.some((lane) => lane.capability === capability));
+      const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !lanes.some((lane) => lane.capability === capability));
       const host = options.hostSlug ?? hostname();
       const workerId = options.id ?? `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
-      const runtime = runtimeOf(options);
       return yield* Effect.scoped(
         Effect.gen(function* () {
           yield* Effect.acquireRelease(
@@ -121,11 +114,9 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
               lanes,
               capabilities: extra,
               workflows: registry,
-              // The built-in render path can only publish to R2.
-              unplannedRuns: r2ConfigOf(runtime) !== null,
               pollIntervalMs: options.pollIntervalMs ?? 3000,
               heartbeatIntervalMs: options.heartbeatIntervalMs ?? 15_000,
-              runtime,
+              runtime: runtimeOf(options),
               ...(options.leaseRenewIntervalMs === undefined ? {} : { leaseRenewIntervalMs: options.leaseRenewIntervalMs }),
               ...(options.shutdownGraceMs === undefined ? {} : { shutdownGraceMs: options.shutdownGraceMs }),
               runWorkflow: engine,

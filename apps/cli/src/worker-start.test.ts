@@ -96,6 +96,17 @@ describe("factorify worker start", () => {
     expect(cp.registered.map(({ auth }) => auth)).toEqual(["Bearer from-file", "Bearer from-env", "Bearer from-flag"]);
   });
 
+  it("offers the media providers whose key is set, without saying the key", async () => {
+    const { env } = project();
+    const cp = await controlPlane();
+    await run([], env, cp.url);
+    const { lines } = await run([], { ...env, ELEVENLABS_API_KEY: "sk-secret" }, cp.url);
+    const [without, withKey] = cp.registered.map(({ body }) => body);
+    expect(without).not.toContain("media:");
+    expect(withKey).toContain('"media:elevenlabs"');
+    expect(`${withKey}${lines.join()}`).not.toContain("sk-secret");
+  });
+
   it("starts without a token when the settings cannot be read, and says so", async () => {
     const { dir, env } = project();
     const cp = await controlPlane();
