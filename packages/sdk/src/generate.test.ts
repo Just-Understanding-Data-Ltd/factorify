@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { type JobProgress, mediaCapability, type MediaProvider } from "@tx-agent-kit/media-core";
 import { makeMedia } from "@tx-agent-kit/media-core/node";
 import { fakeMedia, fakeTalkingHead, fakeVideo } from "@tx-agent-kit/media-core/testing";
-import { Effect, Fiber, Schema } from "effect";
+import { Deferred, Effect, Fiber, Schema } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { agent, generate, generateMedia, humanReview, JournalError, step, StepError, type StepHost, workflow } from "./index";
+import { agent, generate, generateMedia, humanReview, JournalError, type RunJournal, step, StepError, type StepHost, workflow } from "./index";
 import { noteName } from "./protocol";
 import { memoryRun, testHost, testWorkflow } from "./testing";
 
@@ -145,6 +145,25 @@ describe("a run that pays for a job", () => {
       }),
     ));
 
+  it("collects it also when the attempt ends while the provider is still taking the job", () =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia({ costMillicents: 3500 });
+        const submitting = yield* Deferred.make<void>();
+        const slow: MediaProvider = {
+          ...provider,
+          ...(provider.answers === "later" ? { submit: (job) => Effect.andThen(Deferred.succeed(submitting, undefined), Effect.delay(provider.submit(job), 20)) } : {}),
+        };
+        const memory = makeRun();
+        const stopped = yield* Effect.forkChild(runWorkflow(flow, { journal: memory.claim(), host: studio(slow) }));
+        yield* Deferred.await(submitting);
+        yield* Fiber.interrupt(stopped);
+        yield* runWorkflow(flow, { journal: memory.claim(), host: studio(provider) });
+        expect(provider.paid).toHaveLength(1);
+        expect(spent(memory)).toBe(3500);
+      }),
+    ));
+
   it("starts another when it is sent back to the step", () =>
     run(
       Effect.gen(function* () {
@@ -197,6 +216,25 @@ describe("a run that pays for a job", () => {
           host: studio(provider),
         });
         expect(end).toEqual({ end: "cancelled" });
+        expect(provider.paid).toEqual([]);
+      }),
+    ));
+
+  it("starts no job once the attempt is stopped, though the journal has just taken the note's start", () =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia();
+        const memory = makeRun();
+        const journal = memory.claim();
+        const asked = yield* Deferred.make<void>();
+        const slow: RunJournal = {
+          ...journal,
+          startStep: (entry) =>
+            entry.name.startsWith(noteName("clip", "")) ? Effect.andThen(Deferred.succeed(asked, undefined), Effect.delay(journal.startStep(entry), 20)) : journal.startStep(entry),
+        };
+        const stopped = yield* Effect.forkChild(runWorkflow(flow, { journal: slow, host: studio(provider) }));
+        yield* Deferred.await(asked);
+        yield* Fiber.interrupt(stopped);
         expect(provider.paid).toEqual([]);
       }),
     ));
