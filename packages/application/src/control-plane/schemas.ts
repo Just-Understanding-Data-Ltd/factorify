@@ -1,5 +1,6 @@
 import { Data, Schema } from "effect";
 import type { AnnotationViewConfig } from "@tx-agent-kit/annotations/api";
+import { ImproveSchema, RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
 import { WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
 import { AgentSchema } from "@tx-agent-kit/sdk/settings";
 import { AgentProtocolSchema } from "./schemas-execution";
@@ -289,6 +290,10 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
   defaultRubricId: Schema.String,
   approvalMode: Schema.Literals(["needs_human_approve", "auto_approve"]),
   autoApproveMinScore: Schema.optional(Schema.Number),
+  /** Opt-in: what a run earns its arm, from its score and from metrics. */
+  reward: Schema.optional(RewardFormulaSchema),
+  /** Opt-in: the agents whose instructions may be improved. */
+  improve: Schema.optional(ImproveSchema),
 });
 
 export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {

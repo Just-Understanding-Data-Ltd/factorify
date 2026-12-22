@@ -4,7 +4,7 @@ import { Cause, Effect, Option, Schema, type Scope } from "effect";
 import { type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
-import type { Artifact } from "./protocol";
+import { type Artifact, CriterionResultSchema } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
 import type { Agent } from "./settings";
 import { type SavedAs, savedText, savedWith } from "./values";
@@ -70,6 +70,8 @@ const VerdictSchema = Schema.Struct({
   note: Schema.String,
   /** The score reaches the run's pass mark and nothing blocks. */
   passed: Schema.Boolean,
+  /** How each criterion did, when the work was judged by criterion. */
+  criteria: Schema.optionalKey(Schema.Array(CriterionResultSchema)),
 });
 export type Verdict = typeof VerdictSchema.Type;
 

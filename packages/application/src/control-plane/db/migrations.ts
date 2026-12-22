@@ -631,6 +631,10 @@ const FACTORY_RUNS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["spend_cap_millicents", "INTEGER"],
+  // What an adaptive queue's limit (cwnd) goes by: see packages/domains/queues.
+  ["healthy_streak", "INTEGER NOT NULL DEFAULT 0"],
+  ["cooldown_until", "TEXT"],
+  ["last_signal", "TEXT"],
 ];
 
 const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -638,6 +642,9 @@ const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["workflow_name", "TEXT"],
   ["workflow_version", "INTEGER"],
   ["agents_json", "TEXT NOT NULL DEFAULT '[]'"],
+  // Null for a factory that did not opt in: its reward is its score, and nothing proposes changes to it.
+  ["reward_json", "TEXT"],
+  ["improve_json", "TEXT"],
 ];
 
 const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["workflows_json", "TEXT NOT NULL DEFAULT '[]'"]];

@@ -59,6 +59,9 @@ export const QueueRow = Schema.Struct({
   last_failure_sig: Schema.NullOr(Schema.String),
   updated_at: Schema.String,
   spend_cap_millicents: Schema.NullOr(Schema.Number),
+  healthy_streak: Schema.Number,
+  cooldown_until: Schema.NullOr(Schema.String),
+  last_signal: Schema.NullOr(Schema.String),
 });
 export type QueueRow = typeof QueueRow.Type;
 
@@ -78,6 +81,8 @@ export const FactoryRow = Schema.Struct({
   workflow_version: Schema.NullOr(Schema.Number),
   /** The workflow's named agents, as JSON. */
   agents_json: Schema.String,
+  reward_json: Schema.NullOr(Schema.String),
+  improve_json: Schema.NullOr(Schema.String),
 });
 export type FactoryRow = typeof FactoryRow.Type;
 

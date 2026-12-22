@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./engine": "./src/engine.ts",
+    "./factory-settings": "./src/factory-settings.ts",
     "./protocol": "./src/protocol.ts",
     "./settings": "./src/settings.ts",
     "./testing": "./src/testing.ts"

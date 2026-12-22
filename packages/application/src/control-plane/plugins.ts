@@ -149,8 +149,8 @@ export const registerVerticalPlugin = (
     for (const f of plugin.factories) {
       db.raw
         .prepare(
-          `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, agents_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO factories (id, name, version, output_type, default_rubric_id, approval_mode, auto_approve_min_score, plugin_id, workflow_name, workflow_version, agents_json, reward_json, improve_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              name = excluded.name,
              version = excluded.version,
@@ -162,6 +162,8 @@ export const registerVerticalPlugin = (
              workflow_name = excluded.workflow_name,
              workflow_version = excluded.workflow_version,
              agents_json = excluded.agents_json,
+             reward_json = excluded.reward_json,
+             improve_json = excluded.improve_json,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -176,6 +178,8 @@ export const registerVerticalPlugin = (
           f.workflow.name,
           f.workflow.version,
           JSON.stringify(f.agents ?? []),
+          f.reward ? JSON.stringify(f.reward) : null,
+          f.improve ? JSON.stringify(f.improve) : null,
           ts,
         );
       applyVerticalAnnotationView(db.orm, { factoryId: f.id, view: f.defaultAnnotationView, at: ts });

@@ -62,6 +62,12 @@ export const renderDocumentedConfigToml = (
     "[storage]",
     "# The largest finished file a worker without R2 or a shared folder may send through the control plane.",
     `worker_upload_max_mb = ${cfg.storage.workerUploadMaxMb}`,
+    "# Opt-in, and needs R2: move the finished files of closed runs from the artifacts folder to R2. A local file is",
+    "# deleted only once R2 has given back the same bytes, and stays reachable at the same address.",
+    `move_local_files_to_r2 = ${cfg.storage.moveLocalFilesToR2 ? "true" : "false"}`,
+    `local_files_max_age_days = ${cfg.storage.localFilesMaxAgeDays}`,
+    "# Below this much free disk, files of closed runs move whatever their age. 0 looks at age alone.",
+    `local_files_min_free_gb = ${cfg.storage.localFilesMinFreeGb}`,
     "",
     "[spend]",
     "# Spend caps are OFF by default. Set enforced = true and uncomment caps to enforce hard limits.",
@@ -84,6 +90,32 @@ export const renderDocumentedConfigToml = (
     `reserve_floor_pct = ${cfg.providerPacing.reserveFloorPct}`,
     `max_boost_multiplier = ${cfg.providerPacing.maxBoostMultiplier}`,
     `min_throttle_multiplier = ${cfg.providerPacing.minThrottleMultiplier}`,
+    "",
+    "[adaptive_queues]",
+    "# Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after",
+    "# grow_after_runs good runs while full, and is multiplied by shrink_factor when a run meets a rate limit, an overload",
+    "# or a lack of memory, or its steps take slow_step_factor times as long as usual (0 ignores how long they take).",
+    `enabled = ${cfg.adaptiveQueues.enabled ? "true" : "false"}`,
+    `grow_after_runs = ${cfg.adaptiveQueues.growAfterRuns}`,
+    `shrink_factor = ${cfg.adaptiveQueues.shrinkFactor}`,
+    `cooldown_sec = ${cfg.adaptiveQueues.cooldownSec}`,
+    `slow_step_factor = ${cfg.adaptiveQueues.slowStepFactor}`,
+    "",
+    "[gepa]",
+    "# Opt-in: an agent reads what went wrong in the runs of a factory that has `improve` set, and proposes better",
+    "# instructions as a candidate arm. No run uses a candidate until you make it active.",
+    `enabled = ${cfg.gepa.enabled ? "true" : "false"}`,
+    "# Propose by itself after this many more finished runs of a factory. 0 waits for you to ask.",
+    `every_runs = ${cfg.gepa.everyRuns}`,
+    "# The most proposals in one UTC day, asked for or not.",
+    `max_per_day = ${cfg.gepa.maxPerDay}`,
+    "# A factory with this many undecided candidates gets no more by itself.",
+    `max_open_candidates = ${cfg.gepa.maxOpenCandidates}`,
+    `max_traces = ${cfg.gepa.maxTraces}`,
+    "# Who proposes: a provider instance, and its model and reasoning (empty for its own default).",
+    `provider = ${quoteToml(cfg.gepa.provider)}`,
+    `model = ${quoteToml(cfg.gepa.model)}`,
+    `reasoning = ${quoteToml(cfg.gepa.reasoning)}`,
     "",
     "[runs]",
     "# Durable signal bounds: a send over either limit is refused with payload_too_large.",
@@ -307,6 +339,8 @@ export const parseFactorifyConfigToml = (
   const al = sections["alerts"] ?? {};
   const wk = sections["workers"] ?? {};
   const pp = sections["provider_pacing"] ?? {};
+  const aq = sections["adaptive_queues"] ?? {};
+  const gp = sections["gepa"] ?? {};
   const rn = sections["runs"] ?? {};
   const sc = sections["schedules"] ?? {};
   const rt = sections["retention"] ?? {};
@@ -322,6 +356,9 @@ export const parseFactorifyConfigToml = (
   const bool = (v: TomlVal, fallback: boolean): boolean => (typeof v === "boolean" ? v : fallback);
   const strArr = (v: TomlVal, fallback: ReadonlyArray<string>): ReadonlyArray<string> =>
     Array.isArray(v) ? v.filter((x) => typeof x === "string") : fallback;
+
+  const whole = (v: TomlVal, fallback: number, min: number, max: number): number => Math.floor(clampNum(num(v, fallback), min, max));
+  const slowStepFactor = num(aq["slow_step_factor"], base.adaptiveQueues.slowStepFactor);
 
   // 0 s makes a requeued run claimable at once.
   const retryInitialSec = clampNum(num(ry["initial_interval_sec"], base.retry.initialIntervalSec), 0, 86_400);
@@ -351,6 +388,10 @@ export const parseFactorifyConfigToml = (
     },
     storage: {
       workerUploadMaxMb: Math.max(1, num(st["worker_upload_max_mb"], base.storage.workerUploadMaxMb)),
+      moveLocalFilesToR2: bool(st["move_local_files_to_r2"], base.storage.moveLocalFilesToR2),
+      // A day at least: a run that only just closed may still be looked at or done again.
+      localFilesMaxAgeDays: clampNum(num(st["local_files_max_age_days"], base.storage.localFilesMaxAgeDays), 1, 3650),
+      localFilesMinFreeGb: Math.max(0, num(st["local_files_min_free_gb"], base.storage.localFilesMinFreeGb)),
     },
     spend: {
       enforced: bool(sp["enforced"], base.spend.enforced),
@@ -375,6 +416,24 @@ export const parseFactorifyConfigToml = (
       reserveFloorPct: num(pp["reserve_floor_pct"], base.providerPacing.reserveFloorPct),
       maxBoostMultiplier: num(pp["max_boost_multiplier"], base.providerPacing.maxBoostMultiplier),
       minThrottleMultiplier: num(pp["min_throttle_multiplier"], base.providerPacing.minThrottleMultiplier),
+    },
+    adaptiveQueues: {
+      enabled: bool(aq["enabled"], base.adaptiveQueues.enabled),
+      growAfterRuns: whole(aq["grow_after_runs"], base.adaptiveQueues.growAfterRuns, 1, 1000),
+      // At 1 or above the limit would never come down.
+      shrinkFactor: clampNum(num(aq["shrink_factor"], base.adaptiveQueues.shrinkFactor), 0.1, 0.9),
+      cooldownSec: clampNum(num(aq["cooldown_sec"], base.adaptiveQueues.cooldownSec), 0, 86_400),
+      slowStepFactor: slowStepFactor > 0 ? Math.max(1.1, slowStepFactor) : 0,
+    },
+    gepa: {
+      enabled: bool(gp["enabled"], base.gepa.enabled),
+      everyRuns: whole(gp["every_runs"], base.gepa.everyRuns, 0, 1_000_000),
+      maxPerDay: whole(gp["max_per_day"], base.gepa.maxPerDay, 0, 1000),
+      maxOpenCandidates: whole(gp["max_open_candidates"], base.gepa.maxOpenCandidates, 1, 100),
+      maxTraces: whole(gp["max_traces"], base.gepa.maxTraces, 1, 50),
+      provider: str(gp["provider"], base.gepa.provider).trim() || base.gepa.provider,
+      model: str(gp["model"], base.gepa.model).trim(),
+      reasoning: str(gp["reasoning"], base.gepa.reasoning).trim(),
     },
     runs: {
       maxOpenSignalsPerRun: Math.max(1, num(rn["max_open_signals_per_run"], base.runs.maxOpenSignalsPerRun)),

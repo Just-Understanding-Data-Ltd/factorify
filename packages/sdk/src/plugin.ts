@@ -1,6 +1,7 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
 import type { ReasoningLevel } from "@tx-agent-kit/provider-core/model";
 import type { Schema } from "effect";
+import type { Improve, RewardFormula } from "./factory-settings";
 import type { Agent, AgentSettings } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
@@ -99,6 +100,10 @@ export interface FactoryDefinition<Name extends string = string> {
   readonly approvalMode?: "needs_human_approve" | "auto_approve";
   /** The score a review needs to pass by itself under "auto_approve". Without it, a verdict needs the rubric's pass mark, and work without one passes. */
   readonly autoApproveMinScore?: number;
+  /** What a finished run earns its arm. By default its score, or everything when nothing scored it. */
+  readonly reward?: RewardFormula;
+  /** Lets Factorify propose better instructions for these agents, as arms that wait for you to make them active. */
+  readonly improve?: Omit<Improve, "agents"> & { readonly agents: ReadonlyArray<NoInfer<Name>> };
   readonly defaultAnnotationView?: AnnotationView;
 }
 
@@ -122,6 +127,8 @@ export interface VerticalPlugin {
     readonly defaultRubricId: string;
     readonly approvalMode: "needs_human_approve" | "auto_approve";
     readonly autoApproveMinScore?: number;
+    readonly reward?: RewardFormula;
+    readonly improve?: Improve;
     readonly defaultAnnotationView?: AnnotationView;
     readonly workflow: AnyWorkflow;
     readonly agents: ReadonlyArray<Agent>;
@@ -164,6 +171,8 @@ export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: P
     defaultRubricId: rubricId(factory),
     approvalMode: factory.approvalMode ?? "needs_human_approve",
     ...(factory.autoApproveMinScore === undefined ? {} : { autoApproveMinScore: factory.autoApproveMinScore }),
+    ...(factory.reward ? { reward: factory.reward } : {}),
+    ...(factory.improve ? { improve: factory.improve } : {}),
     ...(factory.defaultAnnotationView ? { defaultAnnotationView: factory.defaultAnnotationView } : {}),
     workflow: factory.workflow,
     agents: factory.agents ?? [],

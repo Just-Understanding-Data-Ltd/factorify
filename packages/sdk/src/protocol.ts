@@ -62,6 +62,18 @@ export const EntryOutcomeSchema = Schema.Union([
 ]);
 export type EntryOutcome = typeof EntryOutcomeSchema.Type;
 
+/** How the work did on one criterion of its rubric. An eval's value holds these when it was judged by criterion. */
+export const CriterionResultSchema = Schema.Struct({
+  /** The criterion's id in the rubric. */
+  id: Schema.String,
+  /** 0 to 100. */
+  score: Schema.Number,
+  passed: Schema.Boolean,
+  /** What the judge saw that decided it. */
+  evidence: Schema.String,
+});
+export type CriterionResult = typeof CriterionResultSchema.Type;
+
 /** What a review resolves to. */
 export const ReviewValueSchema = Schema.Struct({
   by: Schema.String,
