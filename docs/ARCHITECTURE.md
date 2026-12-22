@@ -48,7 +48,7 @@ A use case names the services it needs with `Pick<ControlPlaneDeps, ...>`, so a 
 
 ## Agent providers
 
-A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Cursor, Kiro, OpenCode, or any service with OpenAI's chat completions API. All keep the contract in `packages/providers/core/src/contract.ts`:
+A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Cursor, Kiro, OpenCode, T3 Code (which runs the agents set up in it), or any service with OpenAI's chat completions API. All keep the contract in `packages/providers/core/src/contract.ts`:
 
 - **`runTurn`** starts, continues or forks a conversation. It hands on what the agent says as one kind of event, and answers with the text, the tokens used and the cost, or fails with a `TurnFailure` that says why and whether another try may help. Interrupting it ends the agent and every program it started.
 - **`signIn`** says whether the agent is signed in, and how to do so.
@@ -64,7 +64,7 @@ A turn is checked against its own model before its prompt is sent, and a setting
 1. Make `packages/providers/<name>` with an `info.ts` (its id, name, protocol and default model, as plain data) and an `index.ts`. The id and protocol are stored, so they never change.
    - A program started once per turn: pass its command, how to read a line of its output and how it signs in to `cliProvider` (`provider-core/node`).
    - A program that speaks the [Agent Client Protocol](https://agentclientprotocol.com): pass its command to `acpProvider` (`provider-acp`), with the `safeguards` that keep it from acting unasked. Its models and settings come from its sessions.
-   - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` is one.
+   - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` calls a service, and `packages/providers/t3` a server on the worker's machine.
 2. Name each setting's real flag or field in `turn`, and list the models with `listModels`. Check them against the program's `--help` or its current documentation, and leave out what you cannot confirm.
 3. Call `describeProvider` (`provider-testing`) from its test with a recording of what the real agent prints. It checks everything above, including that no secret of the machine reaches the agent. Tests start no real agent and use no network: `provider-testing/src/no-agents.ts` runs before every test file and leaves only the programs it names on `PATH`, with an empty home.
 4. Add it to `packages/providers/registry`: its info to `catalog.ts` and itself to `index.ts`. The types hold the two together.

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ProviderSetup } from "@tx-agent-kit/provider-core";
+import type { ProviderInstance, ProviderSetup } from "@tx-agent-kit/provider-core";
 import type { AcpPlan, Setting } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
 
@@ -31,6 +31,8 @@ export interface StandIn {
   readonly isRunning: () => boolean;
   /** How often it was started or called. */
   readonly starts: () => number;
+  /** Leaves what an earlier turn on the same machine would have, such as a sign-in that the provider keeps. */
+  readonly prepare?: (instance: ProviderInstance) => void;
 }
 
 const isAlive = (pid: number): boolean => {

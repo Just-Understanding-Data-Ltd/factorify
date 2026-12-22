@@ -79,6 +79,7 @@ export const tryTurn = async (provider: AgentProvider, standIn: MakeStandIn, sce
     env: { PATH: process.env["PATH"] ?? "", ...changes.env },
     setup: { ...agent.setup, ...changes.setup },
   });
+  agent.prepare?.(request);
   const turn = provider.runTurn(request);
   return { ...agent, instance: request, home: request.host.home, workspacePath: request.workspacePath, outputs, turn, run: () => Effect.runPromise(Effect.result(turn)) };
 };
@@ -99,11 +100,24 @@ const valuesOf = (option: OptionDescriptor): ReadonlyArray<{ readonly value: str
 const takenBy = ({ options = [] }: ProviderModel): ReadonlySet<string> =>
   new Set(options.flatMap((option) => valuesOf(option).map(({ value }) => `${option.id}=${String(value)}`)));
 
+/** What is particular to a provider that passes turns on to other agents. */
+interface Particulars {
+  /** How it names the models of another agent, when a name alone is not enough. */
+  readonly modelPrefix?: string;
+  /** False for one that is not told how many tokens a turn used. */
+  readonly reportsUsage?: boolean;
+}
+
 /**
  * Check a provider against the contract every caller relies on. `sent` is what the program or
  * service sees of a setting. A stand-in that lists models lists two that take different ones.
  */
-export const describeProvider = (provider: AgentProvider, standIn: MakeStandIn, sent: (id: string, value: string | boolean) => string): void => {
+export const describeProvider = (
+  provider: AgentProvider,
+  standIn: MakeStandIn,
+  sent: (id: string, value: string | boolean) => string,
+  { modelPrefix = "", reportsUsage = true }: Particulars = {},
+): void => {
   const { info, capabilities } = provider;
   const attempt = (scene: Scene, changes?: RequestChanges) => tryTurn(provider, standIn, scene, changes);
   const failureIn = async (scene: Scene, changes?: RequestChanges) => {
@@ -122,7 +136,7 @@ export const describeProvider = (provider: AgentProvider, standIn: MakeStandIn, 
       expect(events.some(({ itemType }) => itemType === "message_delta")).toBe(true);
       expect(events.every(({ itemId }) => itemId !== "")).toBe(true);
       const { usage, nativeSessionId } = Result.getOrThrow(ended);
-      expect(usage?.usedTokens).toBeGreaterThan(0);
+      if (reportsUsage) expect(usage?.usedTokens).toBeGreaterThan(0);
       if (capabilities.resume) expect(nativeSessionId).toMatch(/./);
       await goneBy(trial);
     });
@@ -246,7 +260,8 @@ export const describeProvider = (provider: AgentProvider, standIn: MakeStandIn, 
       const trial = await attempt("answers");
       return { trial, models: await Effect.runPromise(provider.models(trial.instance)) };
     };
-    const UNLISTED = "a-model-from-tomorrow";
+    const NEW_MODEL = "a-model-from-tomorrow";
+    const UNLISTED = `${modelPrefix}${NEW_MODEL}`;
     /** Its models, or one that it does not know where its fallback applies. */
     const choosable = async (): Promise<ReadonlyArray<ProviderModel>> => {
       const { models } = await listed();
@@ -317,7 +332,7 @@ export const describeProvider = (provider: AgentProvider, standIn: MakeStandIn, 
     it("runs a model it does not list, asking nothing, and gives it only settings that any model takes", async () => {
       const trial = await attempt("answers", { model: UNLISTED });
       expect(await trial.run()).toMatchObject({ _tag: "Success" });
-      expect(trial.seen()).toContain(UNLISTED);
+      expect(trial.seen()).toContain(NEW_MODEL);
       expect(trial.starts()).toBe(1);
       await isRefused(UNLISTED, { options: { "a-setting-from-tomorrow": true } });
       const general = provider.fallbackOptions?.[0];

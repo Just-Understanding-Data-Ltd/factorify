@@ -11,6 +11,7 @@ import { kiroProvider } from "@tx-agent-kit/provider-kiro";
 import { openAiCompatProvider } from "@tx-agent-kit/provider-openai-compat";
 import { openCodeProvider } from "@tx-agent-kit/provider-opencode";
 import { piProvider } from "@tx-agent-kit/provider-pi";
+import { t3Provider } from "@tx-agent-kit/provider-t3";
 import { type BuiltInProviderInfo, currentProtocol, PROVIDER_CATALOG, type ProviderId } from "./catalog";
 
 const BY_ID: Readonly<Record<ProviderId, AgentProvider>> = {
@@ -21,6 +22,7 @@ const BY_ID: Readonly<Record<ProviderId, AgentProvider>> = {
   cursor: cursorProvider,
   kiro: kiroProvider,
   opencode: openCodeProvider,
+  t3: t3Provider,
   "openai-compat": openAiCompatProvider,
 };
 

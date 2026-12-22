@@ -34,7 +34,7 @@ describe("provider credentials service", () => {
     await run(service.updateProvider("codex", { displayName: "My Codex", enabled: false }));
     await run(service.ensureDefaults());
     const providers = await run(service.listProviders());
-    expect(providers.map((p) => p.providerId).sort()).toEqual(["agy", "claude", "codex", "cursor", "kiro", "openai-compat", "opencode", "pi"]);
+    expect(providers.map((p) => p.providerId).sort()).toEqual(["agy", "claude", "codex", "cursor", "kiro", "openai-compat", "opencode", "pi", "t3"]);
     expect(providers.find((p) => p.providerId === "codex")).toMatchObject({
       displayName: "My Codex",
       enabled: false,

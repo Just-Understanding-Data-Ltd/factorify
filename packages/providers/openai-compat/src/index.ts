@@ -1,6 +1,8 @@
 /** Any service with OpenAI's chat completions API: OpenAI itself, OpenRouter, Ollama, vLLM and others. */
 import {
+  abortable,
   type AgentProvider,
+  eventData,
   imagesRefused,
   makeTurnLog,
   messageEvent,
@@ -12,7 +14,9 @@ import {
   REASONING_LEVELS,
   reasoningOption,
   reasonOf,
+  requestError,
   settingsFor,
+  textOf,
   type TurnFailure,
   turnFailure,
   type TurnLog,
@@ -95,15 +99,6 @@ const refusedBy = (status: number, message: string): TurnFailure => {
   return turnFailure(reasonOf(message) ?? "failed", message, { retryable: status === 408 || status >= 500 });
 };
 
-const hasCode = Schema.is(Schema.Struct({ cause: Schema.Struct({ code: Schema.String }) }));
-
-/** The service could not be reached, or stopped answering. fetch itself says only that it failed; its cause has a code that says why. */
-const requestError = <E>(cause: E): TurnFailure =>
-  turnFailure("failed", `Request failed: ${cause instanceof Error ? cause.message : String(cause)}${hasCode(cause) ? ` (${cause.cause.code})` : ""}`, { retryable: true });
-
-/** What a server-sent event line carries; undefined for blank lines and comments. */
-const eventData = (line: string): string | undefined => /^data:\s*(.+)$/.exec(line)?.[1]?.trim();
-
 /** Why an answer that ended is not the whole answer; undefined when it is. */
 const cutShort = (ended: string | undefined, log: TurnLog): TurnFailure | undefined => {
   const details = { ...log.facts(), said: log.answer() || undefined };
@@ -130,15 +125,6 @@ const call = (setup: ProviderSetup, path: string, signal: AbortSignal, body?: st
     },
     catch: (cause) => turnFailure("failed", withoutKey(setup, requestError(cause).message), { retryable: true }),
   });
-const textOf = (response: Response) => Effect.tryPromise({ try: () => response.text(), catch: requestError });
-
-/** Aborting also ends an answer that is still being read. */
-const abortable = <A>(use: (signal: AbortSignal) => Effect.Effect<A, TurnFailure>): Effect.Effect<A, TurnFailure> =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => new AbortController()),
-    (stop) => use(stop.signal),
-    (stop) => Effect.sync(() => stop.abort()),
-  );
 
 const listModels = (setup: ProviderSetup): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
   abortable((signal) =>

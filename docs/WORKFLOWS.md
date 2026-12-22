@@ -135,6 +135,21 @@ The step goes to a worker that has the instance: it needs the capability `agent:
 
 When a thread is carried on by a machine that does not have the agent's conversation, or after the run's folder is gone, the agent is told what was said before.
 
+### Agents you run in T3 Code
+
+If you use [T3 Code](https://github.com/pingdotgg/t3code), it can run the agent with the logins it has. Give the agent `type: "t3"`, the id of one of T3's provider instances, and a model of that instance. The types ask for both:
+
+```ts
+const Writer = Agent("writer", { type: "t3", instanceId: "codex", model: "gpt-5.5", reasoning: "high" });
+```
+
+A step's own settings and an arm can say the same. T3 Code must be running on the worker's machine. There is nothing to sign in to: the first turn pairs Factorify with it, using T3's own `t3` program. Each conversation is a thread that you can watch in T3, in a project for the run's folder. The project is removed after the folder is.
+
+- The thread runs in T3's strictest mode, "Supervised", and nobody is there to approve anything. One that asks for approval, or asks a question, is stopped and fails the step.
+- To Factorify, `type: "t3"` is short for its instance `t3` with the model `codex/gpt-5.5`, which is what a run shows. To use a second T3 Code on the machine, add a provider with the protocol `t3-mcp` and that T3's folder as its home path, and name it as a plain `instanceId` with such a model.
+- T3's models are listed after the first turn. T3 lists a few of each instance. An arm can change the settings of another one only when you have marked it as a favourite in T3.
+- T3 does not report tokens or cost, so a run shows none, and its budgets do not count what T3's logins use.
+
 ### Trying other agents
 
 An arm can change an agent's settings by its name, so the bandit can find out what does a job best, without a change to the workflow. List the agents on the factory. These arms compare two models for the researcher, and two settings of one of them:

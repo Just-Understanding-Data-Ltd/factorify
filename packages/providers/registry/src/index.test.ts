@@ -25,6 +25,8 @@ describe("the built-in providers", () => {
       ["agy", "acp"],
       ["pi", "pi-rpc"],
       ["openai-compat", "openai-compat"],
+      // What the SDK turns an agent with type "t3" into.
+      ["t3", "t3-mcp"],
     ] as const;
     for (const [id, protocol] of named) expect(providerForProtocol(protocol)?.info.id).toBe(id);
     expect(currentProtocol("acp")).toBe("agy-stream-json");
@@ -41,5 +43,6 @@ describe("the built-in providers", () => {
       if (provider.signIn) expect((await Effect.runPromise(provider.signIn.status(host))).oauthStatus, provider.info.id).not.toBe("authenticated");
     }
     expect(readdirSync(homedir())).toEqual([]);
+    expect(process.env["T3CODE_HOME"]).toBeUndefined();
   });
 });
