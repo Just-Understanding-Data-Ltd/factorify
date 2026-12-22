@@ -43,18 +43,19 @@ const setup = async () => {
       payloadMap: [{ targetField: "topic", sourcePath: "data.title" }],
     }),
   );
+  const sign = (text: string) => ({ "x-factorify-signature": signWebhookPayload(text, signingSecretOnce) });
   const deliver = (body: object, headers: Readonly<Record<string, string>> = {}) => {
     const rawBody = JSON.stringify(body);
     return Effect.runPromise(
       webhooks.ingestDelivery({
         triggerId: trigger.id,
         rawBody,
-        headers: { "x-factorify-signature": signWebhookPayload(rawBody, signingSecretOnce), ...headers },
+        headers: { ...sign(rawBody), ...headers },
       }),
     );
   };
   const runOf = (id: string) => Schema.decodeUnknownSync(RunRow)(db.raw.prepare("SELECT * FROM factory_runs WHERE id = ?").get(id));
-  return { db, webhooks, trigger, deliver, runOf };
+  return { db, webhooks, trigger, sign, deliver, runOf };
 };
 
 const published = { event: "post.published", data: { title: "Quadratic equations" } };
@@ -111,6 +112,46 @@ describe("webhook triggers service", () => {
 
     db.raw.prepare("UPDATE factories SET id = 'hook-fac' WHERE id = 'moved'").run();
     expect(await deliver(published)).toMatchObject({ status: "enqueued" });
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-029
+  it("takes a signed body once, whatever delivery id an unsigned header claims", async () => {
+    const { db, webhooks, trigger, deliver } = await setup();
+    const first = await deliver(published, { "x-delivery-id": "d-1" });
+    expect(first.status).toBe("enqueued");
+    expect(await deliver(published, { "x-delivery-id": "d-2" })).toMatchObject({ status: "duplicate", runId: first.runId });
+    expect(await deliver(published)).toMatchObject({ status: "duplicate", runId: first.runId });
+    // Another trigger has a log of its own.
+    const other = await Effect.runPromise(webhooks.createTrigger({ name: "Other", factoryId: "hook-fac" }));
+    const rawBody = JSON.stringify(published);
+    const headers = { "x-factorify-signature": signWebhookPayload(rawBody, other.signingSecretOnce), "x-delivery-id": "d-1" };
+    expect(await Effect.runPromise(webhooks.ingestDelivery({ triggerId: other.trigger.id, rawBody, headers }))).toMatchObject({ status: "enqueued" });
+    expect((await Effect.runPromise(webhooks.listDeliveries(trigger.id))).map((d) => d.delivery_key)).toEqual(["d-1"]);
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-029
+  it("takes one body again for each delivery id that the signature covers", async () => {
+    const { db, sign, deliver } = await setup();
+    const signed = (id: string, as = id) => deliver(published, { ...sign(`${id}.${JSON.stringify(published)}`), "x-delivery-id": as });
+    const first = await signed("d-1");
+    const second = await signed("d-2");
+    expect([first.status, second.status]).toEqual(["enqueued", "enqueued"]);
+    expect(second.runId).not.toBe(first.runId);
+    expect(await signed("d-1")).toMatchObject({ status: "duplicate", runId: first.runId });
+    expect((await signed("d-1", "d-3")).status).toBe("unauthorized");
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-029
+  it("sends a test as often as asked, and does not take the real delivery of that body for a duplicate", async () => {
+    const { db, webhooks, trigger, deliver } = await setup();
+    const rawBody = JSON.stringify(published);
+    const test = (testKey: string) => Effect.runPromise(webhooks.ingestDelivery({ triggerId: trigger.id, rawBody, headers: {}, testKey }));
+    expect((await test("test_1")).status).toBe("enqueued");
+    expect((await test("test_2")).status).toBe("enqueued");
+    expect((await deliver(published, { "x-delivery-id": "d-1" })).status).toBe("enqueued");
     db.raw.close();
   });
 });

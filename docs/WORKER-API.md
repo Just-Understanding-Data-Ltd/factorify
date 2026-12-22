@@ -1626,7 +1626,7 @@ Response: 201
 
 **Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run.** (Webhooks, auth: `signed-webhook`)
 
-Verified against the trigger's HMAC signature over the exact body sent.
+Verified against the trigger's HMAC signature over the exact body sent. A body counts once; to send the same one again, sign `<delivery id>.<body>`.
 
 
 ```bash
@@ -1637,7 +1637,7 @@ Response: 200
 
 ### `POST /v1/webhooks/{triggerId}/test`
 
-**Send a trigger a delivery signed with its own secret, to check its filters and mapping.** (Webhooks, auth: `tailscale-operator`)
+**Send a trigger a delivery of your own, to check its filters and mapping.** (Webhooks, auth: `tailscale-operator`)
 
 For operators: needs the operator token when the control plane has one.
 

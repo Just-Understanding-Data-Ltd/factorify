@@ -3,6 +3,7 @@
  * An operator creates, edits and removes triggers; a sender delivers to the ingest path, which
  * checks the HMAC signature over the exact body bytes, deduplicates and filters before enqueueing.
  */
+import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { type WebhookTriggerError } from "@tx-agent-kit/factories";
 import { ControlPlaneError } from "../schemas";
@@ -65,16 +66,10 @@ export const testWebhook = useCase({
       const body =
         rawBody.trim() ||
         JSON.stringify({ event: "webhook.test", title: `Webhook test ${new Date().toISOString().slice(11, 19)}` });
-      const signature = yield* deps.webhooks.signForTest(triggerId, body).pipe(Effect.mapError(fromWebhookError));
-      if (!signature) return yield* triggerNotFound();
       const result = yield* deps.webhooks
-        .ingestDelivery({
-          triggerId,
-          rawBody: body,
-          headers: { "x-factorify-signature": signature, "x-delivery-id": `test_${Date.now()}` },
-          skipSignatureCheck: true,
-        })
+        .ingestDelivery({ triggerId, rawBody: body, headers: {}, testKey: `test_${randomUUID().slice(0, 12)}` })
         .pipe(Effect.mapError(fromWebhookError));
+      if (result.status === "not_found") return yield* triggerNotFound();
       if (result.status === "enqueued") deps.bus.emit("run.created", { runId: result.runId ?? null, triggerId });
       return { ok: true as const, ...result };
     }),

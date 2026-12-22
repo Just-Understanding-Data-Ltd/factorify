@@ -108,6 +108,18 @@ describe("webhook use cases", () => {
     db.raw.close();
   });
 
+  // @spec INV-DISPATCH-029
+  it("sends the same test twice to a trigger that names its own headers", async () => {
+    const { db, deps } = await setup();
+    const { trigger } = await Effect.runPromise(
+      createWebhook.run(deps, { name: "Hub", factoryId: "hook-fac", signatureHeader: "X-Hub-Signature-256", idempotencyHeader: "X-GitHub-Delivery" }),
+    );
+    const send = () => Effect.runPromise(testWebhook.run(deps, { triggerId: trigger.id, rawBody: '{"title":"Same"}' }));
+    expect(await send()).toMatchObject({ ok: true, status: "enqueued" });
+    expect(await send()).toMatchObject({ ok: true, status: "enqueued" });
+    db.raw.close();
+  });
+
   it("answers not_found once a trigger is deleted", async () => {
     const { db, deps, trigger } = await setup();
     expect(await Effect.runPromise(deleteWebhook.run(deps, { triggerId: trigger.id }))).toEqual({ ok: true });
