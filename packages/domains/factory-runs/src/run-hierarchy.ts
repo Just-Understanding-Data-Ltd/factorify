@@ -100,7 +100,7 @@ export interface ScheduledActivity {
  * Schedule the next attempt of an activity on a run's stage, in the caller's transaction.
  * Returns the activity's id.
  */
-export const scheduleActivity = (db: ControlPlaneSqlite, activity: ScheduledActivity): string => {
+const scheduleActivity = (db: ControlPlaneSqlite, activity: ScheduledActivity): string => {
   const id = newHexId("act");
   db.insert(runActivities)
     .values({

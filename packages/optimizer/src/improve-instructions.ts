@@ -58,7 +58,7 @@ const ROOM_CHARS = 6_000;
 const plain = (text: string): string => text.trim().replaceAll(/\s+/g, " ").toLowerCase();
 
 /** Why an answer cannot become an arm, or undefined when it can. */
-export const proposalProblem = (current: string, proposed: Proposal): string | undefined => {
+const proposalProblem = (current: string, proposed: Proposal): string | undefined => {
   if (proposed.instructions.trim() === "") return "It proposes no instructions";
   if (proposed.diagnosis.trim() === "") return "It does not say what went wrong";
   if (plain(proposed.instructions) === plain(current)) return "It proposes the instructions the agent already has";

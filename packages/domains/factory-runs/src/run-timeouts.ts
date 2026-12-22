@@ -32,8 +32,8 @@ export interface RunTimeoutResult {
 }
 
 /** The actor and reason a run timeout records. */
-export const RUN_TIMEOUT_ACTOR = "system:run_timeout";
-export const RUN_TIMEOUT_REASON = "execution_timeout";
+const RUN_TIMEOUT_ACTOR = "system:run_timeout";
+const RUN_TIMEOUT_REASON = "execution_timeout";
 
 const ExpiredRows = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.Literals(RUN_STATUSES) }));
 

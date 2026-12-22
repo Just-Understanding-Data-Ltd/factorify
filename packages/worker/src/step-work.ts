@@ -77,7 +77,7 @@ const nonBlank = (value: Schema.Json | undefined): string | undefined => (typeof
 const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
 
 /** The operator's message a stage has not answered yet: the last message of its conversations, when a person wrote it. */
-export const waitingOperatorMessage = (thread: AgentThread, stageId: string): AgentThread[number] | undefined => {
+const waitingOperatorMessage = (thread: AgentThread, stageId: string): AgentThread[number] | undefined => {
   const waiting = pendingOperatorTurn(thread.filter((message) => message.stage_id === stageId));
   return waiting?.metadata_json === FACTORY_QUESTION ? undefined : waiting;
 };

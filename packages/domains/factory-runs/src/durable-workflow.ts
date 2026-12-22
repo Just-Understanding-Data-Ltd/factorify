@@ -56,7 +56,7 @@ export interface SignalLimits {
 }
 
 /** Signal names with this prefix belong to the control plane (a cancel request); clients may not send or await them. */
-export const RESERVED_SIGNAL_PREFIX = "__";
+const RESERVED_SIGNAL_PREFIX = "__";
 
 const reservedNameError = (signalName: string): DurableWorkflowError | undefined =>
   signalName.trim().startsWith(RESERVED_SIGNAL_PREFIX)

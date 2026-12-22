@@ -32,7 +32,7 @@ export interface ApprovalDecision {
  * What an approval decision does to its run. An approved review is one more thing finished: the run
  * goes back to its queue for its workflow to carry on.
  */
-export const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
+const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
   decision === "approved"
     ? ({ nextStatus: "queued", humanVerdict: "good" } as const)
     : decision === "rejected"

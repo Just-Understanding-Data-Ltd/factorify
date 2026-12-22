@@ -24,7 +24,7 @@ import { supersedePendingApprovals } from "./stale-run-work";
 export const MAX_WORKFLOW_DEPTH = 8;
 
 /** A running run's pending cancel request (INV-DUR-007). */
-export const CANCEL_SIGNAL_NAME = "__cancel";
+const CANCEL_SIGNAL_NAME = "__cancel";
 
 /** Who closes a run, why and when. */
 export interface RunControlRequest {

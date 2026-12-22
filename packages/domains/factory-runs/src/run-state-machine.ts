@@ -86,7 +86,7 @@ const PARENT_CLOSED = "parent_closed";
  * The legal transitions other than a reset or a retirement. A terminal status has none: nothing but a reset moves
  * a finished run.
  */
-export const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunStatus> } = {
+const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunStatus> } = {
   queued: ["running", "cancelled", "terminated", "timed_out"],
   running: ["queued", "passed", "failed", "waiting-human-review", "sleeping", "cancelled", "terminated", "timed_out"],
   sleeping: ["queued", "cancelled", "terminated", "timed_out"],

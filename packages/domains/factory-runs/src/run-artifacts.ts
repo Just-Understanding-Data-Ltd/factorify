@@ -149,7 +149,7 @@ export const recordStepOutput = (db: ControlPlaneSqlite, output: StepOutput, at:
 };
 
 /** One artifact of a run, or undefined when the run has no artifact with that id. */
-export const findRunArtifact = (db: ControlPlaneSqlite, runId: string, artifactId: string): RunArtifact | undefined =>
+const findRunArtifact = (db: ControlPlaneSqlite, runId: string, artifactId: string): RunArtifact | undefined =>
   db
     .select()
     .from(artifacts)

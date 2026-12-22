@@ -173,7 +173,7 @@ export const countChildRuns = (db: ControlPlaneSqlite, runId: string): number =>
   countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs WHERE parent_run_id = ${runId}`);
 
 /** The rubric pass mark when a run's factory names no rubric: the rubrics table's default. */
-export const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
+const DEFAULT_RUBRIC_PASS_THRESHOLD = 85;
 
 /**
  * SQL for the pass mark of the factory_runs row in scope: its factory's default rubric

@@ -11,7 +11,7 @@ import { CLEAR_RUN_LEASE, OPEN_RUN_STATUSES, transitionRun } from "./run-state-m
 import { pinnedWorkflow } from "./run-version-pin";
 
 /** The reason and error signature of a run that ended because stages were removed. */
-export const STAGES_REMOVED = "stages_removed";
+const STAGES_REMOVED = "stages_removed";
 const ACTOR = "system:migration";
 const MESSAGE = "This run was made of stages, which no longer run. Queue its input again once its factory has a workflow.";
 
