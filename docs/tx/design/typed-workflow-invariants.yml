@@ -236,6 +236,16 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/control-plane/use-cases/run-telemetry.test.ts
+  - id: INV-WF-038
+    rule: "A run shall count as at most one trial of its arm, by how it last ended: when a person resumes a run that passed or failed, the control plane shall take back the trial, the success and the reward it had counted, and count it again when it ends again. It shall never take back more than decay has left."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
+  - id: INV-WF-039
+    rule: "When entries of a run are forgotten, the run's score and blockers shall become those of the last verdict that still stands, or none, so that a later end is not judged or rewarded by a score of work that was thrown away. A run that ends keeps the score it has, also one a person gave it after its last verdict."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

@@ -151,6 +151,8 @@ interface RunColumns {
   readonly not_before: string | null;
   /** JSON list of capabilities the next step of a typed workflow needs; null when it asks for none. */
   readonly required_capabilities: string | null;
+  /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
+  readonly arm_reward: number | null;
 }
 
 /** Column values a transition writes: a value, or an expression such as sql`attempts + 1`. */

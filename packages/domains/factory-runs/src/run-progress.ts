@@ -133,28 +133,29 @@ export const enterStage = (db: ControlPlaneSqlite, stage: { readonly runId: stri
   db.run(sql`UPDATE factory_runs SET current_stage = ${stage.stageId}, updated_at = ${stage.at} WHERE id = ${stage.runId}`);
 };
 
-/** Keep the latest verdict on a run's work. */
+/** Keep the latest verdict on a run's work; a null score says that nothing has judged it. */
 export const recordRunScore = (
   db: ControlPlaneSqlite,
-  verdict: { readonly runId: string; readonly score: number; readonly blockers: number; readonly at: string },
+  verdict: { readonly runId: string; readonly score: number | null; readonly blockers: number; readonly at: string },
 ): void => {
   db.run(sql`UPDATE factory_runs SET rubric_score = ${verdict.score}, blocker_count = ${verdict.blockers}, updated_at = ${verdict.at} WHERE id = ${verdict.runId}`);
 };
 
-const ScoredRunRows = Schema.Array(Schema.Struct({ rubric_score: Schema.NullOr(Schema.Number), rewarded: Schema.Number }));
+const ScoredRunRows = Schema.Array(Schema.Struct({ earned: Schema.NullOr(Schema.Number) }));
 
 /**
- * Score a run after the fact, without touching its status. Gives the score it had, and whether its
- * arm was rewarded for it: only a run that passed at a worker's hands was. Joins the caller's transaction.
+ * Score a run after the fact, without touching its status. `reward` is what its arm earns with that
+ * score, if the run passed. Gives by how much the arm's reward changes. Joins the caller's transaction.
  */
 export const rescoreRun = (
   db: ControlPlaneSqlite,
-  run: { readonly runId: string; readonly score: number; readonly at: string },
-): { readonly before: number | null; readonly rewarded: boolean } | undefined => {
+  run: { readonly runId: string; readonly score: number; readonly reward: number; readonly at: string },
+): number => {
   const [row] = Schema.decodeUnknownSync(ScoredRunRows)(
-    db.all(sql`SELECT rubric_score, status = 'passed' AND published_at IS NOT NULL AS rewarded FROM factory_runs WHERE id = ${run.runId}`),
+    db.all(sql`SELECT CASE WHEN status = 'passed' THEN arm_reward END AS earned FROM factory_runs WHERE id = ${run.runId}`),
   );
-  if (!row) return undefined;
-  db.run(sql`UPDATE factory_runs SET rubric_score = ${run.score}, updated_at = ${run.at} WHERE id = ${run.runId}`);
-  return { before: row.rubric_score, rewarded: row.rewarded === 1 };
+  const earned = row?.earned ?? null;
+  db.run(sql`UPDATE factory_runs SET rubric_score = ${run.score}, arm_reward = ${earned === null ? sql`arm_reward` : run.reward}, updated_at = ${run.at}
+    WHERE id = ${run.runId}`);
+  return earned === null ? 0 : run.reward - earned;
 };

@@ -8,6 +8,7 @@ import {
   openRunSession,
   reactivateSession,
 } from "@tx-agent-kit/agents";
+import { takeBackArmTrial } from "@tx-agent-kit/bandit-arms";
 import {
   applyRunReset,
   makeDurableWorkflow,
@@ -93,6 +94,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
             set: { priority: "high" },
           });
           if (!reset.ok) return { kind: reset.code, message: reset.message };
+          takeBackArmTrial(db.orm, { ...planned.plan, passed: planned.plan.fromStatus === "passed", at: ts });
 
           const hasMultimodalTurn = Boolean(params.prompt?.trim()) || resolvedAttachments.length > 0 || mode === "fork" || Boolean(params.sessionId);
 
