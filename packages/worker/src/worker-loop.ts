@@ -119,8 +119,9 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           diskFreeGb: load.diskFreeGb,
         })
         .pipe(
-          // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!)
-          Effect.catch((err) => (err.status === 404 ? registerOnce() : Effect.void)),
+          // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
+          // this worker that has just deregistered.
+          Effect.catch((err) => (err.status === 404 && !draining ? registerOnce() : Effect.void)),
           Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
           Effect.ignore,
         );
