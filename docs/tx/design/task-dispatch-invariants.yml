@@ -16,7 +16,7 @@ problem_definition: |
 goals:
   - The control plane, not the worker's goodwill, enforces fencing, lease expiry, capabilities, worker and queue concurrency and queue spend caps at claim, renew and complete.
   - Every attempt is recorded with its worker and outcome, lease loss requeues with backoff, and retryable and non-retryable failures are told apart.
-  - The studio worker follows one tested runtime policy for retries, lease renewal, aborts, spend reporting, workspaces and shutdown.
+  - The worker follows one tested runtime policy for retries, lease renewal, aborts, spend reporting, workspaces and shutdown.
   - Schedules fire once per live slot within a catch-up window, pushes are idempotent, reads never write, and closed history is pruned while immutable logs are kept.
 
 architecture: |
