@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, functionName, reviewedNames } from "../context.mjs";
+import { fileContext, functionName, exceptions } from "../context.mjs";
 
 /**
  * TypeScript believes a written `x is T` whatever the body does. It checks the ones it infers itself, so a
@@ -22,7 +22,7 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    const reviewed = reviewedNames(context);
+    const reviewed = exceptions(context, "reviewed");
 
     /** @param {import('../types.ts').FunctionNode} node */
     const check = (node) => {

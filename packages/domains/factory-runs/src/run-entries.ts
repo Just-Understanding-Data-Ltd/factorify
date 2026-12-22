@@ -7,10 +7,9 @@
  * These functions write rows only, never a run's status, so the run state machine may use them.
  * Every one joins the caller's transaction.
  */
-import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { newHexId, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import {
   type AgentChoice,
   AgentChoiceSchema,
@@ -109,7 +108,7 @@ export const startEntry = (db: ControlPlaneSqlite, started: StartedEntry): RunEn
   const { runId, name, kind, attempt, workerId, at, wait, wakeAt, childRunId } = started;
   const seq = nextSeq(db, runId);
   const row = {
-    id: `wfj_${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+    id: newHexId("wfj"),
     run_id: runId,
     activity_name: name,
     idempotency_key: entryKey(runId, name),

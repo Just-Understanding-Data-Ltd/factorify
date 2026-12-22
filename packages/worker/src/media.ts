@@ -7,7 +7,7 @@ import { StepError, type StepNotes, type StepTools } from "@tx-agent-kit/sdk";
 import { noteName, type OpenRun } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Redacted } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
-import { r2ConfigOf, type WorkerRuntimeConfig } from "./runtime-config";
+import type { WorkerRuntimeConfig } from "./runtime-config";
 import type { SpendLedger } from "./spend-ledger";
 
 /** The providers whose key is in this environment. */
@@ -44,9 +44,9 @@ const readPublished =
         Effect.mapError(({ status, message }) => unreadable(`This worker cannot read ${uri}: ${message}`, isRetryableStatus(status))),
       );
     }
-    const cfg = r2ConfigOf(runtime);
+    const cfg = runtime.r2;
     const prefix = `r2://${cfg?.bucket}/`;
-    if (cfg === null || !uri.startsWith(prefix)) return unreadable(`This worker cannot read ${uri}`);
+    if (cfg === undefined || !uri.startsWith(prefix)) return unreadable(`This worker cannot read ${uri}`);
     return Effect.suspend(() => callProvider({ provider: "r2", ...buildR2SignedRequest({ cfg, method: "GET", key: uri.slice(prefix.length) }) })).pipe(
       Effect.map(({ bytes }) => bytes),
     );

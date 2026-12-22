@@ -3,23 +3,21 @@
  * The approvals route and a human-approval signal both decide a gate through these functions. Every
  * one joins the caller's transaction.
  */
-import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { insertRunVerdictAnnotation } from "@tx-agent-kit/annotations";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { type ControlPlaneSqlite, newId } from "@tx-agent-kit/runtime";
 import { runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
 import { DurableWorkflowError } from "./durable-workflow-error";
 import { humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
+import { recordDecidedGate } from "./run-progress";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
 import { transitionEvents } from "./run-state-machine";
 import { approvalGates, workflowSignals } from "./schema";
 import { supersedeApprovalGate, supersedePendingApprovals } from "./stale-run-work";
 
 export type ApprovalGate = typeof approvalGates.$inferSelect;
-
-const newId = (prefix: "sig" | "apr") => `${prefix}_${randomUUID().slice(0, 12)}`;
 
 export interface ApprovalDecision {
   readonly decision: "approved" | "rejected" | "rewind";
@@ -34,7 +32,7 @@ export interface ApprovalDecision {
  * What an approval decision does to its run. An approved review is one more thing finished: the run
  * goes back to its queue for its workflow to carry on.
  */
-export const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
+const approvalOutcome = (decision: ApprovalDecision["decision"]) =>
   decision === "approved"
     ? ({ nextStatus: "queued", humanVerdict: "good" } as const)
     : decision === "rejected"
@@ -171,26 +169,9 @@ export interface ReviewGate {
   readonly at: string;
 }
 
-/** Record a gate that approved itself. Joins the caller's transaction. */
-export const recordAutoApproval = (db: ControlPlaneSqlite, { runId, factoryId, gateId, reason, at }: ReviewGate): void => {
-  const id = newId("apr");
-  db.insert(approvalGates)
-    .values({
-      id,
-      run_id: runId,
-      factory_id: factoryId,
-      gate_id: gateId,
-      mode: "auto_approve",
-      status: "resolved",
-      deferred_token: `deferred:${runId}:${gateId}:${id}`,
-      decision: "approved",
-      reviewer: "system:auto_approve",
-      note: reason,
-      created_at: at,
-      resolved_at: at,
-    })
-    .run();
-};
+/** Record a gate that approved itself. */
+export const recordAutoApproval = (db: ControlPlaneSqlite, { reason, ...gate }: ReviewGate): void =>
+  recordDecidedGate(db, { ...gate, decision: "approved", by: "system:auto_approve", note: reason });
 
 export interface OpenedGate {
   readonly approvalId: string;

@@ -5,7 +5,7 @@ import { closeWaitingMessages } from "@tx-agent-kit/agents";
 import { makeAlerts } from "@tx-agent-kit/audit";
 import { resolveRunArm } from "@tx-agent-kit/bandit-arms";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@tx-agent-kit/config";
-import { hashRunConfig, type RunConfigValue } from "@tx-agent-kit/factories";
+import { hashRunConfig } from "@tx-agent-kit/factories";
 import {
   attemptsUsed,
   factoryRefusal,
@@ -43,7 +43,7 @@ const MAX_BATCH_ITEMS = 500;
 const decodePayloadObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
 
 /** An item's payload as an object of JSON values; anything else (invalid JSON, an array, a scalar) is empty. */
-const safeParsePayload = (raw: string): { readonly [key: string]: RunConfigValue } =>
+const safeParsePayload = (raw: string): Schema.JsonObject =>
   Option.getOrElse(decodePayloadObject(raw), () => ({}));
 
 /** The fields of the completing run that the completion reads. */

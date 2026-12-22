@@ -12,7 +12,7 @@ import { mimeTypeOf } from "./media-probe";
 import { isPublishedFolder, publishedPath, publishedR2Key, type PublishedFile } from "./published-file";
 import { putR2File, type R2S3Config, sha256OfFile, sha256OfR2Object } from "./r2-s3";
 import { recordArtifact, recordsOfPublished } from "./run-artifacts";
-import { closedStatusList } from "./run-retention";
+import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
 import { artifacts } from "./schema";
 
 export class LocalFilesError extends Data.TaggedError("LocalFilesError")<{
@@ -39,13 +39,13 @@ const settledRuns = (db: ControlPlaneSqlite, runIds: ReadonlyArray<string>): Rea
   Schema.decodeUnknownSync(SettledRunRows)(
     db.all(sql`WITH asked AS MATERIALIZED (
         SELECT id, updated_at, COALESCE(root_run_id, id) AS root FROM factory_runs
-        WHERE id IN (SELECT value FROM json_each(${JSON.stringify(runIds)})) AND +status IN (${closedStatusList}))
+        WHERE id IN (SELECT value FROM json_each(${JSON.stringify(runIds)})) AND +status IN ${TERMINAL_RUN_STATUSES})
       SELECT asked.id AS id, asked.updated_at AS closedAt,
         (SELECT other.id FROM factory_runs other WHERE other.id COLLATE NOCASE = asked.id AND other.id <> asked.id LIMIT 1) AS twin
       FROM asked
       WHERE asked.root NOT IN (
         SELECT COALESCE(o.root_run_id, o.id) FROM factory_runs o
-        WHERE (o.root_run_id IN (SELECT root FROM asked) OR o.id IN (SELECT root FROM asked)) AND +o.status NOT IN (${closedStatusList}))`),
+        WHERE (o.root_run_id IN (SELECT root FROM asked) OR o.id IN (SELECT root FROM asked)) AND +o.status NOT IN ${TERMINAL_RUN_STATUSES})`),
   );
 
 /** Asked about in one query, so that a disk with very many runs holds nothing else up. */

@@ -1,6 +1,6 @@
 // @ts-check
 import { relative, resolve, sep } from "node:path";
-import { fileContext, staticString, workspacePackage } from "../context.mjs";
+import { fileContext, importVisitors, workspacePackage } from "../context.mjs";
 
 /** @type {import('../types.ts').Rule} */
 const rule = {
@@ -21,11 +21,8 @@ const rule = {
     const sourceUnit = workspacePackage(path);
     if (!sourceUnit) return {};
 
-    /** @param {import('../types.ts').AstNode | null | undefined} node */
-    const check = (node) => {
-      const specifier = staticString(node);
-      if (specifier === undefined || node == null || !specifier.startsWith("."))
-        return;
+    return importVisitors((specifier, node) => {
+      if (!specifier.startsWith(".")) return;
       const destination = relative(root, resolve(root, path, "..", specifier))
         .split(sep)
         .join("/");
@@ -41,20 +38,7 @@ const rule = {
           },
         });
       }
-    };
-
-    return {
-      ImportDeclaration: (node) => check(node.source),
-      ExportNamedDeclaration: (node) => check(node.source),
-      ExportAllDeclaration: (node) => check(node.source),
-      ImportExpression: (node) => check(node.source),
-      TSImportType: (node) => check(node.source),
-      TSExternalModuleReference: (node) => check(node.expression),
-      CallExpression(node) {
-        if (node.callee.type === "Identifier" && node.callee.name === "require")
-          check(node.arguments[0]);
-      },
-    };
+    });
   },
 };
 

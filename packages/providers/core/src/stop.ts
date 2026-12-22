@@ -24,9 +24,10 @@ export const spawnUnlessAborted = <P>(
   return { process, release: () => signal?.removeEventListener("abort", onAbort) };
 };
 
-const whenAborted = (signal: AbortSignal): Effect.Effect<never, TurnFailure> =>
+/** Ends when the signal fires, or at once when it has. */
+export const untilAborted = (signal: AbortSignal): Effect.Effect<void> =>
   Effect.callback((resume) => {
-    const stop = () => resume(Effect.fail(turnFailure("interrupted", "The turn was stopped")));
+    const stop = () => resume(Effect.void);
     if (signal.aborted) {
       stop();
       return undefined;
@@ -46,5 +47,7 @@ export const boundedTurn = <A>(
       orElse: () => Effect.fail(turnFailure("timed_out", `The agent did not finish within ${Math.round(timeoutMs / 1000)} seconds`)),
     }),
   );
-  return signal === undefined ? timed : whenAborted(signal).pipe(Effect.raceFirst(timed));
+  if (signal === undefined) return timed;
+  const stopped = Effect.andThen(untilAborted(signal), Effect.fail(turnFailure("interrupted", "The turn was stopped")));
+  return Effect.raceFirst(stopped, timed);
 };

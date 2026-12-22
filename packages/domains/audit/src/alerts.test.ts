@@ -1,22 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { drizzle } from "drizzle-orm/node-sqlite";
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { minutesAgo, openTestDb, run } from "@tx-agent-kit/testing/testing";
 import { makeAlerts } from "./alerts";
 import { alerts } from "./schema";
 import { createAlertsFactory } from "./testing";
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, alerts);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(alerts);
   return { db, service: makeAlerts(db) };
 };
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-
-const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const andon = {
   dedupeKey: "andon:default:timeout",

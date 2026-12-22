@@ -320,7 +320,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           maxBlockers: 0,
         },
       },
-      { rubricScore0to100: verdict?.score, blockerCount: verdict?.blockers ?? 0, deterministicPassed: true },
+      { rubricScore0to100: verdict?.score, blockerCount: verdict?.blockers ?? 0 },
     );
   };
 

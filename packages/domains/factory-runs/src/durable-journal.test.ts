@@ -1,14 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Effect, type Schema } from "effect";
+import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { run } from "@tx-agent-kit/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, startEntry } from "./run-entries";
 import { workflowJournal } from "./schema";
 import { createWorkflowJournalFactory, openDurableWorkflowDb, runState, seedRun } from "./testing";
-
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 const AT = "2026-12-21T00:00:00.000Z";
 const LATER = "2026-12-21T01:00:00.000Z";

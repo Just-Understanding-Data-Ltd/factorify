@@ -1,6 +1,6 @@
 /** A worker as a value: what a script and `factorify worker start` both start. */
 import { hostname } from "node:os";
-import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { parseLanes, type R2S3Config } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
 import { improveInstructions } from "@tx-agent-kit/optimizer";
 import type { AnyWorkflow } from "@tx-agent-kit/sdk";
@@ -19,13 +19,6 @@ export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("Wo
   reason: Schema.Literals(["unreachable", "token_refused", "refused", "duplicate_workflow", "invalid_lanes"]),
   message: Schema.String,
 }) {}
-
-export interface R2Settings {
-  readonly accountId: string;
-  readonly bucket: string;
-  readonly accessKeyId: string;
-  readonly secretAccessKey: string;
-}
 
 /** Every worker can do these without being told to. The control plane has runs of them only when it is set to. */
 const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
@@ -60,7 +53,7 @@ export interface WorkerOptions {
   readonly leaseRenewIntervalMs?: number | undefined;
   readonly shutdownGraceMs?: number | undefined;
   /** Where files go when this worker has its own way into R2. */
-  readonly r2?: R2Settings | undefined;
+  readonly r2?: R2S3Config | undefined;
   /** The providers of images, video and audio its steps can use, each with its key. `mediaFromEnv` finds them in an environment. */
   readonly media?: ReadonlyArray<MediaProvider> | undefined;
   /** Told once the worker is registered and takes work; a line is logged when nobody asks. */
@@ -95,7 +88,7 @@ const startError =
 const runtimeOf = ({ artifactsRoot, r2, media }: WorkerOptions): WorkerRuntimeConfig => ({
   ...(artifactsRoot ? { artifactsRoot } : {}),
   ...(media ? { media } : {}),
-  ...(r2 ? { r2AccountId: r2.accountId, r2Bucket: r2.bucket, r2AccessKeyId: r2.accessKeyId, r2SecretAccessKey: r2.secretAccessKey } : {}),
+  ...(r2 ? { r2 } : {}),
 });
 
 /** A worker on another engine than the SDK's, for tests. */

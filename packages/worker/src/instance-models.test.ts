@@ -1,22 +1,16 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ControlPlaneClient, ProviderCredential } from "./client";
 import { makeModelReporter } from "./instance-models";
 import { fakeProgram } from "./test-support";
 
-const folders: Array<string> = [];
-afterEach(() => {
-  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
-});
-
 /** A machine with a `codex` that lists one model, and notes each time it is asked. */
 const machine = (hangs = false) => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-models-"));
-  folders.push(dir);
+  const dir = tempDir();
   const calls = join(dir, "calls");
   const list = JSON.stringify({ models: [{ slug: "gpt-a", supported_reasoning_levels: [{ effort: "low" }] }] });
   const binaryPath = fakeProgram(dir, "codex-2", [`echo "$* $CODEX_HOME" >> '${calls}'`, hangs ? "exec sleep 60" : `echo '${list}'`]);

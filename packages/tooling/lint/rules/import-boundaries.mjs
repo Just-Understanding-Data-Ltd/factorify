@@ -1,6 +1,6 @@
 // @ts-check
 import { relative, resolve, sep } from "node:path";
-import { domainPackageNames, fileContext, staticString } from "../context.mjs";
+import { domainPackageNames, fileContext, importVisitors } from "../context.mjs";
 
 /** What each package besides the domains lets others import. A domain offers its root, /schema and /api. */
 const PUBLIC_ENTRIES = new Set([
@@ -42,7 +42,6 @@ const BROWSER_ENTRIES = new Set([
   "@tx-agent-kit/provider-core/model",
   "@tx-agent-kit/sdk/protocol",
   "@tx-agent-kit/sdk/settings",
-  // What a factory may opt in to, as `defineFactory` takes it and the control plane reads it. Schemas only.
   "@tx-agent-kit/sdk/factory-settings",
   "@tx-agent-kit/application/control-plane/schemas",
   "@tx-agent-kit/application/control-plane/catalog",
@@ -133,25 +132,10 @@ const rule = {
       return browser && !BROWSER_ENTRIES.has(specifier) ? "client" : undefined;
     };
 
-    /** @param {import('../types.ts').AstNode | null | undefined} node */
-    const check = (node) => {
-      const specifier = staticString(node);
-      if (specifier === undefined || node == null) return;
+    return importVisitors((specifier, node) => {
       const messageId = problem(specifier);
       if (messageId) context.report({ node, messageId, data: { specifier } });
-    };
-    return {
-      ImportDeclaration: (node) => check(node.source),
-      ExportNamedDeclaration: (node) => check(node.source),
-      ExportAllDeclaration: (node) => check(node.source),
-      ImportExpression: (node) => check(node.source),
-      TSImportType: (node) => check(node.source),
-      TSExternalModuleReference: (node) => check(node.expression),
-      CallExpression(node) {
-        if (node.callee.type === "Identifier" && node.callee.name === "require")
-          check(node.arguments[0]);
-      },
-    };
+    });
   },
 };
 export default rule;

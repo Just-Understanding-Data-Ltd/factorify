@@ -1,12 +1,10 @@
 /** Agents run as one program per turn: it is given the prompt, prints JSON lines and exits. */
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { Effect } from "effect";
 import type { AgentProcess, AgentProvider, ProviderCapabilities, ProviderInfo, ProviderInstance, TurnRequest, TurnResult } from "./contract";
 import { TurnFailure } from "./contract";
 import { type AgentVariables, agentEnvironment, configuredKey, type IsolatedHome, type ProgramSignIn, programSignIn } from "./environment";
 import { imagesRefused, reasonOf, turnFailure } from "./failure";
-import { isInstalled } from "./files";
+import { isInstalled, modelsFolder } from "./files";
 import { modelsPerInstance } from "./instance";
 import { type OptionDescriptor, type ProviderModel, settingsFor, type TurnSettings } from "./model";
 import { type ProcessEnd, runProcess } from "./process";
@@ -106,19 +104,17 @@ const turnOutcome = (agent: CliAgent, bin: string, end: ProcessEnd | null, log: 
 
 const LISTING_TIMEOUT_MS = 20_000;
 
-const prepared = <A>(agent: CliAgent, prepare: () => A): Effect.Effect<A, TurnFailure> =>
-  Effect.try({ try: prepare, catch: (err) => turnFailure("failed", `Could not prepare ${agent.info.displayName}'s folders: ${String(err)}`) });
+/** Make the folders a program needs before it starts. */
+export const prepared = <A>(displayName: string, prepare: () => A): Effect.Effect<A, TurnFailure> =>
+  Effect.try({ try: prepare, catch: (err) => turnFailure("failed", `Could not prepare ${displayName}'s folders: ${String(err)}`) });
 
 const askForModels = (agent: CliAgent, { setup, host }: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
   Effect.gen(function* () {
     const { listModels } = agent;
     if (listModels === undefined) return [];
-    const { process, cwd } = yield* prepared(agent, () => {
-      // A folder of its own, where there is no project for the program to read.
-      const cwd = join(host.isolatedHome, "models");
-      mkdirSync(cwd, { recursive: true });
+    const { process, cwd } = yield* prepared(agent.info.displayName, () => {
       const env = agentEnvironment(agent, setup, host.env, agent.isolateHome?.(host.home, host.isolatedHome));
-      return { process: { bin: setup.binaryPath || agent.bin, ...listModels.start, env }, cwd };
+      return { process: { bin: setup.binaryPath || agent.bin, ...listModels.start, env }, cwd: modelsFolder(host) };
     });
     let stdout = "";
     const end = yield* runProcess({ process, cwd, timeoutMs: LISTING_TIMEOUT_MS, onStdout: (text) => (stdout += text) });
@@ -139,7 +135,7 @@ export const cliProvider = (agent: CliAgent): AgentProvider => {
       const refused = imagesRefused(info.displayName, request.images);
       if (refused) return yield* refused;
       const settings = yield* settingsFor({ displayName: info.displayName, models: models(request), fallbackOptions }, agent.chosenModel(request.model), request);
-      const process = yield* prepared(agent, () => turnProcess(agent, request, settings));
+      const process = yield* prepared(info.displayName, () => turnProcess(agent, request, settings));
       const log = makeTurnLog(request.onOutput);
       let seq = 0;
       const lines = lineReader((line) => {

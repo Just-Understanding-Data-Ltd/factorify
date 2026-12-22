@@ -12,6 +12,7 @@ export {
   nextLaneState,
   parseLanes,
 } from "@tx-agent-kit/hosts/api";
+export type { WorkerOAuthReport } from "@tx-agent-kit/agents";
 export {
   buildR2SignedRequest,
   type FactoryEventPayloadValue,
@@ -20,6 +21,7 @@ export {
   makeFactoryEventEnvelope,
   probeSingleMediaFile,
   putR2File,
+  type R2S3Config,
   sha256OfFile,
   summarizeProbedItems,
 } from "@tx-agent-kit/factory-runs";

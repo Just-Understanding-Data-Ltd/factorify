@@ -4,7 +4,7 @@
  */
 import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { nextWeeklyResetMs } from "@tx-agent-kit/bandit-arms";
+import { nextWeeklyResetMs, WEEK_MS } from "@tx-agent-kit/bandit-arms";
 import { sqliteAttempt, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { providerQuotas } from "./schema";
 
@@ -24,8 +24,6 @@ export class ProviderQuotaError extends Data.TaggedError("ProviderQuotaError")<{
   readonly code: "conflict" | "db_error";
   readonly message: string;
 }> {}
-
-const WEEK_MS = 7 * 86_400_000;
 
 const DEFAULT_RESERVE_FLOOR_PCT = 5;
 

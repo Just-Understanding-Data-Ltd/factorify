@@ -11,14 +11,13 @@ import {
   type SignInStatus,
   usageEvents,
 } from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider, makeIsolatedHome, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
+import { type CliAgent, cliProvider, makeIsolatedHome, readAuthFile, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
 import { Option, Schema } from "effect";
 import { codexInfo } from "./info";
 
 const EFFORT = "reasoning_effort";
 const SERVICE_TIER = "service_tier";
 
-const decodeAuth = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 /** What `auth.json` holds for a sign-in with an account. */
 const ACCOUNT = ["tokens", "personal_access_token", "agent_identity"];
 
@@ -154,7 +153,7 @@ export const codexAgent: CliAgent = {
     command: "codex login",
     status: ({ home }) =>
       statusFromFile(join(home, ".codex", "auth.json"), (text): SignInStatus => {
-        const auth = Option.getOrElse(decodeAuth(text), (): Schema.JsonObject => ({}));
+        const auth = readAuthFile(text) ?? {};
         if (ACCOUNT.some((name) => auth[name])) return { oauthStatus: "authenticated", oauthAccount: "ChatGPT OAuth" };
         return auth["OPENAI_API_KEY"]
           ? { oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" }

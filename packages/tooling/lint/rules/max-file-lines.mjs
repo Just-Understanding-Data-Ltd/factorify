@@ -21,7 +21,7 @@ const TEST_PATTERNS = [
  * @param {string} text
  * @param {number} maxLines
  */
-export function measureCodeLines(text, maxLines) {
+function measureCodeLines(text, maxLines) {
   const rawLines = text.split(/\r?\n/);
   let inBlockComment = false;
   let codeLines = 0;

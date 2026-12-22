@@ -1,5 +1,5 @@
 // @ts-check
-import { fileContext, reviewedNames } from "../context.mjs";
+import { fileContext, exceptions } from "../context.mjs";
 
 /**
  * TypeScript compares an overload with its implementation only loosely, so an overload can promise what
@@ -18,7 +18,7 @@ const rule = {
   },
   create(context) {
     const { path } = fileContext(context);
-    const reviewed = reviewedNames(context);
+    const reviewed = exceptions(context, "reviewed");
     return {
       TSDeclareFunction(node) {
         if (node.declare || reviewed.has(`${path}#${node.id?.name}`)) return;

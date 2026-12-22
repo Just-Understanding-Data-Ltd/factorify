@@ -1,10 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import type { SecretsCipher } from "@tx-agent-kit/runtime";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { createTable } from "@tx-agent-kit/testing/testing";
+import { openTestDb, run } from "@tx-agent-kit/testing/testing";
 import { makeProviderCredentials } from "./provider-credentials";
 import { providerCredentials, providerOAuthFlows } from "./schema";
 import { createProviderOAuthFlowsFactory } from "./testing";
@@ -18,14 +16,9 @@ const cipher: SecretsCipher = {
 };
 
 const setup = () => {
-  const raw = new DatabaseSync(":memory:");
-  createTable(raw, providerCredentials);
-  createTable(raw, providerOAuthFlows);
-  const db = drizzle({ client: raw });
+  const { db } = openTestDb(providerCredentials, providerOAuthFlows);
   return { db, service: makeProviderCredentials(db, cipher) };
 };
-
-const run = Effect.runPromise;
 
 describe("provider credentials service", () => {
   it("seeds the built-in providers once and keeps an operator's changes on reseed", async () => {

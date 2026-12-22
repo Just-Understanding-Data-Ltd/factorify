@@ -3,11 +3,11 @@
  * reopen a conversation, given the prompt, and ended once it has answered. A new agent of this kind
  * needs only the facts in AcpAgent.
  */
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import {
   type AgentProvider,
   checkSettings,
+  imagesRefused,
   makeTurnLog,
   modelsPerInstance,
   type ProviderInfo,
@@ -27,6 +27,8 @@ import {
   crashOf,
   isInstalled,
   type IsolatedHome,
+  modelsFolder,
+  prepared,
   type ProcessEnd,
   type ProgramSignIn,
   programSignIn,
@@ -66,6 +68,9 @@ export interface AcpAgent {
 
 /** Getting ready takes seconds. The turn's own time is for the prompt. */
 const SETUP_TIMEOUT = "60 seconds";
+/** Do no more than get ready within that time. */
+const gettingReady = <A>(displayName: string, work: Effect.Effect<A, TurnFailure>): Effect.Effect<A, TurnFailure> =>
+  Effect.timeoutOrElse(work, { duration: SETUP_TIMEOUT, orElse: () => Effect.fail(noAnswer(displayName, "while it was starting")) });
 /** Reading every model's settings takes a request each, and a turn may be waiting for them. */
 const LISTING_TIME_MS = 30_000;
 const MAX_MODELS = 60;
@@ -92,10 +97,11 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
   const { displayName } = agent.info;
   const { ask, strange, greet, start, reopen, chooseModel, applySettings, applySafeguards } = sessionsOf(agent, link, log);
 
-  const prepare = Effect.gen(function* () {
+  const prepare = gettingReady(displayName, Effect.gen(function* () {
     const can = yield* greet;
     const images = request.images ?? [];
-    if (images.length > 0 && !can.promptCapabilities?.image) return yield* turnFailure("failed", `${displayName} takes no images`);
+    const refused = can.promptCapabilities?.image ? undefined : imagesRefused(displayName, images);
+    if (refused) return yield* refused;
 
     // The protocol's stable version has no fork, so a fork starts a new conversation.
     const continued = request.conversation?.fork ? undefined : request.conversation?.nativeSessionId;
@@ -115,7 +121,7 @@ const converse = (agent: AcpAgent, request: TurnRequest, link: Connection, updat
       : {};
     yield* applySafeguards(yield* applySettings(session, settings));
     return { id: session.id, isNew: continued === undefined, prompt: [{ type: "text", text: request.prompt }, ...(yield* imageBlocks(images))] };
-  }).pipe(Effect.timeoutOrElse({ duration: SETUP_TIMEOUT, orElse: () => Effect.fail(noAnswer(displayName, "while it was starting")) }));
+  }));
 
   return Effect.gen(function* () {
     const { id, isNew, prompt } = yield* prepare;
@@ -147,10 +153,7 @@ const withProgram = <A>(
 ): Effect.Effect<A, TurnFailure> =>
   Effect.gen(function* () {
     const { info, keyVariable } = agent;
-    const { isolated, cwd } = yield* Effect.try({
-      try: () => ({ isolated: agent.isolateHome?.(host.home, host.isolatedHome), cwd: place.cwd() }),
-      catch: (err) => turnFailure("failed", `Could not prepare ${info.displayName}'s folders: ${String(err)}`),
-    });
+    const { isolated, cwd } = yield* prepared(info.displayName, () => ({ isolated: agent.isolateHome?.(host.home, host.isolatedHome), cwd: place.cwd() }));
     const process = {
       bin: setup.binaryPath || agent.bin,
       args: agent.args,
@@ -216,19 +219,10 @@ const runTurn = (agent: AcpAgent, request: TurnRequest): Effect.Effect<TurnResul
 const listModels = (agent: AcpAgent, instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
   Effect.suspend(() => {
     const log = makeTurnLog(() => undefined);
-    // A folder of its own, where there is no project for the agent to read.
-    const cwd = () => {
-      const folder = join(instance.host.isolatedHome, "models");
-      mkdirSync(folder, { recursive: true });
-      return folder;
-    };
-    return withProgram(agent, instance, { cwd, log }, { onNotice: () => undefined, onRequest: () => undefined }, (link, folder) =>
+    return withProgram(agent, instance, { cwd: () => modelsFolder(instance.host), log }, { onNotice: () => undefined, onRequest: () => undefined }, (link, folder) =>
       Effect.gen(function* () {
         const { greet, start, choose } = sessionsOf(agent, link, log);
-        const opened = yield* greet.pipe(
-          Effect.andThen(start(folder)),
-          Effect.timeoutOrElse({ duration: SETUP_TIMEOUT, orElse: () => Effect.fail(noAnswer(agent.info.displayName, "while it was starting")) }),
-        );
+        const opened = yield* gettingReady(agent.info.displayName, Effect.andThen(greet, start(folder)));
         const option = modelOption(opened.options);
         if (option === undefined) return [];
         const original = option.currentValue;

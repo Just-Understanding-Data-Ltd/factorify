@@ -1,26 +1,19 @@
 /** One turn of a run's conversation with a real program, a stand-in for the agent's own. */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClaimSpendLimits, pendingOperatorTurn } from "@tx-agent-kit/application/control-plane/worker";
 import { must } from "@factorify/control-plane/test-http";
+import { tempDir } from "@tx-agent-kit/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
 import { fakeProgram } from "./test-support";
 
-const dirs: Array<string> = [];
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "factorify-agent-turn-"));
-  dirs.push(dir);
-  return dir;
-};
 
 const decodeChat = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),

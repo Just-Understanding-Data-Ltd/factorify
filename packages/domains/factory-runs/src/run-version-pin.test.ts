@@ -1,20 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
-import { drizzle } from "drizzle-orm/node-sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { insertQueuedRootRun } from "./control-plane-runs";
 import { factoryRefusal, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
-import { createControlPlaneRunsTable } from "./testing";
+import { openDurableWorkflowDb } from "./testing";
 
-// factories has no control-plane Drizzle definition yet: these are the columns a pin reads.
 const openDb = () => {
-  const raw = new DatabaseSync(":memory:");
-  createControlPlaneRunsTable(raw);
-  raw.exec(`
-    CREATE TABLE factories (id TEXT PRIMARY KEY, version TEXT NOT NULL, workflow_name TEXT, workflow_version INTEGER);
-    INSERT INTO factories VALUES ('f1', '2.1.0', 'article', 1), ('old', '1.0.0', NULL, NULL);
-  `);
-  return { raw, db: drizzle({ client: raw }) };
+  const opened = openDurableWorkflowDb();
+  opened.raw.exec(`INSERT INTO factories (id, version, workflow_name, workflow_version)
+    VALUES ('f1', '2.1.0', 'article', 1), ('old', '1.0.0', NULL, NULL)`);
+  return opened;
 };
 
 const manifestOf = (raw: DatabaseSync, runId: string) =>

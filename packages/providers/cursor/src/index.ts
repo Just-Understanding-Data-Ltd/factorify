@@ -13,7 +13,7 @@ export const readStatus = (stdout: string): SignInStatus => {
   return account ? { oauthStatus: "authenticated", oauthAccount: account } : { oauthStatus: "unknown", oauthAccount: null };
 };
 
-export const cursorAgent: AcpAgent = {
+const cursorAgent: AcpAgent = {
   info: cursorInfo,
   bin: "cursor-agent",
   args: ["acp"],

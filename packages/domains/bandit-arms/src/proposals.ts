@@ -5,13 +5,11 @@
  * Drizzle definition yet, so these are parameterised Drizzle `sql`, and rows are decoded with a schema.
  */
 import { createHash } from "node:crypto";
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { OPEN_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
-import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { countOf, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 
-const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
-const countOf = (db: ControlPlaneSqlite, query: SQL): number => Schema.decodeUnknownSync(CountRows)(db.all(query))[0]?.n ?? 0;
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
 

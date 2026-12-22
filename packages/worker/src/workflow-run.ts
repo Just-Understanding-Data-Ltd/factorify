@@ -1,5 +1,6 @@
 /** Carrying out one claimed attempt at a run of a typed workflow. */
 import { type AttemptAbortReason, type ClaimSpendLimits, pinnedWorkflow } from "@tx-agent-kit/application/control-plane/worker";
+import { untilAborted } from "@tx-agent-kit/provider-core";
 import type { JournalError } from "@tx-agent-kit/sdk";
 import type { AttemptEnd, runWorkflow, WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { workflowKey } from "@tx-agent-kit/sdk/protocol";
@@ -22,14 +23,6 @@ export interface AttemptResult {
   /** Set when the control plane, and not this worker, ended the attempt early. */
   readonly ended?: AttemptAbortReason;
 }
-
-const untilAborted = (signal: AbortSignal): Effect.Effect<"aborted"> =>
-  Effect.callback((resume) => {
-    const stop = () => resume(Effect.succeed("aborted"));
-    if (signal.aborted) return stop();
-    signal.addEventListener("abort", stop, { once: true });
-    return Effect.sync(() => signal.removeEventListener("abort", stop));
-  });
 
 /**
  * Call the workflow from the top against the run's journal. An abort interrupts it: the steps under
@@ -98,7 +91,7 @@ export const runWorkflowAttempt = (job: {
         : result(failure(`journal_${reason}`, `The control plane did not take the run on: ${message}`, reason === "unavailable"));
 
     // The loser's steps have stopped by the time the race answers.
-    return Effect.raceFirst(job.runWorkflow(workflow, machine), untilAborted(signal)).pipe(
+    return Effect.raceFirst(job.runWorkflow(workflow, machine), Effect.as(untilAborted(signal), "aborted" as const)).pipe(
       Effect.match({ onSuccess: onEnd, onFailure: onJournalError }),
       Effect.catchDefect((defect) =>
         Effect.succeed(result(failure("worker_defect", defect instanceof Error ? `${defect.name}: ${defect.message}` : String(defect), false))),
