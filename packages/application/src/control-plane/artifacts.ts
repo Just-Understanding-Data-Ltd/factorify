@@ -4,20 +4,20 @@
  */
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
-import { Effect, Schema } from "effect";
-import { isSafeRunId, type RunArtifact, sha256Hex } from "@tx-agent-kit/factory-runs";
+import { Effect, Option, Schema } from "effect";
+import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, type RunArtifact, sha256Hex } from "@tx-agent-kit/factory-runs";
 import { putR2Buffer, type R2S3Config } from "./adapters";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 
-/** Where an artifact's bytes live. `record` has no servable bytes, so its row is returned as JSON. */
+/** Where an artifact's bytes live. A `record` has no servable bytes, so its row is returned as JSON. */
 export type ArtifactSource =
   | { readonly kind: "local"; readonly path: string; readonly size: number }
   | { readonly kind: "r2"; readonly cfg: R2S3Config; readonly key: string }
-  | { readonly kind: "record" };
+  | { readonly kind: "record"; readonly artifact: RunArtifact };
 
 export interface LocatedArtifact {
-  readonly artifact: RunArtifact;
+  readonly mimeType: string;
   readonly source: ArtifactSource;
 }
 
@@ -37,46 +37,38 @@ const SIBLING_MIME: Readonly<Record<string, string>> = {
   ".md": "text/markdown",
 };
 
-const ProbeItemsJson = Schema.fromJsonString(Schema.Array(Schema.Struct({ filename: Schema.optional(Schema.String) })));
-
-/** The output filenames the core-media-probe enricher recorded for a run; malformed JSON names none. */
-const probedFilenames = (itemsJson: string | undefined): Effect.Effect<ReadonlyArray<string>> =>
-  itemsJson
-    ? Schema.decodeEffect(ProbeItemsJson)(itemsJson).pipe(
-        Effect.map((items) => items.flatMap((item) => (item.filename ? [item.filename] : []))),
-        Effect.catch(() => Effect.succeed([])),
-      )
-    : Effect.succeed([]);
+const decodeProbeItems = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Struct({ filename: Schema.optional(Schema.String) }))));
 
 /**
- * A multi-output stage records one primary artifact; its siblings are served from the same folder
- * or R2 prefix, but only the filenames core-media-probe recorded for the run.
+ * A step may publish many files but records only the one it returns. The others are served too, once
+ * core-media-probe has named them, from the folder of the attempt that was running when it did.
  */
-const findSiblingArtifact = (
-  deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "r2Config">,
+const findSibling = (
+  deps: Pick<ControlPlaneDeps, "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
   runId: string,
   filename: string,
-): Effect.Effect<RunArtifact | undefined, ControlPlaneError> =>
+): Effect.Effect<LocatedArtifact | undefined, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!SIBLING_FILENAME.test(filename)) return undefined;
     const enrichments = yield* deps.enrichmentRepo.listForRun(runId).pipe(Effect.mapError(fromDomainError));
-    const probeRow = enrichments.find((e) => e.enricher_id === "core-media-probe");
-    const allowed = yield* probedFilenames(probeRow?.items_json);
-    if (!allowed.includes(filename)) return undefined;
-    const runArtifacts = yield* deps.runArtifacts.listForRun(runId).pipe(Effect.mapError(fromDomainError));
+    const probe = enrichments.find(
+      ({ enricher_id, items_json }) =>
+        enricher_id === "core-media-probe" &&
+        Option.exists(decodeProbeItems(items_json), (items) => items.some((item) => item.filename === filename)),
+    );
+    if (!probe) return undefined;
+    const activities = yield* deps.runHierarchy.listActivities(runId).pipe(Effect.mapError(fromDomainError));
+    const during = activities
+      .filter((each) => each.activity_kind === ATTEMPT_ACTIVITY_KIND && each.started_at !== null && each.started_at <= probe.created_at)
+      .at(-1);
+    if (!during) return undefined;
     const mimeType = SIBLING_MIME[filename.slice(filename.lastIndexOf(".")).toLowerCase()] ?? "text/markdown";
-    const r2Config = deps.r2Config;
-    const primaryR2 = r2Config ? runArtifacts.find((a) => a.backend === "cloudflare-r2") : undefined;
-    if (primaryR2 && r2Config) {
-      const slashIdx = primaryR2.storage_key.lastIndexOf("/");
-      const prefix = slashIdx >= 0 ? primaryR2.storage_key.slice(0, slashIdx + 1) : `runs/${runId}/`;
-      const key = `${prefix}${filename}`;
-      return { ...primaryR2, storage_key: key, uri: `r2://${r2Config.bucket}/${key}`, mime_type: mimeType };
-    }
-    const primaryLocal = runArtifacts.find((a) => a.uri.startsWith("file://"));
-    if (!primaryLocal) return undefined;
-    const localPath = join(dirname(primaryLocal.uri.slice("file://".length)), filename);
-    return { ...primaryLocal, storage_key: localPath, uri: `file://${localPath}`, mime_type: mimeType };
+    const stored = [runId, `attempt-${during.attempt}`, filename];
+    const path = join(deps.artifactsRoot, ...stored);
+    // A worker without R2 may still share the artifacts folder of a control plane that has it.
+    return deps.r2Config && !existsSync(path)
+      ? { mimeType, source: { kind: "r2", cfg: deps.r2Config, key: ["runs", ...stored].join("/") } }
+      : { mimeType, source: yield* containedLocalFile(deps.artifactsRoot, path) };
   });
 
 /**
@@ -86,7 +78,7 @@ const findSiblingArtifact = (
 const containedLocalFile = (
   artifactsRoot: string,
   localPath: string,
-): Effect.Effect<{ readonly path: string; readonly size: number }, ControlPlaneError> =>
+): Effect.Effect<Extract<ArtifactSource, { readonly kind: "local" }>, ControlPlaneError> =>
   Effect.gen(function* () {
     if (!existsSync(localPath)) {
       return yield* new ControlPlaneError({ code: "not_found", message: "Local artifact file missing" });
@@ -96,12 +88,12 @@ const containedLocalFile = (
     if (allowedRoot === null || (realTarget !== allowedRoot && !realTarget.startsWith(`${allowedRoot}${sep}`))) {
       return yield* new ControlPlaneError({ code: "unauthorized", message: "Artifact path escapes allowed artifacts root" });
     }
-    return { path: realTarget, size: statSync(realTarget).size };
+    return { kind: "local", path: realTarget, size: statSync(realTarget).size };
   });
 
 /** Find a run's artifact by filename and where its bytes may be served from. */
 export const locateRunArtifact = (
-  deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
   runId: string,
   filename: string,
 ): Effect.Effect<LocatedArtifact, ControlPlaneError> =>
@@ -109,20 +101,20 @@ export const locateRunArtifact = (
     if (runId.includes("..") || runId.includes("/") || filename.includes("..") || filename.includes("/") || filename.includes("\\")) {
       return yield* new ControlPlaneError({ code: "bad_request", message: "Invalid artifact path segment" });
     }
-    const artifact =
-      (yield* deps.runArtifacts.latestByFilename(runId, filename).pipe(Effect.mapError(fromDomainError))) ??
-      (yield* findSiblingArtifact(deps, runId, filename));
+    const artifact = yield* deps.runArtifacts.latestByFilename(runId, filename).pipe(Effect.mapError(fromDomainError));
     if (!artifact) {
+      const sibling = yield* findSibling(deps, runId, filename);
+      if (sibling) return sibling;
       return yield* new ControlPlaneError({ code: "not_found", message: `Artifact ${runId}/${filename} not found` });
     }
+    const mimeType = artifact.mime_type;
     if (artifact.uri.startsWith("file://")) {
-      const file = yield* containedLocalFile(deps.artifactsRoot, artifact.uri.slice("file://".length));
-      return { artifact, source: { kind: "local", ...file } };
+      return { mimeType, source: yield* containedLocalFile(deps.artifactsRoot, artifact.uri.slice("file://".length)) };
     }
     if (artifact.backend === "cloudflare-r2" && deps.r2Config) {
-      return { artifact, source: { kind: "r2", cfg: deps.r2Config, key: artifact.storage_key } };
+      return { mimeType, source: { kind: "r2", cfg: deps.r2Config, key: artifact.storage_key } };
     }
-    return { artifact, source: { kind: "record" } };
+    return { mimeType, source: { kind: "record", artifact } };
   });
 
 /** Keep a run's text as a file: in R2 when it is configured, else under the artifacts root. */

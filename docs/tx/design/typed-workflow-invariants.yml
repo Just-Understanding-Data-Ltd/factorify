@@ -246,6 +246,11 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/control-plane/run-workflow/arm-reward.test.ts
+  - id: INV-WF-040
+    rule: "Every picture, video or sound that a step published shall be served while the run's history is kept: also one the step did not return, a file published before the last, and one of an earlier attempt."
+    enforcement: integration_test
+    subsystem: files
+    test_ref: packages/application/src/control-plane/artifacts.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

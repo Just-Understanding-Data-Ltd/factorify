@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Exit } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeRunArtifacts, makeRunEnrichments, type RunArtifact } from "@tx-agent-kit/factory-runs";
+import { makeRunArtifacts, makeRunEnrichments, makeRunHierarchy, openAttempt, type RunArtifact } from "@tx-agent-kit/factory-runs";
 import { locateRunArtifact, parseByteRange } from "./artifacts";
 import { runMigrations } from "./db/migrations";
 import { openSqliteDb } from "./db/sqlite";
@@ -26,6 +26,7 @@ const setup = async (withR2 = false) => {
   const deps = {
     runArtifacts: makeRunArtifacts(db.orm),
     enrichmentRepo: makeRunEnrichments(db.orm),
+    runHierarchy: makeRunHierarchy(db.orm),
     artifactsRoot,
     ...(withR2 ? { r2Config } : {}),
   };
@@ -43,15 +44,17 @@ const setup = async (withR2 = false) => {
         retentionClass: row.retention_class ?? "final",
       }),
     );
-  const probe = (filenames: ReadonlyArray<string>) =>
+  const startAttempt = (attempt: number, at = new Date().toISOString()) =>
+    openAttempt(db.orm, { runId: "run1", attempt, workerId: "w1", stageId: "slides", at });
+  const probe = (filenames: ReadonlyArray<string>, artifactSha256?: string) =>
     Effect.runPromise(
       deps.enrichmentRepo.upsertForRun({
         runId: "run1",
         factoryId: "example-editorial",
-        input: { enricherId: "core-media-probe", itemsJson: JSON.stringify(filenames.map((filename) => ({ filename }))) },
+        input: { enricherId: "core-media-probe", artifactSha256, itemsJson: JSON.stringify(filenames.map((filename) => ({ filename }))) },
       }),
     );
-  return { deps, root, artifactsRoot, addArtifact, probe, close: () => db.raw.close() };
+  return { deps, root, artifactsRoot, addArtifact, probe, startAttempt, close: () => db.raw.close() };
 };
 
 const failureCode = async <A>(effect: Effect.Effect<A, ControlPlaneError>): Promise<string> => {
@@ -86,32 +89,58 @@ describe("locateRunArtifact", () => {
     close();
   });
 
-  it("serves a sibling output only when core-media-probe recorded its filename", async () => {
-    const { deps, artifactsRoot, addArtifact, probe, close } = await setup();
-    const primary = join(artifactsRoot, "run1", "final.mp4");
-    writeFileSync(primary, "video");
-    writeFileSync(join(artifactsRoot, "run1", "thumb.png"), "png");
-    writeFileSync(join(artifactsRoot, "run1", "other.png"), "png");
-    await addArtifact({ filename: "final.mp4", uri: `file://${primary}` });
+  it("serves a file that no step returned only when core-media-probe recorded its name", async () => {
+    const { deps, artifactsRoot, probe, startAttempt, close } = await setup();
+    const folder = join(artifactsRoot, "run1", "attempt-1");
+    mkdirSync(folder);
+    for (const name of ["thumb.png", "other.png"]) writeFileSync(join(folder, name), "png");
+    startAttempt(1, new Date(Date.now() - 1000).toISOString());
     await probe(["thumb.png"]);
-
-    const sibling = await Effect.runPromise(locateRunArtifact(deps, "run1", "thumb.png"));
-    expect(sibling.artifact.mime_type).toBe("image/png");
-    expect(sibling.source).toMatchObject({ kind: "local", size: 3 });
+    expect(await Effect.runPromise(locateRunArtifact(deps, "run1", "thumb.png"))).toMatchObject({ mimeType: "image/png", source: { kind: "local", size: 3 } });
     expect(await failureCode(locateRunArtifact(deps, "run1", "other.png"))).toBe("not_found");
     close();
   });
 
-  it("keys an R2 sibling under the primary's prefix and returns an unservable record as is", async () => {
-    const { deps, addArtifact, probe, close } = await setup(true);
-    await addArtifact({ filename: "final.mp4", backend: "cloudflare-r2", storage_key: "runs/run1/v2/final.mp4", uri: "r2://media/runs/run1/v2/final.mp4" });
-    await probe(["clip.webm"]);
-    const sibling = await Effect.runPromise(locateRunArtifact(deps, "run1", "clip.webm"));
-    expect(sibling.source).toEqual({ kind: "r2", cfg: r2Config, key: "runs/run1/v2/clip.webm" });
-    expect(sibling.artifact.mime_type).toBe("video/webm");
+  // @spec INV-WF-040
+  it("serves every file of a run that was measured, not only the last one", async () => {
+    const { deps, artifactsRoot, probe, startAttempt, close } = await setup();
+    const folder = join(artifactsRoot, "run1", "attempt-1");
+    mkdirSync(folder);
+    startAttempt(1, new Date(Date.now() - 1000).toISOString());
+    for (const name of ["slide-1.png", "slide-2.png"]) {
+      writeFileSync(join(folder, name), name);
+      await probe([name], name);
+    }
+    for (const name of ["slide-1.png", "slide-2.png"]) {
+      expect((await Effect.runPromise(locateRunArtifact(deps, "run1", name))).source).toMatchObject({ kind: "local", size: 11 });
+    }
+    close();
+  });
 
-    await addArtifact({ filename: "notes.md", backend: "external", uri: "https://example.com/notes.md" });
-    expect((await Effect.runPromise(locateRunArtifact(deps, "run1", "notes.md"))).source).toEqual({ kind: "record" });
+  // @spec INV-WF-040
+  it.each([false, true])("looks for a file where its own attempt stored it, once a later attempt has stored others (R2: %s)", async (withR2) => {
+    const { deps, artifactsRoot, addArtifact, probe, startAttempt, close } = await setup(withR2);
+    const started = Date.now();
+    startAttempt(1, new Date(started - 60_000).toISOString());
+    await probe(["slide.png"]);
+    startAttempt(2, new Date(started + 60_000).toISOString());
+    mkdirSync(join(artifactsRoot, "run1", "attempt-1"));
+    if (!withR2) writeFileSync(join(artifactsRoot, "run1", "attempt-1", "slide.png"), "png");
+    await addArtifact(
+      withR2
+        ? { filename: "post.md", backend: "cloudflare-r2", storage_key: "runs/run1/attempt-2/post.md", uri: "r2://media/runs/run1/attempt-2/post.md" }
+        : { filename: "post.md", uri: `file://${join(artifactsRoot, "run1", "attempt-2", "post.md")}` },
+    );
+    expect((await Effect.runPromise(locateRunArtifact(deps, "run1", "slide.png"))).source).toMatchObject(
+      withR2 ? { kind: "r2", key: "runs/run1/attempt-1/slide.png" } : { kind: "local", size: 3 },
+    );
+    close();
+  });
+
+  it("returns a record it cannot serve as it is", async () => {
+    const { deps, addArtifact, close } = await setup(true);
+    const artifact = await addArtifact({ filename: "notes.md", backend: "external", uri: "https://example.com/notes.md" });
+    expect((await Effect.runPromise(locateRunArtifact(deps, "run1", "notes.md"))).source).toEqual({ kind: "record", artifact });
     close();
   });
 });
