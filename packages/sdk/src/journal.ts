@@ -2,7 +2,7 @@
  * What the engine needs from whoever runs it: the run's journal, and a machine to do steps on. The
  * worker's journal speaks HTTP to the control plane; the one in ./testing.ts keeps it in memory.
  */
-import type { MediaRequest } from "@tx-agent-kit/media-core";
+import type { MadeMedia, MediaRequest } from "@tx-agent-kit/media-core";
 import { type Effect, type Option, Schema, type Scope } from "effect";
 import type {
   AgentChoice,
@@ -23,6 +23,8 @@ import type {
   StopStepReply,
   Wait,
 } from "./protocol";
+
+export type { MadeMedia };
 
 /** `lease_lost`: another attempt holds the run now. `unavailable`: the control plane could not be reached. */
 export class JournalError extends Schema.TaggedError<JournalError>()("JournalError", {
@@ -86,16 +88,6 @@ export interface CommandRun {
   /** Text the command reads on stdin. */
   readonly stdin?: string | undefined;
   readonly timeoutSec?: number | undefined;
-}
-
-/** A file a model made, still in the folder. */
-export interface MadeMedia {
-  readonly path: string;
-  /** `<provider>/<model id>`. */
-  readonly model: string;
-  /** The provider's id of the request, for carrying on from it. */
-  readonly requestId?: string;
-  readonly costMillicents: number;
 }
 
 /** What a machine can do for the step it is running. Costs are recorded as they are incurred. */

@@ -16,8 +16,8 @@ import { choiceOf } from "@tx-agent-kit/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import { answerOf, isAtHand } from "./agent-threads";
-import { type AgentThread, type ClaimedRun, type ControlPlaneClient, patiently, type WorkerClientError } from "./client";
-import { r2ConfigOf, type WorkerRuntimeConfig } from "./runtime-config";
+import { type AgentThread, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import type { WorkerRuntimeConfig } from "./runtime-config";
 
 const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
@@ -310,13 +310,12 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     const sha256 = hashed.success;
     const mimeType = MIME_BY_EXTENSION[extname(real).toLowerCase()] ?? "application/octet-stream";
     const facts = { sha256, mimeType, bytes };
-    const r2 = r2ConfigOf(runtime);
     // The control plane refuses to change a file it has.
     const name = publishedName(stageId, file, sha256.slice(0, 12));
     const published = (artifact: Artifact) => ({ ok: true as const, value: artifact, spend: {} });
 
-    if (r2 !== null) {
-      const sent = yield* putR2File({ cfg: r2, key: `runs/${run.id}/attempt-${run.attempts}/${name}`, path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
+    if (runtime.r2 !== undefined) {
+      const sent = yield* putR2File({ cfg: runtime.r2, key: `runs/${run.id}/attempt-${run.attempts}/${name}`, path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
       return sent._tag === "Success"
         ? published({ uri: sent.success.uri, ...facts })
         : failed({ retryable: true, errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });
@@ -338,7 +337,7 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     return uploaded._tag === "Success"
       ? published(uploaded.success)
       : failed({
-          retryable: !uploaded.failure.undecodable && isRetryableStatus(uploaded.failure.status),
+          retryable: isTransient(uploaded.failure),
           errorSignature: "artifact_upload_failed",
           errorMessage: `Could not send "${file}" to the control plane: ${uploaded.failure.message}`,
         });

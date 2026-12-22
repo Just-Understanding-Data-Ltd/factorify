@@ -17,7 +17,7 @@ import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support"
 
 const { boot, tempDir } = testServers();
 const fake = fakeControlPlanes();
-const R2 = { r2AccountId: "acc", r2Bucket: "films", r2AccessKeyId: "id", r2SecretAccessKey: "s" };
+const R2 = { accountId: "acc", bucket: "films", accessKeyId: "id", secretAccessKey: "s" };
 const folders: Array<string> = [];
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -55,7 +55,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const host = makeStepHost({
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
     client,
-    runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? R2 : {}) },
+    runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? { r2: R2 } : {}) },
     lanes,
     signal: abort.signal,
     spendLimits: options.spendLimits,

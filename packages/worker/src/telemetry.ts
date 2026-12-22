@@ -41,16 +41,15 @@ const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
       // Fall back to os.freemem()
     }
     try {
-      const swOut = execFileSync("sysctl", ["vm.swapusage"], { encoding: "utf8", timeout: 2000 });
-      swapUsedMb = parseSwapUsedMb(swOut);
+      swapUsedMb = parseSwapUsedMb(execFileSync("sysctl", ["vm.swapusage"], { encoding: "utf8", timeout: 2000 }));
     } catch {
-      swapUsedMb = 0;
+      // It stays 0
     }
   } else if (process.platform === "linux") {
     try {
       swapUsedMb = parseSwapUsedMb(readFileSync("/proc/meminfo", "utf8"));
     } catch {
-      swapUsedMb = 0;
+      // It stays 0
     }
   }
 
@@ -59,7 +58,7 @@ const readHostMemorySnapshot = (diskPath = "/"): HostMemorySnapshot => {
     const st = statfsSync(diskPath);
     diskFreeGb = Number(((Number(st.bavail) * Number(st.bsize)) / 1024 ** 3).toFixed(2));
   } catch {
-    diskFreeGb = 0;
+    // It stays 0
   }
 
   return { ramFreeGb, ramTotalGb, swapUsedMb, diskFreeGb };

@@ -74,6 +74,17 @@ export const GeneratedMediaSchema = Schema.Struct({
 });
 export type GeneratedMedia = typeof GeneratedMediaSchema.Type;
 
+/** A file a model made, not yet published. */
+export interface MadeMedia {
+  /** Within the run's folder. */
+  readonly path: string;
+  /** `<provider>/<model id>`. */
+  readonly model: string;
+  /** The provider's id of the request, for carrying on from it. */
+  readonly requestId?: string;
+  readonly costMillicents: number;
+}
+
 /** One request, as plain JSON. */
 export interface MediaRequest {
   readonly kind: MediaKind;

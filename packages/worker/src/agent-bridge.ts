@@ -92,7 +92,6 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     const turnId = `turn_${randomUUID().slice(0, 8)}`;
     mkdirSync(workspacePath, { recursive: true });
 
-    // Resolve optional user-configured BYOK API key from the separate encrypted credentials store
     const resolved = yield* client.resolveProviderCredential(providerId).pipe(Effect.result);
     if (resolved._tag === "Failure" && providerId !== provider.info.id) {
       // It has a sign-in, home or address of its own. Run without them, it would be another account.
@@ -178,15 +177,13 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
       };
     }
 
-    // Notify drawer immediately that the agent turn is streaming live
+    const place = { sessionId, stageId, protocol, turnIndex: latestMsg.turn_index };
+    const answerItem = { ...place, itemId: `${turnId}_msg`, itemType: "message_delta" } as const;
+    const conversationOf = { sessionId, protocol, providerId, workspacePath, runId: run.id, stageId };
+    // Shown at once, before the agent says anything.
     yield* client
       .postStreamEvent(run.id, {
-        itemId: `${turnId}_msg`,
-        sessionId,
-        stageId,
-        protocol,
-        turnIndex: latestMsg.turn_index,
-        itemType: "message_delta",
+        ...answerItem,
         status: "inProgress",
         title: "Assistant response",
         detailText: "",
@@ -219,20 +216,15 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
         void runEffect(
           client
             .upsertSession({
-              sessionId,
-              protocol,
-              providerId,
+              ...conversationOf,
               nativeSessionId: output.nativeSessionId,
-              runId: run.id,
-              stageId,
-              workspacePath,
               status: "active",
             })
             .pipe(Effect.ignore),
         );
       }
       for (const { payloadJson, ...event } of output.events) {
-        postStreamInOrder({ ...event, ...(payloadJson ? { payloadJson } : {}), sessionId, stageId, protocol, turnIndex: latestMsg.turn_index });
+        postStreamInOrder({ ...event, ...(payloadJson ? { payloadJson } : {}), ...place });
       }
     };
 
@@ -293,15 +285,9 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     const facts = log.facts();
     const nativeSessionId = (startedAnew ? undefined : ownNativeId) ?? facts.nativeSessionId ?? null;
 
-    // Mark streaming bubble completed & persist canonical assistant message to agent_messages
     yield* client
       .postStreamEvent(run.id, {
-        itemId: `${turnId}_msg`,
-        sessionId,
-        stageId,
-        protocol,
-        turnIndex: latestMsg.turn_index,
-        itemType: "message_delta",
+        ...answerItem,
         status: ok ? "completed" : "failed",
         title: ok ? "Assistant response" : rateLimited ? "Provider quota limit" : "Agent error",
         detailText: answer,
@@ -331,13 +317,8 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
 
     yield* client
       .upsertSession({
-        sessionId,
-        protocol,
-        providerId,
+        ...conversationOf,
         nativeSessionId: nativeSessionId ?? sessionId,
-        workspacePath,
-        runId: run.id,
-        stageId,
         status: ok ? "completed" : "failed",
       })
       .pipe(Effect.ignore);

@@ -14,11 +14,9 @@ import {
   type SignInStatus,
   usageEvents,
 } from "@tx-agent-kit/provider-core";
-import { type CliAgent, cliProvider, makeIsolatedHome, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
+import { type CliAgent, cliProvider, makeIsolatedHome, readAuthFile, safeCopyIfNotDesktop, statusFromFile } from "@tx-agent-kit/provider-core/node";
 import { Option, Schema } from "effect";
 import { piInfo } from "./info";
-
-const decodeAuth = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 
 const THINKING = "thinking";
 const ALWAYS_OFFERED = ["off", "minimal", "low", "medium", "high"];
@@ -155,17 +153,14 @@ export const piAgent: CliAgent = {
     hosts: ["claude.ai", "claude.com", "anthropic.com", "chatgpt.com", "openai.com", "google.com"],
     command: "pi auth login",
     status: ({ home }) =>
-      statusFromFile(join(home, ".pi", "agent", "auth.json"), (text) =>
-        Option.match(decodeAuth(text), {
-          onNone: (): SignInStatus => ({ oauthStatus: "unknown", oauthAccount: null }),
-          onSome: (auth): SignInStatus => {
-            const vendors = Object.keys(auth);
-            return vendors.length > 0
-              ? { oauthStatus: "authenticated", oauthAccount: vendors.join(", ") }
-              : { oauthStatus: "unauthenticated", oauthAccount: null };
-          },
-        }),
-      ),
+      statusFromFile(join(home, ".pi", "agent", "auth.json"), (text): SignInStatus => {
+        const auth = readAuthFile(text);
+        if (auth === undefined) return { oauthStatus: "unknown", oauthAccount: null };
+        const vendors = Object.keys(auth);
+        return vendors.length > 0
+          ? { oauthStatus: "authenticated", oauthAccount: vendors.join(", ") }
+          : { oauthStatus: "unauthenticated", oauthAccount: null };
+      }),
   },
 };
 

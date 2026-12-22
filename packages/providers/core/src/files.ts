@@ -1,7 +1,7 @@
 import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { Effect } from "effect";
-import type { SignInStatus } from "./contract";
+import { Effect, Option, Schema } from "effect";
+import type { ProviderHost, SignInStatus } from "./contract";
 
 /**
  * Copy an optional settings file into an isolated home, skipping links into ~/Desktop.
@@ -41,6 +41,18 @@ export const makeIsolatedHome = (realHome: string, isolatedHome: string, folders
   } catch {
     // Another turn linked it first
   }
+};
+
+const decodeAuthFile = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
+
+/** What an `auth.json` holds; undefined when it is not a JSON object. */
+export const readAuthFile = (text: string): Schema.JsonObject | undefined => Option.getOrUndefined(decodeAuthFile(text));
+
+/** An empty folder in which to ask a program for its models: there is no project for it to read. */
+export const modelsFolder = ({ isolatedHome }: ProviderHost): string => {
+  const folder = join(isolatedHome, "models");
+  mkdirSync(folder, { recursive: true });
+  return folder;
 };
 
 /** Read a sign-in status from the CLI's own file; "unknown" when the file cannot be read. */

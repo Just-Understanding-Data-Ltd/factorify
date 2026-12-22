@@ -128,9 +128,9 @@ describe("generate on a worker", () => {
     };
     const picture = { kind: "image", role: "first-frame", uri: "r2://films/runs/1/a.png" } as const;
     const flow = workflow("film", options, () => generate("clip", { kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [picture] }));
-    const r2 = { r2AccountId: "acc", r2Bucket: "films", r2AccessKeyId: "id", r2SecretAccessKey: "s" };
+    const r2 = { accountId: "acc", bucket: "films", accessKeyId: "id", secretAccessKey: "s" };
     const memory = memoryRun({ workflow: flow, input: null });
-    await machine({ media: [reader], runtime: r2 }).attempt(flow, memory);
+    await machine({ media: [reader], runtime: { r2 } }).attempt(flow, memory);
     expect(asked[0]).toBe("https://acc.r2.cloudflarestorage.com/films/runs/1/a.png");
     expect(read).toEqual(["a picture"]);
   });
