@@ -1,15 +1,16 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { Chevron } from "@wb/components/shared/chevron";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import type { ChildWorkflowNode, WorkflowHierarchyData } from "@wb/domain/types";
-import { currentStep } from "@wb/domain/run-status";
+import { currentStep, runDurationMs } from "@wb/domain/run-status";
 import { flattenChildWorkflows } from "@wb/domain/workflow-history";
 import { fmtDuration } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
-import { ChevronDownIcon, ChevronRightIcon, GitBranchIcon } from "@wb/lib/icons";
+import { GitBranchIcon } from "@wb/lib/icons";
 
 const renderChildBranch = <Msg>(
   h: Html.H<Msg>,
@@ -65,7 +66,7 @@ export const WorkflowRelationshipsPanel = <Msg>(
           .class("flex items-center gap-2 text-left")
           .on("click", () => opts.onToggleExpand)
           .children(
-            Icon(h, opts.expanded ? ChevronDownIcon : ChevronRightIcon, { class: "size-4 text-muted-foreground" }),
+            Chevron(h, opts.expanded, "size-4 text-muted-foreground"),
             CardTitle(h, { class: "text-sm font-medium flex items-center gap-2" }).children(
               "Parent & Child Runs",
               Badge(h, { variant: "secondary", class: "font-mono text-[10px]" }).children(
@@ -77,7 +78,6 @@ export const WorkflowRelationshipsPanel = <Msg>(
     ),
     opts.expanded
       ? CardContent(h, { class: "space-y-3 pt-1" }).children(
-          // Parent Workflow Link (if child)
           parentNode
             ? h.div.class("rounded-lg border border-violet-500/25 bg-violet-950/15 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs").children(
                 h.div.class("flex items-center gap-2").children(
@@ -93,7 +93,6 @@ export const WorkflowRelationshipsPanel = <Msg>(
               )
             : null,
 
-          // Nested Family Tree + Child Workflows Table (Temporal child-workflows-table.svelte style)
           flatChildren.length === 0
             ? h.div.class("text-xs text-muted-foreground py-2").children(
                 "This run has started no child runs.",
@@ -125,7 +124,7 @@ export const WorkflowRelationshipsPanel = <Msg>(
                           TableCell(h, { class: "font-mono text-xs" }).children(c.factory_id),
                           TableCell(h, { class: "font-mono text-xs" }).children(currentStep(c) ?? "-"),
                           TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(
-                            fmtDuration(Math.max(0, Date.parse(c.updated_at) - Date.parse(c.created_at))),
+                            fmtDuration(runDurationMs(c)),
                           ),
                         ),
                     ),

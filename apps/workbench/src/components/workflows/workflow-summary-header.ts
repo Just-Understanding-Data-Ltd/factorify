@@ -4,8 +4,9 @@ import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
-import { DEFAULT_WORKFLOW_VIEW, resolveDotPathFromJson } from "@wb/components/workflows/customize-workflow-view-modal";
+import { resolveDotPathFromJson } from "@wb/components/workflows/customize-workflow-view-modal";
 import type { WorkflowDetailViewConfig, WorkflowHierarchyData } from "@wb/domain/types";
+import { runDurationMs } from "@wb/domain/run-status";
 import { fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import {
@@ -18,11 +19,7 @@ import {
   WavesIcon,
 } from "@wb/lib/icons";
 
-/**
- * Streamlined Temporal-inspired Workflow Execution header.
- * Borderless top surface with breadcrumb, status + identity line, right-aligned actions,
- * and a single compact horizontal metadata strip so Event History starts immediately above the fold.
- */
+/** Which run this is, how it stands, and what can be done with it. */
 export const WorkflowSummaryHeader = <Msg>(
   h: Html.H<Msg>,
   opts: {
@@ -35,13 +32,13 @@ export const WorkflowSummaryHeader = <Msg>(
     readonly onOpenSignalModal: Msg;
     readonly onOpenCustomizeView: Msg;
     readonly onAddToBenchmark?: Msg;
-    readonly viewConfig?: WorkflowDetailViewConfig;
+    readonly viewConfig: WorkflowDetailViewConfig;
   },
 ) => {
   const { run, breadcrumb, sessions } = opts.data;
   const waitingSignalsCount = (opts.data.signals ?? []).filter((s) => s.status === "waiting").length;
-  const viewCfg = opts.viewConfig ?? opts.data.workflowViewConfig ?? DEFAULT_WORKFLOW_VIEW;
-  const elapsedMs = Math.max(0, Date.parse(run.updated_at) - Date.parse(run.created_at));
+  const { actions, customMetadataFields } = opts.viewConfig;
+  const elapsedMs = runDurationMs(run);
   const primarySession = sessions.find((s) => s.stage_id === run.current_stage) ?? sessions[0] ?? null;
 
   const { workflowRun } = opts.data;
@@ -56,7 +53,6 @@ export const WorkflowSummaryHeader = <Msg>(
 
   const { onAddToBenchmark } = opts;
   return h.header.class("border-b border-border/60 pb-3 space-y-2.5").children(
-    // Row 1: Breadcrumb + Compact Action Cluster
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
       h.div.class("flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground min-w-0").children(
         h.button
@@ -84,13 +80,13 @@ export const WorkflowSummaryHeader = <Msg>(
       ),
 
       h.div.class("flex flex-wrap items-center gap-1.5").children(
-        viewCfg.actions.agentThread && agentStage !== null
+        actions.agentThread && agentStage !== null
           ? Button(h, { variant: "default", size: "xs" })
               .on("click", () => opts.onOpenAgentDrawer(agentStage, primarySession?.session_id ?? null))
               .children(Icon(h, BotIcon, { class: "size-3.5" }), "Agent Thread")
           : null,
         // A run from before workflows were code is over: nothing can be sent to it.
-        viewCfg.actions.sendSignal && workflowRun
+        actions.sendSignal && workflowRun
           ? Button(h, { variant: "outline", size: "xs" })
               .on("click", () => opts.onOpenSignalModal)
               .children(
@@ -104,7 +100,7 @@ export const WorkflowSummaryHeader = <Msg>(
                   : null,
               )
           : null,
-        viewCfg.actions.annotate
+        actions.annotate
           ? Button(h, { variant: "outline", size: "xs" })
               .on("click", () => opts.onOpenAnnotate)
               .children(Icon(h, SparklesIcon, { class: "size-3.5" }), "Annotate")
@@ -127,7 +123,6 @@ export const WorkflowSummaryHeader = <Msg>(
       ),
     ),
 
-    // Row 2: Execution Status + Workflow Title + Copyable IDs
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
       h.div.class("flex flex-wrap items-center gap-2 min-w-0").children(
         StatusBadge(h, run.status),
@@ -141,12 +136,11 @@ export const WorkflowSummaryHeader = <Msg>(
           : null,
       ),
       h.div.class("flex flex-wrap items-center gap-1.5").children(
-        CopyableId(h, run.id, { label: "Run" }),
-        CopyableId(h, run.factory_id, { label: "Factory" }),
+        CopyableId(h, run.id, "Run"),
+        CopyableId(h, run.factory_id, "Factory"),
       ),
     ),
 
-    // Row 3: Compact Temporal-style Single-Band Execution Metadata Strip
     h.div.class("grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-5 gap-y-2 pt-1").children(
       metaCell("Start Time", fmtDateTime(run.created_at)),
       metaCell("Duration", fmtDuration(elapsedMs)),
@@ -159,7 +153,7 @@ export const WorkflowSummaryHeader = <Msg>(
         run.rubric_score !== null && run.pass_threshold !== undefined && run.rubric_score >= run.pass_threshold ? "text-emerald-300" : "text-foreground",
       ),
       run.arm_reward == null ? null : metaCell("Arm Reward", run.arm_reward.toFixed(2)),
-      ...viewCfg.customMetadataFields
+      ...customMetadataFields
         .flatMap((field) => {
           const val = resolveDotPathFromJson(run.manifest_json || "{}", field.jsonPath);
           return val === null ? [] : [metaCell(field.label, val)];

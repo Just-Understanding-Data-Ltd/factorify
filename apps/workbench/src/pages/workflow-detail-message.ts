@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
-import { AttachmentRefSchema, WorkflowViewSectionIdSchema, WorkflowViewTabIdSchema } from "@wb/domain/types";
+import { CustomizeViewModalStateSchema } from "@wb/components/workflows/customize-workflow-view-modal";
+import { SignalModalStateSchema } from "@wb/components/workflows/send-signal-modal";
+import { AttachmentRefSchema, WorkflowViewTabIdSchema } from "@wb/domain/types";
 
 /** What was under way when an action ends, so that it ends nothing else. */
 const DetailAction = Schema.Literals(["rewind", "compact", "send", "signal", "view", "benchmark"]);
@@ -47,19 +49,11 @@ export const DetailMsg = UiSchema.TaggedEnum({
   DrawerSubmit: { mode: Schema.Literals(["resume", "fork"]) },
   OpenSignalModal: {},
   CloseSignalModal: {},
-  SignalPresetSelected: { signalName: Schema.String, payloadJson: Schema.String, wakeRun: Schema.Boolean },
-  SignalNameChanged: { value: Schema.String },
-  SignalPayloadChanged: { value: Schema.String },
-  SignalNoteChanged: { value: Schema.String },
-  SignalWakeToggled: {},
+  SignalChanged: { state: SignalModalStateSchema },
   SubmitSignal: {},
   OpenCustomizeView: {},
   CloseCustomizeView: {},
-  CustomizeDefaultTab: { tab: WorkflowViewTabIdSchema },
-  CustomizeToggleTab: { tab: WorkflowViewTabIdSchema },
-  CustomizeToggleSection: { sectionId: WorkflowViewSectionIdSchema },
-  CustomizeToggleAction: { action: Schema.Literals(["sendSignal", "agentThread", "annotate", "spawnSubWorkflow", "resumeFromStage"]) },
-  CustomizeMetaFields: { value: Schema.String },
+  CustomizeViewChanged: { state: CustomizeViewModalStateSchema },
   SaveCustomizeView: {},
   ResetCustomizeView: {},
   AddToBenchmark: {},

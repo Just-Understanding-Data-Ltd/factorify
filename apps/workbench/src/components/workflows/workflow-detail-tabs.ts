@@ -8,9 +8,7 @@ export interface WorkflowTabItem {
   readonly count?: number;
 }
 
-/**
- * Temporal-style underline tab bar with right-aligned toggle for its parent and child runs.
- */
+/** The tabs of a run's page, and the switch that shows its parent and child runs. */
 export const WorkflowDetailTabBar = <Msg>(
   h: Html.H<Msg>,
   opts: {

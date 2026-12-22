@@ -1,8 +1,8 @@
 import { Button as ButtonPrimitive, type ButtonElement, type ButtonProps } from "effect/ui/kit"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@wb/lib/utils"
+import { type ClassOption, cn } from "@wb/lib/utils"
 
-const rawButtonVariants = cva(
+const buttonVariants = cva(
   // `data-disabled` too: a button disabled with `focusableWhenDisabled` has `aria-disabled` instead of `disabled`.
   "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
@@ -33,38 +33,15 @@ const rawButtonVariants = cva(
   }
 )
 
-export type ButtonVariants = VariantProps<typeof rawButtonVariants>
-
-export const buttonVariants = (
-  options?: Parameters<typeof rawButtonVariants>[0],
-) => cn(rawButtonVariants(options))
-
-export interface ButtonOptions<Msg, R> extends ButtonVariants {
-  /** Extra classes, merged with the variant's by `cn`. */
-  readonly class?: string | undefined
-  /** A `<button>` builder to style, such as a part: `dialog.trigger(h.button)`. */
-  readonly element?: ButtonElement<Msg, R> | undefined
-  readonly props?: ButtonProps | undefined
-  /** The message a press sends. */
-  readonly onPress?: NoInfer<Msg> | undefined
-}
-
 /**
  * A button with shadcn/ui's variants and sizes, on the kit's `Button`.
  *
- * `Button(h, { variant: "outline", onPress: Message.ClickedSave() }).children("Save")`
- * Style a part as a button by passing it as `element`:
- * `Button(h, { variant: "outline", element: dialog.trigger(h.button) })`.
- * The part keeps its own `data-slot`.
+ * `Button(h, { variant: "outline" }).on("click", () => Message.ClickedSave()).children("Save")`
  */
-export const Button = <Msg, R = never>(
+export const Button = <Msg>(
   h: { readonly button: ButtonElement<Msg> },
-  options: ButtonOptions<Msg, R> = {}
-): ButtonElement<Msg, R> => {
-  const button = ButtonPrimitive(h, {
-    element: options.element,
-    props: options.props,
-    onPress: options.onPress
-  }).class(cn(buttonVariants({ variant: options.variant, size: options.size }), options.class))
-  return options.element === undefined ? button.attr("data-slot", "button") : button
-}
+  { variant, size, props, class: className }: VariantProps<typeof buttonVariants> & ClassOption & { readonly props?: ButtonProps | undefined } = {}
+): ButtonElement<Msg> =>
+  ButtonPrimitive(h, { props })
+    .class(cn(buttonVariants({ variant, size }), className))
+    .attr("data-slot", "button")

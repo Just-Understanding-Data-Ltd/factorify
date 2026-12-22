@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { agentForm, chooseInstance, chooseModel, chooseOption, chooseReasoning, withSettings } from "@wb/domain/arm-agents";
 import type { BanditArmRow, ProviderCredentialView } from "@wb/domain/types";
 import { BotIcon } from "@wb/lib/icons";
@@ -37,7 +37,7 @@ export const ArmAgentsModal = <Msg>(
     return NativeSelect(h, { size: "sm", class: "w-full text-xs font-mono", value, onChange: (event) => onChange(event.value) })
       .attr("aria-label", name)
       .children(
-        [{ value: "", label: inherited }, ...listed].map((choice) => NativeSelectOption(h).key(choice.value).attr("value", choice.value).children(choice.label)),
+        nativeSelectOptions(h, [{ value: "", label: inherited }, ...listed]),
       );
   };
 

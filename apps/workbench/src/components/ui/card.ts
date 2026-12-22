@@ -1,9 +1,5 @@
 import type { Html } from "effect/ui/html"
-import { cn } from "@wb/lib/utils"
-
-interface ClassOption {
-  readonly class?: string | undefined
-}
+import { type ClassOption, cn } from "@wb/lib/utils"
 
 /**
  * A bordered surface: `Card(h).children(CardHeader(h).children(...), CardContent(h).children(...))`.

@@ -1,14 +1,14 @@
 import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 import type { Html } from "effect/ui/html";
+import { Chevron } from "@wb/components/shared/chevron";
 import { AttemptBadge, StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
+import { EmptyNote } from "@wb/components/ui/empty";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { type EntryActions, EntryDetail, entryKindLabel } from "@wb/components/workflows/entry-detail";
 import { currentEntries, entryDurationMs, entryKey, forgottenEntries } from "@wb/domain/run-entries";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
-import { Icon } from "@wb/lib/icon";
-import { ChevronDownIcon, ChevronRightIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
 
 const verdict = ({ score, blockers }: RunEntry): string =>
@@ -53,7 +53,7 @@ export const EntryTable = <Msg>(
           TableCell(h).children(
             h.button
               .attrs({ type: "button", "aria-expanded": open ? "true" : "false", "aria-label": `Details of ${entry.name}` })
-              .children(Icon(h, open ? ChevronDownIcon : ChevronRightIcon, { class: "size-3.5 text-muted-foreground" })),
+              .children(Chevron(h, open)),
           ),
           TableCell(h, { class: "font-mono text-xs font-medium max-w-[260px] truncate" }).attr("title", entry.name).children(entry.name),
           TableCell(h).children(
@@ -97,9 +97,7 @@ export const EntryTable = <Msg>(
         .children(opts.newestFirst ? "Newest first" : "Oldest first"),
     ),
     shown.length === 0
-      ? h.div.class("rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground").children(
-          current.length === 0 ? "This run has not started anything yet." : "Every entry so far has completed.",
-        )
+      ? EmptyNote(h, current.length === 0 ? "This run has not started anything yet." : "Every entry so far has completed.")
       : table(shown),
     forgotten.length === 0
       ? null
@@ -108,7 +106,7 @@ export const EntryTable = <Msg>(
             .attr("aria-expanded", opts.showForgotten ? "true" : "false")
             .on("click", () => opts.onToggleForgotten)
             .children(
-              Icon(h, opts.showForgotten ? ChevronDownIcon : ChevronRightIcon, { class: "size-3.5" }),
+              Chevron(h, opts.showForgotten, "size-3.5"),
               `Forgotten by a rewind or a rerun (${forgotten.length})`,
             ),
           opts.showForgotten ? h.div.class("opacity-70").children(table(forgotten)) : null,

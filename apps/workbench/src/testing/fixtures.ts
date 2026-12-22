@@ -1,7 +1,7 @@
-/** Runs of typed workflows as the control plane answers them, decoded with the protocol's own schema. */
+/** The control plane's answers for the tests; run entries are decoded with the protocol's own schema. */
 import { Schema } from "effect";
 import { type RunEntry, RunEntrySchema } from "@tx-agent-kit/sdk/protocol";
-import type { RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
+import type { BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -57,7 +57,7 @@ export const worker = (id: string, over: Partial<WorkerRow> = {}): WorkerRow => 
   ...over,
 });
 
-const run = (over: Partial<RunRow>): RunRow => ({
+export const runRow = (over: Partial<RunRow> = {}): RunRow => ({
   id: "run_1",
   factory_id: "articles",
   queue_id: "default",
@@ -86,6 +86,41 @@ const run = (over: Partial<RunRow>): RunRow => ({
   ...over,
 });
 
+export const factoryRow = (id: string, over: Partial<FactoryRow> = {}): FactoryRow => ({ id, name: id, version: "1", output_type: "text/markdown", ...over });
+
+export const armRow = (over: Partial<BanditArmRow> = {}): BanditArmRow => ({
+  id: "arm-1",
+  factory_id: "articles",
+  slug: "dry",
+  status: "active",
+  optimizer: null,
+  config_json: "{}",
+  trials: 3,
+  successes: 1,
+  reward_sum: 1,
+  ...over,
+});
+
+export const providerView = (providerId: string, over: Partial<ProviderCredentialView> = {}): ProviderCredentialView => ({
+  providerId,
+  displayName: providerId,
+  protocol: "openai-compat",
+  enabled: true,
+  authMode: "api_key",
+  hasApiKey: false,
+  keyHint: null,
+  binaryPath: null,
+  homePath: null,
+  baseUrl: null,
+  defaultModel: null,
+  isBuiltin: true,
+  oauthStatus: "unknown",
+  oauthAccount: null,
+  updatedAt: "2026-12-21T07:00:00Z",
+  activeOAuthFlow: null,
+  ...over,
+});
+
 /** The hierarchy of a run of article@1 with these entries. */
 export const workflowRunData = (
   entries: ReadonlyArray<RunEntry>,
@@ -97,7 +132,7 @@ export const workflowRunData = (
 
 /** The hierarchy of a finished run from before workflows were code: it has activities and spans, and no entries. */
 export const olderRunData = (over: Partial<RunRow> = {}, did: Partial<WorkflowHierarchyData> = {}): WorkflowHierarchyData => ({
-  run: run(over),
+  run: runRow(over),
   breadcrumb: [],
   childrenTree: [],
   activities: [],
