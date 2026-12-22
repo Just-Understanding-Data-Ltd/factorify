@@ -105,13 +105,23 @@ describe("letting a worker finish", () => {
 });
 
 describe("restarting a service", () => {
-  /** systemd, where restarting does what the test says and gives the service another process, unless that never starts. */
-  const systemd = (onRestart: () => void, { starts = true, patience = "10 seconds" }: { readonly starts?: boolean; readonly patience?: Machine["patience"] } = {}) => {
+  interface Behaviour {
+    /** Whether the service gets another process. */
+    readonly starts?: boolean;
+    /** Whether each process ends soon, and gets a successor. */
+    readonly crashes?: boolean;
+    readonly patience?: Machine["patience"];
+  }
+
+  /** systemd, where restarting does what the test says. */
+  const systemd = (onRestart: () => void, { starts = true, crashes = false, patience = "10 seconds" }: Behaviour = {}) => {
     let pid = 1;
+    let looks = 0;
     const { machine } = makeMachine(
       { checkout: "/opt/factorify", patience },
       {
         systemctl: ([, verb, ...rest]) => {
+          if (verb === "show" && pid > 1 && crashes && ++looks % 3 === 0) pid += 1;
           if (verb === "show") return said(["control-plane", "worker"].map((role) => `Id=factorify-${role}.service\nMainPID=${pid}`).join("\n\n"));
           expect([verb, ...rest]).toEqual(["restart", rest[0]]);
           setTimeout(() => {
@@ -156,5 +166,14 @@ describe("restarting a service", () => {
     expect(await why(plane)).toMatchObject({ message: `factorify-control-plane.service was started and is not there with 1.4.0+bbbbbbb. It runs 1.4.0+aaaaaaa.${log}` });
     expect(await why(known)).toMatchObject({ message: `factorify-worker.service was started and is not there with 1.4.0+bbbbbbb. ${base} has not heard from it.${log}` });
     expect(await why(plane, false)).toMatchObject({ message: `factorify-control-plane.service was started and is not there with 1.4.0+bbbbbbb. It has no new process.${log}` });
+  });
+
+  it("does not wait on for a service that ends by itself again and again", async () => {
+    const { base } = await open();
+    const known = service("worker", { FACTORIFY_URL: base, FACTORIFY_WORKER_ID: "w1" });
+    const [running] = await setup().find(known);
+    expect(await systemd(() => undefined, { crashes: true, patience: "1 hour" })(known, running, "1.4.0+bbbbbbb")).toMatchObject({
+      message: "factorify-worker.service was started and is not there with 1.4.0+bbbbbbb. It ends by itself again and again.\nThe end of its log:\n  Error: no such table: runs\n  Node.js v24",
+    });
   });
 });

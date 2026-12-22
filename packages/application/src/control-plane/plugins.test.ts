@@ -126,6 +126,16 @@ describe("vertical plugin loading", () => {
     expect(warnings).toEqual([expect.stringContaining("factory old has no workflow, so nothing could carry out its runs, and was skipped")]);
   });
 
+  it("says what is wrong with a factory, a rubric or an arm that it skips", () => {
+    const factory = { id: "films", name: "Films", version: "1", outputType: "text/plain", workflow: { name: "film", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
+    const { warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [{ id: "rb", name: "Rubric" }], arms: [{ id: 7 }], factories: [factory] });
+    expect(warnings).toEqual([
+      expect.stringMatching(/^news: factory films is not a valid factory and was skipped: Expected .+ \| "text\/markdown" \| .+ at \["outputType"\]$/),
+      expect.stringMatching(/^news: rubric rb is not a valid rubric and was skipped: Missing key at \["\w+"\]$/),
+      expect.stringMatching(/^news: arm #0 is not a valid arm and was skipped: .+ at \["\w+"\]$/),
+    ]);
+  });
+
   // @spec INV-WF-045
   it("keeps a factory whose reward makes no sense, without it, and says why", () => {
     const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };

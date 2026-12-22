@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { NodeServices } from "@effect/platform-node";
 import { writeFiles } from "@factorify/testing/testing";
 import type { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { CommandFailure } from "../commands/command";
-import { type InstalledService, serviceFile } from "./service-files";
+import { type InstalledService, readServiceFile } from "./service-files";
 import { findServices, serviceManager } from "./services";
 import { attempt, makeMachine, said, type StandInProgram } from "./testing";
 
@@ -27,7 +27,6 @@ const spec = (home: string): InstalledService => ({
   envFile: join(home, "R&D <50%>--worker.env"),
   node: "/usr/bin/node",
   path: "/usr/local/bin:/usr/bin",
-  log: join(home, "worker.log"),
 });
 
 const PRINTED = ["gui/501/com.factorify.films = {", "\tactive count = 1", "\tstate = running", "", "\tstdout path = LOG", "\tstderr path = LOG", "\truns = 1", "\tpid = 4242", "}"].join("\n");
@@ -66,8 +65,11 @@ describe("launchd", () => {
     expect(await attempt(manager.lastLines("com.factorify.films"))).toBe(Array.from({ length: 15 }, (_, i) => `  line ${15 + i}`).join("\n"));
     ran.length = 0;
     await attempt(manager.restart("com.factorify.films"));
-    await attempt(manager.add("com.factorify.films", "<plist/>"));
-    expect(readFileSync(file, "utf8")).toBe("<plist/>");
+    await attempt(manager.add("com.factorify.films", spec(home)));
+    expect(readServiceFile(readFileSync(file, "utf8"))).toMatchObject({ role: "worker", checkout: "/opt/factorify" });
+    // launchd makes no folder for a log.
+    const log = join(home, ".local/state/factorify/logs/com.factorify.films.log");
+    expect([existsSync(dirname(log)), manager.logCommand("com.factorify.films")]).toEqual([true, `tail -f ${log}`]);
     await attempt(manager.remove("com.factorify.films"));
     expect(existsSync(file)).toBe(false);
     const look = "launchctl print gui/501/com.factorify.films";
@@ -84,10 +86,11 @@ describe("launchd", () => {
     expect([existsSync(file), ran.at(-1)]).toEqual([false, look]);
   });
 
-  it("says what launchd said when it refuses", async () => {
-    const { manager } = setup("darwin", { launchctl: () => said("", 5, "Bootstrap failed: 5: Input/output error") });
+  it("says what launchd said when it refuses, and leaves no file of a service that did not start", async () => {
+    const { manager, home } = setup("darwin", { launchctl: () => said("", 5, "Bootstrap failed: 5: Input/output error") });
     expect(await why(manager.restart("com.factorify.films"))).toBe("Restarting com.factorify.films failed:\n  Bootstrap failed: 5: Input/output error");
-    expect(await why(manager.add("com.factorify.films", ""))).toBe("Starting com.factorify.films failed:\n  Bootstrap failed: 5: Input/output error");
+    expect(await why(manager.add("com.factorify.films", spec(home)))).toBe("Starting com.factorify.films failed:\n  Bootstrap failed: 5: Input/output error");
+    expect(existsSync(manager.fileOf("com.factorify.films"))).toBe(false);
   });
 });
 
@@ -105,10 +108,10 @@ describe("systemd", () => {
   });
 
   it("restarts, adds and removes one, and reads the end of its journal", async () => {
-    const { manager, ran } = setup("linux", { systemctl: () => said(), journalctl: () => said("one\ntwo") });
+    const { manager, home, ran } = setup("linux", { systemctl: () => said(), journalctl: () => said("one\ntwo") });
     await attempt(manager.restart("factorify.service"));
-    await attempt(manager.add("factorify.service", "[Unit]\n"));
-    expect(readFileSync(manager.fileOf("factorify.service"), "utf8")).toBe("[Unit]\n");
+    await attempt(manager.add("factorify.service", spec(home)));
+    expect(readServiceFile(readFileSync(manager.fileOf("factorify.service"), "utf8"))).toMatchObject({ role: "worker", checkout: "/opt/factorify" });
     await attempt(manager.remove("factorify.service"));
     expect(existsSync(manager.fileOf("factorify.service"))).toBe(false);
     expect(await attempt(manager.lastLines("factorify.service"))).toBe("  one\n  two");
@@ -120,30 +123,42 @@ describe("systemd", () => {
       "systemctl --user daemon-reload",
       "journalctl --user --unit factorify.service --lines 15 --no-pager --output cat",
     ]);
+    expect(manager.logCommand("factorify.service")).toBe("journalctl --user --follow --unit factorify.service");
+  });
+
+  it("leaves no file of a service that did not start", async () => {
+    const { manager, home } = setup("linux", { systemctl: ([, verb]) => (verb === "enable" || verb === "disable" ? said("", 1, "Unit is masked") : said()) });
+    expect(await why(manager.add("factorify.service", spec(home)))).toBe("Starting factorify.service failed:\n  Unit is masked");
+    expect(existsSync(manager.fileOf("factorify.service"))).toBe(false);
   });
 });
 
 describe("a service that Factorify installed", () => {
   it.each(["darwin", "linux"])("is known again by its file on %s, also while it does not run", async (platform) => {
-    const { machine, manager, home } = setup(platform, { systemctl: () => said(`Id=factorify-worker-films.service\nMainPID=0`) });
+    const { machine, manager, home } = setup(platform, { launchctl: () => said(), systemctl: () => said(`Id=factorify-worker-films.service\nMainPID=0`) });
     const id = manager.idOf("worker", "films");
     expect(id).toBe(platform === "darwin" ? "com.factorify.worker-films" : "factorify-worker-films.service");
     const service = spec(home);
-    writeFiles("/", { [service.envFile]: "FACTORIFY_WORKER_NAME=films\n", [manager.fileOf(id)]: serviceFile(platform, id, service) });
-    expect(existsSync(manager.fileOf(id))).toBe(true);
+    writeFiles("/", { [service.envFile]: "FACTORIFY_WORKER_NAME=films\n" });
+    await attempt(manager.add(id, service));
     expect(await attempt(findServices(machine))).toEqual([{ id, pid: undefined, code: { role: "worker", folder: "/opt/factorify", settings: { FACTORIFY_WORKER_NAME: "films" } }, isOurs: true }]);
   });
 
-  it("runs from its checkout, with its settings in a file and the PATH that its tools were found on", () => {
-    const { envFile, ...service } = spec("/home/user");
-    const plist = serviceFile("darwin", "com.factorify.worker", { ...service, envFile });
+  it("runs from its checkout, with its settings in a file and the PATH that its tools were found on", async () => {
+    const added = async (platform: string) => {
+      const { manager } = setup(platform, { launchctl: () => said(), systemctl: () => said() });
+      const id = manager.idOf("worker");
+      await attempt(manager.add(id, spec("/home/user")));
+      return readFileSync(manager.fileOf(id), "utf8");
+    };
+    const plist = await added("darwin");
     expect(plist).toContain("<string>--env-file=/home/user/R&amp;D &lt;50%&gt;--worker.env</string>");
     expect(plist).toContain("<string>apps/cli/src/factorify-cli.ts</string>\n    <string>worker</string>\n    <string>start</string>");
     expect(plist).toContain("<key>WorkingDirectory</key>\n  <string>/opt/factorify</string>");
     // An XML comment ends at the first "--".
     expect(/<!--(.*?)-->/s.exec(plist)?.[1]).not.toContain("--");
 
-    const unit = serviceFile("linux", "factorify-worker.service", { ...service, envFile });
+    const unit = await added("linux");
     expect(unit).toContain('ExecStart=/usr/bin/node "--env-file=/home/user/R&D <50%%>--worker.env" --import tsx apps/cli/src/factorify-cli.ts worker start\n');
     expect(unit).toContain("Environment=PATH=/usr/local/bin:/usr/bin\n");
   });

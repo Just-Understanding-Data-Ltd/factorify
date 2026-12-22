@@ -139,6 +139,9 @@ export const untilIdle = Effect.fnUntraced(function* (workers: ReadonlyArray<Run
 /** What workers called every version before they knew their own. */
 const NO_VERSION: ReadonlySet<string | undefined> = new Set([undefined, "1.0.0"]);
 
+/** How often a service may end while it is waited for: what it needs may have been away for a moment. */
+const MAY_END = 2;
+
 /**
  * Starts or restarts a service, which `act` does, and waits until it is there with this version. One whose
  * program is not known has only to have a process.
@@ -153,6 +156,9 @@ export const bringUp = Effect.fnUntraced(function* (
 ) {
   /** Why it does not count as back yet. */
   let missing = "It has no process.";
+  const pidNow = Effect.map(manager.list, (all) => all.find((one) => one.id === id)?.pid);
+  const lastHeard = running === undefined ? Effect.succeed(undefined) : Effect.map(Effect.option(signOf(running)), (sign) => Option.getOrUndefined(sign)?.at);
+  const heardBefore = pid === undefined ? yield* lastHeard : undefined;
   const until = <R>(look: Effect.Effect<string | undefined, { readonly message: string }, R>) =>
     look.pipe(
       Effect.catch(({ message }) => Effect.succeed(message)),
@@ -163,26 +169,32 @@ export const bringUp = Effect.fnUntraced(function* (
       Effect.repeat({ until: (isBack) => isBack, schedule: Schedule.spaced(pace) }),
     );
   const back = Effect.gen(function* () {
-    // Until the old process has gone it may still answer.
-    yield* until(Effect.map(manager.list, (all) => (all.some((one) => one.id === id && one.pid !== undefined && one.pid !== pid) ? undefined : "It has no new process.")));
+    // Until the old process has gone it may still answer, and be heard of.
+    yield* until(Effect.map(pidNow, (now) => (now === undefined || now === pid ? "It has no new process." : undefined)));
     if (running === undefined) return;
-    const before = Option.getOrUndefined(yield* Effect.option(signOf(running)));
+    const before = pid === undefined ? heardBefore : yield* lastHeard;
     yield* until(
       Effect.map(signOf(running), (sign) => {
-        const isHeard = sign !== undefined && sign.status === "online" && (running.role === "control-plane" || sign.at !== before?.at);
+        const isHeard = sign !== undefined && sign.status === "online" && (running.role === "control-plane" || sign.at !== before);
         if (!isHeard) return `${running.plane.baseUrl} has not heard from it.`;
         return sign.version === version || NO_VERSION.has(sign.version) ? undefined : `It runs ${sign.version}.`;
       }),
     );
   });
+  const ends = Effect.gen(function* () {
+    const pids = new Set<number>();
+    yield* Effect.orElseSucceed(pidNow, () => undefined).pipe(
+      Effect.map((now) => (now === undefined || now === pid ? pids : pids.add(now)).size),
+      Effect.repeat({ until: (size) => size > MAY_END, schedule: Schedule.spaced(pace) }),
+    );
+    missing = "It ends by itself again and again.";
+  });
   yield* act;
-  yield* back.pipe(
-    Effect.timeoutOrElse({
-      duration: patience,
-      orElse: () =>
-        Effect.flatMap(manager.lastLines(id), (log) =>
-          Effect.fail(refuse(`${id} was started and is not there with ${version}. ${missing}${log === "" ? "" : `\nThe end of its log:\n${log}`}`)),
-        ),
-    }),
+  const isBack = yield* Effect.as(back, true).pipe(
+    Effect.raceFirst(Effect.as(ends, false)),
+    Effect.timeoutOrElse({ duration: patience, orElse: () => Effect.succeed(false) }),
   );
+  if (isBack) return;
+  const log = yield* manager.lastLines(id);
+  return yield* refuse(`${id} was started and is not there with ${version}. ${missing}${log === "" ? "" : `\nThe end of its log:\n${log}`}`);
 });

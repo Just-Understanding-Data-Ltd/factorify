@@ -6,7 +6,7 @@ import { codeVersion } from "@factorify/config";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import type { Machine } from "../machine/machine";
-import { serviceFile } from "../machine/service-files";
+import { systemdFile } from "../machine/service-files";
 import { factorifyRemote, makeMachine, said, type StandInProgram } from "../machine/testing";
 import { cliTests } from "./testing";
 import type { Vertical } from "./verticals";
@@ -75,7 +75,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup 
     [envFile("worker")]: `FACTORIFY_URL=${base}\nFACTORIFY_WORKER_ID=w1\n`,
   });
   const install = (id: string, role: "control-plane" | "worker", checkout = folder) =>
-    writeFiles(machine.home, { [`.config/systemd/user/${id}`]: serviceFile("linux", id, { role, checkout, envFile: envFile(role), node: "node", path: "/bin", log: "" }) });
+    writeFiles(machine.home, { [`.config/systemd/user/${id}`]: systemdFile({ role, checkout, envFile: envFile(role), node: "node", path: "/bin" }) });
   install(PLANE, "control-plane");
   install(WORKER, "worker");
 
@@ -268,6 +268,20 @@ describe("factorify update", () => {
     expect(away.exitCode).toBe(1);
     expect(away.stderr).toMatch(new RegExp(`^${PLANE} cannot be asked what it holds: No control plane answers at ${base} \\(.+\\)\\. .+: --now\\n$`));
     expect([head(), happened]).toEqual([first, []]);
+  });
+
+  it("does not start while another one is under way here, and is not kept back by one that was cut off", async () => {
+    const other = { isThere: true };
+    const { folder, publish, head, first, update, happened } = await setup({
+      programs: { ps: (args) => (args.includes("4711") && other.isThere ? said("node --import tsx apps/cli/src/factorify-cli.ts update --now") : said("", 1)) },
+    });
+    const newest = publish("second", { "a.ts": "2" });
+    writeFiles(folder, { ".factorify/updating": "4711" });
+    expect(await update()).toMatchObject({ exitCode: 1, lines: [], stderr: `Another update of ${folder} is under way. Wait until it has ended, or stop it: kill -INT 4711\n` });
+    expect([head(), happened, (await update("--check")).exitCode]).toEqual([first, [], 1]);
+    other.isThere = false;
+    expect((await update()).exitCode).toBe(0);
+    expect([head(), existsSync(join(folder, ".factorify/updating"))]).toEqual([newest, false]);
   });
 
   it("says why a service did not come back, and how to go back", async () => {

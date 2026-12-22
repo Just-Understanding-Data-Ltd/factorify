@@ -5,7 +5,7 @@ import { Effect, FileSystem, Option, Result, Schedule } from "effect";
 import { type CommandFailure, refuse } from "../commands/command";
 import { answerOf, type Machine, mustRun } from "./machine";
 import { type Code, codeOf, readSettings, type Role } from "./processes";
-import { readServiceFile } from "./service-files";
+import { type InstalledService, launchdFile, readServiceFile, systemdFile } from "./service-files";
 
 type Asking<A> = Effect.Effect<A, CommandFailure, NodeServices.NodeServices>;
 
@@ -24,12 +24,14 @@ export interface ServiceManager {
   readonly restart: (id: string) => Asking<void>;
   /** What somebody types to do that. */
   readonly restartCommand: (id: string) => string;
-  /** Writes a service's file, starts the service, and keeps it running. */
-  readonly add: (id: string, text: string) => Asking<void>;
+  /** Writes a service's file, starts the service, and keeps it running. Of one that is refused nothing stays. */
+  readonly add: (id: string, service: InstalledService) => Asking<void>;
   /** Stops a service for good, and removes its file. */
   readonly remove: (id: string) => Asking<void>;
   /** The end of what it printed. */
   readonly lastLines: (id: string) => Asking<string>;
+  /** What somebody types to follow what a service of ours prints. */
+  readonly logCommand: (id: string) => string;
 }
 
 /** How much of a log is shown. */
@@ -37,12 +39,15 @@ const LINES = 15;
 
 const indented = (text: string): string => text.trimEnd().split("\n").slice(-LINES).map((line) => `  ${line}`).join("\n");
 
+const makeFolder = Effect.fnUntraced(function* (path: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* Effect.mapError(fs.makeDirectory(path, { recursive: true }), ({ message }) => refuse(message));
+});
+
 const writeFile = Effect.fnUntraced(function* (path: string, text: string) {
   const fs = yield* FileSystem.FileSystem;
-  yield* fs.makeDirectory(dirname(path), { recursive: true }).pipe(
-    Effect.andThen(fs.writeFileString(path, text)),
-    Effect.mapError(({ message }) => refuse(message)),
-  );
+  yield* makeFolder(dirname(path));
+  yield* Effect.mapError(fs.writeFileString(path, text), ({ message }) => refuse(message));
 });
 
 const removeFile = Effect.fnUntraced(function* (path: string) {
@@ -57,6 +62,7 @@ const launchd = (machine: Machine): ServiceManager => {
   const launchctl = (what: string, ...args: ReadonlyArray<string>) => mustRun(machine, what, "launchctl", args);
   const about = (id: string) => machine.run("launchctl", ["print", `${domain}/${id}`]);
   const fileOf = (id: string) => join(folder, `${id}.plist`);
+  const logOf = (id: string) => join(machine.home, ".local/state/factorify/logs", `${id}.log`);
   /** Fails while launchd still has it. */
   const isGone = (id: string) =>
     Effect.flatMap(about(id), ({ exitCode }) => (exitCode === 0 ? Effect.fail(refuse(`${id} was asked to stop, and still runs.`)) : Effect.void));
@@ -73,7 +79,11 @@ const launchd = (machine: Machine): ServiceManager => {
     }),
     restart: (id) => Effect.asVoid(launchctl(`Restarting ${id}`, "kickstart", "-k", `${domain}/${id}`)),
     restartCommand: (id) => `launchctl kickstart -k ${domain}/${id}`,
-    add: (id, text) => writeFile(fileOf(id), text).pipe(Effect.andThen(launchctl(`Starting ${id}`, "bootstrap", domain, fileOf(id))), Effect.asVoid),
+    add: Effect.fnUntraced(function* (id: string, service: InstalledService) {
+      yield* makeFolder(dirname(logOf(id)));
+      yield* writeFile(fileOf(id), launchdFile(id, service, logOf(id)));
+      yield* launchctl(`Starting ${id}`, "bootstrap", domain, fileOf(id)).pipe(Effect.tapError(() => Effect.ignore(removeFile(fileOf(id)))));
+    }),
     remove: Effect.fnUntraced(function* (id: string) {
       if (Result.isFailure(yield* Effect.result(isGone(id)))) {
         const ran = yield* machine.run("launchctl", ["bootout", `${domain}/${id}`]);
@@ -90,6 +100,7 @@ const launchd = (machine: Machine): ServiceManager => {
       const texts = yield* Effect.forEach(logs, (path) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => "")));
       return texts.filter((text) => text !== "").map(indented).join("\n");
     }),
+    logCommand: (id) => `tail -f ${logOf(id)}`,
   };
 };
 
@@ -97,6 +108,7 @@ const systemd = (machine: Machine): ServiceManager => {
   const systemctl = (what: string, ...args: ReadonlyArray<string>) => mustRun(machine, what, "systemctl", ["--user", ...args]);
   const fileOf = (id: string) => join(machine.home, ".config/systemd/user", id);
   const readFiles = systemctl("Having systemd read its files", "daemon-reload");
+  const forget = (id: string) => Effect.asVoid(Effect.andThen(removeFile(fileOf(id)), readFiles));
   return {
     idOf: (role, name) => `factorify-${role}${name === undefined ? "" : `-${name}`}.service`,
     fileOf,
@@ -112,12 +124,19 @@ const systemd = (machine: Machine): ServiceManager => {
     }),
     restart: (id) => Effect.asVoid(systemctl(`Restarting ${id}`, "restart", id)),
     restartCommand: (id) => `systemctl --user restart ${id}`,
-    add: (id, text) => writeFile(fileOf(id), text).pipe(Effect.andThen(readFiles), Effect.andThen(systemctl(`Starting ${id}`, "enable", "--now", id)), Effect.asVoid),
-    remove: (id) => systemctl(`Stopping ${id}`, "disable", "--now", id).pipe(Effect.andThen(removeFile(fileOf(id))), Effect.andThen(readFiles), Effect.asVoid),
+    add: Effect.fnUntraced(function* (id: string, service: InstalledService) {
+      yield* writeFile(fileOf(id), systemdFile(service));
+      yield* readFiles.pipe(
+        Effect.andThen(systemctl(`Starting ${id}`, "enable", "--now", id)),
+        Effect.tapError(() => machine.run("systemctl", ["--user", "disable", "--now", id]).pipe(Effect.andThen(forget(id)), Effect.ignore)),
+      );
+    }),
+    remove: (id) => Effect.andThen(systemctl(`Stopping ${id}`, "disable", "--now", id), forget(id)),
     lastLines: (id) =>
       machine
         .run("journalctl", ["--user", "--unit", id, "--lines", String(LINES), "--no-pager", "--output", "cat"])
         .pipe(Effect.map(({ stdout }) => (stdout === "" ? "" : indented(stdout)))),
+    logCommand: (id) => `journalctl --user --follow --unit ${id}`,
   };
 };
 

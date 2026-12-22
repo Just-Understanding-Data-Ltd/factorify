@@ -1,5 +1,6 @@
 /** `factorify update`: here, on the other machines, or only a look at what is behind. */
 import { Effect } from "effect";
+import { oneAtATime } from "../machine/checkout";
 import { type Command, misuse, printed } from "./command";
 import { updateAll } from "./update-all";
 import { checkOf, describeCheck, encodeCheck, look } from "./update-check";
@@ -29,7 +30,7 @@ export const update: Command = {
     const { switches } = line;
     if (switches.has("json") && !switches.has("check")) return Effect.fail(misuse("--json goes with --check"));
     if (switches.has("all")) return updateAll(line, context);
-    if (!switches.has("check")) return updateHere(line, context);
+    if (!switches.has("check")) return oneAtATime(context.machine, updateHere(line, context));
     return Effect.map(look(context, line), (found) => {
       const check = checkOf(context.machine, found);
       return printed(switches.has("json") ? encodeCheck(check) : describeCheck(check, found.target.name), check.isCurrent ? 0 : 1);
