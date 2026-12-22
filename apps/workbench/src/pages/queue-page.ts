@@ -89,10 +89,10 @@ export const QueuePage = Html.component({
   }),
   head: () => [Head.title("Queue | Factorify")],
   update: ($, message) => {
-    /** The list with one filter changed. The table's order and page are left out. */
+    /** The list with one filter changed, from its first page. */
     const filtered = (change: { readonly [filter: string]: string | undefined }) =>
       WorkbenchRoute.Queue({
-        search: mergeUrlSearch({ bucket: $.props.bucket ?? WAITING_FOR_A_PERSON, factory: $.props.factory, q: $.props.q }, change),
+        search: mergeUrlSearch({ ...$.props, bucket: $.props.bucket ?? WAITING_FOR_A_PERSON, page: undefined, cursor: undefined }, change),
       });
     return QueueMsg.match(message, {
       Refresh: () => $.run(refresh("queue")),
@@ -184,6 +184,7 @@ export const QueuePage = Html.component({
       ),
 
       QueryView(h, h.queries.runs, {
+        onRetry: QueueMsg.Refresh(),
         emptyTitle: "Queue bucket is empty",
         emptyDescription: "Switch buckets or push new runs into the factory.",
         isEmpty: (p) => p.runs.length === 0,

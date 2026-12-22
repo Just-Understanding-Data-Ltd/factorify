@@ -1,7 +1,8 @@
 /** The pages that change something: what each form and button asks of the control plane, and what the page says after. */
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
+import { Command, Head } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, Story } from "effect/ui/testing";
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
 import type { BanditsPageData, DashboardSnapshotData, WebhookTriggerView, WorkflowScheduleRow } from "./domain/types";
@@ -22,6 +23,7 @@ import {
   DrainWorkerCommand,
   PromoteBenchmarkArmCommand,
   QueueActionCommand,
+  RefreshTagsCommand,
   RemoveBenchmarkCaseCommand,
   RunBenchmarkSuiteCommand,
   TestWebhookCommand,
@@ -141,11 +143,10 @@ describe("the offline benchmarks", () => {
   const summary = { armId: "arm-1", armSlug: "dry", caseCount: 1, avgScore: 70, deltaVsBaseline: 0, passRate: 0.5, totalCostMillicents: 300, avgDurationMs: 4000, isBaseline: true, isWinner: false };
   const matrix = { baselineArmId: "arm-1", winnerArmId: "arm-2", cells: [], armSummaries: [summary, { ...summary, armId: "arm-2", armSlug: "warm", avgScore: 75, deltaVsBaseline: 5, isBaseline: false, isWinner: true }] };
   const frozen = { id: "case-1", suite_id: "suite-1", source_run_id: "run_1", title: "Tides", input_payload_json: "{}", input_sha256: "0123456789abcdef", expected_verdict: null, baseline_score: 71, created_at: at };
+  const summaries = ["suite-1", "suite-2"].map((id) => ({ ...suite, id, name: id, caseCount: 1, runCount: 1, lastWinnerArmId: null }));
+  const listed = () => HtmlScene.start(BenchmarksPage, {}).loaded("suites", summaries).loaded("bandits", bandits).loaded("factories", factories);
   const open = () =>
-    HtmlScene.start(BenchmarksPage, { suiteId: "suite-1" })
-      .loaded("suites", [{ ...suite, caseCount: 1, runCount: 1, lastWinnerArmId: null }])
-      .loaded("bandits", bandits)
-      .loaded("factories", factories)
+    listed()
       .loaded("detail", { suite, cases: [frozen], runs: [{ id: "replay-1", status: "done", armIds: ["arm-1", "arm-2"], winnerArmId: "arm-2", startedAt: at, completedAt: at, matrix }] });
 
   it("replay the arms that are picked, and promote the one that won", () => {
@@ -153,6 +154,22 @@ describe("the offline benchmarks", () => {
     open().click(button("warm (active)")).click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1", armIds: ["arm-2"] }).pipe(anyAnswer));
     open().expect(text("+5.0")).toExist().click(button("Promote Winner to Live Bandit")).expectHas(PromoteBenchmarkArmCommand.make({ suiteId: "suite-1", armId: "arm-2" }).pipe(anyAnswer));
     open().click(button("Remove case")).expectHas(RemoveBenchmarkCaseCommand.make({ suiteId: "suite-1", caseId: "case-1" }).pipe(anyAnswer));
+  });
+
+  it("open on the first suite, and show no other suite's cases while the next one loads", () => {
+    expect(Story.head(listed().current)).toEqual([Head.title("Benchmarks | Factorify")]);
+    // Picking the suite that is shown already asks for nothing new.
+    open().click(button(/^suite-1/)).click(button("Run Offline Replay")).expectHas(RunBenchmarkSuiteCommand.make({ suiteId: "suite-1" }).pipe(anyAnswer));
+    open().expect(text("Tides")).toExist().click(button(/^suite-2/)).expect(text("Tides")).toBeAbsent();
+  });
+
+  it("say why a suite could not be read, and offer to try again", () => {
+    listed()
+      .loadFailed("detail", busy)
+      .expect(text("Busy")).toExist()
+      .expect(button(/^suite-2/)).toExist()
+      .click(button("Retry"))
+      .expectHas(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
   });
 
   it("are made from the form", () => {
@@ -180,13 +197,22 @@ describe("the dashboard", () => {
     totalRuns: 42,
     analytics: { scoreBuckets: [{ bucket: "0-50", count: 1 }, { bucket: "50-100", cnt: 4 }], hourlyThroughput: [] },
     runtime: null,
-    config: { spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
+    config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 }, providerPacing: { enabled: false, reserveFloorPct: 0 } },
     spendTodayMillicents: 100_000,
   };
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
 
   it("counts runs, workers and spend", () => {
     for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON", "Provider Pacing: Optional"]) open().expect(text(words)).toExist();
+  });
+
+  it("says why a queue runs one at a time, until an operator pauses it", () => {
+    const failing = { ...queue, consecutive_failures: 3, last_failure_sig: "render_timeout", limit: 1 };
+    const why = text("Slowed to one run at a time: 3 identical failures in a row (render_timeout)");
+    const show = (row: typeof queue | typeof failing) => HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, queues: [row] });
+    show(failing).expect(why).toExist().expect(text("active")).toExist();
+    show({ ...failing, status: "paused" }).expect(why).toBeAbsent().expect(text("paused")).toExist();
+    show(queue).expect(why).toBeAbsent();
   });
 
   it("acts on a queue, a worker, an alert and the database", () => {

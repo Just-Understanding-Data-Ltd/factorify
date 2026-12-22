@@ -40,7 +40,7 @@ import { WorkflowSummaryHeader } from "@wb/components/workflows/workflow-summary
 import { entrySignals, entryTimelineItems } from "@wb/domain/run-entries";
 import { describeWaits } from "@wb/domain/run-waiting";
 import { EXAMPLE_FACTORY } from "@wb/domain/factory-choice";
-import { type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@wb/domain/types";
+import { type WorkflowHierarchyData, type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@wb/domain/types";
 import { turnProtocolField } from "@wb/domain/agent-turn";
 import { buildCompactGroups } from "@wb/domain/workflow-history";
 import { toggled } from "@wb/lib/utils";
@@ -65,10 +65,13 @@ const failed = (action: DetailAction) => (message: string) => DetailMsg.ActionFa
 /** How the page hears that an action ended, and what it says once that went well. */
 const ends = (action: DetailAction, message: string) => answeredBy(failed(action))(() => DetailMsg.ActionSucceeded({ action, message }));
 
+const hasChildRuns = (data: WorkflowHierarchyData | null) => data !== null && data.childrenTree.length > 0;
+
 const DetailModel = Schema.Struct({
   activeTab: WorkflowViewTabIdSchema,
   inputResultsExpanded: Schema.Boolean,
-  relationshipsExpanded: Schema.Boolean,
+  /** Null until a person opens or closes them: they show while the run has child runs. */
+  relationshipsExpanded: Schema.NullOr(Schema.Boolean),
   categoryFilter: Schema.String,
   failedOnly: Schema.Boolean,
   compactSortDesc: Schema.Boolean,
@@ -135,7 +138,7 @@ export const WorkflowDetailPage = Html.component({
     return {
       activeTab: initialTab,
       inputResultsExpanded: false,
-      relationshipsExpanded: false,
+      relationshipsExpanded: null,
       categoryFilter: "all",
       failedOnly: false,
       compactSortDesc: false,
@@ -188,7 +191,7 @@ export const WorkflowDetailPage = Html.component({
       GoWorkflow: ({ runId }) => $.run(openRun(runId)),
       SetTab: ({ tab }) => $.evolve({ activeTab: tab, userPickedTab: true }),
       ToggleInputResults: () => $.evolve({ inputResultsExpanded: !$.model.inputResultsExpanded }),
-      ToggleRelationships: () => $.evolve({ relationshipsExpanded: !$.model.relationshipsExpanded }),
+      ToggleRelationships: () => $.evolve({ relationshipsExpanded: !($.model.relationshipsExpanded ?? hasChildRuns(hierarchy)) }),
       SetCategory: ({ category }) => $.evolve({ categoryFilter: category }),
       ToggleFailedOnly: () => $.evolve({ failedOnly: !$.model.failedOnly }),
       ToggleCompactSort: () => $.evolve({ compactSortDesc: !$.model.compactSortDesc }),
@@ -400,7 +403,7 @@ export const WorkflowDetailPage = Html.component({
         const wantedTab = model.userPickedTab ? model.activeTab : viewCfg.defaultTab;
         const effectiveTab: WorkflowViewTabId = tabs.some((tab) => tab.id === wantedTab) ? wantedTab : (tabs[0]?.id ?? "compact");
 
-        const hasChildren = data.childrenTree.length > 0;
+        const relationshipsExpanded = model.relationshipsExpanded ?? hasChildRuns(data);
 
         return h.div.class("space-y-3").children(
           WorkflowSummaryHeader(h, {
@@ -428,7 +431,7 @@ export const WorkflowDetailPage = Html.component({
             tabs,
             activeTab: effectiveTab,
             showRelationshipsToggle: isSectionShown(viewCfg, "relationships"),
-            relationshipsExpanded: model.relationshipsExpanded,
+            relationshipsExpanded,
             childCount: data.childrenTree.length,
             onSelectTab: (tab) => DetailMsg.SetTab({ tab }),
             onToggleRelationships: DetailMsg.ToggleRelationships(),
@@ -442,10 +445,10 @@ export const WorkflowDetailPage = Html.component({
               })
             : null,
 
-          isSectionShown(viewCfg, "relationships") && (model.relationshipsExpanded || hasChildren)
+          isSectionShown(viewCfg, "relationships") && (relationshipsExpanded || hasChildRuns(data))
             ? WorkflowRelationshipsPanel(h, {
                 data,
-                expanded: model.relationshipsExpanded || hasChildren,
+                expanded: relationshipsExpanded,
                 onToggleExpand: DetailMsg.ToggleRelationships(),
                 onOpenWorkflow: (runId) => DetailMsg.GoWorkflow({ runId }),
               })

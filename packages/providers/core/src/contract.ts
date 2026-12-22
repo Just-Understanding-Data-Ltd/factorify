@@ -14,6 +14,8 @@ export interface ProviderInfo {
   /** The value stored with its sessions. Never changes, and no two providers share one. */
   readonly protocol: string;
   readonly defaultModel: string;
+  /** What to tell a person who wants to sign in, when that cannot be started from the workbench. */
+  readonly signInElsewhere?: string;
 }
 
 /** What a provider can do. A caller checks these, never the provider's id. */

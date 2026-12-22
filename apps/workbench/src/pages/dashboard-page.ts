@@ -14,7 +14,7 @@ import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
-import { queueRoomText } from "@wb/domain/queue-room";
+import { queueRoomText, slowedText } from "@wb/domain/queue-room";
 import { currentStep, runDurationMs } from "@wb/domain/run-status";
 import type { DashboardSnapshotData } from "@wb/domain/types";
 import { fmtDuration, fmtShortTime, fmtUsd } from "@wb/lib/format";
@@ -257,10 +257,16 @@ const renderDashboardContent = (
               )
             : null,
           h.div.class("space-y-2").children(
-            data.queues.map((q) =>
-              h.div
+            data.queues.map((q) => {
+              const slowed = data.config ? slowedText(q, data.config.alerts.andonConsecutiveFailures) : null;
+              return h.div
                 .key(q.id)
-                .class("rounded-lg border border-border/60 bg-zinc-900/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs")
+                .class(
+                  cn(
+                    "rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs",
+                    slowed ? "border-amber-500/50 bg-amber-500/10" : "border-border/60 bg-zinc-900/50",
+                  ),
+                )
                 .children(
                   h.div.class("flex flex-wrap items-center gap-2").children(
                     h.span.class("font-mono font-medium").children(q.id),
@@ -275,8 +281,14 @@ const renderDashboardContent = (
                       .on("click", () => DashboardMsg.QueueAction({ queueId: q.id, action: q.status === "paused" ? "resume" : "pause" }))
                       .children(q.status === "paused" ? "Resume" : "Pause"),
                   ),
-                ),
-            ),
+                  slowed
+                    ? h.div.class("basis-full flex items-start gap-1.5 text-[11px] text-amber-200").children(
+                        Icon(h, AlertCircleIcon, { class: "size-3.5 shrink-0" }),
+                        h.span.class("min-w-0 break-words").children(slowed),
+                      )
+                    : null,
+                );
+            }),
           ),
         ),
       ),
