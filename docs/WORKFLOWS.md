@@ -91,6 +91,22 @@ const lines = yield* step("subtitles", subtitles);
 
 Costs count towards the run's spend even when the step then fails. A command reports its own by printing a JSON object with `costMillicents` and `providerId`.
 
+## Typed values from step to step
+
+A step's result has the type its handler returns, so the next step is checked against it. Write each stage as a function and what it needs is in its parameters:
+
+```ts
+const Facts = Schema.Struct({ facts: Schema.Array(Schema.String), sources: Schema.Int });
+
+const research = (title: string) => step("research", agentJson(Facts, { prompt: `Facts about ${title}` }));
+const draft = (from: typeof Facts.Type) => step("draft", agent({ prompt: `Write from: ${from.facts.join("; ")}` }));
+
+const found = yield* research(topic.title);
+yield* draft(found);
+```
+
+`agent` answers with text. `agentJson` tells the agent the shape to answer in, checks the answer against the schema and gives you the typed value; an answer that does not fit is tried again. Handing `draft` anything but facts does not compile.
+
 ## Steps at the same time
 
 Use Effect's own concurrency:
