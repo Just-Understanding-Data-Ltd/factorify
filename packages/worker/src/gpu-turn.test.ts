@@ -1,4 +1,6 @@
 /** The GPU for work outside a run, on a machine with a worker that wants it too. */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Scope } from "effect";
@@ -8,8 +10,10 @@ import { openMachineShare } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
 
 const film = workerQueue("film", { slots: 1, resource: "gpu", memoryGb: 20 });
+let folder = "";
 beforeEach(() => {
-  vi.stubEnv("FACTORIFY_MACHINE_DIR", tempDir());
+  folder = tempDir();
+  vi.stubEnv("FACTORIFY_MACHINE_DIR", folder);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -27,9 +31,9 @@ const asking = <A>(room: Effect.Effect<A, never, Scope.Scope>) => {
   };
 };
 const worker = () => makeQueueKeeper([film], { machine: openMachineShare(), lookAgainMs: 5 });
-const command = () => {
+const command = (queue?: string) => {
   const told: Array<string> = [];
-  return { told, ...asking(takeGpu({ memoryGb: 4, onWait: () => told.push("waits"), onTrouble: (message) => told.push(message) })) };
+  return { told, ...asking(takeGpu({ queue, memoryGb: 4, onWait: () => told.push("waits"), onTrouble: (message) => told.push(message) })) };
 };
 
 // @spec INV-WF-069
@@ -47,6 +51,18 @@ it("is taken as a step takes it: a worker's step waits for it, and it waits for 
   await step.leave();
   await second.has();
   await second.leave();
+});
+
+// @spec INV-WF-069
+it("is a slot of one of the workers' queues, so it waits for a step there, however long that has left the GPU idle", async () => {
+  const sinceMs = Date.now() - 60_000;
+  const running = ["film", "gpu:heavy"].map((name) => ({ sinceMs, queues: [workerQueue(name, { slots: 1, resource: "gpu" })] }));
+  writeFileSync(join(folder, `${process.pid}-worker.json`), JSON.stringify({ renewedAtMs: Date.now(), running, waiting: [] }));
+  for (const each of [command("film"), command()]) {
+    await vi.waitFor(() => expect(each.told).toEqual(["waits"]));
+    expect(each.waits()).toBe(true);
+    await each.interrupt();
+  }
 });
 
 it("is wanted no more by whoever stops waiting", async () => {

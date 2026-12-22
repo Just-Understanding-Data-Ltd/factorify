@@ -291,6 +291,23 @@ describe("room on a machine with several workers", () => {
     expect(await step.answer()).toBe("taken");
   });
 
+  // @spec INV-WF-065, INV-WF-064
+  it("has the slots of a GPU queue once: a second heavy task waits, though the GPU looks idle while the first one loads its model", async () => {
+    const { worker } = workers({ "gpu:heavy": 1 }, { "gpu:heavy": 1, "gpu:light": 2 });
+    const first = taking(worker(0), ["gpu:heavy"]);
+    await first.answer();
+    clock.atMs = 15_000;
+    worker(1).look(roomy);
+    expect(await claim(worker(1))).toEqual(["gpu:light"]);
+    const second = taking(worker(1), ["gpu:heavy"], true);
+    await soon();
+    expect(second.settled()).toBe(false);
+    expect(worker(1).report()).toMatchObject([{ name: "gpu:heavy", limit: 0, waiting: 1 }, { name: "gpu:light", limit: 1 }]);
+    expect([worker(0).limit(), worker(1).limit()]).toEqual([1, 1]);
+    await first.leave();
+    expect(await second.answer()).toBe("taken");
+  });
+
   // @spec INV-WF-066
   it("has one memory", async () => {
     const { worker } = workers({ film: { slots: 1, resource: "gpu", memoryGb: 60 } }, { render: { slots: 4, memoryGb: 30 } });

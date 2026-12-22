@@ -15,6 +15,7 @@ export {
   readWorkerQueues,
   resourceKey,
   type ResourceState,
+  slotsLeft,
   type WaitingTask,
   type WorkerQueue,
   type WorkerLoad,

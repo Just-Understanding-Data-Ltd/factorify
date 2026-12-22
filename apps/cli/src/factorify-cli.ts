@@ -223,7 +223,7 @@ export const runFactorifyCli = async (
         "  factorify runs resume <runId> [--from <step>]",
         "  factorify workers list | drain <workerId>",
         "  factorify worker start [--url <control plane>] (worker start --help lists the rest)",
-        "  factorify with-gpu [--memory 20gb] -- <command> [args...]",
+        "  factorify with-gpu [--queue gpu:heavy] [--memory 20gb] -- <command> [args...]",
         "  factorify bandits status [--factory <fid>] | select --factory <fid> | decay [--factory <fid>] [--factor 0.95]",
         "  factorify events list [--type <eventType>] [--run <runId>] [--factory <id>] [--worker <id>] [--limit 50] [--cursor <nextCursor>]",
         "  factorify skills [list | show <name>] [--dir .agents/skills]",

@@ -1,7 +1,7 @@
 /** `factorify with-gpu`: a command of your own takes its turn on this machine's GPU, among the steps of all its workers. */
 import { constants } from "node:os";
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
-import { programEnvironment, takeGpu } from "@factorify/worker";
+import { programEnvironment, readWorkerQueues, takeGpu } from "@factorify/worker";
 import { Effect, Layer, Queue, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import { readFlags } from "./flags";
@@ -11,11 +11,13 @@ import type { CommandResult } from "./worker-start";
 const GRACE_MS = 10_000;
 
 const usage = [
-  "Usage: factorify with-gpu [--memory <size>] -- <command> [args...]",
+  "Usage: factorify with-gpu [--queue <name>] [--memory <size>] -- <command> [args...]",
   "",
   "Runs a command when it is its turn on this machine's GPU. Until it ends, the steps of every worker on this",
   "machine count it as one of theirs: they wait for it, or start beside it when there is room.",
   "",
+  "  --queue <name>   The worker queue whose slot it takes, so that it never runs beside more of that queue's",
+  "                   steps than a worker would allow. Default: gpu:heavy",
   "  --memory <size>  What it takes of the GPU's memory, like 20gb",
   "",
   "It ends with the command's exit code. Stopping it stops everything the command started, and kills what is left",
@@ -53,13 +55,19 @@ const SIGNAL_NUMBERS: Readonly<Record<string, number | undefined>> = constants.s
 /** The exit code of what a signal ended, as a shell says it. */
 const signalled = (signal: string): number => 128 + (SIGNAL_NUMBERS[signal] ?? 0);
 
-const runInTurn = Effect.fnUntraced(function* (program: string, args: ReadonlyArray<string>, memoryGb: number | undefined, context: WithGpuContext) {
+/** What it takes of the GPU. */
+interface Taken {
+  readonly queue: string | undefined;
+  readonly memoryGb: number | undefined;
+}
+
+const runInTurn = Effect.fnUntraced(function* (program: string, args: ReadonlyArray<string>, taken: Taken, context: WithGpuContext) {
   const { graceMs } = context;
   const signals = yield* context.signals;
   const say = (line: string) => context.tell(`factorify with-gpu: ${line}`);
   const turn = process.env["FACTORIFY_HOLDS_GPU"]
     ? Effect.void
-    : takeGpu({ memoryGb, onWait: () => say("waiting for this machine's GPU"), onTrouble: say });
+    : takeGpu({ ...taken, onWait: () => say("waiting for this machine's GPU"), onTrouble: say });
   const stopped = yield* Effect.raceFirst(Effect.as(turn, undefined), Queue.take(signals));
   if (stopped !== undefined) return signalled(stopped);
 
@@ -99,14 +107,16 @@ export const runWithGpu = async (
   if (program === undefined) return mistake("Write the command to run after --");
   const flags = readFlags(options);
   if (!flags.ok) return mistake(flags.message);
-  const { memory, ...others } = Object.fromEntries(flags.values);
+  const { queue, memory, ...others } = Object.fromEntries(flags.values);
   const [unknown] = Object.keys(others);
   if (unknown !== undefined) return mistake(`Unknown option: --${unknown}`);
   const memoryGb = memory === undefined ? undefined : Number(/^(\d+(?:\.\d+)?)gb$/i.exec(memory)?.[1] ?? 0);
   if (memoryGb === 0) return mistake(`--memory takes a size like 20gb, not ${memory}`);
+  const named = queue === undefined ? undefined : readWorkerQueues({ [queue]: 1 });
+  if (named?.ok === false) return mistake(`--queue: ${named.message}`);
 
   return Effect.runPromise(
-    runInTurn(program, rest, memoryGb, { tell, signals, graceMs }).pipe(
+    runInTurn(program, rest, { queue, memoryGb }, { tell, signals, graceMs }).pipe(
       Effect.match({
         onSuccess: (exitCode): CommandResult => ({ exitCode, stdout: "", stderr: "" }),
         onFailure: ({ reason }): CommandResult =>

@@ -63,7 +63,8 @@ The GPU's load is read on macOS, from an NVIDIA GPU, and from an AMD GPU on Linu
 
 They share its GPU and its memory, whatever control planes they work for. There is nothing to set up: each keeps a small file in `~/.local/state/factorify/machine` that says what it runs and what waits.
 
-- **The GPU is one for them all.** A task starts on it when no worker runs anything there, or when there is room beside all that runs. The slots stay each worker's own.
+- **The GPU is one for them all.** A task starts on it when no worker runs anything there, or when there is room beside all that runs.
+- **So is a GPU queue** that several of them have, by the same name. With `gpu:heavy=1` on each there is one heavy task at a time, also while the GPU looks idle because that one is still loading its model. If the numbers differ, the largest counts for all of them together, and no worker goes above its own. Give work that must never run at the same time the same queue, whichever worker does it.
 - **So is the memory** that `gpu` and `general` tasks say they take. How many `general` tasks run at once stays each worker's own, because the processor's load shows them all.
 - **They wait in one line.** A worker that frees the GPU leaves it to the task that has waited longest, whoever has it. The rule of five minutes holds for them all.
 - **No worker holds up the others for long.** One that was killed or hangs no longer counts after a minute at most. When the folder cannot be used, a worker says so once and counts only its own tasks.
@@ -76,9 +77,12 @@ Workers of different users, in different containers or with another `XDG_STATE_H
 pnpm factorify with-gpu --memory 20gb -- ./train.sh --epochs 3
 ```
 
-The command waits for its turn as a step does, and every worker on this machine counts it until it ends. You get its exit code. Stopping `with-gpu` stops everything the command started, and kills what is left after ten seconds. `--memory` is what it takes of the GPU's memory, and is optional.
+The command waits for its turn as a step does, and every worker on this machine counts it until it ends. You get its exit code. Stopping `with-gpu` stops everything the command started, and kills what is left after ten seconds.
 
-Inside a step that has the GPU, or inside another `with-gpu`, the command starts at once. So a script can use it wherever it runs.
+- `--queue` is the queue whose slot it takes, `gpu:heavy` when you name none. If your workers call theirs something else, name it, or the command may start beside a step that is still loading its model.
+- `--memory` is what it takes of the GPU's memory. Without it, others go by what the machine's readings show.
+
+Inside a step that has the GPU, or inside another `with-gpu`, the command starts at once, so a script can use it wherever it runs. The exception is an agent that runs through T3 Code: it cannot be told that its step has the GPU, and would wait for that step. Let the step run such a command itself, with `command`.
 
 ## Run queues that find their own limit
 

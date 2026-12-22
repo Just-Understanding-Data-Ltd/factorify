@@ -219,7 +219,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-032
-    rule: "A resource's limit on tasks at once shall stay between one and the slots of its queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken."
+    rule: "A resource's limit on tasks at once shall stay between one and the slots of its worker's queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -354,7 +354,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-065
-    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, or while a reading that shows all that runs there leaves room for one more. The slots of its queues shall stay each worker's own, so the tasks of others never take one."
+    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, or while a reading that shows all that runs there leaves room for one more. A GPU queue shall have its slots once for all workers that have one of that name, whatever a reading shows. Where their numbers differ the largest shall count, and no worker shall run more of its tasks than its own number."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/machine-share.e2e.test.ts
@@ -364,7 +364,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-067
-    rule: "The workers of one machine shall have one line for what they share. None shall start a task there while one of another worker has waited longer and could start, and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something of its own worker's, such as a slot, shall hold up no other worker."
+    rule: "The workers of one machine shall have one line for what they share. None shall start a task there while one of another worker has waited longer and could start, and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something its own worker's tasks have, such as a slot, shall hold up no other worker."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -374,7 +374,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/machine-share.test.ts
   - id: INV-WF-069
-    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
+    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: apps/cli/src/with-gpu.test.ts

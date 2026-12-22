@@ -7,9 +7,11 @@ import { makeHostLoadReader } from "./telemetry";
 
 const LOOK_EVERY = "15 seconds";
 
-/** Waits for this machine's GPU, and keeps it until the scope closes. */
-export const takeGpu = ({ memoryGb, onWait, onTrouble }: {
-  /** What the work takes of its memory. */
+/** Waits for a slot of a GPU queue as a step does that needs one, and keeps it until the scope closes. */
+export const takeGpu = ({ queue = "gpu:heavy", memoryGb, onWait, onTrouble }: {
+  /** The queue as this machine's workers name it. When absent, the one for heavy work that they have by default. */
+  readonly queue?: string | undefined;
+  /** What the work takes of the GPU's memory. */
   readonly memoryGb?: number | undefined;
   /** Told when it cannot be had at once. */
   readonly onWait: () => void;
@@ -17,7 +19,7 @@ export const takeGpu = ({ memoryGb, onWait, onTrouble }: {
   readonly onTrouble: (message: string) => void;
 }): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function* () {
-    const gpu = workerQueue("gpu", { slots: 1, memoryGb });
+    const gpu = workerQueue(queue, { slots: 1, resource: "gpu", memoryGb });
     const queues = makeQueueKeeper([gpu], { machine: openMachineShare({ onTrouble }) });
     const readHostLoad = makeHostLoadReader();
     const look = Effect.sync(() => queues.look(readHostLoad()));

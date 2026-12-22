@@ -51,7 +51,9 @@ export const ALONE: MachineShare = { others: () => NOBODY, takeTurn: () => NOBOD
 const TasksSchema = Schema.Array(
   Schema.Struct({
     sinceMs: Schema.Number,
-    queues: Schema.Array(Schema.Struct({ resource: Schema.Literals(["gpu", "general"]), memoryGb: Schema.optional(Schema.Number) })),
+    queues: Schema.Array(
+      Schema.Struct({ name: Schema.String, slots: Schema.Number, resource: Schema.Literals(["gpu", "general"]), memoryGb: Schema.optional(Schema.Number) }),
+    ),
   }),
 );
 const FileSchema = Schema.Struct({
@@ -65,7 +67,7 @@ const decodeFile = Schema.decodeOption(Schema.fromJsonString(FileSchema));
 
 /** What the others have to know of a task; nothing when it takes only of a provider. */
 const toldOf = ({ queues, sinceMs }: MachineTask): typeof TasksSchema.Type => {
-  const taken = queues.flatMap(({ resource, memoryGb }) => (resource === "provider" ? [] : [{ resource, memoryGb }]));
+  const taken = queues.flatMap(({ name, slots, resource, memoryGb }) => (resource === "provider" ? [] : [{ name, slots, resource, memoryGb }]));
   return taken.length === 0 ? [] : [{ sinceMs, queues: taken }];
 };
 const heardOf = ({ queues, sinceMs }: (typeof TasksSchema.Type)[number]): MachineTask => ({ queues: queues.map(othersQueue), sinceMs });

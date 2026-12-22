@@ -1,4 +1,4 @@
-export { parseWorkerQueues, type WorkerQueueSettings, type WorkerResource } from "@factorify/application/control-plane/worker";
+export { parseWorkerQueues, readWorkerQueues, type WorkerQueueSettings, type WorkerResource } from "@factorify/application/control-plane/worker";
 export { createWorker, type StartedWorker, type Worker, type WorkerOptions, WorkerStartError } from "./create-worker";
 export { takeGpu } from "./gpu-turn";
 export { programEnvironment } from "./machine-share";

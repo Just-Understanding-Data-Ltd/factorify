@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { workerQueue } from "@factorify/application/control-plane/worker";
+import { othersQueue, workerQueue } from "@factorify/application/control-plane/worker";
 import { must, tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { machineFolder, type MachineShare, openMachineShare } from "./machine-share";
@@ -27,13 +27,13 @@ afterEach(() => {
 const filesIn = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
 
 describe("what a worker tells the machine's others", () => {
-  it("is what its tasks take of the GPU and the memory, and nothing of its providers", () => {
+  it("is what its tasks take of the GPU and the memory, in which GPU queue, and nothing of its providers", () => {
     const folder = join(tempDir(), "state", "machine");
     const [one, two] = [share(folder), share(folder)];
     one.tell({ running: [{ queues: [agent, film], sinceMs: 5 }], waiting: [{ queues: [render], sinceMs: 7 }, { queues: [agent], sinceMs: 8 }] });
     const { running: runs, waiting } = two.others();
-    expect(runs).toMatchObject([{ queues: [{ resource: "gpu", memoryGb: 20 }], sinceMs: 5 }]);
-    expect(waiting).toMatchObject([{ queues: [{ resource: "general" }], sinceMs: 7 }]);
+    expect(runs).toEqual([{ queues: [othersQueue(film)], sinceMs: 5 }]);
+    expect(waiting).toEqual([{ queues: [othersQueue(render)], sinceMs: 7 }]);
     expect(one.others()).toEqual(nobody);
   });
 
@@ -95,7 +95,7 @@ describe("a worker that is gone", () => {
   it("does not count from the moment its process has ended, and its files are removed", () => {
     const folder = tempDir();
     const { pid } = spawnSync(process.execPath, ["-e", "0"]);
-    const left = JSON.stringify({ renewedAtMs: Date.now(), askedAtMs: 1, running: [{ sinceMs: 1, queues: [{ resource: "gpu" }] }], waiting: [] });
+    const left = JSON.stringify({ renewedAtMs: Date.now(), askedAtMs: 1, running: [{ sinceMs: 1, queues: [film] }], waiting: [] });
     for (const name of [`${pid}-dead.json`, `${pid}-dead.json.new`]) writeFileSync(join(folder, name), left);
     const one = share(folder);
     expect(one.takeTurn()).toEqual(nobody);
@@ -108,7 +108,7 @@ describe("a worker that is gone", () => {
     const folder = tempDir();
     // It lives, but renews nothing: this test's own process, under a name no share has.
     const hangs = join(folder, `${process.pid}-hangs.json`);
-    writeFileSync(hangs, JSON.stringify({ renewedAtMs: Date.now(), askedAtMs: 1, ...nothing, running: [{ sinceMs: 1, queues: [{ resource: "gpu" }] }] }));
+    writeFileSync(hangs, JSON.stringify({ renewedAtMs: Date.now(), askedAtMs: 1, ...nothing, running: [{ sinceMs: 1, queues: [film] }] }));
     const one = share(folder, { renewEveryMs: 25 });
     expect(one.takeTurn()).toBeUndefined();
     one.tell(nothing);

@@ -7,6 +7,7 @@ import {
   nextToStart,
   resourceKey,
   type ResourceState,
+  slotsLeft,
   type WaitingTask,
   type WorkerQueue,
   type WorkerQueueLoad,
@@ -93,7 +94,8 @@ export const makeQueueKeeper = (
   let others = machine.others();
 
   const ownQueues = () => [...holding.keys()].flatMap((step) => step.queues);
-  const now = () => ({ running: [...ownQueues(), ...others.running.flatMap((task) => task.queues)], limitOf, load, atMs: clock() });
+  const othersQueues = () => others.running.flatMap((task) => task.queues);
+  const now = () => ({ running: [...ownQueues(), ...othersQueues()], limitOf, load, atMs: clock() });
   const ownLine = (): ReadonlyArray<WaitingTask> => (passedOver && takesRuns ? [...waiting, passedOver] : waiting);
   const inLine = (): ReadonlyArray<WaitingTask> => [...ownLine(), ...others.waiting].sort((a, b) => a.sinceMs - b.sinceMs);
 
@@ -134,10 +136,13 @@ export const makeQueueKeeper = (
     startThoseThatMay();
   };
 
+  /** How many of its tasks this worker may run at once, by the slots that the other workers leave it. */
+  const slotsFor = (queue: WorkerQueue): number => Math.max(0, slotsLeft(queue, othersQueues()));
   /** How many tasks of this worker the resource may have at once: on the GPU, what the other workers leave of it. */
   const ownLimitOf = (key: string): number => {
-    const { limit } = resources.get(key)?.state ?? { limit: 0 };
-    return key === "gpu" ? Math.max(0, limit - others.running.flatMap((task) => task.queues).filter(isOnGpu).length) : limit;
+    const { queues: sharers = [], state: { limit } = { limit: 0 } } = resources.get(key) ?? {};
+    const taken = key === "gpu" ? othersQueues().filter(isOnGpu).length : 0;
+    return Math.max(0, Math.min(sharers.reduce((sum, queue) => sum + slotsFor(queue), 0), limit - taken));
   };
 
   const queueOf = (capability: string) =>
@@ -280,7 +285,7 @@ export const makeQueueKeeper = (
         return {
           name: queue.name,
           resource: queue.resource,
-          limit: Math.min(queue.slots, Math.max(0, ownLimitOf(key) - beside)),
+          limit: Math.min(slotsFor(queue), Math.max(0, ownLimitOf(key) - beside)),
           slots: queue.slots,
           running: own,
           waiting: waiting.filter((step) => step.queues.includes(queue)).length,

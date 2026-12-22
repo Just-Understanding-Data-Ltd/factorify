@@ -408,15 +408,50 @@ describe("a GPU that several workers of one machine share", () => {
 
   // @spec INV-WF-065
   it("runs one task of all their queues, until a reading shows room beside it", () => {
-    const { desk } = machine([train], [train]);
+    const { desk } = machine([train], [thumb]);
     const [one, two] = [desk(0), desk(1)];
     one.ask("one 1", train);
-    two.ask("two 1", train);
+    two.ask("two 1", thumb);
     one.look({ ...idle, gpuBusy: 0.95 });
     two.look({ ...idle, gpuBusy: 0.95 });
     expect([one.running(), two.running()]).toEqual([["one 1"], []]);
     two.look({ ...idle, gpuBusy: 0.4 });
     expect(two.running()).toEqual(["two 1"]);
+  });
+
+  // @spec INV-WF-065
+  it("has the slots of a queue once, however idle it looks while the first task still loads its model", () => {
+    const { desk } = machine([train], [train, thumb]);
+    const [one, two] = [desk(0), desk(1)];
+    one.ask("one 1", train);
+    two.ask("two 1", train);
+    two.ask("thumb 1", thumb);
+    for (let n = 0; n < 3; n += 1) two.look(idle);
+    expect([one.running(), two.running(), two.waiting()]).toEqual([["one 1"], ["thumb 1"], ["two 1"]]);
+    one.end("one 1");
+    expect(two.running()).toEqual(["thumb 1", "two 1"]);
+  });
+
+  // @spec INV-WF-030, INV-WF-065
+  it("has as many slots for a queue as the worker with the most gives it, and each worker keeps to its own number", () => {
+    const [few, many] = [workerQueue("still", { slots: 1, resource: "gpu" }), workerQueue("still", { slots: 2, resource: "gpu" })];
+    const { desk, pass } = machine([few], [many]);
+    const [one, two] = [desk(0), desk(1)];
+    two.ask("many 1", many);
+    one.ask("few 1", few);
+    one.look();
+    expect([one.running(), two.running()]).toEqual([["few 1"], ["many 1"]]);
+    pass(10);
+    one.ask("few 2", few);
+    pass(10);
+    two.ask("many 2", many);
+    two.ask("many 3", many);
+    // One slot of two is free again, but not for the one that waited longest: its own worker has only the one it uses.
+    two.end("many 1");
+    for (let n = 0; n < 3; n += 1) two.look();
+    expect([one.waiting(), two.running(), two.waiting()]).toEqual([["few 2"], ["many 2"], ["many 3"]]);
+    one.end("few 1");
+    expect([one.running(), two.running()]).toEqual([["few 2"], ["many 2"]]);
   });
 
   // @spec INV-WF-065
@@ -441,16 +476,16 @@ describe("a GPU that several workers of one machine share", () => {
     expect(single.running()).toEqual([]);
     single.look();
     single.look();
-    // The other's four leave its one slot alone, and its own slot is still all it has.
+    // The four of another queue leave its one slot alone, and that is still all it has.
     expect([single.running(), single.waiting()]).toEqual([["single 1"], ["single 2"]]);
   });
 
   // @spec INV-WF-065
   it("is not judged by a reading from before the other worker's task could show in it", () => {
-    const { desk } = machine([train], [train]);
+    const { desk } = machine([train], [thumb]);
     const [one, two] = [desk(0), desk(1)];
     one.ask("one 1", train);
-    two.ask("two 1", train);
+    two.ask("two 1", thumb);
     // The other's model is still loading: the GPU looks idle.
     two.look(idle, SHOWN_AFTER_MS - 1);
     expect(two.running()).toEqual([]);
@@ -460,14 +495,15 @@ describe("a GPU that several workers of one machine share", () => {
 
   // @spec INV-WF-066
   it("has its memory counted over all of them", () => {
-    const { desk } = machine([film], [film, thumb]);
+    const still = workerQueue("still", { slots: 1, resource: "gpu", memoryGb: 16 });
+    const { desk } = machine([film], [still, thumb]);
     const [one, two] = [desk(0), desk(1)];
     one.ask("film 1", film);
-    two.ask("film 2", film);
+    two.ask("still 1", still);
     two.ask("thumb 1", thumb);
     two.look(withGpu);
     // 16 + 16 is more than the GPU's 24 GB, and 16 + 2 is not.
-    expect([two.running(), two.waiting()]).toEqual([["thumb 1"], ["film 2"]]);
+    expect([two.running(), two.waiting()]).toEqual([["thumb 1"], ["still 1"]]);
   });
 });
 
@@ -601,6 +637,7 @@ describe("the line of a machine with several workers", () => {
   it("tells the others only of a task that waits for nothing of its own worker's", () => {
     const now = { running: [agent, othersQueue(film)], limitOf: () => 1, load: withGpu, atMs: 0 };
     expect(hasOwnRoom([gpu], now)).toBe(true);
+    expect(hasOwnRoom([gpu], { ...now, running: [othersQueue(gpu)] })).toBe(true);
     expect(hasOwnRoom([gpu], { ...now, running: [gpu] })).toBe(false);
     expect(hasOwnRoom([agent, gpu], now)).toBe(false);
     const render = workerQueue("render", 2);
@@ -689,6 +726,7 @@ describe("whatever comes and goes on a machine with several workers", () => {
     [workerQueue("film", { slots: 1, resource: "gpu", memoryGb: 16 }), workerQueue("render", { slots: 3, resource: "general", memoryGb: 40 }), agent],
     [workerQueue("thumb", { slots: 3, resource: "gpu", memoryGb: 3 }), workerQueue("cut", { slots: 2, resource: "general", memoryGb: 10 })],
     [workerQueue("huge", { slots: 1, resource: "gpu", memoryGb: 200 }), workerQueue("voice", { slots: 2, resource: "gpu", memoryGb: 6 }), agent],
+    [workerQueue("film", { slots: 1, resource: "gpu", memoryGb: 5 }), workerQueue("thumb", { slots: 1, resource: "gpu", memoryGb: 2 }), workerQueue("render", { slots: 1, resource: "general", memoryGb: 5 })],
   ];
   // @spec INV-WF-065, INV-WF-066, INV-WF-067
   it.each(Array.from({ length: 40 }, (_, seed) => seed + 1))("shares the GPU and the memory, in one line, and leaves neither idle while work waits (%d)", (seed) => {
@@ -716,6 +754,8 @@ describe("whatever comes and goes on a machine with several workers", () => {
       for (const { queues, tasks } of desks) {
         for (const queue of queues) expect(tasks.running.filter((task) => task.queues.includes(queue)).length).toBeLessThanOrEqual(queue.slots);
       }
+      const inQueue = (wanted: string) => runningOn("gpu").flat().filter(({ name }) => name === wanted).length;
+      expect([inQueue("film") <= 1, inQueue("thumb") <= 3]).toEqual([true, true]);
       // A task may be larger than all there is, and then it runs alone.
       if (runningOn("gpu").length > 1) expect(memoryOn("gpu")).toBeLessThanOrEqual(24);
       if (runningOn("general").length > 1) expect(memoryOn("general")).toBeLessThanOrEqual(96);

@@ -4,7 +4,7 @@
  * one queue's own. A resource has a limit of tasks at once, which follows the readings of the host.
  *
  * The workers of one machine share its GPU and its memory, so what the others run and wait for counts too,
- * as queues made by `othersQueue`. How many slots its queues have stays each worker's own business.
+ * as queues made by `othersQueue`. A GPU queue that several of them have, by the same name, is one queue.
  */
 import type { WorkerQueue } from "./worker-queues";
 
@@ -52,16 +52,18 @@ export const memoryPressure = ({ ramFreeGb, ramTotalGb, swapUsedMb }: Pick<HostL
 /** Queues with the same key share one limit. */
 export const resourceKey = ({ name, resource }: WorkerQueue): string => (resource === "provider" ? `provider:${name}` : resource);
 
-/** No queue of a worker can have this name. */
-const OTHERS = "another worker";
-/** A queue of another worker of this machine: only what its tasks use up is known, and they always have a slot. */
-export const othersQueue = ({ resource, memoryGb }: Pick<WorkerQueue, "resource" | "memoryGb">): WorkerQueue => ({
-  name: OTHERS,
-  slots: Number.POSITIVE_INFINITY,
-  resource,
-  memoryGb,
-});
-const isOthers = ({ name }: WorkerQueue): boolean => name === OTHERS;
+/** A queue of this worker, or one of another worker of its machine. */
+export interface MachineQueue extends WorkerQueue {
+  readonly isOthers?: boolean | undefined;
+}
+const isOthers = (queue: MachineQueue): boolean => queue.isOthers === true;
+
+/**
+ * Another worker's queue. How many tasks it runs is that worker's own business, except on the GPU: so any other
+ * queue has a name that none of this worker's can have, and always a slot.
+ */
+export const othersQueue = (queue: WorkerQueue): MachineQueue =>
+  queue.resource === "gpu" ? { ...queue, isOthers: true } : { ...queue, name: "another worker's", slots: Number.POSITIVE_INFINITY, isOthers: true };
 
 export interface ResourceState {
   /** How many tasks its queues may have running in all. */
@@ -118,7 +120,7 @@ export const nextResourceState = (
 
 /** A task that waits for one slot in each of these queues. */
 export interface WaitingTask {
-  readonly queues: ReadonlyArray<WorkerQueue>;
+  readonly queues: ReadonlyArray<MachineQueue>;
   readonly sinceMs: number;
   /** Its run waits on the control plane: it keeps its turn here, but cannot start before it is claimed. */
   readonly isAway?: boolean | undefined;
@@ -126,7 +128,7 @@ export interface WaitingTask {
 
 export interface WorkerNow {
   /** The queue of every slot that is held, by the tasks of this worker and of the machine's others. */
-  readonly running: ReadonlyArray<WorkerQueue>;
+  readonly running: ReadonlyArray<MachineQueue>;
   /** The limit of the resource that this queue uses. */
   readonly limitOf: (queue: WorkerQueue) => number;
   /** The last reading; undefined before the first. */
@@ -147,14 +149,25 @@ const fits = (queue: WorkerQueue, task: ReadonlyArray<WorkerQueue>, held: Readon
   return !isOnGpu || sharers.every(({ memoryGb }) => memoryGb !== undefined) || (load.gpuMemoryFull ?? 0) < GPU_MEMORY_ROOM;
 };
 
-const hasSlot = (queue: WorkerQueue, held: ReadonlyArray<WorkerQueue>): boolean => held.filter(({ name }) => name === queue.name).length < queue.slots;
+/**
+ * How many more tasks of a queue there are slots for. A GPU queue's are the machine's, so tasks of other workers in a
+ * queue of that name take some too. Should the workers disagree on how many there are, the largest number counts, so
+ * that no task waits for a queue to empty which others keep half full, and each worker keeps to its own as well.
+ */
+export const slotsLeft = (queue: MachineQueue, held: ReadonlyArray<MachineQueue>): number => {
+  const same = held.filter(({ name, resource }) => name === queue.name && resource === queue.resource);
+  const left = Math.max(queue.slots, ...same.map(({ slots }) => slots)) - same.length;
+  // Another worker tells of a task only while it has a slot of its own for it.
+  return isOthers(queue) ? left : Math.min(left, queue.slots - same.filter((each) => !isOthers(each)).length);
+};
+const hasSlot = (queue: MachineQueue, held: ReadonlyArray<MachineQueue>): boolean => slotsLeft(queue, held) > 0;
 
 type RoomNow = Pick<WorkerNow, "limitOf" | "load">;
 const countBeside = (queue: WorkerQueue, held: ReadonlyArray<WorkerQueue>): number =>
   held.filter((each) => resourceKey(each) === resourceKey(queue)).length;
 
-/** What only a worker's own tasks take of it: a slot of the queue and, for all but the GPU, a place within the limit. */
-const hasPlace = (queue: WorkerQueue, task: ReadonlyArray<WorkerQueue>, held: ReadonlyArray<WorkerQueue>, { limitOf, load }: RoomNow): boolean => {
+/** Whether the queue has a slot and, for all but the GPU, a place within the limit, which only its worker's own tasks take. */
+const hasPlace = (queue: MachineQueue, task: ReadonlyArray<MachineQueue>, held: ReadonlyArray<MachineQueue>, { limitOf, load }: RoomNow): boolean => {
   if (!hasSlot(queue, held)) return false;
   if (queue.resource === "gpu" || isOthers(queue)) return true;
   const own = held.filter((each) => !isOthers(each));
@@ -163,18 +176,20 @@ const hasPlace = (queue: WorkerQueue, task: ReadonlyArray<WorkerQueue>, held: Re
 };
 
 /** What the tasks of all the machine's workers take: a place on the GPU, and memory. The processor's reading shows them all as it is. */
-const isShareFree = (queue: WorkerQueue, task: ReadonlyArray<WorkerQueue>, held: ReadonlyArray<WorkerQueue>, { limitOf, load }: RoomNow): boolean => {
+const isShareFree = (queue: MachineQueue, task: ReadonlyArray<MachineQueue>, held: ReadonlyArray<MachineQueue>, { limitOf, load }: RoomNow): boolean => {
   const beside = countBeside(queue, held);
   if (queue.resource === "provider" || beside === 0) return true;
   return (queue.resource === "general" || beside < limitOf(queue)) && fits(queue, task, held, load);
 };
 
-const hasRoom = (queue: WorkerQueue, task: ReadonlyArray<WorkerQueue>, held: ReadonlyArray<WorkerQueue>, now: RoomNow): boolean =>
+const hasRoom = (queue: MachineQueue, task: ReadonlyArray<MachineQueue>, held: ReadonlyArray<MachineQueue>, now: RoomNow): boolean =>
   hasPlace(queue, task, held, now) && isShareFree(queue, task, held, now);
 
-/** Whether a task waits for nothing that is its own worker's: only then do the machine's other workers leave it its turn. */
-export const hasOwnRoom = (queues: ReadonlyArray<WorkerQueue>, now: WorkerNow): boolean =>
-  queues.every((queue) => hasPlace(queue, queues, now.running, now));
+/** Whether a task waits for nothing that its own worker's tasks have: only then do the machine's other workers leave it its turn. */
+export const hasOwnRoom = (queues: ReadonlyArray<MachineQueue>, now: WorkerNow): boolean => {
+  const own = now.running.filter((each) => !isOthers(each));
+  return queues.every((queue) => hasPlace(queue, queues, own, now));
+};
 
 /** What a task that needs several is kept first. The GPU comes last: it is the dearest to keep idle. */
 const KEEP_ORDER = { provider: 0, general: 1, gpu: 2 };
@@ -182,7 +197,7 @@ const KEEP_ORDER = { provider: 0, general: 1, gpu: 2 };
 /**
  * The worker as a task finds it, once those `ahead` of it have what is theirs. One that has waited too long
  * keeps room: in one queue after the other, up to the first that has none yet, which then empties. A queue
- * whose own slots are taken keeps nothing from the others, for the next slot to come free is the task's anyway.
+ * whose slots are all taken keeps nothing from the others, for the next one to come free is the task's anyway.
  *
  * Another worker's task that may start now has its room from the start, for its worker is about to see that.
  * Until then nothing goes beside it on the GPU: that worker has a reading of its own, and may allow fewer.
@@ -209,7 +224,7 @@ const afterThose = (ahead: ReadonlyArray<WaitingTask>, now: WorkerNow): WorkerNo
  * Whether a task that needs these queues may start now, while the tasks `ahead` have waited longer. It may
  * when each queue has a slot, and its resource either runs nothing else or has room beside what it runs.
  */
-export const mayStart = (queues: ReadonlyArray<WorkerQueue>, { ahead, ...now }: WorkerNow & { readonly ahead: ReadonlyArray<WaitingTask> }): boolean => {
+export const mayStart = (queues: ReadonlyArray<MachineQueue>, { ahead, ...now }: WorkerNow & { readonly ahead: ReadonlyArray<WaitingTask> }): boolean => {
   const then = afterThose(ahead, now);
   return queues.every((queue) => hasRoom(queue, queues, then.running, then));
 };

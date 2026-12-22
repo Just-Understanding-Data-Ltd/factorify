@@ -85,6 +85,18 @@ describe("a command that is run with the GPU", () => {
     expect(first.said).toEqual([]);
   });
 
+  // @spec INV-WF-065, INV-WF-069
+  it("counts in the queue it names, or as heavy work, for every worker of the machine", async () => {
+    const { file, lines } = makeLog();
+    const show = sh(`cat ${machine}/*.json >> ${file}; echo >> ${file}`);
+    await withGpu(...show).ended;
+    await withGpu("--queue", "film", "--memory", "4gb", ...show).ended;
+    expect(lines()).toMatchObject([
+      expect.stringContaining('[{"name":"gpu:heavy","slots":1,"resource":"gpu"}]'),
+      expect.stringContaining('[{"name":"film","slots":1,"resource":"gpu","memoryGb":4}]'),
+    ]);
+  });
+
   // @spec INV-WF-069
   it("starts at once inside another, which has the GPU already", async () => {
     const { file, lines } = makeLog();
@@ -168,16 +180,17 @@ describe("a command line that is wrong", () => {
     ["a command without --", ["python", "train.py"]],
     ["a size without its unit", ["--memory", "20", "--", "true"]],
     ["no size", ["--memory", "0gb", "--", "true"]],
+    ["a name that no queue can have", ["--queue", "film=2", "--", "true"]],
     ["an option it does not have", ["--slots", "2", "--", "true"]],
   ])("is refused for %s, and says how to write it", async (_, args) => {
     const { exitCode, stderr } = await runFactorifyCli(["with-gpu", ...args]);
     expect(exitCode).toBe(2);
-    expect(stderr).toContain("Usage: factorify with-gpu [--memory <size>] -- <command> [args...]");
+    expect(stderr).toContain("Usage: factorify with-gpu [--queue <name>] [--memory <size>] -- <command> [args...]");
   });
 
   it("is explained on request, but not when the command is asked", async () => {
     const { exitCode, stdout } = await runFactorifyCli(["with-gpu", "--help"]);
-    expect([exitCode, stdout.split("\n")[0]]).toEqual([0, "Usage: factorify with-gpu [--memory <size>] -- <command> [args...]"]);
+    expect([exitCode, stdout.split("\n")[0]]).toEqual([0, "Usage: factorify with-gpu [--queue <name>] [--memory <size>] -- <command> [args...]"]);
     expect(await runFactorifyCli(["with-gpu", "--", "/bin/test", "--help"])).toMatchObject({ exitCode: 0, stdout: "" });
   });
 });
