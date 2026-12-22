@@ -1,0 +1,75 @@
+/** `codex app-server`, started for one turn or one list of models, and ended with it. */
+import type { ProviderInstance, TurnFailure, TurnLog } from "@tx-agent-kit/provider-core";
+import { agentEnvironment, configuredKey, crashOf, prepared, runProcess } from "@tx-agent-kit/provider-core/node";
+import { Effect, Fiber } from "effect";
+import { type Connection, type Listener, makeConnection } from "./connection";
+import { codexInfo } from "./info";
+import { isolateHome } from "./home";
+
+export const BIN = "codex";
+export const HOME_VARIABLE = "CODEX_HOME";
+/** For Codex to stop by itself, and save its conversation, before its program is ended. */
+export const GOODBYE = "2 seconds";
+
+/**
+ * The settings Codex is started with, which go before those of any file. A server with tools for the turn
+ * belongs here too, as `mcp_servers.<name>.url` and the rest of its settings.
+ */
+const startSettings = ({ setup }: ProviderInstance): Readonly<Record<string, string | boolean>> => ({
+  // What the account or the machine has set up for the user is not for a turn.
+  "features.apps": false,
+  "features.plugins": false,
+  "features.hooks": false,
+  // Codex would start further turns by itself to reach a goal.
+  "features.goals": false,
+  ...(configuredKey(setup) === undefined
+    ? {}
+    : {
+        // The operator's key is kept in memory only: a sign-in in this home stays as it is.
+        cli_auth_credentials_store: "ephemeral",
+        ...(setup.baseUrl ? { openai_base_url: setup.baseUrl } : {}),
+      }),
+});
+
+/** Codex's program with a connection to it, ended when `use` is. */
+export const withCodex = <A>(
+  instance: ProviderInstance,
+  { cwd: folder, log, ...listener }: Listener & { readonly cwd: () => string; readonly log: TurnLog },
+  use: (link: Connection, cwd: string) => Effect.Effect<A, TurnFailure>,
+): Effect.Effect<A, TurnFailure> =>
+  Effect.gen(function* () {
+    const { setup, host } = instance;
+    const { process, cwd } = yield* prepared(codexInfo.displayName, () => ({
+      process: {
+        bin: setup.binaryPath || BIN,
+        args: ["app-server", ...Object.entries(startSettings(instance)).flatMap(([name, value]) => ["-c", `${name}=${JSON.stringify(value)}`])],
+        env: agentEnvironment(
+          // It takes its key in a request, so none is in its environment, and neither is one found on the machine.
+          { homeVariable: HOME_VARIABLE, apiKeyEnv: () => ({}) },
+          setup,
+          { ...host.env, CODEX_API_KEY: undefined },
+          isolateHome(host.home, host.isolatedHome),
+        ),
+      },
+      cwd: folder(),
+    }));
+    const link = makeConnection(listener);
+    return yield* Effect.acquireUseRelease(
+      Effect.forkChild(
+        runProcess({ process, cwd, onStart: link.open, onStdout: link.receive }).pipe(
+          Effect.tap((end) => Effect.sync(() => link.lost(crashOf(codexInfo.displayName, process.bin, end, log)))),
+        ),
+      ),
+      (program) => {
+        const goodbye = Effect.suspend(() => {
+          link.end();
+          return Fiber.await(program).pipe(Effect.timeoutOption(GOODBYE));
+        });
+        return use(link, cwd).pipe(
+          Effect.tap(() => goodbye),
+          Effect.tapError(() => goodbye),
+        );
+      },
+      (program) => Fiber.interrupt(program),
+    );
+  });

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { ProviderInstance, ProviderSetup } from "@tx-agent-kit/provider-core";
 import type { AcpPlan, Setting } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
@@ -43,13 +43,13 @@ const isAlive = (pid: number): boolean => {
   }
 };
 
-/** A program at `dir`/agent that runs one of the fakes with what was written for it. */
-const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>): StandIn => {
+/** A program at `dir`/agent that runs a fake with what was written for it: one of those here, or another by its full path. */
+export const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>): StandIn => {
   const binaryPath = join(dir, "agent");
   for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
   // For fake-agent.sh to find beside it.
   writeFileSync(join(dir, "node"), `${process.execPath}\n`);
-  symlinkSync(join(import.meta.dirname, fake), join(dir, "fake.ts"));
+  symlinkSync(resolve(import.meta.dirname, fake), join(dir, "fake.ts"));
   symlinkSync(join(import.meta.dirname, "fake-agent.sh"), binaryPath);
   const read = (file: "seen" | "pids") => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : "");
   return {
