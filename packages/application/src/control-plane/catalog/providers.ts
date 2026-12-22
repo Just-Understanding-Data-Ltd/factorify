@@ -65,6 +65,7 @@ export const listProviders = contract({
   id: "providers.list",
   summary: "List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint.",
   auth: "tailscale-operator",
+  alsoFor: "workers",
   http: { method: "GET", path: "/v1/providers" },
   input: Schema.Struct({}),
 });

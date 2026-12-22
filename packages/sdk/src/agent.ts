@@ -4,7 +4,7 @@ import { StepFailed } from "./failure";
 import { StepError } from "./journal";
 import { type AgentThread, AgentThreadSchema } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
-import { type Agent, choose, type Whom } from "./settings";
+import { type Agent, agentCapability, choose, type Whom } from "./settings";
 import type { StepOptions } from "./step";
 
 /** A schema for an agent's answer. */
@@ -29,7 +29,7 @@ export type AgentOptions<S extends AnswerSchema> = AgentQuestion & {
 
 /** The capabilities a step asks its worker for. An arm that cannot be read is reported by the question itself. */
 export const capabilitiesFor = (arm: Schema.JsonObject, needs: ReadonlyArray<string | Agent>, whom?: Whom): ReadonlyArray<string> => {
-  const capabilityOf = (asked: Whom) => Result.match(choose(arm, asked), { onFailure: () => [], onSuccess: ({ choice }) => [`agent:${choice.instanceId}`] });
+  const capabilityOf = (asked: Whom) => Result.match(choose(arm, asked), { onFailure: () => [], onSuccess: ({ choice }) => [agentCapability(choice.instanceId)] });
   return [...new Set([...(whom ? capabilityOf(whom) : []), ...needs.flatMap((need) => (typeof need === "string" ? [need] : capabilityOf({ agent: need })))])];
 };
 

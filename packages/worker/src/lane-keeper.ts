@@ -1,9 +1,14 @@
 import { type HostLoad, initialLaneState, type Lane, type LaneState, nextLaneState } from "@tx-agent-kit/application/control-plane/worker";
+import { agentCapability } from "@tx-agent-kit/sdk/settings";
 import { Deferred, Effect, type Scope, Semaphore } from "effect";
+
+/** A lane for agents of every kind, by either of its names. Without one a worker asks no agents. */
+export const isAgentLane = ({ capability }: Lane): boolean => capability === "agent" || capability === "agent-bridge";
 
 /**
  * What a worker's lanes hold now. The rules for their limits are in the hosts domain. `unlimited` are
- * the capabilities the worker has without a lane: there is always room for them.
+ * the capabilities the worker has without a lane. There is always room for them, except that asking one
+ * agent, such as "agent:claude", takes a slot of the lane for all agents. The list may change.
  */
 export const makeLaneKeeper = (
   lanes: ReadonlyArray<Lane>,
@@ -27,14 +32,25 @@ export const makeLaneKeeper = (
     for (const told of all) Deferred.doneUnsafe(told, Effect.void);
   };
 
+  const slotOf = (capability: string) =>
+    slots.find(({ lane }) => lane.capability === capability) ??
+    (capability.startsWith(agentCapability("")) ? slots.find(({ lane }) => isAgentLane(lane)) : undefined);
+  const hasRoom = ({ state, inFlight }: (typeof slots)[number]): boolean => inFlight < state.limit;
+
+  const has = (capability: string): boolean => unlimited.includes(capability) || slots.some(({ lane }) => lane.capability === capability);
+
   /** The capabilities whose lanes have a free slot, and those that need none. */
   const available = (): ReadonlyArray<string> => [
-    ...slots.filter(({ state, inFlight }) => inFlight < state.limit).map(({ lane }) => lane.capability),
-    ...unlimited,
+    ...slots.filter(hasRoom).map(({ lane }) => lane.capability),
+    ...unlimited.filter((capability) => {
+      const slot = slotOf(capability);
+      return slot === undefined || hasRoom(slot);
+    }),
   ];
 
   const hold = (wanted: ReadonlyArray<string>): (() => void) => {
-    const held = slots.filter(({ lane }) => wanted.includes(lane.capability));
+    // Two agents of one step share a slot, as two of the same capability do.
+    const held = new Set(wanted.flatMap((capability) => slotOf(capability) ?? []));
     for (const slot of held) slot.inFlight += 1;
     let released = false;
     return () => {
@@ -47,8 +63,7 @@ export const makeLaneKeeper = (
 
   /** All of the slots at once or none, so that two steps cannot each hold what the other waits for. */
   const room = (needs: ReadonlyArray<string>, wait: boolean): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> => {
-    const known = [...unlimited, ...lanes.map(({ capability }) => capability)];
-    if (needs.some((need) => !known.includes(need))) return Effect.succeed("elsewhere");
+    if (!needs.every(has)) return Effect.succeed("elsewhere");
     if (needs.length === 0) return Effect.succeed("taken");
     const attempt = Effect.suspend((): Effect.Effect<"taken" | "elsewhere" | Deferred.Deferred<void>, never, Scope.Scope> => {
       const free = available();
@@ -75,6 +90,7 @@ export const makeLaneKeeper = (
   };
 
   return {
+    has,
     available,
     /** Room for a step for as long as the scope is open; "elsewhere" when this worker cannot give it, or not now. */
     room,
@@ -95,7 +111,10 @@ export const makeLaneKeeper = (
       ),
     /** A provider refused work that ran in these lanes. */
     rateLimited: (capabilities: ReadonlyArray<string>) => {
-      for (const slot of slots) if (capabilities.includes(slot.lane.capability)) slot.rateLimited = true;
+      for (const capability of capabilities) {
+        const slot = slotOf(capability);
+        if (slot) slot.rateLimited = true;
+      }
     },
     /** Set every lane's limit by what the host is doing now. */
     adjust: (load: HostLoad, atMs: number) => {

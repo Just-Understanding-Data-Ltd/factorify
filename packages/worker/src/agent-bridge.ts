@@ -8,10 +8,11 @@ import {
   paidCallRefusal,
   pendingOperatorTurn,
 } from "@tx-agent-kit/application/control-plane/worker";
-import { boundedTurn, type ChatMessage, makeTurnLog, type TurnFailure, type TurnOutput, type WantedSettings } from "@tx-agent-kit/provider-core";
+import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type WantedSettings } from "@tx-agent-kit/provider-core";
 import { providerForProtocol } from "@tx-agent-kit/provider-registry";
 import { Duration, Effect } from "effect";
-import type { AgentSession, AgentThread, ClaimedRun, ControlPlaneClient, ProviderCredential, RunHierarchy } from "./client";
+import { placeOf, saidUpTo, withConversation } from "./agent-threads";
+import { type AgentSession, type AgentThread, type ClaimedRun, type ControlPlaneClient, patiently, type ProviderCredential, type RunHierarchy } from "./client";
 import type { ExecutionOutcome } from "./executors";
 import { setupOf } from "./instance-models";
 import { thisHost } from "./oauth-driver";
@@ -21,6 +22,8 @@ const TURN_TIMEOUT_MS = 180_000;
 /** How a turn ended for the run, with what the agent answered. */
 export interface AgentTurnOutcome extends ExecutionOutcome {
   readonly answer?: string;
+  /** The model that was asked for it. */
+  readonly model?: string;
 }
 
 /** Default parent folder for per-attempt agent workspaces; the worker sweeps stale ones. */
@@ -36,23 +39,6 @@ const signatureOf = ({ reason, exitCode }: TurnFailure, providerId: string): str
   return exitCode ? `agent_exit_${exitCode}` : "agent_error_result";
 };
 
-/**
- * What a session's conversation held before its pending turn, for an agent that keeps none itself.
- * A fork starts from its parent's conversation up to the turn it was forked at.
- */
-const earlierMessages = (
-  thread: AgentThread,
-  session: AgentSession | undefined,
-  sessionId: string,
-): ReadonlyArray<ChatMessage> => {
-  const turnsOf = (id: string, upTo = Number.POSITIVE_INFINITY): ReadonlyArray<ChatMessage> =>
-    thread.flatMap(({ session_id, role, content_text: content, turn_index }) =>
-      session_id === id && turn_index <= upTo && (role === "user" || role === "assistant") && content.trim() ? [{ role, content }] : [],
-    );
-  const parentId = session?.parent_session_id;
-  return [...(parentId ? turnsOf(parentId, session.forked_from_turn ?? undefined) : []), ...turnsOf(sessionId).slice(0, -1)];
-};
-
 /** One message of a run's conversation for an agent to answer. */
 interface AgentTurn {
   readonly run: ClaimedRun;
@@ -65,7 +51,14 @@ interface AgentTurn {
   readonly signal?: AbortSignal | undefined;
   readonly spendLimits?: ClaimSpendLimits | undefined;
   /** Set when the turn is a stage's own work: its prompt goes to the agent as written. */
-  readonly stage?: (WantedSettings & { readonly timeoutMs: number; readonly model: string | undefined }) | undefined;
+  readonly stage?:
+    | (WantedSettings & {
+        readonly timeoutMs: number;
+        readonly model: string | undefined;
+        /** The agent's own record of the conversation is not to be used: it is told what was said. */
+        readonly replay?: boolean | undefined;
+      })
+    | undefined;
 }
 
 /**
@@ -148,7 +141,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       forksAtParentTip && parentSession?.native_session_id && parentSession.native_session_id !== parentSession.session_id
         ? parentSession.native_session_id
         : undefined;
-    const carriesOn = ownNativeId ?? parentNativeId;
+    const carriesOn = turn.stage?.replay ? undefined : (ownNativeId ?? parentNativeId);
 
     // Once the lease is lost (abort), this attempt no longer owns the run: start nothing and
     // write nothing to its transcript, which the new attempt is now working on.
@@ -214,8 +207,12 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     };
 
     let reportedNativeId = false;
+    let didSomething = false;
+    /** The agent no longer had the conversation, so it was told of it in a new one. */
+    let startedAnew = false;
     const onOutput = (output: TurnOutput) => {
-      if (output.nativeSessionId && ownNativeId === undefined && !reportedNativeId) {
+      didSomething ||= output.events.some(({ itemType, status }) => itemType !== "token_usage" && status !== "failed");
+      if (output.nativeSessionId && (ownNativeId === undefined || startedAnew) && !reportedNativeId) {
         reportedNativeId = true;
         void runEffect(
           client
@@ -237,23 +234,37 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       }
     };
 
-    const log = makeTurnLog(onOutput);
-    const ended = yield* boundedTurn(
-      provider.runTurn({
+    let log = makeTurnLog(onOutput);
+    const said = saidUpTo(hierarchy, sessionId, latestMsg.turn_index - 1);
+    const ask = (nativeId: string | undefined) => {
+      const conversation = nativeId !== undefined && provider.capabilities.resume ? { nativeSessionId: nativeId, fork: ownNativeId === undefined } : undefined;
+      return provider.runTurn({
         turnId,
         model: modelToUse,
         reasoning: turn.stage?.reasoning,
         options: turn.stage?.options,
-        prompt: fullPrompt,
-        ...(carriesOn !== undefined && provider.capabilities.resume
-          ? { conversation: { nativeSessionId: carriesOn, fork: ownNativeId === undefined } }
-          : {}),
-        history: earlierMessages(hierarchy.agentThread, session, sessionId),
+        // One that keeps its own conversations does not read `history`.
+        prompt: turn.stage && conversation === undefined && provider.capabilities.resume ? withConversation(said, fullPrompt) : fullPrompt,
+        ...(conversation ? { conversation } : {}),
+        history: said,
         workspacePath,
         setup,
         host: thisHost(),
-        onOutput: log.add,
-      }),
+        onOutput: (output) => log.add(output),
+      });
+    };
+    const ended = yield* boundedTurn(
+      ask(carriesOn).pipe(
+        Effect.catch((failure) => {
+          // An agent also removes old conversations itself, and then stops before it does anything.
+          const isGone = turn.stage !== undefined && carriesOn !== undefined && !didSomething && !failure.costMillicents;
+          if (!isGone || (failure.reason !== "crashed" && failure.reason !== "failed")) return Effect.fail(failure);
+          startedAnew = true;
+          reportedNativeId = false;
+          log = makeTurnLog(onOutput);
+          return ask(undefined);
+        }),
+      ),
       { timeoutMs, signal },
     ).pipe(Effect.result);
 
@@ -278,7 +289,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const answer = ok ? ended.success.text : (ended.failure.said ?? (log.answer() || ended.failure.message));
     const rateLimited = failure?.reason === "rate_limited";
     const facts = log.facts();
-    const nativeSessionId = ownNativeId ?? facts.nativeSessionId ?? null;
+    const nativeSessionId = (startedAnew ? undefined : ownNativeId) ?? facts.nativeSessionId ?? null;
 
     // Mark streaming bubble completed & persist canonical assistant message to agent_messages
     yield* client
@@ -297,23 +308,24 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       })
       .pipe(Effect.ignore);
 
-    yield* client
-      .postAgentMessage(run.id, {
-        sessionId,
-        stageId,
-        role: "assistant",
-        mode: latestMsg.mode === "fork" ? "fork" : "resume",
-        contentText: answer,
-        metadataJson: JSON.stringify({
-          protocol,
-          providerId,
-          authMode,
-          nativeSessionId,
-          rateLimited,
-          durationMs,
-        }),
-      })
-      .pipe(Effect.ignore);
+    const saved = client.postAgentMessage(run.id, {
+      sessionId,
+      stageId,
+      role: "assistant",
+      mode: latestMsg.mode === "fork" ? "fork" : "resume",
+      contentText: answer,
+      metadataJson: JSON.stringify({
+        protocol,
+        providerId,
+        authMode,
+        nativeSessionId,
+        rateLimited,
+        durationMs,
+        place: placeOf(workspacePath),
+      }),
+    });
+    // A later step may carry on from this answer.
+    yield* (turn.stage ? patiently(saved) : saved).pipe(Effect.ignore);
 
     yield* client
       .upsertSession({
@@ -336,6 +348,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       providerId,
       // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
       costMillicents: isPaid ? (facts.costMillicents ?? 0) : 0,
+      model: modelToUse,
       ...(ok ? { answer } : {}),
       ...(failure ? { errorSignature: signatureOf(failure, providerId), errorMessage: failure.message } : {}),
     };

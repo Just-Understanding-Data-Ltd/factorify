@@ -221,6 +221,16 @@ invariants:
     enforcement: integration_test
     subsystem: files
     test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-035
+    rule: "A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-036
+    rule: "A worker shall register `agent:<instanceId>` for an instance only while it has a lane for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one lane, unless the instance has its own."
+    enforcement: integration_test
+    subsystem: agents
+    test_ref: packages/worker/src/agent-instances.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."

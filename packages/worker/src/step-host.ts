@@ -2,6 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
 import { StepError, type StepHost, type StepTools } from "@tx-agent-kit/sdk";
+import { agentCapability, choiceOf } from "@tx-agent-kit/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
@@ -25,11 +26,12 @@ export const makeStepHost = (job: {
   const { run, client, runtime, lanes, signal, spendLimits, ledger, onPlaced } = job;
   /** The lanes this run's steps hold now, one entry for each hold. */
   const holding: Array<ReadonlyArray<string>> = [];
-  /** Operator messages that a step of this attempt is answering or has answered. */
+  /** Messages that a question of this attempt answers or carries on from. */
   const answering = new Set<string>();
 
-  const toolsFor = ({ name, run: { arm }, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): StepTools => {
-    const site: WorkSite = { run, stageId: name, arm, folder, client, runtime, signal };
+  const toolsFor = ({ name, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): StepTools => {
+    // The SDK has settled who answers, so the arm has no more say.
+    const site: WorkSite = { run, stageId: name, arm: {}, folder, client, runtime, signal };
     let asked = 0;
     const onRateLimit = () => lanes.rateLimited(holding.flat());
     const record = (spend: Spend): Effect.Effect<void> => {
@@ -50,15 +52,22 @@ export const makeStepHost = (job: {
     };
     return {
       folder,
-      askAgent: ({ prompt, provider, model, timeoutSec }) =>
+      askAgent: ({ agent, instanceId, model, reasoning, options, prompt, thread, timeoutSec }) =>
         Effect.suspend(() => {
+          const capability = agentCapability(instanceId);
+          if (!lanes.has(capability)) {
+            return new StepError({ signature: "agent_unavailable", message: `This worker cannot ask the agent "${instanceId}"`, needs: [capability] });
+          }
           asked += 1;
           // ":" cannot be in a step's name, so no two questions of a run share a conversation.
           const sessionId = `${run.id}:${name}:${run.attempts}:${asked}`;
           return askAgent(site, {
             prompt,
-            provider,
+            provider: instanceId,
             model,
+            reasoning,
+            options,
+            thread,
             timeoutSec,
             sessionId,
             spendLimits: spendLimits ? { ...spendLimits, runSpentMillicents: ledger.total() } : undefined,
@@ -72,7 +81,7 @@ export const makeStepHost = (job: {
         }).pipe(
           Effect.tap((work) => (work.ok ? report.setSession(work.value.sessionId) : Effect.void)),
           Effect.flatMap(settle),
-          Effect.map(({ text }) => text),
+          Effect.map(({ text, sessionId, turn, choice }) => ({ text, thread: { ...choiceOf({ ...choice, agent }), sessionId, turn } })),
         ),
       runCommand: ({ command, stdin, timeoutSec }) =>
         Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), settle),

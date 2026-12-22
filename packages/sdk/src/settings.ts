@@ -6,6 +6,9 @@ import { type ReasoningLevel, ReasoningLevelSchema, TurnSettingsSchema, type Tur
 import { Result, Schema } from "effect";
 import { type AgentChoice, AgentChoiceSchema, type AgentThread } from "./protocol";
 
+/** What a worker registers for an instance it can ask, and a step that asks it needs. */
+export const agentCapability = (instanceId: string): string => `agent:${instanceId}`;
+
 /** The instance that answers when nothing names another. */
 const DEFAULT_INSTANCE = "claude";
 

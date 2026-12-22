@@ -108,7 +108,7 @@ return fixed.value;
 `agent` is a whole step, so it has a name and is done once. It answers with:
 
 - **`value`**: text, or typed data when you give a schema as `returns`. The agent is told the shape, and an answer that does not fit is tried again. `found.value.facts` is a list of strings; `found.value.fact` does not compile.
-- **`thread`**: the conversation up to this answer. Pass it to a later step to carry on, with the same agent. A thread never changes, so after a [send back](#asking-a-person) the conversation goes on from the answer before the discarded one.
+- **`thread`**: the conversation up to this answer. Pass it to a later step to carry on, with the same agent. A thread never changes, so after a [send back](#asking-a-person) the conversation goes on from the answer before the discarded one. Two steps may carry on from one answer; neither sees the other. A thread belongs to its run.
 
 ### Whose account answers
 
@@ -131,7 +131,9 @@ A model belongs to its instance and options to their model. When a line names an
 
 A setting that the model does not have fails the step with `agent_setting_unsupported` before anything is spent, and the message says what the model takes. So does setting `reasoning` and the option behind it to different things. The run keeps the settings each step really used.
 
-The step goes to a worker that has the instance: it needs the capability `agent:<instanceId>`.
+The step goes to a worker that has the instance: it needs the capability `agent:<instanceId>`. A worker offers every provider that is turned on, set up, and has its program on that machine, and looks again while it runs. All of them share its lane `agent` (or `agent-bridge`), and a worker without that lane asks no agents. A lane such as `agent:claude-work=1` gives one instance a limit of its own.
+
+When a thread is carried on by a machine that does not have the agent's conversation, or after the run's folder is gone, the agent is told what was said before.
 
 ### Trying other agents
 

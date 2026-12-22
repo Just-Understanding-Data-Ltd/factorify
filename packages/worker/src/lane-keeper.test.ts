@@ -49,6 +49,31 @@ describe("room for a workflow's steps", () => {
     expect(await Promise.all([second.answer(), third.answer()])).toEqual(["taken", "taken"]);
   });
 
+  // @spec INV-WF-030, INV-WF-036
+  it("counts every agent against the one lane for agents, and a rate limit with it", async () => {
+    const lanes = keeper("agent-bridge=2,gpu=1", ["agent:claude", "agent:codex"]);
+    expect([lanes.has("agent:claude"), lanes.has("agent:pi")]).toEqual([true, false]);
+    const both = taking(lanes, ["agent:claude", "agent:codex"]);
+    await both.answer();
+    expect(lanes.totals().inFlight).toBe(1);
+    const second = taking(lanes, ["agent:codex"]);
+    await second.answer();
+    expect(lanes.available()).toEqual(["gpu"]);
+    expect(await taking(lanes, ["agent:claude"]).answer()).toBe("elsewhere");
+    expect(await taking(lanes, ["agent:pi"], true).answer()).toBe("elsewhere");
+    lanes.rateLimited(["agent:claude"]);
+    lanes.adjust({ ramFreeGb: 64, ramTotalGb: 128, swapUsedMb: 0, cpuBusy: 0 }, 0);
+    expect(lanes.totals().limit).toBe(2);
+    await Promise.all([both.leave(), second.leave()]);
+    expect(lanes.available()).toEqual(["agent-bridge", "gpu", "agent:claude", "agent:codex"]);
+  });
+
+  it("follows an agent's own lane when it has one", async () => {
+    const lanes = keeper("agent=2,agent:claude=1", ["agent:codex"]);
+    await taking(lanes, ["agent:claude"]).answer();
+    expect(lanes.available()).toEqual(["agent", "agent:codex"]);
+  });
+
   // @spec INV-WF-031
   it("is all of the lanes or none, so two steps cannot each hold what the other needs", async () => {
     const lanes = keeper("gpu=1,agent=1");

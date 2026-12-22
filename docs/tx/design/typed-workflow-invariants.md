@@ -92,6 +92,8 @@ the run by one worker.
 | INV-WF-032 | A lane's limit shall stay between one and its ceiling, rise by one only while all its slots are in use and the host has room, and halve when what it is bound by is full: memory for every lane, then the GPU, the processor or a provider's rate limit. (lanes) | integration_test | packages/domains/hosts/src/lanes.test.ts |
 | INV-WF-033 | A published file shall be stored under its run, attempt and step, so neither an attempt that has lost its lease nor another step can overwrite it, and the hash and size recorded shall be those of the bytes that were stored. (files) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-034 | A step shall publish only a regular file that is really inside the run's folder: a path or a link that leads outside it, a folder or a missing file shall fail the step. A step whose file could not be stored shall not finish; that failure is retryable. (files) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-035 | A question that carries on a thread shall reach an agent that knows what was said up to the thread's answer and nothing said later, in the agent's own conversation when that ends there and is on this machine, and otherwise by being told of it. The thread that was carried on shall not change. (agents) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-036 | A worker shall register `agent:<instanceId>` for an instance only while it has a lane for agents and the instance is on, set up and has its program on that machine; every such step shall count against that one lane, unless the instance has its own. (agents) | integration_test | packages/worker/src/agent-instances.test.ts |
 
 ## Failure Modes
 

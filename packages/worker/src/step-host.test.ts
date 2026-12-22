@@ -1,5 +1,5 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import { memoryNotes } from "@tx-agent-kit/media-core/testing";
@@ -12,7 +12,6 @@ import { makeControlPlaneClient } from "./client";
 import { makeLaneKeeper } from "./lane-keeper";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
-import { askAgent as askAgentOf } from "./step-work";
 import { fakeProgram } from "./test-support";
 
 const { boot, tempDir } = testServers();
@@ -30,7 +29,7 @@ const Hierarchy = Schema.Struct({
 let runs = 0;
 
 /** A run that worker w1 holds, and its steps' tools. */
-const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly spendLimits?: ClaimSpendLimits } = {}) => {
+const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifactsRoot?: true; readonly spendLimits?: ClaimSpendLimits; readonly agents?: ReadonlyArray<string> } = {}) => {
   const { srv, base, dir } = await boot();
   const runId = `run_host_${process.pid}_${(runs += 1)}`;
   await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: "Tea", payloadJson: "{}" }] }));
@@ -47,7 +46,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
     run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 2 },
     client,
     runtime: { remotionCacheDir: join(dir, "remotion"), scratchDir: join(dir, "scratch"), ...(options.artifactsRoot ? { artifactsRoot } : {}) },
-    lanes: makeLaneKeeper(lanes.lanes),
+    lanes: makeLaneKeeper(lanes.lanes, () => undefined, options.agents ?? ["agent:claude", "agent:claude-b", "agent:openai-compat"]),
     signal: abort.signal,
     spendLimits: options.spendLimits,
     ledger,
@@ -99,8 +98,8 @@ describe("asking an agent", () => {
     fakeClaude();
     const { step, sessions, thread, costs } = await claimed();
     const names = ["draft-1", "draft-2", "draft-3", "draft-4"];
-    const answers = await Promise.all(names.map(async (name) => run((await step(name)).askAgent({ prompt: `Write ${name}` }))));
-    expect(answers).toEqual(names.map((name) => `Answer to: Write ${name}`));
+    const answers = await Promise.all(names.map(async (name) => run((await step(name)).askAgent({ instanceId: "claude", prompt: `Write ${name}` }))));
+    expect(answers.map(({ text }) => text)).toEqual(names.map((name) => `Answer to: Write ${name}`));
     const { agentThread, sessions: rows } = await thread();
     for (const name of names) {
       const own = agentThread.filter(({ stage_id }) => stage_id === name);
@@ -118,7 +117,9 @@ describe("asking an agent", () => {
     fakeClaude();
     const { step } = await claimed();
     const { askAgent } = await step("research");
-    expect(await Promise.all(["one", "two"].map((prompt) => run(askAgent({ prompt }))))).toEqual(["Answer to: one", "Answer to: two"]);
+    const answers = await Promise.all(["one", "two"].map((prompt) => run(askAgent({ instanceId: "claude", prompt }))));
+    expect(answers.map(({ text }) => text)).toEqual(["Answer to: one", "Answer to: two"]);
+    expect(new Set(answers.map(({ thread }) => thread.sessionId)).size).toBe(2);
   });
 
   it("answers an operator who wrote to the step instead, once, and carries on that conversation", async () => {
@@ -131,13 +132,13 @@ describe("asking an agent", () => {
     const other = await step("title");
     const { askAgent } = await step("draft");
     const [title, first, second] = await Promise.all([
-      run(other.askAgent({ prompt: "Write the title" })),
-      run(askAgent({ prompt: "Write the draft" })),
-      run(askAgent({ prompt: "Write the summary" })),
+      run(other.askAgent({ instanceId: "claude", prompt: "Write the title" })),
+      run(askAgent({ instanceId: "claude", prompt: "Write the draft" })),
+      run(askAgent({ instanceId: "claude", prompt: "Write the summary" })),
     ]);
-    expect(title).toBe("Answer to: Write the title");
-    expect([first, second].filter((answer) => answer === "Answer to: Make it shorter")).toHaveLength(1);
-    expect(await run(askAgent({ prompt: "Write it again" }))).toBe("Answer to: Write it again");
+    expect(title.text).toBe("Answer to: Write the title");
+    expect([first, second].filter(({ text }) => text === "Answer to: Make it shorter").map(({ thread }) => thread)).toMatchObject([{ sessionId: "ops-draft", turn: 1 }]);
+    expect((await run(askAgent({ instanceId: "claude", prompt: "Write it again" }))).text).toBe("Answer to: Write it again");
     expect(readFileSync(calls, "utf8").match(/native-before/g)).toHaveLength(1);
     expect((await thread()).agentThread.filter(({ session_id }) => session_id === "ops-draft").map(({ role }) => role)).toEqual(["user", "assistant"]);
   });
@@ -146,19 +147,26 @@ describe("asking an agent", () => {
     fakeClaude();
     const { step, client, runId } = await claimed();
     await run(client.postAgentMessage(runId, { sessionId: "old", stageId: "draft", role: "user", contentText: "Old question", metadataJson: JSON.stringify({ askedBy: "factory" }) }));
-    expect(await run((await step("draft")).askAgent({ prompt: "New question" }))).toBe("Answer to: New question");
+    expect((await run((await step("draft")).askAgent({ instanceId: "claude", prompt: "New question" }))).text).toBe("Answer to: New question");
   });
 
-  it("takes the arm's agent and model unless the step names its own", async () => {
-    const calls = fakeClaude();
-    const { step } = await claimed({ arm: { provider: "claude", model: "arm-model" } });
+  it("runs the model and settings it is told, whatever the arm says, and answers with those it used", async () => {
+    const list = { type: "control_response", response: { response: { models: [{ value: "opus", supportedEffortLevels: ["low", "high"] }] } } };
+    const calls = fakeClaude(`case "$*" in *--input-format*) echo '${JSON.stringify(list)}';; *) echo '{"type":"result","session_id":"n","result":"Done"}';; esac`);
+    const { step } = await claimed({ arm: { provider: "codex", model: "arm-model" } });
     const { askAgent } = await step("draft");
-    await run(askAgent({ prompt: "one" }));
-    await run(askAgent({ prompt: "two", model: "step-model" }));
-    const [first = "", second = ""] = readFileSync(calls, "utf8").trim().split("\n");
-    expect(first).toContain("arm-model");
-    expect(second).toContain("step-model");
-    expect(await failure(askAgent({ prompt: "three", provider: "nobody" }))).toMatchObject({ signature: "unknown_agent_provider" });
+    const { thread } = await run(askAgent({ agent: "writer", instanceId: "claude", model: "opus", reasoning: "high", prompt: "one" }));
+    expect(thread).toEqual({ agent: "writer", instanceId: "claude", model: "opus", reasoning: "high", sessionId: thread.sessionId, turn: 1 });
+    expect(readFileSync(calls, "utf8")).toMatch(/opus.*--effort high|--effort high.*opus/);
+    expect((await run(askAgent({ instanceId: "claude", prompt: "two" }))).thread).toMatchObject({ model: "sonnet" });
+    expect(await failure(askAgent({ instanceId: "claude", model: "opus", reasoning: "max", prompt: "three" }))).toMatchObject({ signature: "agent_setting_unsupported" });
+  });
+
+  it("sends the run to a worker that has the agent when this one has not", async () => {
+    const calls = fakeClaude();
+    const { step } = await claimed({ agents: ["agent:codex"] });
+    expect(await failure((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "agent_unavailable", needs: ["agent:claude"] });
+    expect(existsSync(calls)).toBe(false);
   });
 
   // A step names one of several sign-ins to the same agent, each a provider of its own.
@@ -173,49 +181,21 @@ describe("asking an agent", () => {
       body: JSON.stringify({ providerId: "claude-b", displayName: "Claude B", protocol: "claude-agent-rpc", homePath: home }),
     });
     expect(added.status).toBe(201);
-    expect(await run((await step("draft")).askAgent({ prompt: "one", provider: "claude-b" }))).toBe(home);
+    expect(await run((await step("draft")).askAgent({ instanceId: "claude-b", prompt: "one" }))).toMatchObject({ text: home, thread: { instanceId: "claude-b" } });
     expect(costs).toEqual([["draft", 0, "claude-b"]]);
-  });
-
-  it("hands the agent the settings a question asks for, and does not start it with one its model has not", async () => {
-    const list = { type: "control_response", response: { response: { models: [{ value: "sonnet", supportedEffortLevels: ["low", "high"] }] } } };
-    const calls = fakeClaude(`case "$*" in *--input-format*) echo '${JSON.stringify(list)}';; *) echo '{"type":"result","result":"Done"}';; esac`);
-    const { client, runId } = await claimed();
-    const folder = tempDir();
-    const ask = (sessionId: string, reasoning: "high" | "max") =>
-      run(
-        askAgentOf(
-          {
-            run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 2 },
-            stageId: "draft",
-            arm: {},
-            folder,
-            client,
-            runtime: { remotionCacheDir: folder, scratchDir: folder },
-            signal: new AbortController().signal,
-          },
-          { prompt: "one", sessionId, reasoning, spendLimits: undefined, takeWaiting: () => false },
-        ),
-      );
-    expect(await ask("s-1", "high")).toMatchObject({ ok: true, value: { text: "Done" } });
-    expect(readFileSync(calls, "utf8")).toContain("--effort high");
-    const refused = await ask("s-2", "max");
-    expect(refused).toMatchObject({ ok: false, failure: { errorSignature: "agent_setting_unsupported" } });
-    expect(refused.ok ? "" : refused.failure.errorMessage).toContain("It takes: low, high");
-    expect(readFileSync(calls, "utf8")).not.toContain("--effort max");
   });
 
   it("says when a provider has no room, so that the step can be tried again", async () => {
     fakeClaude(`printf '{"type":"result","is_error":true,"result":"Claude AI usage limit reached"}\\n'`);
     const { step } = await claimed();
-    expect(await failure((await step("draft")).askAgent({ prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
+    expect(await failure((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }))).toMatchObject({ signature: "provider_rate_limit_claude", retryable: true });
   });
 
   it("refuses a paid agent once the run's steps have spent its limit, reported or not", async () => {
     const { step } = await claimed({ spendLimits: { perRunMaxMillicents: 250, allowedBilledProviders: [], runSpentMillicents: 0 } });
     const { runCommand } = await step("voice");
     const spend = (millicents: number) => run(runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:${millicents}}))`) }));
-    const ask = async () => failure((await step("draft")).askAgent({ prompt: "one", provider: "openai-compat" }));
+    const ask = async () => failure((await step("draft")).askAgent({ instanceId: "openai-compat", prompt: "one" }));
     await spend(100);
     expect(await ask()).toMatchObject({ signature: "agent_not_configured" });
     await spend(150);
@@ -226,12 +206,125 @@ describe("asking an agent", () => {
     const mark = join(tempDir(), "late");
     fakeClaude(`sleep 5; touch "${mark}"`);
     const { step, thread } = await claimed();
-    const asking = Effect.runFork((await step("draft")).askAgent({ prompt: "one" }));
+    const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "claude", prompt: "one" }));
     await vi.waitFor(async () => expect((await thread()).agentThread).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 100));
     await run(Fiber.interrupt(asking));
     expect((await thread()).agentThread).toHaveLength(1);
     expect(existsSync(mark)).toBe(false);
+  });
+});
+
+describe("carrying on a conversation", () => {
+  const Said = Schema.fromJsonString(Schema.Struct({ args: Schema.String, asked: Schema.String }));
+  /** A `claude` that gives each conversation an id of its own. Answers with what it was asked so far, and how it was started. */
+  const talking = (script = "") => {
+    const bin = tempDir();
+    const said = join(bin, "said");
+    writeFileSync(
+      join(bin, "claude.cjs"),
+      `const fs=require("node:fs"),args=process.argv.slice(2).join(" ");
+       if(process.argv[2]==="auth"||args.includes("--input-format"))process.exit(1);
+       const asked=fs.readFileSync(0,"utf8").trim();
+       fs.appendFileSync(${JSON.stringify(said)},JSON.stringify({args,asked})+"\\n");
+       const n=fs.readFileSync(${JSON.stringify(said)},"utf8").trim().split("\\n").length;
+       ${script}
+       console.log(JSON.stringify({type:"result",session_id:"native-"+n,result:"Answer "+n}));`,
+    );
+    fakeProgram(bin, "claude", [`exec '${process.execPath}' '${join(bin, "claude.cjs")}' "$@"`]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    return () => readFileSync(said, "utf8").trim().split("\n").map((line) => Schema.decodeSync(Said)(line));
+  };
+  const ask = { instanceId: "claude" };
+
+  // @spec INV-WF-035
+  it("asks a copy of the agent's own conversation, so that two steps can carry on from one answer", async () => {
+    const said = talking();
+    const { step, thread: transcript } = await claimed();
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    const [shorter, longer] = await Promise.all([
+      run((await step("shorter")).askAgent({ ...ask, prompt: "Shorten it", thread })),
+      run((await step("longer")).askAgent({ ...ask, prompt: "Lengthen it", thread })),
+    ]);
+    expect(new Set([thread, shorter.thread, longer.thread].map(({ sessionId }) => sessionId)).size).toBe(3);
+    const [first, ...rest] = said();
+    expect(first?.args).not.toContain("--resume");
+    for (const { args, asked } of rest) {
+      expect(args).toContain("--resume native-1");
+      expect(args).toContain("--fork-session");
+      expect(asked).toMatch(/^(Shorten|Lengthen) it$/);
+    }
+    await run((await step("again")).askAgent({ ...ask, prompt: "Once more", thread: shorter.thread }));
+    expect(said().at(-1)?.args).toMatch(/--resume native-[23]/);
+    // Its transcript is only what is new; what came before is its parent's.
+    const { agentThread } = await transcript();
+    expect(agentThread.filter(({ session_id }) => session_id === shorter.thread.sessionId).map(({ content_text }) => content_text)[0]).toBe("Shorten it");
+  });
+
+  // @spec INV-WF-035
+  it("tells the agent what was said when its folder, and so its conversation, is gone", async () => {
+    const said = talking();
+    const { step } = await claimed();
+    const draft = await step("draft");
+    const first = await run(draft.askAgent({ ...ask, prompt: "Write" }));
+    const second = await run(draft.askAgent({ ...ask, prompt: "Shorten it", thread: first.thread }));
+    // Moved and not removed, so that the new folder cannot be given the old one's number.
+    renameSync(draft.folder, `${draft.folder}-old`);
+    folders.push(`${draft.folder}-old`);
+    const { text } = await run((await step("fix")).askAgent({ ...ask, prompt: "Fix the end", thread: second.thread }));
+    expect(text).toBe("Answer 3");
+    const { args = "", asked = "" } = said().at(-1) ?? {};
+    expect(args).not.toContain("--resume");
+    expect(asked).toMatch(/<question>\nWrite\n.*<your-answer>\nAnswer 1\n.*<question>\nShorten it\n.*<your-answer>\nAnswer 2\n.*Fix the end$/s);
+  });
+
+  // @spec INV-WF-035
+  it("leaves out what was said after the thread's answer", async () => {
+    const said = talking();
+    const { step, client, runId } = await claimed();
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    await run(client.postAgentMessage(runId, { sessionId: thread.sessionId, stageId: "draft", role: "user", contentText: "Make it a poem" }));
+    await run(client.postAgentMessage(runId, { sessionId: thread.sessionId, stageId: "draft", role: "assistant", contentText: "A poem" }));
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    const { args = "", asked = "" } = said().at(-1) ?? {};
+    expect(args).not.toContain("--resume");
+    expect(asked).toContain("Answer 1");
+    expect(asked).not.toContain("poem");
+  });
+
+  it("goes on in the same conversation with an agent that cannot copy it, for one step only", async () => {
+    const bin = tempDir();
+    fakeProgram(bin, "agy", [
+      `printf '%s' "$*" > "${bin}/call-$$"`,
+      `echo '{"event":"result","result":{"conversation_id":"native-agy","response":"Done"}}'`,
+    ]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const { step } = await claimed({ agents: ["agent:agy"] });
+    const agy = { instanceId: "agy" };
+    const { thread } = await run((await step("draft")).askAgent({ ...agy, prompt: "Write" }));
+    const branches = await Promise.all(
+      ["one", "two"].map(async (name) => (await run((await step(name)).askAgent({ ...agy, prompt: `Make ${name}`, thread }))).thread),
+    );
+    expect(branches.filter(({ sessionId }) => sessionId === thread.sessionId)).toMatchObject([{ turn: 3 }]);
+    const calls = readdirSync(bin).filter((name) => name.startsWith("call-")).map((name) => readFileSync(join(bin, name), "utf8"));
+    const howAsked = calls.map((call) => (call.includes("--conversation native-agy") ? "goes on" : call.includes("<your-answer>") ? "is told" : "is new"));
+    expect(howAsked.sort()).toEqual(["goes on", "is new", "is told"]);
+  });
+
+  it("starts anew when the agent has removed the conversation itself", async () => {
+    const said = talking(`if(args.includes("--resume")){console.error("No conversation found");process.exit(1)}`);
+    const { step } = await claimed();
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect((await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).text).toBe("Answer 3");
+    expect(said().map(({ args }) => args.includes("--resume"))).toEqual([false, true, false]);
+    expect(said().at(-1)?.asked).toContain("Answer 1");
+  });
+
+  it("refuses a thread that is not one of the run's", async () => {
+    talking();
+    const { step } = await claimed();
+    const thread = { ...ask, sessionId: "elsewhere", turn: 1 };
+    expect(await failure((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }))).toMatchObject({ signature: "agent_thread_missing" });
   });
 });
 
