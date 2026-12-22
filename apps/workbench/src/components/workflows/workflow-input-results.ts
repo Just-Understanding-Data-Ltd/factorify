@@ -16,11 +16,11 @@ export const WorkflowInputResultsPanel = <Msg>(
     readonly onToggle: Msg;
   },
 ) => {
-  const { run } = opts.data;
+  const { run, workflowRun } = opts.data;
   const resultPayload = JSON.stringify(
     {
       status: run.status,
-      currentStage: run.current_stage,
+      ...(workflowRun ? {} : { currentStage: run.current_stage }),
       armId: run.arm_id,
       ...(run.rubric_score !== null ? { rubricScore: run.rubric_score } : {}),
       ...(run.human_verdict ? { humanVerdict: run.human_verdict } : {}),

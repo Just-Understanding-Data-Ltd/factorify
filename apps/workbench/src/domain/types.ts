@@ -11,6 +11,8 @@ import {
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 } from "@tx-agent-kit/application/control-plane/schemas";
+import { RunEntrySchema, WorkflowRefSchema } from "@tx-agent-kit/sdk/protocol";
+import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
 
 /**
  * The control plane's JSON responses, as Schemas the API client decodes them with.
@@ -28,97 +30,10 @@ export {
   type WorkflowViewSectionId,
   type WorkflowViewTabId,
 };
+export * from "./rows";
 
 const NullableString = Schema.NullOr(Schema.String);
 const NullableNumber = Schema.NullOr(Schema.Number);
-
-const FactoryPayloadFieldSchema = Schema.Struct({
-  key: Schema.String,
-  label: Schema.String,
-  type: Schema.Literals(["string", "number", "boolean", "enum"]),
-  options: Schema.optionalKey(Schema.Array(Schema.String)),
-  defaultValue: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
-  description: Schema.optionalKey(Schema.String),
-  required: Schema.optionalKey(Schema.Boolean),
-});
-export type FactoryPayloadField = typeof FactoryPayloadFieldSchema.Type;
-
-export const QueueRowSchema = Schema.Struct({
-  id: Schema.String,
-  kind: Schema.String,
-  status: Schema.String,
-  priority_policy: Schema.String,
-  min_concurrency: Schema.Number,
-  max_concurrency: Schema.Number,
-  cwnd: Schema.Number,
-  ssthresh: Schema.Number,
-  rtt_ewma_ms: NullableNumber,
-  consecutive_failures: Schema.Number,
-  last_failure_sig: NullableString,
-  spend_cap_millicents: NullableNumber,
-  updated_at: Schema.String,
-  payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
-});
-
-export const WorkerRowSchema = Schema.Struct({
-  worker_id: Schema.String,
-  host_slug: Schema.String,
-  name: Schema.String,
-  status: Schema.String,
-  capabilities_json: Schema.String,
-  max_concurrency: Schema.Number,
-  in_flight: Schema.Number,
-  cwnd: Schema.Number,
-  rtt_ewma_ms: NullableNumber,
-  ram_free_gb: NullableNumber,
-  swap_used_mb: NullableNumber,
-  disk_free_gb: NullableNumber,
-  version: NullableString,
-  registered_at: Schema.String,
-  last_heartbeat_at: Schema.String,
-});
-
-export const FactoryRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  version: Schema.String,
-  output_type: Schema.String,
-  stages_json: Schema.String,
-  payloadFields: Schema.optionalKey(Schema.Array(FactoryPayloadFieldSchema)),
-});
-export type FactoryRow = typeof FactoryRowSchema.Type;
-
-const RunRowSchema = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  queue_id: Schema.String,
-  arm_id: Schema.String,
-  title: Schema.String,
-  status: Schema.String,
-  current_stage: Schema.String,
-  priority: Schema.String,
-  manifest_json: Schema.String,
-  timeline_ast_json: NullableString,
-  leased_by_worker: NullableString,
-  rubric_score: NullableNumber,
-  /** The pass mark of the run's factory; only a single run's detail carries it. */
-  pass_threshold: Schema.optionalKey(Schema.Number),
-  blocker_count: NullableNumber,
-  human_verdict: NullableString,
-  final_artifact_uri: NullableString,
-  final_artifact_sha256: NullableString,
-  cost_millicents: Schema.Number,
-  attempts: Schema.Number,
-  last_error: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-  parent_run_id: NullableString,
-  parent_stage_id: NullableString,
-  root_run_id: NullableString,
-  depth: Schema.Number,
-  child_count: Schema.optionalKey(Schema.Number),
-});
-export type RunRow = typeof RunRowSchema.Type;
 
 const BreadcrumbNodeSchema = Schema.Struct({
   id: Schema.String,
@@ -490,7 +405,20 @@ export const ResumeRunResponseSchema = Schema.Struct({
 });
 export type ResumeRunResponse = typeof ResumeRunResponseSchema.Type;
 
-export const WorkflowHierarchyDataSchema = Schema.Struct({
+/** What only a run of a typed workflow has: its journal's entries, and the workers that could carry on with it. */
+const WorkflowRunSchema = Schema.Struct({
+  workflow: WorkflowRefSchema,
+  entries: Schema.Array(RunEntrySchema),
+  workers: Schema.Array(WorkerRowSchema),
+});
+export type WorkflowRun = typeof WorkflowRunSchema.Type;
+
+const LatestWorkflowRunSchema = Schema.Struct({ run: RunRowSchema, entries: Schema.Array(RunEntrySchema) });
+export type LatestWorkflowRun = typeof LatestWorkflowRunSchema.Type;
+export const FactoryShapeSchema = Schema.Struct({ latest: Schema.NullOr(LatestWorkflowRunSchema) });
+
+/** GET /v1/runs/:runId/hierarchy. */
+const runHierarchyFields = {
   run: RunRowSchema,
   breadcrumb: Schema.Array(BreadcrumbNodeSchema),
   childrenTree: Schema.Array(ChildWorkflowNodeSchema),
@@ -507,6 +435,13 @@ export const WorkflowHierarchyDataSchema = Schema.Struct({
   workflowViewConfig: Schema.optionalKey(WorkflowDetailViewConfigSchema),
   attachments: Schema.Array(ArtifactRowSchema),
   pendingApprovals: Schema.Array(ApprovalRowSchema),
+};
+export const RunHierarchyResponseSchema = Schema.Struct(runHierarchyFields);
+
+export const WorkflowHierarchyDataSchema = Schema.Struct({
+  ...runHierarchyFields,
+  /** Absent for a run of JSON stages. */
+  workflowRun: Schema.optionalKey(WorkflowRunSchema),
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;
 

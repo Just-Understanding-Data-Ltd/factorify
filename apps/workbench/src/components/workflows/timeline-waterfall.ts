@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
-import { buildTimelineBars, type CompactActivityGroup } from "@wb/domain/workflow-history";
+import { buildTimelineBars, type TimelineItem } from "@wb/domain/workflow-history";
 import { fmtDuration } from "@wb/lib/format";
 import { cn } from "@wb/lib/utils";
 
@@ -10,6 +10,7 @@ const BAR_COLOR: Readonly<Record<string, string>> = {
   passed: "bg-emerald-500/80 border-emerald-400/70",
   running: "bg-sky-500/80 border-sky-400/70 animate-pulse",
   scheduled: "bg-sky-500/50 border-sky-400/50",
+  waiting: "bg-amber-500/60 border-amber-400/60",
   failed: "bg-rose-500/85 border-rose-400/70",
   timed_out: "bg-rose-500/85 border-rose-400/70",
 };
@@ -17,7 +18,7 @@ const BAR_COLOR: Readonly<Record<string, string>> = {
 export const TimelineWaterfall = <Msg>(
   h: Html.H<Msg>,
   opts: {
-    readonly groups: ReadonlyArray<CompactActivityGroup>;
+    readonly groups: ReadonlyArray<TimelineItem>;
     readonly collapseIdle: boolean;
     readonly onToggleCollapseIdle: Msg;
     readonly onSelectBar: (stageId: string, sessionId: string | null, childRunId: string | null) => Msg;
