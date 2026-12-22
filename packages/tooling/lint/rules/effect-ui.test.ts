@@ -7,10 +7,9 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const root = process.cwd();
-const uiPage = resolve(root, "apps/web/src/pages/dashboard.ts");
-const edgeClient = resolve(root, "apps/web/src/lib/edge-client.ts");
-const authClient = resolve(root, "apps/web/src/lib/auth-client.ts");
-const uiTest = resolve(root, "apps/web/src/pages/dashboard.test.ts");
+const uiPage = resolve(root, "apps/workbench/src/pages/dashboard.ts");
+const apiClient = resolve(root, "apps/workbench/src/lib/api-client.ts");
+const uiTest = resolve(root, "apps/workbench/src/pages/dashboard.test.ts");
 
 new RuleTester({ cwd: root }).run("effect-ui", rule, {
   valid: [
@@ -19,16 +18,16 @@ new RuleTester({ cwd: root }).run("effect-ui", rule, {
       code: `
         import { Effect } from "effect";
         import * as UI from "effect/ui";
-        import { EdgeApi } from "@tx-agent-kit/application/api";
+        import { controlPlaneCatalog } from "@tx-agent-kit/application/control-plane/catalog";
         export const view = UI;
       `,
     },
     {
-      filename: edgeClient,
+      filename: apiClient,
       code: "export const send = (url: string) => fetch(url);",
     },
     {
-      filename: authClient,
+      filename: apiClient,
       code: "export const login = (url: string) => globalThis.fetch(url);",
     },
     {
@@ -36,7 +35,7 @@ new RuleTester({ cwd: root }).run("effect-ui", rule, {
       code: "export const probe = () => fetch('/api/health');",
     },
     {
-      filename: resolve(root, "apps/api/src/index.ts"),
+      filename: resolve(root, "apps/control-plane/src/index.ts"),
       code: "import React from 'react'; fetch('/x');",
     },
   ],
@@ -62,12 +61,12 @@ new RuleTester({ cwd: root }).run("effect-ui", rule, {
     },
     {
       filename: uiPage,
-      code: "const res = fetch('/api/organizations');",
+      code: "const res = fetch('/api/runs');",
       errors: [{ messageId: "rawFetch" }],
     },
     {
       filename: uiPage,
-      code: "const res = window.fetch('/api/organizations');",
+      code: "const res = window.fetch('/api/runs');",
       errors: [{ messageId: "rawFetch" }],
     },
   ],

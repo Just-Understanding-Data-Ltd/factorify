@@ -6,7 +6,7 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { agentSessions, agentThreads } from "./schema.control-plane";
+import { agentSessions, agentThreads } from "./schema";
 
 export type AgentSession = typeof agentSessions.$inferSelect;
 export type AgentThreadRow = typeof agentThreads.$inferSelect;

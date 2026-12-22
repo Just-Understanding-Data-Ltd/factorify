@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { requestRunCancel } from "./run-cancellation";
 import { timeOutExpiredRuns } from "./run-timeouts";
-import { runActivities } from "./schema.control-plane";
+import { runActivities } from "./schema";
 import { createControlPlaneTable, openDurableWorkflowDb } from "./testing";
 
 const HOUR = 3_600_000;

@@ -5,8 +5,7 @@
  * Resume, rewind and downstream invalidation read the pinned list, so editing a factory never
  * changes the path of a run already in flight.
  *
- * The control-plane factories table has no Drizzle definition yet (its name collides with the edge
- * scaffold), and factory-runs cannot depend on the factories domain, so the row is read with
+ * The factories table has no Drizzle definition yet, and factory-runs cannot depend on the factories domain, so the row is read with
  * parameterised Drizzle `sql` and decoded with a schema.
  */
 import { createHash } from "node:crypto";

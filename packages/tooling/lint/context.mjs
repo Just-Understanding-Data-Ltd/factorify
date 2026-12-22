@@ -93,7 +93,6 @@ export function workspacePackage(path) {
   if (pkg) return pkg[1];
   const app = /^(apps\/[^/]+)(?:\/|$)/.exec(path);
   if (app) return app[1];
-  if (path === "scripts" || path.startsWith("scripts/")) return "scripts";
   return undefined;
 }
 

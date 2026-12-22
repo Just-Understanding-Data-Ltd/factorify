@@ -9,92 +9,45 @@
     "agent-kit/domain-schema": "error",
     "agent-kit/domain-layout": "error",
     "agent-kit/validated-input": "error",
-    "agent-kit/financial-writes": "error",
-    "agent-kit/observed-callback": "error",
-    "agent-kit/operation-policy": "error",
-    "agent-kit/api-surface": "error",
-    "agent-kit/no-per-request-router-build": "error",
     "agent-kit/workspace-escape": "error",
-    "agent-kit/enforce-drizzle-list-query": "error",
     "agent-kit/no-raw-db-outside-domains": "error",
-    "agent-kit/no-raw-sql": ["error", { "legacy": [
-        "apps/api/src/native-bridge.ts",
-        "apps/native/src/listener.ts",
-        "apps/native/src/setup-checks.ts",
-        "packages/application/src/automation-jobs.ts",
-        "packages/application/src/control-plane/db/enterprise-repo.ts",
-        "packages/application/src/control-plane/db/execution-repo.ts",
-        "packages/application/src/control-plane/db/migrations.ts",
-        "packages/application/src/control-plane/db/sqlite.ts",
-        "packages/application/src/control-plane/db/telemetry-repo.ts",
-        "packages/application/src/control-plane/plugins.ts",
-        "packages/application/src/control-plane/queues-andon.ts",
-        "packages/application/src/email-jobs.ts",
-        "packages/application/src/maintenance-jobs.ts"
-      ] }],
+    "agent-kit/no-raw-sql": [
+      "error",
+      {
+        "legacy": [
+          "packages/application/src/control-plane/db/enterprise-repo.ts",
+          "packages/application/src/control-plane/db/execution-repo.ts",
+          "packages/application/src/control-plane/db/migrations.ts",
+          "packages/application/src/control-plane/db/sqlite.ts",
+          "packages/application/src/control-plane/db/telemetry-repo.ts",
+          "packages/application/src/control-plane/plugins.ts",
+          "packages/application/src/control-plane/queues-andon.ts"
+        ]
+      }
+    ],
     "agent-kit/effect-ui": "error",
     "agent-kit/effect-platform-io": "error",
     "agent-kit/max-file-lines": "error",
     "agent-kit/datatable-url-state": "error",
-    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
     "typescript/no-non-null-assertion": "error",
     "typescript/no-explicit-any": "error"
   },
   "overrides": [
     {
       "files": [
-        "packages/application/src/authentication.ts",
-        "packages/application/src/billing-events.integration.test.ts",
         "packages/application/src/control-plane/db/enterprise-repo.ts",
         "packages/application/src/control-plane/db/execution-repo.ts",
-        "packages/application/src/control-plane/db/sqlite.ts",
-        "packages/application/src/operation.test.ts",
-        "packages/runtime/src/local-storage.ts",
-        "packages/runtime/src/storage-wire.ts",
-        "scripts/auth-schema.config.ts"
+        "packages/application/src/control-plane/db/sqlite.ts"
       ],
       "rules": {
         "typescript/consistent-type-assertions": "off",
         "typescript/no-non-null-assertion": "off"
-      }
-    },
-    {
-      "files": [
-        "apps/api/src/index.build.test.ts",
-        "apps/mcp/src/index.integration.test.ts",
-        "apps/native/src/config.ts",
-        "apps/native/src/dispatcher.ts",
-        "apps/native/src/ownership.ts",
-        "apps/native/src/setup-checks.ts",
-        "apps/native/src/telemetry.ts",
-        "apps/native/src/worker.ts",
-        "apps/native/src/worktree-cleanup.ts",
-        "apps/native/src/worktree-executions.ts",
-        "apps/native/src/*.native.test.ts",
-        "apps/native/src/*.hermetic.test.ts",
-        "scripts/setup.ts",
-        "scripts/worktree/lifecycle.ts",
-        "scripts/worktree/storage-handler.ts"
-      ],
-      "rules": {
-        "agent-kit/workspace-escape": "off"
-      }
-    },
-    {
-      "files": [
-        "packages/query/src/drizzle.ts",
-        "packages/query/src/core.ts",
-        "apps/web/src/components/app/page-shell.ts",
-        "packages/local-runtime/src/state.ts"
-      ],
-      "rules": {
-        "agent-kit/max-file-lines": [
-          "error",
-          {
-            "maxLines": 1200,
-            "tier": "legacy framework module"
-          }
-        ]
       }
     }
   ]

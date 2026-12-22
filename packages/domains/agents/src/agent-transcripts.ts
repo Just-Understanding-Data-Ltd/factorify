@@ -9,7 +9,7 @@ import { Data, Effect } from "effect";
 import { resolveRunAttachments } from "@tx-agent-kit/factory-runs";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { findRunSession } from "./agent-sessions";
-import { agentMessages, agentStreamItems } from "./schema.control-plane";
+import { agentMessages, agentStreamItems } from "./schema";
 
 export type AgentMessage = typeof agentMessages.$inferSelect;
 export type NewAgentMessage = typeof agentMessages.$inferInsert;

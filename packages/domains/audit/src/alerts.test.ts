@@ -5,7 +5,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeAlerts } from "./alerts";
-import { alerts } from "./schema.control-plane";
+import { alerts } from "./schema";
 import { createAlertsFactory } from "./testing";
 
 // The control plane creates this table with hand-written DDL that drizzle-parity.test.ts holds

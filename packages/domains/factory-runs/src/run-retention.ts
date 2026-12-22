@@ -8,7 +8,7 @@ import { inArray, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-state-machine";
-import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema.control-plane";
+import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
 /** Rows deleted per history table. */
 export interface PrunedHistoryCounts {

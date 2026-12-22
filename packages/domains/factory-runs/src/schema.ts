@@ -1,28 +1,256 @@
-import { table, text, integer, index } from "@tx-agent-kit/runtime/schema";
+import { sql } from "drizzle-orm";
+import { index, integer, real, sqliteTable, text, unique, uniqueIndex } from "drizzle-orm/sqlite-core";
 
-export const factory_runs = table(
-  "factory_runs",
+/**
+ * Tables of the control plane's SQLite database. Property keys equal the column names, so a selected row is the
+ * snake_case record the control-plane HTTP API already serves. The columns, defaults and indexes
+ * match the hand-written DDL in packages/application/src/control-plane/db/migrations.ts, which
+ * drizzle-parity.test.ts checks until Drizzle migrations own this database. The DDL sorts some
+ * index columns DESC (idx_events_keyset, idx_events_type, idx_events_factory, both enrichment
+ * indexes, idx_approvals_status and idx_workflow_signals_run); SQLite scans an index in either
+ * direction, so these declarations list the columns only, and a Drizzle baseline migration would
+ * have to add the directions.
+ */
+
+/** The append-only instrumentation event log. Triggers in the DDL reject UPDATE and DELETE. */
+export const factoryEvents = sqliteTable(
+  "factory_events",
   {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull(),
-  createdAt: integer("created_at").notNull(),
-  slug: text("slug").notNull(),
-  factoryId: text("factoryId").notNull(),
-  queueId: text("queueId").notNull(),
-  armId: text("armId").notNull(),
-  status: text("status").notNull(),
-  currentStage: text("currentStage").notNull(),
-  outputType: text("outputType").notNull(),
-  artifactUri: text("artifactUri").notNull(),
-  artifactSha256: text("artifactSha256").notNull(),
-  manifestJson: text("manifestJson").notNull(),
-  stageStateJson: text("stageStateJson").notNull(),
-  score0to100: integer("score0to100").notNull(),
-  costMillicents: integer("costMillicents").notNull(),
-  durationMs: integer("durationMs").notNull(),
-  errorMessage: text("errorMessage").notNull(),
+    event_id: text("event_id").primaryKey(),
+    schema_version: text("schema_version").notNull(),
+    event_type: text("event_type").notNull(),
+    occurred_at: text("occurred_at").notNull(),
+    source: text("source").notNull(),
+    actor: text("actor").notNull(),
+    trace_id: text("trace_id"),
+    run_id: text("run_id"),
+    factory_id: text("factory_id"),
+    queue_id: text("queue_id"),
+    stage_id: text("stage_id"),
+    worker_id: text("worker_id"),
+    session_id: text("session_id"),
+    payload_json: text("payload_json").notNull().default("{}"),
   },
-  (t) => [index("factory_runs_tenant").on(t.tenantId, t.createdAt)],
+  (t) => [
+    index("idx_events_keyset").on(t.occurred_at, t.event_id),
+    index("idx_events_run").on(t.run_id, t.occurred_at),
+    index("idx_events_type").on(t.event_type, t.occurred_at),
+    index("idx_events_factory").on(t.factory_id, t.occurred_at),
+  ],
 );
 
-export const tenantTables = { factory_runs };
+/** What enrichers learned about a run's output, one row per enricher, artifact and schema version. */
+export const runEnrichments = sqliteTable(
+  "run_enrichments",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    factory_id: text("factory_id").notNull(),
+    enricher_id: text("enricher_id").notNull(),
+    schema_version: text("schema_version").notNull().default("1.0.0"),
+    artifact_sha256: text("artifact_sha256").notNull().default(""),
+    transcript_text: text("transcript_text"),
+    tags_json: text("tags_json").notNull().default("[]"),
+    items_json: text("items_json").notNull().default("[]"),
+    features_json: text("features_json").notNull().default("{}"),
+    embedding_model: text("embedding_model"),
+    embedding_json: text("embedding_json"),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (t) => [
+    unique().on(t.run_id, t.enricher_id, t.artifact_sha256, t.schema_version),
+    index("idx_enrichments_run").on(t.run_id, t.updated_at),
+    index("idx_enrichments_factory").on(t.factory_id, t.updated_at),
+  ],
+);
+
+/**
+ * The durable activity journal of a workflow run: one row per idempotency key, holding a completed
+ * activity's result, a stage's override input on resume, or a durable clock's wake time.
+ */
+export const workflowJournal = sqliteTable(
+  "workflow_journal",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    activity_name: text("activity_name").notNull(),
+    idempotency_key: text("idempotency_key").notNull().unique(),
+    status: text("status").notNull(),
+    result_json: text("result_json"),
+    wake_at: text("wake_at"),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("idx_journal_due_clocks").on(t.status, t.wake_at),
+    index("idx_journal_run").on(t.run_id, t.created_at),
+  ],
+);
+
+/** A run suspended at a gate until a reviewer (or the auto-approve rule) decides. One pending gate per run and gate id. */
+export const approvalGates = sqliteTable(
+  "approval_gates",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    factory_id: text("factory_id").notNull(),
+    gate_id: text("gate_id").notNull(),
+    mode: text("mode").notNull(),
+    status: text("status").notNull().default("pending"),
+    deferred_token: text("deferred_token").notNull(),
+    decision: text("decision"),
+    reviewer: text("reviewer"),
+    note: text("note"),
+    rewind_to_stage: text("rewind_to_stage"),
+    created_at: text("created_at").notNull(),
+    resolved_at: text("resolved_at"),
+  },
+  (t) => [
+    index("idx_approvals_status").on(t.status, t.created_at),
+    uniqueIndex("idx_approvals_pending_unique").on(t.run_id, t.gate_id).where(sql`status = 'pending'`),
+    index("idx_approvals_pending_run").on(t.run_id).where(sql`status = 'pending'`),
+  ],
+);
+
+/** A named, durable message to a run: a waiter registered before it arrives, or a delivery buffered until one awaits. */
+export const workflowSignals = sqliteTable(
+  "workflow_signals",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    stage_id: text("stage_id"),
+    signal_name: text("signal_name").notNull(),
+    deferred_token: text("deferred_token").notNull(),
+    status: text("status", { enum: ["waiting", "delivered", "consumed", "timed_out"] }).notNull().default("waiting"),
+    payload_json: text("payload_json").notNull().default("{}"),
+    sender: text("sender").notNull().default("operator"),
+    note: text("note"),
+    approval_id: text("approval_id"),
+    created_at: text("created_at").notNull(),
+    delivered_at: text("delivered_at"),
+    consumed_at: text("consumed_at"),
+    /** The sender's id for this send; a repeat with the same id returns the first signal. */
+    request_id: text("request_id"),
+  },
+  (t) => [
+    index("idx_workflow_signals_run").on(t.run_id, t.created_at),
+    index("idx_workflow_signals_pending").on(t.run_id, t.signal_name, t.status),
+    uniqueIndex("idx_workflow_signals_request").on(t.run_id, t.request_id).where(sql`request_id IS NOT NULL`),
+  ],
+);
+
+/**
+ * One attempt of a Temporal-style activity a run's stage scheduled: an agent turn, a plain
+ * activity, or a child workflow (then `child_run_id` names the child run).
+ */
+export const runActivities = sqliteTable(
+  "run_activities",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    stage_id: text("stage_id").notNull(),
+    activity_name: text("activity_name").notNull(),
+    activity_kind: text("activity_kind").notNull().default("activity"),
+    attempt: integer("attempt").notNull().default(1),
+    status: text("status").notNull().default("scheduled"),
+    worker_id: text("worker_id"),
+    session_id: text("session_id"),
+    child_run_id: text("child_run_id"),
+    idempotency_key: text("idempotency_key"),
+    scheduled_at: text("scheduled_at").notNull(),
+    started_at: text("started_at"),
+    completed_at: text("completed_at"),
+    duration_ms: integer("duration_ms"),
+    input_json: text("input_json").notNull().default("{}"),
+    output_json: text("output_json"),
+    failure_json: text("failure_json"),
+    cost_millicents: integer("cost_millicents").notNull().default(0),
+    created_at: text("created_at").notNull(),
+    updated_at: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("idx_activities_run_stage").on(t.run_id, t.stage_id, t.attempt, t.scheduled_at),
+    index("idx_activities_child").on(t.child_run_id).where(sql`child_run_id IS NOT NULL`),
+    index("idx_activities_run_status").on(t.run_id, t.status),
+  ],
+);
+
+/** Outcome metrics (views, conversion, a score) observed for a run after it shipped, credited to its arm. */
+export const runMetrics = sqliteTable(
+  "run_metrics",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    factory_id: text("factory_id").notNull(),
+    arm_id: text("arm_id").notNull(),
+    metric_key: text("metric_key").notNull(),
+    value: real("value").notNull(),
+    unit: text("unit").notNull(),
+    source: text("source").notNull(),
+    observed_at: text("observed_at").notNull(),
+    lag_hours: real("lag_hours"),
+    tags_json: text("tags_json").notNull().default("{}"),
+  },
+  (t) => [
+    index("idx_metrics_run").on(t.run_id, t.metric_key),
+    index("idx_metrics_factory").on(t.factory_id, t.metric_key),
+  ],
+);
+
+/**
+ * A file a run produced or was given: a stage's output (`final`) or an operator's upload
+ * (`attachment`), stored on local disk or in R2.
+ */
+export const artifacts = sqliteTable(
+  "artifacts",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    filename: text("filename").notNull(),
+    mime_type: text("mime_type").notNull(),
+    backend: text("backend").notNull(),
+    storage_key: text("storage_key").notNull(),
+    uri: text("uri").notNull(),
+    sha256: text("sha256").notNull(),
+    bytes: integer("bytes").notNull(),
+    retention_class: text("retention_class").notNull().default("final"),
+    created_at: text("created_at").notNull(),
+  },
+  (t) => [index("idx_artifacts_run").on(t.run_id)],
+);
+
+/** One W3C trace span per completed stage of a run, exportable as OTLP. */
+export const runSpans = sqliteTable(
+  "run_spans",
+  {
+    id: text("id").primaryKey(),
+    trace_id: text("trace_id").notNull(),
+    span_id: text("span_id").notNull(),
+    parent_span_id: text("parent_span_id"),
+    run_id: text("run_id").notNull(),
+    stage_id: text("stage_id").notNull(),
+    stage_kind: text("stage_kind").notNull(),
+    status: text("status").notNull(),
+    worker_id: text("worker_id"),
+    session_id: text("session_id"),
+    started_at: text("started_at").notNull(),
+    ended_at: text("ended_at"),
+    duration_ms: integer("duration_ms").notNull().default(0),
+    cost_millicents: integer("cost_millicents").notNull().default(0),
+    metadata_json: text("metadata_json").notNull().default("{}"),
+  },
+  (t) => [index("idx_spans_run").on(t.run_id, t.started_at)],
+);
+
+export const controlPlaneTables = {
+  factoryEvents,
+  runEnrichments,
+  runActivities,
+  workflowJournal,
+  approvalGates,
+  workflowSignals,
+  runMetrics,
+  artifacts,
+  runSpans,
+};

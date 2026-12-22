@@ -1,77 +1,16 @@
-// Test-only row builders backed by @tx-agent-kit/testing.
 import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { getTableConfig, SQLiteDialect, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
-import { makeTableFactory } from "@tx-agent-kit/testing";
+import { rowBuilder } from "@tx-agent-kit/testing";
 import type { SignalLimits } from "./durable-workflow";
-import { factory_runs } from "./schema";
-import {
-  approvalGates,
-  artifacts,
-  factoryEvents,
-  runActivities,
-  runEnrichments,
-  runMetrics,
-  runSpans,
-  workflowJournal,
-  workflowSignals,
-} from "./schema.control-plane";
+import { approvalGates, factoryEvents, runEnrichments, runSpans, workflowJournal, workflowSignals } from "./schema";
 
-export const factory_runsFactory = makeTableFactory(factory_runs, {
-  required: ["tenantId"],
-});
-
-export const createFactoryRunsFactory = factory_runsFactory.buildInsert;
-
-export const factoryEventsFactory = makeTableFactory(factoryEvents);
-
-export const createFactoryEventsFactory = factoryEventsFactory.buildInsert;
-
-export const runEnrichmentsFactory = makeTableFactory(runEnrichments);
-
-export const createRunEnrichmentsFactory = runEnrichmentsFactory.buildInsert;
-
-export const runActivitiesFactory = makeTableFactory(runActivities);
-
-export const createRunActivitiesFactory = runActivitiesFactory.buildInsert;
-
-export const workflowJournalFactory = makeTableFactory(workflowJournal);
-
-export const createWorkflowJournalFactory = workflowJournalFactory.buildInsert;
-
-export const approvalGatesFactory = makeTableFactory(approvalGates);
-
-export const createApprovalGatesFactory = approvalGatesFactory.buildInsert;
-
-export const workflowSignalsFactory = makeTableFactory(workflowSignals);
-
-export const createWorkflowSignalsFactory = workflowSignalsFactory.buildInsert;
-export const runMetricsFactory = makeTableFactory(runMetrics);
-
-export const createRunMetricsFactory = runMetricsFactory.buildInsert;
-
-export const artifactsFactory = makeTableFactory(artifacts);
-
-export const createArtifactsFactory = artifactsFactory.buildInsert;
-
-export const runSpansFactory = makeTableFactory(runSpans);
-
-export const createRunSpansFactory = runSpansFactory.buildInsert;
-
-export const testFactories = {
-  "factory_runs": createFactoryRunsFactory,
-  "factory_events": createFactoryEventsFactory,
-  "run_enrichments": createRunEnrichmentsFactory,
-  "run_activities": createRunActivitiesFactory,
-  "workflow_journal": createWorkflowJournalFactory,
-  "approval_gates": createApprovalGatesFactory,
-  "workflow_signals": createWorkflowSignalsFactory,
-  "run_metrics": createRunMetricsFactory,
-  "artifacts": createArtifactsFactory,
-  "run_spans": createRunSpansFactory,
-};
+export const createFactoryEventsFactory = rowBuilder(factoryEvents);
+export const createRunEnrichmentsFactory = rowBuilder(runEnrichments);
+export const createWorkflowJournalFactory = rowBuilder(workflowJournal);
+export const createRunSpansFactory = rowBuilder(runSpans);
 
 /**
  * The control-plane factory_runs table exactly as the migrations leave it (the CREATE TABLE plus

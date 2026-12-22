@@ -1,8 +1,7 @@
 /**
  * Control-plane queue rows. Claim only takes runs whose queue row exists, so whatever enqueues a
  * run first makes sure its intake queue does. Takes the caller's Drizzle handle to join its
- * transaction. The control-plane queues table has no Drizzle definition yet: its name collides
- * with the edge queues scaffold in ./schema.ts (docs/design/control-plane-on-drizzle.md, step 3).
+ * transaction. The queues table has no Drizzle definition yet.
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";

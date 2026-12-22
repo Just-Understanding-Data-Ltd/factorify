@@ -127,16 +127,13 @@ Everything in `verticals/` except the example is git-ignored, so private prompts
 ## Working on Factorify
 
 ```sh
-pnpm test
-pnpm lint
-pnpm type-check
+pnpm check       # types, lint, tests and builds, as CI runs them
 pnpm docs:sync   # regenerate the API reference
 ```
 
 - [Worker and control plane API](docs/WORKER-API.md), also served at `/v1/docs`
 - [Events and instrumentation](docs/INSTRUMENTATION.md)
 - [Architecture](docs/ARCHITECTURE.md) and [Effect conventions](docs/EFFECT.md)
-- [The edge SaaS stack](docs/EDGE-STACK.md) that this repository also contains
 - [AGENTS.md](AGENTS.md), the rules for coding agents working here
 
 ## Licence

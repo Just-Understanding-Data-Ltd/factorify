@@ -15,8 +15,8 @@ const STATE_MACHINE = "packages/domains/factory-runs/src/run-state-machine.ts";
 const LEGACY_RAW_STATUS_WRITERS: ReadonlyArray<string> = [
 ];
 
-const SCANNED_DIRS = ["apps", "packages", "scripts", "verticals"];
-const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", ".turbo", ".wrangler"]);
+const SCANNED_DIRS = ["apps", "packages", "verticals"];
+const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage"]);
 const SOURCE = /\.(?:[cm]?[jt]s|tsx)$/;
 const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 

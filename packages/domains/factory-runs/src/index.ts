@@ -1,6 +1,4 @@
 export * from "./api";
-export * from "./schema";
-export * from "./service";
 export * from "./storage";
 export * from "./metrics";
 export * from "./disk-janitor";

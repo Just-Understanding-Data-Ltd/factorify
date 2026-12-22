@@ -4,28 +4,23 @@
   "version": "0.1.0",
   "type": "module",
   "sideEffects": false,
-  "scripts": {
-    "cli": "pnpm -w cli"
-  },
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/api.ts",
     "./schema": "./src/schema.ts",
-    "./testing": "./src/testing.ts",
-    "./schema.control-plane": "./src/schema.control-plane.ts"
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "effect": "catalog:",
-    "drizzle-orm": "catalog:",
-    "@tx-agent-kit/query": "workspace:*",
+    "@tx-agent-kit/annotations": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
-    "@tx-agent-kit/annotations": "workspace:*"
+    "drizzle-orm": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/testing": "workspace:*",
-    "@tx-agent-kit/hosts": "workspace:*",
+    "@tx-agent-kit/bandit-arms": "workspace:*",
     "@tx-agent-kit/factories": "workspace:*",
+    "@tx-agent-kit/hosts": "workspace:*",
     "@tx-agent-kit/rubrics": "workspace:*",
-    "@tx-agent-kit/bandit-arms": "workspace:*"
+    "@tx-agent-kit/testing": "workspace:*"
   }
 }

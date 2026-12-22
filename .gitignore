@@ -1,25 +1,17 @@
 node_modules/
 .env
-.dev.vars*
-.wrangler/
 dist/
 state/
 coverage/
-playwright-report/
-test-results/
 *.tsbuildinfo
 
 .DS_Store
 
-# Generated review screenshots belong in local state.
-/docs/evidence/
-
 .worktrees/
 .tx/*
 !.tx/config.toml
-*.database-next
 
-# Private vertical plugins & local secrets/state (keep Factorify core 100% generic)
+# Private vertical plugins & local secrets/state (keep Factorify core generic)
 verticals/*
 !verticals/example/
 !verticals/README.md

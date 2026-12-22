@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/node-sqlite";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { workerHeartbeats, workers } from "./schema.control-plane";
+import { workerHeartbeats, workers } from "./schema";
 import { createWorkerHeartbeatsFactory, createWorkersFactory } from "./testing";
 import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds, workerStatus } from "./worker-registry";
 

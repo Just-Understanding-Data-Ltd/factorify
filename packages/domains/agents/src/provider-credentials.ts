@@ -8,7 +8,7 @@ import { and, asc, desc, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { AGENT_PROVIDERS } from "./providers";
-import { providerCredentials, providerOAuthFlows } from "./schema.control-plane";
+import { providerCredentials, providerOAuthFlows } from "./schema";
 
 type ProviderCredentialRow = typeof providerCredentials.$inferSelect;
 type ProviderOAuthFlowRow = typeof providerOAuthFlows.$inferSelect;

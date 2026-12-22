@@ -48,7 +48,7 @@ import { planRunReset } from "./run-reset";
 import { isPlannedRun, reviewRewindTarget } from "./run-version-pin";
 import { neighbourStages, recordStageDone } from "./stage-progress";
 import { TERMINAL_RUN_STATUSES, transitionEvents } from "./run-state-machine";
-import { approvalGates, workflowJournal, workflowSignals } from "./schema.control-plane";
+import { approvalGates, workflowJournal, workflowSignals } from "./schema";
 import { forgetStageResults, supersedeApprovalGate } from "./stale-run-work";
 
 export type WorkflowSignal = typeof workflowSignals.$inferSelect;

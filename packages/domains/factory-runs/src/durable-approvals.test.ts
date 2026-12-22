@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeDurableWorkflow, type DurableWorkflow, type GateVerdict } from "./durable-workflow";
 import { RUN_STATUSES } from "./run-state-machine";
-import { workflowJournal } from "./schema.control-plane";
+import { workflowJournal } from "./schema";
 import { codeOf, createWorkflowJournalFactory, openDurableWorkflowDb, runState, seedRun, signalLimits } from "./testing";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);

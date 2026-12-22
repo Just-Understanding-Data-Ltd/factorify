@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 
-const SCANNED_ROOTS = ["apps", "packages", "scripts"] as const;
+const SCANNED_ROOTS = ["apps", "packages", "verticals"] as const;
 
 const SCANNED_EXTENSIONS = new Set([
   ".ts",
@@ -21,11 +21,6 @@ const SCANNED_EXTENSIONS = new Set([
 const IGNORED_DIRS = new Set([
   "node_modules",
   "dist",
-  ".wrangler",
-  "migrations",
-  "generated",
-  "bones",
-  "state",
 ]);
 
 const ACCOUNT_ID_CONTEXT =
@@ -57,10 +52,6 @@ function isPlaceholderHex32(hex: string): boolean {
   return false;
 }
 
-function isWranglerConfig(path: string): boolean {
-  return /(?:^|\/)wrangler[^/]*\.(?:jsonc?|toml)$/.test(path);
-}
-
 /**
  * Inspect a single source/config file for hardcoded Cloudflare 32-char hex
  * `account_id` literals or live provider secret tokens.
@@ -71,8 +62,6 @@ export function checkFileForHardcodedSecrets(
 ): string[] {
   const failures: string[] = [];
   const lines = content.split("\n");
-  const isScriptsOrWrangler =
-    path.startsWith("scripts/") || isWranglerConfig(path);
 
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? "";
@@ -94,9 +83,9 @@ export function checkFileForHardcodedSecrets(
       const windowStart = Math.max(0, index - 5);
       const windowEnd = Math.min(lines.length, index + 2);
       const nearby = lines.slice(windowStart, windowEnd).join("\n");
-      if (isScriptsOrWrangler || ACCOUNT_ID_CONTEXT.test(nearby)) {
+      if (ACCOUNT_ID_CONTEXT.test(nearby)) {
         failures.push(
-          `${path}:${lineNumber}: hardcoded Cloudflare account_id literal "${literal}" is forbidden (read CLOUDFLARE_ACCOUNT_ID from env or wrangler config)`,
+          `${path}:${lineNumber}: hardcoded Cloudflare account_id literal "${literal}" is forbidden (read CLOUDFLARE_ACCOUNT_ID from env)`,
         );
       }
     }
@@ -128,8 +117,8 @@ async function collectFiles(
 }
 
 /**
- * Scan repository source and scripts for hardcoded Cloudflare account IDs
- * and live secrets, excluding tests, migrations, and generated artifacts.
+ * Scan the source and the example vertical for hardcoded Cloudflare account IDs and live secrets,
+ * excluding tests.
  */
 export async function scanHardcodedSecrets(root: string): Promise<string[]> {
   const files: string[] = [];

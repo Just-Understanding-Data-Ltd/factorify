@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { artifacts } from "./schema.control-plane";
+import { artifacts } from "./schema";
 
 export type RunArtifact = typeof artifacts.$inferSelect;
 

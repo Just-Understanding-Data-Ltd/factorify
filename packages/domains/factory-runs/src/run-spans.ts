@@ -7,7 +7,7 @@ import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { deriveW3cTraceId } from "./instrumentation";
-import { runSpans } from "./schema.control-plane";
+import { runSpans } from "./schema";
 
 export type RunSpan = typeof runSpans.$inferSelect;
 

@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeBenchmarks } from "@tx-agent-kit/factories";
-import { controlPlaneSchema } from "@tx-agent-kit/db";
+import { controlPlaneSchema } from "../db/schema";
 import {
   createBenchmarkCasesFactory,
   createBenchmarkRunsFactory,

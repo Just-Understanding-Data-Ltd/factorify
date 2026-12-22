@@ -6,207 +6,68 @@ import rule from "./import-boundaries.mjs";
 RuleTester.describe = describe;
 RuleTester.it = it;
 const root = process.cwd();
-const service = resolve(root, "packages/domains/notes/src/service.ts");
-const schema = resolve(root, "packages/domains/notes/src/schema.ts");
-const browser = resolve(root, "apps/web/src/page.tsx");
-const db = resolve(root, "packages/db/src/control.ts");
-const app = resolve(root, "apps/api/src/handler.ts");
-const appTest = resolve(root, "apps/api/src/handler.test.ts");
-const workbench = resolve(root, "apps/workbench/src/domain/types.ts");
-const controlPlane = resolve(root, "apps/control-plane/src/index.ts");
-const domainError = [{ messageId: "domain" }];
+const domain = resolve(root, "packages/domains/queues/src/service.ts");
+const domainTest = resolve(root, "packages/domains/queues/src/service.test.ts");
+const useCase = resolve(root, "packages/application/src/control-plane/use-cases/queues.ts");
+const app = resolve(root, "apps/control-plane/src/index.ts");
+const appTest = resolve(root, "apps/control-plane/src/index.test.ts");
+const browser = resolve(root, "apps/workbench/src/domain/types.ts");
+
+const reported = (messageId: string, filename: string, imports: ReadonlyArray<string>) =>
+  imports.map((code) => ({ filename, code, errors: [{ messageId }] }));
 
 new RuleTester({ cwd: root }).run("import-boundaries", rule, {
   valid: [
-    {
-      filename: resolve(root, "packages/application/src/example.test.ts"),
-      code: "import { testFactories } from '@tx-agent-kit/auth/testing';",
-    },
-    {
-      filename: service,
-      code: "import { Email } from '@tx-agent-kit/email'; import { notes } from './schema';",
-    },
-    {
-      filename: service,
-      code: "import { Database } from '@tx-agent-kit/runtime';",
-    },
-    {
-      filename: schema,
-      code: "export { emailSends } from '@tx-agent-kit/email/schema';",
-    },
-    {
-      filename: db,
-      code: "import { controlTables } from '@tx-agent-kit/email/schema';",
-    },
-    {
-      filename: db,
-      code: "import { internalTables } from '@tx-agent-kit/auth/schema.internal';",
-    },
-    {
-      filename: db,
-      code: "import { controlPlaneTables } from '@tx-agent-kit/factories/schema.control-plane';",
-    },
-    {
-      filename: service,
-      code: "import { compileListQuery } from '@tx-agent-kit/query/drizzle';",
-    },
-    {
-      filename: resolve(root, "scripts/worktree/context.ts"),
-      code: "import { availablePortPromise } from '@tx-agent-kit/local-runtime/state'; import { causeCode } from '@tx-agent-kit/local-runtime/errors';",
-    },
-    {
-      filename: resolve(root, "packages/domains/notes/src/api.ts"),
-      code: "import { AppHttpErrors } from '@tx-agent-kit/runtime/errors';",
-    },
-    {
-      filename: browser,
-      code: "import { Effect } from 'effect'; import * as UI from 'effect/ui'; import { DevTools } from '@effect/ui-devtools';",
-    },
-    {
-      filename: browser,
-      code: "import { EdgeApi } from '@tx-agent-kit/application/api'; import { Filter } from '@tx-agent-kit/query'; import { APP_NAME } from '@tx-agent-kit/config';",
-    },
-    {
-      filename: browser,
-      code: "import { AppHttpErrors } from '@tx-agent-kit/runtime/errors'; import { canonicalJson } from '@tx-agent-kit/runtime/json'; import { isLocalhostUrl } from '@tx-agent-kit/runtime/url';",
-    },
-    {
-      filename: resolve(root, "apps/workbench/src/domain/types.ts"),
-      code: "import { AttachmentRefSchema } from '@tx-agent-kit/application/control-plane/schemas';",
-    },
-    {
-      filename: browser,
-      code: "const fixture = 'import { db } from drizzle-orm/d1';",
-    },
-    // Apps reach domains through the application layer and its public subpaths.
-    {
-      filename: app,
-      code: "import { createApplication } from '@tx-agent-kit/application'; import { QueuesListQuery } from '@tx-agent-kit/application/api'; import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';",
-    },
-    // Infrastructure packages are not domains.
-    {
-      filename: app,
-      code: "import { run } from '@tx-agent-kit/runtime'; import { publicPages } from '@tx-agent-kit/config'; import { Filter } from '@tx-agent-kit/query'; import { causeCode } from '@tx-agent-kit/local-runtime/errors';",
-    },
-    // App tests may build rows with a domain's /testing factories.
-    {
-      filename: appTest,
-      code: "import { createMeteredActionsFactory } from '@tx-agent-kit/credits/testing';",
-    },
-    {
-      filename: workbench,
-      code: "import { WorkflowDetailViewConfigSchema } from '@tx-agent-kit/application/control-plane/schemas';",
-    },
-    // The control-plane catalog and its client are browser-safe, and an app may import them too.
-    {
-      filename: workbench,
-      code: "import { controlPlaneCatalog, makeControlPlaneClient } from '@tx-agent-kit/application/control-plane/catalog';",
-    },
-    {
-      filename: app,
-      code: "import { controlPlaneContracts } from '@tx-agent-kit/application/control-plane/catalog';",
-    },
+    { filename: domain, code: "import { makeAudit } from '@tx-agent-kit/audit'; import { queues } from './schema';" },
+    { filename: domain, code: "import { workers } from '@tx-agent-kit/hosts/schema'; import { StagePlan } from '@tx-agent-kit/factories/api';" },
+    { filename: domain, code: "import { describeSqliteFailure } from '@tx-agent-kit/runtime';" },
+    { filename: domainTest, code: "import { rowBuilder } from '@tx-agent-kit/testing'; import { createWorkersFactory } from '@tx-agent-kit/hosts/testing'; import { seed } from './testing';" },
+    { filename: resolve(root, "packages/domains/queues/src/testing.ts"), code: "import { rowBuilder } from '@tx-agent-kit/testing';" },
+    { filename: useCase, code: "import { makeQueues } from '@tx-agent-kit/queues'; import { queues } from '@tx-agent-kit/queues/schema';" },
+    { filename: app, code: "import { makeEventBus } from '@tx-agent-kit/application/control-plane'; import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';" },
+    { filename: app, code: "import { controlPlaneCatalog } from '@tx-agent-kit/application/control-plane/catalog'; import { config } from '@tx-agent-kit/config';" },
+    { filename: appTest, code: "import { signWebhookPayload } from '@tx-agent-kit/factories/testing';" },
+    { filename: browser, code: "import { Effect } from 'effect'; import { AttachmentRefSchema } from '@tx-agent-kit/application/control-plane/schemas'; import { makeControlPlaneClient } from '@tx-agent-kit/application/control-plane/catalog';" },
+    { filename: browser, code: "const text = 'import { db } from drizzle-orm';" },
   ],
   invalid: [
-    ...[
-      "import { QueuesListQuery } from '@tx-agent-kit/queues/api';",
+    ...reported("domain", app, [
       "import { putR2Buffer } from '@tx-agent-kit/factory-runs';",
-      "import type { OutboxMessage } from '@tx-agent-kit/outbox';",
-      "export { NativeJobSchema } from '@tx-agent-kit/native-jobs';",
+      "import type { StagePlan } from '@tx-agent-kit/factories/api';",
+      "export { queues } from '@tx-agent-kit/queues/schema';",
       "const agents = import('@tx-agent-kit/agents');",
       "import { queues } from '../../../packages/domains/queues/src/schema';",
-    ].map((code) => ({ filename: app, code, errors: domainError })),
-    {
-      filename: appTest,
-      code: "import { user } from '@tx-agent-kit/auth';",
-      errors: domainError,
-    },
-    {
-      filename: controlPlane,
-      code: "import { makeWorkflowSchedules } from '@tx-agent-kit/factories';",
-      errors: domainError,
-    },
-    ...[
-      "import { CreditsApi } from '@tx-agent-kit/credits/api';",
-      "import { WorkflowDetailViewConfigSchema } from '@tx-agent-kit/factories/api';",
-    ].map((code) => ({ filename: workbench, code, errors: domainError })),
-    {
-      filename: browser,
-      code: "import { CreditsApi } from '@tx-agent-kit/credits/api';",
-      errors: domainError,
-    },
-    ...[
+    ]),
+    ...reported("domain", appTest, ["import { makeAudit } from '@tx-agent-kit/audit';"]),
+    ...reported("domain", browser, ["import { StagePlan } from '@tx-agent-kit/factories/api';"]),
+    ...reported("client", browser, [
       "import { sha256Hex } from '@tx-agent-kit/application/control-plane/worker';",
-      "import { makeControlPlaneStore } from '@tx-agent-kit/application/control-plane';",
-      "import { Database } from '@tx-agent-kit/runtime';",
-    ].map((code) => ({ filename: workbench, code, errors: [{ messageId: "client" }] })),
-    ...[
-      "import { x } from './testing';",
-      "export * from './edge.faker';",
-      "const x=import('./edge.msw');",
-    ].map((code) => ({ filename: service, code, errors: 1 })),
-    {
-      filename: service,
-      code: "import { testFactories } from '@tx-agent-kit/auth/testing';",
-      errors: 1,
-    },
-    {
-      filename: service,
-      code: "import { secrets } from '@tx-agent-kit/auth/schema.internal';",
-      errors: 1,
-    },
-    {
-      filename: resolve(root, "scripts/worktree/context.ts"),
-      code: "import { ProcessSupervisor } from '@tx-agent-kit/local-runtime/process';",
-      errors: 1,
-    },
-    ...[
-      "export { Email } from '@tx-agent-kit/email/src/service';",
-      "import { x } from '../../email/src/schema';",
-      "const x = import('@tx-agent-kit/email/src/schema');",
-      "type X = import('@tx-agent-kit/email/src/service').Email;",
-      "const x = require('@tx-agent-kit/email/src/service');",
-      "import x = require('@tx-agent-kit/email/src/service');",
-      "export * from '@tx-agent-kit/email/src/service';",
-      "const x = import(`@tx-agent-kit/email/src/service`);",
-      "import { x } from '../../../../runtime/src/index';",
-    ].map((code) => ({ filename: service, code, errors: 1 })),
-    {
-      filename: service,
-      code: "import { Application } from '@tx-agent-kit/application';",
-      errors: 1,
-    },
-    {
-      filename: schema,
-      code: "import { Database } from '@tx-agent-kit/runtime';",
-      errors: 1,
-    },
-    {
-      filename: resolve(root, "packages/domains/notes/src/schema.control-plane.ts"),
-      code: "import { Database } from '@tx-agent-kit/runtime';",
-      errors: 1,
-    },
-    {
-      filename: resolve(root, "packages/application/src/control-plane/example.ts"),
-      code: "import { workflowSchedules } from '@tx-agent-kit/factories/schema.control-plane';",
-      errors: 1,
-    },
-    {
-      filename: db,
-      code: "import { controlTables } from '@tx-agent-kit/email';",
-      errors: 1,
-    },
-    ...[
-      "import { Email } from '@tx-agent-kit/email';",
-      "import { Email } from '@tx-agent-kit/email/schema';",
-      "import { Secrets } from '@tx-agent-kit/auth/schema.internal';",
-      "import { Application } from '@tx-agent-kit/application';",
-      "import { Database } from '@tx-agent-kit/runtime';",
-      "import { controlSchema } from '@tx-agent-kit/db';",
+      "import { makeEventBus } from '@tx-agent-kit/application/control-plane';",
+      "import { describeSqliteFailure } from '@tx-agent-kit/runtime';",
       "import { eq } from 'drizzle-orm';",
-      "const db = import('drizzle-orm/d1');",
-      "import { run } from '../../../packages/application/src/index';",
-      "import { compileListQuery } from '@tx-agent-kit/query/drizzle';",
-    ].map((code) => ({ filename: browser, code, errors: 1 })),
+      "const db = import('drizzle-orm/node-sqlite');",
+    ]),
+    ...reported("testing", domain, [
+      "import { seed } from './testing';",
+      "import { rowBuilder } from '@tx-agent-kit/testing';",
+      "import { createWorkersFactory } from '@tx-agent-kit/hosts/testing';",
+    ]),
+    ...reported("upward", domain, [
+      "import { makeEventBus } from '@tx-agent-kit/application/control-plane';",
+      "import { controlPlaneCatalog } from '@tx-agent-kit/application/control-plane/catalog';",
+    ]),
+    ...reported("private", domain, [
+      "export { workers } from '@tx-agent-kit/hosts/src/service';",
+      "type Host = import('@tx-agent-kit/hosts/src/service').Host;",
+      "const hosts = require('@tx-agent-kit/hosts/src/service');",
+      "import hosts = require('@tx-agent-kit/hosts/src/service');",
+      "const hosts = import(`@tx-agent-kit/hosts/src/service`);",
+    ]),
+    ...reported("private", app, ["import { store } from '@tx-agent-kit/application/control-plane/db/sqlite';"]),
+    ...reported("relative", domain, [
+      "import { workers } from '../../hosts/src/schema';",
+      "import { describeSqliteFailure } from '../../../runtime/src/index';",
+    ]),
+    ...reported("relative", useCase, ["import { queues } from '../../../../domains/queues/src/schema';"]),
   ],
 });

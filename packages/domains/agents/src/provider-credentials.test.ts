@@ -5,7 +5,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeProviderCredentials, type ProviderSecretsCipher } from "./provider-credentials";
-import { providerCredentials, providerOAuthFlows } from "./schema.control-plane";
+import { providerCredentials, providerOAuthFlows } from "./schema";
 import { createProviderOAuthFlowsFactory } from "./testing";
 
 // The control plane creates these tables with hand-written DDL that drizzle-parity.test.ts holds

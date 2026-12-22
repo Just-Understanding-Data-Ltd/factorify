@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { approvalGates, workflowJournal, workflowSignals } from "./schema.control-plane";
+import { approvalGates, workflowJournal, workflowSignals } from "./schema";
 
 /**
  * Forget the journalled results of these stages of a run, so the resumed run executes them again.

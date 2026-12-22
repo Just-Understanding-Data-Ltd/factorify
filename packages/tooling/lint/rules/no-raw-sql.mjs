@@ -10,10 +10,8 @@ export const SQL_STATEMENT =
 /**
  * Database access goes through Drizzle tables and services owned by a domain. Outside
  * packages/domains/<owner>/src there is no SQLite driver and no hand-written SQL, so there are no
- * hand-decoded rows either. The database drivers (packages/runtime/src/providers) and migration
- * tooling (scripts) are infrastructure and exempt. Modules still on hand-written SQL are listed in
- * the rule's `legacy` option until they move to Drizzle; no-raw-sql-legacy.test.ts keeps that list
- * shrinking.
+ * hand-decoded rows either. Modules still on hand-written SQL are listed in the rule's `legacy`
+ * option until they move to Drizzle; no-raw-sql-legacy.test.ts keeps that list shrinking.
  * @type {import('../types.ts').Rule}
  */
 const rule = {
@@ -44,10 +42,7 @@ const rule = {
       legacy.has(path) ||
       /\.test\.[cm]?tsx?$/.test(path) ||
       path.endsWith("/testing.ts") ||
-      path.startsWith("packages/tooling/") ||
-      // Database infrastructure, not application code: the drivers and the migration tooling.
-      path.startsWith("packages/runtime/src/providers/") ||
-      path.startsWith("scripts/")
+      path.startsWith("packages/tooling/")
     )
       return {};
 

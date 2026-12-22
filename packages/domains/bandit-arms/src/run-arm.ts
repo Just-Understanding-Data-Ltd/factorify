@@ -1,10 +1,9 @@
 /**
  * The arm a generated run (schedule, webhook, queue push, child run) uses, and the config it
  * carries so the worker applies that arm's treatment, plus the arm reads and the promotion that
- * benchmarks need. Takes the caller's Drizzle handle to join its transaction. The control-plane
- * bandit_arms table has no Drizzle definition yet: its name collides with the edge bandit_arms
- * scaffold in ./schema.ts (docs/design/control-plane-on-drizzle.md, step 4), so rows are read with
- * parameterised Drizzle `sql` and decoded with a schema.
+ * benchmarks need. Takes the caller's Drizzle handle to join its transaction. The bandit_arms
+ * table has no Drizzle definition yet, so rows are read with parameterised Drizzle `sql` and
+ * decoded with a schema.
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";

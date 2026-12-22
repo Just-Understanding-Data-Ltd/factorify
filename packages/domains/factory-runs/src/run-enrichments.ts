@@ -8,7 +8,7 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { findSimilarOutputs, type SimilarityCandidate, type SimilarityMatch } from "./enrichment";
-import { runEnrichments } from "./schema.control-plane";
+import { runEnrichments } from "./schema";
 
 export type RunEnrichment = typeof runEnrichments.$inferSelect;
 

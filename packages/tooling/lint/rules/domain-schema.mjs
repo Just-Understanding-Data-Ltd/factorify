@@ -2,7 +2,7 @@
 import { fileContext, memberName, staticString } from "../context.mjs";
 
 const ALLOWED_SCHEMA_PATH =
-  /^packages\/domains\/[^/]+\/src\/schema(?:\.internal|\.control-plane)?\.ts$/;
+  /^packages\/domains\/[^/]+\/src\/schema\.ts$/;
 
 /** @type {import('../types.ts').Rule} */
 const rule = {
@@ -11,11 +11,11 @@ const rule = {
     schema: [],
     docs: {
       description:
-        "Declare named Drizzle tables only in their domain's schema.ts, schema.internal.ts or schema.control-plane.ts.",
+        "Declare named Drizzle tables only in their domain's schema.ts.",
     },
     messages: {
       location:
-        "Declare tables in packages/domains/<owner>/src/schema.ts, schema.internal.ts or schema.control-plane.ts.",
+        "Declare tables in packages/domains/<owner>/src/schema.ts.",
       name: "Table names must be string literals for ownership verification.",
     },
   },
@@ -27,11 +27,7 @@ const rule = {
     for (const node of context.sourceCode.ast.body) {
       if (
         node.type !== "ImportDeclaration" ||
-        ![
-          "drizzle-orm/sqlite-core",
-          "drizzle-orm/pg-core",
-          "@tx-agent-kit/runtime/schema",
-        ].includes(staticString(node.source) ?? "")
+        staticString(node.source) !== "drizzle-orm/sqlite-core"
       )
         continue;
       for (const binding of node.specifiers) {
@@ -39,11 +35,9 @@ const rule = {
           namespaces.add(binding.local.name);
         if (
           binding.type === "ImportSpecifier" &&
-          ["sqliteTable", "pgTable", "table"].includes(
-            binding.imported.type === "Identifier"
-              ? binding.imported.name
-              : binding.imported.value,
-          )
+          (binding.imported.type === "Identifier"
+            ? binding.imported.name
+            : binding.imported.value) === "sqliteTable"
         )
           factories.add(binding.local.name);
       }
@@ -56,9 +50,7 @@ const rule = {
           (callee.type === "MemberExpression" &&
             callee.object.type === "Identifier" &&
             namespaces.has(callee.object.name) &&
-            ["sqliteTable", "pgTable", "table"].includes(
-              memberName(callee) ?? "",
-            ));
+            memberName(callee) === "sqliteTable");
         if (!factory) return;
         if (!ALLOWED_SCHEMA_PATH.test(path))
           context.report({ node, messageId: "location" });

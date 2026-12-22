@@ -6,21 +6,15 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./api": "./src/api.ts",
     "./schema": "./src/schema.ts",
-    "./testing": "./src/testing.ts",
-    "./schema.control-plane": "./src/schema.control-plane.ts"
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "effect": "catalog:",
+    "@tx-agent-kit/runtime": "workspace:*",
     "drizzle-orm": "catalog:",
-    "@tx-agent-kit/query": "workspace:*",
-    "@tx-agent-kit/runtime": "workspace:*"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@tx-agent-kit/testing": "workspace:*"
-  },
-  "scripts": {
-    "cli": "pnpm -w cli"
   }
 }

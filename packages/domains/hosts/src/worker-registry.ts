@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
-import { workerHeartbeats, workers } from "./schema.control-plane";
+import { workerHeartbeats, workers } from "./schema";
 
 export type Worker = typeof workers.$inferSelect;
 export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;

@@ -13,12 +13,13 @@
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --external:node:* --outfile=dist/control-plane.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
     "@tx-agent-kit/application": "workspace:*",
     "@tx-agent-kit/config": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.27.1",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@tx-agent-kit/factories": "workspace:*"
+    "@tx-agent-kit/factories": "workspace:*",
+    "esbuild": "^0.27.0"
   }
 }

@@ -20,7 +20,7 @@ import { ATTEMPT_ACTIVITY_KIND, holdsRunLease } from "./run-attempts";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { isTerminalRunStatus, type ParentClosePolicy } from "./run-state-machine";
 import { pinRunManifest } from "./run-version-pin";
-import { runActivities } from "./schema.control-plane";
+import { runActivities } from "./schema";
 
 export type RunActivity = typeof runActivities.$inferSelect;
 

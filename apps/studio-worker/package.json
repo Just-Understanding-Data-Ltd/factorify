@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@tx-agent-kit/application": "workspace:*",
-    "@tx-agent-kit/config": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@factorify/control-plane": "workspace:*"
+    "@factorify/control-plane": "workspace:*",
+    "esbuild": "^0.27.0"
   }
 }
