@@ -1,9 +1,10 @@
 /** The worker as a service: everything it needs comes from its environment and the plugin files on its disk. */
 import { hostname } from "node:os";
 import { resolve } from "node:path";
+import { r2FromEnv } from "@tx-agent-kit/config";
 import { createWorker, loadWorkflows, mediaFromEnv } from "@tx-agent-kit/worker";
 import { Effect, Exit, Fiber, Option } from "effect";
-import { lanesFromEnv, r2FromEnv, workerNumbersFromEnv } from "./settings";
+import { lanesFromEnv, workerNumbersFromEnv } from "./settings";
 
 const main = (env: Readonly<Record<string, string | undefined>>): Effect.Effect<void> =>
   Effect.gen(function* () {
