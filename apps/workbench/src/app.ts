@@ -206,7 +206,7 @@ export const App = Html.component({
             onNavigate: (route) => AppMsg.Navigate({ route }),
             content: RouteContent(h, { props: { route: model.route } }),
           }),
-          Toaster(h, toastProvider, { closeButton: true }),
+          Toaster(h, toastProvider),
         ),
     });
   },

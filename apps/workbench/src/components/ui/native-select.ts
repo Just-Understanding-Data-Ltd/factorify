@@ -1,11 +1,7 @@
 import type { Html } from "effect/ui/html"
 import { Icon } from "@wb/lib/icon"
-import { cn } from "@wb/lib/utils"
+import { type ClassOption, cn } from "@wb/lib/utils"
 import { ChevronDownIcon } from "@wb/lib/icons"
-
-interface ClassOption {
-  readonly class?: string | undefined
-}
 
 /**
  * The browser's own `<select>`, styled as shadcn/ui's. The value lives in your

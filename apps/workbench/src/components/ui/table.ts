@@ -1,16 +1,11 @@
 import type { Html } from "effect/ui/html"
-import { cn } from "@wb/lib/utils"
-
-interface ClassOption {
-  readonly class?: string | undefined
-  readonly containerClass?: string | undefined
-}
+import { type ClassOption, cn } from "@wb/lib/utils"
 
 /**
  * Bounded enterprise table container: never exceeds desktop viewport width or height,
  * scrolls cleanly inside its frame, and pairs with sticky TableHeader.
  */
-export const Table = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
+export const Table = <Msg>(h: Html.H<Msg>, options: ClassOption & { readonly containerClass?: string | undefined } = {}) =>
   h.table
     .class(cn("w-full max-w-full caption-bottom text-xs sm:text-sm", options.class))
     .attr("data-slot", "table")

@@ -1,9 +1,5 @@
 import type { Html } from "effect/ui/html"
-import { cn } from "@wb/lib/utils"
-
-interface ClassOption {
-  readonly class?: string | undefined
-}
+import { type ClassOption, cn } from "@wb/lib/utils"
 
 /** An empty state: `Empty(h).children(EmptyHeader(h).children(...), EmptyContent(h).children(...))`. */
 export const Empty = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
