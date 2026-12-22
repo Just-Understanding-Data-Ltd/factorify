@@ -27,7 +27,10 @@ export const runProcess = (run: {
 }): Effect.Effect<ProcessEnd | null> =>
   Effect.callback<ProcessEnd | null>((resume) => {
     let killTimer: ReturnType<typeof setTimeout> | undefined;
+    // Once only: an abort is also an interruption, and a second SIGTERM would kill what the first one made the
+    // program start, such as a script's own clean-up.
     const stopChild = (child: ChildProcess) => {
+      if (killTimer !== undefined) return;
       const signalGroup = (sig: NodeJS.Signals) => {
         try {
           if (child.pid !== undefined) process.kill(-child.pid, sig);
@@ -36,7 +39,7 @@ export const runProcess = (run: {
         }
       };
       signalGroup("SIGTERM");
-      killTimer ??= setTimeout(() => signalGroup("SIGKILL"), AGENT_KILL_GRACE_MS);
+      killTimer = setTimeout(() => signalGroup("SIGKILL"), AGENT_KILL_GRACE_MS);
     };
 
     // The lease can be lost just before this point: never start the program then.

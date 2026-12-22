@@ -1,5 +1,5 @@
 /** A whole worker against a fake control plane, with the workflow engine replaced by what each test does. */
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workflow } from "@tx-agent-kit/sdk";
@@ -8,7 +8,7 @@ import type { WorkflowRef } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
-import { type FakeAnswer, fakeControlPlanes } from "./test-support";
+import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support";
 
 const fake = fakeControlPlanes();
 const workers: Array<Fiber.Fiber<never, { readonly message: string }>> = [];
@@ -77,7 +77,7 @@ const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
     }, engine ?? (() => Effect.succeed({ end: "finished", status: "passed" }))).run(),
   );
   workers.push(worker);
-  await vi.waitFor(() => expect(started ?? worker.pollUnsafe()).toBeDefined());
+  await vi.waitFor(() => expect(started ?? worker.pollUnsafe()).toBeDefined(), { timeout: 4_000 });
   return { cp, worker, started, stop: () => Effect.runPromise(Fiber.interrupt(worker)), until: (check: () => void) => vi.waitFor(check, { timeout: 4_000 }) };
 };
 
@@ -223,9 +223,12 @@ describe("a run of a typed workflow", () => {
 
   it("is handed back when the worker stops: its programs end, and its spend is reported after the lease is released", async () => {
     const dir = tempDir();
-    const program = join(dir, "program");
-    writeFileSync(program, `#!/bin/sh\ntrap 'touch "${dir}/stopped"; exit 0' TERM\nprintf '{"costMillicents":15}'\ntouch "${dir}/up"\nwhile :; do sleep 0.05; done\n`);
-    chmodSync(program, 0o755);
+    const program = fakeProgram(dir, "program", [
+      `trap 'touch "${dir}/stopped"; exit 0' TERM`,
+      `printf '{"costMillicents":15}'`,
+      `touch "${dir}/up"`,
+      "while :; do sleep 0.05; done",
+    ]);
     const { cp, stop, until } = await shift({ jobs: [job("run_a")], engine: paidStep(Effect.never, "voice", [program]) });
     await until(() => expect(existsSync(join(dir, "up"))).toBe(true));
     await stop();

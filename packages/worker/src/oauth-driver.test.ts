@@ -1,9 +1,10 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
+import { fakeProgram } from "./test-support";
 
 describe("worker OAuth manager", () => {
   // spawn throws synchronously for an invalid binary path, which escaped pollAndDrive as a
@@ -55,8 +56,7 @@ describe("provider sign-in status probe", () => {
         ["agy", "echo 'agy 1.2.3'"],
         ["claude", "exit 1"],
       ] as const) {
-        writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
-        chmodSync(join(dir, name), 0o755);
+        fakeProgram(dir, name, [body]);
       }
       vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
       vi.stubEnv("HOME", dir);

@@ -1,7 +1,24 @@
-/** A control plane that answers as a test tells it, and remembers what the worker sent. */
+/** What the worker's tests share: programs that stand in for real ones, and a control plane that answers as told. */
+import { symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Schema } from "effect";
 import { afterEach } from "vitest";
+
+const RUNS_THE_SCRIPT_BESIDE_IT = fileURLToPath(new URL("./fake-program.sh", import.meta.url));
+
+/**
+ * Put a program called `name` in `folder` that carries out these lines of sh, and answer with its path.
+ * macOS examines every new executable file before it first runs, which takes seconds on a busy machine.
+ * So the executable is always the same file, and only the script it reads is new.
+ */
+export const fakeProgram = (folder: string, name: string, lines: ReadonlyArray<string>): string => {
+  const path = join(folder, name);
+  writeFileSync(`${path}.sh`, lines.join("\n"));
+  symlinkSync(RUNS_THE_SCRIPT_BESIDE_IT, path);
+  return path;
+};
 
 export interface FakeAnswer {
   readonly status?: number;

@@ -1,5 +1,5 @@
 /** The tools of a workflow's steps against a real control plane, with small programs for commands and agents. */
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
 import type { StepTools } from "@tx-agent-kit/sdk";
@@ -11,6 +11,7 @@ import { makeControlPlaneClient } from "./client";
 import { makeLaneKeeper } from "./lane-keeper";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
+import { fakeProgram } from "./test-support";
 
 const { boot, tempDir } = testServers();
 const folders: Array<string> = [];
@@ -84,11 +85,7 @@ const node = (body: string) => [process.execPath, "-e", `const fs=require("node:
 /** A `claude` that takes a while, then answers with the question it was given, in a conversation of its own. */
 const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s","result":"Answer to: %s"}\\n' "$$" "$q"`): string => {
   const bin = tempDir();
-  writeFileSync(
-    join(bin, "claude"),
-    ["#!/bin/sh", 'if [ "$1" = "auth" ]; then exit 1; fi', "q=$(cat)", `printf '%s\\n' "$*" >> "${bin}/calls"`, "sleep 0.2", script].join("\n"),
-  );
-  chmodSync(join(bin, "claude"), 0o755);
+  fakeProgram(bin, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', "q=$(cat)", `printf '%s\\n' "$*" >> "${bin}/calls"`, "sleep 0.2", script]);
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   return join(bin, "calls");
 };
