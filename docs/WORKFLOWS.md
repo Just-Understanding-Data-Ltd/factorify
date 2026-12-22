@@ -94,7 +94,7 @@ Costs count towards the run's spend even when the step then fails. A command rep
 
 ## Typed values from step to step
 
-A step's result has the type its handler returns, so the next step is checked against it. Write each stage as a function and what it needs is in its parameters:
+A step's result has the type its handler returns, so the next step is checked against it. Write each step as a function and what it needs is in its parameters:
 
 ```ts
 const Facts = Schema.Struct({ facts: Schema.Array(Schema.String), sources: Schema.Int });
