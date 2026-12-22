@@ -625,6 +625,7 @@ const FACTORY_RUNS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["not_before", "TEXT"],
   ["parent_close_policy", "TEXT"],
   ["execution_timeout_sec", "INTEGER"],
+  ["required_capabilities", "TEXT"],
 ];
 
 const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -633,6 +634,29 @@ const QUEUES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 
 const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["payload_schema_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ["workflow_name", "TEXT"],
+  ["workflow_version", "INTEGER"],
+];
+
+const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [["workflows_json", "TEXT NOT NULL DEFAULT '[]'"]];
+
+/** What a row says when it is one named entry of a typed workflow; all null on every other row. */
+const WORKFLOW_JOURNAL_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["kind", "TEXT"],
+  ["started_seq", "INTEGER"],
+  ["finished_seq", "INTEGER"],
+  ["started_at", "TEXT"],
+  ["finished_at", "TEXT"],
+  ["attempt", "INTEGER"],
+  ["worker_id", "TEXT"],
+  ["duration_ms", "REAL"],
+  ["cost_millicents", "INTEGER"],
+  ["score", "REAL"],
+  ["blockers", "INTEGER"],
+  ["artifact_json", "TEXT"],
+  ["child_run_id", "TEXT"],
+  ["wait_json", "TEXT"],
+  ["awaited", "INTEGER"],
 ];
 
 /** plugin_config_json: the view the vertical last supplied (what a reload follows and Reset restores). */
@@ -696,6 +720,8 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* db.exec(SERVICE_ACCOUNTS_DDL);
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
+    yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);
     yield* ensureColumns(db, "factories", FACTORIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "annotation_views", ANNOTATION_VIEWS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);

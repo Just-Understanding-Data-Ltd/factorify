@@ -1,0 +1,564 @@
+import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
+import { describe, expect, it } from "vitest";
+import { type AttemptEnd, runWorkflow, workflowRegistry } from "./engine";
+import { type AnyWorkflow, humanReview, JournalError, judge, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
+import { MAX_ENTRY_VALUE_CHARS } from "./protocol";
+import { memoryRun, type MemoryRun, testHost } from "./testing";
+
+const run = Effect.runPromise;
+const options = { version: 1, input: Schema.Null };
+
+/** Records what steps did, so a test can tell what ran, ended, or was stopped. */
+const makeLog = () => {
+  const lines: Array<string> = [];
+  const work = (name: string, ms = 1) =>
+    step(
+      name,
+      Effect.gen(function* () {
+        lines.push(`start ${name}`);
+        yield* Effect.sleep(ms);
+        lines.push(`end ${name}`);
+        return name;
+      }).pipe(Effect.onInterrupt(() => Effect.sync(() => lines.push(`stop ${name}`)))),
+    );
+  return { lines, work };
+};
+
+const failing = (name: string, retryable = false, ms = 1) =>
+  step(name, Effect.andThen(Effect.sleep(ms), new StepError({ signature: "broke", message: `${name} broke`, retryable })));
+
+const makeRun = (flow: AnyWorkflow, more: { readonly maxAttempts?: number } = {}) => memoryRun({ workflow: flow, input: null, ...more });
+const attemptOf = (flow: AnyWorkflow, memory: MemoryRun, host: StepHost = testHost()) => runWorkflow(flow, { journal: memory.claim(), host });
+const finished = (memory: MemoryRun) => memory.entries().flatMap((entry) => (entry.outcome ? [entry.name] : []));
+
+describe("branches that cannot go on", () => {
+  it("lets a sibling go through all its steps before leaving the run to wait", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const flow = workflow("w", options, () =>
+          Effect.all(
+            [
+              humanReview("approve"),
+              Effect.gen(function* () {
+                yield* work("a");
+                // Work between steps is seen too, even slow work.
+                yield* Effect.sleep(30);
+                yield* Effect.forEach([1, 2, 3], (n) => work(`b-${n}`, n * 3), { concurrency: "unbounded" });
+                return yield* work("c");
+              }),
+            ],
+            { concurrency: "unbounded" },
+          ).pipe(Effect.map(([review]) => review.by)),
+        );
+        const memory = makeRun(flow);
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "released", reason: "waiting", status: "waiting" });
+        expect(finished(memory)).toEqual(["a", "b-1", "b-2", "b-3", "c"]);
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "completed" });
+        expect(lines.filter((line) => line.startsWith("start"))).toHaveLength(5);
+      }),
+    ));
+
+  it("saves steps under way before leaving to retry, and does not run them again", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const flow = workflow("w", options, () =>
+          Effect.all([failing("flaky", true), work("paid", 40), humanReview("approve")], { concurrency: "unbounded" }).pipe(Effect.as(true)),
+        );
+        const memory = makeRun(flow, { maxAttempts: 2 });
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "released", reason: "retry", status: "queued" });
+        expect(finished(memory)).toEqual(["paid"]);
+        // No attempts are left the second time, so the failure is kept and fails the workflow.
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "failed" });
+        expect(memory.outcome()).toEqual({ ok: false, error: { signature: "broke", message: "flaky broke" } });
+        expect(lines).toEqual(["start paid", "end paid"]);
+      }),
+    ));
+
+  it("leaves for a retry first, then for another worker, then to wait", () =>
+    run(
+      Effect.gen(function* () {
+        const left: Array<string> = [];
+        const watched = (journal: RunJournal): RunJournal => ({
+          ...journal,
+          leave: (because) => {
+            left.push(JSON.stringify(because));
+            return journal.leave(because);
+          },
+        });
+        const host = testHost({ takeRoom: (needs) => Effect.succeed(needs.includes("gpu") ? "elsewhere" : "taken") });
+        const render = step("render", { needs: ["gpu"] }, Effect.succeed(1));
+        const branches = [humanReview("approve"), sleep("nap", "1 hour"), render, failing("flaky", true)];
+        for (const count of [2, 3, 4]) {
+          const flow = workflow("w", options, () => Effect.as(Effect.all(branches.slice(0, count), { concurrency: "unbounded" }), 1));
+          yield* runWorkflow(flow, { journal: watched(makeRun(flow).claim()), host });
+        }
+        expect(left.map((line) => JSON.parse(line))).toEqual([
+          { reason: "waiting", names: ["approve", "nap"] },
+          { reason: "elsewhere", step: "render", needs: ["gpu"] },
+          { reason: "retry", step: "flaky", error: { signature: "broke", message: "flaky broke" } },
+        ]);
+      }),
+    ));
+
+  it("asks for room without waiting only when nothing else of the run is under way", () =>
+    run(
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        let free = 1;
+        const host = testHost({
+          takeRoom: (needs, { wait }) =>
+            Effect.gen(function* () {
+              asked.push(`${needs.join()} ${wait}`);
+              yield* Effect.yieldNow;
+              while (free === 0) {
+                if (!wait) return "elsewhere" as const;
+                yield* Effect.sleep(1);
+              }
+              free -= 1;
+              yield* Effect.addFinalizer(() => Effect.sync(() => void (free += 1)));
+              return "taken" as const;
+            }),
+        });
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            yield* Effect.forEach(["a", "b", "c"], (name) => step(name, { needs: [name] }, Effect.delay(Effect.succeed(1), 5)), { concurrency: "unbounded" });
+            return yield* step("d", { needs: ["d"] }, Effect.succeed(1));
+          }),
+        );
+        expect(yield* attemptOf(flow, makeRun(flow), host)).toMatchObject({ end: "finished" });
+        expect(asked).toEqual(["a false", "b true", "c true", "d false"]);
+        free = 0;
+        expect(yield* attemptOf(flow, makeRun(flow), host)).toMatchObject({ end: "released", reason: "elsewhere" });
+      }),
+    ));
+});
+
+describe("a race between waits", () => {
+  const { work } = makeLog();
+  const flow = workflow("w", options, () =>
+    Effect.gen(function* () {
+      const review = humanReview("approve").pipe(Effect.as("approved"));
+      const first = yield* Effect.raceFirst(review, sleep("too-late", "1 hour").pipe(Effect.as("timeout")));
+      yield* work(first);
+      yield* waitForSignal("go", Schema.Null);
+      return first;
+    }),
+  );
+
+  it("waits for both, and is a timeout when the time is up first", () =>
+    run(
+      Effect.gen(function* () {
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        expect(memory.waitingFor()).toEqual(["approve", "too-late"]);
+        memory.passTime("1 hour");
+        yield* attemptOf(flow, memory);
+        expect(memory.waitingFor()).toEqual(["go"]);
+        // Approved too late: a replay still takes the path that was taken.
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.answer("go", { ok: true, value: null });
+        yield* attemptOf(flow, memory);
+        expect(memory.outcome()).toEqual({ ok: true, value: "timeout" });
+        expect(finished(memory)).not.toContain("approved");
+      }),
+    ));
+
+  it("is an approval when that comes first", () =>
+    run(
+      Effect.gen(function* () {
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        memory.passTime("1 hour");
+        memory.answer("go", { ok: true, value: null });
+        yield* attemptOf(flow, memory);
+        expect(memory.outcome()).toEqual({ ok: true, value: "approved" });
+      }),
+    ));
+
+  it("can race a step, whose finish frees the run from the wait", () =>
+    run(
+      Effect.gen(function* () {
+        const raced = workflow("w", options, () => Effect.raceFirst(humanReview("approve").pipe(Effect.as("approved")), work("quick", 5)));
+        const memory = makeRun(raced);
+        expect(yield* attemptOf(raced, memory)).toEqual({ end: "finished", status: "completed" });
+        expect(memory.outcome()).toEqual({ ok: true, value: "quick" });
+      }),
+    ));
+});
+
+describe("failures", () => {
+  it("stops the siblings of a step that failed for good, and keeps no outcome for them", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            const caught = yield* Effect.all([work("slow", 1000), failing("bad", false, 5), work("quick")], { concurrency: "unbounded" }).pipe(
+              Effect.as("all fine"),
+              Effect.catchTag("StepFailed", (failed) => Effect.succeed(`${failed.step}: ${failed.signature}`)),
+            );
+            yield* humanReview("approve");
+            return caught;
+          }),
+        );
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        expect(lines).toEqual(["start slow", "start quick", "end quick", "stop slow"]);
+        expect(finished(memory)).toEqual(["bad", "quick"]);
+        expect(memory.entries().map((entry) => entry.name)).toEqual(["slow", "bad", "quick", "approve"]);
+        memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        yield* attemptOf(flow, memory);
+        expect(memory.outcome()).toEqual({ ok: true, value: "bad: broke" });
+        // The replay did not start the step that was stopped.
+        expect(lines).toHaveLength(4);
+      }),
+    ));
+
+  it("saves a sibling whose work was done when the failure came", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () =>
+          Effect.all([step("done", Effect.succeed("paid")), failing("bad", false, 5)], { concurrency: "unbounded" }).pipe(Effect.as(1)),
+        );
+        const memory = makeRun(flow);
+        const journal = memory.claim();
+        const slowly: RunJournal = {
+          ...journal,
+          // The failure is saved, and stops the sibling, while the sibling's own save is on its way.
+          finishStep: (entry) => (entry.name === "done" ? Effect.delay(journal.finishStep(entry), 20) : journal.finishStep(entry)),
+        };
+        expect(yield* runWorkflow(flow, { journal: slowly, host: testHost() })).toMatchObject({ end: "finished", status: "failed" });
+        expect(finished(memory)).toEqual(["done", "bad"]);
+      }),
+    ));
+
+  it("records what a failed step cost, whether it is tried again or not", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () =>
+          step(
+            "dear",
+            Effect.gen(function* () {
+              const { addCost } = yield* StepContext;
+              yield* addCost({ millicents: 7, providerId: "p" });
+              yield* addCost({ millicents: 1 });
+              return yield* new StepError({ signature: "outage", message: "down", retryable: true });
+            }),
+          ),
+        );
+        const memory = makeRun(flow, { maxAttempts: 2 });
+        yield* attemptOf(flow, memory);
+        yield* attemptOf(flow, memory);
+        expect(memory.entries()).toMatchObject([{ name: "dear", costMillicents: 16, outcome: { ok: false } }]);
+      }),
+    ));
+
+  it("runs only what failed when a failed run is run again", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        let down = true;
+        const flow = workflow("w", options, () =>
+          Effect.andThen(
+            work("paid"),
+            step("upload", Effect.suspend(() => (down ? new StepError({ signature: "down", message: "down" }) : Effect.succeed("up")))),
+          ),
+        );
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        down = false;
+        memory.rerun();
+        yield* attemptOf(flow, memory);
+        expect(memory.outcome()).toEqual({ ok: true, value: "up" });
+        expect(lines).toEqual(["start paid", "end paid"]);
+      }),
+    ));
+
+  it("goes on when a rerun takes another path and no longer asks for some of what is kept", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        let down = true;
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            const upload = step("upload", Effect.suspend(() => (down ? new StepError({ signature: "down", message: "down" }) : Effect.succeed("up"))));
+            const how = yield* upload.pipe(Effect.catchTag("StepFailed", () => work("by-hand")));
+            yield* work("report");
+            return yield* down ? failing("last") : Effect.succeed(how);
+          }),
+        );
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        down = false;
+        memory.rerun();
+        yield* attemptOf(flow, memory);
+        expect(memory.outcome()).toEqual({ ok: true, value: "up" });
+        expect(lines.filter((line) => line === "start report")).toHaveLength(1);
+      }),
+    ));
+
+  const failureOf = (flow: AnyWorkflow) =>
+    Effect.gen(function* () {
+      const memory = makeRun(flow);
+      yield* attemptOf(flow, memory);
+      const outcome = memory.outcome();
+      return outcome?.ok === false ? outcome.error : outcome;
+    });
+
+  it("ends the run with a useful message for every kind of mistake", () =>
+    run(
+      Effect.gen(function* () {
+        const broken: { readonly deep?: { readonly er: string } } = {};
+        const boom = (): string => {
+          const { deep } = broken;
+          return (deep ?? Schema.decodeUnknownSync(Schema.Struct({ er: Schema.String }))(null)).er;
+        };
+        const twice = Effect.andThen(step("draft", Effect.succeed(1)), step("draft", Effect.succeed(2)));
+        class NoFunds extends Schema.TaggedError<NoFunds>()("NoFunds", { message: Schema.String }) {}
+
+        expect(yield* failureOf(workflow("w", options, () => Effect.sync(boom)))).toMatchObject({ signature: "defect", message: expect.stringContaining("Expected") });
+        expect(yield* failureOf(workflow("w", options, () => Effect.succeed(boom())))).toMatchObject({ signature: "defect" });
+        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.sync(boom))))).toMatchObject({ signature: "defect" });
+        expect(yield* failureOf(workflow("w", options, () => new NoFunds({ message: "empty" })))).toEqual({ signature: "NoFunds", message: "empty" });
+        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.fail("plain text"))))).toEqual({ signature: "failed", message: "plain text" });
+        expect(yield* failureOf(workflow("w", options, () => twice))).toEqual({
+          signature: "workflow_mistake",
+          message: 'Two things in this run are named "draft". Number the ones in a loop, like "draft-1"',
+        });
+        expect(yield* failureOf(workflow("w", options, () => step("my draft", Effect.succeed(1))))).toMatchObject({ message: expect.stringContaining('"my draft" cannot be a name') });
+        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.succeed(Number.NaN))))).toMatchObject({ signature: "value_not_json" });
+        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS)))))).toMatchObject({ signature: "value_too_large" });
+        expect(yield* failureOf(workflow("w", options, () => Effect.succeed("x".repeat(MAX_ENTRY_VALUE_CHARS))))).toMatchObject({ signature: "value_too_large" });
+        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.interrupt)))).toMatchObject({ signature: "interrupted" });
+        expect(yield* failureOf(workflow("w", options, () => Effect.interrupt))).toMatchObject({ signature: "interrupted" });
+        expect(yield* failureOf(workflow("w", { version: 1, input: Schema.String }, () => Effect.succeed(1)))).toMatchObject({ signature: "value_unreadable", message: expect.stringContaining('"input"') });
+      }),
+    ));
+
+  it("keeps the failure of a value that does not fit, so it can be caught, with what it cost", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () =>
+          step("s", Effect.andThen(StepContext.use(({ addCost }) => addCost({ millicents: 3 })), Effect.succeed(Number.NaN))).pipe(
+            Effect.catchTag("StepFailed", (failed) => Effect.succeed(failed.signature)),
+          ),
+        );
+        const memory = makeRun(flow);
+        yield* attemptOf(flow, memory);
+        expect(memory.outcome()).toEqual({ ok: true, value: "value_not_json" });
+        expect(memory.entries()).toMatchObject([{ costMillicents: 3 }]);
+      }),
+    ));
+});
+
+describe("losing the run", () => {
+  /** Every write after the attempt ended would show up here. */
+  const counting = (journal: RunJournal, calls: Array<string>): RunJournal => ({
+    ...journal,
+    startStep: (entry) => Effect.andThen(Effect.sync(() => calls.push(`start ${entry.name}`)), journal.startStep(entry)),
+    finishStep: (entry) => Effect.andThen(Effect.sync(() => calls.push(`finish ${entry.name}`)), journal.finishStep(entry)),
+    leave: (because) => Effect.andThen(Effect.sync(() => calls.push("leave")), journal.leave(because)),
+    finish: (result) => Effect.andThen(Effect.sync(() => calls.push("finish run")), journal.finish(result)),
+  });
+
+  it("ends everything at once when the lease is lost", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const calls: Array<string> = [];
+        const flow = workflow("w", options, () => Effect.as(Effect.all([work("long", 5000), work("short", 60)], { concurrency: "unbounded" }), 1));
+        const memory = makeRun(flow);
+        const running = yield* Effect.forkChild(runWorkflow(flow, { journal: counting(memory.claim(), calls), host: testHost() }));
+        yield* Effect.sleep(20);
+        memory.claim();
+        const exit = yield* Fiber.await(running);
+        expect(exit).toMatchObject(Exit.fail(new JournalError({ reason: "lease_lost", message: "Attempt 1 no longer holds the run" })));
+        expect(lines).toEqual(["start long", "start short", "end short", "stop long"]);
+        expect(calls).toEqual(["start long", "start short", "finish short"]);
+      }),
+    ));
+
+  it("stops its steps and writes nothing more when it is interrupted, even in the middle of a save", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const calls: Array<string> = [];
+        const flow = workflow("w", options, () => Effect.as(Effect.all([work("long", 5000), work("short", 1)], { concurrency: "unbounded" }), 1));
+        const memory = makeRun(flow);
+        const journal = memory.claim();
+        const saving = yield* Deferred.make<void>();
+        const stuck: RunJournal = { ...journal, finishStep: () => Effect.andThen(Deferred.succeed(saving, undefined), Effect.never) };
+        const running = yield* Effect.forkChild(runWorkflow(flow, { journal: counting(stuck, calls), host: testHost() }));
+        yield* Deferred.await(saving);
+        yield* Fiber.interrupt(running);
+        expect(lines).toEqual(["start long", "start short", "end short", "stop long"]);
+        yield* Effect.sleep(10);
+        expect(calls).toEqual(["start long", "start short", "finish short"]);
+        expect(memory.status()).toBe("running");
+      }),
+    ));
+
+  it("stops when the run is cancelled", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const calls: Array<string> = [];
+        const flow = workflow("w", options, () =>
+          Effect.as(Effect.all([work("long", 5000), Effect.andThen(work("short", 60), work("next"))], { concurrency: "unbounded" }), 1),
+        );
+        const memory = makeRun(flow);
+        const running = yield* Effect.forkChild(runWorkflow(flow, { journal: counting(memory.claim(), calls), host: testHost() }));
+        yield* Effect.sleep(20);
+        memory.requestCancel();
+        const end: AttemptEnd = yield* Fiber.join(running);
+        expect(end).toEqual({ end: "cancelled" });
+        expect(lines).toEqual(["start long", "start short", "end short", "stop long"]);
+        expect(calls).toEqual(["start long", "start short", "finish short", "start next"]);
+      }),
+    ));
+
+  it("lets steps under way finish when the control plane cannot be reached, then gives up without starting more", () =>
+    run(
+      Effect.gen(function* () {
+        const { work } = makeLog();
+        const calls: Array<string> = [];
+        const flow = workflow("w", options, () =>
+          Effect.as(Effect.all([Effect.andThen(work("paid", 20), work("next")), Effect.andThen(Effect.sleep(5), sleep("nap", 5))], { concurrency: "unbounded" }), 1),
+        );
+        const memory = makeRun(flow);
+        const down = new JournalError({ reason: "unavailable", message: "down" });
+        const journal: RunJournal = { ...memory.claim(), askWait: () => down };
+        expect(yield* Effect.flip(runWorkflow(flow, { journal: counting(journal, calls), host: testHost() }))).toEqual(down);
+        expect(calls).toEqual(["start paid", "finish paid"]);
+        expect(finished(memory)).toEqual(["paid"]);
+      }),
+    ));
+});
+
+describe("a crash", () => {
+  const { lines, work } = makeLog();
+  const flow = workflow("w", options, () =>
+    Effect.gen(function* () {
+      const facts = yield* work("research");
+      const drafts = yield* Effect.forEach([3, 1, 2], (n) => work(`draft-${n}`, n * 2), { concurrency: 2 });
+      const caught = yield* failing("bad").pipe(Effect.catchTag("StepFailed", (failed) => Effect.succeed(failed.message)));
+      const first = yield* Effect.raceFirst(work("fast", 1), work("slow", 30));
+      const review = yield* humanReview("approve");
+      const { score } = yield* judge("judge", Effect.succeed({ score: 90 }));
+      return [facts, ...drafts, caught, first, review.by, score];
+    }),
+  );
+  const expected = ["research", "draft-3", "draft-1", "draft-2", "bad broke", "fast", "ann", 90];
+
+  /** Makes the run's nth call the process's last, either just before it reaches the control plane or just after. */
+  const crashingAt = (at: number, reached: boolean, crash: Deferred.Deferred<void>) => {
+    let calls = 0;
+    const maybe = <A>(call: Effect.Effect<A, JournalError>): Effect.Effect<A, JournalError> =>
+      Effect.suspend(() => {
+        calls += 1;
+        if (calls !== at) return calls > at ? Effect.never : call;
+        const end = Effect.andThen(Deferred.succeed(crash, undefined), Effect.never);
+        return reached ? Effect.andThen(call, end) : end;
+      });
+    return {
+      calls: () => calls,
+      wrap: (journal: RunJournal): RunJournal => ({
+        runId: journal.runId,
+        attempt: journal.attempt,
+        open: maybe(journal.open),
+        startStep: (entry) => maybe(journal.startStep(entry)),
+        finishStep: (entry) => maybe(journal.finishStep(entry)),
+        askWait: (wait) => maybe(journal.askWait(wait)),
+        leave: (because) => maybe(journal.leave(because)),
+        finish: (result) => maybe(journal.finish(result)),
+      }),
+    };
+  };
+
+  /** Runs to the end, crashing once at the given call, and answers with how many calls that took. */
+  const runWithCrash = (at: number, reached: boolean) =>
+    Effect.gen(function* () {
+      lines.length = 0;
+      const memory = makeRun(flow);
+      const crash = yield* Deferred.make<void>();
+      const crashing = crashingAt(at, reached, crash);
+      let before: { readonly lines: number; readonly kept: ReadonlyArray<string> } | undefined;
+      while (memory.status() !== "completed") {
+        if (memory.status() === "waiting") memory.answer("approve", { ok: true, value: { by: "ann", automatic: false } });
+        const journal = before ? memory.claim() : crashing.wrap(memory.claim());
+        const died = Effect.tap(Deferred.await(crash), () =>
+          Effect.sync(() => {
+            before = { lines: lines.length, kept: finished(memory) };
+          }),
+        );
+        const attempt = Effect.asVoid(runWorkflow(flow, { journal, host: testHost() }));
+        yield* before ? attempt : Effect.raceFirst(attempt, died);
+      }
+      expect(memory.outcome(), `crash at call ${at}`).toEqual({ ok: true, value: expected });
+      const started = lines.slice(before?.lines ?? lines.length);
+      for (const name of before?.kept ?? []) expect(started, `crash at call ${at}`).not.toContain(`start ${name}`);
+      // The loser of a race that was decided does not start again either.
+      if (before?.kept.includes("fast")) expect(started, `crash at call ${at}`).not.toContain("start slow");
+      return { crashed: before !== undefined, calls: crashing.calls() };
+    });
+
+  it.each([false, true])(
+    "at any point repeats nothing that finished, and ends the same (last call reached the control plane: %s)",
+    (reached) =>
+      run(
+        Effect.gen(function* () {
+          const { calls } = yield* runWithCrash(Number.POSITIVE_INFINITY, reached);
+          expect(calls).toBeGreaterThan(15);
+          for (let at = 1; at <= calls; at++) expect(yield* runWithCrash(at, reached)).toMatchObject({ crashed: true });
+        }),
+      ),
+    20_000,
+  );
+});
+
+describe("the ends of a run", () => {
+  it("hands on the file a workflow answers with", () =>
+    run(
+      Effect.gen(function* () {
+        const flow = workflow("w", options, () => step("film", publishFile("film.mp4")));
+        const journal = makeRun(flow).claim();
+        const results: Array<string | undefined> = [];
+        const watched: RunJournal = {
+          ...journal,
+          finishStep: (entry) => Effect.andThen(Effect.sync(() => results.push(entry.artifact?.uri)), journal.finishStep(entry)),
+          finish: (result) => Effect.andThen(Effect.sync(() => results.push(result.artifact?.uri)), journal.finish(result)),
+        };
+        yield* runWorkflow(flow, { journal: watched, host: testHost() });
+        expect(results).toEqual(["memory://film.mp4", "memory://film.mp4"]);
+      }),
+    ));
+
+  it("refuses a run that is for another version, and leaves it alone", () =>
+    run(
+      Effect.gen(function* () {
+        const old = workflow("w", { ...options, version: 1 }, () => Effect.succeed(1));
+        const next = workflow("w", { ...options, version: 2 }, () => Effect.succeed(1));
+        const memory = makeRun(old);
+        expect(yield* Effect.flip(attemptOf(next, memory))).toMatchObject({ reason: "refused", message: "The run is for w@1, not w@2" });
+        expect(memory.status()).toBe("running");
+      }),
+    ));
+
+  it("finds workflows by name and version, and refuses two that are the same", () =>
+    run(
+      Effect.gen(function* () {
+        const one = workflow("w", { ...options, version: 1 }, () => Effect.succeed(1));
+        const two = workflow("w", { ...options, version: 2 }, () => Effect.succeed(2));
+        const registry = yield* workflowRegistry([one, two, one]);
+        expect(registry.keys).toEqual(["w@1", "w@2"]);
+        expect(registry.find({ name: "w", version: 2 })).toBe(two);
+        expect(registry.find({ name: "w", version: 3 })).toBeUndefined();
+        const copy = workflow("w", { ...options, version: 2 }, () => Effect.succeed(3));
+        expect(yield* Effect.flip(workflowRegistry([two, copy]))).toMatchObject({ message: "Two workflows are w@2. Rename one, or raise its version" });
+      }),
+    ));
+});

@@ -7,7 +7,9 @@
  *
  * A transition to a terminal status also closes the run's place in its hierarchy, in the same
  * transaction, whichever path ended it: the parent's child_workflow activity settles
- * (INV-DUR-025) and each open child follows its parent-close policy (INV-DUR-026).
+ * (INV-DUR-025) and each open child follows its parent-close policy (INV-DUR-026). A typed workflow
+ * that waits on the run is given its outcome and wakes, and what the run's own workflow left
+ * unfinished is forgotten.
  *
  * Announcing the returned events on a live bus is the caller's job, after its transaction commits.
  */
@@ -19,6 +21,7 @@ import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope, FactoryEventPayloadValue, FactoryEventType } from "./instrumentation-schema";
 import {
+  childOutcome,
   closeRunScope,
   MAX_WORKFLOW_DEPTH,
   recordCancelRequest,
@@ -27,6 +30,8 @@ import {
   type ChildRunResult,
   type RunControlRequest,
 } from "./run-scope";
+import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
+import { supersedePendingApprovals } from "./stale-run-work";
 
 export const RUN_STATUSES = [
   "queued",
@@ -140,6 +145,8 @@ interface RunColumns {
   readonly published_at: string | null;
   /** A queued run is claimable only at or after this instant (ISO-8601 UTC); null means now. */
   readonly not_before: string | null;
+  /** JSON list of capabilities the next step of a typed workflow needs; null when it asks for none. */
+  readonly required_capabilities: string | null;
 }
 
 /** Column values a transition writes: a value, or an expression such as sql`attempts + 1`. */
@@ -437,6 +444,7 @@ const applyTransition = (
     if (isTerminalRunStatus(to)) {
       // A finished run awaits nothing more (INV-DUR-011): the side writes have delivered what they answer.
       timeOutWaitingSignals(db, runId);
+      forgetUnfinishedEntries(db, runId, at);
       if (run.parent_run_id !== null) {
         const settled = settleChildActivity(db, {
           runId,
@@ -447,6 +455,11 @@ const applyTransition = (
           at,
         });
         if (settled) relatedEvents.push(settled);
+        const outcome = childOutcome({ runId, status: to, reason: transition.reason, result: transition.childResult });
+        const waited = settleChildEntry(db, { parentRunId: run.parent_run_id, runId, outcome, at });
+        if (waited?.awaited === 1) {
+          relatedEvents.push(...wakeForAnswer(db, { runId: run.parent_run_id, actor: `run:${runId}`, reason: "child_ended", at }));
+        }
       }
       if (closing === "close_children") {
         childrenDetail = closeChildren(db, { runId, actor: transition.actor, at }, relatedEvents);
@@ -489,3 +502,26 @@ const applyTransition = (
  */
 export const transitionRun = (db: ControlPlaneSqlite, transition: RunTransition): RunTransitionResult =>
   applyTransition(db, transition, "close_children");
+
+/**
+ * Queue a run that was put down until one of its waits was answered. The review gates it still held
+ * are superseded: its workflow asks again, with a new gate, if it still needs them. A run that is not
+ * put down is left as it is and reads the answer from its journal. Returns the events recorded.
+ */
+export const wakeForAnswer = (
+  db: ControlPlaneSqlite,
+  wake: { readonly runId: string; readonly actor: string; readonly reason: string; readonly at: string },
+): ReadonlyArray<FactoryEventEnvelope> =>
+  transitionEvents(
+    transitionRun(db, {
+      ...wake,
+      from: ["sleeping", "waiting-human-review"],
+      to: "queued",
+      kind: "wake",
+      set: CLEAR_RUN_LEASE,
+      sideWrites: () => {
+        supersedePendingApprovals(db, wake.runId, wake.at);
+        return {};
+      },
+    }),
+  );

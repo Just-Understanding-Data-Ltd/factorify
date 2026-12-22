@@ -1,0 +1,57 @@
+/** What the functions authors call ask of the engine that runs the workflow. */
+import { Context, type Effect, type Schema, type Scope } from "effect";
+import type { StepFailed } from "./failure";
+import type { StepError, StepReport, StepTools } from "./journal";
+import type { Feedback, Wait } from "./protocol";
+
+/** The run a workflow is called for. */
+export interface RunInfo {
+  readonly runId: string;
+  readonly title: string;
+  /** The settings of the arm this run tries. */
+  readonly arm: Schema.JsonObject;
+  /** The factory's criteria, as JSON text. */
+  readonly rubric: string | undefined;
+  /** The score from which a verdict passes. */
+  readonly passMark: number;
+}
+
+/** What a step's handler may use while it runs. */
+export class StepContext extends Context.Service<
+  StepContext,
+  {
+    readonly runId: string;
+    readonly step: string;
+    readonly attempt: number;
+    /** The same each time this step runs, for a service that must not do the same paid thing twice. */
+    readonly idempotencyKey: string;
+    /** Present when the run was sent back to this step: what was asked for, and what the step made before. */
+    readonly feedback: Feedback | undefined;
+    /** Record money spent. It is reported even when the step then fails. */
+    readonly addCost: StepReport["addCost"];
+    readonly tools: StepTools;
+  }
+>()("@tx-agent-kit/sdk/runtime/StepContext") {}
+
+export interface Produced {
+  readonly value: Schema.Json;
+  readonly score?: number;
+  readonly blockers?: number;
+}
+
+export interface NamedStep {
+  readonly name: string;
+  readonly kind: "step" | "eval";
+  readonly needs: ReadonlyArray<string>;
+  readonly perform: Effect.Effect<Produced, StepError, StepContext | Scope.Scope>;
+}
+
+/** The run under way, which every named step and wait belongs to. The engine provides it. */
+export class WorkflowRun extends Context.Service<
+  WorkflowRun,
+  {
+    readonly info: RunInfo;
+    readonly step: (step: NamedStep) => Effect.Effect<Schema.Json, StepFailed>;
+    readonly wait: (wait: Wait) => Effect.Effect<Schema.Json, StepFailed>;
+  }
+>()("@tx-agent-kit/sdk/runtime/WorkflowRun") {}

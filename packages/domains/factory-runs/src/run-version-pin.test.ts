@@ -18,7 +18,7 @@ const openDb = () => {
     stages_json TEXT NOT NULL, default_rubric_id TEXT NOT NULL,
     approval_mode TEXT NOT NULL DEFAULT 'needs_human_approve', auto_approve_min_score REAL DEFAULT 88,
     plugin_id TEXT NOT NULL DEFAULT 'core', updated_at TEXT NOT NULL,
-    payload_schema_json TEXT NOT NULL DEFAULT '[]'
+    payload_schema_json TEXT NOT NULL DEFAULT '[]', workflow_name TEXT, workflow_version INTEGER
   )`);
   raw
     .prepare(

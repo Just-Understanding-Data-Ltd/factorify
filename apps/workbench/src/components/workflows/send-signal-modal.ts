@@ -5,8 +5,10 @@ import { Button } from "@wb/components/ui/button";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
 import { Textarea } from "@wb/components/ui/textarea";
+import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
+import type { EntrySignals } from "@wb/domain/run-entries";
 import type { WorkflowSignalRow } from "@wb/domain/types";
-import { fmtShortTime } from "@wb/lib/format";
+import { fmtShortTime, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SendIcon, WavesIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
@@ -42,6 +44,9 @@ export interface SignalPreset {
   readonly wakeRun: boolean;
 }
 
+const rewindPayload = (rewindToStage: string): string =>
+  JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage }, null, 2);
+
 export const SIGNAL_PRESETS: ReadonlyArray<SignalPreset> = [
   {
     id: "approve",
@@ -54,7 +59,7 @@ export const SIGNAL_PRESETS: ReadonlyArray<SignalPreset> = [
     id: "rewind",
     label: "human_approval (rewind)",
     signalName: "human_approval",
-    payloadJson: JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage: "build" }, null, 2),
+    payloadJson: rewindPayload("build"),
     wakeRun: true,
   },
   {
@@ -80,6 +85,24 @@ export const SIGNAL_PRESETS: ReadonlyArray<SignalPreset> = [
   },
 ];
 
+const APPROVE = SIGNAL_PRESETS.filter((preset) => preset.id === "approve");
+
+/** What a typed workflow's run can be sent: each signal it waits for, and an approval when it waits for a review. */
+export const entrySignalPresets = ({ awaited, awaitsReview }: EntrySignals): ReadonlyArray<SignalPreset> => [
+  ...awaited.map((name) => ({ id: `signal:${name}`, label: name, signalName: name, payloadJson: "{}", wakeRun: true })),
+  ...(awaitsReview ? APPROVE : []),
+];
+
+/** The draft to open the form with: the first signal the run waits for, unless something was typed already. */
+export const signalDraftFor = (state: SignalModalState, signals: EntrySignals | undefined): SignalModalState => {
+  const first = signals && signals.awaited.length > 0 ? entrySignalPresets(signals)[0] : undefined;
+  const untouched =
+    state.signalName === initialSignalModalState.signalName && state.payloadJson === initialSignalModalState.payloadJson;
+  return first && untouched ? { ...state, signalName: first.signalName, payloadJson: first.payloadJson, wakeRun: first.wakeRun } : state;
+};
+
+const RewindPayloadSchema = Schema.Struct({ rewindToStage: Schema.optionalKey(Schema.String) });
+
 const signalStatusTone = (status: WorkflowSignalRow["status"]): string =>
   status === "waiting"
     ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
@@ -95,6 +118,8 @@ export const SendSignalModal = <Msg>(
     readonly runId: string;
     readonly state: SignalModalState;
     readonly signals: ReadonlyArray<WorkflowSignalRow>;
+    /** For a typed workflow's run: what it waits for, and where a review may send it back to. */
+    readonly entrySignals?: EntrySignals | undefined;
     readonly onClose: Msg;
     readonly onSelectPreset: (signalName: string, payloadJson: string, wakeRun: boolean) => Msg;
     readonly onSignalNameInput: (value: string) => Msg;
@@ -106,6 +131,8 @@ export const SendSignalModal = <Msg>(
   },
 ) => {
   if (!opts.state.open) return null;
+  const { entrySignals } = opts;
+  const presets = entrySignals ? entrySignalPresets(entrySignals) : SIGNAL_PRESETS;
 
   let jsonError: string | null = null;
   if (opts.state.payloadJson.trim().length > 0) {
@@ -131,9 +158,11 @@ export const SendSignalModal = <Msg>(
 
           // Quick Presets
           h.div.class("space-y-1.5").children(
-            h.div.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children("Signal Presets"),
+            h.div.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children(
+              entrySignals ? (presets.length === 0 ? "This run waits for no signal" : "This run waits for") : "Signal Presets",
+            ),
             h.div.class("flex flex-wrap gap-1.5").children(
-              SIGNAL_PRESETS.map((preset) =>
+              presets.map((preset) =>
                 h.button
                   .key(preset.id)
                   .attr("type", "button")
@@ -161,14 +190,31 @@ export const SendSignalModal = <Msg>(
                 onUpdate: ({ value }) => opts.onSignalNameInput(value),
               }).attr("placeholder", "human_approval or custom_signal"),
             ),
-            h.div.class("space-y-1").children(
-              h.label.class("text-[11px] text-muted-foreground font-medium").children("Stage ID (optional)"),
-              Input(h, {
-                class: "h-8 font-mono text-xs bg-zinc-950",
-                props: { value: opts.state.stageId },
-                onUpdate: ({ value }) => opts.onStageInput(value),
-              }).attr("placeholder", "e.g. build, publish"),
-            ),
+            entrySignals
+              ? entrySignals.awaitsReview
+                ? h.div.class("space-y-1").children(
+                    h.label.class("text-[11px] text-muted-foreground font-medium").children("Or rewind to"),
+                    NativeSelect(h, {
+                      size: "sm",
+                      class: "w-full font-mono text-xs",
+                      value: parseJsonSafe(RewindPayloadSchema, opts.state.payloadJson, {}).rewindToStage ?? "",
+                      onChange: ({ value }) => opts.onSelectPreset("human_approval", rewindPayload(value), true),
+                    })
+                      .attr("aria-label", "Rewind to")
+                      .children(
+                        NativeSelectOption(h).attr("value", "").children("Pick a finished entry"),
+                        entrySignals.rewindTo.map((name) => NativeSelectOption(h).key(name).attr("value", name).children(name)),
+                      ),
+                  )
+                : null
+              : h.div.class("space-y-1").children(
+                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Stage ID (optional)"),
+                  Input(h, {
+                    class: "h-8 font-mono text-xs bg-zinc-950",
+                    props: { value: opts.state.stageId },
+                    onUpdate: ({ value }) => opts.onStageInput(value),
+                  }).attr("placeholder", "e.g. build, publish"),
+                ),
           ),
 
           h.div.class("space-y-1").children(

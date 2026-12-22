@@ -1,6 +1,24 @@
 {
+  // The workspace's TypeScript loads the Effect language service, so the editor shows what `pnpm lint:effect` does.
   "typescript.tsdk": "node_modules/typescript/lib",
   "typescript.enablePromptUseWorkspaceTsdk": true,
   "js/ts.tsdk.path": "node_modules/typescript/lib",
-  "js/ts.tsdk.promptToUseWorkspaceVersion": true
+  "js/ts.tsdk.promptToUseWorkspaceVersion": true,
+
+  "editor.codeActionsOnSave": {
+    "source.fixAll.oxc": "always"
+  },
+  "oxc.unusedDisableDirectives": "warn",
+
+  // Each worktree is a whole copy of the repository.
+  "typescript.preferences.autoImportFileExcludePatterns": [".worktrees/**"],
+  "javascript.preferences.autoImportFileExcludePatterns": [".worktrees/**"],
+  "files.watcherExclude": {
+    ".worktrees/**": true,
+    ".factorify/**": true
+  },
+  "search.exclude": {
+    ".worktrees/**": true,
+    ".factorify/**": true
+  }
 }

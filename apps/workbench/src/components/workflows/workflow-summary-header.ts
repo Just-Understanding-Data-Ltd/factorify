@@ -1,3 +1,4 @@
+import { workflowKey } from "@tx-agent-kit/sdk/protocol";
 import type { Html } from "effect/ui/html";
 import { CopyableId } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
@@ -43,6 +44,10 @@ export const WorkflowSummaryHeader = <Msg>(
   const elapsedMs = Math.max(0, Date.parse(run.updated_at) - Date.parse(run.created_at));
   const primarySession = sessions.find((s) => s.stage_id === run.current_stage) ?? sessions[0] ?? null;
 
+  const { workflowRun } = opts.data;
+  // A typed workflow's run may be at several entries at once; its thread opens where its agent last was, if it had one.
+  const agentStage = workflowRun ? (primarySession?.stage_id ?? null) : run.current_stage;
+
   const metaCell = (label: string, value: string, accentClass = "text-foreground") =>
     h.div.class("min-w-0").children(
       h.div.class("text-[10px] font-medium uppercase tracking-wider text-muted-foreground/75").children(label),
@@ -79,9 +84,9 @@ export const WorkflowSummaryHeader = <Msg>(
       ),
 
       h.div.class("flex flex-wrap items-center gap-1.5").children(
-        viewCfg.actions.agentThread
+        viewCfg.actions.agentThread && agentStage !== null
           ? Button(h, { variant: "default", size: "xs" })
-              .on("click", () => opts.onOpenAgentDrawer(run.current_stage, primarySession?.session_id ?? null))
+              .on("click", () => opts.onOpenAgentDrawer(agentStage, primarySession?.session_id ?? null))
               .children(Icon(h, BotIcon, { class: "size-3.5" }), "Agent Thread")
           : null,
         viewCfg.actions.sendSignal
@@ -144,7 +149,9 @@ export const WorkflowSummaryHeader = <Msg>(
     h.div.class("grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-5 gap-y-2 pt-1").children(
       metaCell("Start Time", fmtDateTime(run.created_at)),
       metaCell("Duration", fmtDuration(elapsedMs)),
-      metaCell("Stage", run.current_stage, "text-sky-300"),
+      workflowRun
+        ? metaCell("Workflow", workflowKey(workflowRun.workflow), "text-violet-300")
+        : metaCell("Stage", run.current_stage, "text-sky-300"),
       metaCell("Task Queue", run.queue_id || "default"),
       metaCell("Bandit Arm", run.arm_id || "default"),
       metaCell(

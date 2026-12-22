@@ -1,0 +1,390 @@
+/**
+ * One attempt at a run: what is going on in it, and when it can go no further.
+ *
+ * A branch that cannot go on (it waits, needs another worker, or must be retried) is blocked: its fiber
+ * simply stays where it is, so it never disturbs its siblings and a race between waits has no winner
+ * yet. The attempt is over when every branch is blocked, which is why the engine watches the fibers of
+ * the workflow's own code as well as the steps and waits it was asked for.
+ */
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberDiagnostics,
+  Latch,
+  Option,
+  Schema,
+  Scope,
+  Semaphore,
+  Supervisor,
+} from "effect";
+import { describeFailure, WorkflowMistake } from "./failure";
+import type { JournalError, RunJournal, StepHost, StepReport } from "./journal";
+import { type Artifact, EntryNameSchema, type EntryOutcome, type LeaveRunInput, type OpenRun, type Wait } from "./protocol";
+import { type NamedStep, StepContext } from "./runtime";
+import { outcomeOf } from "./values";
+
+/** Why the attempt stopped before the workflow ended. */
+export type Stop = { readonly stop: "cancelled" } | { readonly stop: "leave"; readonly because: LeaveRunInput["because"] };
+
+type Blocked =
+  | { readonly reason: "waiting"; readonly name: string }
+  | Exclude<LeaveRunInput["because"], { readonly reason: "waiting" }>
+  /** The journal cannot be written. What is under way may still finish, but nothing new starts. */
+  | { readonly reason: "broken"; readonly error: JournalError };
+
+type Next = { readonly outcome: EntryOutcome } | { readonly blocked: Blocked };
+
+const isEntryName = Schema.is(EntryNameSchema);
+const InsideStep = Context.Reference<boolean>("@tx-agent-kit/sdk/attempt/InsideStep", { defaultValue: () => false });
+
+const mistake = (message: string) => Effect.die(new WorkflowMistake({ message }));
+
+// Real time, so that a test's clock standing still cannot stop the engine from noticing things.
+const pause = (ms: number) =>
+  Effect.callback<void>((resume) => {
+    const timer = setTimeout(() => resume(Effect.void), ms);
+    return Effect.sync(() => clearTimeout(timer));
+  });
+
+export interface Attempt {
+  /** Take a name for something in this run. Using one twice is a mistake: the second would get the first one's value. */
+  readonly claim: (name: string) => Effect.Effect<void>;
+  readonly step: (step: NamedStep) => Effect.Effect<EntryOutcome>;
+  readonly wait: (wait: Wait) => Effect.Effect<EntryOutcome>;
+  /** Keep an outcome the workflow's code came to by itself, unless one is kept already. */
+  readonly record: (name: string, outcome: EntryOutcome) => Effect.Effect<void>;
+  /** The outcome kept under a name, by this attempt or an earlier one. */
+  readonly recall: (name: string) => Effect.Effect<Option.Option<EntryOutcome>>;
+  /** Watches the fibers of the workflow's own code. */
+  readonly fibers: FiberDiagnostics.FiberDiagnostics;
+  /** Ends once the attempt can go no further. */
+  readonly stopped: Effect.Effect<Stop, JournalError>;
+}
+
+export const makeAttempt = Effect.fnUntraced(function* (
+  { journal, host }: { readonly journal: RunJournal; readonly host: StepHost },
+  open: OpenRun,
+  scope: Scope.Scope,
+): Effect.fn.Return<Attempt> {
+  const { runId, attempt } = journal;
+  const fibers = yield* FiberDiagnostics.make();
+  const outerSupervisor = yield* Supervisor.Supervisor;
+  const over = yield* Deferred.make<Stop, JournalError>();
+  /** Opened when something changes that may leave the attempt with nothing to do. */
+  const stirred = yield* Latch.make();
+  const blocked = new Set<Blocked>();
+  let underWay = 0;
+  let broken: JournalError | undefined;
+
+  // Names.
+
+  const names = new Set<string>();
+  const claim: Attempt["claim"] = (name) =>
+    Effect.gen(function* () {
+      if (yield* InsideStep) return yield* mistake(`"${name}" is inside a step. Steps and waits belong in the workflow, between steps`);
+      if (!isEntryName(name)) {
+        return yield* mistake(`"${name}" cannot be a name: use up to 120 letters, digits and . _ - / #, starting with a letter or digit`);
+      }
+      if (names.has(name)) return yield* mistake(`Two things in this run are named "${name}". Number the ones in a loop, like "${name}-1"`);
+      names.add(name);
+    });
+
+  // Replay.
+
+  const kept = new Map(open.finished.map(({ name, outcome }, position) => [name, { position, outcome }]));
+  const keep = (name: string, outcome: EntryOutcome) => {
+    if (!kept.has(name)) kept.set(name, { position: -1, outcome });
+  };
+  /** Positions in the order of finishing, lowest first, that nothing has asked for yet. */
+  const unasked = new Set(open.finished.map((_, position) => position));
+  const held = new Map<number, Deferred.Deferred<void>>();
+  /**
+   * Opened when the workflow's code is back where it was. Nothing new starts before that, or a step that
+   * lost a race, or was stopped by a sibling's failure, would start again only to be stopped again.
+   */
+  const caughtUp = yield* Latch.make(open.finished.length === 0);
+  let replaying = open.finished.length > 0;
+
+  /** Answer what is held, up to the first position that nothing has asked for. */
+  const answerHeld = Effect.gen(function* () {
+    for (const position of unasked) {
+      const turn = held.get(position);
+      if (turn === undefined) return;
+      unasked.delete(position);
+      held.delete(position);
+      yield* Deferred.succeed(turn, undefined);
+    }
+  });
+
+  /** The workflow no longer asks for what is in the way, for example after a rerun took another path. */
+  const answerNextHeld = Effect.suspend(() => {
+    const next = Math.min(...held.keys());
+    for (const position of unasked) if (position < next) unasked.delete(position);
+    return answerHeld;
+  });
+
+  /**
+   * Finished entries answer in the order they finished, whatever order they are asked in. So a race
+   * that a timer once won is won by the timer again, even if the review it raced was approved since.
+   */
+  const recall: Attempt["recall"] = (name) =>
+    Effect.gen(function* () {
+      const entry = kept.get(name);
+      if (entry === undefined) return Option.none();
+      const { position, outcome } = entry;
+      if (!unasked.has(position)) return Option.some(outcome);
+      const turn = held.get(position) ?? (yield* Deferred.make<void>());
+      held.set(position, turn);
+      yield* answerHeld;
+      stirred.openUnsafe();
+      yield* Effect.interruptible(Deferred.await(turn)).pipe(
+        // Its branch lost a race: nothing will ask again, so it must not hold up the ones after it.
+        Effect.onInterrupt(() => {
+          held.delete(position);
+          unasked.delete(position);
+          return Effect.andThen(Deferred.succeed(turn, undefined), answerHeld);
+        }),
+      );
+      return Option.some(outcome);
+    });
+
+  // Doing things.
+
+  /**
+   * Do something that ends by itself. It gets a fiber of its own in the attempt's scope, so stopping the
+   * attempt reaches it at once, and one that `fibers` does not see: that watches the workflow's code only.
+   */
+  const during = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        underWay += 1;
+        return Effect.provideService(Effect.forkIn(work, scope, { startImmediately: true }), Supervisor.Supervisor, outerSupervisor);
+      }),
+      Fiber.join,
+      (fiber) =>
+        Effect.andThen(
+          Fiber.interrupt(fiber),
+          Effect.sync(() => {
+            underWay -= 1;
+            stirred.openUnsafe();
+          }),
+        ),
+    );
+
+  const onJournalError = (error: JournalError): Effect.Effect<Next> => {
+    if (error.reason === "lease_lost") return Effect.andThen(Deferred.fail(over, error), Effect.never);
+    broken ??= error;
+    return Effect.succeed({ blocked: { reason: "broken", error } });
+  };
+
+  /** Interruptible even inside a compensation, which otherwise is not: the attempt must be able to end here. */
+  const stayBlocked = (why: Blocked): Effect.Effect<never> =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        blocked.add(why);
+        stirred.openUnsafe();
+      }),
+      () => Effect.interruptible(Effect.never),
+      () => Effect.sync(() => blocked.delete(why)),
+    );
+
+  /** The outcome kept under the name, or that of doing the work now. */
+  const answer = (name: string, work: Effect.Effect<Next, JournalError>): Effect.Effect<EntryOutcome> =>
+    Effect.gen(function* () {
+      const before = yield* recall(name);
+      if (Option.isSome(before)) return before.value;
+      if (replaying) stirred.openUnsafe();
+      yield* Effect.interruptible(caughtUp.await);
+      if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
+      const next = yield* during(Effect.catchTag(work, "JournalError", onJournalError));
+      if ("blocked" in next) return yield* stayBlocked(next.blocked);
+      keep(name, next.outcome);
+      return next.outcome;
+    });
+
+  // One save at a time, so what the control plane kept first is also what the workflow sees first.
+  const saving = yield* Semaphore.make(1);
+  /** Goes on when its step is interrupted, since the work is done and paid for, but not when the attempt ends. */
+  const save = (finished: Parameters<RunJournal["finishStep"]>[0]): Effect.Effect<Next, JournalError> =>
+    Effect.forkIn(saving.withPermit(journal.finishStep(finished)), scope, { startImmediately: true }).pipe(
+      Effect.flatMap(Fiber.join),
+      Effect.uninterruptible,
+      Effect.map((reply): Next => {
+        if (reply.next === "continue") return { outcome: reply.outcome };
+        const error = finished.outcome.ok ? { signature: "retry", message: "A retry was asked for" } : finished.outcome.error;
+        return { blocked: { reason: "retry", step: finished.name, error } };
+      }),
+    );
+
+  const start = (
+    { name, kind }: Pick<NamedStep, "name" | "kind">,
+    work: (runSpentMillicents: number) => Effect.Effect<Next, JournalError>,
+  ): Effect.Effect<Next, JournalError> =>
+    Effect.flatMap(journal.startStep({ name, kind }), (reply): Effect.Effect<Next, JournalError> => {
+      if (reply.next === "cancel") return Effect.andThen(Deferred.succeed(over, { stop: "cancelled" }), Effect.never);
+      return reply.next === "finished" ? Effect.succeed({ outcome: reply.outcome }) : work(reply.runSpentMillicents);
+    });
+
+  const asking = yield* Semaphore.make(1);
+  let roomsTaken = 0;
+  /**
+   * With nothing else of this run under way, a full lane hands the run on instead of keeping it here.
+   * Decided one step at a time: of several parallel steps the first gets room, and the others wait for it.
+   */
+  const takeRoom = (needs: ReadonlyArray<string>): Effect.Effect<"taken" | "elsewhere", never, Scope.Scope> =>
+    Effect.gen(function* () {
+      let counted = false;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (counted) roomsTaken -= 1;
+        }),
+      );
+      const ask = (wait: boolean) =>
+        Effect.map(host.takeRoom(needs, { wait }), (room) => {
+          if (room === "taken") {
+            counted = true;
+            roomsTaken += 1;
+          }
+          return room;
+        });
+      const alone = yield* asking.withPermit(Effect.suspend(() => (roomsTaken === 0 ? Effect.asSome(ask(false)) : Effect.succeedNone)));
+      return Option.isSome(alone) ? alone.value : yield* ask(true);
+    });
+
+  /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
+  const perform = (step: NamedStep, runSpentMillicents: number): Effect.Effect<Next, JournalError> =>
+    Effect.gen(function* () {
+      const { name, kind } = step;
+      const startedAt = yield* Clock.currentTimeMillis;
+      let costMillicents: number | undefined;
+      let providerId: string | undefined;
+      let sessionId: string | undefined;
+      let artifact: Artifact | undefined;
+      const report: StepReport = {
+        addCost: (cost) =>
+          Effect.sync(() => {
+            costMillicents = (costMillicents ?? 0) + cost.millicents;
+            providerId = cost.providerId ?? providerId;
+          }),
+        setSession: (id) =>
+          Effect.sync(() => {
+            sessionId = id;
+          }),
+      };
+      const feedback = open.feedback?.step === name ? open.feedback : undefined;
+      const exit = yield* host.tools({ name, run: open, runSpentMillicents, feedback, report }).pipe(
+        Effect.flatMap((tools) =>
+          Effect.provideService(step.perform, StepContext, {
+            runId,
+            step: name,
+            attempt,
+            idempotencyKey: `${runId}/${name}`,
+            feedback,
+            addCost: report.addCost,
+            tools: {
+              folder: tools.folder,
+              askAgent: tools.askAgent,
+              runCommand: tools.runCommand,
+              publishFile: (path) =>
+                Effect.tap(tools.publishFile(path), (published) =>
+                  Effect.sync(() => {
+                    artifact = published;
+                  }),
+                ),
+            },
+          }),
+        ),
+        Effect.scoped,
+        Effect.provideService(InsideStep, true),
+        Effect.interruptible,
+        Effect.exit,
+      );
+      if (Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)) {
+        // Ends here, with nothing saved, when a sibling's failure or the end of the attempt stopped the
+        // step. Otherwise the handler interrupted itself, which is a failure like any other.
+        yield* Effect.interruptible(Effect.void);
+      }
+      const outcome: EntryOutcome = Exit.isSuccess(exit) ? outcomeOf(exit.value.value) : { ok: false, error: describeFailure(exit.cause) };
+      const verdict = Exit.isSuccess(exit) ? exit.value : undefined;
+      return yield* save({
+        name,
+        kind,
+        outcome,
+        retryable: Exit.isFailure(exit) && exit.cause.reasons.some((reason) => Cause.isFailReason(reason) && reason.error.retryable === true),
+        durationMs: (yield* Clock.currentTimeMillis) - startedAt,
+        costMillicents,
+        providerId,
+        sessionId,
+        artifact,
+        score: verdict?.score,
+        blockers: verdict?.blockers,
+      });
+    }).pipe(Effect.uninterruptible);
+
+  const step: Attempt["step"] = (named) =>
+    answer(
+      named.name,
+      Effect.scoped(
+        Effect.flatMap(
+          takeRoom(named.needs),
+          (room): Effect.Effect<Next, JournalError> =>
+            room === "elsewhere"
+              ? Effect.succeed({ blocked: { reason: "elsewhere", step: named.name, needs: named.needs } })
+              : start(named, (runSpentMillicents) => perform(named, runSpentMillicents)),
+        ),
+      ),
+    );
+
+  const wait: Attempt["wait"] = (asked) =>
+    answer(
+      asked.name,
+      Effect.map(
+        journal.askWait(asked),
+        (reply): Next => (reply.state === "ready" ? { outcome: reply.outcome } : { blocked: { reason: "waiting", name: asked.name } }),
+      ),
+    );
+
+  const record: Attempt["record"] = (name, outcome) =>
+    Effect.asVoid(answer(name, start({ name, kind: "step" }, () => save({ name, kind: "step", outcome, durationMs: 0 }))));
+
+  // The end of the attempt.
+
+  const reasonToStop = (): Effect.Effect<Stop, JournalError> | undefined => {
+    if (broken) return Effect.fail(broken);
+    const reasons = [...blocked];
+    const because = reasons.find((each) => each.reason === "retry") ?? reasons.find((each) => each.reason === "elsewhere");
+    if (because) return Effect.succeed({ stop: "leave", because });
+    const waits = new Set(reasons.flatMap((each) => (each.reason === "waiting" ? [each.name] : [])));
+    return waits.size > 0 ? Effect.succeed({ stop: "leave", because: { reason: "waiting", names: [...waits] } }) : undefined;
+  };
+
+  const nothingLeftToDo: Effect.Effect<Stop, JournalError> = Effect.gen(function* () {
+    while (true) {
+      stirred.closeUnsafe();
+      yield* FiberDiagnostics.settle(fibers);
+      const { started, running, pending } = FiberDiagnostics.statsUnsafe(fibers);
+      // Before the first fiber starts, the workflow has not been called yet.
+      const idle = started > 0 && running === 0 && pending === 0;
+      if (idle && held.size > 0) {
+        yield* answerNextHeld;
+        continue;
+      }
+      // With every entry handed out, code that is busy with something slow between steps need not hold up the rest.
+      if (replaying && started > 0 && running === 0 && held.size === 0 && (idle || unasked.size === 0)) {
+        replaying = false;
+        yield* caughtUp.open;
+        continue;
+      }
+      const stop = idle && underWay === 0 ? reasonToStop() : undefined;
+      if (stop) return yield* stop;
+      yield* Effect.raceFirst(stirred.await, pause(idle ? 1000 : 10));
+    }
+  });
+
+  return { claim, step, wait, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
+});

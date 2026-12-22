@@ -6,7 +6,9 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./protocol": "./src/protocol.ts"
+    "./engine": "./src/engine.ts",
+    "./protocol": "./src/protocol.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "effect": "catalog:"

@@ -143,6 +143,16 @@ export const getRunHierarchy = useCase({
     }),
 });
 
+export const listRunEntries = useCase({
+  ...contract.listRunEntries,
+  deps: ["execRepo", "workflow"],
+  run: (deps, { runId }) =>
+    requireRun(deps.execRepo, runId).pipe(
+      Effect.andThen(deps.workflow.listEntriesForRun(runId)),
+      Effect.map((entries) => ({ entries })),
+    ),
+});
+
 export const spawnChildRun = useCase({
   ...contract.spawnChildRun,
   deps: ["queueAndon"],
@@ -275,9 +285,9 @@ export const resumeRun = useCase({
   run: (deps, { runId, ...body }) =>
     Effect.gen(function* () {
       const invalidateDownstream = body.invalidateDownstream ?? true;
-      const { resetEvent, ...out } = yield* deps.workflow.resumeRunFromStage({
+      const { resetEvents, ...out } = yield* deps.workflow.resumeRunFromStage({
         runId,
-        fromStage: body.fromStage,
+        ...(body.fromStage === undefined ? {} : { fromStage: body.fromStage }),
         invalidateDownstream,
         ...(body.note ? { note: body.note } : {}),
         ...(body.nodeInputsJson ? { nodeInputsJson: body.nodeInputsJson } : {}),
@@ -289,15 +299,15 @@ export const resumeRun = useCase({
         ...(body.protocol ? { protocol: body.protocol } : {}),
         ...(body.providerId ? { providerId: body.providerId } : {}),
       });
-      // The reset's run_reset event committed with it; announce it to live subscribers.
-      deps.instrumentation.announce(resetEvent);
+      // The reset's run_reset event, and any child run it cancelled, committed with it; announce them to live subscribers.
+      for (const event of resetEvents) deps.instrumentation.announce(event);
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: out.mode === "fork" ? "run.session_forked_and_resumed" : "run.resumed",
         resourceType: "run",
         resourceId: runId,
         detail: {
-          fromStage: body.fromStage,
+          fromStage: out.fromStage,
           mode: out.mode,
           sessionId: out.sessionId,
           attachmentCount: out.attachmentCount,
@@ -309,7 +319,7 @@ export const resumeRun = useCase({
           eventType: "session_forked",
           actor: "operator",
           runId,
-          stageId: body.fromStage,
+          stageId: out.fromStage,
           sessionId: out.sessionId,
           payload: { parentSessionId: out.parentSessionId, attachmentCount: out.attachmentCount },
         });
@@ -323,7 +333,7 @@ export const resumeRun = useCase({
           role: "user",
         });
       }
-      deps.bus.emit("run.resumed", { runId, fromStage: body.fromStage, mode: out.mode, sessionId: out.sessionId });
+      deps.bus.emit("run.resumed", { runId, fromStage: out.fromStage, mode: out.mode, sessionId: out.sessionId });
       return { ok: true as const, ...out };
     }),
 });
@@ -331,6 +341,7 @@ export const resumeRun = useCase({
 export const runUseCases = [
   getRun,
   getRunHierarchy,
+  listRunEntries,
   spawnChildRun,
   listRunActivities,
   recordRunActivity,

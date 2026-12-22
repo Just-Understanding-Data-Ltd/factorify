@@ -88,12 +88,16 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
 
     listJournalForRun: (runId: string) => durable.listJournalForRun(runId).pipe(Effect.mapError(fromWorkflowError)),
 
+    /** What a typed workflow has done and waits for, forgotten entries included. */
+    listEntriesForRun: (runId: string) => durable.listEntriesForRun(runId).pipe(Effect.mapError(fromWorkflowError)),
+
     /** Re-queue sleeping runs whose durable clock is due at `now`, retiring due clocks of runs that moved on. */
     sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }).pipe(Effect.mapError(fromWorkflowError)),
 
     resumeRunFromStage: (params: {
       readonly runId: string;
-      readonly fromStage: string;
+      /** Optional for a typed workflow, which otherwise carries on where it failed. */
+      readonly fromStage?: string;
       readonly invalidateDownstream?: boolean;
       readonly note?: string;
       readonly nodeInputsJson?: string;
@@ -113,6 +117,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
           // still running, which pays for the same paid steps twice: the plan refuses it.
           const planned = planRunReset(db.orm, { runId: params.runId, toStage: params.fromStage, invalidateDownstream });
           if (!planned.ok) return { kind: planned.code, message: planned.message };
+          const { toStage } = planned.plan;
 
           const resolved = resolveRunAttachments(db.orm, params.runId, params.attachmentIds ?? [], "resume");
           if (!resolved.ok) return { kind: "bad_request" as const, message: resolved.message };
@@ -124,6 +129,9 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
             mode,
             actor: "operator",
             at: ts,
+            // The step a workflow goes back to is given what the operator asked for; naming a step is
+            // asking for it again, with or without a note.
+            note: params.note?.trim() || params.prompt?.trim() || (params.fromStage === undefined ? undefined : ""),
             set: { queue_id: resumeQueueFor(db.orm, planned.plan.queueId), priority: "high" },
           });
           if (!reset.ok) return { kind: reset.code, message: reset.message };
@@ -140,7 +148,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
           if (hasMultimodalTurn) {
             const existingSession = params.sessionId
               ? findRunSession(db.orm, params.runId, params.sessionId)
-              : latestRunSession(db.orm, params.runId, params.fromStage);
+              : latestRunSession(db.orm, params.runId, toStage);
 
             const protocol = params.protocol ?? existingSession?.protocol ?? "claude-agent-rpc";
             const providerId = params.providerId ?? existingSession?.provider_id ?? "agent-bridge";
@@ -155,7 +163,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               openRunSession(db.orm, {
                 sessionId,
                 runId: params.runId,
-                stageId: params.fromStage,
+                stageId: toStage,
                 protocol,
                 providerId,
                 nativeSessionId,
@@ -173,7 +181,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               openRunSession(db.orm, {
                 sessionId,
                 runId: params.runId,
-                stageId: params.fromStage,
+                stageId: toStage,
                 protocol,
                 providerId,
                 nativeSessionId,
@@ -191,7 +199,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
                 id: messageId,
                 session_id: sessionId,
                 run_id: params.runId,
-                stage_id: params.fromStage,
+                stage_id: toStage,
                 turn_index: nextTurn,
                 role: "user",
                 mode,
@@ -221,18 +229,21 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               : null;
 
           if (overridePayload) {
-            recordStageOverride(db.orm, { runId: params.runId, stageId: params.fromStage, inputJson: overridePayload }, ts);
+            recordStageOverride(db.orm, { runId: params.runId, stageId: toStage, inputJson: overridePayload }, ts);
           }
 
-          scheduleActivity(db.orm, {
-            runId: params.runId,
-            stageId: params.fromStage,
-            activityName: params.fromStage,
-            activityKind: hasMultimodalTurn ? "agent" : "activity",
-            sessionId,
-            inputJson: overridePayload ?? "{}",
-            at: ts,
-          });
+          // A workflow's own journal shows what it does next.
+          if (!planned.plan.workflow) {
+            scheduleActivity(db.orm, {
+              runId: params.runId,
+              stageId: toStage,
+              activityName: toStage,
+              activityKind: hasMultimodalTurn ? "agent" : "activity",
+              sessionId,
+              inputJson: overridePayload ?? "{}",
+              at: ts,
+            });
+          }
 
           reactivateQueue(db.orm, planned.plan.queueId, ts);
 
@@ -240,7 +251,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
             kind: "ok" as const,
             result: {
               runId: params.runId,
-              fromStage: params.fromStage,
+              fromStage: toStage,
               status: "queued" as const,
               mode,
               sessionId,
@@ -250,12 +261,12 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               attachmentCount: resolvedAttachments.length,
               hasNodeInputs: Boolean(overridePayload),
             },
-            resetEvent: reset.event,
+            resetEvents: [...reset.relatedEvents, reset.event],
           };
         });
 
         if (outcome.kind !== "ok") return yield* new ControlPlaneError({ code: outcome.kind, message: outcome.message });
-        return { ...outcome.result, resetEvent: outcome.resetEvent };
+        return { ...outcome.result, resetEvents: outcome.resetEvents };
       }),
   };
 };

@@ -1,5 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { queueAdmitsClaim } from "@tx-agent-kit/queues";
 import { capabilitiesWithRoom, stageCapabilities, workerCanRunStage } from "@tx-agent-kit/factories";
 import {
@@ -7,7 +7,7 @@ import {
   CLEAR_RUN_LEASE,
   closeAttempt,
   finishCancelRequest,
-  isPlannedRun,
+  continuesFromJournal,
   nextNotBefore,
   openAttempt,
   pendingCancelRequest,
@@ -16,6 +16,7 @@ import {
   type RetryPolicy,
   RUN_PASS_THRESHOLD_SQL,
 } from "@tx-agent-kit/factory-runs";
+import { workflowKey } from "@tx-agent-kit/sdk/protocol";
 import { markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
@@ -65,6 +66,8 @@ export interface RunRow {
   readonly parent_stage_id: string | null;
   readonly root_run_id: string | null;
   readonly depth: number;
+  /** JSON list of the capabilities a typed workflow's next step needs; null when it asks for none. */
+  readonly required_capabilities: string | null;
   readonly child_count?: number;
 }
 
@@ -113,8 +116,13 @@ const decodeClaimCandidate = Schema.decodeUnknownSync(
     attempts: Schema.Number,
     stages_json: Schema.NullOr(Schema.String),
     planned: Schema.Number,
+    workflow_name: Schema.NullOr(Schema.String),
+    workflow_version: Schema.NullOr(Schema.Number),
+    required_capabilities: Schema.NullOr(Schema.String),
   }),
 );
+
+const decodeNeeds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const SpendTotal = Schema.Array(Schema.Struct({ total: Schema.NullOr(Schema.Number) }));
 
@@ -148,7 +156,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
     for (const run of running) {
       const workerId = run.leased_by_worker ?? "unknown";
       const cancelRequest = pendingCancelRequest(db.orm, run.id);
-      const used = attemptsUsed(db.orm, { id: run.id, attempts: run.attempts, planned: isPlannedRun(run.manifest_json) });
+      const used = attemptsUsed(db.orm, { id: run.id, attempts: run.attempts, planned: continuesFromJournal(run.manifest_json) });
       const outcome =
         cancelRequest !== undefined ? "cancelled" : used >= retry.maxAttempts ? "dead_lettered" : "requeued";
       const result = transitionRun(db.orm, {
@@ -195,9 +203,11 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   /**
    * The highest-priority queued run this worker may take now: claimable (no retry backoff left),
    * on a queue that admits one more run (INV-DISPATCH-008), at a stage whose declared capabilities
-   * the worker registered (INV-DISPATCH-006), as the run was created with. Runs that fail a check are skipped for the next one.
+   * the worker registered (INV-DISPATCH-006), as the run was created with. A run of a typed workflow
+   * instead needs a worker that registered that workflow and has the capabilities its next step was
+   * put down for. Runs that fail a check are skipped for the next one.
    */
-  const nextClaimable = (capabilities: ReadonlyArray<string>, plannedOnly: boolean, at: string) => {
+  const nextClaimable = (capabilities: ReadonlyArray<string>, workflows: ReadonlyArray<string>, plannedOnly: boolean, at: string) => {
     const dayStart = utcDayStart(at);
     const admitted = new Map<string, boolean>();
     const queueAdmits = (queueId: string): boolean => {
@@ -211,7 +221,10 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       .prepare(
         `SELECT r.id, r.queue_id, r.current_stage, r.attempts,
            COALESCE(json_extract(r.manifest_json, '$.stagePlan'), f.stages_json) AS stages_json,
-           json_type(r.manifest_json, '$.stagePlan') IS NOT NULL AS planned
+           json_type(r.manifest_json, '$.stagePlan') IS NOT NULL AS planned,
+           json_extract(r.manifest_json, '$.workflow.name') AS workflow_name,
+           json_extract(r.manifest_json, '$.workflow.version') AS workflow_version,
+           r.required_capabilities
          FROM factory_runs r
          JOIN queues q ON q.id = r.queue_id
          LEFT JOIN factories f ON f.id = r.factory_id
@@ -223,8 +236,13 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       .iterate(at);
     for (const row of queued) {
       const candidate = decodeClaimCandidate(row);
-      if (plannedOnly && candidate.planned === 0) continue;
-      const required = stageCapabilities(candidate.stages_json ?? "[]", candidate.current_stage);
+      const { workflow_name: name, workflow_version: version } = candidate;
+      const workflow = name !== null && version !== null ? workflowKey({ name, version }) : undefined;
+      if (workflow === undefined ? plannedOnly && candidate.planned === 0 : !workflows.includes(workflow)) continue;
+      const required =
+        workflow === undefined
+          ? stageCapabilities(candidate.stages_json ?? "[]", candidate.current_stage)
+          : Option.getOrElse(decodeNeeds(candidate.required_capabilities), () => []);
       if (queueAdmits(candidate.queue_id) && workerCanRunStage(capabilities, required)) return candidate;
     }
     return undefined;
@@ -348,7 +366,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
             if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return null;
           }
 
-          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), params.plannedOnly === true, at);
+          const candidate = nextClaimable(capabilitiesWithRoom(worker.capabilities, params.available), worker.workflows, params.plannedOnly === true, at);
           if (!candidate) return null;
           const attempt = candidate.attempts + 1;
           const claimed = transitionRun(db.orm, {
@@ -362,6 +380,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
               lease_expires_at: new Date(params.now.getTime() + params.leaseTtlSec * 1000).toISOString(),
               attempts: attempt,
               not_before: null,
+              required_capabilities: null,
             },
             at,
             event: { stageId: candidate.current_stage, workerId, detail: { leaseTtlSec: params.leaseTtlSec } },

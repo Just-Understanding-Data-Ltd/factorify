@@ -37,3 +37,6 @@ export const ENDED_WITHOUT_PASSING: ReadonlySet<string> = new Set(["failed", "re
 /** A stage's state from its span. The control plane writes "ok" and "error"; older spans hold run words. */
 export const spanStageStatus = (status: string): "completed" | "failed" | "running" =>
   status === "ok" || status === "passed" ? "completed" : status === "error" || status === "failed" ? "failed" : "running";
+
+/** Whether the run is over, whatever came of it. */
+export const isRunOver = (status: string): boolean => status === "passed" || ENDED_WITHOUT_PASSING.has(status);

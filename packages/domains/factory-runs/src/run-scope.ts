@@ -9,8 +9,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { type EntryOutcome, EntryErrorSchema } from "@tx-agent-kit/sdk/protocol";
 import { appendFactoryEvent } from "./factory-event-log";
 import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -155,6 +156,8 @@ export interface ChildRunResult {
   readonly failureJson?: string | null | undefined;
   /** How long the child took; by default the time since its activity started, or was scheduled. */
   readonly durationMs?: number | undefined;
+  /** What the child's typed workflow returned, for a parent workflow that waits on it. */
+  readonly value?: Schema.Json | undefined;
 }
 
 /** The status a child's parent activity settles as, for each terminal status the child ends in. */
@@ -224,4 +227,25 @@ export const settleChildActivity = (
       payload: { childRunId: runId, activityId: settled.id, childStatus: status, activityStatus },
     }),
   ).event;
+};
+
+const decodeOutput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
+const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(EntryErrorSchema));
+
+/** How a child run's ending reads to the parent workflow that started it. */
+export const childOutcome = (child: {
+  readonly runId: string;
+  readonly status: TerminalRunStatus;
+  readonly reason?: string | undefined;
+  readonly result?: ChildRunResult | undefined;
+}): EntryOutcome => {
+  const { runId, status, reason, result } = child;
+  if (status === "passed") {
+    return { ok: true, value: result?.value ?? Option.getOrElse(decodeOutput(result?.outputJson), () => null) };
+  }
+  const reported = status === "failed" ? Option.getOrUndefined(decodeFailure(result?.failureJson)) : undefined;
+  return {
+    ok: false,
+    error: reported ?? { signature: `child_${status}`, message: `Child run "${runId}" ended ${status}${reason ? `: ${reason}` : ""}` },
+  };
 };

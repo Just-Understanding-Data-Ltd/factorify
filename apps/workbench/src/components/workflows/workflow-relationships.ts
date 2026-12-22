@@ -61,6 +61,7 @@ export const WorkflowRelationshipsPanel = <Msg>(
     readonly onOpenWorkflow: (runId: string) => Msg;
   },
 ) => {
+  const { workflowRun } = opts.data;
   const flatChildren = flattenChildWorkflows(opts.data.childrenTree);
   const parentNode = opts.data.breadcrumb.length > 1 ? opts.data.breadcrumb.at(-2) ?? null : null;
 
@@ -78,14 +79,19 @@ export const WorkflowRelationshipsPanel = <Msg>(
               Badge(h, { variant: "secondary", class: "font-mono text-[10px]" }).children(
                 `${flatChildren.length} child`,
               ),
-              Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
-                `${opts.data.activities.length} activities`,
-              ),
+              workflowRun
+                ? null
+                : Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(
+                    `${opts.data.activities.length} activities`,
+                  ),
             ),
           ),
-        Button(h, { variant: "outline", size: "xs" })
-          .on("click", () => opts.onToggleSpawnForm)
-          .children(Icon(h, PlusIcon, { class: "size-3" }), "Spawn Sub-Workflow"),
+        // A typed workflow starts its own child runs: nothing in its code would wait for one started here.
+        workflowRun
+          ? null
+          : Button(h, { variant: "outline", size: "xs" })
+              .on("click", () => opts.onToggleSpawnForm)
+              .children(Icon(h, PlusIcon, { class: "size-3" }), "Spawn Sub-Workflow"),
       ),
     ),
     opts.expanded
@@ -135,7 +141,9 @@ export const WorkflowRelationshipsPanel = <Msg>(
           // Nested Family Tree + Child Workflows Table (Temporal child-workflows-table.svelte style)
           flatChildren.length === 0
             ? h.div.class("text-xs text-muted-foreground py-2").children(
-                "No child sub-workflows spawned for this execution yet. Click Spawn Sub-Workflow to nest a child workflow under any stage.",
+                workflowRun
+                  ? "This run has started no child runs."
+                  : "No child sub-workflows spawned for this execution yet. Click Spawn Sub-Workflow to nest a child workflow under any stage.",
               )
             : h.div.class("space-y-3").children(
                 h.div.class("space-y-2").children(

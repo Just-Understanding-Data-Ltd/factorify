@@ -48,7 +48,8 @@ export const CONTROL_PLANE_RUNS_DDL = `CREATE TABLE factory_runs (
   depth INTEGER NOT NULL DEFAULT 0,
   not_before TEXT,
   parent_close_policy TEXT,
-  execution_timeout_sec INTEGER
+  execution_timeout_sec INTEGER,
+  required_capabilities TEXT
 )`;
 
 export const createControlPlaneRunsTable = (raw: DatabaseSync): void => {
@@ -109,7 +110,7 @@ export const openDurableWorkflowDb = () => {
     );
     CREATE TABLE factories (
       id TEXT PRIMARY KEY, default_rubric_id TEXT NOT NULL DEFAULT 'default', version TEXT NOT NULL DEFAULT '1',
-      stages_json TEXT NOT NULL DEFAULT '[]'
+      stages_json TEXT NOT NULL DEFAULT '[]', workflow_name TEXT, workflow_version INTEGER
     );
     CREATE TABLE rubrics (id TEXT PRIMARY KEY, pass_threshold REAL NOT NULL DEFAULT 85);
   `);

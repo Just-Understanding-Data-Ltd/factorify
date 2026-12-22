@@ -18,7 +18,7 @@ import {
   transitionRun,
   type RunStatus,
 } from "./run-state-machine";
-import { factoryEvents, workflowSignals } from "./schema";
+import { factoryEvents, workflowJournal, workflowSignals } from "./schema";
 import { createControlPlaneRunsTable, createControlPlaneTable } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
@@ -28,6 +28,7 @@ const openDb = () => {
   createControlPlaneRunsTable(raw);
   createControlPlaneTable(raw, factoryEvents);
   createControlPlaneTable(raw, workflowSignals);
+  createControlPlaneTable(raw, workflowJournal);
   return { raw, db: drizzle({ client: raw }) };
 };
 

@@ -1,20 +1,22 @@
 # Factorify
 
-A self-hosted factory for staged, reviewed work: a control plane, workers and a workbench, on Effect 4.2.1. [README.md](README.md) says what it does and how to run it. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says where things go, and [docs/EFFECT.md](docs/EFFECT.md) how the code is written.
+A self-hosted factory for repeatable, reviewed work: a control plane, workers and a workbench, on Effect 4.2.1. [README.md](README.md) says what it does and how to run it. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says where things go, [docs/EFFECT.md](docs/EFFECT.md) how the code is written, and [docs/WORKFLOWS.md](docs/WORKFLOWS.md) how a workflow is.
 
 ## Keep it general
 
 - Everything tracked works for any kind of work, not one customer or one kind of output. `packages/domains/factories/src/purity.test.ts` checks for private names, addresses and binary files.
-- Real factories, rubrics, prompts and arms live in git-ignored `verticals/<name>/` and `factorify.local.config.ts`. `verticals/example/` is the tracked example.
+- Real factories, workflows, rubrics, prompts and arms live in git-ignored `verticals/<name>/` and `factorify.local.config.ts`. `verticals/example/` is the tracked example.
 - Machine names, addresses, account ids and secrets never go in tracked files. Templates hold `op://` references only.
 
 ## Layers
 
-`packages/domains/*` → `packages/application` → `apps/*`, one way only (`agent-kit/import-boundaries`).
+`packages/domains/*` → `packages/application` → `apps/*`, one way only (`agent-kit/import-boundaries`). `packages/sdk` stands apart: it depends on Effect alone, and a vertical needs nothing else of ours.
 
 - **Domains** own their tables, rules and queries. Another domain imports a domain's root, `/schema` or `/api`; `/api` holds only what is safe in a browser. Tests may also use `/testing`.
 - **The application layer** holds one use case per operation. The HTTP routes, MCP tools, `factorify cp` commands and API reference are all derived from its catalog, so add a use case, not a route.
 - **Apps** are thin: transport, process start-up and platform calls. They never import a domain.
+- **The SDK** (`packages/sdk`) is what workflows are written with, and the engine that runs them. Only it imports `effect/workflow`. Workers and the control plane share its `/protocol`.
+- **The worker** (`packages/worker`) carries runs out: `createWorker`. It stands where an app does: it uses the application layer's `/control-plane/worker` entry, never a domain or the database. `apps/studio-worker` and `factorify worker start` only load the plugins and start it. It connects out to the control plane, which alone starts runs: nothing calls a worker.
 - Prefer fewer layers. No ports, repositories or services for a single use case.
 
 ## Rules
@@ -23,14 +25,15 @@ A self-hosted factory for staged, reviewed work: a control plane, workers and a 
 - **No `any`, `as` (except `as const`), `!` or `unknown`**, in tests too. Prove a type with a schema decode, a narrowing check or a type guard.
 - **Expected failures are typed Effect failures.** No `throw`, `async` functions or `new Promise` in domains or the application layer, and Effects run only in apps and tests.
 - The lists of exempt files in `.oxlintrc.json` may only shrink.
-- **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a stage gains a setting that isn't secret.
-- **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent stages use each CLI's own login.
+- **Workflows live in verticals**, as code: `verticals/<name>/`. Outside a step, a workflow only decides: no clock, no randomness, no side effects, because that code runs again on every replay. Changing one that has runs under way means a new version.
+- **Workflow settings are part of the run.** Follow [durable-run-config](.agents/skills/durable-run-config/SKILL.md) when a step gains a setting that isn't secret.
+- **Never set or read `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.** Agent steps use each CLI's own login.
 - Before adding a helper, look for one. Keep modules under 800 lines of code (`agent-kit/max-file-lines`).
 - No em dashes in code, docs or interface text.
 
 ## Invariants
 
-How runs, leases, retries, signals and stages must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. A test that proves one carries `// @spec INV-...`. After changing them, run `tx invariant sync` and `tx spec discover`.
+How runs, leases, retries, signals and workflows must behave is written down in [docs/tx](docs/tx/index.md), as `INV-*` entries in `docs/tx/design/*.yml`. A test that proves one carries `// @spec INV-...`. After changing them, run `tx invariant sync` and `tx spec discover`.
 
 ## Working here
 
