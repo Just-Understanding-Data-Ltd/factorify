@@ -4,6 +4,8 @@ import type { AgentProcess } from "./contract";
 import { AGENT_KILL_GRACE_MS, spawnUnlessAborted } from "./stop";
 
 const MAX_STDERR_CHARS = 4000;
+/** For the last output of a program that has exited to arrive, before what it left behind is stopped. */
+const LAST_OUTPUT_MS = 1_000;
 
 export interface ProcessEnd {
   /** Null when the program could not be started. */
@@ -113,8 +115,10 @@ export const runProcess = (run: {
             timedOut = true;
             stopChild(child);
           }, run.timeoutMs);
+    let leftBehind: ReturnType<typeof setTimeout> | undefined;
     const end = (exitCode: number | null, message: string) => {
       clearTimeout(timer);
+      clearTimeout(leftBehind);
       // Something it started may have outlived it by ignoring SIGTERM.
       if (killTimer !== undefined) signalGroup(child, "SIGKILL");
       clearTimeout(killTimer);
@@ -122,6 +126,10 @@ export const runProcess = (run: {
       resume(Effect.succeed({ exitCode, timedOut, stderr: message }));
     };
     child.on("error", (err) => end(null, err.message));
+    // "close" waits for everyone who holds the program's output open.
+    child.on("exit", () => {
+      leftBehind = setTimeout(() => stopChild(child), LAST_OUTPUT_MS);
+    });
     child.on("close", (code) => end(code ?? 1, stderr));
 
     // Whoever interrupted this may let go of the job next, so wait until the program has gone.
