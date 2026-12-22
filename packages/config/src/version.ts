@@ -11,6 +11,13 @@ const decodePackage = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ name: Schema.Literal("factorify"), version: Schema.String })),
 );
 
+/** Always seven characters: how far git abbreviates by itself differs from one machine to the next. */
+const withCommit = (version: string, commit: string): string => `${version}+${commit.slice(0, 7)}`;
+
+/** What `codeVersion` says once the code is at this commit, where package.json holds `packageText`. */
+export const versionAt = (commit: string, packageText: string): string =>
+  Option.match(decodePackage(packageText), { onNone: () => "unknown", onSome: ({ version }) => withCommit(version, commit) });
+
 /** What `git status` says of a checkout: its commit, and a line for each tracked file that differs from it. */
 const gitStatus = (checkout: string): string => {
   // Without a repository of its own, git would answer for the one that the folder happens to be in.
@@ -37,9 +44,8 @@ export const codeVersion = (checkout: string = CHECKOUT): string => {
   if (Option.isNone(found)) return "unknown";
   const { version } = found.value;
   const lines = gitStatus(checkout).split("\n");
-  // Always seven characters: how far git abbreviates by itself differs from one machine to the next.
-  const commit = /^# branch\.oid ([0-9a-f]{7})/.exec(lines[0] ?? "")?.[1];
+  const commit = /^# branch\.oid ([0-9a-f]+)/.exec(lines[0] ?? "")?.[1];
   if (commit === undefined) return version;
   const changed = lines.some((line) => line !== "" && !line.startsWith("#"));
-  return `${version}+${commit}${changed ? ".changed" : ""}`;
+  return `${withCommit(version, commit)}${changed ? ".changed" : ""}`;
 };

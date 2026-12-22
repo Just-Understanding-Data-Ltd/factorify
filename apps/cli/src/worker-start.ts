@@ -53,9 +53,9 @@ interface WorkerToken {
 }
 
 /** The token in the settings file's `secrets_env_path`, for a machine set up once and started without a prepared shell. */
-const tokenFromConfig = Effect.fnUntraced(function* (env: WorkerCommandContext["env"]) {
+const tokenFromConfig = Effect.fnUntraced(function* (env: WorkerCommandContext["env"], home: string) {
   const fs = yield* FileSystem.FileSystem;
-  const atHome = (path: string) => path.replace(/^~(?=\/)/, homedir());
+  const atHome = (path: string) => path.replace(/^~(?=\/)/, home);
   const configPath = atHome(env["FACTORIFY_CONFIG_PATH"] || CONTROL_PLANE_DEFAULTS.configPath);
   const config = (yield* fs.exists(configPath)) ? parseFactorifyConfigToml(yield* fs.readFileString(configPath)) : defaultFactorifyConfig;
   const secretsPath = atHome(config.controlPlane.secretsEnvPath);
@@ -64,11 +64,11 @@ const tokenFromConfig = Effect.fnUntraced(function* (env: WorkerCommandContext["
   return value ? { value, source: secretsPath } : undefined;
 });
 
-const findToken = (flag: string | undefined, env: WorkerCommandContext["env"], print: (line: string) => void) => {
+/** The token of a worker with these settings. */
+export const findToken = (env: WorkerCommandContext["env"], print: (line: string) => void, home = homedir()) => {
   const given = env["FACTORIFY_WORKER_TOKEN"];
-  if (flag) return Effect.succeed<WorkerToken>({ value: flag, source: "--token" });
   if (given) return Effect.succeed<WorkerToken>({ value: given, source: "FACTORIFY_WORKER_TOKEN" });
-  return tokenFromConfig(env).pipe(
+  return tokenFromConfig(env, home).pipe(
     // A control plane on this machine may ask for no token, so a broken settings file does not stop the worker.
     Effect.catchCause((cause) => Effect.as(Effect.sync(() => print(`Warning: no worker token from the settings: ${Cause.pretty(cause).split("\n")[0]}`)), undefined)),
   );
@@ -126,7 +126,8 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
   if (agents.length === 0) print(`Warning: no agent program found on PATH (${missing.join(", ")}). Steps that ask an agent will fail here.`);
   else if (missing.length > 0) print(`Not on PATH, so steps that ask for them will fail here: ${missing.join(", ")}`);
 
-  const token = yield* findToken(flags.get("token"), env, print);
+  const typed = flags.get("token");
+  const token = typed ? { value: typed, source: "--token" } : yield* findToken(env, print);
   const artifactsRoot = flags.get("artifacts-root") ?? env["FACTORIFY_ARTIFACTS_ROOT"];
   return yield* createWorker({
     url,

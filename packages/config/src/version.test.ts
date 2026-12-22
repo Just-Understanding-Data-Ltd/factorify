@@ -1,12 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "@factorify/testing/testing";
+import { git, tempDir, writeFiles } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { codeVersion } from "./version";
-
-const git = (folder: string, ...args: ReadonlyArray<string>): string =>
-  execFileSync("git", ["-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+import { codeVersion, versionAt } from "./version";
 
 /** A folder with Factorify's package.json in it, and a git repository when asked for. */
 const checkout = ({ name = "factorify", repository = true }: { readonly name?: string; readonly repository?: boolean } = {}): string => {
@@ -38,6 +34,13 @@ describe("the version of the code", () => {
     expect(codeVersion(folder)).toBe(`${clean}.changed`);
   });
 
+  it("can be told of a commit that is not checked out", () => {
+    const folder = checkout();
+    const commit = git(folder, "rev-parse", "HEAD");
+    expect(versionAt(commit, git(folder, "show", `${commit}:package.json`))).toBe(codeVersion(folder));
+    expect(versionAt(commit, "{}")).toBe("unknown");
+  });
+
   it("is the package's version alone where there is no commit to name", () => {
     expect(codeVersion(checkout({ repository: false }))).toBe("1.4.0");
     const empty = checkout();
@@ -49,8 +52,7 @@ describe("the version of the code", () => {
   it("does not give the commit of a repository that it only sits in", () => {
     const outer = checkout({ name: "somebody-elses-project" });
     const inner = join(outer, "node_modules", "factorify");
-    mkdirSync(inner, { recursive: true });
-    writeFileSync(join(inner, "package.json"), JSON.stringify({ name: "factorify", version: "1.4.0" }));
+    writeFiles(inner, { "package.json": JSON.stringify({ name: "factorify", version: "1.4.0" }) });
     expect(codeVersion(inner)).toBe("1.4.0");
   });
 

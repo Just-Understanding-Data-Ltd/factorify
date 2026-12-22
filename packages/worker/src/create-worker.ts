@@ -80,6 +80,10 @@ export interface Worker {
 
 const slug = (text: string): string => text.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-+|-+$/g, "").slice(0, 40);
 
+/** The id of a worker that was given none: its machine's name, and its own. */
+export const workerIdOf = (host: string, name: string | undefined): string =>
+  `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
+
 const startError =
   (url: string) =>
   ({ status, message }: WorkerClientError): WorkerStartError =>
@@ -108,7 +112,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const { queues } = read;
       const extra = [...new Set([...capabilities, ...mediaCapabilities(options.media)])].filter((capability) => !queues.some((queue) => queue.name === capability));
       const host = options.hostSlug ?? hostname();
-      const workerId = options.id ?? `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
+      const workerId = options.id ?? workerIdOf(host, name);
       const version = options.version ?? codeVersion();
       const runtime = runtimeOf(options);
       const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
