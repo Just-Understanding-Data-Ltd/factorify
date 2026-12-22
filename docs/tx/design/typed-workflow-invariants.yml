@@ -30,6 +30,9 @@ architecture: |
   - packages/domains/hosts/src/worker-queues.ts: worker queues, and what each uses up.
   - packages/domains/hosts/src/resource-plan.ts: when a task may start, decided for each resource.
   - packages/worker/src/queue-keeper.ts: what a worker's queues hold, and who waits for them in which order.
+  - packages/worker/src/machine-share.ts: what the workers of one machine tell each other of its GPU and
+    memory, through files.
+  - packages/worker/src/gpu-turn.ts and apps/cli/src/with-gpu.ts: a turn on the GPU for work outside a run.
   - packages/worker/src: claims runs, speaks to the control plane, and does the steps.
 
   ## One attempt
@@ -47,8 +50,9 @@ architecture: |
   A run queue is where runs wait on the control plane. A worker queue is how much of one kind of work a
   worker does at once, and names the resource its tasks use up: the GPU, the machine's processor and
   memory (`general`), or a provider's rate limit. The queues of one worker that use the GPU share it, as
-  those that use the processor do. A provider's rate limit is one queue's own. A task is a step that holds,
-  or waits for, a slot in each of its worker queues.
+  those that use the processor do. The workers of one machine share its GPU and its memory. A provider's
+  rate limit is one queue's own. A task is a step that holds, or waits for, a slot in each of its worker
+  queues.
 
 data_model: |
   - factories.workflow_name and workflow_version: the workflow new runs of the factory carry out.
@@ -215,7 +219,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-032
-    rule: "A resource's limit on tasks at once shall stay between one and the slots of its queues. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken."
+    rule: "A resource's limit on tasks at once shall stay between one and the slots of its queues; on the GPU it counts the tasks of all the machine's workers, and those of the others come on top of these slots. It shall halve for all of them together, and then not rise for a minute, when the resource is full: the host's memory for every resource, then the GPU's memory, the processor or the provider's rate limit. It shall rise by one at a time, and only while a reading shows room and every place is taken."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -340,7 +344,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
   - id: INV-WF-063
-    rule: "A worker queue shall never stop: while its resource runs nothing else, one task of it may start whatever was read, also when nothing could be read, unless the place is kept for one that has waited too long."
+    rule: "A worker queue shall never stop: while its resource runs nothing else, one task of it may start whatever was read, also when nothing could be read, unless the place is kept for one that has waited too long, or for one of another worker of the machine that comes first and can start."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/domains/hosts/src/resource-plan.test.ts
@@ -349,12 +353,38 @@ invariants:
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
+  - id: INV-WF-065
+    rule: "The GPU shall be counted for the machine and not for each worker, whatever control planes its workers work for: a task shall start there only while none of theirs runs on it, or while a reading that shows all that runs there leaves room for one more. The slots of its queues shall stay each worker's own, so the tasks of others never take one."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/worker/src/machine-share.e2e.test.ts
+  - id: INV-WF-066
+    rule: "The memory that tasks say they take shall be counted over all workers of the machine, for the GPU and for `general` queues. How many `general` tasks run at once shall stay each worker's own, and so shall its provider queues."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/domains/hosts/src/resource-plan.test.ts
+  - id: INV-WF-067
+    rule: "The workers of one machine shall have one line for what they share. None shall start a task there while one of another worker has waited longer and could start, and the room that is kept for a task that has waited five minutes shall be kept by them all. A task that waits for something of its own worker's, such as a slot, shall hold up no other worker."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/domains/hosts/src/resource-plan.test.ts
+  - id: INV-WF-068
+    rule: "A worker that was killed or hangs shall hold up the machine's other workers for a minute at most: what it runs, waits for or decides shall count only while its process lives and renews it. When the place they share cannot be read or written, a worker shall say so once and go on with its own tasks alone."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: packages/worker/src/machine-share.test.ts
+  - id: INV-WF-069
+    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
+    enforcement: integration_test
+    subsystem: worker-queues
+    test_ref: apps/cli/src/with-gpu.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
   - "A review is answered while the worker is putting the run down: the run is queued again at once (INV-WF-013)."
   - "A factory's workflow is changed while runs are under way: those runs keep their version, and wait in the queue while no worker lists it, so a factory names them in `previousWorkflows` (INV-WF-023, INV-WF-024)."
   - "A step that must not be retried failed: the run fails, and a person can run it again from that step (INV-WF-020)."
+  - "A worker hangs while it has the GPU, and goes on after the others stopped counting it (INV-WF-068): its task then runs beside theirs until it ends. They count it again from its next renewal."
   - "Code outside a step reads the clock or a random number: a replay may take another path and ask for other names. Nothing detects this, so docs/WORKFLOWS.md forbids it."
 
 edge_cases:
@@ -364,6 +394,7 @@ edge_cases:
   - "A verdict a workflow ignores still counts at the end: a later passing eval or an approval has to answer it."
   - "An approval by the factory's rule answers an earlier verdict just as a person's does."
   - "A step without needs takes no room in a worker queue."
+  - "Workers of different users, or in different containers, do not see each other, so a GPU they share is counted for each apart."
   - "A step may keep notes, named `<step>##<key>`, while it is under way, such as the id of a job it paid for. They survive a crash, but are no progress for the retry limit, and a run cannot be sent back to one."
 
 retention: |
@@ -379,4 +410,5 @@ testing_strategy: |
   control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
   script. The plan for a resource is pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
   carry whole runs from the queue to their end, the latter with `factorify worker start` as a process that is
-  killed.
+  killed. In `machine-share.e2e.test.ts` several processes share the GPU of one machine instead, and one of
+  them is killed or hangs.
