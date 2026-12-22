@@ -9,6 +9,8 @@ export const GepaPanel = <Msg>(
   h: Html.H<Msg>,
   opts: {
     readonly gepa: GepaState;
+    /** The factory the page is limited to, if any. */
+    readonly onlyFactory: string | undefined;
     readonly arms: ReadonlyArray<BanditArmRow>;
     readonly busy: boolean;
     readonly onPropose: (factoryId: string) => Msg;
@@ -18,6 +20,11 @@ export const GepaPanel = <Msg>(
 ) => {
   const { enabled, howToEnable, factories } = opts.gepa;
   const undecided = opts.arms.flatMap((arm) => (arm.proposal && arm.status === "candidate" ? [{ ...arm, proposal: arm.proposal }] : []));
+
+  const openRun = (label: string, runId: string) =>
+    Button(h, { variant: "link", size: "xs", class: "px-0 h-auto font-mono" })
+      .on("click", () => opts.onOpenRun(runId))
+      .children(label);
 
   const instructions = (label: string, text: string) =>
     h.div.key(label).class("space-y-1 min-w-0").children(
@@ -42,14 +49,20 @@ export const GepaPanel = <Msg>(
       !enabled
         ? h.p.class("text-xs text-amber-300").children(howToEnable ?? "GEPA is off.")
         : factories.length === 0
-          ? h.p.class("text-xs text-muted-foreground").children('No factory has opted in. Add improve: { agents: ["<agent>"] } to one and load it again.')
-          : h.div.class("flex flex-wrap items-center gap-2").children(
-              factories.map(({ factoryId, agents }) =>
-                Button(h, { variant: "outline", size: "sm", props: { disabled: opts.busy } })
-                  .key(factoryId)
-                  .attr("title", `Improves: ${agents.join(", ")}`)
-                  .on("click", () => opts.onPropose(factoryId))
-                  .children(`Propose for ${factoryId}`),
+          ? h.p.class("text-xs text-muted-foreground").children(
+              `${opts.onlyFactory ? `"${opts.onlyFactory}" has not` : "No factory has"} opted in. Add improve: { agents: ["<agent>"] } to ${opts.onlyFactory ? "it" : "one"} and load it again.`,
+            )
+          : h.div.class("space-y-2").children(
+              factories.map(({ factoryId, agents, proposal }) =>
+                h.div.key(factoryId).class("flex flex-wrap items-center gap-2 text-xs text-muted-foreground").children(
+                  Button(h, { variant: "outline", size: "sm", props: { disabled: opts.busy } })
+                    .attr("title", `Improves: ${agents.join(", ")}`)
+                    .on("click", () => opts.onPropose(factoryId))
+                    .children(`Propose for ${factoryId}`),
+                  ...(proposal
+                    ? [openRun(`Last proposal: ${proposal.runId} (${proposal.status})`, proposal.runId), ...(proposal.notice ? [h.span.class("text-amber-300").children(proposal.notice)] : [])]
+                    : []),
+                ),
               ),
             ),
       ...undecided.map(({ id, slug, factory_id, proposal }) =>
@@ -72,9 +85,7 @@ export const GepaPanel = <Msg>(
             instructions("Instructions now", proposal.before),
             instructions("Proposed instructions", proposal.after),
           ),
-          Button(h, { variant: "link", size: "xs", class: "px-0 h-auto font-mono" })
-            .on("click", () => opts.onOpenRun(proposal.runId))
-            .children(`From run ${proposal.runId}`),
+          openRun(`From run ${proposal.runId}`, proposal.runId),
         ),
       ),
     ),

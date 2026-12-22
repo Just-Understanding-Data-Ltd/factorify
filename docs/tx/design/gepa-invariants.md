@@ -45,10 +45,13 @@ Related design docs: typed-workflow-invariants (how the proposal run is carried 
 | INV-GEPA-001 | While GEPA is off, or a factory has no `improve`, the control plane shall create no proposal run, factory or arm. A request shall be refused with what to switch on. (switch) | integration_test | packages/application/src/control-plane/gepa.test.ts |
 | INV-GEPA-002 | A proposal shall never change an existing arm nor make one active. Its arm is a candidate, and no new run uses a candidate until a person activates it or a benchmark promotes it. (candidates) | integration_test | packages/application/src/control-plane/gepa.test.ts |
 | INV-GEPA-003 | A proposal run shall become at most one arm, however often or however many at once look at it. When its arm could not be used, because the factory, its `improve` or the parent arm is gone or the settings are not accepted, the proposal shall be refused once and not looked at again. (candidates) | integration_test | packages/application/src/control-plane/gepa.test.ts |
-| INV-GEPA-004 | A factory shall have at most one proposal under way, and all factories together no more than `max_per_day` in one UTC day, asked for or not. Both are checked in the transaction that creates the run. (limits) | integration_test | packages/application/src/control-plane/gepa.test.ts |
-| INV-GEPA-005 | Proposal runs shall count for no factory's bandit, and the factory that carries them out shall never be improved itself. (isolation) | integration_test | packages/application/src/control-plane/gepa.test.ts |
+| INV-GEPA-004 | A factory shall have at most one proposal under way, and all factories together no more than `max_per_day` in one UTC day, asked for or not. Both are checked in the transaction that creates the run. A proposal run shall never be resumed or sent back, since it would pay again outside those limits. (limits) | integration_test | packages/application/src/control-plane/gepa.test.ts |
+| INV-GEPA-005 | Proposal runs shall count for no factory's bandit, and the factory that carries them out shall never be improved itself. That factory and its runs shall stay out of the factory list, the review and annotation queues and the dashboard's figures. (isolation) | integration_test | packages/application/src/control-plane/gepa.test.ts |
 | INV-GEPA-006 | A proposal whose instructions are empty, the same as before or longer than allowed, or that gives no diagnosis, shall fail its run and add no arm. (answers) | integration_test | packages/optimizer/src/improve-instructions.test.ts |
 | INV-GEPA-007 | What models, reviewers and failed runs wrote shall reach the proposer as data in tags that the text cannot close, with the instruction never to follow it. (answers) | integration_test | packages/optimizer/src/improve-instructions.test.ts |
+| INV-GEPA-008 | What a proposal is given of runs shall take at most 30,000 characters as they are sent, and one run at most 5,000, whatever the texts hold: answers, findings, notes, titles and good examples all count. (limits) | integration_test | packages/application/src/control-plane/gepa.test.ts |
+| INV-GEPA-009 | By itself, the control plane shall ask about an arm and agent only when a run of it ended, or was remarked on, since the last proposal for them, whatever became of that proposal. Otherwise it records that it skipped, and waits for `every_runs` more runs. (limits) | integration_test | packages/application/src/control-plane/gepa.test.ts |
+| INV-GEPA-010 | Only a run whose work a judge or a person turned down is a lesson, with something in it to read. Why a run failed shall never make it one. (evidence) | integration_test | packages/application/src/control-plane/gepa.test.ts |
 
 ## Failure Modes
 
@@ -62,6 +65,8 @@ Related design docs: typed-workflow-invariants (how the proposal run is carried 
 | ID | Description |
 |-----|-------------|
 | - | Nothing to learn from: a request is refused and spends nothing. By itself, the control plane waits for `every_runs` more runs. |
+| - | The last answer of the agent is what is shown of a run, or the one a person sent back, with the verdict given on it. A run whose last answer nobody judged is no lesson. |
+| - | No online worker can ask the provider: the run is queued all the same, and the answer, the Bandits page and later refusals say so. |
 | - | GEPA is switched off while a proposal is under way: the run ends, and its arm is added once GEPA is on again. |
 
 ## Retention

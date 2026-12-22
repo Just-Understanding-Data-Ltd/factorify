@@ -14,25 +14,29 @@ import {
   countRunsSinceProposal,
   countUndecidedProposals,
   insertProposedArm,
+  lastProposedAt,
+  latestProposal,
   measureArms,
   parseJsonObject,
-  proposalUnderWay,
   unsettledProposals,
   withInstructions,
 } from "@tx-agent-kit/bandit-arms";
 import { hashRunConfig } from "@tx-agent-kit/factories";
 import { appendFactoryEvent, entryOutcome, factoryPassMark, findEntry, insertQueuedRootRun, makeFactoryEventEnvelope } from "@tx-agent-kit/factory-runs";
-import { ACCEPTED_STEP, optimizerPlugin, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@tx-agent-kit/optimizer";
+import { someWorkerOffers } from "@tx-agent-kit/hosts";
+import { ACCEPTED_STEP, improveInstructions, optimizerPlugin, promptChars, Proposal, PROPOSAL_FACTORY_ID, PROPOSAL_QUEUE_ID, ProposalInput } from "@tx-agent-kit/optimizer";
+import { ensureIntakeQueue } from "@tx-agent-kit/queues";
 import { ImproveSchema } from "@tx-agent-kit/sdk/factory-settings";
-import { type Agent, choose } from "@tx-agent-kit/sdk/settings";
+import { workflowKey } from "@tx-agent-kit/sdk/protocol";
+import { type Agent, agentCapability, choose } from "@tx-agent-kit/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
 import { checkArmAgents, declaredAgents } from "./arm-agents";
 import type { BanditArmRow, FactoryRow } from "./db/rows";
-import { registerVerticalPlugin } from "./plugins";
+import { writeVerticalPlugin } from "./plugins";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, fromDomainError } from "./use-case";
 
-export const PROPOSAL_DEPS = ["db", "configStore", "execRepo", "telRepo", "enterpriseRepo", "instrumentation", "providerCredentials", "bus"] as const;
+export const PROPOSAL_DEPS = ["db", "configStore", "telRepo", "enterpriseRepo", "instrumentation", "providerCredentials", "bus"] as const;
 type ProposalDeps = Pick<ControlPlaneDeps, (typeof PROPOSAL_DEPS)[number]>;
 
 export const HOW_TO_ENABLE_GEPA = "GEPA is off. Set enabled = true under [gepa] in config.toml and restart the control plane";
@@ -71,7 +75,20 @@ interface AskedProposal {
   readonly parentArmId: string;
   readonly agent: string;
   readonly learntFromRuns: number;
+  /** Why the run waits, when no worker can carry it out now. */
+  readonly notice: string | null;
 }
+
+const noticeOf = (db: ProposalDeps["db"], instanceId: string): string | null =>
+  someWorkerOffers(db.orm, { workflow: workflowKey(improveInstructions), capability: agentCapability(instanceId) })
+    ? null
+    : `No online worker can ask "${instanceId}", so it waits until one can`;
+
+/** The last proposal for a factory, and why it waits when it does. */
+export const lastProposalFor = ({ db }: Pick<ProposalDeps, "db">, factoryId: string) => {
+  const last = latestProposal(db.orm, PROPOSAL_FACTORY_ID, factoryId);
+  return last ? { ...last, notice: last.status === "queued" ? noticeOf(db, last.instanceId) : null } : null;
+};
 
 /** The agents whose instructions a factory lets GEPA improve. */
 export const improvedAgents = (factory: FactoryRow): ReadonlyArray<string> => Option.getOrUndefined(decodeImprove(factory.improve_json))?.agents ?? [];
@@ -108,8 +125,8 @@ const planProposal = (
   const improve = Option.getOrUndefined(decodeImprove(factory.improve_json));
   if (!improve) return refuse("bad_request", `Factory "${factory.id}" has not opted in. Add improve: { agents: ["<agent>"] } to its definition and load it again`);
 
-  const underWay = proposalUnderWay(orm, PROPOSAL_FACTORY_ID, factory.id);
-  if (underWay !== undefined) return notYet(`A proposal for "${factory.id}" is under way already: run ${underWay}`);
+  const last = lastProposalFor({ db }, factory.id);
+  if (last?.underWay) return notYet(`A proposal for "${factory.id}" is under way already: run ${last.runId}${last.notice === null ? "" : `. ${last.notice}`}`);
   if (countProposalsSince(orm, PROPOSAL_FACTORY_ID, `${now.toISOString().slice(0, 10)}T00:00:00.000Z`) >= maxPerDay) {
     return notYet(`Today's ${maxPerDay} proposals have been made (max_per_day under [gepa] in config.toml, by UTC day)`);
   }
@@ -137,9 +154,20 @@ const planProposal = (
       : refuse("not_found", `Factory "${factory.id}" has no arm "${parentArmId}"`);
   }
 
-  const evidence = collectProposalEvidence(orm, { factoryId: factory.id, arm: { id: parent.armId, slug: parent.slug }, agent: agent.name, passMark, maxTraces });
-  if (evidence.traces.length === 0) {
+  const { newestLessonAt, ...evidence } = collectProposalEvidence(orm, {
+    factoryId: factory.id,
+    arm: { id: parent.armId, slug: parent.slug },
+    agent: agent.name,
+    passMark,
+    maxTraces,
+    sizeOf: promptChars,
+  });
+  if (newestLessonAt === undefined) {
     return refuse("bad_request", `There is nothing to learn from: no recent run of arm "${parent.slug}" was turned down, sent back or marked bad`);
+  }
+  // A person may want another answer to the same question; nobody else pays for one twice.
+  if (automatic && newestLessonAt <= (lastProposedAt(orm, PROPOSAL_FACTORY_ID, { factoryId: factory.id, armId: parent.armId, agent: agent.name }) ?? "")) {
+    return refuse("bad_request", `There is nothing new to learn from since the last proposal for "${agent.name}" under arm "${parent.slug}"`);
   }
   return {
     targetFactoryId: factory.id,
@@ -152,12 +180,14 @@ const planProposal = (
   };
 };
 
-/** Queue the run that carries the proposal out. Joins the caller's transaction. */
+/** Queue the run that carries the proposal out, with its factory and queue. Joins the caller's transaction. */
 const insertProposalRun = ({ db }: ProposalDeps, input: ProposalInput, now: Date) => {
   const runId = `run_gepa_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const runConfig = { ...input, factoryId: PROPOSAL_FACTORY_ID, armId: "default", priority: "normal", schemaVersion: "1.0.0" };
   const runConfigSha256 = hashRunConfig(runConfig);
   const inputSha256 = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  ensureIntakeQueue(db.orm, { id: PROPOSAL_QUEUE_ID, maxConcurrency: 1, cwnd: 1, ssthresh: 1, updatedAt: now.toISOString() });
+  writeVerticalPlugin(db, optimizerPlugin);
   insertQueuedRootRun(db.orm, {
     id: runId,
     factoryId: PROPOSAL_FACTORY_ID,
@@ -181,7 +211,9 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
     if (!factory) return refuse("not_found", `There is no factory "${request.factoryId}"`);
 
     const providers = yield* deps.providerCredentials.listProviders().pipe(Effect.mapError(fromDomainError));
-    if (!providers.some(({ providerId }) => providerId === provider)) return refuse("bad_request", `[gepa] provider = "${provider}" is not one of the providers that are set up`);
+    const proposer = providers.find(({ providerId }) => providerId === provider);
+    if (!proposer) return refuse("bad_request", `[gepa] provider = "${provider}" is not one of the providers that are set up`);
+    if (!proposer.enabled) return refuse("bad_request", `[gepa] provider = "${provider}" is turned off. Turn it on under Providers, or name another`);
     const settings = { provider, ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) };
     const chosen = yield* checkArmAgents([], settings, providers).pipe(
       Effect.andThen(Effect.fromResult(choose(settings, {}))),
@@ -189,8 +221,6 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
     );
     if (Result.isFailure(chosen)) return refuse("bad_request", `[gepa] in config.toml cannot be used: ${chosen.failure}`);
 
-    yield* deps.execRepo.ensureQueue(PROPOSAL_QUEUE_ID, "intake", 1);
-    yield* registerVerticalPlugin(deps.db, optimizerPlugin);
     const criteriaJson = (yield* deps.telRepo.listRubrics()).find(({ id }) => id === factory.default_rubric_id)?.criteria_json;
     const made = yield* deps.db.withImmediateTx(() => {
       const input = planProposal(deps, factory, criteriaJson, chosen.success.choice, request);
@@ -210,7 +240,7 @@ const propose = (deps: ProposalDeps, request: ProposalRequest): Effect.Effect<Re
       payload: { armId: "default", priority: "normal", runConfigSha256, targetFactoryId: factory.id },
     });
     deps.bus.emit("queue.pushed", { queueId: PROPOSAL_QUEUE_ID, count: 1 });
-    return { runId, ...asked };
+    return { runId, ...asked, notice: noticeOf(deps.db, input.proposer.instanceId) };
   });
 
 /** Ask for a proposal now. Fails with what to switch on, or with why there can be none at the moment. */

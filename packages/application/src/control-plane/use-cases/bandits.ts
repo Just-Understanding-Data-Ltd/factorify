@@ -20,7 +20,7 @@ import {
 } from "@tx-agent-kit/bandit-arms";
 import { factoryPassMark } from "@tx-agent-kit/factory-runs";
 import { checkArmAgents, declaredAgents } from "../arm-agents";
-import { HOW_TO_ENABLE_GEPA, improvedAgents, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
+import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../gepa";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/bandits";
@@ -79,7 +79,7 @@ export const listBandits = useCase({
         .filter(({ id }) => factoryId === undefined || id === factoryId)
         .flatMap((factory) => {
           const agents = improvedAgents(factory);
-          return agents.length > 0 ? [{ factoryId: factory.id, agents }] : [];
+          return agents.length > 0 ? [{ factoryId: factory.id, agents, proposal: lastProposalFor(deps, factory.id) }] : [];
         });
       return { arms, killAndSpawn, metrics, gepa: { enabled, howToEnable: enabled ? null : HOW_TO_ENABLE_GEPA, factories } };
     }),

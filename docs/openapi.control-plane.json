@@ -6581,7 +6581,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Ask an agent for better instructions for one of a factory's agents (GEPA)",
-        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from.",
+        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider.",
         "security": [
           {
             "operatorBearer": []

@@ -10,9 +10,7 @@ import { Schema } from "effect";
 import { OPEN_RUN_STATUSES } from "@tx-agent-kit/factory-runs";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 
-const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
 const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
-const decodeIds = Schema.decodeUnknownSync(IdRows);
 const countOf = (db: ControlPlaneSqlite, query: SQL): number => Schema.decodeUnknownSync(CountRows)(db.all(query))[0]?.n ?? 0;
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
@@ -24,12 +22,40 @@ const proposedArmId = (runId: string): string => `arm_${runId}`;
 const settled = sql`(EXISTS (SELECT 1 FROM bandit_arms a WHERE a.id = 'arm_' || r.id)
   OR EXISTS (SELECT 1 FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'gepa_candidate_refused'))`;
 
-/** A proposal for this factory that is not finished yet, or whose answer has not been looked at. */
-export const proposalUnderWay = (db: ControlPlaneSqlite, proposalFactoryId: string, factoryId: string): string | undefined =>
-  decodeIds(
-    db.all(sql`SELECT r.id FROM factory_runs r WHERE r.factory_id = ${proposalFactoryId} AND ${target} = ${factoryId}
-      AND (r.status IN (${sql.join(OPEN_RUN_STATUSES.map((status) => sql`${status}`), sql`, `)}) OR (r.status = 'passed' AND NOT ${settled})) LIMIT 1`),
-  )[0]?.id;
+const ENDED = sql`('run_passed', 'run_failed', 'run_rejected')`;
+/** When the run in scope last ended. Its row does not say: a later annotation or score changes `updated_at`. */
+export const endedAt = sql`(SELECT MAX(e.occurred_at) FROM factory_events e WHERE e.run_id = r.id AND e.event_type IN ${ENDED})`;
+
+const ProposalRows = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String, instance_id: Schema.String, settled: Schema.Number }));
+
+export interface ProposalRun {
+  readonly runId: string;
+  readonly status: string;
+  /** The provider instance that proposes. */
+  readonly instanceId: string;
+  /** Not finished yet, or its answer has not been looked at. */
+  readonly underWay: boolean;
+}
+
+/** The last proposal for this factory. There is one at a time, so no other can be under way. */
+export const latestProposal = (db: ControlPlaneSqlite, proposalFactoryId: string, factoryId: string): ProposalRun | undefined => {
+  const [run] = Schema.decodeUnknownSync(ProposalRows)(
+    db.all(sql`SELECT r.id, r.status, COALESCE(json_extract(r.manifest_json, '$.payload.proposer.instanceId'), '') AS instance_id, ${settled} AS settled
+      FROM factory_runs r WHERE r.factory_id = ${proposalFactoryId} AND ${target} = ${factoryId} ORDER BY r.rowid DESC LIMIT 1`),
+  );
+  if (!run) return undefined;
+  const { id: runId, status, instance_id: instanceId } = run;
+  return { runId, status, instanceId, underWay: OPEN_RUN_STATUSES.some((open) => open === status) || (status === "passed" && run.settled === 0) };
+};
+
+const AtRows = Schema.Array(Schema.Struct({ at: Schema.NullOr(Schema.String) }));
+
+/** When this arm's instructions for this agent were last worked on, whatever became of it. */
+export const lastProposedAt = (db: ControlPlaneSqlite, proposalFactoryId: string, of: { readonly factoryId: string; readonly armId: string; readonly agent: string }): string | undefined =>
+  Schema.decodeUnknownSync(AtRows)(
+    db.all(sql`SELECT MAX(r.created_at) AS at FROM factory_runs r WHERE r.factory_id = ${proposalFactoryId} AND ${target} = ${of.factoryId}
+      AND json_extract(r.manifest_json, '$.payload.parentArmId') = ${of.armId} AND json_extract(r.manifest_json, '$.payload.agent') = ${of.agent}`),
+  )[0]?.at ?? undefined;
 
 /** How many proposals were created from `since` on, for whichever factory and however they ended. */
 export const countProposalsSince = (db: ControlPlaneSqlite, proposalFactoryId: string, since: string): number =>
@@ -50,8 +76,8 @@ export const countUndecidedProposals = (db: ControlPlaneSqlite, factoryId: strin
 export const countRunsSinceProposal = (db: ControlPlaneSqlite, proposalFactoryId: string, factoryId: string): number =>
   countOf(
     db,
-    sql`SELECT COUNT(*) AS n FROM factory_runs WHERE factory_id = ${factoryId} AND status IN ('passed', 'failed', 'rejected')
-      AND updated_at > MAX(
+    sql`SELECT COUNT(DISTINCT run_id) AS n FROM factory_events WHERE factory_id = ${factoryId} AND event_type IN ${ENDED}
+      AND occurred_at > MAX(
         COALESCE((SELECT MAX(r.created_at) FROM factory_runs r WHERE r.factory_id = ${proposalFactoryId} AND ${target} = ${factoryId}), ''),
         COALESCE((SELECT MAX(occurred_at) FROM factory_events WHERE factory_id = ${factoryId} AND event_type = 'gepa_proposal_skipped'), ''))`,
   );

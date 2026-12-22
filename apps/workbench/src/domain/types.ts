@@ -467,12 +467,19 @@ export const AnnotationAlignmentSchema = Schema.Struct({
 export const GepaStateSchema = Schema.Struct({
   enabled: Schema.Boolean,
   howToEnable: NullableString,
-  factories: Schema.Array(Schema.Struct({ factoryId: Schema.String, agents: Schema.Array(Schema.String) })),
+  factories: Schema.Array(
+    Schema.Struct({
+      factoryId: Schema.String,
+      agents: Schema.Array(Schema.String),
+      /** The last one that was asked for, and why it waits when no worker can carry it out. */
+      proposal: Schema.NullOr(Schema.Struct({ runId: Schema.String, status: Schema.String, notice: NullableString })),
+    }),
+  ),
 });
 export type GepaState = typeof GepaStateSchema.Type;
 
 /** POST /v1/bandits/gepa/trigger: the run that makes the proposal. */
-export const GepaAskedSchema = Schema.Struct({ runId: Schema.String, factoryId: Schema.String, agent: Schema.String });
+export const GepaAskedSchema = Schema.Struct({ runId: Schema.String, factoryId: Schema.String, agent: Schema.String, notice: NullableString });
 
 export const BanditsPageDataSchema = Schema.Struct({
   gepa: GepaStateSchema,

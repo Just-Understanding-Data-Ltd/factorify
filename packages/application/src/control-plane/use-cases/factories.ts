@@ -4,6 +4,7 @@
  */
 import { Effect } from "effect";
 import { inferPayloadFieldsForFactory } from "@tx-agent-kit/factories";
+import { optimizerPlugin } from "@tx-agent-kit/optimizer";
 import { declaredAgents } from "../arm-agents";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/factories";
@@ -25,7 +26,7 @@ export const listFactories = useCase({
             existingArmConfigsJson: arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json),
           }),
         })),
-        rubrics: yield* deps.telRepo.listRubrics(),
+        rubrics: (yield* deps.telRepo.listRubrics()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
       };
     }),
 });

@@ -16,14 +16,13 @@ const Example = Schema.Struct({ runId: Schema.String, title: Schema.String, outp
 const Trace = Schema.Struct({
   runId: Schema.String,
   title: Schema.String,
-  /** "failed", "below the pass mark", "sent back by a reviewer" or "marked bad by a person". */
+  /** Such as "below the pass mark" or "sent back by a reviewer". */
   problem: Schema.String,
   score: Schema.optionalKey(Schema.Number),
   /** What the judge found, criterion by criterion or in its own words. */
   findings: Schema.Array(Schema.String),
   /** What people wrote about it. */
   notes: Schema.Array(Schema.String),
-  error: Schema.optionalKey(Schema.String),
   /** What the agent had answered. */
   output: Schema.optionalKey(Schema.String),
 });
@@ -69,7 +68,11 @@ export const proposalProblem = (current: string, proposed: Proposal): string | u
 };
 
 /** Text from outside, as JSON that cannot close the tag it stands in. */
-const asData = (tag: string, value: Schema.Json): string => `<${tag}>\n${JSON.stringify(value, null, 1).replaceAll("<", "\\u003c")}\n</${tag}>`;
+const encoded = (value: Schema.Json): string => JSON.stringify(value).replaceAll("<", "\\u003c");
+const asData = (tag: string, value: Schema.Json): string => `<${tag}>\n${encoded(value)}\n</${tag}>`;
+
+/** How many characters of the question a value takes, for whoever collects what is to be read. */
+export const promptChars = (value: Schema.Json): number => encoded(value).length;
 
 export const reflectionPrompt = ({ agent: name, targetFactoryId, instructions, keep, traces, goodExamples }: ProposalInput): string =>
   [

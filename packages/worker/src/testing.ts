@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
-import { type Agent, ArtifactSchema, type Improve, type WorkflowRef } from "@tx-agent-kit/sdk";
+import { type Agent, ArtifactSchema, type Improve, type RubricCriterion, type WorkflowRef } from "@tx-agent-kit/sdk";
 import type { fakeR2Config } from "@tx-agent-kit/testing/testing";
 import { Effect, Fiber, Schedule, Schema } from "effect";
 import { afterEach, expect, vi } from "vitest";
@@ -51,6 +51,8 @@ export interface LabFactory {
   readonly autoApproveMinScore?: number;
   readonly agents?: ReadonlyArray<Agent>;
   readonly improve?: Improve;
+  /** Of the rubric that all the factories of a plugin share. */
+  readonly criteria?: ReadonlyArray<RubricCriterion>;
 }
 
 type RunningWorker = Fiber.Fiber<never, { readonly message: string }>;
@@ -73,7 +75,7 @@ export const e2e = () => {
       id: "lab",
       name: "Lab",
       version: "1",
-      rubrics: [{ id: "rb", name: "R", version: "1", passThreshold: 80, criteriaJson: "[]" }],
+      rubrics: [{ id: "rb", name: "R", version: "1", passThreshold: 80, criteriaJson: JSON.stringify(factories.flatMap(({ criteria = [] }) => criteria)) }],
       factories: factories.map(({ workflow: { name, version }, ...factory }) => ({
         name: factory.id,
         version: "1",

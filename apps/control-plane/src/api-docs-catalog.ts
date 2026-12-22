@@ -492,12 +492,12 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     tag: "Sessions, Bandits & Admin",
     summary: "Ask an agent for better instructions for one of a factory's agents (GEPA)",
     description:
-      "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from.",
+      "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider.",
     auth: "tailscale-operator",
     successStatus: 201,
     requestSchemaName: "GepaTriggerInput",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/bandits/gepa/trigger -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","agent":"writer"}'`,
-    responseExample: '{"ok":true,"runId":"run_gepa_4f0c1d2e3a4b","factoryId":"example-editorial","parentArmId":"arm-example-baseline","agent":"writer","learntFromRuns":3}',
+    responseExample: '{"ok":true,"runId":"run_gepa_4f0c1d2e3a4b","factoryId":"example-editorial","parentArmId":"arm-example-baseline","agent":"writer","learntFromRuns":3,"notice":null}',
   },
   {
     method: "GET",

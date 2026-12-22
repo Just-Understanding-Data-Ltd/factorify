@@ -26,15 +26,15 @@ const arm = (over: Partial<BanditArmRow>): BanditArmRow => ({
 const proposal = { runId: "run_gepa_1", agent: "writer", diagnosis: "The point comes late", before: "Write in Markdown.", after: "Lead with the point." };
 const candidate = arm({ id: "arm-2", slug: "dry-gepa-1", status: "candidate", optimizer: "gepa", proposal });
 
-const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [arm({ onFrontier: true })]) => {
+const page = (gepa: Partial<GepaState>, arms: ReadonlyArray<BanditArmRow> = [arm({ onFrontier: true })], factory?: string) => {
   const data: BanditsPageData = {
     arms,
-    gepa: { enabled: true, howToEnable: null, factories: [{ factoryId: "articles", agents: ["writer"] }], ...gepa },
+    gepa: { enabled: true, howToEnable: null, factories: [{ factoryId: "articles", agents: ["writer"], proposal: null }], ...gepa },
     factories: [],
     providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
     alignment: {},
   };
-  return HtmlScene.start(BanditsPage, {}).loaded("data", data).loaded("providers", []);
+  return HtmlScene.start(BanditsPage, factory === undefined ? {} : { factory }).loaded("data", data).loaded("providers", []);
 };
 
 const Answered = UiSchema.TaggedEnum({ Answered: {} });
@@ -50,10 +50,19 @@ describe("GEPA in the workbench", () => {
 
   it("says how a factory opts in when none has", () => {
     page({ factories: [] }).expect(text('No factory has opted in. Add improve: { agents: ["<agent>"] } to one and load it again.')).toExist();
+    page({ factories: [] }, [], "shorts").expect(text('"shorts" has not opted in. Add improve: { agents: ["<agent>"] } to it and load it again.')).toExist();
   });
 
   it("asks for a proposal for a factory that opted in", () => {
     page({}).expect(text("frontier")).toExist().click(button("Propose for articles")).expectHas(TriggerGepaCommand.make({ factoryId: "articles" }).pipe(ends));
+  });
+
+  it("links to the last proposal, and says when no worker can carry it out", () => {
+    const proposal = { runId: "run_gepa_9", status: "queued", notice: 'No online worker can ask "codex"' };
+    page({ factories: [{ factoryId: "articles", agents: ["writer"], proposal }] })
+      .expect(text('No online worker can ask "codex"')).toExist()
+      .click(button("Last proposal: run_gepa_9 (queued)"))
+      .expectHas(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_gepa_9" }, search: {} })));
   });
 
   it("shows why and what a candidate changes, and lets a person activate or retire it", () => {
