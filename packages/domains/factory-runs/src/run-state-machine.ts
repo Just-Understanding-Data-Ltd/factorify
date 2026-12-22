@@ -59,6 +59,9 @@ export const isTerminalRunStatus = (status: string): status is TerminalRunStatus
 /** Every status that is not terminal: a run in one of these is still open. */
 export const OPEN_RUN_STATUSES: ReadonlyArray<RunStatus> = RUN_STATUSES.filter((status) => !isTerminalRunStatus(status));
 
+/** A run in one of these ended with nothing to show, so its input may be run again. */
+export const UNSUCCESSFUL_RUN_STATUSES = ["failed", "cancelled", "terminated", "timed_out"] as const satisfies ReadonlyArray<TerminalRunStatus>;
+
 /** A run asked to cancel while no worker holds it ends cancelled at once. */
 const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((status) => status !== "running");
 

@@ -210,7 +210,7 @@ export const DESCRIBED_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     tag: "Queues",
     summary: "Bulk enqueue up to 500 JSON items into a queue",
     description:
-      "Validates runId allowlist, imprints runConfigSha256, deduplicates by input_sha256 (duplicateRunIds names the existing runs), and emits run_created per run. A runId that already exists with another factory or input refuses the whole batch with 409.",
+      "Validates runId allowlist, imprints runConfigSha256, deduplicates by input_sha256 (duplicateRunIds names the existing runs; one that failed, timed out or was cancelled or terminated does not count, so its input can be pushed again), and emits run_created per run. A runId that already exists with another factory or input refuses the whole batch with 409.",
     auth: "tailscale-operator",
     requestSchemaName: "QueuePushBody",
     curlExample: `curl -X POST $FACTORIFY_URL/v1/queues/default/push -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","items":[{"title":"Sample Brief","payloadJson":"{}"}]}'`,

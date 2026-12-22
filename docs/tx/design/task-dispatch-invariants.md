@@ -182,6 +182,7 @@ is dropped, renamed or made NOT NULL.
 | INV-DISPATCH-023 | When any registered use case whose HTTP method is GET runs against a seeded control-plane database, the control plane shall leave every table's rows unchanged. (api-idempotency) | integration_test | packages/application/src/control-plane/use-cases/read-only.test.ts |
 | INV-DISPATCH-024 | When retention runs, the control plane shall delete workflow_journal, workflow_signals, run_activities and run_spans rows only for runs in a terminal status whose updated_at is older than the retention period, and shall never delete a row belonging to a non-terminal run. (retention) | integration_test | packages/application/src/control-plane/db/run-retention.test.ts |
 | INV-DISPATCH-025 | The control plane shall keep factory_events and audit_log immutable: their triggers reject every UPDATE and DELETE, and retention never targets them. (retention) | integration_test | packages/application/src/control-plane/db/run-retention.test.ts |
+| INV-DISPATCH-026 | When a queue push repeats the factory and input of earlier runs without naming a runId, the control plane shall skip it as a duplicate while any of those runs is open, passed or rejected, and shall queue it as a new run when every one of them failed, timed out, or was cancelled or terminated. (api-idempotency) | integration_test | packages/application/src/control-plane/queues-andon.test.ts |
 
 ## Failure Modes
 
@@ -255,7 +256,7 @@ Tests use the real control-plane schema on an in-memory SQLite database, never a
 |-----------|-----------|---------------|
 | INV-DISPATCH-001, 005 | packages/application/src/control-plane/use-cases/workers.test.ts | missing attempt is bad_request; renew answer carries TTL, expiry and cancelRequested |
 | INV-DISPATCH-002..004, 006..009 | packages/application/src/control-plane/db/execution-repo.test.ts | expiry boundary; attempt rows and per-run events; cancel on reclaim; capability, worker and queue filters; not_before honoured |
-| INV-DISPATCH-010, 011, 022 | packages/application/src/control-plane/queues-andon.test.ts | retryable requeue with backoff; late completion refused with spend once; duplicate runId answered |
+| INV-DISPATCH-010, 011, 022, 026 | packages/application/src/control-plane/queues-andon.test.ts | retryable requeue with backoff; late completion refused with spend once; duplicate runId answered; a failed input can be pushed again |
 | INV-DISPATCH-012..018 | packages/application/src/control-plane/worker-runtime.test.ts | status table for retries; renew delay at TTL/3; stop budget at or under 19 s; spawn never called after abort; aborted cost reported once; workspace per attempt; attachment-only turn pending |
 | INV-DISPATCH-019..021 | packages/application/src/control-plane/db/workflow-schedules.test.ts | pause between read and fire creates nothing; stale slot skipped; cancel_other events and requests |
 | INV-DISPATCH-023 | packages/application/src/control-plane/use-cases/read-only.test.ts | checksum of every table equal before and after each GET use case |

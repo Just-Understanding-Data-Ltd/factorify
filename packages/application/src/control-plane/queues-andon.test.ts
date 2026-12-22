@@ -413,6 +413,41 @@ describe("pushBatch with explicit run ids", () => {
   });
 });
 
+describe("pushing an input that has already run", () => {
+  // @spec INV-DISPATCH-026
+  it("queues it again only when every earlier run of it ended without a result", async () => {
+    const { db, deps, row, runCount } = await setup();
+    const pushAgain = () =>
+      run(deps.queueAndon.pushBatch("default", { factoryId: FACTORY, items: [{ title: "Rivers", payloadJson: "{}" }] }));
+    const end = (runId: string, status: string) => db.raw.prepare(`UPDATE factory_runs SET status = ? WHERE id = ?`).run(status, runId);
+
+    let latest = (await pushAgain()).enqueued[0] ?? "";
+    for (const status of ["failed", "cancelled", "terminated", "timed_out"]) {
+      expect(await pushAgain(), `while ${latest} is open`).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
+      end(latest, status);
+      const { enqueued, skippedDuplicates } = await pushAgain();
+      expect(skippedDuplicates, status).toBe(0);
+      latest = enqueued[0] ?? "";
+      expect(row(latest)).toMatchObject({ status: "queued" });
+    }
+    expect(runCount()).toBe(5);
+
+    for (const status of ["passed", "rejected"]) {
+      end(latest, status);
+      expect(await pushAgain(), status).toMatchObject({ enqueued: [], duplicateRunIds: [latest] });
+    }
+  });
+
+  // @spec INV-DISPATCH-022
+  it("still answers a named run that failed as a duplicate, since its id is taken", async () => {
+    const { db, push, runCount } = await setup();
+    await push("r1");
+    db.raw.prepare(`UPDATE factory_runs SET status = 'failed' WHERE id = 'r1'`).run();
+    expect(await push("r1")).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
+    expect(runCount()).toBe(1);
+  });
+});
+
 describe("a topic both proposed and pushed", () => {
   it("is queued once, whichever way it arrives first, in any case or spacing", async () => {
     const { deps, runCount } = await setup();

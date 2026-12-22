@@ -23,6 +23,7 @@ import {
   SAFE_RUN_ID_RULE,
   spawnChildRun,
   transitionRun,
+  UNSUCCESSFUL_RUN_STATUSES,
 } from "@tx-agent-kit/factory-runs";
 import type { AlertNotifier, EventBus } from "./adapters";
 import type { ExecutionRepo } from "./db/execution-repo";
@@ -184,12 +185,20 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           for (const item of items) {
             const { hash } = item;
             // A run a topic proposal created is keyed by its topic hash, which ignores case and spacing.
+            // A run that ended without a result does not hold its input, but it does hold its id.
             const existing = deps.db.raw
               .prepare(
                 `SELECT id FROM factory_runs WHERE factory_id = ?
-                   AND (input_sha256 = ? OR (input_sha256 = ? AND json_extract(manifest_json, '$.topicHash') = input_sha256)) LIMIT 1`,
+                   AND (input_sha256 = ? OR (input_sha256 = ? AND json_extract(manifest_json, '$.topicHash') = input_sha256))
+                   AND (id = ? OR status NOT IN (${UNSUCCESSFUL_RUN_STATUSES.map(() => "?").join(", ")})) LIMIT 1`,
               )
-              .get(body.factoryId, hash, computeTopicHash(body.factoryId, item.title, item.payloadJson));
+              .get(
+                body.factoryId,
+                hash,
+                computeTopicHash(body.factoryId, item.title, item.payloadJson),
+                item.runId ?? null,
+                ...UNSUCCESSFUL_RUN_STATUSES,
+              );
             if (existing) {
               duplicateRunIds.push(String(existing["id"]));
               continue;
