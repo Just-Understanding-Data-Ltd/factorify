@@ -90,7 +90,9 @@ describe("factorify worker start, as a process", () => {
     await lab.push("crashes", "run_stopped", { did, go: join(dir, "go") });
     const worker = await startWorker(lab.base, verticals, "first");
     await vi.waitFor(() => expect(linesOf(did)).toHaveLength(3), { timeout: 20_000 });
-    expect(await worker.kill("SIGTERM")).toMatchObject({ code: 0, output: expect.stringContaining("Worker stopped") });
+    const { code, output } = await worker.kill("SIGTERM");
+    expect(code).toBe(0);
+    expect(output).toContain("Worker stopped");
     // Another worker need not wait for the lease to run out.
     expect(await lab.view("run_stopped")).toMatchObject({ status: "queued" });
     expect((await (await startWorker(lab.base, verticals, "second")).kill("SIGINT")).code).toBe(0);
