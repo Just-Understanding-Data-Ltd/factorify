@@ -62,14 +62,6 @@ export const registerArticleWorker = (deps: ControlPlaneDeps, workerId = "w1") =
 export const claimForW1 = (deps: ControlPlaneDeps) =>
   registerArticleWorker(deps).pipe(Effect.andThen(claimRun.run(deps, { workerId: "w1" })), Effect.map(({ job }) => job));
 
-/** Put a run in `status`, held by worker w1 for attempt 1 when running. */
-export const putIn = (db: SqliteDb, runId: string, status: string): void => {
-  const running = status === "running";
-  db.raw
-    .prepare(`UPDATE factory_runs SET status = ?, leased_by_worker = ?, lease_expires_at = ?, attempts = 1 WHERE id = ?`)
-    .run(status, running ? "w1" : null, running ? "2099-01-01T00:00:00.000Z" : null, runId);
-};
-
 const RunState = Schema.Struct({
   status: Schema.String,
   current_stage: Schema.String,

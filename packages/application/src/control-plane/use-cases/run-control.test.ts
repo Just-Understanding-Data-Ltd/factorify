@@ -4,13 +4,16 @@ import { findCatalogEntry } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { sendRunSignal } from "./workflow-signals";
-import { openQueuedRunTestDeps, putIn } from "../run-workflow/testing";
+import { openQueuedRunTestDeps } from "../run-workflow/testing";
 import { failureCode } from "./testing";
 
 /** One run of the example factory, pushed onto the default queue and then put in `status`. */
 const setup = async (status: string) => {
   const opened = await run(openQueuedRunTestDeps("run_a"));
-  putIn(opened.db, "run_a", status);
+  const running = status === "running";
+  opened.db.raw
+    .prepare(`UPDATE factory_runs SET status = ?, leased_by_worker = ?, lease_expires_at = ?, attempts = 1 WHERE id = 'run_a'`)
+    .run(status, running ? "w1" : null, running ? "2099-01-01T00:00:00.000Z" : null);
   return opened;
 };
 

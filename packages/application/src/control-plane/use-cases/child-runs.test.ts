@@ -4,7 +4,7 @@ import { run } from "@tx-agent-kit/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { cancelRun, terminateRun } from "./run-control";
 import { spawnChildRun } from "./runs";
-import { openQueuedRunTestDeps, putIn } from "../run-workflow/testing";
+import { openQueuedRunTestDeps } from "../run-workflow/testing";
 import { failureCode, fixedConfigStore } from "./testing";
 
 const setup = (runs: Partial<FactorifyConfig["runs"]> = {}) =>
@@ -19,6 +19,14 @@ const child = (title: string, runId?: string, parentClosePolicy?: "terminate" | 
   ...(runId === undefined ? {} : { runId }),
   ...(parentClosePolicy === undefined ? {} : { parentClosePolicy }),
 });
+
+/** Put a run in `status`, held by worker w1 for attempt 1 when running. */
+const putIn = (db: SqliteDb, runId: string, status: string): void => {
+  const running = status === "running";
+  db.raw
+    .prepare(`UPDATE factory_runs SET status = ?, leased_by_worker = ?, lease_expires_at = ?, attempts = 1 WHERE id = ?`)
+    .run(status, running ? "w1" : null, running ? "2099-01-01T00:00:00.000Z" : null, runId);
+};
 
 const statusOf = (db: SqliteDb, runId: string) =>
   db.raw.prepare(`SELECT status, parent_close_policy FROM factory_runs WHERE id = ?`).get(runId);
