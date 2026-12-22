@@ -1,3 +1,26 @@
+import { openAsBlob } from "node:fs";
+import {
+  type Artifact,
+  ArtifactSchema,
+  type AskWaitInput,
+  type AskWaitReply,
+  AskWaitReplySchema,
+  type FinishRunInput,
+  type FinishRunReply,
+  FinishRunReplySchema,
+  type FinishStepInput,
+  type FinishStepReply,
+  FinishStepReplySchema,
+  type LeaveRunInput,
+  type LeaveRunReply,
+  LeaveRunReplySchema,
+  type OpenRun,
+  type OpenRunInput,
+  OpenRunSchema,
+  type StartStepInput,
+  type StartStepReply,
+  StartStepReplySchema,
+} from "@tx-agent-kit/sdk/protocol";
 import { Data, Effect, Option, Schema } from "effect";
 import {
   type AgentMessageCreateInput,
@@ -11,10 +34,13 @@ import {
   WorkStageSchema,
 } from "@tx-agent-kit/application/control-plane/worker";
 
-class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
+export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   readonly endpoint: string;
+  /** Absent when no answer came. */
   readonly status?: number;
   readonly message: string;
+  /** The control plane answered with something this worker does not understand. */
+  readonly undecodable?: true;
 }> {}
 
 const ClaimedRunSchema = Schema.Struct({
@@ -62,8 +88,10 @@ const NextStepSchema = Schema.Union([
 ]);
 export type NextStep = typeof NextStepSchema.Type;
 
-/** The last stage's report also publishes the run's result, which can upload text. */
+/** Reporting a run's last work also publishes its result, which can upload text. */
 const ADVANCE_TIMEOUT_MS = 60_000;
+/** The slowest upload worth waiting for, on top of the usual timeout. */
+const MIN_UPLOAD_BYTES_PER_MS = 500;
 
 export interface FinishedStage extends StageResult {
   readonly durationMs: number;
@@ -92,12 +120,14 @@ const RunHierarchySchema = Schema.Struct({
       mode: Schema.String,
       content_text: Schema.String,
       attachments_json: Schema.String,
+      metadata_json: Schema.optionalKey(Schema.String),
     }),
   ),
 });
 
-export type AgentThread = (typeof RunHierarchySchema.Type)["agentThread"];
-export type AgentSession = (typeof RunHierarchySchema.Type)["sessions"][number];
+export type RunHierarchy = typeof RunHierarchySchema.Type;
+export type AgentThread = RunHierarchy["agentThread"];
+export type AgentSession = RunHierarchy["sessions"][number];
 
 const ProviderCredentialSchema = Schema.Struct({
   providerId: Schema.String,
@@ -143,20 +173,21 @@ export const makeControlPlaneClient = (cfg: {
 
   const clientError = (endpoint: string, message: string) => new WorkerClientError({ endpoint, message });
 
-  /** Sends one request and fails with the HTTP status when the control plane refuses it. */
-  const send = (path: string, body?: object, timeoutMs = 15_000): Effect.Effect<Response, WorkerClientError> =>
+  /** Makes one request and fails with the HTTP status when the control plane refuses it. */
+  const request = (
+    path: string,
+    timeoutMs: number,
+    init: () => Promise<{ readonly method: string; readonly headers: Readonly<Record<string, string>>; readonly body?: string | Blob }>,
+  ): Effect.Effect<Response, WorkerClientError> =>
     Effect.tryPromise({
-      try: () => {
-        const headers: Record<string, string> = {};
-        if (cfg.bearerToken) headers.authorization = `Bearer ${cfg.bearerToken}`;
-        if (body !== undefined) headers["content-type"] = "application/json";
-        return fetch(`${root}${path}`, {
-          method: body === undefined ? "GET" : "POST",
-          headers,
-          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      },
+      try: (interrupted) =>
+        init().then(({ headers, ...rest }) =>
+          fetch(`${root}${path}`, {
+            ...rest,
+            headers: { ...(cfg.bearerToken ? { authorization: `Bearer ${cfg.bearerToken}` } : {}), ...headers },
+            signal: AbortSignal.any([interrupted, AbortSignal.timeout(timeoutMs)]),
+          }),
+        ),
       catch: (cause) => clientError(path, cause instanceof Error ? cause.message : String(cause)),
     }).pipe(
       Effect.flatMap((response) =>
@@ -170,9 +201,18 @@ export const makeControlPlaneClient = (cfg: {
       ),
     );
 
-  /** Sends one request and decodes its JSON response: the boundary for everything the worker reads. */
-  const read = <A>(schema: Schema.Decoder<A>, path: string, body?: object, timeoutMs?: number): Effect.Effect<A, WorkerClientError> =>
-    send(path, body, timeoutMs).pipe(
+  const send = (path: string, body?: object, timeoutMs = 15_000): Effect.Effect<Response, WorkerClientError> =>
+    request(path, timeoutMs, () =>
+      Promise.resolve(
+        body === undefined
+          ? { method: "GET", headers: {} }
+          : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+      ),
+    );
+
+  /** Decodes a JSON response: the boundary for everything the worker reads. */
+  const decoded = <A>(schema: Schema.Decoder<A>, path: string, response: Effect.Effect<Response, WorkerClientError>): Effect.Effect<A, WorkerClientError> =>
+    response.pipe(
       Effect.flatMap((response) =>
         Effect.tryPromise({
           try: () => response.text(),
@@ -181,10 +221,19 @@ export const makeControlPlaneClient = (cfg: {
       ),
       Effect.flatMap((text) =>
         Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text).pipe(
-          Effect.mapError((error) => clientError(path, `Invalid response: ${error.message}`)),
+          Effect.mapError((error) => new WorkerClientError({ endpoint: path, message: `Invalid response: ${error.message}`, undecodable: true })),
         ),
       ),
     );
+
+  const read = <A>(schema: Schema.Decoder<A>, path: string, body?: object, timeoutMs?: number): Effect.Effect<A, WorkerClientError> =>
+    decoded(schema, path, send(path, body, timeoutMs));
+
+  /** One of the operations a typed workflow's journal is made of. */
+  const journal =
+    <A, I extends object>(path: string, answer: Schema.Decoder<A>) =>
+    (input: I): Effect.Effect<A, WorkerClientError> =>
+      read(answer, `/v1/workers/${encodeURIComponent(cfg.workerId)}/${path}`, input, ADVANCE_TIMEOUT_MS);
 
   /** For calls whose response body the worker never reads. */
   const post = (path: string, body: object, timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
@@ -197,6 +246,8 @@ export const makeControlPlaneClient = (cfg: {
       readonly capabilities: ReadonlyArray<string>;
       readonly maxConcurrency: number;
       readonly version: string;
+      /** The typed workflows it can carry out, as `name@version`. */
+      readonly workflows?: ReadonlyArray<string>;
     }) => post("/v1/workers/register", { workerId: cfg.workerId, ...params }),
 
     heartbeat: (params: {
@@ -228,6 +279,38 @@ export const makeControlPlaneClient = (cfg: {
       readonly finished?: FinishedStage;
     }) => read(NextStepSchema, `/v1/workers/${encodeURIComponent(cfg.workerId)}/advance`, payload, ADVANCE_TIMEOUT_MS),
 
+    openRun: journal<OpenRun, OpenRunInput>("open-run", OpenRunSchema),
+    startStep: journal<StartStepReply, StartStepInput>("start-step", StartStepReplySchema),
+    finishStep: journal<FinishStepReply, FinishStepInput>("finish-step", FinishStepReplySchema),
+    askWait: journal<AskWaitReply, AskWaitInput>("ask-wait", AskWaitReplySchema),
+    leaveRun: journal<LeaveRunReply, LeaveRunInput>("leave-run", LeaveRunReplySchema),
+    finishRun: journal<FinishRunReply, FinishRunInput>("finish-run", FinishRunReplySchema),
+
+    /** Send a finished file through the control plane, for a worker with nowhere of its own to publish it. */
+    uploadFile: (file: {
+      readonly runId: string;
+      readonly attempt: number;
+      readonly name: string;
+      readonly path: string;
+      readonly sha256: string;
+      readonly bytes: number;
+      readonly mimeType: string;
+    }): Effect.Effect<Artifact, WorkerClientError> => {
+      const path = `/v1/workers/${encodeURIComponent(cfg.workerId)}/runs/${encodeURIComponent(file.runId)}/files/${encodeURIComponent(file.name)}?attempt=${file.attempt}`;
+      return decoded(
+        ArtifactSchema,
+        path,
+        // A blob of a file is read as it is sent, so a large video never sits in memory.
+        request(path, ADVANCE_TIMEOUT_MS + Math.ceil(file.bytes / MIN_UPLOAD_BYTES_PER_MS), () =>
+          openAsBlob(file.path).then((body) => ({
+            method: "PUT",
+            headers: { "content-type": file.mimeType, "x-artifact-sha256": file.sha256 },
+            body,
+          })),
+        ),
+      );
+    },
+
     complete: (payload: {
       readonly runId: string;
       readonly attempt: number;
@@ -237,6 +320,7 @@ export const makeControlPlaneClient = (cfg: {
       readonly durationMs: number;
       readonly errorSignature?: string;
       readonly errorMessage?: string;
+      readonly retryable?: boolean;
       readonly costMillicents?: number;
       readonly providerId?: string;
       readonly artifactUri?: string;

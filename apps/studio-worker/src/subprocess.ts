@@ -86,8 +86,14 @@ export const runProcess = (run: {
     child.on("error", (err) => end(null, err.message));
     child.on("close", (code) => end(code ?? 1, stderr));
 
-    return Effect.sync(() => {
+    // Whoever interrupted this may let go of the job next, so wait until the program has gone.
+    return Effect.callback<void>((stopped) => {
       clearTimeout(timer);
       stopChild(child);
+      const giveUp = setTimeout(() => stopped(Effect.void), AGENT_KILL_GRACE_MS + 1_000);
+      child.on("close", () => {
+        clearTimeout(giveUp);
+        stopped(Effect.void);
+      });
     });
   });
