@@ -1,4 +1,5 @@
 /** The claim loop against a control plane that goes away, refuses and changes its mind. */
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
@@ -23,14 +24,8 @@ afterEach(async () => {
   }
 });
 
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+/** One that has ended can stay listed as a zombie until its parent hears of it, and still takes a signal 0. */
+const isAlive = (pid: number): boolean => /^[^Z]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
 
 type Engine = typeof runWorkflow;
 
