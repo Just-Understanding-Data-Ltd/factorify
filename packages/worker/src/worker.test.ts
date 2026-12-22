@@ -261,7 +261,8 @@ describe("narration length", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+    // A real encode: about 2 s of work before anything else wants the processor.
+  }, 20_000);
 });
 
 describe("spend limits before a paid call", () => {

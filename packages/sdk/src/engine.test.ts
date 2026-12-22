@@ -123,11 +123,13 @@ describe("branches that cannot go on", () => {
     run(
       Effect.gen(function* () {
         const asked: Array<string> = [];
+        const allAsked = yield* Deferred.make<void>();
         let free = 1;
         const host = testHost({
           takeRoom: (needs, { wait }) =>
             Effect.gen(function* () {
               asked.push(`${needs.join()} ${wait}`);
+              if (asked.length === 3) yield* Deferred.succeed(allAsked, undefined);
               yield* Effect.yieldNow;
               while (free === 0) {
                 if (!wait) return "elsewhere" as const;
@@ -140,7 +142,7 @@ describe("branches that cannot go on", () => {
         });
         const flow = workflow("w", options, () =>
           Effect.gen(function* () {
-            yield* Effect.forEach(["a", "b", "c"], (name) => step(name, { needs: [name] }, Effect.delay(Effect.succeed("done"), 5)), { concurrency: "unbounded" });
+            yield* Effect.forEach(["a", "b", "c"], (name) => step(name, { needs: [name] }, Effect.as(Deferred.await(allAsked), "done")), { concurrency: "unbounded" });
             return yield* step("d", { needs: ["d"] }, Effect.succeed("done"));
           }),
         );
@@ -148,6 +150,44 @@ describe("branches that cannot go on", () => {
         expect(asked).toEqual(["a false", "b true", "c true", "d false"]);
         free = 0;
         expect(yield* attemptOf(flow, makeRun(flow), host)).toMatchObject({ end: "released", reason: "elsewhere" });
+      }),
+    ));
+
+  it("keeps the run while a sibling waits for room, though no step has any", () =>
+    run(
+      Effect.gen(function* () {
+        const siblingWaits = yield* Deferred.make<void>();
+        const roomAgain = yield* Deferred.make<void>();
+        const asked: Array<string> = [];
+        const host = testHost({
+          takeRoom: (needs, { wait }) =>
+            Effect.gen(function* () {
+              asked.push(`${needs.join()} ${wait}`);
+              if (needs.includes("first")) return "taken";
+              // Another run took the room that "first" gave back, until "second" has asked for it too.
+              yield* Deferred.succeed(needs.includes("sibling") ? siblingWaits : roomAgain, undefined);
+              if (!wait) return "elsewhere";
+              yield* Deferred.await(roomAgain);
+              return "taken";
+            }),
+        });
+        const flow = workflow("w", options, () =>
+          Effect.as(
+            Effect.all(
+              [
+                Effect.andThen(
+                  step("first", { needs: ["first"] }, Effect.as(Deferred.await(siblingWaits), "done")),
+                  step("second", { needs: ["second"] }, Effect.succeed("done")),
+                ),
+                step("sibling", { needs: ["sibling"] }, Effect.succeed("done")),
+              ],
+              { concurrency: "unbounded" },
+            ),
+            1,
+          ),
+        );
+        expect(yield* attemptOf(flow, makeRun(flow), host)).toMatchObject({ end: "finished" });
+        expect(asked).toEqual(["first false", "sibling true", "second true"]);
       }),
     ));
 });
@@ -442,7 +482,7 @@ describe("losing the run", () => {
         const flow = workflow("w", options, () => Effect.as(Effect.all([work("long", 5000), work("short", 60)], { concurrency: "unbounded" }), 1));
         const memory = makeRun(flow);
         const running = yield* Effect.forkChild(runWorkflow(flow, { journal: counting(memory.claim(), calls), host: testHost() }));
-        yield* Effect.sleep(20);
+        while (!lines.includes("start short")) yield* Effect.sleep(1);
         memory.claim();
         const exit = yield* Fiber.await(running);
         expect(exit).toMatchObject(Exit.fail(new JournalError({ reason: "lease_lost", message: "Attempt 1 no longer holds the run" })));
@@ -482,7 +522,7 @@ describe("losing the run", () => {
         );
         const memory = makeRun(flow);
         const running = yield* Effect.forkChild(runWorkflow(flow, { journal: counting(memory.claim(), calls), host: testHost() }));
-        yield* Effect.sleep(20);
+        while (!lines.includes("start short")) yield* Effect.sleep(1);
         memory.requestCancel();
         const end: AttemptEnd = yield* Fiber.join(running);
         expect(end).toEqual({ end: "cancelled" });
@@ -608,7 +648,7 @@ describe("a step that is repeated", () => {
         );
         const memory = makeRun(flow);
         const crashed = yield* Effect.forkChild(attemptOf(flow, memory));
-        yield* Effect.sleep(20);
+        while (keys.length === 0) yield* Effect.sleep(1);
         yield* Fiber.interrupt(crashed);
         expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "completed" });
         expect(keys).toEqual(["1 run-1/pay", "2 run-1/pay"]);

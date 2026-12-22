@@ -272,7 +272,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
   };
 
   const asking = yield* Semaphore.make(1);
-  let roomsTaken = 0;
+  /** Steps that have room or wait for it here. */
+  let staying = 0;
   /**
    * With nothing else of this run under way, a full lane hands the run on instead of keeping it here.
    * Decided one step at a time: of several parallel steps the first gets room, and the others wait for it.
@@ -282,19 +283,21 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let counted = false;
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          if (counted) roomsTaken -= 1;
+          if (counted) staying -= 1;
         }),
       );
-      const ask = (wait: boolean) =>
-        Effect.map(host.takeRoom(needs, { wait }), (room) => {
-          if (room === "taken") {
-            counted = true;
-            roomsTaken += 1;
-          }
-          return room;
-        });
-      const alone = yield* asking.withPermit(Effect.suspend(() => (roomsTaken === 0 ? Effect.asSome(ask(false)) : Effect.succeedNone)));
-      return Option.isSome(alone) ? alone.value : yield* ask(true);
+      const count = () => {
+        counted = true;
+        staying += 1;
+      };
+      const alone = yield* asking.withPermit(
+        Effect.suspend(() => {
+          if (staying === 0) return Effect.asSome(Effect.tap(host.takeRoom(needs, { wait: false }), (room) => Effect.sync(() => room === "taken" && count())));
+          count();
+          return Effect.succeedNone;
+        }),
+      );
+      return Option.isSome(alone) ? alone.value : yield* host.takeRoom(needs, { wait: true });
     });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
