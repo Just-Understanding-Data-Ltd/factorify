@@ -277,6 +277,19 @@ describe("a run of a typed workflow", () => {
     expect(completions(cp)).toMatchObject([{ stageId: "voice", costMillicents: 70, providerId: "voice", errorSignature: "worker_shutdown" }]);
   });
 
+  // @spec INV-DISPATCH-016
+  it("tells what a worker that was killed still owed when it starts again, and tells it once", async () => {
+    const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never) });
+    await killed.until(() => expect(killed.cp.sent("start-step")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Nothing of the first worker's end is seen by the second, as after SIGKILL.
+    const again = await shift({ options: { url: killed.cp.url } });
+    await again.until(() => expect(killed.cp.sent("stop-step")).toEqual([{ runId: "run_a", attempt: 2, name: "voice", costMillicents: 40, providerId: "voice" }]));
+    await again.stop();
+    await (await shift({ options: { url: killed.cp.url } })).stop();
+    expect(killed.cp.sent("stop-step")).toHaveLength(1);
+  });
+
   it("does not report again what a saved step spent", async () => {
     const { cp, until } = await shift({
       jobs: [claimedRun("run_a")],

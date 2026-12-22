@@ -17,6 +17,7 @@ import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeLaneKeeper } from "./lane-keeper";
 import { runWorkflow, type WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
+import { makeOwedSpendStore, OWED_SPEND_ROOT } from "./owed-spend";
 import { runWorkflowAttempt } from "./workflow-run";
 
 /** How long a run may keep the next claim waiting for its first step to take its lanes. */
@@ -125,6 +126,10 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         );
     };
 
+    const owedSpend = makeOwedSpendStore(opts.controlPlaneUrl, opts.workerId);
+    // Read before the first claim, so that it holds nothing of this life's own runs.
+    const owedBefore = owedSpend.kept();
+
     yield* sendHeartbeat();
     const services = yield* Effect.context<never>();
     const runPromise = Effect.runPromiseWith(services);
@@ -132,12 +137,14 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       void runPromise(eff);
     });
     void runPromise(oauthManager.reportStatuses());
+    void runPromise(owedSpend.tell(owedBefore, client));
 
     const heartbeatTimer = setInterval(() => {
       void runPromise(sendHeartbeat());
     }, opts.heartbeatIntervalMs);
 
     // Retry complete() with bounded exponential backoff, only while the failure is retryable.
+    // Answers whether the control plane has heard it.
     const completeWithRetry = (payload: Parameters<ControlPlaneClient["complete"]>[0]) =>
       client.complete(payload).pipe(
         Effect.retry({
@@ -146,7 +153,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           while: (err) => isRetryableStatus(err.status),
         }),
         // Refused for good, or out of reach for too long: the lease runs out and the control plane decides.
-        Effect.ignore,
+        Effect.match({ onSuccess: () => true, onFailure: ({ status }) => !isRetryableStatus(status) }),
       );
 
     const pollOnce = (): Effect.Effect<void> => {
@@ -236,6 +243,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           lanes,
           signal: abortCtrl.signal,
           spendLimits: claimed.spendLimits,
+          owedSpend,
           retryBaseMs: opts.completeRetryBaseMs ?? 1000,
           onPlaced,
         }).pipe(
@@ -254,7 +262,9 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           Effect.forEach(
             parts.flatMap((part) => abortedAttemptReport(attempt, part, reason) ?? []),
             completeWithRetry,
-            { discard: true },
+          ).pipe(
+            // What it has not heard is told when this worker next starts.
+            Effect.map((heard) => heard.every(Boolean) && owedSpend.keep({ ...attempt, owed: [] })),
           );
 
         if (aborted.reason !== undefined) {
@@ -305,7 +315,7 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
     // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up.
     const sweepScratch = () =>
       runPromise(
-        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
+        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT, OWED_SPEND_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
           Effect.tap((removed) =>
             removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
           ),

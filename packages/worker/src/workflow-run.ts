@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
 import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import type { LaneKeeper } from "./lane-keeper";
+import type { OwedSpendStore } from "./owed-spend";
 import { makeRunJournal } from "./run-journal";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
@@ -43,6 +44,7 @@ export const runWorkflowAttempt = (job: {
   readonly lanes: LaneKeeper;
   readonly signal: AbortSignal;
   readonly spendLimits: ClaimSpendLimits | undefined;
+  readonly owedSpend: OwedSpendStore;
   readonly retryBaseMs: number;
   /** Called once the first step has its room: the worker may claim again. */
   readonly onPlaced: () => void;
@@ -67,7 +69,7 @@ export const runWorkflowAttempt = (job: {
       return Effect.succeed({ outcome: failure("workflow_not_loaded", `This worker does not have ${workflowKey(ref)}`, true), owed: [] });
     }
 
-    const ledger = makeSpendLedger();
+    const ledger = makeSpendLedger((owed) => job.owedSpend.keep({ runId: run.id, attempt: run.attempts, owed }));
     ledger.known(job.spendLimits?.runSpentMillicents ?? 0);
     const journal = makeRunJournal(client, { runId: run.id, attempt: run.attempts }, job.retryBaseMs);
     /** Keep the ledger right about a step's cost, whether or not the control plane took it. */
