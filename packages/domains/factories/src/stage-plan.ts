@@ -44,6 +44,14 @@ const ReviewStage = Schema.Struct({
 export const WorkStageSchema = Schema.Struct({
   ...PlannedStageFields,
   kind: Schema.String,
+  /**
+   * What an eval stage does with work below the pass mark: send the run back to stage `to`, with its
+   * answer as the note, up to `times` times (default 2), then fail the run there. Without it a poor
+   * verdict stops nothing until the run ends, so a reviewer can still overrule it.
+   */
+  rework: Schema.optional(
+    Schema.Struct({ to: Schema.String, times: Schema.optional(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 20 })))) }),
+  ),
   timeoutSec: Schema.optional(Schema.Number.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 86_400 })))),
   run: Schema.Union([AgentRun, CommandRun]),
 });
@@ -80,6 +88,10 @@ const planOf = (stages: ReadonlyArray<Schema.JsonObject>): StagePlan => {
     }
     if (isReviewStage(stage) && stage.rewindTo !== undefined && !seen.has(stage.rewindTo)) {
       return invalid(`Stage ${name} rewinds to "${stage.rewindTo}", which is not listed before it`);
+    }
+    if (!isReviewStage(stage) && stage.rework !== undefined) {
+      if (stage.kind !== "eval") return invalid(`Stage ${name} asks for rework, which only an eval stage can`);
+      if (!seen.has(stage.rework.to)) return invalid(`Stage ${name} sends rework to "${stage.rework.to}", which is not listed before it`);
     }
     seen.add(stage.id);
     planned.push(stage);
@@ -120,7 +132,7 @@ export const StageInputSchema = Schema.Struct({
   results: Schema.Array(StageResultSchema),
   /** The criteria of the factory's rubric, as JSON. */
   rubric: Schema.optionalKey(Schema.String),
-  /** What the reviewer who sent the run back asked for. */
+  /** What the reviewer, or the check, that sent the run back asked for. */
   review: Schema.optionalKey(Schema.String),
   /** What this stage produced before the run was sent back. */
   previous: Schema.optionalKey(Schema.String),

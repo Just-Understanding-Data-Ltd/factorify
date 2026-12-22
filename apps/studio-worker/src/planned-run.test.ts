@@ -37,6 +37,7 @@ interface Stage {
   readonly capabilities?: ReadonlyArray<string>;
   readonly timeoutSec?: number;
   readonly rewindTo?: string;
+  readonly rework?: { readonly to: string; readonly times?: number };
   readonly run?: { readonly command: ReadonlyArray<string>; readonly artifact?: string } | { readonly agent: { readonly prompt: string; readonly provider?: string } };
 }
 
@@ -164,6 +165,36 @@ describe("a planned run", () => {
     await lab.resolve(runId, { decision: "approved", reviewer: "sam" });
     await lab.until(runId, "passed");
     expect(await lab.result(runId)).toBe("Draft of tea (plain) after: say more");
+  });
+
+  it("goes back to rework what a check turned down, told why, before any later stage starts", async () => {
+    const lab = await factory([
+      { id: "draft", kind: "generate", run: { command: node(`process.stdout.write(input.review?"better":"weak")`) } },
+      {
+        id: "check",
+        kind: "eval",
+        rework: { to: "draft", times: 1 },
+        run: { command: node(`process.stdout.write(JSON.stringify(input.results[0].output==="better"?{score:90}:{score:20,why:"too weak"}))`) },
+      },
+      { id: "make", kind: "generate", run: { command: node(`fs.appendFileSync("made.log","x");process.stdout.write(input.results[0].output+" made "+fs.readFileSync("made.log","utf8"))`) } },
+    ]);
+    const [runId = ""] = await lab.push(["tea"]);
+    await work(lab, "agent=1");
+    expect(await lab.until(runId, "passed")).toMatchObject({ rubric_score: 90 });
+    expect(await lab.result(runId)).toBe("better made x");
+  });
+
+  it("stops at a check that still turns the work down once its reworks are used up", async () => {
+    const lab = await factory([
+      { id: "draft", kind: "generate", run: { command: node(`process.stdout.write("weak")`) } },
+      { id: "check", kind: "eval", rework: { to: "draft", times: 2 }, run: { command: node(`process.stdout.write(JSON.stringify({score:20}))`) } },
+      { id: "make", kind: "generate", run: { command: node(`process.stdout.write("made")`) } },
+    ]);
+    const [runId = ""] = await lab.push(["tea"]);
+    await work(lab, "agent=1");
+    const run = await lab.until(runId, "failed");
+    expect(run.last_error).toContain("scored 20");
+    expect(run).toMatchObject({ attempts: 3, current_stage: "check" });
   });
 
   it("publishes the file a stage wrote, which a later stage can read", async () => {

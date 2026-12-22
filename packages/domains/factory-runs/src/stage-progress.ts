@@ -80,6 +80,46 @@ export const lastRewind = (
   return last?.decision === "rewind" ? { toStage: last.toStage ?? undefined, note: last.note ?? "" } : undefined;
 };
 
+const CHECK_REVIEWER = "system:check";
+
+/** Record that a check turned the run's work down and sent it back. Joins the caller's transaction. */
+export const recordRework = (
+  db: ControlPlaneSqlite,
+  rework: { readonly runId: string; readonly factoryId: string; readonly gateId: string; readonly note: string; readonly toStage: string; readonly at: string },
+): void => {
+  const { runId, factoryId, gateId, note, toStage, at } = rework;
+  const id = `apr_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  db.insert(approvalGates)
+    .values({
+      id,
+      run_id: runId,
+      factory_id: factoryId,
+      gate_id: gateId,
+      mode: "auto_approve",
+      status: "resolved",
+      deferred_token: `deferred:${runId}:${gateId}:${id}`,
+      decision: "rewind",
+      reviewer: CHECK_REVIEWER,
+      note,
+      rewind_to_stage: toStage,
+      created_at: at,
+      resolved_at: at,
+    })
+    .run();
+};
+
+/** How many times a check has sent the run back since a person last did: a person's rewind gives it a fresh start. */
+export const reworksUsed = (db: ControlPlaneSqlite, runId: string, gateId: string): number => {
+  const rewinds = db
+    .select({ gateId: approvalGates.gate_id, reviewer: approvalGates.reviewer })
+    .from(approvalGates)
+    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.decision, "rewind"), eq(approvalGates.status, "resolved")))
+    .orderBy(desc(approvalGates.resolved_at), desc(sql`rowid`))
+    .all();
+  const byPerson = rewinds.findIndex(({ reviewer }) => reviewer !== CHECK_REVIEWER);
+  return (byPerson < 0 ? rewinds : rewinds.slice(0, byPerson)).filter((rewind) => rewind.gateId === gateId).length;
+};
+
 /**
  * How many attempts count against the retry limit. For most runs that is every attempt. A planned
  * run gets the full number at each stage, and an attempt that ended at a review or handed the run on
