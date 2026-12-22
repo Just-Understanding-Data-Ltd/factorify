@@ -2108,17 +2108,19 @@
               }
             ]
           },
-          "slug": {
-            "type": "string"
-          },
-          "mutationSummary": {
-            "type": "string"
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "factoryId",
-          "slug",
-          "mutationSummary"
+          "factoryId"
         ],
         "additionalProperties": true
       },
@@ -2554,6 +2556,8 @@
               "andon_triggered",
               "session_upserted",
               "gepa_candidate_created",
+              "gepa_candidate_refused",
+              "gepa_proposal_skipped",
               "bandit_arm_selected",
               "bandit_arm_created",
               "bandit_drift_decayed",
@@ -6576,8 +6580,8 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Manually trigger GEPA reflective candidate arm creation (also GET /v1/bandits)",
-        "description": "Auto-trigger is OFF by default; always creates candidate arms without mutating live prompts.",
+        "summary": "Ask an agent for better instructions for one of a factory's agents (GEPA)",
+        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. Answers with the run that learns from the factory's runs that went wrong. When it passes, its answer becomes a candidate arm, which no run uses until it is activated. Refused with 409 while one is under way or the day's limit is reached, and with 400 when there is nothing to learn from.",
         "security": [
           {
             "operatorBearer": []

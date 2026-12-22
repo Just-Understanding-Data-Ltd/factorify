@@ -11,6 +11,7 @@ One control plane keeps the state. Workers connect out to it, so they can sit on
 ```text
 packages/domains/<name>   Tables (schema.ts), rules and queries for one part of the product
 packages/sdk              Writing workflows, and the engine that runs them
+packages/optimizer        The built-in workflow that proposes better instructions for an agent
 packages/media/core       What can be asked of a model that makes images, video or audio, and how a paid job is done once
 packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring

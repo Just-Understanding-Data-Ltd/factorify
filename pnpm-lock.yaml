@@ -210,6 +210,9 @@ importers:
       '@tx-agent-kit/hosts':
         specifier: workspace:*
         version: link:../domains/hosts
+      '@tx-agent-kit/optimizer':
+        specifier: workspace:*
+        version: link:../optimizer
       '@tx-agent-kit/provider-core':
         specifier: workspace:*
         version: link:../providers/core
@@ -324,6 +327,9 @@ importers:
       '@tx-agent-kit/runtime':
         specifier: workspace:*
         version: link:../../runtime
+      '@tx-agent-kit/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.4(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-pg@4.2.1(effect@4.2.1))(@opentelemetry/api@1.9.0)(@types/mssql@9.1.11)(@types/pg@8.23.1)(effect@4.2.1)(mssql@11.0.2)(pg@8.23.1)(zod@4.6.6)
@@ -421,6 +427,15 @@ importers:
       '@tx-agent-kit/media-core':
         specifier: workspace:*
         version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  packages/optimizer:
+    dependencies:
+      '@tx-agent-kit/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -658,6 +673,9 @@ importers:
       '@tx-agent-kit/media-elevenlabs':
         specifier: workspace:*
         version: link:../media/elevenlabs
+      '@tx-agent-kit/optimizer':
+        specifier: workspace:*
+        version: link:../optimizer
       '@tx-agent-kit/provider-core':
         specifier: workspace:*
         version: link:../providers/core

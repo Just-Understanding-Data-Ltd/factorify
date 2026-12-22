@@ -89,7 +89,7 @@ describe("createWorker", () => {
     const { cp, started, stop } = await shift({ options: { capabilities: ["editor", "gpu"] } });
     expect(started).toMatchObject({ workerId: "worker-desk-kitchen", workflows: ["tea@1"], lanes: ["agent=1", "gpu=1"], capabilities: ["editor"] });
     expect(cp.sent("register")).toMatchObject([
-      { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1"] },
+      { workerId: "worker-desk-kitchen", name: "Kitchen", capabilities: ["agent", "gpu", "editor"], maxConcurrency: 2, workflows: ["tea@1", "factorify-gepa@1"] },
     ]);
     expect(cp.calls.every(({ auth }) => auth === "Bearer secret")).toBe(true);
     await vi.waitFor(() => expect(cp.sent("claim")).toContainEqual({ available: ["agent", "gpu", "editor"] }));

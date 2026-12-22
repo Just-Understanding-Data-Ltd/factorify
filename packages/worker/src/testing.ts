@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { must, readJson, testServers } from "@factorify/control-plane/test-http";
-import { ArtifactSchema, type WorkflowRef } from "@tx-agent-kit/sdk";
+import { type Agent, ArtifactSchema, type Improve, type WorkflowRef } from "@tx-agent-kit/sdk";
 import type { fakeR2Config } from "@tx-agent-kit/testing/testing";
 import { Effect, Fiber, Schedule, Schema } from "effect";
 import { afterEach, expect, vi } from "vitest";
@@ -49,6 +49,8 @@ export interface LabFactory {
   readonly previousWorkflows?: ReadonlyArray<WorkflowRef>;
   readonly approvalMode?: "needs_human_approve" | "auto_approve";
   readonly autoApproveMinScore?: number;
+  readonly agents?: ReadonlyArray<Agent>;
+  readonly improve?: Improve;
 }
 
 type RunningWorker = Fiber.Fiber<never, { readonly message: string }>;

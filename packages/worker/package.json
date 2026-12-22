@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@tx-agent-kit/application": "workspace:*",
+    "@tx-agent-kit/optimizer": "workspace:*",
     "@tx-agent-kit/provider-core": "workspace:*",
     "@tx-agent-kit/provider-registry": "workspace:*",
     "@tx-agent-kit/media-core": "workspace:*",

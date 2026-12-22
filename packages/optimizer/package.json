@@ -1,0 +1,14 @@
+{
+  "name": "@tx-agent-kit/optimizer",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tx-agent-kit/sdk": "workspace:*",
+    "effect": "catalog:"
+  }
+}

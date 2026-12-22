@@ -48,6 +48,7 @@ import {
   DecayBanditsCommand,
   UpsertProviderQuotaCommand,
   CreateBanditArmCommand,
+  SetBanditArmStatusCommand,
   TriggerGepaCommand,
 } from "./commands";
 import {
@@ -108,6 +109,7 @@ export const WorkbenchServicesLayer = Layer.mergeAll(
   DecayBanditsCommand.layer,
   UpsertProviderQuotaCommand.layer,
   CreateBanditArmCommand.layer,
+  SetBanditArmStatusCommand.layer,
   TriggerGepaCommand.layer,
   ProvidersListQuery.layer,
   CreateProviderCommand.layer,

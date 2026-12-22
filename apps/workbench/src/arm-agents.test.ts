@@ -68,6 +68,7 @@ const arm = (config: object): BanditArmRow => ({
 const page = (config: object, over: Partial<FactoryRow> = {}, providers = [claude, provider("codex", null)]) => {
   const data: BanditsPageData = {
     arms: [arm(config)],
+    gepa: { enabled: false, howToEnable: null, factories: [] },
     factories: [factory(over)],
     providerPacing: { weights: [], config: { enabled: false, reserveFloorPct: 0 } },
     alignment: {},

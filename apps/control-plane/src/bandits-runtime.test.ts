@@ -11,19 +11,20 @@ describe("Two-level bandit endpoints and runtime telemetry", () => {
 
     // Create candidate arm -> promote to active -> Thompson select -> apply 0.95 decay -> retire
     const cand = await readJson(
-      fetch(`${base}/v1/bandits/gepa/trigger`, {
+      fetch(`${base}/v1/bandits/arms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           factoryId: "example-editorial",
-          slug: "gepa-live-v2",
-          mutationSummary: "Shorter intro",
+          slug: "live-v2",
+          status: "candidate",
+          configJson: "{}",
         }),
       }),
-      Schema.Struct({ id: Schema.String }),
+      Schema.Struct({ arm: Schema.Struct({ id: Schema.String }) }),
     );
 
-    const act = await fetch(`${base}/v1/bandits/${cand.id}/status`, {
+    const act = await fetch(`${base}/v1/bandits/${cand.arm.id}/status`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "active" }),

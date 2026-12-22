@@ -120,31 +120,6 @@ export const makeTelemetryRepo = (db: SqliteDb) => {
         );
     },
 
-    createCandidateArm: (params: {
-      readonly factoryId: string;
-      readonly slug: string;
-      readonly parentArmId?: string;
-      readonly optimizer: string;
-      readonly configJson: string;
-    }) => {
-      const id = `arm_${randomUUID().slice(0, 12)}`;
-      return db
-        .run(
-          `INSERT INTO bandit_arms (id, factory_id, slug, status, parent_arm_id, optimizer, config_json, updated_at)
-           VALUES (?, ?, ?, 'candidate', ?, ?, ?, ?)`,
-          [
-            id,
-            params.factoryId,
-            params.slug,
-            params.parentArmId ?? null,
-            params.optimizer,
-            params.configJson,
-            nowIso(),
-          ],
-        )
-        .pipe(Effect.map(() => ({ id, status: "candidate" as const })));
-    },
-
     updateBanditArmStatus: (armId: string, status: "active" | "candidate" | "retired") =>
       db.run(`UPDATE bandit_arms SET status = ?, updated_at = ? WHERE id = ?`, [status, nowIso(), armId]),
 

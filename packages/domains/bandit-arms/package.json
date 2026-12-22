@@ -10,6 +10,7 @@
   "dependencies": {
     "@tx-agent-kit/factory-runs": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
+    "@tx-agent-kit/sdk": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   }

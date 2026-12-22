@@ -1,7 +1,7 @@
 import { Effect, Option, Result, Schema } from "effect";
 import type { PublicProviderView } from "@tx-agent-kit/agents";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
-import { RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
+import { type Improve, ImproveSchema, RewardFormulaSchema } from "@tx-agent-kit/sdk/factory-settings";
 import { checkArmAgents } from "./arm-agents";
 import {
   AnnotationViewConfigSchema,
@@ -68,6 +68,18 @@ const workflowAsRef = (key: string, value: object | string | number | boolean | 
     ? { name: value.name, version: value.version }
     : value;
 
+const decodeImprove = Schema.decodeUnknownOption(ImproveSchema);
+
+/** What a factory's `improve` holds, or why it cannot be used. */
+const readImprove = (given: Schema.Json, agents: VerticalFactorySpec["agents"] = []): Result.Result<Improve, string> => {
+  const improve = decodeImprove(given);
+  if (Option.isNone(improve)) return Result.fail("has an invalid improve (it takes agents, a list of names, and keep, a list of rules)");
+  const unknown = improve.value.agents.filter((name) => !agents.some((agent) => agent.name === name));
+  if (unknown.length === 0) return Result.succeed(improve.value);
+  const known = agents.map(({ name }) => name).join(", ") || "none";
+  return Result.fail(`has an improve that names "${unknown.join('", "')}", which it does not declare. Its agents: ${known}`);
+};
+
 /**
  * Vertical modules are imported code, so their shape is checked here, item by item. A vertical
  * is plain data, so it is checked through JSON. A broken item is skipped with a warning naming
@@ -91,17 +103,21 @@ export const checkVerticalPlugin = (
     factories,
     (item) =>
       Option.map(decodeFactory(item), (core): VerticalFactorySpec => {
-        const reward = jsonField(item, "reward");
-        const factory =
-          reward === undefined
-            ? core
-            : Result.match(decodeReward(reward), {
-                onFailure: ({ message }) => {
-                  warnings.push(`${source}: factory ${core.id} has an invalid reward (${message}); its arms earn by score alone`);
-                  return core;
-                },
-                onSuccess: (reward) => ({ ...core, reward }),
-              });
+        /** A setting the factory may opt in to; a wrong one is left out with a warning. */
+        const optIn = <A>(key: string, read: (given: Schema.Json) => Result.Result<A, string>, otherwise: string): A | undefined => {
+          const given = jsonField(item, key);
+          if (given === undefined) return undefined;
+          return Result.match(read(given), {
+            onFailure: (why) => {
+              warnings.push(`${source}: factory ${core.id} ${why}; ${otherwise}`);
+              return undefined;
+            },
+            onSuccess: (value) => value,
+          });
+        };
+        const improve = optIn("improve", (given) => readImprove(given, core.agents), "nothing will propose improvements to it");
+        const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
+        const factory = { ...core, ...(improve ? { improve } : {}), ...(reward ? { reward } : {}) };
         const view = jsonField(item, "defaultAnnotationView");
         if (view === undefined) return factory;
         return Option.match(decodeView(view), {

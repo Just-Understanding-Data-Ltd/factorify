@@ -79,6 +79,17 @@ describe("vertical plugin loading", () => {
     await Effect.runPromise(db.close());
   });
 
+  it("keeps a factory whose `improve` cannot be used, without it, and says why", () => {
+    const factory = (id: string, improve: object) => ({ id, name: id, version: "1", outputType: "text/markdown", workflow: { name: "w", version: 1 }, agents: [{ name: "writer" }], defaultRubricId: "rb", approvalMode: "auto_approve", improve });
+    const factories = [factory("good", { agents: ["writer"] }), factory("typo", { agents: ["writer", "writter"] }), factory("broken", { agents: "writer" })];
+    const { plugin, warnings } = checkVerticalPlugin("v/index.ts", { id: "v", name: "V", version: "1", rubrics: [], arms: [], factories });
+    expect(plugin?.factories.map(({ id, improve }) => [id, improve])).toEqual([["good", { agents: ["writer"] }], ["typo", undefined], ["broken", undefined]]);
+    expect(warnings).toEqual([
+      expect.stringMatching(/factory typo .*improve.*"writter".*Its agents: writer/),
+      expect.stringMatching(/factory broken .*improve/),
+    ]);
+  });
+
   it("loads a vertical through a link, as a linked worktree has them", async () => {
     const [root, elsewhere] = ["factorify-verticals-", "factorify-shared-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
     if (root === undefined || elsewhere === undefined) throw new Error("no temp folder");

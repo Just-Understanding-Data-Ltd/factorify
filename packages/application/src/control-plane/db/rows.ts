@@ -123,6 +123,8 @@ export const BanditArmRow = Schema.Struct({
   reward_sum: Schema.Number,
   total_cost_millicents: Schema.Number,
   updated_at: Schema.String,
+  /** Where a proposed arm came from; null for every other arm. */
+  proposal_json: Schema.NullOr(Schema.String),
 });
 export type BanditArmRow = typeof BanditArmRow.Type;
 
