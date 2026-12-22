@@ -2,6 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import type { MediaProvider } from "@tx-agent-kit/media-core";
 import { Effect, Option, Schema } from "effect";
 import {
   type ClaimSpendLimits,
@@ -40,6 +41,7 @@ export interface ExecutionOutcome {
 
 export interface WorkerRuntimeConfig {
   readonly elevenLabsApiKey?: string;
+  readonly media?: ReadonlyArray<MediaProvider>;
   readonly r2AccountId?: string;
   readonly r2Bucket?: string;
   readonly r2AccessKeyId?: string;

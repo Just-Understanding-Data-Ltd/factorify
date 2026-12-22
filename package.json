@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@effect/language-service": "catalog:",
+    "@tx-agent-kit/media-elevenlabs": "workspace:*",
     "@tx-agent-kit/sdk": "workspace:*",
     "@types/node": "^24.0.0",
     "effect": "catalog:",

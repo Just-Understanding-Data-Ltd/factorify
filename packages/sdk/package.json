@@ -11,6 +11,7 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@tx-agent-kit/media-core": "workspace:*",
     "effect": "catalog:"
   }
 }

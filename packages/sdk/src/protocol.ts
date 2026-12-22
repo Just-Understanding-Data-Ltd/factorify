@@ -18,6 +18,17 @@ export const EntryNameSchema = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._\-/#]{0,119}$/)),
 );
 
+/** Parts a step's name from the key of its note. */
+export const NOTE_MARK = "##";
+/**
+ * What a step keeps while it is still under way, such as the id of a job it paid for, is an entry of its
+ * own, finished before the step is. The workflow's own names cannot have the mark.
+ */
+export const noteName = (step: string, key: string): string => `${step}${NOTE_MARK}${key}`;
+export const isNote = (name: string): boolean => name.includes(NOTE_MARK);
+/** The step an entry is, or is a note of. */
+export const stepOfEntry = (name: string): string => name.split(NOTE_MARK)[0] ?? name;
+
 export const EntryKindSchema = Schema.Literals(["step", "eval", "review", "timer", "signal", "child"]);
 export type EntryKind = typeof EntryKindSchema.Type;
 

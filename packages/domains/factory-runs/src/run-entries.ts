@@ -17,6 +17,7 @@ import {
   type EntryKind,
   type EntryOutcome,
   EntryOutcomeSchema,
+  isNote,
   type RunEntry,
   type Wait,
   WaitSchema,
@@ -242,7 +243,7 @@ export const entriesFrom = (entries: ReadonlyArray<RunEntryRow>, row: RunEntryRo
  * before the review started. A judge only comments on work, so it is chosen only when there is no step.
  */
 export const entryBefore = (entries: ReadonlyArray<RunEntryRow>, review: RunEntryRow): string | undefined => {
-  const before = finishedEntries(entries).filter(({ finishedSeq }) => finishedSeq < review.started_seq);
+  const before = finishedEntries(entries).filter(({ row, finishedSeq }) => finishedSeq < review.started_seq && !isNote(row.activity_name));
   const last = before.filter(({ row }) => row.kind === "step").at(-1) ?? before.filter(({ row }) => row.kind === "eval").at(-1);
   return last?.row.activity_name;
 };

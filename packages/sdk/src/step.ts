@@ -1,4 +1,5 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
+import { type GeneratedMedia, type MediaAsk, type MediaKind, mediaRequest, type NoOptions } from "@tx-agent-kit/media-core";
 import { Cause, Effect, Option, Schema, type Scope } from "effect";
 import { describeFailure, type StepFailed } from "./failure";
 import { type AgentAsk, type CommandRun, StepError } from "./journal";
@@ -15,12 +16,14 @@ export interface StepOptions {
 }
 
 const isRetryable = Schema.is(Schema.Struct({ retryable: Schema.Literal(true) }));
+const isNeedy = Schema.is(Schema.Struct({ needs: Schema.Array(Schema.String) }));
 
 /** Any failure of a handler, as the one kind the engine knows. A bare interrupt stays one. */
 const asStepError = <E>(cause: Cause.Cause<E>): Effect.Effect<never, StepError> => {
   if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
   const retryable = cause.reasons.some((reason) => Cause.isFailReason(reason) && isRetryable(reason.error));
-  return new StepError({ ...describeFailure(cause), retryable });
+  const needs = cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) && isNeedy(reason.error) ? reason.error.needs : []));
+  return new StepError({ ...describeFailure(cause), retryable, ...(needs.length > 0 ? { needs } : {}) });
 };
 
 /**
@@ -154,6 +157,26 @@ export const command = (
   program: CommandRun["command"],
   options: Omit<CommandRun, "command"> = {},
 ): Effect.Effect<string, StepError, StepContext> => StepContext.use(({ tools }) => tools.runCommand({ ...options, command: program }));
+
+/**
+ * Have a model make an image, a video or sound, publish it, and answer with the file.
+ *
+ *     const intro = yield* step("intro", generate({ kind: "audio", model: elevenV4, prompt: text, options: { voiceId } }));
+ *     const outro = yield* step("outro", generate({ kind: "audio", model: elevenV4, prompt: end, continueFrom: [intro], options: { voiceId } }));
+ *
+ * What the model does not take is refused before anything is spent. A step repeated after a crash
+ * collects the job it paid for. A note from a reviewer starts a new job, but is not added to the prompt:
+ * a voice would read it out. Use `StepContext`'s feedback for that.
+ */
+export const generate = <const K extends MediaKind, O = NoOptions>(ask: MediaAsk<K, O>): Effect.Effect<GeneratedMedia, StepError, StepContext> =>
+  StepContext.use(({ tools }) =>
+    Effect.gen(function* () {
+      const request = yield* Effect.mapError(mediaRequest(ask), ({ signature, message }) => new StepError({ signature, message }));
+      const { path, ...made } = yield* tools.generateMedia(request, { timeoutSec: ask.timeoutSec });
+      const { uri, sha256, mimeType, bytes } = yield* tools.publishFile(path);
+      return { uri, sha256, mimeType, bytes, ...made };
+    }),
+  );
 
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */
 export const publishFile = (path: string): Effect.Effect<Artifact, StepError, StepContext> =>

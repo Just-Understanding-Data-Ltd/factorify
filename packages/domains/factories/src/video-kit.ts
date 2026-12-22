@@ -101,36 +101,3 @@ export const planLastFrameFirstFrameStitch = (
         : "Falling back to rest-pose join",
   };
 };
-
-// Domain Primitive 2: ElevenLabs Request Stitching (prosody continuity across narration beats)
-export interface ElevenLabsBeat {
-  readonly beatId: string;
-  readonly text: string;
-}
-
-export interface ElevenLabsStitchedRequest {
-  readonly beatId: string;
-  readonly text: string;
-  readonly previousText?: string;
-  readonly nextText?: string;
-  readonly previousRequestIds: ReadonlyArray<string>;
-}
-
-export const buildElevenLabsStitchedRequest = (
-  beats: ReadonlyArray<ElevenLabsBeat>,
-  index: number,
-  priorRequestIds: ReadonlyArray<string>,
-  windowSize = 3,
-): ElevenLabsStitchedRequest => {
-  const current = beats[index];
-  const prev = index > 0 ? beats[index - 1] : undefined;
-  const next = index + 1 < beats.length ? beats[index + 1] : undefined;
-  return {
-    beatId: current.beatId,
-    text: current.text,
-    ...(prev ? { previousText: prev.text } : {}),
-    ...(next ? { nextText: next.text } : {}),
-    previousRequestIds: priorRequestIds.slice(-windowSize),
-  };
-};
-

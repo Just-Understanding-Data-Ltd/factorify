@@ -2,6 +2,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ClaimSpendLimits, parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import { memoryNotes } from "@tx-agent-kit/media-core/testing";
 import type { StepTools } from "@tx-agent-kit/sdk";
 import type { OpenRun } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Fiber, Schema } from "effect";
@@ -60,6 +61,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
         run: open,
         runSpentMillicents: 0,
         feedback: undefined,
+        notes: memoryNotes(),
         report: {
           addCost: ({ millicents, providerId }) => Effect.sync(() => void costs.push([name, millicents, providerId])),
           setSession: (id) => Effect.sync(() => void sessions.set(name, id)),

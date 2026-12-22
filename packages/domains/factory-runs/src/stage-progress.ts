@@ -4,9 +4,10 @@
  * function joins the caller's transaction.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, max, notLike, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import type { ControlPlaneSqlite } from "@tx-agent-kit/runtime";
+import { NOTE_MARK } from "@tx-agent-kit/sdk/protocol";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
 import { runStageIds } from "./run-version-pin";
 import { approvalGates, factoryEvents, runActivities, workflowJournal } from "./schema";
@@ -165,7 +166,12 @@ export const attemptsUsed = (
         eq(workflowJournal.run_id, run.id),
         or(
           and(eq(workflowJournal.status, "completed"), like(workflowJournal.idempotency_key, "stage:%")),
-          and(inArray(workflowJournal.kind, ["step", "eval"]), isNotNull(workflowJournal.finished_seq)),
+          // What a step only noted is no progress: a job that is paid for and fails must use up its tries.
+          and(
+            inArray(workflowJournal.kind, ["step", "eval"]),
+            isNotNull(workflowJournal.finished_seq),
+            notLike(workflowJournal.activity_name, `%${NOTE_MARK}%`),
+          ),
         ),
       ),
     )

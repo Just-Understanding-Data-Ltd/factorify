@@ -18,7 +18,8 @@ export interface RunSpend {
  */
 export const recordSpendEntry = (db: ControlPlaneSqlite, spend: RunSpend, at: string): boolean =>
   spend.costMillicents !== undefined &&
-  spend.costMillicents > 0 &&
+  // Less than nothing corrects an estimate that was recorded before the real cost was known.
+  spend.costMillicents !== 0 &&
   Number(
     db.run(sql`INSERT OR IGNORE INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, units_json, created_at)
       VALUES (${`spd_${spend.runId}_a${spend.attempt}_${spend.stageId}`}, ${spend.runId}, ${spend.queue_id}, ${spend.factory_id},

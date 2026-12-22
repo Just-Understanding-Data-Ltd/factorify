@@ -2,9 +2,11 @@
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLanes } from "@tx-agent-kit/application/control-plane/worker";
+import type { MediaProvider } from "@tx-agent-kit/media-core";
 import { Effect, Schema } from "effect";
 import type { WorkerClientError } from "./client";
 import { r2ConfigOf, type WorkerRuntimeConfig } from "./executors";
+import { mediaCapabilities } from "./media";
 import { type AnyWorkflow, runWorkflow, workflowRegistry } from "./sdk-pending";
 import { startStudioWorker } from "./worker-loop";
 
@@ -47,8 +49,10 @@ export interface WorkerOptions {
   readonly shutdownGraceMs?: number | undefined;
   /** Where files go when this worker has its own way into R2. */
   readonly r2?: R2Settings | undefined;
-  /** For narration in the built-in render path. */
+  /** For speech, sound effects and music, and for narration in the built-in render path. */
   readonly elevenLabsApiKey?: string | undefined;
+  /** Other providers of images, video or audio, each with its key. */
+  readonly media?: ReadonlyArray<MediaProvider> | undefined;
   /** Told once the worker is registered and takes work; a line is logged when nobody asks. */
   readonly onStarted?: ((worker: StartedWorker) => void) | undefined;
 }
@@ -78,11 +82,12 @@ const startError =
         ? new WorkerStartError({ reason: "token_refused", message: `The control plane at ${url} refused the worker token` })
         : new WorkerStartError({ reason: "refused", message: `The control plane at ${url} did not register this worker: ${message}` });
 
-const runtimeOf = ({ artifactsRoot, r2, elevenLabsApiKey }: WorkerOptions): WorkerRuntimeConfig => ({
+const runtimeOf = ({ artifactsRoot, r2, elevenLabsApiKey, media }: WorkerOptions): WorkerRuntimeConfig => ({
   remotionCacheDir: join(tmpdir(), "factorify-remotion-cache"),
   scratchDir: join(tmpdir(), "factorify-worker-jobs"),
   ...(artifactsRoot ? { artifactsRoot } : {}),
   ...(elevenLabsApiKey ? { elevenLabsApiKey } : {}),
+  ...(media ? { media } : {}),
   ...(r2 ? { r2AccountId: r2.accountId, r2Bucket: r2.bucket, r2AccessKeyId: r2.accessKeyId, r2SecretAccessKey: r2.secretAccessKey } : {}),
 });
 
@@ -97,7 +102,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       const parsed = parseLanes(options.lanes ?? DEFAULT_LANES);
       if (!parsed.ok) return yield* new WorkerStartError({ reason: "invalid_lanes", message: `Lanes: ${parsed.message}` });
       const { lanes } = parsed;
-      const extra = [...new Set(capabilities)].filter((capability) => !lanes.some((lane) => lane.capability === capability));
+      const extra = [...new Set([...capabilities, ...mediaCapabilities(options)])].filter((capability) => !lanes.some((lane) => lane.capability === capability));
       const host = options.hostSlug ?? hostname();
       const workerId = options.id ?? `worker-${[slug(host.split(".")[0] ?? host), slug(name ?? "")].filter(Boolean).join("-")}`;
       const runtime = runtimeOf(options);
