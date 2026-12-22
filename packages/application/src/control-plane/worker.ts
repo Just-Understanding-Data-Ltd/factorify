@@ -48,6 +48,7 @@ export {
   probeMediaItems,
   probeSingleMediaFile,
   putR2Buffer,
+  putR2File,
   sha256Hex,
   summarizeProbedItems,
 } from "@tx-agent-kit/factory-runs";
@@ -66,5 +67,6 @@ export {
   spawnUnlessAborted,
   stageFolderPath,
 } from "./worker-runtime";
+export { importPluginFiles, type PluginFile } from "./plugin-files";
 export type { SessionUpsertInput } from "./schemas";
 export type { AgentMessageCreateInput, AgentStreamItemUpsertInput } from "./schemas-execution";

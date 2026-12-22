@@ -71,6 +71,8 @@ export const renderDocumentedConfigToml = (
     `r2_backup_required = ${cfg.storage.r2BackupRequired ? "true" : "false"}`,
     `local_final_min_free_gb = ${cfg.storage.localFinalMinFreeGb}`,
     `local_final_max_age_days = ${cfg.storage.localFinalMaxAgeDays}`,
+    "# The largest finished file a worker without R2 or a shared folder may send through the control plane.",
+    `worker_upload_max_mb = ${cfg.storage.workerUploadMaxMb}`,
     "",
     "[enrichment]",
     "# Output enrichment (transcription, multimodal embeddings, custom schema extractors)",
@@ -392,6 +394,7 @@ export const parseFactorifyConfigToml = (
       r2BackupRequired: bool(st["r2_backup_required"], base.storage.r2BackupRequired),
       localFinalMinFreeGb: num(st["local_final_min_free_gb"], base.storage.localFinalMinFreeGb),
       localFinalMaxAgeDays: num(st["local_final_max_age_days"], base.storage.localFinalMaxAgeDays),
+      workerUploadMaxMb: Math.max(1, num(st["worker_upload_max_mb"], base.storage.workerUploadMaxMb)),
     },
     enrichment: {
       enabled: bool(en["enabled"], base.enrichment.enabled),

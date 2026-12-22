@@ -1003,6 +1003,21 @@ curl -X POST "$FACTORIFY_URL/v1/runs/run_123/attachments?filename=frame.png" -H 
 
 Response (200): `{"ok":true,"attachment":{"artifactId":"art_123","mimeType":"image/png","mediaUrl":"/v1/artifacts/run_123/att_123-frame.png"}}`
 
+### `PUT /v1/workers/{workerId}/runs/{runId}/files/{name}`
+
+**Send a finished file of a run the worker holds** (Workers, auth: `worker-bearer`)
+
+For workers with neither R2 nor the shared artifacts folder. The worker must hold the run's attempt, the bytes must match x-artifact-sha256, and [storage] worker_upload_max_mb limits the size. Stored in R2 when the control plane has it, else under the artifacts root, and served by /v1/artifacts at once.
+
+- **Query Parameters:**
+  - `attempt`: The attempt the worker claimed (required)
+
+```bash
+curl -X PUT "$FACTORIFY_URL/v1/workers/worker-01/runs/run_123/files/clip.mp4?attempt=1" -H "Authorization: Bearer $FACTORIFY_WORKER_TOKEN" -H "Content-Type: video/mp4" -H "x-artifact-sha256: $(shasum -a 256 clip.mp4 | cut -d' ' -f1)" --data-binary @clip.mp4
+```
+
+Response (200): `{"uri":"file:///artifacts/run_123/attempt-1/clip.mp4","sha256":"9f86d081...","mimeType":"video/mp4","bytes":1048576}`
+
 ### `GET /v1/runs/{runId}/messages`
 
 **List T3-style agent conversation turns for a run or forked session lineage** (Runs & DAG, auth: `tailscale-operator`)

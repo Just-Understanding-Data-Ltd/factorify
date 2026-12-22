@@ -202,6 +202,12 @@ describe("Factorify config.toml defaults & queue syncing", () => {
     expect(fine.workers).toMatchObject({ heartbeatIntervalSec: 15, leaseReclaimTtlSec: 90 });
   });
 
+  it("limits a worker's upload to 2 GiB unless [storage] says otherwise, and to 1 MiB at least", () => {
+    expect(parseFactorifyConfigToml(renderDocumentedConfigToml()).storage.workerUploadMaxMb).toBe(2048);
+    expect(parseFactorifyConfigToml("[storage]\nworker_upload_max_mb = 50\n").storage.workerUploadMaxMb).toBe(50);
+    expect(parseFactorifyConfigToml("[storage]\nworker_upload_max_mb = 0\n").storage.workerUploadMaxMb).toBe(1);
+  });
+
   it("bounds durable signals at 200 open per run and 64 KiB of payload unless [runs] says otherwise", () => {
     const otherRunDefaults = {
       maxChildrenPerRun: 100,

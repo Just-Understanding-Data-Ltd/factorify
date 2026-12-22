@@ -36,6 +36,8 @@ export interface FactorifyConfig {
     readonly r2BackupRequired: boolean;
     readonly localFinalMinFreeGb: number;
     readonly localFinalMaxAgeDays: number;
+    /** The largest finished file a worker may send through the control plane. */
+    readonly workerUploadMaxMb: number;
   };
   readonly enrichment: {
     /** Optional output enrichment (transcription, multimodal embeddings, custom schema extractors). */
@@ -141,6 +143,7 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     r2BackupRequired: true,
     localFinalMinFreeGb: 150,
     localFinalMaxAgeDays: 14,
+    workerUploadMaxMb: 2048,
   },
   enrichment: {
     enabled: false,

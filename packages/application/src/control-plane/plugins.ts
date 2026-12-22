@@ -1,6 +1,3 @@
-import { existsSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { Effect, Option, Schema } from "effect";
 import { applyVerticalAnnotationView } from "@tx-agent-kit/annotations";
 import {
@@ -13,6 +10,7 @@ import {
   type VerticalFactorySpec,
 } from "./schemas";
 import { factoryStagePlan } from "@tx-agent-kit/factories";
+import { importPluginFiles } from "./plugin-files";
 import type { SqliteDb } from "./db/sqlite";
 
 const PluginHeaderSchema = Schema.fromJsonString(
@@ -196,34 +194,13 @@ export const loadVerticalPluginsFromDir = (
   verticalsDir: string,
 ): Effect.Effect<ReadonlyArray<LoadedVerticalPlugin>, ControlPlaneError> =>
   Effect.gen(function* () {
-    const absDir = resolve(verticalsDir);
-    if (!existsSync(absDir)) return [];
-    // A linked worktree links to the main checkout's private verticals instead of copying them.
-    const entries = readdirSync(absDir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink());
     const loaded: Array<LoadedVerticalPlugin> = [];
-    for (const entry of entries) {
-      const candidates = [join(absDir, entry.name, "index.ts"), join(absDir, entry.name, "index.mjs")];
-      const entryFile = candidates.find((p) => existsSync(p));
-      if (!entryFile) continue;
-      const mod = yield* Effect.tryPromise({
-        // A module namespace is always an object; its exports are checked below.
-        try: (): Promise<object> => import(pathToFileURL(entryFile).href),
-        catch: (err) =>
-          new ControlPlaneError({
-            code: "external_error",
-            message: `Failed to load vertical plugin ${entry.name}: ${err instanceof Error ? err.message : String(err)}`,
-          }),
-      }).pipe(
-        // One vertical that fails to import (a syntax error, a missing dependency) is skipped and
-        // logged, like a shape-broken one, so it cannot stop the control plane or the other verticals.
-        Effect.catch((err) => Effect.as(Effect.logError(err.message), undefined)),
-      );
-      if (!mod) continue;
-      const exported = ("plugin" in mod ? mod.plugin : undefined) ?? ("default" in mod ? mod.default : undefined);
-      const checked = checkVerticalPlugin(
-        `verticals/${entry.name}`,
-        typeof exported === "object" && exported !== null ? exported : undefined,
-      );
+    for (const { source, exported, problem } of yield* importPluginFiles(verticalsDir)) {
+      if (problem !== undefined) {
+        yield* Effect.logError(problem);
+        continue;
+      }
+      const checked = checkVerticalPlugin(source, exported);
       for (const warning of checked.warnings) {
         yield* Effect.logWarning(warning);
       }

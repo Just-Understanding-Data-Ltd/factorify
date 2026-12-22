@@ -42,6 +42,7 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
       "GET /v1/openapi.json",
       "POST /v1/mcp",
       "POST /v1/runs/{runId}/attachments",
+      "PUT /v1/workers/{workerId}/runs/{runId}/files/{name}",
     ]);
   });
 
