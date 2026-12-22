@@ -1,13 +1,14 @@
+export { Agent, agent, type AgentAnswer, type AgentOptions, type AgentQuestion, AgentSettings, type Answered, type AnswerSchema, askAgent } from "./agent";
 export { StepFailed } from "./failure";
 export * from "./journal";
 export * from "./plugin";
-export type { Artifact, EntryError, Feedback, ReviewValue, WorkflowRef } from "./protocol";
+export type { AgentChoice, AgentThread, Artifact, EntryError, Feedback, ModelOptions, Reasoning, ReviewValue, WorkflowRef } from "./protocol";
 export { type RunInfo, StepContext, type WorkflowRun } from "./runtime";
 export {
-  agent,
   command,
   type GivenVerdict,
   judge,
+  type JudgeOptions,
   publishFile,
   step,
   type StepHandler,
@@ -16,4 +17,3 @@ export {
 } from "./step";
 export { humanReview, runChild, sleep, waitForSignal } from "./wait";
 export { type AnyWorkflow, isWorkflow, type Workflow, workflow, type WorkflowOptions, type WorkflowServices } from "./workflow";
-export { agentJson } from "./agent-json";

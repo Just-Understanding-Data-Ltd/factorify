@@ -109,6 +109,40 @@ export const StartStepReplySchema = Schema.Union([
 ]);
 export type StartStepReply = typeof StartStepReplySchema.Type;
 
+/** How much a model thinks before it answers. Which levels there are depends on the model. */
+export const ReasoningSchema = Schema.Literals(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+export type Reasoning = typeof ReasoningSchema.Type;
+
+/** Settings of one model, by the ids it declares for them. */
+export const ModelOptionsSchema = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]));
+export type ModelOptions = typeof ModelOptionsSchema.Type;
+
+/** Who answers a question, with every setting decided. */
+export const AgentChoiceSchema = Schema.Struct({
+  /** The name of the agent, when the question was for one that has a name. */
+  agent: Schema.optionalKey(Schema.String),
+  /** The provider instance that answers. */
+  instanceId: Schema.String,
+  /** The instance's default model when absent. */
+  model: Schema.optionalKey(Schema.String),
+  /** The model's own level when absent. */
+  reasoning: Schema.optionalKey(ReasoningSchema),
+  options: Schema.optionalKey(ModelOptionsSchema),
+});
+export type AgentChoice = typeof AgentChoiceSchema.Type;
+
+/**
+ * A conversation up to one answer, and who holds it. It never changes: carrying it on answers with a new
+ * thread, so going back to an earlier one leaves out what was said since.
+ */
+export const AgentThreadSchema = Schema.Struct({
+  ...AgentChoiceSchema.fields,
+  sessionId: Schema.String,
+  /** The place of the answer in the session. Messages after it are not part of the thread. */
+  turn: Schema.Int,
+});
+export type AgentThread = typeof AgentThreadSchema.Type;
+
 export const FinishStepInputSchema = Schema.Struct({
   ...Lease,
   name: EntryNameSchema,
@@ -120,6 +154,8 @@ export const FinishStepInputSchema = Schema.Struct({
   costMillicents: Schema.optional(Schema.Number),
   providerId: Schema.optional(Schema.String),
   sessionId: Schema.optional(Schema.String),
+  /** Who the step asked, with the settings they were given: one for each question, in order. */
+  agents: Schema.optional(Schema.Array(AgentChoiceSchema)),
   /** The file the step published, if any. */
   artifact: Schema.optional(ArtifactSchema),
   /** For an eval step: its verdict on the run's work. */
@@ -227,6 +263,8 @@ export const RunEntrySchema = Schema.Struct({
   artifact: Schema.NullOr(ArtifactSchema),
   wakeAt: Schema.NullOr(Schema.String),
   childRunId: Schema.NullOr(Schema.String),
+  /** Who the step asked, with the settings they were given: one for each question, in order. */
+  agents: Schema.optional(Schema.Array(AgentChoiceSchema)),
   /** What a review asks the reviewer to look at. */
   show: Schema.optional(Schema.Json),
 });

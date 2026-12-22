@@ -1,7 +1,8 @@
 /** Steps: the work a workflow does, each done once and remembered under its name. */
 import { Cause, Effect, Option, Schema, type Scope } from "effect";
+import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
-import { type AgentAsk, type CommandRun, StepError } from "./journal";
+import { type CommandRun, StepError } from "./journal";
 import type { Artifact } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
 import { type SavedAs, savedAsIs, savedWith } from "./values";
@@ -10,8 +11,8 @@ import { type SavedAs, savedAsIs, savedWith } from "./values";
 export type StepHandler<A, E> = Effect.Effect<A, E, StepContext | Scope.Scope>;
 
 export interface StepOptions {
-  /** Capabilities the worker must have, such as "gpu". */
-  readonly needs?: ReadonlyArray<string> | undefined;
+  /** Capabilities the worker must have, such as "gpu", and agents the handler asks. */
+  readonly needs?: ReadonlyArray<string | Agent> | undefined;
 }
 
 const isRetryable = Schema.is(Schema.Struct({ retryable: Schema.Literal(true) }));
@@ -52,7 +53,7 @@ export function step<A, I, E>(
     run.step({
       name,
       kind: "step",
-      needs: options.needs ?? [],
+      needs: capabilitiesFor(run.info.arm, options.needs ?? []),
       perform: handler.pipe(
         Effect.catchCause(asStepError),
         Effect.flatMap(saved.encode),
@@ -76,8 +77,8 @@ export type Verdict = typeof VerdictSchema.Type;
 
 const GivenVerdict = Schema.Struct({
   score: Schema.Number.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
-  blockers: Schema.optional(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))),
-  problems: Schema.optional(Schema.Array(Schema.String)),
+  blockers: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))).annotate({ description: "How many hard blockers the work fails" }),
+  problems: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: "What to change" }),
 });
 /** What a judge answers with. */
 export type GivenVerdict = typeof GivenVerdict.Type;
@@ -93,24 +94,24 @@ const readVerdict = (answer: string | GivenVerdict): Option.Option<GivenVerdict>
 
 const verdicts = savedWith(VerdictSchema);
 
+/** Who judges: an agent, or a handler that answers with a verdict, or with text holding one as JSON. */
+export type JudgeOptions<E> = StepOptions &
+  ((AgentQuestion & { readonly handler?: undefined }) | { readonly handler: StepHandler<string | GivenVerdict, E>; readonly prompt?: undefined });
+
 /**
- * A step that judges the work so far. Its handler answers with a verdict, or with text holding one as
- * JSON: {"score": 0 to 100, "blockers": 0, "problems": ["what to change"]}. The score and the blockers
- * are recorded on the run. Text without a verdict is tried again.
+ * A step that judges the work so far. An agent is told how to give its verdict, so the prompt only says
+ * what to look at. The score and the blockers are recorded on the run. An answer without a verdict is
+ * tried again.
  */
-export function judge<E>(name: string, handler: StepHandler<string | GivenVerdict, E>): Effect.Effect<Verdict, StepFailed, WorkflowRun>;
-export function judge<E>(name: string, options: StepOptions, handler: StepHandler<string | GivenVerdict, E>): Effect.Effect<Verdict, StepFailed, WorkflowRun>;
-export function judge<E>(
-  name: string,
-  ...rest: [StepHandler<string | GivenVerdict, E>] | [StepOptions, StepHandler<string | GivenVerdict, E>]
-): Effect.Effect<Verdict, StepFailed, WorkflowRun> {
-  const [options, handler]: [StepOptions, StepHandler<string | GivenVerdict, E>] = rest.length === 1 ? [{}, rest[0]] : rest;
+export const judge = <E = never>(name: string, options: JudgeOptions<E>): Effect.Effect<Verdict, StepFailed, WorkflowRun> => {
+  const given: StepHandler<string | GivenVerdict, E | StepError> =
+    options.handler ?? Effect.map(askAgent({ ...options, returns: GivenVerdict }), ({ value }) => value);
   return WorkflowRun.use((run) =>
     run.step({
       name,
       kind: "eval",
-      needs: options.needs ?? [],
-      perform: handler.pipe(
+      needs: capabilitiesFor(run.info.arm, options.needs ?? [], options.handler ? undefined : options),
+      perform: given.pipe(
         Effect.catchCause(asStepError),
         Effect.flatMap((answer) =>
           Option.match(readVerdict(answer), {
@@ -131,23 +132,9 @@ export function judge<E>(
       ),
     }),
   ).pipe(Effect.flatMap((value) => verdicts.decode(value, name)));
-}
+};
 
 // Handlers that are ready to use.
-
-/**
- * Ask an agent, and answer with its text. When the run was sent back to this step, the note and the
- * previous version follow the prompt.
- */
-export const agent = (ask: AgentAsk): Effect.Effect<string, StepError, StepContext> =>
-  StepContext.use(({ feedback, tools }) => {
-    if (!feedback) return tools.askAgent(ask);
-    const previous = typeof feedback.previous === "string" ? feedback.previous : JSON.stringify(feedback.previous);
-    return tools.askAgent({
-      ...ask,
-      prompt: [ask.prompt, ...(previous ? [`Your previous version:\n${previous}`] : []), `It was sent back with this note:\n${feedback.note}`].join("\n\n"),
-    });
-  });
 
 /** Run a program in the run's folder, without a shell, and answer with what it printed. */
 export const command = (

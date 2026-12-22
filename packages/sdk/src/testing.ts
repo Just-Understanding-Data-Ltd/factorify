@@ -10,8 +10,9 @@
  * The run is kept in memory by the rules of the real one, and replayed from the top each time it goes on.
  */
 import { type Duration, Effect, type Schema } from "effect";
+import { choiceOf } from "./agent";
 import { runWorkflow } from "./engine";
-import { type AgentAsk, type CommandRun, StepError, type StepHost, type StepTools } from "./journal";
+import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type StepTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
 import type { Artifact, EntryError, EntryOutcome } from "./protocol";
 import type { Workflow } from "./workflow";
@@ -20,9 +21,12 @@ export { type MemoryEntry, type MemoryRun, memoryRun, type MemoryRunOptions, typ
 
 type Answer<A> = A | Effect.Effect<A, StepError>;
 
+/** Plays an agent: what it says, or the data it answers with. `ask` tells whom the step asked, with which settings. */
+export type TestAgent = (ask: AgentAsk, step: string) => Answer<Schema.Json>;
+
 export interface TestHostOptions {
-  /** Answers for the agent. `step` is the name of the step that asks. */
-  readonly agent?: (ask: AgentAsk, step: string) => Answer<string>;
+  /** Plays every agent, or answers by the name of a step or else of an agent: `{ research: { facts: [] }, writer: "A draft" }`. */
+  readonly agent?: TestAgent | { readonly [stepOrAgent: string]: Schema.Json | TestAgent };
   /** What a command prints. */
   readonly command?: (run: CommandRun, step: string) => Answer<string>;
   /** The file published from a path; one is made up by default. */
@@ -42,10 +46,30 @@ const madeUpFile = (path: string): Artifact => ({
   bytes: 0,
 });
 
+/** Agents that remember, for each session, how far it has gone. */
+const testAgents = (played: TestHostOptions["agent"]) => {
+  const ends = new Map<string, number>();
+  return (ask: AgentAsk, step: string): Effect.Effect<AgentReply, StepError> | undefined => {
+    const player = typeof played === "function" ? played : (played?.[step] ?? played?.[ask.agent ?? ""]);
+    if (player === undefined) return undefined;
+    return Effect.map(
+      Effect.suspend(() => answered(typeof player === "function" ? player(ask, step) : player)),
+      (answer) => {
+        const { thread } = ask;
+        const goesOn = thread !== undefined && ends.get(thread.sessionId) === thread.turn;
+        const sessionId = goesOn ? thread.sessionId : `test-session-${ends.size + 1}`;
+        const turn = (thread?.turn ?? 0) + 1;
+        ends.set(sessionId, turn);
+        return { text: typeof answer === "string" ? answer : JSON.stringify(answer), thread: { ...choiceOf(ask), sessionId, turn } };
+      },
+    );
+  };
+};
+
 /** A machine that answers from the test. */
-export const testHost = (options: TestHostOptions = {}): StepHost => ({
-  takeRoom: options.takeRoom ?? (() => Effect.succeed("taken")),
-  tools: ({ name, report }) => {
+export const testHost = (options: TestHostOptions = {}): StepHost => {
+  const askAgent = testAgents(options.agent);
+  const tools: StepHost["tools"] = ({ name, report }) => {
     const missing = (what: string) =>
       new StepError({ signature: "not_in_test", message: `Step "${name}" used ${what}, which this test does not provide` });
     const paid = Effect.suspend(() =>
@@ -53,14 +77,18 @@ export const testHost = (options: TestHostOptions = {}): StepHost => ({
     );
     const tools: StepTools = {
       folder: "/test-run",
-      askAgent: (ask) => (options.agent ? Effect.andThen(paid, Effect.suspend(() => answered(options.agent?.(ask, name) ?? ""))) : missing("an agent")),
+      askAgent: (ask) => {
+        const reply = askAgent(ask, name);
+        return reply ? Effect.andThen(paid, reply) : missing(ask.agent === undefined ? "an agent" : `the agent "${ask.agent}"`);
+      },
       runCommand: (run) =>
         options.command ? Effect.andThen(paid, Effect.suspend(() => answered(options.command?.(run, name) ?? ""))) : missing("a command"),
       publishFile: (path) => Effect.suspend(() => answered(options.file ? options.file(path, name) : madeUpFile(path))),
     };
     return Effect.succeed(tools);
-  },
-});
+  };
+  return { takeRoom: options.takeRoom ?? (() => Effect.succeed("taken")), tools };
+};
 
 export type TestState<O> =
   | { readonly status: "finished"; readonly value: O }
@@ -76,6 +104,8 @@ export interface WorkflowTest<O> {
   readonly state: () => TestState<O>;
   /** Everything with a name that happened, in the order it started. */
   readonly entries: () => ReadonlyArray<Readonly<MemoryEntry>>;
+  /** What agents were asked so far: the step, the prompt, whom it went to with which settings, and the thread it carried on. */
+  readonly asked: () => ReadonlyArray<AgentAsk & { readonly step: string }>;
   readonly approve: (review: string, options?: { readonly by?: string; readonly note?: string }) => Effect.Effect<TestState<O>>;
   /** Send the run back to a step, which is given the note and what it made before. */
   readonly sendBack: (to: string, note: string) => Effect.Effect<TestState<O>>;
@@ -92,7 +122,20 @@ export interface WorkflowTest<O> {
 export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOptions<I>): Effect.Effect<WorkflowTest<O>> =>
   Effect.gen(function* () {
     const memory = memoryRun({ ...options, workflow, input: yield* Effect.orDie(workflow.input.encode(options.input)) });
-    const host = testHost(options);
+    const asked: Array<AgentAsk & { readonly step: string }> = [];
+    const machine = testHost(options);
+    const host: StepHost = {
+      ...machine,
+      tools: (step) =>
+        Effect.map(machine.tools(step), (tools) => ({
+          ...tools,
+          askAgent: (ask) =>
+            Effect.suspend(() => {
+              asked.push({ step: step.name, ...ask });
+              return tools.askAgent(ask);
+            }),
+        })),
+    };
 
     const carryOn = Effect.gen(function* () {
       while (memory.status() === "queued") yield* Effect.orDie(runWorkflow(workflow, { journal: memory.claim(), host }));
@@ -121,6 +164,7 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
     return {
       state: () => state,
       entries: memory.entries,
+      asked: () => asked,
       approve: (review, { by = "tester", note } = {}) =>
         answer(review, { ok: true, value: { by, automatic: false, ...(note === undefined ? {} : { note }) } }),
       sendBack: (to, note) =>
