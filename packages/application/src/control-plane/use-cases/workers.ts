@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { clampLeaseTtlSec, ControlPlaneError } from "../schemas";
 import { CallerSchema, fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/workers";
-import { queueRules } from "../queue-limit";
+import { claimLimits } from "../claim-rules";
 import type { ClaimSpendLimits } from "../worker-runtime";
 
 export const listWorkers = useCase({
@@ -142,9 +142,7 @@ export const claimRun = useCase({
       const { spend, workers } = config;
       const { claimed, passedOver } = yield* deps.execRepo.claimNextRun(workerId, {
         leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
-        dailySpendCapMillicents: spend.enforced ? spend.dailyUtcMaxMillicents : null,
-        perRunCapMillicents: spend.enforced ? spend.perRunMaxMillicents : null,
-        queueRules: queueRules(config),
+        ...claimLimits(config),
         available,
         now: new Date(),
       });

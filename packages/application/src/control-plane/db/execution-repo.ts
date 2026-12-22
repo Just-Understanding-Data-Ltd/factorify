@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { queueAdmitsClaim, queueLimit, type QueueRules } from "@factorify/queues";
+import { queueLimit, type QueueRefusal, queueRefusal, type QueueRules } from "@factorify/queues";
 import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
@@ -12,12 +12,14 @@ import {
   transitionRun,
   type FactoryEventEnvelope,
   type RetryPolicy,
+  pinnedWorkflow,
   RUN_PASS_THRESHOLD_SQL,
 } from "@factorify/factory-runs";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@factorify/hosts";
-import { decodeStrings } from "@factorify/runtime";
-import type { ControlPlaneError } from "../schemas";
+import { decodeStrings, sqliteAttempt } from "@factorify/runtime";
+import { type ClaimLimits, type QueuedRun, type WorkerLack, workerLack, type WorkerStop, workerStop } from "../claim-rules";
+import { ControlPlaneError } from "../schemas";
 import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
@@ -56,7 +58,33 @@ export interface RunClaim {
   readonly passedOver: ReadonlyArray<string> | undefined;
 }
 
+/** Why a queued run is not claimed. With nothing set, no run ahead of it and a worker without a stop or a lack, the next claim takes it. */
+export interface ClaimExplanation {
+  /** It waits until then before its next attempt. */
+  readonly retryAt: string | undefined;
+  /** `name@version`; a run without one is never claimed. */
+  readonly workflow: string | undefined;
+  readonly needs: ReadonlyArray<string>;
+  /** The daily spend cap, when it is reached. */
+  readonly dailyCap: { readonly spentMillicents: number; readonly capMillicents: number } | undefined;
+  readonly queue: QueueRefusal | undefined;
+  /** What keeps each of the workers from it. */
+  readonly workers: ReadonlyArray<{ readonly workerId: string; readonly stop: WorkerStop | undefined; readonly lack: WorkerLack | undefined }>;
+  /** How many queued runs those that could take it would take first. */
+  readonly ahead: number;
+}
+
+/** Queued runs that no worker could take, however idle. */
+export interface UnservedRuns {
+  readonly workflow: string;
+  /** What the workers with that workflow lack; undefined when there are none. */
+  readonly missing: ReadonlyArray<string> | undefined;
+  readonly runIds: ReadonlyArray<string>;
+}
+
 const NOTHING_TO_CLAIM = { leased: undefined, passedOver: undefined };
+/** After every retry that waits. */
+const WHENEVER = "9999-12-31T23:59:59.999Z";
 
 const RunningLeases = Schema.Array(
   Schema.Struct({
@@ -84,6 +112,11 @@ const decodeClaimCandidate = Schema.decodeUnknownSync(
 const SpendTotal = Schema.Array(Schema.Struct({ total: Schema.NullOr(Schema.Number) }));
 
 const utcDayStart = (at: string): string => `${at.slice(0, 10)}T00:00:00.000Z`;
+
+const needsOf = (requiredCapabilities: string | null): ReadonlyArray<string> =>
+  Option.getOrElse(decodeStrings(requiredCapabilities), () => []);
+
+const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
 
 export const makeExecutionRepo = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
@@ -158,25 +191,10 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   };
 
   /**
-   * The highest-priority queued run this worker may take now: claimable (no retry backoff left),
-   * on a queue that admits one more run (INV-DISPATCH-008), of a workflow the worker registered, and
-   * put down for no capability it lacks or has no room for (INV-DISPATCH-006). Runs that fail a check are
-   * skipped for the next one, and `passedOver` is what the first needs that only lacks the room. A run
+   * The runs that may be claimed at `at` on the queues that are active, in the order they are claimed. A run
    * without a workflow is never claimed.
    */
-  const nextClaimable = (
-    { capabilities, workflows, withRoom }: { readonly capabilities: ReadonlyArray<string>; readonly workflows: ReadonlyArray<string>; readonly withRoom: ReadonlyArray<string> },
-    { at, perRunCapMillicents, rules }: { readonly at: string; readonly perRunCapMillicents: number | null; readonly rules: QueueRules },
-  ) => {
-    let passedOver: ReadonlyArray<string> | undefined;
-    const admitted = new Map<string, boolean>();
-    const queueAdmits = (queueId: string): boolean => {
-      const known = admitted.get(queueId);
-      if (known !== undefined) return known;
-      const admits = queueAdmitsClaim(db.orm, queueId, { dayStartIso: utcDayStart(at), perRunCapMillicents, rules });
-      admitted.set(queueId, admits);
-      return admits;
-    };
+  function* queuedRuns(at: string): Generator<QueuedRun> {
     const queued = db.raw
       .prepare(
         `SELECT r.id, r.queue_id, r.current_stage, r.attempts,
@@ -193,12 +211,63 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       )
       .iterate(at);
     for (const row of queued) {
-      const candidate = decodeClaimCandidate(row);
-      if (!workflows.includes(workflowKey({ name: candidate.workflow_name, version: candidate.workflow_version }))) continue;
-      const required = Option.getOrElse(decodeStrings(candidate.required_capabilities), () => []);
-      if (!hasCapabilities(capabilities, required) || !queueAdmits(candidate.queue_id)) continue;
-      if (hasCapabilities(withRoom, required)) return { candidate, passedOver };
-      passedOver ??= required;
+      const { id, queue_id, current_stage, attempts, workflow_name, workflow_version, required_capabilities } = decodeClaimCandidate(row);
+      yield {
+        id,
+        queueId: queue_id,
+        stage: current_stage,
+        attempts,
+        workflow: workflowKey({ name: workflow_name, version: workflow_version }),
+        needs: needsOf(required_capabilities),
+      };
+    }
+  }
+
+  /** What stops each queue at `now`, looked up once. */
+  const queueRefusals = ({ queueRules: rules, perRunCapMillicents = null, now }: ClaimLimits & { readonly now: Date }) => {
+    const known = new Map<string, { readonly refusal: QueueRefusal | undefined }>();
+    return (queueId: string): QueueRefusal | undefined => {
+      const found = known.get(queueId) ?? {
+        refusal: queueRefusal(db.orm, queueId, { dayStartIso: utcDayStart(now.toISOString()), perRunCapMillicents, rules }),
+      };
+      known.set(queueId, found);
+      return found.refusal;
+    };
+  };
+
+  /** An enforced daily cap that is spent, or may be by the runs under way (INV-DISPATCH-031). Paid calls happen in runs, so nothing starts then. */
+  const reachedDailyCap = ({
+    dailySpendCapMillicents: capMillicents,
+    perRunCapMillicents = null,
+    now,
+  }: ClaimLimits & { readonly now: Date }): ClaimExplanation["dailyCap"] => {
+    if (capMillicents === null) return undefined;
+    const [spent] = Schema.decodeUnknownSync(SpendTotal)(
+      db.orm.all(sql`SELECT (SELECT COALESCE(SUM(millicents), 0) FROM spend_entries
+          WHERE cost_kind = 'billed' AND created_at >= ${utcDayStart(now.toISOString())})
+        + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - cost_millicents)), 0) FROM factory_runs
+          WHERE status = 'running') AS total`),
+    );
+    const spentMillicents = spent?.total ?? 0;
+    return spentMillicents >= capMillicents ? { spentMillicents, capMillicents } : undefined;
+  };
+
+  /**
+   * The highest-priority queued run this worker may take now: claimable (no retry backoff left),
+   * on a queue that admits one more run (INV-DISPATCH-008), of a workflow the worker registered, and
+   * put down for no capability it lacks or has no room for (INV-DISPATCH-006). Runs that fail a check are
+   * skipped for the next one, and `passedOver` is what the first needs that only lacks the room.
+   */
+  const nextClaimable = (
+    worker: { readonly capabilities: ReadonlyArray<string>; readonly workflows: ReadonlyArray<string>; readonly withRoom: ReadonlyArray<string> },
+    limits: ClaimLimits & { readonly now: Date },
+  ) => {
+    let passedOver: ReadonlyArray<string> | undefined;
+    const refusalOf = queueRefusals(limits);
+    for (const candidate of queuedRuns(limits.now.toISOString())) {
+      if (workerLack(worker, candidate) !== undefined || refusalOf(candidate.queueId) !== undefined) continue;
+      if (hasCapabilities(worker.withRoom, candidate.needs)) return { candidate, passedOver };
+      passedOver ??= candidate.needs;
     }
     return { candidate: undefined, passedOver };
   };
@@ -300,12 +369,8 @@ export const makeExecutionRepo = (db: SqliteDb) => {
      */
     claimNextRun: (
       workerId: string,
-      params: {
+      params: ClaimLimits & {
         readonly leaseTtlSec: number;
-        readonly dailySpendCapMillicents: number | null;
-        /** What one run may spend in all, when that is enforced. */
-        readonly perRunCapMillicents?: number | null;
-        readonly queueRules: QueueRules;
         readonly available?: ReadonlyArray<string> | undefined;
         readonly now: Date;
       },
@@ -313,25 +378,9 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       db
         .withImmediateTx(() => {
           const worker = workerClaimProfile(db.orm, workerId);
-          if (worker?.status !== "online" || worker.runningLeases >= worker.maxConcurrency) return NOTHING_TO_CLAIM;
+          if (worker === undefined || workerStop(worker) !== undefined || reachedDailyCap(params) !== undefined) return NOTHING_TO_CLAIM;
           const at = params.now.toISOString();
-          const perRunCapMillicents = params.perRunCapMillicents ?? null;
-
-          // An enforced daily cap that is already spent starts no new work (paid calls happen in runs).
-          if (params.dailySpendCapMillicents !== null) {
-            const [spent] = Schema.decodeUnknownSync(SpendTotal)(
-              db.orm.all(sql`SELECT (SELECT COALESCE(SUM(millicents), 0) FROM spend_entries
-                  WHERE cost_kind = 'billed' AND created_at >= ${utcDayStart(at)})
-                + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - cost_millicents)), 0) FROM factory_runs
-                  WHERE status = 'running') AS total`),
-            );
-            if ((spent?.total ?? 0) >= params.dailySpendCapMillicents) return NOTHING_TO_CLAIM;
-          }
-
-          const { candidate, passedOver } = nextClaimable(
-            { ...worker, withRoom: capabilitiesWithRoom(worker.capabilities, params.available) },
-            { at, perRunCapMillicents, rules: params.queueRules },
-          );
+          const { candidate, passedOver } = nextClaimable({ ...worker, withRoom: capabilitiesWithRoom(worker.capabilities, params.available) }, params);
           if (!candidate) return { leased: undefined, passedOver };
           const attempt = candidate.attempts + 1;
           const claimed = transitionRun(db.orm, {
@@ -348,10 +397,10 @@ export const makeExecutionRepo = (db: SqliteDb) => {
               required_capabilities: null,
             },
             at,
-            event: { stageId: candidate.current_stage, workerId, detail: { leaseTtlSec: params.leaseTtlSec } },
+            event: { stageId: candidate.stage, workerId, detail: { leaseTtlSec: params.leaseTtlSec } },
           });
           if (!claimed.ok) return NOTHING_TO_CLAIM;
-          openAttempt(db.orm, { runId: candidate.id, attempt, workerId, stageId: candidate.current_stage, at });
+          openAttempt(db.orm, { runId: candidate.id, attempt, workerId, stageId: candidate.stage, at });
           return { leased: { runId: candidate.id, event: claimed.event }, passedOver };
         })
         .pipe(
@@ -363,6 +412,62 @@ export const makeExecutionRepo = (db: SqliteDb) => {
               : Effect.succeed({ claimed: undefined, passedOver }),
           ),
         ),
+
+    /** Why no claim takes this queued run now, by the rules `claimNextRun` follows for these workers. Changes nothing. */
+    explainClaim: (
+      run: Pick<RunRow, "id" | "queue_id" | "manifest_json" | "required_capabilities" | "not_before">,
+      workerIds: ReadonlyArray<string>,
+      limits: ClaimLimits & { readonly now: Date },
+    ): Effect.Effect<ClaimExplanation, ControlPlaneError> =>
+      attempt("explain a claim", () => {
+        const at = limits.now.toISOString();
+        const pinned = pinnedWorkflow(run.manifest_json);
+        const workflow = pinned && workflowKey(pinned);
+        const needs = needsOf(run.required_capabilities);
+        const refusalOf = queueRefusals(limits);
+        const queue = refusalOf(run.queue_id);
+        const retryAt = run.not_before !== null && run.not_before > at ? run.not_before : undefined;
+        const profiles = workerIds.map((workerId) => ({ workerId, profile: workerClaimProfile(db.orm, workerId) }));
+        const workers = profiles.map(({ workerId, profile }) => ({
+          workerId,
+          stop: workerStop(profile),
+          lack: profile && workflow !== undefined ? workerLack(profile, { workflow, needs }) : undefined,
+        }));
+        // The ones that will ask again, and could then take it.
+        const takers = profiles.flatMap(({ profile }, index) =>
+          profile?.status === "online" && workers[index]?.lack === undefined ? [profile] : [],
+        );
+        let ahead = 0;
+        // A run on a queue that is not active, or whose retry is not due, is in no line.
+        if (workflow !== undefined && retryAt === undefined && (queue === undefined || queue.reason === "full" || queue.reason === "spent")) {
+          for (const other of queuedRuns(at)) {
+            if (other.id === run.id) break;
+            const leaves = other.queueId === run.queue_id || refusalOf(other.queueId) === undefined;
+            if (leaves && takers.some((taker) => workerLack(taker, other) === undefined)) ahead += 1;
+          }
+        }
+        return { retryAt, workflow, needs, dailyCap: reachedDailyCap(limits), queue, workers, ahead };
+      }),
+
+    /** The queued runs on active queues that none of these workers could take, however idle, by what is missing. Changes nothing. */
+    unservedRuns: (workerIds: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<UnservedRuns>, ControlPlaneError> =>
+      attempt("find runs without a worker", () => {
+        const workers = workerIds.flatMap((workerId) => workerClaimProfile(db.orm, workerId) ?? []);
+        const groups = new Map<string, { readonly workflow: string; readonly missing: ReadonlyArray<string> | undefined; readonly runIds: Array<string> }>();
+        for (const run of queuedRuns(WHENEVER)) {
+          const lacks = workers.map((worker) => workerLack(worker, run));
+          if (lacks.includes(undefined)) continue;
+          // Of the workers with its workflow, the one that comes closest says what is missing.
+          const [missing] = lacks
+            .flatMap((lack) => (lack?.reason === "capabilities" ? [lack.missing] : []))
+            .sort((a, b) => a.length - b.length);
+          const key = JSON.stringify([run.workflow, missing]);
+          const group = groups.get(key) ?? { workflow: run.workflow, missing, runIds: [] };
+          group.runIds.push(run.id);
+          groups.set(key, group);
+        }
+        return [...groups.values()];
+      }),
 
     /**
      * Extend the lease by `leaseTtlSec` (already bounded by clampLeaseTtlSec). Only the holder of

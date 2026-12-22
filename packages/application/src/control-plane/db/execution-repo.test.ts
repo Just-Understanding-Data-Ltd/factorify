@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { holdsRunLease, requestRunCancel, retryDelaySec } from "@factorify/factory-runs";
-import { run } from "@factorify/testing/testing";
+import { must, run } from "@factorify/testing/testing";
 import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { queueRules } from "../queue-limit";
 import { claimRun } from "../use-cases/workers";
@@ -291,6 +291,115 @@ describe("claim filters", () => {
     // A new UTC day starts a new allowance.
     expect((await claim(t, "w1", new Date("2026-12-22T00:00:01.000Z")))?.id).toBe("run_capped");
     t.db.raw.close();
+  });
+});
+
+describe("why a queued run is not claimed", () => {
+  const limits = { dailySpendCapMillicents: 1_000, queueRules: queueRules(defaultFactorifyConfig) };
+  const explain = async (t: UseCaseTestDeps, runId = "run_a", now: Date = T0) => {
+    const row = must(await run(t.deps.execRepo.getRun(runId)), "the run");
+    const workers = await run(t.deps.workerRegistry.list());
+    return run(t.deps.execRepo.explainClaim(row, workers.map(({ worker_id }) => worker_id), { ...limits, now }));
+  };
+  const claimed = async (t: UseCaseTestDeps, now: Date = T0) =>
+    (await run(t.deps.execRepo.claimNextRun("w1", { ...limits, leaseTtlSec: 90, now }))).claimed?.job.id;
+  const set = (t: UseCaseTestDeps, sql: string) => t.db.raw.exec(sql);
+  const nothing = {
+    retryAt: undefined,
+    workflow: "film@1",
+    needs: [],
+    dailyCap: undefined,
+    queue: undefined,
+    workers: [{ workerId: "w1", stop: undefined, lack: undefined }],
+    ahead: 0,
+  };
+
+  // @spec INV-DISPATCH-006
+  // @spec INV-DISPATCH-007
+  // @spec INV-DISPATCH-008
+  it.each([
+    ["nothing", () => {}, {}, true],
+    ["its retry is not due", (t) => set(t, `UPDATE factory_runs SET not_before = '${at(30).toISOString()}'`), { retryAt: at(30).toISOString() }, false],
+    ["its retry is due", (t) => set(t, `UPDATE factory_runs SET not_before = '${T0.toISOString()}'`), {}, true],
+    ["the day's cap is spent", (t) => addSpend(t, "other", 1_000, T0.toISOString()), { dailyCap: { spentMillicents: 1_000, capMillicents: 1_000 } }, false],
+    ["the day's cap was spent yesterday", (t) => addSpend(t, "other", 1_000, "2026-12-20T23:59:59.999Z"), {}, true],
+    ["its queue is paused", (t) => set(t, `UPDATE queues SET status = 'paused'`), { queue: { reason: "paused" } }, false],
+    ["its queue is draining", (t) => set(t, `UPDATE queues SET status = 'draining'`), { queue: { reason: "draining" } }, false],
+    ["its queue is gone", (t) => set(t, `DELETE FROM queues`), { queue: { reason: "missing" } }, false],
+    ["its queue takes nothing", (t) => set(t, `UPDATE queues SET max_concurrency = 0`), { queue: { reason: "full", running: 0, limit: 0 } }, false],
+    [
+      "its queue has spent its cap",
+      (t) => {
+        set(t, `UPDATE queues SET spend_cap_millicents = 50`);
+        addSpend(t, "default", 60, T0.toISOString());
+      },
+      { queue: { reason: "spent", spentMillicents: 60, capMillicents: 50 } },
+      false,
+    ],
+    ["the worker is offline", (t) => set(t, `UPDATE workers SET status = 'offline'`), { workers: [{ workerId: "w1", stop: { reason: "offline" }, lack: undefined }] }, false],
+    ["the worker is draining", (t) => set(t, `UPDATE workers SET status = 'draining'`), { workers: [{ workerId: "w1", stop: { reason: "draining" }, lack: undefined }] }, false],
+    ["the worker holds all it may", (t) => set(t, `UPDATE workers SET max_concurrency = 0`), { workers: [{ workerId: "w1", stop: { reason: "full", holds: 0, atMost: 0 }, lack: undefined }] }, false],
+    ["the worker has another version", (t) => set(t, `UPDATE workers SET workflows_json = '["film@2"]'`), { workers: [{ workerId: "w1", stop: undefined, lack: { reason: "workflow" } }] }, false],
+    [
+      "the worker cannot do its next step",
+      (t) => set(t, `UPDATE factory_runs SET required_capabilities = '["gpu","render","editor"]'`),
+      {
+        needs: ["gpu", "render", "editor"],
+        workers: [{ workerId: "w1", stop: undefined, lack: { reason: "capabilities", missing: ["gpu", "editor"] } }],
+      },
+      false,
+    ],
+  ] satisfies ReadonlyArray<readonly [string, (t: UseCaseTestDeps) => void, object, boolean]>)(
+    "says the same as the claim does when %s",
+    async (_, change, expected, taken) => {
+      const t = await setup();
+      await register(t, "w1", ["render"]);
+      addRun(t, "run_a");
+      change(t);
+      expect(await explain(t)).toEqual({ ...nothing, ...expected });
+      expect(await claimed(t)).toBe(taken ? "run_a" : undefined);
+    },
+  );
+
+  it("counts the runs that a worker for it takes first, in the order of the claim", async () => {
+    const t = await setup();
+    await register(t, "w1", ["render"]);
+    addRun(t, "run_old", { createdAt: "2026-12-21T07:00:00.000Z" });
+    addRun(t, "run_gpu", { createdAt: "2026-12-21T07:30:00.000Z", needs: ["gpu"] });
+    addRun(t, "run_a", { createdAt: "2026-12-21T08:00:00.000Z" });
+    addRun(t, "run_new");
+    expect((await explain(t)).ahead).toBe(1);
+    expect((await explain(t, "run_new")).ahead).toBe(2);
+    set(t, `UPDATE factory_runs SET priority = 'high' WHERE id = 'run_new'`);
+    expect((await explain(t)).ahead).toBe(2);
+    expect((await explain(t, "run_new")).ahead).toBe(0);
+
+    // What waits on another queue is only before it while that queue lets it go.
+    set(t, `INSERT INTO queues (id, kind, status, max_concurrency, updated_at) VALUES ('other', 'intake', 'active', 1, '')`);
+    addRun(t, "run_other", { createdAt: "2026-12-21T06:00:00.000Z", queue: "other" });
+    expect((await explain(t)).ahead).toBe(3);
+    set(t, `UPDATE queues SET spend_cap_millicents = 0 WHERE id = 'other'`);
+    expect((await explain(t)).ahead).toBe(2);
+    // It is in no line while it may not be claimed.
+    set(t, `UPDATE queues SET status = 'paused' WHERE id = 'default'`);
+    expect((await explain(t)).ahead).toBe(0);
+  });
+
+  it("groups the queued runs that no worker could ever take by what is missing", async () => {
+    const t = await setup();
+    await register(t, "w1", ["render"]);
+    await register(t, "w2", ["render", "gpu"]);
+    const unserved = async (...workerIds: ReadonlyArray<string>) => run(t.deps.execRepo.unservedRuns(workerIds));
+    addRun(t, "run_a");
+    addRun(t, "run_b", { needs: ["gpu", "render", "editor"] });
+    addRun(t, "run_c", { needs: ["editor", "gpu"], createdAt: "2026-12-21T07:00:00.000Z" });
+    set(t, `UPDATE factory_runs SET manifest_json = '{"workflow":{"name":"film","version":2}}', not_before = '2999-01-01' WHERE id = 'run_b'`);
+    expect(await unserved("w1", "w2")).toEqual([
+      { workflow: "film@1", missing: ["editor"], runIds: ["run_c"] },
+      { workflow: "film@2", missing: undefined, runIds: ["run_b"] },
+    ]);
+    expect(await unserved("w1")).toContainEqual({ workflow: "film@1", missing: ["editor", "gpu"], runIds: ["run_c"] });
+    expect((await unserved()).map(({ workflow, runIds }) => [workflow, runIds])).toEqual([["film@1", ["run_c", "run_a"]], ["film@2", ["run_b"]]]);
   });
 });
 

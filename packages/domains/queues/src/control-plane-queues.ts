@@ -60,13 +60,19 @@ const QueueAdmissionRows = Schema.Array(
   }),
 );
 
+/** Why a queue leases no run now. */
+export type QueueRefusal =
+  | { readonly reason: "missing" | "paused" | "draining" }
+  | { readonly reason: "full"; readonly running: number; readonly limit: number }
+  | { readonly reason: "spent"; readonly spentMillicents: number; readonly capMillicents: number };
+
 /**
- * Whether a queue may lease one more run: it is active, fewer of its runs are running than `queueLimit`
- * allows, and its billed spend since `dayStartIso` (UTC midnight), with what its running runs may still
- * spend under `perRunCapMillicents`, is below spend_cap_millicents. A NULL cap is no cap; a cap of 0
- * admits nothing.
+ * What stops a queue from leasing one more run, or undefined when nothing does: it is active, fewer of its
+ * runs are running than `queueLimit` allows, and its billed spend since `dayStartIso` (UTC midnight), with
+ * what its running runs may still spend under `perRunCapMillicents`, is below spend_cap_millicents. A NULL
+ * cap is no cap; a cap of 0 admits nothing.
  */
-export const queueAdmitsClaim = (
+export const queueRefusal = (
   db: ControlPlaneSqlite,
   queueId: string,
   { dayStartIso, perRunCapMillicents, rules }: {
@@ -74,7 +80,7 @@ export const queueAdmitsClaim = (
     readonly perRunCapMillicents: number | null;
     readonly rules: QueueRules;
   },
-): boolean => {
+): QueueRefusal | undefined => {
   const [queue] = Schema.decodeUnknownSync(QueueAdmissionRows)(
     db.all(sql`SELECT q.status, q.min_concurrency, q.max_concurrency, q.cwnd, q.consecutive_failures, q.spend_cap_millicents,
         (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running,
@@ -84,8 +90,12 @@ export const queueAdmitsClaim = (
             WHERE r.queue_id = q.id AND r.status = 'running') AS spent
       FROM queues q WHERE q.id = ${queueId}`),
   );
-  if (!queue || queue.status !== "active" || queue.running >= queueLimit(queue, rules)) return false;
-  return queue.spend_cap_millicents === null || queue.spent < queue.spend_cap_millicents;
+  if (!queue) return { reason: "missing" };
+  if (queue.status !== "active") return { reason: queue.status === "draining" ? "draining" : "paused" };
+  const { running, spent: spentMillicents, spend_cap_millicents: capMillicents } = queue;
+  const limit = queueLimit(queue, rules);
+  if (running >= limit) return { reason: "full", running, limit };
+  return capMillicents !== null && spentMillicents >= capMillicents ? { reason: "spent", spentMillicents, capMillicents } : undefined;
 };
 
 const LimitRows = Schema.Array(
