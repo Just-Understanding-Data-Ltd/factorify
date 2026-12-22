@@ -34,9 +34,6 @@ export interface StorageAdapter {
     readonly contentType: string;
     readonly expectedSha256?: string;
   }) => Effect.Effect<StoredObject, StorageAdapterError>;
-  readonly exists: (
-    key: string,
-  ) => Effect.Effect<boolean, StorageAdapterError>;
   readonly deleteObject: (
     key: string,
   ) => Effect.Effect<void, StorageAdapterError>;
@@ -103,11 +100,6 @@ export const makeLocalFsStorageAdapter = (rootDir: string): StorageAdapter => ({
         bytes: meta.bytes,
         uploadedAt: new Date().toISOString(),
       };
-    }),
-  exists: (key) =>
-    Effect.tryPromise({
-      try: () => stat(assertContainedPath(rootDir, key)).then(() => true, () => false),
-      catch: (err) => toStorageError("local-fs", err instanceof Error ? err : String(err)),
     }),
   deleteObject: (key) =>
     Effect.tryPromise({
@@ -185,15 +177,6 @@ export const makeR2StorageAdapter = (cfg: R2AdapterConfig): StorageAdapter => ({
         uploadedAt: new Date().toISOString(),
       };
     }),
-  exists: (key) =>
-    runWranglerEffect(cfg, [
-      "r2",
-      "object",
-      "get",
-      `${cfg.bucket}/${key}`,
-      "--pipe",
-      "--remote",
-    ]).pipe(Effect.map((res) => res.ok)),
   deleteObject: (key) =>
     Effect.gen(function* () {
       const res = yield* runWranglerEffect(cfg, [
