@@ -7,8 +7,14 @@ import effectPlatformIo from "./rules/effect-platform-io.mjs";
 import effectUi from "./rules/effect-ui.mjs";
 import importBoundaries from "./rules/import-boundaries.mjs";
 import maxFileLines from "./rules/max-file-lines.mjs";
+import noHiddenAny from "./rules/no-hidden-any.mjs";
+import noInventedTypes from "./rules/no-invented-types.mjs";
+import noJsdocCasts from "./rules/no-jsdoc-casts.mjs";
+import noOverloads from "./rules/no-overloads.mjs";
 import noRawDbOutsideDomains from "./rules/no-raw-db-outside-domains.mjs";
 import noRawSql from "./rules/no-raw-sql.mjs";
+import noSkippedTests from "./rules/no-skipped-tests.mjs";
+import noTypePredicate from "./rules/no-type-predicate.mjs";
 import validatedInput from "./rules/validated-input.mjs";
 import workspaceEscape from "./rules/workspace-escape.mjs";
 
@@ -23,8 +29,14 @@ export default {
     "effect-ui": effectUi,
     "import-boundaries": importBoundaries,
     "max-file-lines": maxFileLines,
+    "no-hidden-any": noHiddenAny,
+    "no-invented-types": noInventedTypes,
+    "no-jsdoc-casts": noJsdocCasts,
+    "no-overloads": noOverloads,
     "no-raw-db-outside-domains": noRawDbOutsideDomains,
     "no-raw-sql": noRawSql,
+    "no-skipped-tests": noSkippedTests,
+    "no-type-predicate": noTypePredicate,
     "validated-input": validatedInput,
     "workspace-escape": workspaceEscape,
   },

@@ -418,7 +418,7 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume, config.to
     );
     expect(consumed.status).toBe("resolved");
     expect(consumed.signal.status).toBe("consumed");
-    expect(JSON.parse(consumed.signal.payload_json)).toEqual({ feedback: "Keep hook under 2.5s" });
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(consumed.signal.payload_json)).toEqual({ feedback: "Keep hook under 2.5s" });
 
     // 3. Human approval is a typed specialization of generic WorkflowSignal
     const gate = await Effect.runPromise(

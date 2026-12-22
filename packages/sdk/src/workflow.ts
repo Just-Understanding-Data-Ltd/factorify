@@ -4,7 +4,7 @@ import { Workflow as EffectWorkflow, type WorkflowEngine } from "effect/workflow
 import { describeFailure } from "./failure";
 import type { EntryOutcome, WorkflowRef } from "./protocol";
 import type { RunInfo, WorkflowRun } from "./runtime";
-import { outcomeOf, type SavedAs, savedAsIs, savedWith } from "./values";
+import { outcomeOf, type SavedAs, savedJson, savedWith } from "./values";
 
 // A string rather than a symbol, so a plugin that loaded its own copy of this package is still recognised.
 const TypeId = "~@tx-agent-kit/sdk/Workflow";
@@ -35,28 +35,34 @@ export interface WorkflowOptions<I, IEncoded> {
   readonly input: Schema.Codec<I, IEncoded>;
 }
 
+/** What a workflow does, from its input to its output. */
+export type WorkflowCode<I, O, E> = (input: I, run: RunInfo) => Effect.Effect<O, E, WorkflowServices>;
+
 /**
  * Define a workflow. Its code is called from the top every time a worker takes up the run, and every
  * named step and wait that is finished answers at once. So work and anything random or timed belongs
  * inside a step; between steps the code only decides what comes next.
+ *
+ * What it returns must be JSON, which is all a parent run then knows of it, unless an `output` schema
+ * says more.
  */
 export function workflow<I, IEncoded, O, OEncoded, E>(
   name: string,
   options: WorkflowOptions<I, IEncoded> & { readonly output: Schema.Codec<O, OEncoded> },
-  code: (input: I, run: RunInfo) => Effect.Effect<O, E, WorkflowServices>,
+  code: WorkflowCode<I, O, E>,
 ): Workflow<I, O>;
-export function workflow<I, IEncoded, O extends Schema.Json, E>(
+export function workflow<I, IEncoded, E>(
   name: string,
-  options: WorkflowOptions<I, IEncoded>,
-  code: (input: I, run: RunInfo) => Effect.Effect<O, E, WorkflowServices>,
-): Workflow<I, O>;
+  options: WorkflowOptions<I, IEncoded> & { readonly output?: undefined },
+  code: WorkflowCode<I, Schema.Json, E>,
+): Workflow<I, Schema.Json>;
 export function workflow<I, IEncoded, O, OEncoded, E>(
   name: string,
-  options: WorkflowOptions<I, IEncoded> & { readonly output?: Schema.Codec<O, OEncoded> },
-  code: (input: I, run: RunInfo) => Effect.Effect<O, E, WorkflowServices>,
-): Workflow<I, O> {
+  options: WorkflowOptions<I, IEncoded> & { readonly output?: Schema.Codec<O, OEncoded> | undefined },
+  code: WorkflowCode<I, O | Schema.Json, E>,
+): Workflow<I, O | Schema.Json> {
   const input = savedWith(options.input);
-  const output: SavedAs<O> = options.output ? savedWith(options.output) : savedAsIs();
+  const output: SavedAs<O | Schema.Json> = options.output ? savedWith(options.output) : savedJson;
   return {
     name,
     version: options.version,

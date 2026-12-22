@@ -15,7 +15,7 @@ const decodeAuthStatus = Schema.decodeUnknownOption(
 
 /** An "assistant" line: its thinking, tool calls and text. */
 const readAssistant = ({ message }: AgentLine, turnId: string, seq: number): LineEvents | undefined => {
-  if (typeof message !== "object" || !Array.isArray(message.content)) return undefined;
+  if (typeof message !== "object" || typeof message.content !== "object") return undefined;
   const events: Array<NormalizedStreamEvent> = [];
   let finalAssistantText: string | undefined;
   for (const [i, block] of message.content.entries()) {

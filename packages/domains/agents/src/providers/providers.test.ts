@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { AgentProtocolKind } from "../protocol";
 import { agentProcess, buildSanitizedOAuthEnv, CLI_AGENT_PROVIDERS, loginProcess, type NormalizedLineOutput, runChatTurn } from "./index";
 
@@ -118,7 +118,7 @@ describe("an OpenAI-compatible service", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("http://gateway.example/v1/chat/completions");
     expect(calls[0]?.headers.get("Authorization")).toBe("Bearer user-key");
-    expect(JSON.parse(calls[0]?.body ?? "")).toMatchObject({ model: "llama", messages: [{ role: "user", content: "Hi" }], stream: true });
+    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(calls[0]?.body ?? "")).toMatchObject({ model: "llama", messages: [{ role: "user", content: "Hi" }], stream: true });
     expect(outputs.map((output) => output.assistantDelta ?? output.events[0]?.usedTokens)).toEqual(["Hello", " there", 42]);
   });
 

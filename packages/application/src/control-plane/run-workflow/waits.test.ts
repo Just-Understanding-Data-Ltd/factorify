@@ -39,7 +39,7 @@ const decide = (
   );
 
 /** Push a run, claim it and finish a first step. */
-const begin = Effect.fnUntraced(function* (runId: string, factoryId = "fac") {
+const begin = Effect.fnUntraced(function* (runId: string, factoryId: string = "fac") {
   yield* t.push(runId, factoryId);
   const run = yield* t.take(runId);
   yield* run.step("write", "draft one");

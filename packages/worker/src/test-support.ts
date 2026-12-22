@@ -1,7 +1,9 @@
 /** A control plane that answers as a test tells it, and remembers what the worker sent. */
 import { createServer } from "node:http";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { afterEach } from "vitest";
+
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 
 export interface FakeAnswer {
   readonly status?: number;
@@ -30,7 +32,7 @@ export const fakeControlPlanes = () => {
       req.on("end", () => {
         const text = Buffer.concat(chunks).toString();
         const path = (req.url ?? "").split("?")[0] ?? "";
-        const body: Schema.Json = text ? JSON.parse(text) : null;
+        const body = text ? parseJson(text) : null;
         calls.push({ path, auth: req.headers.authorization, body });
         const operation = path.split("/").at(-1) ?? "";
         const answer = answers(operation, body) ?? {};

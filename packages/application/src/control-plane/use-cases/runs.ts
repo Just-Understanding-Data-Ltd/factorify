@@ -6,7 +6,8 @@
 import { Effect } from "effect";
 import type { AgentTranscriptError } from "@tx-agent-kit/agents";
 import type { RunActivity, RunHierarchyError } from "@tx-agent-kit/factory-runs";
-import type { ExecutionRepo, RunRow } from "../db/execution-repo";
+import type { ExecutionRepo } from "../db/execution-repo";
+import type { RunRow } from "../db/rows";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, useCase } from "../use-case";

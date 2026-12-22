@@ -115,7 +115,7 @@ describe("effect/workflow inside a workflow", () => {
         const flow = workflow("w", options, () =>
           Effect.gen(function* () {
             const [awaited] = yield* Effect.all(
-              [DurableDeferred.await(Ready), DurableDeferred.into(Effect.orDie(step("make", Effect.delay(Effect.succeed(7), 5))), Ready)],
+              [DurableDeferred.await(Ready), DurableDeferred.into(Effect.orDie(step("make", { success: Schema.Number }, Effect.delay(Effect.succeed(7), 5))), Ready)],
               { concurrency: "unbounded" },
             );
             yield* humanReview("approve");
@@ -168,7 +168,8 @@ describe("effect/workflow inside a workflow", () => {
         );
         const { memory, go } = makeDriver(flow);
         yield* go;
-        expect(memory.outcome()).toMatchObject({ ok: false, error: { message: expect.stringContaining('"inner" is inside a step') } });
+        const outcome = memory.outcome();
+        expect(outcome?.ok === false && outcome.error.message).toContain('"inner" is inside a step');
       }),
     ));
 });
@@ -178,10 +179,10 @@ describe("compensation", () => {
     workflow("w", options, () =>
       Effect.gen(function* () {
         yield* step("reserve", Effect.succeed("seat")).pipe(
-          Workflow.withCompensation((seat) => step("release", Effect.sync(() => undone.push(seat))).pipe(Effect.ignore)),
+          Workflow.withCompensation((seat) => step("release", Effect.sync(() => (undone.push(seat), seat))).pipe(Effect.ignore)),
         );
         yield* humanReview("approve");
-        return yield* step("pay", last);
+        return yield* step("pay", { success: Schema.Number }, last);
       }),
     );
   const approval = { ok: true, value: { by: "ann", automatic: false } } as const;
@@ -226,7 +227,7 @@ describe("compensation", () => {
                   "release",
                   Effect.suspend(() => {
                     tries += 1;
-                    return tries === 1 ? new StepError({ signature: "busy", message: "busy", retryable: true }) : Effect.succeed(1);
+                    return tries === 1 ? new StepError({ signature: "busy", message: "busy", retryable: true }) : Effect.succeed("released");
                   }),
                 ).pipe(Effect.ignore, Effect.andThen(DurableClock.sleep({ name: "settle", duration: "1 hour" }))),
               ),
@@ -251,7 +252,7 @@ describe("compensation", () => {
         const flow = workflow("w", options, () =>
           Effect.gen(function* () {
             yield* step("reserve", Effect.succeed("seat")).pipe(Workflow.withCompensation((seat) => Effect.sync(() => void undone.push(seat))));
-            return yield* step("pay", Effect.as(Effect.never, 1));
+            return yield* step("pay", Effect.never);
           }),
         );
         const { memory, go } = makeDriver(flow);

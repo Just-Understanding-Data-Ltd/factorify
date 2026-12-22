@@ -84,7 +84,7 @@ describe("run control use cases", () => {
   // @spec INV-DUR-007
   // @spec INV-DISPATCH-010
   it("answers 202 for a running run, keeps its lease, and ends it cancelled when the attempt completes, even ok or retryable", async () => {
-    for (const [ok, retryable] of [[true, false], [false, false], [false, true]]) {
+    for (const [ok, retryable] of [[true, false], [false, false], [false, true]] as const) {
       const { db, deps, auditFor } = await setup("running");
       const requested = await run(cancelRun.execute(deps, { runId: "run_a", actor: "alice", reason: "stop" }));
       expect(requested).toMatchObject({ httpStatus: 202, output: { status: "cancel_requested", duplicate: false } });

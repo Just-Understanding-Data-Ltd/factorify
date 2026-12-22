@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { buildSanitizedOAuthEnv, type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
 import type { MediaProvider } from "@tx-agent-kit/media-core";
 import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@tx-agent-kit/media-core/testing";
-import { type AnyWorkflow, generate, step, workflow } from "@tx-agent-kit/sdk";
+import { type AnyWorkflow, generate, GeneratedMediaSchema, step, workflow } from "@tx-agent-kit/sdk";
 import { runWorkflow } from "@tx-agent-kit/sdk/engine";
 import { memoryRun } from "@tx-agent-kit/sdk/testing";
 import { Effect, Schema } from "effect";
@@ -60,11 +60,12 @@ const machine = (options: { readonly media: ReadonlyArray<MediaProvider>; readon
 
 const options = { version: 1, input: Schema.Null };
 const clip = (prompt: string) => generate({ kind: "video", model: fakeVideo, prompt, durationSec: 4 });
+const made = { success: GeneratedMediaSchema };
 const Uri = Schema.Struct({ uri: Schema.String });
 
 describe("generate on a worker", () => {
   it("publishes the file, and the run is charged what the provider said", async () => {
-    const flow = workflow("film", options, () => step("clip", clip("Low tide")));
+    const flow = workflow("film", options, () => step("clip", made, clip("Low tide")));
     const memory = memoryRun({ workflow: flow, input: null });
     const { attempt, ledger } = machine({ media: [fakeMedia({ costMillicents: 3500 })] });
     expect(await attempt(flow, memory)).toMatchObject({ status: "completed" });
@@ -79,19 +80,20 @@ describe("generate on a worker", () => {
 
   it("does not let calls made at once pass the run's limit together", async () => {
     const flow = workflow("film", options, () =>
-      Effect.all([Effect.exit(step("one", clip("Low tide"))), Effect.exit(step("two", clip("High tide")))], { concurrency: "unbounded" }).pipe(Effect.as("done")),
+      Effect.all([Effect.exit(step("one", made, clip("Low tide"))), Effect.exit(step("two", made, clip("High tide")))], { concurrency: "unbounded" }).pipe(Effect.as("done")),
     );
     const memory = memoryRun({ workflow: flow, input: null });
     const provider = fakeMedia();
     const { attempt, ledger } = machine({ media: [provider], spendLimits: { perRunMaxMillicents: 6000, allowedBilledProviders: [], runSpentMillicents: 0 } });
     await attempt(flow, memory);
     expect(provider.paid).toHaveLength(1);
-    expect(memory.entries().find(({ name }) => name === "two")?.outcome).toMatchObject({ ok: false, error: { signature: expect.stringContaining("spend") } });
+    const refused = memory.entries().find(({ name }) => name === "two")?.outcome;
+    expect(refused?.ok === false && refused.error.signature).toContain("spend");
     expect(ledger.total()).toBe(4000);
   });
 
   it("hands the run to a worker that has the provider", async () => {
-    const flow = workflow("film", options, () => step("clip", clip("Low tide")));
+    const flow = workflow("film", options, () => step("clip", made, clip("Low tide")));
     const memory = memoryRun({ workflow: flow, input: null });
     expect(await machine({ media: [] }).attempt(flow, memory)).toMatchObject({ end: "released", reason: "elsewhere" });
     expect(await machine({ media: [fakeMedia()] }).attempt(flow, memory)).toMatchObject({ status: "completed" });
@@ -99,7 +101,10 @@ describe("generate on a worker", () => {
 
   it("reads a reference that an earlier step published to R2", async () => {
     const asked: Array<string> = [];
-    vi.stubGlobal("fetch", (url: string) => (asked.push(url), Promise.resolve(new Response("a picture"))));
+    vi.stubGlobal("fetch", (url: string) => {
+      asked.push(url);
+      return Promise.resolve(new Response("a picture"));
+    });
     const read: Array<string> = [];
     const { models } = fakeMedia();
     const reader: MediaProvider = {
@@ -113,7 +118,7 @@ describe("generate on a worker", () => {
         }),
     };
     const picture = { kind: "image", role: "first-frame", uri: "r2://films/runs/1/a.png" } as const;
-    const flow = workflow("film", options, () => step("clip", generate({ kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [picture] })));
+    const flow = workflow("film", options, () => step("clip", made, generate({ kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4, references: [picture] })));
     const r2 = { r2AccountId: "acc", r2Bucket: "films", r2AccessKeyId: "id", r2SecretAccessKey: "s" };
     const memory = memoryRun({ workflow: flow, input: null });
     await machine({ media: [reader], runtime: r2 }).attempt(flow, memory);
@@ -123,7 +128,7 @@ describe("generate on a worker", () => {
 
   it("can make two files in one step", async () => {
     const image = generate({ kind: "image", model: fakeImage, prompt: "A crab" });
-    const flow = workflow("film", options, () => step("pictures", Effect.map(Effect.all([image, image]), (made) => made.map(({ uri }) => uri))));
+    const flow = workflow("film", options, () => step("pictures", { success: Schema.Array(Schema.String) }, Effect.map(Effect.all([image, image]), (files) => files.map(({ uri }) => uri))));
     const memory = memoryRun({ workflow: flow, input: null });
     const provider = fakeMedia({ answers: "at-once" });
     await machine({ media: [provider] }).attempt(flow, memory);

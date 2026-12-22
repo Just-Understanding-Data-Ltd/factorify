@@ -33,6 +33,8 @@ import { floorCounts, RUN_STATUSES, spanStageStatus } from "./domain/run-status"
 import workflowsPageSource from "./pages/workflows-page.ts?raw";
 import factoryFloorSource from "./components/shared/factory-floor-grid.ts?raw";
 
+const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
+
 const sampleHierarchy: WorkflowHierarchyData = {
   run: {
     id: "run_root_1",
@@ -595,12 +597,12 @@ describe("typed payload draft", () => {
     { key: "loud", label: "Loud", type: "boolean" as const },
   ];
   it("leaves out a cleared number field instead of sending 0", () => {
-    expect(JSON.parse(serializeTypedDraftToJson(fields, { durationSec: "", topic: " ", loud: "true" }))).toEqual({ loud: true });
-    expect(JSON.parse(serializeTypedDraftToJson(fields, { durationSec: "  " }))).toEqual({ loud: false });
+    expect(parseJson(serializeTypedDraftToJson(fields, { durationSec: "", topic: " ", loud: "true" }))).toEqual({ loud: true });
+    expect(parseJson(serializeTypedDraftToJson(fields, { durationSec: "  " }))).toEqual({ loud: false });
   });
   it("keeps typed values and defaults", () => {
-    expect(JSON.parse(serializeTypedDraftToJson(fields, { topic: "Ratios" }))).toEqual({ durationSec: 30, topic: "Ratios", loud: false });
-    expect(JSON.parse(serializeTypedDraftToJson(fields, { durationSec: "0" }))).toEqual({ durationSec: 0, loud: false });
+    expect(parseJson(serializeTypedDraftToJson(fields, { topic: "Ratios" }))).toEqual({ durationSec: 30, topic: "Ratios", loud: false });
+    expect(parseJson(serializeTypedDraftToJson(fields, { durationSec: "0" }))).toEqual({ durationSec: 0, loud: false });
   });
 
   // The Factory Floor counted runs in 'awaiting_approval' as waiting and the Workflows page

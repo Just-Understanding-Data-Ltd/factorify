@@ -310,7 +310,8 @@ describe("finishing", () => {
   it("keeps a value as the run's file: text as text, anything else as JSON", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).finish(ok("# Tides"));
-    expect(t.runRow("r1")).toMatchObject({ status: "passed", final_artifact_uri: expect.stringMatching(/\.md$/) });
+    expect(t.runRow("r1").status).toBe("passed");
+    expect(t.runRow("r1").final_artifact_uri).toMatch(/\.md$/);
     later(1000);
     yield* t.push("r2");
     yield* (yield* t.take("r2")).finish(ok({ words: 3 }));
@@ -332,7 +333,8 @@ describe("finishing", () => {
       yield* run.judge("judge-1", 90);
       yield* run.judge("judge-2", score, blockers);
       expect(yield* run.finish(ok("text")), runId).toBe("failed");
-      expect(t.runRow(runId)).toMatchObject({ current_stage: "judge-2", final_artifact_uri: expect.stringContaining(runId) });
+      expect(t.runRow(runId).current_stage).toBe("judge-2");
+      expect(t.runRow(runId).final_artifact_uri).toContain(runId);
       expect(t.runRow(runId).last_error).toContain(`scored ${score} with ${blockers} blockers`);
     }
     yield* t.push("ok");

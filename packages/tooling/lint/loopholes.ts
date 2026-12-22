@@ -1,0 +1,155 @@
+/**
+ * Ways to switch the checks off that Oxlint cannot report itself: it obeys a disable comment even in a
+ * file that breaks the rule against them, and it does not lint its own configuration. So these read the raw text.
+ */
+import { basename } from "node:path";
+import { Schema } from "effect";
+import { COMPILER_OPTIONS, EFFECT_ERRORS, EXCEPTIONS, LINT_RULES, OFF_EFFECT_DIAGNOSTICS, OFF_LINT_RULES, SCRIPTS } from "./pinned";
+
+/** Written so that none of them matches this file. */
+const SUPPRESSIONS = [
+  { pattern: /\b(?:ox|es|ts)lint-(?:dis|en)able/, what: "a comment that turns a lint rule off" },
+  { pattern: /\/\*\s*(?:ox|es)lint\s/, what: "a comment that configures the linter" },
+  { pattern: /@ts-(?:ignore|nocheck|expect-error)/, what: "a comment that hides a type error" },
+  { pattern: /@effect-diagnostic[s]/, what: "a comment that changes Effect's diagnostics" },
+] as const;
+
+export const isCode = (path: string): boolean => /\.[cm]?[jt]sx?$/.test(path);
+
+/** Comments that hide an error, anywhere in the text: in a string they would only be one copy away from working. */
+export const checkSuppressions = (path: string, text: string): ReadonlyArray<string> =>
+  text.split("\n").flatMap((line, index) =>
+    SUPPRESSIONS.filter(({ pattern }) => pattern.test(line)).map(
+      ({ what }) =>
+        `${path}:${index + 1}: ${what} hides the problem. Fix the error it covers; in a test of types use expectTypeOf(...).`,
+    ),
+  );
+
+const LINTER_CONFIG = /^(?:\.oxlintrc.*|\.oxlintignore|oxlint\.config\..*|\.eslintrc.*|\.eslintignore|eslint\.config\..*)$/;
+const TYPESCRIPT_CONFIG = /^(?:ts|js)config.*\.json$/;
+const KNOWN_CONFIGS = new Set([".oxlintrc.json", "tsconfig.json", "apps/workbench/tsconfig.json"]);
+
+/** Files that would change what is checked, or give a type to something without the thing itself. */
+export const checkFileNames = (paths: ReadonlyArray<string>): ReadonlyArray<string> =>
+  paths.flatMap((path) => {
+    if (/\.d\.[cm]?ts$/.test(path)) {
+      return [`${path}: a declaration file is believed without a check. Write the types in a module, beside the code they describe.`];
+    }
+    const name = basename(path);
+    if ((LINTER_CONFIG.test(name) || TYPESCRIPT_CONFIG.test(name)) && !KNOWN_CONFIGS.has(path)) {
+      return [`${path}: another configuration can loosen the checks for its folder. Use the one at the root.`];
+    }
+    return [];
+  });
+
+/** Code that the type checker or the linter would not look at. */
+export const checkCovered = (
+  paths: ReadonlyArray<string>,
+  typeChecked: ReadonlySet<string>,
+): ReadonlyArray<string> => {
+  const linted = SCRIPTS["lint:oxlint"].split(" ").filter((word) => word !== "oxlint" && !word.startsWith("--"));
+  return paths.filter(isCode).flatMap((path) => [
+    ...(typeChecked.has(path) ? [] : [`${path}: tsconfig.json does not include this file. Move it to a folder that is type-checked.`]),
+    ...(linted.some((root) => path === root || path.startsWith(`${root}/`))
+      ? []
+      : [`${path}: \`pnpm lint:oxlint\` does not read this file. Move it to a folder that is linted.`]),
+  ]);
+};
+
+const decodeOxlint = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      options: Schema.optionalKey(Schema.Struct({ typeAware: Schema.optionalKey(Schema.Boolean) })),
+      rules: Schema.Record(Schema.String, Schema.Json),
+    }),
+  ),
+);
+const KNOWN_KEYS = new Set(["$schema", "plugins", "options", "jsPlugins", "rules"]);
+const decodeKeys = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject));
+const NEVER_ASSERT = JSON.stringify(["error", { assertionStyle: "never" }]);
+
+const decodeExceptions = Schema.decodeUnknownSync(Schema.Tuple([Schema.Literal("error"), Schema.Record(Schema.String, Schema.Array(Schema.String))]));
+
+/** What a rule's setting lists as exempt, under whichever name the rule gives the list. */
+export const exceptionsOf = (setting: Schema.Json | undefined): ReadonlyArray<string> => Object.values(decodeExceptions(setting)[1]).flat();
+
+/** `.oxlintrc.json` keeps every rule on, for every file. `ownRules` are the names plugin.mjs registers. */
+export const checkOxlintConfig = (text: string, ownRules: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const { options, rules } = decodeOxlint(text);
+  const failures = Object.keys(decodeKeys(text))
+    .filter((key) => !KNOWN_KEYS.has(key))
+    .map((key) => `.oxlintrc.json: "${key}" can turn rules off for some files. Fix those files instead.`);
+  if (options?.typeAware !== true) {
+    failures.push('.oxlintrc.json: the rules that find a hidden `any` need types. Keep options.typeAware set to true.');
+  }
+  for (const rule of [...LINT_RULES, ...ownRules.map((name) => `agent-kit/${name}`)]) {
+    if (!(rule in rules)) failures.push(`.oxlintrc.json: ${rule} is missing. Put it back as "error".`);
+  }
+  for (const [rule, setting] of Object.entries(rules)) {
+    // On its own "error" would still allow `as`.
+    const wanted = rule === "typescript/consistent-type-assertions" ? NEVER_ASSERT : JSON.stringify("error");
+    if (JSON.stringify(setting) === wanted) continue;
+    if (setting === "off" && OFF_LINT_RULES.some((off) => off === rule)) continue;
+    const most = EXCEPTIONS.get(rule);
+    if (most !== undefined && Array.isArray(setting) && setting[0] === "error") {
+      const listed = exceptionsOf(setting).length;
+      if (listed > most) failures.push(`.oxlintrc.json: ${rule} lists ${listed} exceptions, more than the ${most} reviewed. Fix the new code instead.`);
+      continue;
+    }
+    failures.push(`.oxlintrc.json: ${rule} is loosened. Set it to ${wanted} and fix what it reports.`);
+  }
+  return failures;
+};
+
+const decodeOptions = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ compilerOptions: Schema.Record(Schema.String, Schema.Json) })),
+);
+const decodeEffectPlugin = Schema.decodeUnknownSync(
+  Schema.Tuple([Schema.Struct({ diagnostics: Schema.Literal(true), diagnosticSeverity: Schema.Record(Schema.String, Schema.String) })]),
+);
+
+/** Parts of `strict` that could be switched off one at a time. */
+const PARTS_OF_STRICT = [
+  "alwaysStrict",
+  "noImplicitAny",
+  "noImplicitThis",
+  "strictBindCallApply",
+  "strictBuiltinIteratorReturn",
+  "strictFunctionTypes",
+  "strictNullChecks",
+  "strictPropertyInitialization",
+  "useUnknownInCatchVariables",
+] as const;
+
+/** A tsconfig keeps TypeScript as strict as it is, and the one at the root keeps Effect's diagnostics on. */
+export const checkTsconfig = (path: string, text: string): ReadonlyArray<string> => {
+  const { compilerOptions } = decodeOptions(text);
+  const isRoot = path === "tsconfig.json";
+  const failures = Object.entries(COMPILER_OPTIONS)
+    .filter(([name, value]) => (isRoot || name in compilerOptions) && compilerOptions[name] !== value)
+    .map(([name, value]) => `${path}: ${name} must be ${JSON.stringify(value)}. Fix the code it complains about instead.`);
+  for (const name of PARTS_OF_STRICT) {
+    if (compilerOptions[name] === false) failures.push(`${path}: ${name} is part of strict. Remove it and fix the code.`);
+  }
+  if (!isRoot) return failures;
+  const severities = Object.entries(decodeEffectPlugin(compilerOptions["plugins"])[0].diagnosticSeverity);
+  for (const [name, severity] of severities) {
+    if (severity === "error" || OFF_EFFECT_DIAGNOSTICS.some((off) => off === name)) continue;
+    failures.push(`${path}: Effect's ${name} diagnostic must be "error". Fix what it reports instead.`);
+  }
+  const errors = severities.filter(([, severity]) => severity === "error").length;
+  if (errors < EFFECT_ERRORS) failures.push(`${path}: ${EFFECT_ERRORS - errors} of Effect's diagnostics are missing. Put them back as "error".`);
+  return failures;
+};
+
+const decodeScripts = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })),
+);
+
+/** The commands CI runs, word for word: a flag is enough to ignore a rule. */
+export const checkScripts = (text: string): ReadonlyArray<string> => {
+  const { scripts } = decodeScripts(text);
+  return Object.entries(SCRIPTS)
+    .filter(([name, command]) => scripts[name] !== command)
+    .map(([name, command]) => `package.json: "${name}" must be \`${command}\`, so that CI checks everything.`);
+};

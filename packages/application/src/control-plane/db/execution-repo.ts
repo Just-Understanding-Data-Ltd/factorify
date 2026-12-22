@@ -19,57 +19,10 @@ import {
 import { workflowKey } from "@tx-agent-kit/sdk/protocol";
 import { markWorkerOffline, removeWorker, staleWorkerIds, workerClaimProfile } from "@tx-agent-kit/hosts";
 import type { ControlPlaneError } from "../schemas";
+import { QueueRow, RunRow } from "./rows";
 import type { SqliteDb } from "./sqlite";
 
-export interface QueueRow {
-  readonly id: string;
-  readonly kind: string;
-  readonly status: string;
-  readonly priority_policy: string;
-  readonly min_concurrency: number;
-  readonly max_concurrency: number;
-  readonly cwnd: number;
-  readonly ssthresh: number;
-  readonly rtt_ewma_ms: number | null;
-  readonly consecutive_failures: number;
-  readonly last_failure_sig: string | null;
-  readonly spend_cap_millicents: number | null;
-  readonly updated_at: string;
-}
-
-export interface RunRow {
-  readonly id: string;
-  readonly factory_id: string;
-  readonly queue_id: string;
-  readonly arm_id: string;
-  readonly title: string;
-  readonly status: string;
-  readonly current_stage: string;
-  readonly priority: string;
-  readonly input_sha256: string;
-  readonly manifest_json: string;
-  readonly timeline_ast_json: string | null;
-  readonly leased_by_worker: string | null;
-  readonly lease_expires_at: string | null;
-  readonly rubric_score: number | null;
-  readonly blocker_count: number | null;
-  readonly human_verdict: string | null;
-  readonly final_artifact_uri: string | null;
-  readonly final_artifact_sha256: string | null;
-  readonly cost_millicents: number;
-  readonly attempts: number;
-  readonly last_error: string | null;
-  readonly created_at: string;
-  readonly updated_at: string;
-  readonly published_at: string | null;
-  readonly parent_run_id: string | null;
-  readonly parent_stage_id: string | null;
-  readonly root_run_id: string | null;
-  readonly depth: number;
-  /** JSON list of the capabilities a typed workflow's next step needs; null when it asks for none. */
-  readonly required_capabilities: string | null;
-  readonly child_count?: number;
-}
+const RunWithPassMark = Schema.Struct({ ...RunRow.fields, pass_threshold: Schema.Number });
 
 /** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
 export interface LeaseRelease {
@@ -285,12 +238,12 @@ export const makeExecutionRepo = (db: SqliteDb) => {
                updated_at = excluded.updated_at`,
           )
           .run(params.id, params.kind, params.priorityPolicy, maxC, maxC, params.spendCapMillicents, ts);
-        return db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id) as object as QueueRow;
+        return Schema.decodeUnknownSync(QueueRow)(db.raw.prepare(`SELECT * FROM queues WHERE id = ?`).get(params.id));
       }),
 
-    listQueues: () => db.all<QueueRow>(`SELECT * FROM queues ORDER BY kind, id`),
+    listQueues: () => db.all(QueueRow, `SELECT * FROM queues ORDER BY kind, id`),
 
-    getQueue: (id: string) => db.get<QueueRow>(`SELECT * FROM queues WHERE id = ?`, [id]),
+    getQueue: (id: string) => db.get(QueueRow, `SELECT * FROM queues WHERE id = ?`, [id]),
 
     setQueueStatus: (id: string, status: "active" | "paused" | "draining") =>
       db.run(`UPDATE queues SET status = ?, updated_at = ? WHERE id = ?`, [status, nowIso(), id]),
@@ -393,7 +346,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
           Effect.flatMap((claimed) =>
             claimed
               ? db
-                  .get<RunRow>(`SELECT * FROM factory_runs WHERE id = ?`, [claimed.runId])
+                  .get(RunRow, `SELECT * FROM factory_runs WHERE id = ?`, [claimed.runId])
                   .pipe(Effect.map((job) => (job ? { job, event: claimed.event } : null)))
               : Effect.succeed(null),
           ),
@@ -450,7 +403,8 @@ export const makeExecutionRepo = (db: SqliteDb) => {
       const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
       const limit = filters?.limit ?? 200;
       params.push(limit);
-      return db.all<RunRow>(
+      return db.all(
+        RunRow,
         `SELECT * FROM factory_runs ${where} ORDER BY created_at DESC LIMIT ?`,
         params,
       );
@@ -458,14 +412,16 @@ export const makeExecutionRepo = (db: SqliteDb) => {
 
     /** A run with its factory's pass mark, so a reader can tell whether its score passes. */
     getRun: (id: string) =>
-      db.get<RunRow & { readonly pass_threshold: number }>(
+      db.get(
+        RunWithPassMark,
         `SELECT *, ${RUN_PASS_THRESHOLD_SQL} AS pass_threshold FROM factory_runs WHERE id = ?`,
         [id],
       ),
 
     hasInputHash: (factoryId: string, inputSha256: string) =>
       db
-        .get<{ readonly id: string }>(
+        .get(
+          Schema.Struct({ id: Schema.String }),
           `SELECT id FROM factory_runs WHERE factory_id = ? AND input_sha256 = ? LIMIT 1`,
           [factoryId, inputSha256],
         )
