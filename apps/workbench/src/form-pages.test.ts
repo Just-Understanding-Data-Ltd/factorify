@@ -5,7 +5,8 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
-import type { BanditsPageData, DashboardSnapshotData, WebhookTriggerView, WorkflowScheduleRow } from "./domain/types";
+import type { WorkerLoad } from "./domain/rows";
+import type { BanditsPageData, DashboardSnapshotData, WebhookTriggerView, WorkerRow, WorkflowScheduleRow } from "./domain/types";
 import { BenchmarksPage } from "./pages/benchmarks-page";
 import { DashboardPage } from "./pages/dashboard-page";
 import { SchedulesPage } from "./pages/schedules-page";
@@ -36,7 +37,7 @@ import { anyAnswer, button, choice } from "./testing";
 import { armRow, factoryRow, runRow, worker } from "./testing/fixtures";
 
 const { text } = Locator;
-const { placeholder } = HtmlLocator;
+const { placeholder, role } = HtmlLocator;
 const at = "2026-12-21T07:00:00Z";
 const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 
@@ -221,6 +222,69 @@ describe("the dashboard", () => {
     open().click(button("Drain")).expectHas(DrainWorkerCommand.make({ workerId: "studio-1" }).pipe(anyAnswer));
     open().click(button("Acknowledge")).expectHas(AckAlertCommand.make({ alertId: "alert-1" }).pipe(anyAnswer));
     open().click(button("Backup DB")).fail(BackupDbCommand, busy).sent(ToastProvider, toast.error({ id: "dash-err", title: "Action failed", description: "Busy" }));
+  });
+
+  describe("on a worker", () => {
+    const load: WorkerLoad = {
+      queues: [
+        { name: "agent", resource: "provider", limit: 4, slots: 4, running: 1, waiting: 0 },
+        { name: "gpu:light", resource: "gpu", limit: 2, slots: 3, running: 2, waiting: 5 },
+        { name: "gpu:heavy", resource: "gpu", limit: 1, slots: 1, running: 1, waiting: 0 },
+        { name: "render", resource: "general", limit: 3, slots: 3, running: 2, waiting: 0 },
+      ],
+      cpuBusy: 0.426,
+      gpuBusy: 0.91,
+      gpuMemoryFull: 0.6,
+      gpuMemoryTotalGb: 23.99,
+    };
+    const show = (over: Partial<WorkerRow>) => HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, workers: [worker("studio-1", over)] });
+    const meter = (name: string) => role("meter", { name });
+    const queuesOf = (resource: string) => Locator.tag("li").pipe(Locator.inside(role("list", { name: `${resource} queues` })));
+
+    it("shows how busy its processor and GPU are, as a bar and as a number", () => {
+      show({ load })
+        .expect(meter("Processor")).toHaveAttribute("aria-valuenow", "43").expect(text("43%")).toExist()
+        .expect(meter("GPU")).toHaveAttribute("aria-valuenow", "91").expect(text("91%")).toExist()
+        .expect(meter("GPU memory")).toHaveAttribute("aria-valuetext", "60% of 24 GB").expect(text("60% of 24 GB")).toExist();
+    });
+
+    it("groups its queues by what they use up, and adds up what runs on each", () => {
+      show({ load })
+        .expect(text("GPU: 3 running")).toExist()
+        .expect(text("General (processor and memory): 2 running")).toExist()
+        .expect(text("Provider: 1 running")).toExist()
+        .expect(queuesOf("GPU")).toHaveCount(2)
+        .expect(queuesOf("General")).toHaveText(/render.*running 2\/3 · 0 waiting$/)
+        .expect(queuesOf("Provider")).toHaveText(/agent.*running 1\/4 · 0 waiting$/);
+    });
+
+    it("says the slots of a queue that may not use them all now, and why more can run than its limit", () => {
+      const light = (limit: number) =>
+        show({ load: { ...load, queues: [{ name: "gpu:light", resource: "gpu", limit, slots: 3, running: 2, waiting: 5 }] } }).expect(queuesOf("GPU"));
+      light(3).toHaveText(/running 2\/3 · 5 waiting$/);
+      light(2).toHaveText(/running 2\/2 · 3 slots · 5 waiting$/);
+      light(1).toHaveText(/running 2\/1 · 3 slots · 5 waiting · over its limit until some finish$/);
+    });
+
+    it("says in words what is not known", () => {
+      show({ load: null }).expect(text("Its queues, processor and GPU are not known: it has just started, or is an older version.")).toExist().expect(role("meter")).toBeAbsent();
+      show({ load: { queues: [], cpuBusy: 0 } })
+        .expect(meter("Processor")).toHaveAttribute("aria-valuenow", "0")
+        .expect(role("meter")).toHaveCount(1)
+        .expect(text("cannot be read")).toExist()
+        .expect(text("GPU memory")).toBeAbsent()
+        .expect(text("It has no worker queues.")).toExist();
+      show({ load: { queues: [], cpuBusy: 1.2, gpuBusy: 0, gpuMemoryFull: 0.5 } })
+        .expect(meter("Processor")).toHaveAttribute("aria-valuenow", "100")
+        .expect(text("50%")).toExist();
+    });
+
+    it("says that the figures are its last ones once it is offline", () => {
+      const last = text("As it last reported, before it went offline:");
+      show({ load, status: "offline" }).expect(last).toExist();
+      show({ load }).expect(last).toBeAbsent();
+      show({ load: null, status: "offline" }).expect(last).toBeAbsent().expect(text("are not known")).toExist();
+    });
   });
 
   it("makes a queue", () => {

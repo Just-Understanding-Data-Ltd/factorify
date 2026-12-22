@@ -54,6 +54,7 @@ export const worker = (id: string, over: Partial<WorkerRow> = {}): WorkerRow => 
   registered_at: "2026-12-21T07:00:00Z",
   last_heartbeat_at: "2026-12-21T07:00:00Z",
   workflows_json: '["article@1"]',
+  load: null,
   ...over,
 });
 
