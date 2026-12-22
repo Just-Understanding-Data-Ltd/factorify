@@ -3,6 +3,7 @@ packages:
   - packages/application
   - packages/config
   - packages/runtime
+  - packages/sdk
   - packages/testing
   - packages/domains/*
   - packages/tooling/*

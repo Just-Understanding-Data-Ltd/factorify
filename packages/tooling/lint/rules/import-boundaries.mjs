@@ -7,6 +7,11 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/runtime",
   "@tx-agent-kit/config",
   "@tx-agent-kit/testing",
+  // Writing typed workflows, and the engine that runs them. It depends on Effect alone.
+  "@tx-agent-kit/sdk",
+  "@tx-agent-kit/sdk/engine",
+  // What a worker and the control plane say to each other: schemas only.
+  "@tx-agent-kit/sdk/protocol",
   // The control plane's application layer: its store and every use case. Server only.
   "@tx-agent-kit/application/control-plane",
   // What the studio worker needs to execute claimed runs, without the store.
@@ -16,6 +21,7 @@ const PUBLIC_ENTRIES = new Set([
   "@tx-agent-kit/application/control-plane/catalog",
 ]);
 const BROWSER_ENTRIES = new Set([
+  "@tx-agent-kit/sdk/protocol",
   "@tx-agent-kit/application/control-plane/schemas",
   "@tx-agent-kit/application/control-plane/catalog",
 ]);

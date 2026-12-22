@@ -23,6 +23,7 @@
     "@tx-agent-kit/queues": "workspace:*",
     "@tx-agent-kit/rubrics": "workspace:*",
     "@tx-agent-kit/runtime": "workspace:*",
+    "@tx-agent-kit/sdk": "workspace:*",
     "@tx-agent-kit/spend": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
