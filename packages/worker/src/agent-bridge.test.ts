@@ -1,0 +1,325 @@
+/** One turn of a run's conversation with a real program, a stand-in for the agent's own. */
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ClaimSpendLimits, pendingOperatorTurn } from "@tx-agent-kit/application/control-plane/worker";
+import { must } from "@factorify/control-plane/test-http";
+import { Effect, Schema } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";
+import { makeControlPlaneClient } from "./client";
+import { fakeProgram } from "./test-support";
+
+const dirs: Array<string> = [];
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const tempDir = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), "factorify-agent-turn-"));
+  dirs.push(dir);
+  return dir;
+};
+
+const decodeChat = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),
+);
+const decodeStreamEvent = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      itemType: Schema.String,
+      status: Schema.String,
+      appendDelta: Schema.optional(Schema.Boolean),
+      detailText: Schema.optional(Schema.String),
+    }),
+  ),
+);
+const requestUrl = (input: string | URL | Request): string => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+
+const message = (session_id: string, turn_index: number, role: string, content_text: string, extra: Readonly<Record<string, string>> = {}) => ({
+  session_id,
+  stage_id: "build",
+  turn_index,
+  role,
+  mode: "normal",
+  content_text,
+  attachments_json: "[]",
+  ...extra,
+});
+const session = (session_id: string, protocol: string, extra: Readonly<Record<string, string | number | null>> = {}) => ({
+  session_id,
+  protocol,
+  provider_id: protocol === "claude-agent-rpc" ? "claude" : protocol,
+  native_session_id: null,
+  ...extra,
+});
+
+interface Conversation {
+  readonly sessions?: ReadonlyArray<ReturnType<typeof session>>;
+  readonly agentThread?: ReadonlyArray<ReturnType<typeof message>>;
+}
+
+/** A `claude` that carries out these lines, and a control plane that holds this conversation. */
+const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversation = {}, postDelayMs: (path: string, body: string) => number = () => 0) => {
+  const bin = tempDir();
+  const workspacePath = tempDir();
+  fakeProgram(bin, "claude", script);
+  vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+  const posted: Array<{ readonly path: string; readonly body: string }> = [];
+  const { sessions = [], agentThread = [message("s1", 1, "user", "Do it")] } = conversation;
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+    const { pathname: path } = new URL(requestUrl(input));
+    if (path.endsWith("/hierarchy")) return Promise.resolve(Response.json({ sessions, agentThread }));
+    const body = typeof init?.body === "string" ? init.body : "";
+    const record = () => {
+      posted.push({ path, body });
+      return Response.json({ ok: true });
+    };
+    const delay = postDelayMs(path, body);
+    return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : Promise.resolve(record());
+  });
+  const client = makeControlPlaneClient({ baseUrl: "http://cp.test", bearerToken: "t", workerId: "w1" });
+  const run = { id: "run_fake", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
+  /** Answer the message that waits in the conversation. */
+  const answer = (options: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits } = {}): Promise<AgentTurnOutcome> =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const hierarchy = yield* client.getRunHierarchy(run.id);
+        const waiting = must(pendingOperatorTurn(hierarchy.agentThread), "a message to answer");
+        const its = hierarchy.sessions.find(({ session_id }) => session_id === waiting.session_id);
+        return yield* runAgentTurn({ run, client, hierarchy, message: waiting, session: its, workspacePath, ...options });
+      }),
+    );
+  return { answer, posted, transcript: () => posted.filter(({ path }) => path.endsWith("/messages") || path.endsWith("/sessions")) };
+};
+
+describe("an agent's turn", () => {
+  // Abort and the 180 s timeout sent SIGTERM only, and the turn waited for every pipe to
+  // close. A CLI that ignored SIGTERM, or a grandchild holding stdout, kept the job (and
+  // its renewed lease and worker slot) alive indefinitely.
+  it("ends when aborted, even when the CLI and its children ignore SIGTERM", async () => {
+    const { answer } = fakeClaudeTurn(["trap '' TERM", "cat > /dev/null", "sleep 60 &", "sleep 60"]);
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 300);
+    const started = Date.now();
+    expect(await answer({ signal: ctrl.signal })).toMatchObject({ ok: false });
+    expect(Date.now() - started).toBeLessThan(12_000);
+  }, 20_000);
+
+  it("reports a CLI that exits before reading its prompt, instead of crashing with EPIPE", async () => {
+    // Far larger than a pipe buffer, so the write is still pending when the CLI exits.
+    const { answer } = fakeClaudeTurn(["exit 3"], { agentThread: [message("s1", 1, "user", "x".repeat(4 * 1024 * 1024))] });
+    expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
+  });
+
+  it("is refused for a protocol this worker does not know, rather than given to another agent", async () => {
+    const { answer } = fakeClaudeTurn(["echo ran"], { sessions: [session("s1", "future-agent")], agentThread: [message("s1", 1, "user", "Go")] });
+    expect(await answer()).toMatchObject({ ok: false, errorSignature: "unknown_agent_protocol" });
+  });
+
+  // Claude prices every turn, also one its own subscription pays for.
+  it("costs what the agent says only when a key paid for it", async () => {
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
+    const controlPlane = globalThis.fetch;
+    let credential: object = { providerId: "claude", authMode: "oauth" };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      requestUrl(input).endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init),
+    );
+    expect(await answer()).toMatchObject({ ok: true, costMillicents: 0 });
+    credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
+  });
+
+  it("tells a signed-out agent from one that failed", async () => {
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo '{"type":"result","is_error":true,"result":"Not logged in. Please run /login"}'`, "exit 1"]);
+    const outcome = await answer();
+    expect(outcome).toMatchObject({ ok: false, errorSignature: "agent_signed_out" });
+    expect(outcome.errorMessage).toContain("Not logged in");
+  });
+
+  // A CLI that reported a usage-limit error but exited 0 counted as a successful turn (the
+  // run then moved to passed), and stderr grew without bound into the completion payload.
+  it("fails when the provider has no room even though the CLI exits 0, and stderr stays bounded", async () => {
+    const { answer, posted } = fakeClaudeTurn([
+      "cat > /dev/null",
+      `node -e 'process.stderr.write("x".repeat(500000))'`,
+      `echo '{"type":"error","error":"You have hit your usage limit"}'`,
+      "exit 0",
+    ]);
+    const outcome = await answer();
+    expect(outcome.ok).toBe(false);
+    expect(outcome.errorSignature).toMatch(/^provider_rate_limit_/);
+    expect((outcome.errorMessage ?? "").length).toBeLessThanOrEqual(8000);
+    for (const { path, body } of posted) expect(body.length, path).toBeLessThan(20_000);
+  }, 20_000);
+
+  // Claude reports a failed turn as {"type":"result","is_error":true}. The bridge read it as
+  // the answer, so an error result from a CLI that exited 0 passed the stage.
+  it("fails on an is_error result even when the CLI exits 0", async () => {
+    const { answer } = fakeClaudeTurn([
+      "cat > /dev/null",
+      `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Tool crashed"}'`,
+      "exit 0",
+    ]);
+    const outcome = await answer();
+    expect(outcome).toMatchObject({ ok: false, errorSignature: "agent_error_result" });
+    expect(outcome.errorMessage).toContain("Tool crashed");
+  }, 20_000);
+
+  // The workbench lets an operator send a turn with only an image or video attached: a user
+  // message with content_text "" and the attachments in attachments_json. Blank text once
+  // counted as nothing to answer, which left the operator's turn unanswered.
+  // @spec INV-DISPATCH-018
+  it("answers a message that has attachments but no text", async () => {
+    const marker = join(tempDir(), "ran");
+    const attachments_json = JSON.stringify([{ artifactId: "art_1", mimeType: "image/png", filename: "att_1-ref.png" }]);
+    const { answer } = fakeClaudeTurn([`cat > '${marker}'`, `echo '{"type":"result","result":"looked at it"}'`], {
+      agentThread: [message("s1", 1, "user", "", { mode: "resume", attachments_json })],
+    });
+    expect(await answer()).toMatchObject({ ok: true, answer: "looked at it" });
+    expect(readFileSync(marker, "utf8")).toContain("att_1-ref.png");
+  }, 20_000);
+
+  it("sends an OpenAI-compatible service the whole conversation at its own address, and nothing when it has none", async () => {
+    const { answer, posted } = fakeClaudeTurn([], {
+      sessions: [session("s0", "openai-compat"), session("s1", "openai-compat", { parent_session_id: "s0", forked_from_turn: 1 })],
+      agentThread: [
+        message("s0", 1, "user", "First question"),
+        message("s0", 1, "assistant", "First answer"),
+        message("s0", 2, "user", "Asked after the fork"),
+        message("s1", 1, "user", "Follow up"),
+      ],
+    });
+    const controlPlane = globalThis.fetch;
+    const chats: Array<{ readonly url: string; readonly body: string }> = [];
+    let credential: object = { providerId: "openai-compat", authMode: "oauth" };
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/chat/completions")) {
+        chats.push({ url, body: typeof init?.body === "string" ? init.body : "" });
+        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"}}]}\n\n'));
+      }
+      return url.endsWith("/credentials/resolve") ? Promise.resolve(Response.json(credential)) : controlPlane(input, init);
+    });
+    expect(await answer()).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
+    expect(chats).toEqual([]);
+
+    credential = { providerId: "openai-compat", authMode: "api_key", apiKey: "k", baseUrl: "http://gateway.test/v1" };
+    const notAllowed = { perRunMaxMillicents: null, allowedBilledProviders: ["elevenlabs"], runSpentMillicents: 0 };
+    expect(await answer({ spendLimits: notAllowed })).toMatchObject({ ok: false, errorSignature: "spend_refused:provider-blocked" });
+    expect(chats).toEqual([]);
+
+    expect(await answer()).toMatchObject({ ok: true });
+    expect(chats[0]?.url).toBe("http://gateway.test/v1/chat/completions");
+    const { messages } = decodeChat(chats[0]?.body ?? "");
+    expect(messages.slice(0, 2)).toEqual([
+      { role: "user", content: "First question" },
+      { role: "assistant", content: "First answer" },
+    ]);
+    expect(messages).toHaveLength(3);
+    expect(messages[2]?.content).toContain("Follow up");
+    expect(posted.some(({ path, body }) => path.endsWith("/messages") && body.includes("Done"))).toBe(true);
+  });
+});
+
+describe("a fork of a conversation", () => {
+  const startsWith = (native_session_id: string) => session("s_parent", "claude-agent-rpc", { native_session_id, parent_session_id: null });
+
+  // A fork session starts with no native id of its own, and the bridge dropped the native id
+  // for fork turns anyway, so "fork from here" started a blank conversation with none of the
+  // parent's context.
+  it("carries on from its parent's own conversation with the agent", async () => {
+    const args = join(tempDir(), "args");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"forked"}'`], {
+      sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent" })],
+      agentThread: [
+        message("s_parent", 1, "user", "Start"),
+        message("s_parent", 2, "assistant", "Ok", { mode: "resume" }),
+        message("s_fork", 3, "user", "Try another way", { mode: "fork" }),
+      ],
+    });
+    expect(await answer()).toMatchObject({ ok: true });
+    expect(readFileSync(args, "utf8")).toContain("--resume claude-parent-native");
+    expect(readFileSync(args, "utf8")).toContain("--fork-session");
+  }, 20_000);
+
+  // A native fork copies the parent's whole conversation. Forking from turn 1 of a longer
+  // session must not hand the agent the later turns the operator branched away from.
+  it("starts fresh when it began at an earlier turn, instead of carrying what came after", async () => {
+    const args = join(tempDir(), "args");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `echo "$@" > '${args}'`, `echo '{"type":"result","result":"ok"}'`], {
+      sessions: [startsWith("claude-parent-native"), session("s_fork", "claude-agent-rpc", { native_session_id: "", parent_session_id: "s_parent", forked_from_turn: 1 })],
+      agentThread: [
+        message("s_parent", 1, "user", "x"),
+        message("s_parent", 2, "assistant", "x", { mode: "resume" }),
+        message("s_parent", 3, "user", "x", { mode: "resume" }),
+        message("s_parent", 4, "assistant", "x", { mode: "resume" }),
+        message("s_fork", 2, "user", "x", { mode: "fork" }),
+      ],
+    });
+    expect(await answer()).toMatchObject({ ok: true });
+    expect(readFileSync(args, "utf8")).not.toContain("--resume");
+    expect(readFileSync(args, "utf8")).not.toContain("--fork-session");
+  }, 20_000);
+});
+
+describe("what a turn streams", () => {
+  // Each streamed event was posted without waiting for the one before, so a slow request let
+  // later deltas land first (garbled text) and a late delta could append to, or reopen, the
+  // final "completed" message.
+  it("lands in order, with the final message last", async () => {
+    const { answer, posted } = fakeClaudeTurn(["cat > /dev/null", 'for i in 1 2 3 4 5; do echo "line $i"; done'], {}, (path, body) => {
+      const line = path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? /line (\d)/.exec(body) : null;
+      return line ? 60 - Number(line[1]) * 10 : 0;
+    });
+    expect(await answer()).toMatchObject({ ok: true });
+    const events = posted.flatMap(({ path, body }) => (path.endsWith("/stream-events") ? [decodeStreamEvent(body)] : [])).filter(({ itemType }) => itemType === "message_delta");
+    expect(events.flatMap(({ appendDelta, detailText }) => (appendDelta === true ? [detailText?.trim()] : []))).toEqual(["line 1", "line 2", "line 3", "line 4", "line 5"]);
+    expect(events.at(-1)?.status).toBe("completed");
+  }, 20_000);
+
+  // The turn waited for slow stream posts and then posted the final message, transcript and
+  // session status even if the lease was lost while it waited.
+  it("is the last of it when the lease is lost while it drains", async () => {
+    const { answer, transcript } = fakeClaudeTurn(["cat > /dev/null", "echo 'line 1'"], {}, (path, body) =>
+      path.endsWith("/stream-events") && body.includes('"appendDelta":true') ? 3000 : 0,
+    );
+    const ctrl = new AbortController();
+    const started = Date.now();
+    setTimeout(() => ctrl.abort(), 800);
+    expect(await answer({ signal: ctrl.signal })).toMatchObject({ ok: false, errorSignature: "lease_lost" });
+    expect(Date.now() - started).toBeLessThan(2_500);
+    expect(transcript()).toEqual([]);
+  }, 20_000);
+});
+
+describe("a turn whose lease is lost before the CLI starts", () => {
+  // The abort listener was added only after the CLI started, so a turn whose lease was
+  // already lost still ran the CLI, then posted its assistant message and marked the
+  // session failed while the attempt that now owns the run was working on it.
+  it("starts nothing and writes nothing", async () => {
+    const marker = join(tempDir(), "ran");
+    const { answer, transcript } = fakeClaudeTurn(["cat > /dev/null", `touch '${marker}'`, `echo '{"type":"result","result":"hi"}'`]);
+    expect(await answer({ signal: AbortSignal.abort() })).toMatchObject({ ok: false });
+    expect(existsSync(marker)).toBe(false);
+    expect(transcript()).toEqual([]);
+  });
+
+  // signal.aborted was checked before the "inProgress" stream event was posted, and the abort
+  // listener was added only after the CLI spawned. A lease lost while that post was in flight
+  // was missed: the CLI ran the whole turn in its own process group.
+  // @spec INV-DISPATCH-015
+  it("starts nothing either when that happens while the first event is on its way", async () => {
+    const marker = join(tempDir(), "ran");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `touch '${marker}'`, "sleep 3", `echo '{"type":"result","result":"hi"}'`], {}, (path, body) =>
+      path.endsWith("/stream-events") && body.includes('"inProgress"') ? 400 : 0,
+    );
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 100);
+    const started = Date.now();
+    expect(await answer({ signal: ctrl.signal })).toMatchObject({ errorSignature: "lease_lost" });
+    expect(existsSync(marker)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  }, 20_000);
+});

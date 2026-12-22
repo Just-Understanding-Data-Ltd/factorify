@@ -63,10 +63,10 @@ const run = (over: Partial<RunRow>): RunRow => ({
   queue_id: "default",
   arm_id: "default",
   title: "How tides work",
-  status: "running",
+  status: "passed",
   current_stage: "",
   priority: "normal",
-  manifest_json: '{"workflow":{"name":"article","version":1}}',
+  manifest_json: "{}",
   timeline_ast_json: null,
   leased_by_worker: null,
   rubric_score: null,
@@ -91,23 +91,21 @@ export const workflowRunData = (
   entries: ReadonlyArray<RunEntry>,
   over: { readonly run?: Partial<RunRow>; readonly workers?: ReadonlyArray<WorkerRow> } = {},
 ): WorkflowHierarchyData => ({
-  ...stageRunData([], over.run),
+  ...olderRunData({ manifest_json: '{"workflow":{"name":"article","version":1}}', status: "running", ...over.run }),
   workflowRun: { workflow: { name: "article", version: 1 }, entries, workers: over.workers ?? [worker("studio-1")] },
 });
 
-/** The hierarchy of a run of JSON stages, by their ids. */
-export const stageRunData = (stages: ReadonlyArray<string>, over: Partial<RunRow> = { manifest_json: "{}" }): WorkflowHierarchyData => ({
+/** The hierarchy of a finished run from before workflows were code: it has activities and spans, and no entries. */
+export const olderRunData = (over: Partial<RunRow> = {}, did: Partial<WorkflowHierarchyData> = {}): WorkflowHierarchyData => ({
   run: run(over),
   breadcrumb: [],
   childrenTree: [],
-  stagesJson: JSON.stringify(stages.map((id) => ({ id, kind: "agent" }))),
-  journal: [],
   activities: [],
-  activitiesByStage: {},
   spans: [],
   events: [],
   sessions: [],
   agentThread: [],
   attachments: [],
   pendingApprovals: [],
+  ...did,
 });

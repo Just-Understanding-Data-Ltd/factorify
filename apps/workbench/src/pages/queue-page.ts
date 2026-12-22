@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@wb/components/ui/native-select";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
+import { currentStep } from "@wb/domain/run-status";
 import { mergeUrlSearch, readTableUrlState, TABLE_URL_SEARCH_FIELDS } from "@wb/domain/table-url-state";
 import type { RunRow } from "@wb/domain/types";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -203,7 +204,7 @@ export const QueuePage = Html.component({
         h.div.class("space-y-0.5").children(
           h.h1.class("text-xl font-semibold tracking-tight").children("Queue"),
           h.p.class("text-xs text-muted-foreground").children(
-            "Live runs flowing through factory stages. Defaults to Human Approval.",
+            "Runs by where they stand. Opens on those that wait for a person.",
           ),
         ),
         h.div.class("flex items-center gap-2").children(
@@ -255,7 +256,7 @@ export const QueuePage = Html.component({
           class: "h-8 flex-1 min-w-[180px] text-xs",
           props: { value: model.searchDraft },
           onUpdate: ({ value }) => QueueMsg.SearchChanged({ value }),
-        }).attr("placeholder", "Filter by Run ID, title, or stage..."),
+        }).attr("placeholder", "Filter by Run ID, title, or step..."),
         NativeSelect(h, {
           size: "sm",
           class: "w-44 text-xs",
@@ -297,10 +298,10 @@ export const QueuePage = Html.component({
             },
             {
               id: "stage",
-              header: "Stage",
-              sortValue: (r) => r.current_stage,
+              header: "Step",
+              sortValue: (r) => currentStep(r) ?? "",
               cellClass: "font-mono text-xs",
-              render: (r) => r.current_stage,
+              render: (r) => currentStep(r) ?? "-",
             },
             {
               id: "rubric",

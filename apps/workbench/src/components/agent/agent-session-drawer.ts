@@ -138,6 +138,8 @@ export const AgentSessionDrawer = <Msg>(
     readonly messages: ReadonlyArray<AgentMessageRow>;
     readonly streamItems: ReadonlyArray<AgentStreamItemRow>;
     readonly pendingApprovals: ReadonlyArray<ApprovalRow>;
+    /** No agent will answer any more: the run cannot be carried on. */
+    readonly readOnly: boolean;
     readonly onClose: Msg;
     readonly onSelectSession: (sessionId: string) => Msg;
     readonly onProtocolChange: (protocol: string) => Msg;
@@ -188,7 +190,7 @@ export const AgentSessionDrawer = <Msg>(
           h.div.class("flex items-center justify-between gap-2").children(
             h.div.class("flex items-center gap-2 min-w-0").children(
               Icon(h, BotIcon, { class: "size-4 text-sky-400 shrink-0" }),
-              h.h2.class("text-sm font-semibold truncate").children(`Agent Thread · ${opts.state.stageId}`),
+              h.h2.class("text-sm font-semibold truncate").children(opts.state.stageId ? `Agent Thread · ${opts.state.stageId}` : "Agent Thread"),
               activeSession ? StatusBadge(h, activeSession.status) : null,
             ),
             Button(h, { variant: "ghost", size: "icon-sm" })
@@ -242,9 +244,9 @@ export const AgentSessionDrawer = <Msg>(
         h.div.class("flex-1 overflow-y-auto px-4 py-3 space-y-2.5").children(
           timeline.length === 0 && opts.pendingApprovals.length === 0
             ? h.div.class("rounded-xl border border-dashed border-border/70 p-6 text-center space-y-1.5 my-4").children(
-                h.div.class("text-sm font-medium text-foreground").children("Ready to steer this Agent DAG stage"),
+                h.div.class("text-sm font-medium text-foreground").children("Nothing said yet"),
                 h.div.class("text-xs text-muted-foreground").children(
-                  "Streaming tool calls, reasoning traces, file diffs, shell outputs, and context compactions across ACP, Claude, Codex, and Pi appear here in real time.",
+                  "What the agent says and does appears here as it happens.",
                 ),
               )
             : null,
@@ -315,15 +317,17 @@ export const AgentSessionDrawer = <Msg>(
                         return undefined;
                       })
                       .children(Icon(h, CopyIcon, { class: "size-3" })),
-                    Button(h, {
-                      variant: opts.state.forkFromTurn === msg.turn_index ? "default" : "ghost",
-                      size: "xs",
-                      class: "h-5 px-1.5 text-[10px]",
-                    })
-                      .on("click", () =>
-                        opts.onSelectForkTurn(opts.state.forkFromTurn === msg.turn_index ? null : msg.turn_index),
-                      )
-                      .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Fork"),
+                    opts.readOnly
+                      ? null
+                      : Button(h, {
+                          variant: opts.state.forkFromTurn === msg.turn_index ? "default" : "ghost",
+                          size: "xs",
+                          class: "h-5 px-1.5 text-[10px]",
+                        })
+                          .on("click", () =>
+                            opts.onSelectForkTurn(opts.state.forkFromTurn === msg.turn_index ? null : msg.turn_index),
+                          )
+                          .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Fork"),
                   ),
                 ),
                 msg.content_text
@@ -358,24 +362,26 @@ export const AgentSessionDrawer = <Msg>(
           ),
         ),
 
-        // Elevated T3 Pill Composer
-        T3Composer(h, {
-          prompt: opts.state.prompt,
-          protocol: opts.state.protocolChosen ? opts.state.protocol : activeProtocol,
-          forkFromTurn: opts.state.forkFromTurn,
-          attachments: opts.state.attachments,
-          uploading: opts.state.uploading,
-          submitting: opts.state.submitting,
-          dragActive: opts.state.dragActive,
-          error: opts.state.error,
-          onPromptInput: opts.onPromptInput,
-          onProtocolChange: opts.onProtocolChange,
-          onPickFiles: opts.onPickFiles,
-          onRemoveAttachment: opts.onRemoveAttachment,
-          onSetDragActive: opts.onSetDragActive,
-          onClearForkTurn: opts.onSelectForkTurn(null),
-          onSubmit: opts.onSubmit,
-        }),
+        // A finished run from before workflows were code has nobody left to answer
+        opts.readOnly
+          ? null
+          : T3Composer(h, {
+              prompt: opts.state.prompt,
+              protocol: opts.state.protocolChosen ? opts.state.protocol : activeProtocol,
+              forkFromTurn: opts.state.forkFromTurn,
+              attachments: opts.state.attachments,
+              uploading: opts.state.uploading,
+              submitting: opts.state.submitting,
+              dragActive: opts.state.dragActive,
+              error: opts.state.error,
+              onPromptInput: opts.onPromptInput,
+              onProtocolChange: opts.onProtocolChange,
+              onPickFiles: opts.onPickFiles,
+              onRemoveAttachment: opts.onRemoveAttachment,
+              onSetDragActive: opts.onSetDragActive,
+              onClearForkTurn: opts.onSelectForkTurn(null),
+              onSubmit: opts.onSubmit,
+            }),
       ),
     );
 };

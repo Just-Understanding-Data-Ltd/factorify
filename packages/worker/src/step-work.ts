@@ -1,7 +1,4 @@
-/**
- * The work a worker can do for a run, whatever asked for it: a stage of a JSON plan (stages.ts) or a
- * step of a typed workflow (step-host.ts). Failures are values; each caller reports them its own way.
- */
+/** The work a worker can do for a step of a run. Failures are values, which step-host.ts reports. */
 import { createHash } from "node:crypto";
 import { copyFileSync, createReadStream, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
@@ -9,18 +6,17 @@ import { pipeline } from "node:stream/promises";
 import {
   type ClaimSpendLimits,
   isRetryableStatus,
-  MAX_STAGE_OUTPUT_CHARS,
   pendingOperatorTurn,
   putR2File,
 } from "@tx-agent-kit/application/control-plane/worker";
 import { buildSanitizedOAuthEnv, runProcess } from "@tx-agent-kit/provider-core/node";
 import { providerById, providerForProtocol } from "@tx-agent-kit/provider-registry";
 import type { WantedSettings } from "@tx-agent-kit/provider-core";
-import type { Artifact } from "@tx-agent-kit/sdk/protocol";
+import { type Artifact, MAX_ENTRY_VALUE_CHARS } from "@tx-agent-kit/sdk/protocol";
 import { Effect, Option, Schedule, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
 import type { AgentThread, ClaimedRun, ControlPlaneClient, WorkerClientError } from "./client";
-import { r2ConfigOf, type WorkerRuntimeConfig } from "./executors";
+import { r2ConfigOf, type WorkerRuntimeConfig } from "./runtime-config";
 
 const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
@@ -45,7 +41,7 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
 /** Whose work it is, and where it is done. */
 export interface WorkSite {
   readonly run: ClaimedRun;
-  /** The stage or step the work belongs to. */
+  /** The step the work belongs to. */
   readonly stageId: string;
   /** The run's arm, whose `provider` and `model` are the defaults for its agents. */
   readonly arm: Schema.JsonObject;
@@ -232,14 +228,14 @@ export const runCommand = (
       timeoutMs: timeoutSec * 1000,
       signal: site.signal,
       onStdout: (piece) => {
-        if (output.length <= MAX_STAGE_OUTPUT_CHARS) output += piece;
+        if (output.length <= MAX_ENTRY_VALUE_CHARS) output += piece;
       },
     }).pipe(Effect.onInterrupt(() => Effect.suspend(() => onCutShort?.(reportedSpend(output)) ?? Effect.void)));
     if (end === null) return failed({ errorSignature: "lease_lost", errorMessage: "The attempt was stopped before the command started" });
     const spend = reportedSpend(output);
     if (end.exitCode === 0 && !end.timedOut) {
-      return output.length > MAX_STAGE_OUTPUT_CHARS
-        ? failed({ ...spend, errorSignature: "output_too_long", errorMessage: `The command printed over ${MAX_STAGE_OUTPUT_CHARS} characters; keep large output in a file` })
+      return output.length > MAX_ENTRY_VALUE_CHARS
+        ? failed({ ...spend, errorSignature: "output_too_long", errorMessage: `The command printed over ${MAX_ENTRY_VALUE_CHARS} characters; keep large output in a file` })
         : { ok: true as const, value: output.trim(), spend };
     }
     const why = end.stderr.trim() || output.trim().slice(-1000);
@@ -262,22 +258,18 @@ const sha256OfFile = (path: string): Effect.Effect<string, string> =>
 
 const MAX_NAME_CHARS = 150;
 
-/** A file's published name: whose it is, its own name, and a mark of its content when several could share both. */
-const publishedName = (stageId: string, file: string, mark: string | undefined): string => {
+/** A file's published name: whose it is, its own name, and a mark of its content, since several could share both. */
+const publishedName = (stageId: string, file: string, mark: string): string => {
   const extension = extname(file).replaceAll(/[^\w.]+/g, "").slice(0, 16);
   const stem = `${stageId}-${basename(file, extname(file))}`.replaceAll(/[^\w.-]+/g, "-").replaceAll(/\.{2,}/g, ".").slice(0, MAX_NAME_CHARS);
-  return `${stem}${mark === undefined ? "" : `-${mark}`}${extension}`;
+  return `${stem}-${mark}${extension}`;
 };
 
 /**
  * Publish a file from the run's folder: to R2, into the artifacts folder this worker shares with the
  * control plane, or else through the control plane itself.
  */
-export const publishFile = (
-  site: WorkSite,
-  file: string,
-  options: { readonly markContent: boolean },
-): Effect.Effect<Work<Artifact>> =>
+export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Artifact>> =>
   Effect.gen(function* () {
     const { run, stageId, folder, runtime, client } = site;
     const found = yield* Effect.try({
@@ -299,9 +291,8 @@ export const publishFile = (
     const mimeType = MIME_BY_EXTENSION[extname(real).toLowerCase()] ?? "application/octet-stream";
     const facts = { sha256, mimeType, bytes };
     const r2 = r2ConfigOf(runtime);
-    // The control plane refuses to change a file it has, so what is sent to it is always marked.
-    const marked = options.markContent || (r2 === null && runtime.artifactsRoot === undefined);
-    const name = publishedName(stageId, file, marked ? sha256.slice(0, 12) : undefined);
+    // The control plane refuses to change a file it has.
+    const name = publishedName(stageId, file, sha256.slice(0, 12));
     const published = (artifact: Artifact) => ({ ok: true as const, value: artifact, spend: {} });
 
     if (r2 !== null) {

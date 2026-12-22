@@ -106,7 +106,7 @@ export const T3Composer = <Msg>(
               "placeholder",
               opts.dragActive
                 ? "Drop PNG, JPEG, WebP, MP4, or WebM files to attach..."
-                : "Message agent to resume or fork this DAG stage, or drop images / videos here...",
+                : "Write to the agent, or drop images and videos here...",
             ),
           ),
 

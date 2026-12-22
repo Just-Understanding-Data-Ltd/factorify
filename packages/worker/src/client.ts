@@ -33,9 +33,6 @@ import {
   type FactoryEventPayloadValue,
   type FactoryEventType,
   type SessionUpsertInput,
-  StageInputSchema,
-  type StageResult,
-  WorkStageSchema,
 } from "@tx-agent-kit/application/control-plane/worker";
 
 export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
@@ -82,26 +79,10 @@ const RenewLeaseResponseSchema = Schema.Struct({
   cancelRequested: Schema.optionalKey(Schema.Boolean),
 });
 
-/** The answer to advance; see NextStep in the control plane. */
-const NextStepSchema = Schema.Union([
-  Schema.Struct({ next: Schema.Literal("stage"), stage: WorkStageSchema, input: StageInputSchema, runSpentMillicents: Schema.Number }),
-  Schema.Struct({ next: Schema.Literal("released"), reason: Schema.String, stageId: Schema.String }),
-  Schema.Struct({ next: Schema.Literal("cancel") }),
-  Schema.Struct({ next: Schema.Literal("done"), status: Schema.String }),
-  Schema.Struct({ next: Schema.Literal("invalid"), message: Schema.String }),
-]);
-export type NextStep = typeof NextStepSchema.Type;
-
-/** Reporting a run's last work also publishes its result, which can upload text. */
-const ADVANCE_TIMEOUT_MS = 60_000;
+/** Finishing a run also publishes its result, which can upload text. */
+const JOURNAL_TIMEOUT_MS = 60_000;
 /** The slowest upload worth waiting for, on top of the usual timeout. */
 const MIN_UPLOAD_BYTES_PER_MS = 500;
-
-export interface FinishedStage extends StageResult {
-  readonly durationMs: number;
-  readonly costMillicents?: number;
-  readonly providerId?: string;
-}
 
 /** The parts of GET /v1/runs/:id/hierarchy the agent bridge reads. */
 const RunHierarchySchema = Schema.Struct({
@@ -241,7 +222,7 @@ export const makeControlPlaneClient = (cfg: {
   const journal =
     <A, I extends object>(path: string, answer: Schema.Decoder<A>) =>
     (input: I): Effect.Effect<A, WorkerClientError> =>
-      read(answer, `/v1/workers/${encodeURIComponent(cfg.workerId)}/${path}`, input, ADVANCE_TIMEOUT_MS);
+      read(answer, `/v1/workers/${encodeURIComponent(cfg.workerId)}/${path}`, input, JOURNAL_TIMEOUT_MS);
 
   /** For calls whose response body the worker never reads. */
   const post = (path: string, body: object, timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
@@ -276,16 +257,8 @@ export const makeControlPlaneClient = (cfg: {
       ),
 
     /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
-    claim: (params: { readonly available: ReadonlyArray<string>; readonly plannedOnly: boolean }) =>
+    claim: (params: { readonly available: ReadonlyArray<string> }) =>
       read(ClaimResponseSchema, `/v1/workers/${encodeURIComponent(cfg.workerId)}/claim`, params),
-
-    /** Report a planned run's finished stage, if any, and learn what to do next with the run. */
-    advance: (payload: {
-      readonly runId: string;
-      readonly attempt: number;
-      readonly available: ReadonlyArray<string>;
-      readonly finished?: FinishedStage;
-    }) => read(NextStepSchema, `/v1/workers/${encodeURIComponent(cfg.workerId)}/advance`, payload, ADVANCE_TIMEOUT_MS),
 
     openRun: journal<OpenRun, OpenRunInput>("open-run", OpenRunSchema),
     startStep: journal<StartStepReply, StartStepInput>("start-step", StartStepReplySchema),
@@ -310,7 +283,7 @@ export const makeControlPlaneClient = (cfg: {
         ArtifactSchema,
         path,
         // A blob of a file is read as it is sent, so a large video never sits in memory.
-        request(path, ADVANCE_TIMEOUT_MS + Math.ceil(file.bytes / MIN_UPLOAD_BYTES_PER_MS), () =>
+        request(path, JOURNAL_TIMEOUT_MS + Math.ceil(file.bytes / MIN_UPLOAD_BYTES_PER_MS), () =>
           openAsBlob(file.path).then((body) => ({
             method: "PUT",
             headers: { "content-type": file.mimeType, "x-artifact-sha256": file.sha256 },
@@ -320,11 +293,11 @@ export const makeControlPlaneClient = (cfg: {
       );
     },
 
+    /** Report how an attempt ended that the journal could not end, or what a stopped step had spent. */
     complete: (payload: {
       readonly runId: string;
       readonly attempt: number;
       readonly stageId: string;
-      readonly stageKind?: string;
       readonly ok: boolean;
       readonly durationMs: number;
       readonly errorSignature?: string;
@@ -332,12 +305,6 @@ export const makeControlPlaneClient = (cfg: {
       readonly retryable?: boolean;
       readonly costMillicents?: number;
       readonly providerId?: string;
-      readonly artifactUri?: string;
-      readonly artifactSha256?: string;
-      readonly artifactMimeType?: string;
-      readonly artifactBytes?: number;
-      readonly rubricScore0to100?: number;
-      readonly blockerCount?: number;
     }) => post(`/v1/workers/${encodeURIComponent(cfg.workerId)}/complete`, payload),
 
     drain: (timeoutMs: number) => post(`/v1/workers/${encodeURIComponent(cfg.workerId)}/drain`, {}, timeoutMs),

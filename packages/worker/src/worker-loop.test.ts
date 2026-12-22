@@ -1,0 +1,256 @@
+/** The claim loop against a control plane that goes away, refuses and changes its mind. */
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { lane } from "@tx-agent-kit/application/control-plane/worker";
+import { memoryNotes } from "@tx-agent-kit/media-core/testing";
+import { type runWorkflow, workflowRegistry } from "@tx-agent-kit/sdk/engine";
+import { Effect, type Schema } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
+import { startStudioWorker, type StudioWorkerOptions } from "./worker-loop";
+
+const fake = fakeControlPlanes();
+const stopping: Array<() => Promise<void>> = [];
+const dirs: Array<string> = [];
+const strays: Array<number> = [];
+afterEach(async () => {
+  for (const stop of stopping.splice(0)) await stop();
+  vi.unstubAllEnvs();
+  for (const pid of strays.splice(0)) {
+    if (isAlive(pid)) process.kill(-pid, "SIGKILL");
+  }
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+type Engine = typeof runWorkflow;
+
+interface Shift {
+  readonly jobs: ReadonlyArray<ReturnType<typeof claimedRun>>;
+  readonly engine: Engine;
+  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
+  readonly options?: Partial<StudioWorkerOptions>;
+}
+
+/** A worker given these jobs, one with each claim. An operator's message waits for the step "tea" of every run. */
+const shift = async ({ jobs, engine, answers, options }: Shift) => {
+  const queue = [...jobs];
+  const cp = await fake((operation, body) => {
+    const answer = answers?.(operation, body);
+    if (answer) return answer;
+    if (operation === "claim") return { body: { job: queue.shift() ?? null } };
+    if (operation === "finish-run") return { body: { status: "passed" } };
+    if (operation === "hierarchy") {
+      const waiting = { session_id: "s1", stage_id: "tea", turn_index: 1, role: "user", mode: "normal", content_text: "Do it", attachments_json: "[]" };
+      return { body: { sessions: [], agentThread: [waiting] } };
+    }
+    return undefined;
+  });
+  const worker = await Effect.runPromise(
+    startStudioWorker({
+      controlPlaneUrl: cp.url,
+      bearerToken: "t",
+      workerId: "w1",
+      hostSlug: "studio",
+      name: "Studio",
+      lanes: [lane("agent", 1)],
+      workflows: await Effect.runPromise(workflowRegistry([tea])),
+      runWorkflow: engine,
+      pollIntervalMs: 50,
+      heartbeatIntervalMs: 60_000,
+      shutdownGraceMs: 200,
+      runtime: {},
+      ...options,
+    }),
+  );
+  let stopped: Promise<void> | undefined;
+  const stop = () => (stopped ??= Effect.runPromise(worker.stop()));
+  stopping.push(stop);
+  return { cp, stop, operations: () => cp.calls.map(({ path }) => path.split("/").at(-1)) };
+};
+
+const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 20 });
+
+const finished: Engine = (_, { journal }) => Effect.as(journal.finish({ outcome: { ok: true, value: "done" } }), { end: "finished", status: "passed" });
+const breaks: Engine = () => Effect.die(new Error("ENOSPC: no space left on device, write"));
+/** The step "tea" asks an agent, and the run ends with its answer. */
+const asksAnAgent: Engine = (flow, machine) =>
+  Effect.gen(function* () {
+    const { askAgent } = yield* machine.host.tools({
+      name: "tea",
+      run: { workflow: tea, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] },
+      runSpentMillicents: 0,
+      feedback: undefined,
+      notes: memoryNotes(),
+      report: { addCost: () => Effect.void, setSession: () => Effect.void },
+    });
+    yield* askAgent({ prompt: "Make tea" });
+    return yield* finished(flow, machine);
+  }).pipe(Effect.catchTag("StepError", Effect.die));
+
+/** A `claude` that writes its process id to `pid`, then carries out these lines. */
+const fakeClaude = (...lines: ReadonlyArray<string>) => {
+  const dir = mkdtempSync(join(tmpdir(), "factorify-worker-loop-"));
+  dirs.push(dir);
+  const pidFile = join(dir, "pid");
+  fakeProgram(dir, "claude", ['if [ "$1" = "auth" ]; then exit 1; fi', `echo $$ > '${pidFile}'`, ...lines]);
+  vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
+  return {
+    dir,
+    isUp: () => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "",
+    pid: () => {
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      strays.push(pid);
+      return pid;
+    },
+  };
+};
+
+describe("stopping a worker", () => {
+  // Agent CLIs run in their own process group. stop() aborted them (SIGTERM) and returned at
+  // once, and the process then exited, so the SIGKILL escalation never fired and a CLI that
+  // ignored SIGTERM was left running with no worker.
+  it("does not end before an aborted agent CLI has been killed", async () => {
+    const claude = fakeClaude("trap '' TERM", "cat > /dev/null", "sleep 60");
+    const { stop } = await shift({ jobs: [claimedRun("run_a")], engine: asksAnAgent });
+    await until(() => expect(claude.isUp()).toBe(true));
+    const pid = claude.pid();
+    await stop();
+    expect(isAlive(pid)).toBe(false);
+  }, 30_000);
+
+  // stop() awaited drain() (a 15 s request timeout) before the grace period and the abort, and
+  // deregister had the same timeout, so with the control plane unreachable the abort landed at
+  // about 15 s and stop() ran past launchd's 20 s SIGKILL, leaving detached agent CLIs behind.
+  // @spec INV-DISPATCH-014
+  it("aborts agent CLIs within the grace period and ends inside launchd's budget when the control plane is out of reach", async () => {
+    const claude = fakeClaude(`trap 'exit 143' TERM`, "cat > /dev/null", "sleep 60 & wait");
+    let reachable = true;
+    const { stop } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: asksAnAgent,
+      answers: () => (reachable ? undefined : new Promise(() => undefined)),
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    const pid = claude.pid();
+    reachable = false;
+    const started = Date.now();
+    const ending = stop();
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false), { timeout: 3_000 });
+    await ending;
+    expect(Date.now() - started).toBeLessThan(19_000);
+  }, 60_000);
+
+  // pollOnce checked draining only before the claim. A claim that returned after stop() began
+  // started its job anyway, with an abort controller that stop() had already swept.
+  // @spec INV-DISPATCH-015
+  it("does not start a run whose claim is answered after it began", async () => {
+    const ran: Array<string> = [];
+    let claims = 0;
+    let answer: (given: FakeAnswer) => void = () => undefined;
+    const { cp, stop, operations } = await shift({
+      jobs: [],
+      engine: (_, { journal }) => {
+        ran.push(journal.runId);
+        return Effect.succeed({ end: "finished", status: "passed" });
+      },
+      answers: (operation) =>
+        operation === "claim" && (claims += 1) === 1
+          ? new Promise((resolve) => {
+              answer = resolve;
+            })
+          : undefined,
+      options: { shutdownGraceMs: 1_000 },
+    });
+    await until(() => expect(cp.sent("claim")).toHaveLength(1));
+    const ending = stop();
+    await until(() => expect(operations()).toContain("drain"));
+    answer({ body: { job: claimedRun("run_late") } });
+    await ending;
+    expect(ran).toEqual([]);
+    expect(operations()).not.toContain("renew-lease");
+    expect(operations().at(-1)).toBe("deregister");
+  }, 30_000);
+});
+
+describe("telling how a run ended", () => {
+  // complete() gave up after 4 retries (about 15 s) and the lease stopped renewing when the job
+  // ended, so a control-plane restart longer than that lost a finished, already-paid job, which
+  // was then run again after its lease expired.
+  it.each([
+    ["finished", "finish-run", finished],
+    ["failed", "complete", breaks],
+  ] as const)("keeps the lease and goes on trying through an outage once a run has %s", async (_, report, engine) => {
+    let reports = 0;
+    const { cp, operations } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine,
+      answers: (operation) => (operation === report && (reports += 1) <= 6 ? { status: 503 } : undefined),
+      options: { leaseRenewIntervalMs: 20, completeRetryBaseMs: 20 },
+    });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
+    expect(cp.sent(report)).toHaveLength(7);
+    const sinceFirst = operations().slice(operations().indexOf(report));
+    expect(sinceFirst.filter((operation) => operation === "renew-lease").length).toBeGreaterThan(3);
+    // The other way to end a run is not used as well.
+    expect(cp.sent("finish-run").length + cp.sent("complete").length).toBe(7);
+  }, 30_000);
+
+  // Every status but 409 and 404 was retried for about a minute, so a 400 or 401 completion
+  // held the job's slot and renewed its lease for nothing before giving up.
+  // @spec INV-DISPATCH-012
+  it("stops at once when it is refused for good, and retries when the control plane is only busy", async () => {
+    const { cp } = await shift({
+      jobs: [claimedRun("run_400"), claimedRun("run_503")],
+      engine: breaks,
+      answers: (operation, body) => (operation === "complete" ? { status: JSON.stringify(body).includes("run_400") ? 400 : 503 } : undefined),
+      options: { completeRetryBaseMs: 10 },
+    });
+    const reportsOf = (runId: string) => cp.sent("complete").filter((body) => JSON.stringify(body).includes(runId));
+    await until(() => expect(reportsOf("run_503")).toHaveLength(7));
+    expect(reportsOf("run_400")).toHaveLength(1);
+  }, 30_000);
+});
+
+describe("the lease of a run", () => {
+  // Renewal ran on a fixed 30 s interval and ignored the TTL the control plane granted, so a
+  // 15 s lease lapsed mid-stage.
+  // @spec INV-DISPATCH-013
+  it("is renewed within a third of the time the control plane grants", async () => {
+    const { operations } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: (flow, machine) => Effect.andThen(Effect.sleep("1500 millis"), finished(flow, machine)),
+      // Renewals must come at least every 100 ms.
+      answers: (operation) => (operation === "renew-lease" ? { body: { renewed: true, leaseTtlSec: 0.3 } } : undefined),
+    });
+    await until(() => expect(operations()).toContain("finish-run"));
+    const during = operations().slice(operations().indexOf("claim"), operations().indexOf("finish-run"));
+    expect(during.filter((operation) => operation === "renew-lease").length).toBeGreaterThanOrEqual(8);
+  }, 30_000);
+
+  // The renew reply gains cancelRequested once a run's cancellation is requested. The worker
+  // stops the step (its agent CLI included) and reports the cancellation for its attempt.
+  // @spec INV-DISPATCH-005
+  it("brings a cancellation, which stops the agent CLI and is reported", async () => {
+    const claude = fakeClaude("cat > /dev/null", "sleep 30");
+    const { cp } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: asksAnAgent,
+      answers: (operation) => (operation === "renew-lease" ? { body: { renewed: true, leaseTtlSec: 60, cancelRequested: claude.isUp() } } : undefined),
+      options: { leaseRenewIntervalMs: 50 },
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    const pid = claude.pid();
+    await vi.waitFor(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", attempt: 2, ok: false, errorSignature: "cancel_requested" }]), { timeout: 5_000 });
+    expect(isAlive(pid)).toBe(false);
+  }, 30_000);
+});

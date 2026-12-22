@@ -6,8 +6,8 @@
 
 ## Problem Definition
 
-Factorify runs factories as durable runs, modelled on Temporal: a run row in factory_runs, stages
-executed by studio workers under leases, a workflow journal, durable signals, human approval gates,
+Factorify runs factories as durable runs, modelled on Temporal: a run row in factory_runs, steps
+carried out by studio workers under leases, a workflow journal, durable signals, human approval gates,
 child runs and durable clocks. A gap analysis against Temporal's durable-execution guarantees
 (classification: 45 catalogue items, 4 enforced and tested, 26 partial, 12 missing, 3 not applicable)
 found that the run lifecycle has no declared state machine, terminal states are not final, state
@@ -20,14 +20,14 @@ Concrete failures today:
   (settleRunVerdict in control-plane-runs.ts has no status guard).
 - A crash between commit and emit loses the run_passed, run_claimed or run_resumed event, because
   every use case emits after its transaction.
-- An approval rewind re-queues the run but leaves the rewound stages' journal results in place, so a
-  replayed activity returns the stale result.
-- runDurableActivity is last-writer-wins: two concurrent executions overwrite each other's result.
+- An approval rewind re-queues the run but leaves the rewound steps' journal results in place, so a
+  replayed step returns the stale result.
+- The journal is last-writer-wins: two concurrent executions overwrite each other's result.
 - Signals sent to a finished run are accepted and buffered forever; two signals in the same
   millisecond have no defined order.
 - A child that ends by approval, cancel or dead-letter never settles its parent's child_workflow
   activity, and a parent that finishes leaves its children running.
-- Resume reads the live factories.stages_json, so a factory edit changes the path of in-flight runs,
+- Resume reads the factory as it is now, so a factory edit changes the path of in-flight runs,
   and an unknown fromStage is queued without complaint.
 
 This document covers the run lifecycle, journal, signals, approvals, child runs, cancellation,
@@ -67,22 +67,23 @@ adapters and own no invariant.
 - packages/domains/factory-runs/src/control-plane-runs.ts: settleRunVerdict, markRunPassed,
   holdRunForReview, wakeHeldRun, wakeSleepingRun, cancelActiveRuns and insertQueuedRootRun call
   transitionRun or pin the definition (INV-DUR-002, INV-DUR-006).
-- packages/domains/factory-runs/src/run-version-pin.ts (new): pinFactoryDefinition(db, factoryId)
-  returns { factoryVersion, stagesSha256, stageIds } for manifest_json; pinnedStageIds(manifestJson)
-  reads them back (INV-DUR-006).
+- packages/domains/factory-runs/src/run-version-pin.ts (new): pinRunManifest adds
+  { factoryVersion, workflow: { name, version } } to a new run's manifest_json;
+  pinnedWorkflow(manifestJson) reads the workflow back (INV-DUR-006).
 - packages/domains/factory-runs/src/run-cancellation.ts (new): requestRunCancel, terminateRun,
   pendingCancelRequest (INV-DUR-007..009). A cancel request on a running run is a workflow_signals row
   with the reserved name "__cancel", status delivered, sender = actor, note = reason; user signals may
   not use the "__" prefix.
 - packages/domains/factory-runs/src/run-timeouts.ts (new): timeOutExpiredRuns(db, { now, batchSize }), over each run's own execution_timeout_sec
   (INV-DUR-010). The task-dispatch maintenance sweep calls it.
-- packages/domains/factory-runs/src/durable-workflow.ts: signals, approval gates, journal and clocks
-  (INV-DUR-011..021).
+- packages/domains/factory-runs/src/durable-workflow.ts (signals and clocks), approval-gates.ts
+  (reviews), run-entries.ts (the journal) and run-reset.ts (what going back forgets):
+  INV-DUR-011..021.
 - packages/domains/factory-runs/src/run-hierarchy.ts: spawnChildRun (the transactional body moved out
   of queues-andon.ts spawnChildWorkflow), settleChildActivity, applyParentClosePolicy, upsertActivity
   (INV-DUR-022..028).
 - packages/application/src/control-plane/workflow-engine.ts: resumeRunFromStage validates the target
-  against the pinned stage list and records the reset in its transaction (INV-DUR-005).
+  against the steps in the run's journal and records the reset in its transaction (INV-DUR-005).
 - packages/application/src/control-plane/use-cases/run-control.ts (new): runs.cancel
   (POST /v1/runs/:runId/cancel) and runs.terminate (POST /v1/runs/:runId/terminate), operator auth,
   registered in use-cases/index.ts.
@@ -142,8 +143,8 @@ workflow_signals.status keeps its Drizzle enum (waiting, delivered, consumed, ti
 request uses delivered, and a request consumed by the transition to cancelled uses consumed.
 
 ## manifest_json keys (no column)
-- factoryVersion, stagesSha256, stageIds: written at creation by every creator (push, schedule,
-  webhook, child spawn) through pinFactoryDefinition (INV-DUR-006).
+- factoryVersion, workflow { name, version }: written at creation by every creator (push, schedule,
+  webhook, child spawn) through pinRunManifest (INV-DUR-006).
 - parentClosePolicy on a child run: terminate | request_cancel | abandon (INV-DUR-026).
 
 ## Event rows (factory_events, existing table)
@@ -161,8 +162,8 @@ because consumers already tolerate new types.
 | INV-DUR-002 | While a run is in a terminal status (passed, failed, rejected, cancelled, terminated, timed_out), the control plane shall refuse every run-row write other than a reset: settleRunVerdict, markRunPassed, holdRunForReview, wakeHeldRun and wakeSleepingRun change nothing and report a conflict. (run-lifecycle) | integration_test | packages/domains/factory-runs/src/run-state-machine.test.ts |
 | INV-DUR-003 | When transitionRun commits a status change, the control plane shall have inserted exactly one factory_events row for that transition (fromStatus, toStatus, kind, attempt, actor) in the same transaction, so a rolled-back transition leaves no event and a committed one always has its event; a run's events read in append order match the order of its transitions. (run-lifecycle) | integration_test | packages/domains/factory-runs/src/run-state-machine.test.ts |
 | INV-DUR-004 | The codebase shall contain no SQL or Drizzle write to factory_runs.status outside packages/domains/factory-runs/src/run-state-machine.ts, apart from an allowlist that starts with today's writers and only shrinks. (run-lifecycle) | linter | packages/domains/factory-runs/src/run-status-writers.test.ts |
-| INV-DUR-005 | When an operator resumes a run from a stage, the control plane shall refuse a stage that is not in the run's pinned stage list with bad_request and write nothing, and otherwise shall, in the same transaction as the reset to queued, record a run_reset event naming the previous status, previous stage, target stage, mode, actor and the journal keys it invalidated. (run-lifecycle) | integration_test | packages/application/src/control-plane/workflow-engine.test.ts |
-| INV-DUR-006 | When a run is created (queue push, schedule, webhook or child spawn), the control plane shall store the factory version, stages hash and ordered stage ids in its manifest_json, and resume, rewind and downstream invalidation shall use that pinned list even after the factory's stages_json changes. (run-lifecycle) | integration_test | packages/domains/factory-runs/src/run-version-pin.test.ts |
+| INV-DUR-005 | When an operator resumes a run, the control plane shall refuse a named step that the run's journal does not have with bad_request and write nothing, and otherwise shall, in the same transaction as the reset to queued, record a run_reset event naming the previous status, previous step, target step, mode, actor and the journal keys it invalidated; a resume that names no step shall go back to the entries that failed and to nothing else. (run-lifecycle) | integration_test | packages/application/src/control-plane/workflow-engine.test.ts |
+| INV-DUR-006 | When a run is created (queue push, schedule, webhook or child spawn), the control plane shall store the factory version and the name and version of the factory's workflow in its manifest_json, and claims, resumes and rewinds shall keep the run to that workflow even after the factory names another. (run-lifecycle) | integration_test | packages/domains/factory-runs/src/run-version-pin.test.ts |
 | INV-DUR-007 | When an operator cancels a run that is queued, sleeping, paused or waiting-human-review, the control plane shall transition it to cancelled at once; when the run is running, it shall record one durable cancel request (a delivered __cancel signal with actor and reason) and leave the lease in place, and a later completion of that attempt shall end the run cancelled, not passed or failed; signals sent by clients may not use the reserved __ prefix. (cancellation) | integration_test | packages/domains/factory-runs/src/run-cancellation.test.ts |
 | INV-DUR-008 | When a run is cancelled or terminated, the control plane shall, in the same transaction, mark its scheduled and running run_activities cancelled and request cancellation of every open child run, recursively to MAX_WORKFLOW_DEPTH. (cancellation) | integration_test | packages/domains/factory-runs/src/run-cancellation.test.ts |
 | INV-DUR-009 | When an operator terminates a run that is not terminal, the control plane shall transition it to terminated immediately, clear its lease, and record the reason and actor in the run event and the audit log; a later completion from the former holder shall be refused with conflict while its spend is still recorded once. (cancellation) | integration_test | packages/domains/factory-runs/src/run-cancellation.test.ts |
@@ -173,14 +174,14 @@ because consumers already tolerate new types.
 | INV-DUR-014 | When a worker awaits a signal, the control plane shall accept it only from the worker that holds the run's unexpired lease and names the run's current attempt (a lease past lease_expires_at is not held, even before the reaper releases the run), and shall refuse any other caller with conflict without consuming a signal. (signals) | integration_test | packages/application/src/control-plane/use-cases/workflow-signals.test.ts |
 | INV-DUR-015 | If a signal's payload exceeds the configured maximum size, or the run already holds the configured maximum of open (waiting or delivered) signals, then the control plane shall refuse the signal with payload_too_large and store nothing. (signals) | integration_test | packages/domains/factory-runs/src/durable-signals.test.ts |
 | INV-DUR-016 | When an approval gate is entered, the control plane shall accept it only for a run in running status and shall refuse a run in any other status with conflict, creating no gate and no waiter. (approvals) | integration_test | packages/domains/factory-runs/src/durable-approvals.test.ts |
-| INV-DUR-017 | When a reviewer decides a pending gate whose run is no longer waiting-human-review, the control plane shall mark the gate superseded, refuse the decision with conflict, and leave the run and annotations unchanged. (approvals) | integration_test | packages/domains/factory-runs/src/durable-approvals.test.ts |
-| INV-DUR-018 | When a reviewer rewinds a run, the control plane shall refuse a rewindToStage outside the run's pinned stage list with bad_request and change nothing, and otherwise shall invalidate the journal results of that stage and every later stage in the same transaction, as resume does. (approvals) | integration_test | packages/domains/factory-runs/src/durable-approvals.test.ts |
-| INV-DUR-019 | When runDurableActivity completes for an idempotency key that already holds a completed result, the control plane shall keep the first result_json unchanged and return the stored value, so concurrent or repeated executions never overwrite a journalled result. (journal) | integration_test | packages/domains/factory-runs/src/durable-journal.test.ts |
-| INV-DUR-020 | When stage results are invalidated (resume or rewind), the control plane shall mark the journal rows invalidated and keep them, re-keyed so the original idempotency key is free, and runDurableActivity shall ignore invalidated rows; no code path other than retention shall DELETE from workflow_journal. (journal) | integration_test | packages/domains/factory-runs/src/durable-journal.test.ts |
-| INV-DUR-021 | When the clock sweep runs at an injected time now, it shall wake only runs that are sleeping and whose clock wake_at is at or before now, and shall mark a due clock whose run is no longer sleeping as retired so it is not scanned again. (journal) | integration_test | packages/domains/factory-runs/src/durable-journal.test.ts |
+| INV-DUR-017 | When a reviewer decides a pending gate whose run is no longer waiting-human-review, the control plane shall mark the gate superseded, refuse the decision with conflict, and leave the run and annotations unchanged; when a run that waits for several things moves on because one was answered, its other pending gates shall be superseded in the same transaction, and a review the workflow still needs shall get a new gate. (approvals) | integration_test | packages/domains/factory-runs/src/durable-approvals.test.ts |
+| INV-DUR-018 | When a reviewer rewinds a run, the control plane shall refuse a rewindToStage that names no step in the run's journal with bad_request and change nothing, and otherwise shall forget that step and every entry that started after it finished in the same transaction, as resume does. (approvals) | integration_test | packages/domains/factory-runs/src/durable-approvals.test.ts |
+| INV-DUR-019 | When a journal entry that has finished is finished again, the control plane shall keep the first result_json unchanged and answer with the stored one, so concurrent or repeated executions never overwrite a journalled result. (journal) | integration_test | packages/domains/factory-runs/src/durable-journal.test.ts |
+| INV-DUR-020 | When entries are forgotten (resume or rewind), the control plane shall mark their journal rows invalidated and keep them, re-keyed so the original idempotency key is free, and a replay shall ignore invalidated rows; no code path other than retention shall DELETE from workflow_journal. (journal) | integration_test | packages/domains/factory-runs/src/durable-journal.test.ts |
+| INV-DUR-021 | When the clock sweep runs at an injected time now, it shall finish only the timers whose wake_at is at or before now, and shall wake a run only when it was put down for that timer; a due clock whose run no longer waits for it shall be marked so that it is not scanned again. (journal) | integration_test | packages/domains/factory-runs/src/durable-journal.test.ts |
 | INV-DUR-022 | If spawning a child would exceed MAX_WORKFLOW_DEPTH or the configured maximum number of children per parent run, then the control plane shall refuse the spawn with bad_request and create no run and no activity. (child-runs) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
 | INV-DUR-023 | If a child is spawned under a parent run that is in a terminal status, then the control plane shall refuse it with conflict and create nothing. (child-runs) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
-| INV-DUR-024 | When a child spawn repeats an earlier spawn (the same child runId with the same input, or, without a runId, the same parent, parent stage and input hash), the control plane shall return the existing child and its activity and create nothing; the same runId with different input shall be a conflict. (child-runs) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
+| INV-DUR-024 | When a child spawn repeats an earlier spawn (the same child runId with the same input, or, without a runId, the same parent, parent step and input hash), the control plane shall return the existing child and its activity and create nothing; the same runId with different input shall be a conflict. Each start of a workflow's child entry names a runId of its own, so an entry started again after a rewind gets a new child. (child-runs) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
 | INV-DUR-025 | When a child run reaches any terminal status (worker completion, approval, rejection, cancel, termination, timeout or dead-letter), the control plane shall settle its parent's child_workflow activity in the same transaction, exactly once: settleChildActivity changes only an activity that is not yet finished. (child-runs) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
 | INV-DUR-026 | When a parent run reaches a terminal status, the control plane shall apply each open child's parentClosePolicy in the same transaction: terminate ends it terminated, request_cancel applies INV-DUR-007, abandon leaves it running; a child spawned without a policy gets the configured default. (child-runs) | integration_test | packages/domains/factory-runs/src/child-runs.test.ts |
 | INV-DUR-027 | If an activity write targets a run_activities row that is already completed, failed, cancelled or timed_out, then the control plane shall refuse it with conflict and leave the row unchanged. (activities) | integration_test | packages/domains/factory-runs/src/run-activities.test.ts |
@@ -193,8 +194,8 @@ because consumers already tolerate new types.
 | - | A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017. | - |
 | - | The control plane crashes after commit and before emit, so the event log misses a transition. Prevented by INV-DUR-003. | - |
 | - | Two writers race on one run (approval and cancel, completion and terminate): the loser's conditional update matches no row and reports conflict (INV-DUR-001). | - |
-| - | A rewound or resumed stage replays a stale memoised result. Prevented by INV-DUR-018 and INV-DUR-020. | - |
-| - | A factory edit while runs are in flight changes their stage list. Prevented by INV-DUR-006. | - |
+| - | A rewound or resumed step replays a stale saved result. Prevented by INV-DUR-018 and INV-DUR-020. | - |
+| - | A factory edit while runs are in flight changes the workflow they carry out. Prevented by INV-DUR-006. | - |
 | - | An operator cancels a running run but the worker is gone: the lease expires and task-dispatch INV-DISPATCH-004 ends it cancelled instead of requeueing it. | - |
 | - | A client retries a signal after a timeout and the run receives it twice. Prevented by INV-DUR-013. | - |
 | - | A child dead-letters and its parent waits on the child activity forever. Prevented by INV-DUR-025. | - |
@@ -208,8 +209,8 @@ because consumers already tolerate new types.
 | - | Two signals of one name sent in the same millisecond are consumed in send order (rowid tiebreak). |
 | - | A cancel request arrives after the worker has already reported completion in the same second: the completion transaction wins if it commits first (run passed or failed, cancel refused as terminal); otherwise the run ends cancelled. |
 | - | Terminate on a run already terminal is a conflict, not a second event. |
-| - | Resume of a passed run with invalidateDownstream false invalidates nothing but still records run_reset. |
-| - | A factory deleted after a run was created: the pinned stage list still governs resume. |
+| - | Resume of a passed run with invalidateDownstream false forgets the named step alone and still records run_reset. |
+| - | A factory deleted after a run was created: its journal and its pinned workflow still govern resume. |
 | - | A runs.cancel of a waiting-human-review run supersedes its pending gates and times out their waiters in the same transaction. |
 | - | Parent-close with request_cancel on a queued child cancels it at once; on a running child it records a cancel request. |
 | - | Recursive propagation stops at MAX_WORKFLOW_DEPTH and never loops on a corrupted parent link (visited set). |
@@ -257,7 +258,7 @@ mock:
 | INV-DUR-001..003 | packages/domains/factory-runs/src/run-state-machine.test.ts | every illegal pair in the transition table returns conflict and the row and event log are unchanged; a thrown error inside the transaction leaves neither row change nor event |
 | INV-DUR-004 | packages/domains/factory-runs/src/run-status-writers.test.ts | scanning packages/** and apps/** finds no status write outside the allowlist |
 | INV-DUR-005 | packages/application/src/control-plane/workflow-engine.test.ts | unknown fromStage writes nothing; run_reset payload lists invalidated keys |
-| INV-DUR-006 | packages/domains/factory-runs/src/run-version-pin.test.ts | editing stages_json after creation leaves resume on the pinned list |
+| INV-DUR-006 | packages/domains/factory-runs/src/run-version-pin.test.ts | naming another workflow after creation leaves the run on its own |
 | INV-DUR-007..009 | packages/domains/factory-runs/src/run-cancellation.test.ts | queued run cancels at once; running run gets one __cancel request; propagation reaches grandchildren and activities |
 | INV-DUR-010 | packages/domains/factory-runs/src/run-timeouts.test.ts | runs older than max open time end timed_out; younger and terminal runs untouched |
 | INV-DUR-011..013, 015 | packages/domains/factory-runs/src/durable-signals.test.ts | equal-timestamp order, request-id dedupe, bounds |

@@ -23,7 +23,7 @@ const reported = (messageId: string, filename: string, imports: ReadonlyArray<st
 new RuleTester({ cwd: root }).run("import-boundaries", rule, {
   valid: [
     { filename: domain, code: "import { makeAudit } from '@tx-agent-kit/audit'; import { queues } from './schema';" },
-    { filename: domain, code: "import { workers } from '@tx-agent-kit/hosts/schema'; import { StagePlan } from '@tx-agent-kit/factories/api';" },
+    { filename: domain, code: "import { workers } from '@tx-agent-kit/hosts/schema'; import { WebhookTrigger } from '@tx-agent-kit/factories/api';" },
     { filename: domain, code: "import { describeSqliteFailure } from '@tx-agent-kit/runtime';" },
     { filename: domainTest, code: "import { rowBuilder } from '@tx-agent-kit/testing'; import { createWorkersFactory } from '@tx-agent-kit/hosts/testing'; import { seed } from './testing';" },
     { filename: resolve(root, "packages/domains/queues/src/testing.ts"), code: "import { rowBuilder } from '@tx-agent-kit/testing';" },
@@ -49,16 +49,16 @@ new RuleTester({ cwd: root }).run("import-boundaries", rule, {
   invalid: [
     ...reported("domain", app, [
       "import { putR2Buffer } from '@tx-agent-kit/factory-runs';",
-      "import type { StagePlan } from '@tx-agent-kit/factories/api';",
+      "import type { WebhookTrigger } from '@tx-agent-kit/factories/api';",
       "export { queues } from '@tx-agent-kit/queues/schema';",
       "const agents = import('@tx-agent-kit/agents');",
       "import { queues } from '../../../packages/domains/queues/src/schema';",
     ]),
     ...reported("domain", appTest, ["import { makeAudit } from '@tx-agent-kit/audit';"]),
-    ...reported("domain", browser, ["import { StagePlan } from '@tx-agent-kit/factories/api';"]),
+    ...reported("domain", browser, ["import { WebhookTrigger } from '@tx-agent-kit/factories/api';"]),
     ...reported("domain", worker, [
       "import { putR2Buffer } from '@tx-agent-kit/factory-runs';",
-      "import type { StagePlan } from '@tx-agent-kit/factories/api';",
+      "import type { WebhookTrigger } from '@tx-agent-kit/factories/api';",
       "import { queues } from '../../domains/queues/src/schema';",
     ]),
     ...reported("store", worker, [

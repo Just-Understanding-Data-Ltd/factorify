@@ -16,7 +16,6 @@ import { cn } from "@wb/lib/utils";
 export const SignalModalStateSchema = Schema.Struct({
   open: Schema.Boolean,
   signalName: Schema.String,
-  stageId: Schema.String,
   payloadJson: Schema.String,
   note: Schema.String,
   wakeRun: Schema.Boolean,
@@ -28,7 +27,6 @@ export type SignalModalState = typeof SignalModalStateSchema.Type;
 export const initialSignalModalState: SignalModalState = {
   open: false,
   signalName: "human_approval",
-  stageId: "",
   payloadJson: JSON.stringify({ decision: "approved", reviewer: "operator" }, null, 2),
   note: "",
   wakeRun: true,
@@ -36,7 +34,7 @@ export const initialSignalModalState: SignalModalState = {
   error: null,
 };
 
-export interface SignalPreset {
+interface SignalPreset {
   readonly id: string;
   readonly label: string;
   readonly signalName: string;
@@ -47,50 +45,18 @@ export interface SignalPreset {
 const rewindPayload = (rewindToStage: string): string =>
   JSON.stringify({ decision: "rewind", reviewer: "operator", rewindToStage }, null, 2);
 
-export const SIGNAL_PRESETS: ReadonlyArray<SignalPreset> = [
-  {
-    id: "approve",
-    label: "human_approval (approve)",
-    signalName: "human_approval",
-    payloadJson: JSON.stringify({ decision: "approved", reviewer: "operator" }, null, 2),
-    wakeRun: true,
-  },
-  {
-    id: "rewind",
-    label: "human_approval (rewind)",
-    signalName: "human_approval",
-    payloadJson: rewindPayload("build"),
-    wakeRun: true,
-  },
-  {
-    id: "override",
-    label: "override_params",
-    signalName: "override_params",
-    payloadJson: JSON.stringify({ temperature: 0.4 }, null, 2),
-    wakeRun: false,
-  },
-  {
-    id: "feedback",
-    label: "inject_feedback",
-    signalName: "inject_feedback",
-    payloadJson: JSON.stringify({ feedback: "Tighten opening pacing under 2.5s" }, null, 2),
-    wakeRun: false,
-  },
-  {
-    id: "pause",
-    label: "pause_after_stage",
-    signalName: "pause_after_stage",
-    payloadJson: JSON.stringify({ reason: "Operator inspection" }, null, 2),
-    wakeRun: false,
-  },
-];
+const APPROVE: SignalPreset = {
+  id: "approve",
+  label: "human_approval (approve)",
+  signalName: "human_approval",
+  payloadJson: JSON.stringify({ decision: "approved", reviewer: "operator" }, null, 2),
+  wakeRun: true,
+};
 
-const APPROVE = SIGNAL_PRESETS.filter((preset) => preset.id === "approve");
-
-/** What a typed workflow's run can be sent: each signal it waits for, and an approval when it waits for a review. */
+/** What a run can be sent: each signal it waits for, and an approval when it waits for a review. */
 export const entrySignalPresets = ({ awaited, awaitsReview }: EntrySignals): ReadonlyArray<SignalPreset> => [
   ...awaited.map((name) => ({ id: `signal:${name}`, label: name, signalName: name, payloadJson: "{}", wakeRun: true })),
-  ...(awaitsReview ? APPROVE : []),
+  ...(awaitsReview ? [APPROVE] : []),
 ];
 
 /** The draft to open the form with: the first signal the run waits for, unless something was typed already. */
@@ -118,12 +84,11 @@ export const SendSignalModal = <Msg>(
     readonly runId: string;
     readonly state: SignalModalState;
     readonly signals: ReadonlyArray<WorkflowSignalRow>;
-    /** For a typed workflow's run: what it waits for, and where a review may send it back to. */
-    readonly entrySignals?: EntrySignals | undefined;
+    /** What the run waits for, and where a review may send it back to. */
+    readonly entrySignals: EntrySignals;
     readonly onClose: Msg;
     readonly onSelectPreset: (signalName: string, payloadJson: string, wakeRun: boolean) => Msg;
     readonly onSignalNameInput: (value: string) => Msg;
-    readonly onStageInput: (value: string) => Msg;
     readonly onPayloadInput: (value: string) => Msg;
     readonly onNoteInput: (value: string) => Msg;
     readonly onToggleWakeRun: Msg;
@@ -132,7 +97,7 @@ export const SendSignalModal = <Msg>(
 ) => {
   if (!opts.state.open) return null;
   const { entrySignals } = opts;
-  const presets = entrySignals ? entrySignalPresets(entrySignals) : SIGNAL_PRESETS;
+  const presets = entrySignalPresets(entrySignals);
 
   let jsonError: string | null = null;
   if (opts.state.payloadJson.trim().length > 0) {
@@ -145,21 +110,21 @@ export const SendSignalModal = <Msg>(
 
   return FormModal(h, {
     open: opts.state.open,
-    title: "Send Workflow Signal",
-    subtitle: `DurableDeferred · ${opts.runId}`,
+    title: "Send a signal",
+    subtitle: opts.runId,
     icon: WavesIcon,
     dataTestId: "data-signal-modal",
     maxWidthClass: "max-w-xl",
     onClose: opts.onClose,
     body: h.div.class("space-y-4").children(
           h.p.class("text-xs text-muted-foreground leading-relaxed").children(
-            "Signals deliver durable JSON payloads to running or suspended workflows via effect/workflow DurableDeferred. Human approvals are a typed human_approval signal.",
+            "A signal gives a run something it waits for, as JSON. One sent early is kept until the run asks for it. A review is answered with human_approval.",
           ),
 
           // Quick Presets
           h.div.class("space-y-1.5").children(
             h.div.class("text-[10px] uppercase tracking-wider text-muted-foreground font-medium").children(
-              entrySignals ? (presets.length === 0 ? "This run waits for no signal" : "This run waits for") : "Signal Presets",
+              presets.length === 0 ? "This run waits for no signal" : "This run waits for",
             ),
             h.div.class("flex flex-wrap gap-1.5").children(
               presets.map((preset) =>
@@ -188,33 +153,24 @@ export const SendSignalModal = <Msg>(
                 class: "h-8 font-mono text-xs bg-zinc-950",
                 props: { value: opts.state.signalName },
                 onUpdate: ({ value }) => opts.onSignalNameInput(value),
-              }).attr("placeholder", "human_approval or custom_signal"),
+              }).attr("placeholder", "The name the workflow waits for"),
             ),
-            entrySignals
-              ? entrySignals.awaitsReview
-                ? h.div.class("space-y-1").children(
-                    h.label.class("text-[11px] text-muted-foreground font-medium").children("Or rewind to"),
-                    NativeSelect(h, {
-                      size: "sm",
-                      class: "w-full font-mono text-xs",
-                      value: parseJsonSafe(RewindPayloadSchema, opts.state.payloadJson, {}).rewindToStage ?? "",
-                      onChange: ({ value }) => opts.onSelectPreset("human_approval", rewindPayload(value), true),
-                    })
-                      .attr("aria-label", "Rewind to")
-                      .children(
-                        NativeSelectOption(h).attr("value", "").children("Pick a finished entry"),
-                        entrySignals.rewindTo.map((name) => NativeSelectOption(h).key(name).attr("value", name).children(name)),
-                      ),
-                  )
-                : null
-              : h.div.class("space-y-1").children(
-                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Stage ID (optional)"),
-                  Input(h, {
-                    class: "h-8 font-mono text-xs bg-zinc-950",
-                    props: { value: opts.state.stageId },
-                    onUpdate: ({ value }) => opts.onStageInput(value),
-                  }).attr("placeholder", "e.g. build, publish"),
-                ),
+            entrySignals.awaitsReview
+              ? h.div.class("space-y-1").children(
+                  h.label.class("text-[11px] text-muted-foreground font-medium").children("Or rewind to"),
+                  NativeSelect(h, {
+                    size: "sm",
+                    class: "w-full font-mono text-xs",
+                    value: parseJsonSafe(RewindPayloadSchema, opts.state.payloadJson, {}).rewindToStage ?? "",
+                    onChange: ({ value }) => opts.onSelectPreset("human_approval", rewindPayload(value), true),
+                  })
+                    .attr("aria-label", "Rewind to")
+                    .children(
+                      NativeSelectOption(h).attr("value", "").children("Pick a finished entry"),
+                      entrySignals.rewindTo.map((name) => NativeSelectOption(h).key(name).attr("value", name).children(name)),
+                    ),
+                )
+              : null,
           ),
 
           h.div.class("space-y-1").children(
@@ -244,7 +200,7 @@ export const SendSignalModal = <Msg>(
               .prop("checked", opts.state.wakeRun)
               .class("accent-sky-500 rounded")
               .on("change", () => opts.onToggleWakeRun),
-            h.span.children("Wake workflow run if paused or waiting for review"),
+            h.span.children("Wake the run if it is paused or waits for a review"),
           ),
 
           opts.state.error

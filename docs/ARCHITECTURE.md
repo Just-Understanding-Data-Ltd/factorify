@@ -15,7 +15,7 @@ packages/media/core       What can be asked of a model that makes images, video 
 packages/media/<provider> One provider: its models as data, and the calls to its API
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults
-packages/worker           Claims runs and carries out their workflows and stages; it speaks HTTP to the control plane
+packages/worker           Claims runs and carries out their workflows; it speaks HTTP to the control plane
 packages/providers/<name> One agent each, behind the contract in packages/providers/core
 packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests

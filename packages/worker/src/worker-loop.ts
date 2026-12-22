@@ -1,30 +1,25 @@
 /** The worker itself: it registers, claims runs, keeps their leases, and reports how they went. */
-import { existsSync, rmSync } from "node:fs";
 import { Deferred, Effect, Schedule } from "effect";
 import { type ControlPlaneClient, makeControlPlaneClient } from "./client";
 import {
   abortedAttemptReport,
   type AttemptAbortReason,
-  isPlannedRun,
   isRetryableStatus,
   type Lane,
   leaseRenewalAbort,
   nextRenewDelayMs,
-  pinnedWorkflow,
   shutdownBudget,
-  summarizeProbedItems,
 } from "@tx-agent-kit/application/control-plane/worker";
-import { DEFAULT_AGENT_WORKSPACE_ROOT, tryExecutePendingAgentTurn } from "./agent-bridge";
+import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import { createWorkerOAuthManager } from "./oauth-driver";
-import { type ExecutionOutcome, executeClaimedRun, failRunOnDefect, type WorkerRuntimeConfig } from "./executors";
+import type { ExecutionOutcome, WorkerRuntimeConfig } from "./runtime-config";
 import { SCRATCH_MAX_AGE_MS, sweepStaleScratch } from "./scratch-sweep";
 import { makeLaneKeeper } from "./lane-keeper";
-import { runPlannedStages } from "./planned-run";
 import { runWorkflow, type WorkflowRegistry } from "@tx-agent-kit/sdk/engine";
 import { makeHostLoadReader } from "./telemetry";
-import { type AttemptResult, runWorkflowAttempt } from "./workflow-run";
+import { runWorkflowAttempt } from "./workflow-run";
 
-/** How long a workflow run may keep the next claim waiting for its first step to take its lanes. */
+/** How long a run may keep the next claim waiting for its first step to take its lanes. */
 const PLACING_TIMEOUT_MS = 1_000;
 
 const NO_WORKFLOWS: WorkflowRegistry = { keys: [], find: () => undefined };
@@ -46,8 +41,6 @@ export interface StudioWorkerOptions {
   readonly pollIntervalMs: number;
   readonly heartbeatIntervalMs: number;
   readonly runtime: WorkerRuntimeConfig;
-  /** False on a worker that cannot publish a run made without a stage plan (no R2). */
-  readonly unplannedRuns?: boolean;
   /** How long stop() lets in-flight jobs finish before aborting them (at most what shutdownBudget allows). */
   readonly shutdownGraceMs?: number;
   /** How often a held lease is renewed (default 30 s); never less often than a third of the granted TTL. */
@@ -152,8 +145,8 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           times: 6,
           while: (err) => isRetryableStatus(err.status),
         }),
-        Effect.as("ok" as const),
-        Effect.catch((err) => Effect.succeed(isRetryableStatus(err.status) ? ("transient" as const) : ("terminal" as const))),
+        // Refused for good, or out of reach for too long: the lease runs out and the control plane decides.
+        Effect.ignore,
       );
 
     const pollOnce = (): Effect.Effect<void> => {
@@ -168,7 +161,6 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
         if (!settled) claiming = false;
         settled = true;
       };
-      let releaseLane = (): void => undefined;
       // The lease is renewed from claim until completion settles, so a slow or briefly
       // unreachable control plane cannot let it expire while a finished job is being reported.
       let renewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -180,17 +172,10 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       let gotWork = false;
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
       return Effect.gen(function* () {
-        // A run without a stage plan is made by the render path, so it needs a render slot. The steps
-        // of a typed workflow take their own lanes.
-        const claim = yield* lanes.take(
-          (available) =>
-            client
-              .claim({ available, plannedOnly: opts.unplannedRuns === false || !available.includes("render") })
-              .pipe(Effect.catch(() => Effect.succeed({ job: null, spendLimits: undefined }))),
-          ({ job }) => (job && !isPlannedRun(job.manifest_json) && !pinnedWorkflow(job.manifest_json) ? ["render"] : []),
+        // The run itself holds no lane: its steps take their own.
+        const claimed = yield* lanes.askWithRoom((available) =>
+          client.claim({ available }).pipe(Effect.catch(() => Effect.succeed({ job: null, spendLimits: undefined }))),
         );
-        releaseLane = claim.release;
-        const claimed = claim.given;
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
         gotWork = true;
@@ -203,20 +188,6 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           abortCtrl.abort();
         };
         activeAborts.add(abortAttempt);
-        const typed = pinnedWorkflow(job.manifest_json) !== undefined;
-        const planned = !typed && isPlannedRun(job.manifest_json);
-        // The control plane announces the steps of the others itself.
-        if (!planned && !typed) {
-          claimSettled();
-          yield* client
-            .emitEvent({
-              eventType: "run_stage_started",
-              runId: job.id,
-              factoryId: job.factory_id,
-              stageId: job.current_stage,
-            })
-            .pipe(Effect.ignore);
-        }
 
         // The first renewal goes out at once so the next one is timed from the TTL actually granted.
         let grantedTtlSec: number | undefined;
@@ -248,48 +219,19 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           claimSettled();
           void runPromise(pollOnce());
         };
-        const { spendLimits } = claimed;
-        const work: Effect.Effect<AttemptResult> = typed
-          ? runWorkflowAttempt({
-              run: job,
-              registry: workflows,
-              runWorkflow: opts.runWorkflow ?? runWorkflow,
-              client,
-              runtime: opts.runtime,
-              lanes,
-              signal: abortCtrl.signal,
-              spendLimits,
-              retryBaseMs: opts.completeRetryBaseMs ?? 1000,
-              onPlaced,
-            })
-          : (planned
-              ? runPlannedStages({
-                  run: job,
-                  client,
-                  runtime: opts.runtime,
-                  lanes,
-                  signal: abortCtrl.signal,
-                  spendLimits,
-                  retryBaseMs: opts.completeRetryBaseMs ?? 1000,
-                  onPlaced,
-                })
-              : tryExecutePendingAgentTurn(job, client, { signal: abortCtrl.signal, ...(spendLimits ? { spendLimits } : {}) }).pipe(
-                  Effect.flatMap((agentOutcome) =>
-                    agentOutcome
-                      ? Effect.succeed(agentOutcome)
-                      : executeClaimedRun(job, opts.runtime, {
-                          signal: abortCtrl.signal,
-                          deferWorkDirCleanup: true,
-                          ...(spendLimits ? { spendLimits } : {}),
-                        }),
-                  ),
-                )
-            ).pipe(
-              failRunOnDefect(job.current_stage),
-              Effect.map((outcome) => ({ outcome, owed: [] })),
-            );
-        if (typed) placingTimer = setTimeout(onPlaced, PLACING_TIMEOUT_MS);
-        const { outcome, owed, ended } = yield* work.pipe(
+        placingTimer = setTimeout(onPlaced, PLACING_TIMEOUT_MS);
+        const { outcome, owed, ended } = yield* runWorkflowAttempt({
+          run: job,
+          registry: workflows,
+          runWorkflow: opts.runWorkflow ?? runWorkflow,
+          client,
+          runtime: opts.runtime,
+          lanes,
+          signal: abortCtrl.signal,
+          spendLimits: claimed.spendLimits,
+          retryBaseMs: opts.completeRetryBaseMs ?? 1000,
+          onPlaced,
+        }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               activeAborts.delete(abortAttempt);
@@ -312,9 +254,6 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           const { reason } = aborted;
           // A cancelled attempt still holds its lease: keep it until the cancellation is reported.
           if (reason !== "cancel_requested") stopRenewing();
-          if (outcome?.cleanupDir && existsSync(outcome.cleanupDir)) {
-            rmSync(outcome.cleanupDir, { recursive: true, force: true });
-          }
           const parts = [...(outcome ? [outcome] : []), ...owed];
           if (!parts.some((part) => abortedAttemptReport(attempt, part, reason) !== undefined)) return;
           if (reason === "shutdown") {
@@ -333,77 +272,15 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
           return;
         }
 
-        if (outcome.ok && outcome.artifactUri?.startsWith("r2://")) {
-          yield* client
-            .emitEvent({
-              eventType: "artifact_uploaded_r2",
-              runId: job.id,
-              factoryId: job.factory_id,
-              stageId: outcome.stageId,
-              payload: {
-                bytes: outcome.artifactBytes ?? 0,
-                sha256: outcome.artifactSha256 ?? "",
-              },
-            })
-            .pipe(Effect.ignore);
-        }
-
-        // Report the outcome BEFORE enriching or deleting cleanupDir.
-        const completeResult = yield* completeWithRetry({
-            runId: job.id,
-            attempt: job.attempts,
-            stageId: outcome.stageId,
-            ...(outcome.stageKind ? { stageKind: outcome.stageKind } : {}),
-            ok: outcome.ok,
-            durationMs: outcome.durationMs,
-            ...(outcome.artifactUri ? { artifactUri: outcome.artifactUri } : {}),
-            ...(outcome.artifactSha256 ? { artifactSha256: outcome.artifactSha256 } : {}),
-            ...(outcome.artifactMimeType ? { artifactMimeType: outcome.artifactMimeType } : {}),
-            ...(outcome.artifactBytes !== undefined ? { artifactBytes: outcome.artifactBytes } : {}),
-            ...(outcome.costMillicents !== undefined ? { costMillicents: outcome.costMillicents } : {}),
-            ...(outcome.providerId ? { providerId: outcome.providerId } : {}),
-            ...(outcome.rubricScore0to100 !== undefined ? { rubricScore0to100: outcome.rubricScore0to100 } : {}),
-            ...(outcome.blockerCount !== undefined ? { blockerCount: outcome.blockerCount } : {}),
-            ...(outcome.errorSignature ? { errorSignature: outcome.errorSignature } : {}),
-            ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}),
-            ...(outcome.retryable ? { retryable: true } : {}),
-          }).pipe(Effect.ensuring(Effect.sync(stopRenewing)));
+        yield* completeWithRetry({ runId: job.id, attempt: job.attempts, ...outcome }).pipe(Effect.ensuring(Effect.sync(stopRenewing)));
         yield* reportOwed("lease_lost", owed);
-
-        // Only persist probe enrichment when complete() succeeded so lease-lost workers never overwrite a new lease-holder
-        if (completeResult === "ok" && outcome.ok && outcome.probedItems && outcome.probedItems.length > 0) {
-          const summary = summarizeProbedItems(outcome.probedItems);
-          yield* client
-            .upsertEnrichment(job.id, {
-              enricherId: "core-media-probe",
-              ...(outcome.artifactSha256 ? { artifactSha256: outcome.artifactSha256 } : {}),
-              tags: [...summary.mediaKinds, ...summary.aspectRatios],
-              itemsJson: JSON.stringify(outcome.probedItems),
-              featuresJson: JSON.stringify(summary),
-            })
-            .pipe(Effect.ignore);
-        }
-
-        // Clean up scratch on an accepted or finally refused completion; preserve it on a transient failure
-        if (completeResult !== "transient" && outcome.cleanupDir && existsSync(outcome.cleanupDir)) {
-          rmSync(outcome.cleanupDir, { recursive: true, force: true });
-          yield* client
-            .emitEvent({
-              eventType: "intermediate_evicted",
-              runId: job.id,
-              factoryId: job.factory_id,
-              stageId: outcome.stageId,
-            })
-            .pipe(Effect.ignore);
-        }
       }).pipe(
-        // Backstop for errors after the outcome (scratch cleanup): log, never exit the worker.
+        // Whatever breaks outside the workflow is logged: it must never end the worker.
         Effect.catchDefect((defect) => Effect.logError("Studio worker job step failed unexpectedly", String(defect))),
         Effect.ensuring(
           Effect.sync(() => {
             stopRenewing();
             clearTimeout(placingTimer);
-            releaseLane();
             claimSettled();
             inFlight = Math.max(0, inFlight - 1);
             // The slot this job leaves goes to the next one at once rather than at the next poll.
@@ -418,15 +295,12 @@ export const startStudioWorker = (opts: StudioWorkerOptions) =>
       void runPromise(pollOnce());
     }, opts.pollIntervalMs);
 
-    // Kept job folders (after a failed upload) and agent workspaces are removed once
-    // nothing has touched them for a week, so the scratch disk cannot fill up.
+    // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up.
     const sweepScratch = () =>
       runPromise(
-        Effect.sync(() =>
-          sweepStaleScratch([opts.runtime.scratchDir, DEFAULT_AGENT_WORKSPACE_ROOT], SCRATCH_MAX_AGE_MS, Date.now()),
-        ).pipe(
+        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
           Effect.tap((removed) =>
-            removed.length > 0 ? Effect.log(`Removed ${removed.length} stale scratch folders`) : Effect.void,
+            removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
           ),
           Effect.catchDefect((defect) => Effect.logWarning("Scratch sweep failed", String(defect))),
         ),

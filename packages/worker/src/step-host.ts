@@ -5,9 +5,10 @@ import { StepError, type StepHost, type StepTools } from "@tx-agent-kit/sdk";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
 import type { ClaimedRun, ControlPlaneClient } from "./client";
-import type { WorkerRuntimeConfig } from "./executors";
+import type { WorkerRuntimeConfig } from "./runtime-config";
 import type { LaneKeeper } from "./lane-keeper";
 import { mediaTool } from "./media";
+import { labelMedia } from "./media-labels";
 import type { SpendLedger } from "./spend-ledger";
 import { askAgent, publishFile, runCommand, type Spend, type Work, type WorkSite } from "./step-work";
 
@@ -77,7 +78,8 @@ export const makeStepHost = (job: {
       runCommand: ({ command, stdin, timeoutSec }) =>
         Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), settle),
       generateMedia: mediaTool({ runtime, runId: run.id, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
-      publishFile: (path) => Effect.flatMap(publishFile(site, path, { markContent: true }), settle),
+      publishFile: (path) =>
+        Effect.flatMap(publishFile(site, path), settle).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),
     };
   };
 
