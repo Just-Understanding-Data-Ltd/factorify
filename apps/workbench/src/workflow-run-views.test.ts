@@ -119,6 +119,24 @@ describe("a run's page", () => {
       .expect(attr("data-agent-choice", "")).toHaveText(/unnamed agent.*codex.*default model/);
   });
 
+  it("lists how each criterion did under an eval that was judged by criterion", () => {
+    const criteria = [
+      { id: "true", score: 100, passed: true, evidence: "All sourced" },
+      { id: "clear", score: 40, passed: false, evidence: "Too many terms" },
+    ];
+    const evals = [
+      entry("eval-1", 1, 2, { kind: "eval", score: 80, blockers: 0, outcome: { ok: true, value: { score: 80, blockers: 0, note: "", passed: true, criteria } } }),
+      entry("eval-2", 3, 4, { kind: "eval", score: 90, blockers: 0, outcome: { ok: true, value: { score: 90, blockers: 0, note: "", passed: true } } }),
+    ];
+    open(workflowRunData(evals))
+      .click(row("eval-1@1"))
+      .expect(attr("data-criterion", "true")).toHaveText(/passed 100.*true.*All sourced/)
+      .expect(attr("data-criterion", "clear")).toHaveText(/failed 40.*clear.*Too many terms/)
+      .click(row("eval-1@1"))
+      .click(row("eval-2@3"))
+      .expect(attr("data-criterion")).toBeAbsent();
+  });
+
   it("shows why an entry failed", () => {
     const failed = entry("render", 1, 2, { status: "failed", outcome: { ok: false, error: { signature: "exit_1", message: "ffmpeg failed" } } });
     open(workflowRunData([failed], { run: { status: "failed" } }))

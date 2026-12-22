@@ -2,6 +2,7 @@
 import type { ReasoningLevel } from "@tx-agent-kit/provider-core/model";
 import type { Schema } from "effect";
 import type { Improve, RewardFormula } from "./factory-settings";
+import type { RubricCriterion } from "./rubric";
 import type { Agent, AgentSettings } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
@@ -13,14 +14,6 @@ export type OutputType =
   | "audio/mpeg"
   | "web/bundle"
   | "application/json";
-
-export interface RubricCriterion {
-  readonly id: string;
-  readonly label: string;
-  readonly weight: number;
-  /** Failing it fails the work, whatever the score. */
-  readonly hardBlocker: boolean;
-}
 
 /** The layout of a factory's annotation screen. */
 export interface AnnotationView {

@@ -5,7 +5,8 @@ import { type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
 import { type Artifact, CriterionResultSchema } from "./protocol";
-import { StepContext, WorkflowRun } from "./runtime";
+import { criteriaPrompt, GivenCriteria, misfitOf, readCriteria, verdictOf } from "./rubric";
+import { type RunInfo, StepContext, WorkflowRun } from "./runtime";
 import type { Agent } from "./settings";
 import { type SavedAs, savedText, savedWith } from "./values";
 
@@ -83,56 +84,75 @@ const GivenVerdict = Schema.Struct({
 /** What a judge answers with. */
 export type GivenVerdict = typeof GivenVerdict.Type;
 
-const isGivenVerdict = Schema.is(GivenVerdict);
-const decodeGivenVerdict = Schema.decodeOption(Schema.fromJsonString(GivenVerdict));
+const noVerdict = (message: string) => new StepError({ signature: "no_verdict", message, retryable: true });
 
-const readVerdict = (answer: string | GivenVerdict): Option.Option<GivenVerdict> =>
-  typeof answer === "string"
-    ? // A model often wraps the JSON in a sentence or a code fence.
-      decodeGivenVerdict(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1))
-    : Option.liftPredicate(answer, isGivenVerdict);
+/** Reads a judge's answer, which may be text with the JSON somewhere in it. */
+const readAs = <A, I>(schema: Schema.Codec<A, I>, wanted: string) => {
+  const decode = Schema.decodeOption(Schema.fromJsonString(schema));
+  const fits = Schema.is(schema);
+  return (name: string, answer: string | A): Effect.Effect<A, StepError> =>
+    Option.match(
+      typeof answer === "string"
+        ? // A model often wraps the JSON in a sentence or a code fence.
+          decode(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1))
+        : Option.liftPredicate(answer, fits),
+      { onNone: () => noVerdict(`"${name}" must answer with JSON holding ${wanted}`), onSome: Effect.succeed },
+    );
+};
+const readVerdict = readAs(GivenVerdict, "a score from 0 to 100");
+const readResults = readAs(GivenCriteria, "`criteria`: the id, score, passed and evidence of each");
 
 const verdicts = savedWith(VerdictSchema);
 
-/** Who judges: an agent, or a handler that answers with a verdict, or with text holding one as JSON. */
-export type JudgeOptions<E> = StepOptions &
-  ((AgentQuestion & { readonly handler?: undefined }) | { readonly handler: StepHandler<string | GivenVerdict, E>; readonly prompt?: undefined });
+/** An agent, or a handler that answers with `Given`, or with text holding it as JSON. */
+type JudgedBy<Given, E> = (AgentQuestion & { readonly handler?: undefined }) | { readonly handler: StepHandler<string | Given, E>; readonly prompt?: undefined };
+
+/** Who judges, and how: with one score for the whole work, or `by: "criterion"` with a result for each criterion of the rubric. */
+export type JudgeOptions<E> = StepOptions & ((JudgedBy<GivenVerdict, E> & { readonly by?: undefined }) | (JudgedBy<GivenCriteria, E> & { readonly by: "criterion" }));
+
+/** The work as a whole, by the score the judge gives it. */
+const overall = <E>(name: string, options: JudgedBy<GivenVerdict, E>, { passMark }: RunInfo) => {
+  const given: StepHandler<string | GivenVerdict, E | StepError> =
+    options.handler ?? Effect.map(askAgent({ ...options, returns: GivenVerdict }), ({ value }) => value);
+  return given.pipe(
+    Effect.catchCause(asStepError),
+    Effect.flatMap((answer) => readVerdict(name, answer)),
+    Effect.map(({ score, blockers = 0, problems = [] }) => ({ score, blockers, note: problems.join("\n"), passed: score >= passMark && blockers === 0 })),
+  );
+};
+
+/** Each criterion by itself. The rubric is read first: when it cannot be, nothing is asked or paid for. */
+const byCriterion = <E>(name: string, options: JudgedBy<GivenCriteria, E>, { rubric, passMark }: RunInfo) =>
+  Effect.gen(function* () {
+    const criteria = yield* readCriteria(rubric);
+    const given: StepHandler<string | GivenCriteria, E | StepError> =
+      options.handler ??
+      Effect.map(askAgent({ ...options, prompt: `${options.prompt}\n\n${criteriaPrompt(criteria)}`, returns: GivenCriteria }), ({ value }) => value);
+    const { criteria: results } = yield* Effect.flatMap(Effect.catchCause(given, asStepError), (answer) => readResults(name, answer));
+    const misfit = misfitOf(criteria, results);
+    return misfit === undefined ? verdictOf(criteria, results, passMark) : yield* noVerdict(`"${name}" must judge each criterion of the rubric once, but ${misfit}`);
+  });
 
 /**
  * A step that judges the work so far. An agent is told how to give its verdict, so the prompt only says
  * what to look at. The score and the blockers are recorded on the run. An answer without a verdict is
  * tried again.
+ *
+ * With `by: "criterion"` the judge gives a result for each criterion of the factory's rubric, and the
+ * score and the blockers are calculated from those, with the criteria's weights.
  */
-export const judge = <E = never>(name: string, options: JudgeOptions<E>): StepAnswer<Verdict> => {
-  const given: StepHandler<string | GivenVerdict, E | StepError> =
-    options.handler ?? Effect.map(askAgent({ ...options, returns: GivenVerdict }), ({ value }) => value);
-  return WorkflowRun.use((run) =>
-    run.step({
+export const judge = <E = never>(name: string, options: JudgeOptions<E>): StepAnswer<Verdict> =>
+  WorkflowRun.use(({ info, step }) =>
+    step({
       name,
       kind: "eval",
-      needs: capabilitiesFor(run.info.arm, options.needs ?? [], options.handler ? undefined : options),
-      perform: given.pipe(
-        Effect.catchCause(asStepError),
-        Effect.flatMap((answer) =>
-          Option.match(readVerdict(answer), {
-            onNone: () =>
-              new StepError({
-                signature: "no_verdict",
-                message: `"${name}" must answer with JSON holding a score from 0 to 100`,
-                retryable: true,
-              }),
-            onSome: ({ score, blockers = 0, problems = [] }) =>
-              Effect.succeed({
-                value: { score, blockers, note: problems.join("\n"), passed: score >= run.info.passMark && blockers === 0 },
-                score,
-                blockers,
-              }),
-          }),
-        ),
+      needs: capabilitiesFor(info.arm, options.needs ?? [], options.handler ? undefined : options),
+      perform: Effect.map(
+        options.by === "criterion" ? byCriterion(name, options, info) : overall(name, options, info),
+        (value) => ({ value, score: value.score, blockers: value.blockers }),
       ),
     }),
   ).pipe(Effect.flatMap((value) => verdicts.decode(value, name)));
-};
 
 // Handlers that are ready to use.
 

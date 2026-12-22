@@ -204,7 +204,7 @@ Rework is a loop:
 
 ```ts
 const Critic = Agent("critic", { instanceId: "claude-work" });
-const check = (n: number, text: string) => judge(`judge-${n}`, { agent: Critic, prompt: `${criteria}\n\n${text}` });
+const check = (n: number, text: string) => judge(`judge-${n}`, { agent: Critic, prompt: `Is this clear and true?\n\n${text}` });
 
 let draft = yield* agent("draft-1", { agent: Writer, prompt: brief });
 let verdict = yield* check(1, draft.value);
@@ -221,6 +221,19 @@ yield* judge("links", { handler: command(["check-links", "article.md"]) });
 ```
 
 If the last verdict turned the work down and nobody approved it since, the run ends as failed, whatever the workflow returns. The work is kept, so you can still read it.
+
+### By criterion
+
+Models are poor at arithmetic. With `by: "criterion"` the judge gives no total. It gives each criterion of the factory's rubric a score, says whether the work passed it, and names what decided that:
+
+```ts
+const verdict = yield* judge("eval", { agent: Critic, prompt: draft.value, by: "criterion" });
+// verdict.criteria: [{ id: "true", score: 40, passed: false, evidence: "The date is wrong" }]
+```
+
+The rest is calculated: `score` is the mean by the criteria's `weight`, to one decimal, and `blockers` counts the failed ones that are a `hardBlocker`. `note` holds the label and the evidence of each that failed. The agent is told the criteria, so leave them out of the prompt. A run's page lists the results under the step.
+
+An answer that leaves out a criterion, or makes one up, is tried again. A rubric without criteria fails the step before anything is asked. A `handler` answers with `{ criteria: [...] }`.
 
 ## Asking a person
 
