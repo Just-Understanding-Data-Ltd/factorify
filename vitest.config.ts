@@ -14,6 +14,7 @@ export default defineConfig({
           environment: "node",
           include: ["{apps,packages,verticals}/**/*.test.ts"],
           exclude: [...exclude, "packages/tooling/**"],
+          setupFiles: ["./packages/providers/testing/src/no-agents.ts"],
         },
       },
       {

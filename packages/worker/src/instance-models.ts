@@ -23,6 +23,8 @@ export const makeModelReporter = (
   client: Pick<ControlPlaneClient, "updateOAuthFlow" | "resolveProviderCredential">,
   workerId: string,
   host: ProviderHost,
+  /** Fires when the worker stops, which ends the programs still being asked. */
+  stopping: AbortSignal,
 ): ((instances: ReadonlyArray<ProviderInstanceRef>) => Effect.Effect<void>) => {
   const reported = new Map<string, { readonly revision: string; readonly until: number }>();
   let busy = false;
@@ -45,11 +47,17 @@ export const makeModelReporter = (
       Effect.catchDefect((defect) => Effect.logError(`Could not list the models of ${providerId}`, String(defect))),
     );
 
+  const stopped = Effect.callback<void>((resume) => {
+    const stop = () => resume(Effect.void);
+    stopping.addEventListener("abort", stop, { once: true });
+    return Effect.sync(() => stopping.removeEventListener("abort", stop));
+  });
+
   return (instances) =>
     Effect.suspend(() => {
-      if (busy) return Effect.void;
+      if (busy || stopping.aborted) return Effect.void;
       busy = true;
       // Two at a time: this is not what the machine is for.
-      return Effect.forEach(instances, report, { concurrency: 2, discard: true }).pipe(Effect.ensuring(Effect.sync(() => (busy = false))));
+      return Effect.forEach(instances, report, { concurrency: 2, discard: true }).pipe(Effect.raceFirst(stopped), Effect.ensuring(Effect.sync(() => (busy = false))));
     });
 };

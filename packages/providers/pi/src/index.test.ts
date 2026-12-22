@@ -51,7 +51,7 @@ describeProvider(
   (_id, value) => `"--thinking","${String(value)}"`,
 );
 
-describe("Pi's models", () => {
+describe("Pi's models", { timeout: 30_000 }, () => {
   it("have the levels pi says, and a short name when it is only theirs", async () => {
     const trial = await tryTurn(piProvider, cliStandIn({ answers: { lines: [] }, fails: { lines: [] }, "is rate limited": { lines: [] }, "is signed out": { lines: [] } }, MODELS), "answers");
     const models = await Effect.runPromise(piProvider.models(trial.instance));

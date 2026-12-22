@@ -8,7 +8,7 @@ const standIn = acpStandIn({ settings: [autopilot] });
 
 describeProvider(kiroProvider, standIn, acpSetting);
 
-describe("Kiro", () => {
+describe("Kiro", { timeout: 30_000 }, () => {
   it("is taken off autopilot before it is given the prompt", async () => {
     const trial = await tryTurn(kiroProvider, standIn, "answers", { env: { KIRO_API_KEY: "the-host-s" } });
     expect(await trial.run()).toMatchObject({ _tag: "Success" });

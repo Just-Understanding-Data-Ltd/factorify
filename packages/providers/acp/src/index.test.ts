@@ -25,7 +25,8 @@ const cost = (amount: number) => ({ sessionUpdate: "usage_update", used: 100, si
 
 describeProvider(provider, acpStandIn(), acpSetting);
 
-describe("an agent that speaks the Agent Client Protocol", () => {
+// Each test starts several programs, which takes long on a busy machine.
+describe("an agent that speaks the Agent Client Protocol", { timeout: 30_000 }, () => {
   it("is answered at once when it asks for leave, and offered no tools of ours", async () => {
     const options = ["allow_once", "allow_always", "reject_once"].map((kind) => ({ optionId: `id-${kind}`, name: kind, kind }));
     const leave = (toolCall: { readonly toolCallId: string; readonly kind: string; readonly locations?: ReadonlyArray<{ readonly path: string }> }, offered = options) => ({

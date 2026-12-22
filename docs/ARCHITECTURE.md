@@ -65,7 +65,7 @@ A turn is checked against its own model before its prompt is sent, and a setting
    - A program that speaks the [Agent Client Protocol](https://agentclientprotocol.com): pass its command to `acpProvider` (`provider-acp`), with the `safeguards` that keep it from acting unasked. Its models and settings come from its sessions.
    - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` is one.
 2. Name each setting's real flag or field in `turn`, and list the models with `listModels`. Check them against the program's `--help` or its current documentation, and leave out what you cannot confirm.
-3. Call `describeProvider` (`provider-testing`) from its test with a recording of what the real agent prints. It checks everything above, including that no secret of the machine reaches the agent. Tests start no real agent and use no network.
+3. Call `describeProvider` (`provider-testing`) from its test with a recording of what the real agent prints. It checks everything above, including that no secret of the machine reaches the agent. Tests start no real agent and use no network: `provider-testing/src/no-agents.ts` runs before every test file and leaves only the programs it names on `PATH`, with an empty home.
 4. Add it to `packages/providers/registry`: its info to `catalog.ts` and itself to `index.ts`. The types hold the two together.
 
 ## The database

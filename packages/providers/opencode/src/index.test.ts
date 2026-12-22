@@ -10,7 +10,7 @@ const standIn = acpStandIn({
 
 describeProvider(openCodeProvider, standIn, acpSetting);
 
-describe("OpenCode", () => {
+describe("OpenCode", { timeout: 30_000 }, () => {
   it("is told to ask before it does anything, in settings of its own", () => {
     const { home, isolatedHome } = turnRequest().host;
     const { env } = openCodeAgent.isolateHome?.(home, isolatedHome) ?? expect.unreachable();

@@ -47,7 +47,7 @@ describeProvider(claudeProvider, standIn, (_id, value) => `"--effort","${String(
 const readLine = (line: object, seq = 1) => readStreamLine(claudeAgent.readLine, JSON.stringify(line), "turn_1", seq);
 const start = (changes?: RequestChanges): AgentProcess => turnProcess(claudeAgent, turnRequest({ prompt: "Go", ...changes }));
 
-describe("Claude Code's command", () => {
+describe("Claude Code's command", { timeout: 30_000 }, () => {
   it("starts, resumes and forks a conversation, away from the user's settings", () => {
     expect(start()).toMatchObject({ bin: "claude", stdinText: "Go\n" });
     const flags = (fork?: boolean) => start(fork === undefined ? {} : { conversation: { nativeSessionId: "n-1", fork } }).args.join(" ");

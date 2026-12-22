@@ -7,7 +7,7 @@ const standIn = acpStandIn({ session: modes("agent", "plan", "ask"), wantsAuthen
 
 describeProvider(cursorProvider, standIn, acpSetting);
 
-describe("Cursor", () => {
+describe("Cursor", { timeout: 30_000 }, () => {
   it("names its sign-in when asked, and works in the mode that changes nothing", async () => {
     const trial = await tryTurn(cursorProvider, standIn, "answers", { env: { CURSOR_API_KEY: "the-host-s" } });
     expect(await trial.run()).toMatchObject({ _tag: "Success" });

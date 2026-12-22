@@ -93,7 +93,8 @@ export const createWorkerOAuthManager = (
   runBg: (effect: Effect.Effect<void>) => void,
 ) => {
   const active = new Map<string, ActiveLoginProc>();
-  const reportModels = makeModelReporter(client, workerId, thisHost());
+  const stopping = new AbortController();
+  const reportModels = makeModelReporter(client, workerId, thisHost(), stopping.signal);
   const decoder = new TextDecoder();
 
   const cleanup = (flowId: string) => {
@@ -256,6 +257,7 @@ export const createWorkerOAuthManager = (
     reportStatuses,
     pollAndDrive,
     stopAll: () => {
+      stopping.abort();
       const ids = Array.from(active.keys());
       for (const flowId of ids) {
         cleanup(flowId);
