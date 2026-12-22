@@ -48,6 +48,28 @@ describe("a database from before the Agent Client Protocol providers", () => {
   });
 });
 
+// @spec INV-WF-041
+it("gives a run that passed before its arm's reward was kept with it what it had earned", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* openWorkflowTest();
+  const add = t.db.raw.prepare(
+    `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, rubric_score, published_at, created_at, updated_at)
+     VALUES (?, 'fac', 'default', 'T', ?, '{}', ?, ?, ?, 'then', 'then')`,
+  );
+  for (const [id, status, score, publishedAt] of [
+    ["scored", "passed", 85, now],
+    ["unscored", "passed", null, now],
+    ["by-hand", "passed", 85, null],
+    ["failed", "failed", 40, null],
+  ] as const) add.run(id, id, status, score, publishedAt);
+  const rewards = () => t.db.raw.prepare(`SELECT id, arm_reward FROM factory_runs ORDER BY rowid`).all().map((row) => [row["id"], row["arm_reward"]]);
+  yield* runMigrations(t.db);
+  const earned = [["scored", 0.85], ["unscored", 1], ["by-hand", null], ["failed", null]];
+  expect(rewards()).toEqual(earned);
+  yield* runMigrations(t.db);
+  expect(rewards()).toEqual(earned);
+  t.close();
+})));
+
 /** Put a database back to how it was when factories were lists of stages. */
 const asBeforeWorkflows = (db: SqliteDb): void =>
   db.raw.exec(`

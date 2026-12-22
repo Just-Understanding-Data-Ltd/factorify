@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Exit } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeFactoryEventEnvelope } from "@tx-agent-kit/factory-runs";
+import { type FactoryEventType, makeFactoryEventEnvelope } from "@tx-agent-kit/factory-runs";
 import { createConfigStore } from "../config-store";
 import type { ControlPlaneError } from "../schemas";
 import { backupDatabase, checkHealth } from "./admin";
@@ -178,7 +178,7 @@ describe("queue use cases", () => {
 });
 
 describe("event use cases", () => {
-  const envelope = (source: "cli" | "workbench" | "control-plane", eventType: "run_created" | "ui_page_viewed") =>
+  const envelope = (source: "cli" | "workbench" | "control-plane", eventType: FactoryEventType) =>
     makeFactoryEventEnvelope({ eventType, source, actor: `${source}:test`, payload: {} });
 
   it("ingests worker and CLI events only from a caller that may act as a worker", async () => {
@@ -202,6 +202,16 @@ describe("event use cases", () => {
     expect(await failureCode(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" }))).toBe(
       "succeeded",
     );
+    close();
+  });
+
+  // @spec INV-DISPATCH-030
+  it("takes from nobody the events that record what the control plane did, which it reads back to decide by", async () => {
+    const { deps, close } = await setup();
+    for (const eventType of ["run_reset", "run_history_pruned", "run_passed", "run_cancel_requested"] as const) {
+      expect(await failureCode(ingestEvent.run(deps, { ...envelope("cli", eventType), caller: "worker" })), eventType).toBe("unauthorized");
+    }
+    expect((await run(eventLog.run(deps, {}))).events).toEqual([]);
     close();
   });
 

@@ -168,6 +168,37 @@ describe("completeWorkerRun retries", () => {
     expect(spendOf("r1")).toBe(300);
   });
 
+  // @spec INV-DISPATCH-011
+  it("takes a completion only from the worker that holds the run, for the attempt it holds, and charges none it never had", async () => {
+    const { deps, push, claim, complete, row, spendOf } = await setup();
+    await push("r1");
+    await claim();
+    await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true }));
+    vi.setSystemTime(Date.parse(String(row("r1")?.["not_before"])));
+    expect((await claim()).attempts).toBe(2);
+
+    const other = deps.queueAndon.completeWorkerRun("w2", { runId: "r1", attempt: 2, stageId: "publish", durationMs: 10, ok: true });
+    expect((await failureOf(other)).code).toBe("conflict");
+    expect((await failureOf(complete({ runId: "r1", attempt: 1, ok: true }))).code).toBe("conflict");
+    for (const attempt of [0, 3]) {
+      expect((await failureOf(complete({ runId: "r1", attempt, ok: true, costMillicents: 50 }))).code).toBe("conflict");
+    }
+    expect(row("r1")).toMatchObject({ status: "running", cost_millicents: 0 });
+    expect(spendOf("r1")).toBe(0);
+    expect((await run(complete({ runId: "r1", attempt: 2, ok: true }))).status).toBe("passed");
+  });
+
+  it("starts counting failures toward the andon cord again after a success", async () => {
+    const { db, push, claim, complete } = await setup();
+    const failures = () => db.raw.prepare(`SELECT consecutive_failures AS n FROM queues WHERE id = 'default'`).get()?.["n"];
+    for (const [runId, ok, expected] of [["r1", false, 1], ["r2", false, 2], ["r3", true, 0]] as const) {
+      await push(runId);
+      await claim();
+      await run(complete({ runId, attempt: 1, ok }));
+      expect(failures(), runId).toBe(expected);
+    }
+  });
+
   // @spec INV-DISPATCH-010
   it("doubles the backoff each attempt and fails the run once the attempt limit is reached", async () => {
     const { push, claim, complete, row } = await setup();
@@ -232,7 +263,7 @@ describe("completeWorkerRun retries", () => {
 
 describe("completeWorkerRun under a cancel request", () => {
   it("ends the run cancelled without counting a bandit trial, a success or a reward, whatever the attempt reports, and keeps its cost", async () => {
-    const { db, push, claim, complete } = await setup();
+    const { db, push, claim, complete, row } = await setup();
     db.raw
       .prepare(`INSERT INTO bandit_arms (id, factory_id, slug, config_json, updated_at) VALUES ('default', ?, 'default', '{}', 'then')`)
       .run(FACTORY);
@@ -250,6 +281,10 @@ describe("completeWorkerRun under a cancel request", () => {
     ).toBe("cancelled");
     await cancelWhileRunning("finished_anyway");
     expect((await run(complete({ runId: "finished_anyway", attempt: 1, ok: true, costMillicents: 50 }))).status).toBe("cancelled");
+    // A failure that may be retried is not put off for a retry that never comes.
+    await cancelWhileRunning("busy");
+    expect((await run(complete({ runId: "busy", attempt: 1, ok: false, retryable: true }))).status).toBe("cancelled");
+    expect(row("busy")).toMatchObject({ not_before: null, current_stage: "publish" });
 
     expect(arm()).toEqual({ trials: 0, successes: 0, reward_sum: 0, total_cost_millicents: 150 });
   });

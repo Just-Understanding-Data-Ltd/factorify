@@ -8,7 +8,7 @@ Factorify is a self-hosted control plane, a worker and a web workbench, built on
 
 ## A workflow
 
-```ts
+```typescript
 import { Agent, agent, ArtifactSchema, command, humanReview, publishFile, step, workflow } from "@tx-agent-kit/sdk";
 import { Effect, Schema } from "effect";
 
@@ -70,7 +70,7 @@ Every folder in `verticals/` except the example is git-ignored, so your prompts 
 
 A worker connects out to the control plane and asks for work, so it can run on any machine that can reach it. `pnpm factorify worker start` takes every workflow in `verticals/`. To choose them in code:
 
-```ts
+```typescript
 import { createWorker } from "@tx-agent-kit/worker";
 
 createWorker({ url: "http://127.0.0.1:4310", workflows: [film], lanes: "agent-bridge=2,gpu:heavy=1" }).run();

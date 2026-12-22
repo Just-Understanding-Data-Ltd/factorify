@@ -29,21 +29,29 @@ const QueueAdmissionRows = Schema.Array(
     max_concurrency: Schema.Number,
     spend_cap_millicents: Schema.NullOr(Schema.Number),
     running: Schema.Number,
+    /** Billed since midnight, and what the runs under way may still bill. */
     spent: Schema.Number,
   }),
 );
 
 /**
  * Whether a queue may lease one more run: it is active, fewer than max_concurrency of its runs are
- * running, and its billed spend since `dayStartIso` (UTC midnight) is below spend_cap_millicents. A
- * NULL cap is no cap; a cap of 0 admits nothing.
+ * running, and its billed spend since `dayStartIso` (UTC midnight), with what its running runs may still
+ * spend under `perRunCapMillicents`, is below spend_cap_millicents. A NULL cap is no cap; a cap of 0
+ * admits nothing.
  */
-export const queueAdmitsClaim = (db: ControlPlaneSqlite, queueId: string, dayStartIso: string): boolean => {
+export const queueAdmitsClaim = (
+  db: ControlPlaneSqlite,
+  queueId: string,
+  { dayStartIso, perRunCapMillicents }: { readonly dayStartIso: string; readonly perRunCapMillicents: number | null },
+): boolean => {
   const [queue] = Schema.decodeUnknownSync(QueueAdmissionRows)(
     db.all(sql`SELECT q.status, q.max_concurrency, q.spend_cap_millicents,
         (SELECT COUNT(*) FROM factory_runs r WHERE r.queue_id = q.id AND r.status = 'running') AS running,
         (SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
-          WHERE s.queue_id = q.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso}) AS spent
+          WHERE s.queue_id = q.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})
+          + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - r.cost_millicents)), 0) FROM factory_runs r
+            WHERE r.queue_id = q.id AND r.status = 'running') AS spent
       FROM queues q WHERE q.id = ${queueId}`),
   );
   if (!queue || queue.status !== "active" || queue.running >= queue.max_concurrency) return false;

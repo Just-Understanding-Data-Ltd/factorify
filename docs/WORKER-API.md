@@ -1123,7 +1123,7 @@ Response (200): `{"runId":"run_123","signals":[{"id":"sig_1","signal_name":"huma
 
 **Send a durable runtime signal to a workflow run** (Runs & DAG, auth: `tailscale-operator`)
 
-Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId>.
+Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId> (409 when no review waits for that decision).
 
 - **Request Schema:** `SendWorkflowSignalInput`
 
@@ -1131,7 +1131,7 @@ Delivers a named JSON signal payload to a running or suspended workflow. Fulfill
 curl -X POST $FACTORIFY_URL/v1/runs/run_123/signals -H "Content-Type: application/json" -d '{"signalName":"human_approval","payloadJson":"{\"decision\":\"approved\",\"reviewer\":\"operator\"}","wakeRun":true}'
 ```
 
-Response (200): `{"ok":true,"matchedWaiter":true,"resolvedApprovalId":"apr_1","nextRunStatus":"passed"}`
+Response (200): `{"ok":true,"matchedWaiter":true,"resolvedApprovalId":"apr_1","nextRunStatus":"queued"}`
 
 ### `POST /v1/runs/{runId}/signals/await`
 
@@ -1626,7 +1626,7 @@ Response: 201
 
 **Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run.** (Webhooks, auth: `signed-webhook`)
 
-Verified against the trigger's HMAC signature over the exact body sent.
+Verified against the trigger's HMAC signature over the exact body sent. A body counts once; to send the same one again, sign `<delivery id>.<body>`.
 
 
 ```bash
@@ -1637,7 +1637,7 @@ Response: 200
 
 ### `POST /v1/webhooks/{triggerId}/test`
 
-**Send a trigger a delivery signed with its own secret, to check its filters and mapping.** (Webhooks, auth: `tailscale-operator`)
+**Send a trigger a delivery of your own, to check its filters and mapping.** (Webhooks, auth: `tailscale-operator`)
 
 For operators: needs the operator token when the control plane has one.
 

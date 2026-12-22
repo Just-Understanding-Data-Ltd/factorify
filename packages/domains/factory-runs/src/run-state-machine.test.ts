@@ -115,11 +115,11 @@ describe("run state machine", () => {
   it("rejects the loser of two writers racing on one run, a status the caller did not expect, a failed fence and a missing run", () => {
     const { raw, db } = openDb();
     seedRun(raw, "r", "waiting-human-review");
-    const approve = transitionRun(db, { runId: "r", from: ["waiting-human-review"], to: "passed", kind: "approval", actor: "rev", at: AT });
+    const reject = transitionRun(db, { runId: "r", from: ["waiting-human-review"], to: "rejected", kind: "approval", actor: "rev", at: AT });
     const cancel = transitionRun(db, { runId: "r", from: ["waiting-human-review"], to: "cancelled", kind: "cancel", actor: "op", at: AT });
-    expect(approve.ok).toBe(true);
-    expect(cancel).toEqual({ ok: false, currentStatus: "passed" });
-    expect(runRow(raw, "r").status).toBe("passed");
+    expect(reject.ok).toBe(true);
+    expect(cancel).toEqual({ ok: false, currentStatus: "rejected" });
+    expect(runRow(raw, "r").status).toBe("rejected");
 
     seedRun(raw, "q", "queued");
     // queued -> cancelled is legal, but this writer expected the run to be running.
@@ -155,7 +155,7 @@ describe("run state machine", () => {
       const { raw, db } = openDb();
       seedRun(raw, "r", terminal);
       const before = runRow(raw, "r");
-      const verdicts = (["passed", "rejected", "queued"] as const).map((status) =>
+      const verdicts = (["rejected", "queued"] as const).map((status) =>
         settleRunVerdict(
           db,
           { id: "r", status, humanVerdict: "good", currentStage: "draft", reviewer: "rev" },
@@ -169,7 +169,7 @@ describe("run state machine", () => {
       cancelRunInTransaction(db, { runId: "r", actor: "system:scheduler", reason: "schedule_overlap", at: AT });
       expect(runRow(raw, "r"), terminal).toEqual(before);
       const conflict = { ok: false, currentStatus: terminal };
-      expect([...verdicts, passed, held, wokeHeld], terminal).toEqual([conflict, conflict, conflict, conflict, conflict, conflict]);
+      expect([...verdicts, passed, held, wokeHeld], terminal).toEqual([conflict, conflict, conflict, conflict, conflict]);
       expect(wokeSleeping).toEqual(conflict);
       expect(eventsFor(raw, "r")).toEqual([]);
       raw.close();

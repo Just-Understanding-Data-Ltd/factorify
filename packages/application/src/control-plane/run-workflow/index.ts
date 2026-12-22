@@ -537,7 +537,6 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           stageId: outcome.ok && turnedDown ? verdict.name : run.current_stage,
           ok: failure === undefined,
           durationMs: 0,
-          ...(verdict ? { rubricScore0to100: verdict.score, blockerCount: verdict.blockers } : {}),
           ...(artifact
             ? { artifactUri: artifact.uri, artifactSha256: artifact.sha256, artifactMimeType: artifact.mimeType, artifactBytes: artifact.bytes }
             : {}),

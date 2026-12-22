@@ -1,6 +1,6 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
 import { mkdirSync } from "node:fs";
-import { type ClaimSpendLimits, stageFolderPath } from "@tx-agent-kit/application/control-plane/worker";
+import { type ClaimSpendLimits, runFolderPath } from "@tx-agent-kit/application/control-plane/worker";
 import { StepError, type StepHost, type HostTools } from "@tx-agent-kit/sdk";
 import { agentCapability, choiceOf } from "@tx-agent-kit/sdk/settings";
 import { Effect } from "effect";
@@ -111,7 +111,7 @@ export const makeStepHost = (job: {
     tools: (step) =>
       Effect.suspend(() => {
         ledger.known(step.runSpentMillicents);
-        const folder = stageFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, run.id);
+        const folder = runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, run.id);
         if (folder === undefined) return new StepError({ signature: "invalid_run_id", message: "Rejected unsafe run id on worker" });
         return Effect.try({
           try: () => mkdirSync(folder, { recursive: true }),

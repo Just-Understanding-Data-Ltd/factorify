@@ -118,7 +118,7 @@ export const SendSignalModal = <Msg>(
     onClose: opts.onClose,
     body: h.div.class("space-y-4").children(
           h.p.class("text-xs text-muted-foreground leading-relaxed").children(
-            "A signal gives a run something it waits for, as JSON. One sent early is kept until the run asks for it. A review is answered with human_approval.",
+            "A signal gives a run something it waits for, as JSON. One sent early is kept until the run asks for it. A review is answered with human_approval, once it waits.",
           ),
 
           // Quick Presets

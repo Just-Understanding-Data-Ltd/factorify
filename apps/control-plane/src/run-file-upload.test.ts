@@ -117,10 +117,12 @@ describe("files a worker sends for a run it holds", () => {
   });
 
   it("refuses a lease that has run out", async () => {
-    const { raw, send, artifactCount } = await boot();
+    const { raw, send, artifactCount, folder } = await boot();
     raw.prepare(`UPDATE factory_runs SET lease_expires_at = ? WHERE id = 'run_a'`).run(new Date(Date.now() - 1000).toISOString());
     expect((await send("the film")).status).toBe(409);
     expect(artifactCount()).toBe(0);
+    // Refused before anything was received, so it cannot fill the disk.
+    expect(existsSync(folder)).toBe(false);
   });
 
   // @spec INV-WF-033

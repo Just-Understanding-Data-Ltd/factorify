@@ -53,7 +53,8 @@ export const CONTROL_PLANE_RUNS_DDL = `CREATE TABLE factory_runs (
   not_before TEXT,
   parent_close_policy TEXT,
   execution_timeout_sec INTEGER,
-  required_capabilities TEXT
+  required_capabilities TEXT,
+  arm_reward REAL
 )`;
 
 export const createControlPlaneRunsTable = (raw: DatabaseSync): void => {

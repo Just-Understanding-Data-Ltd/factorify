@@ -8112,7 +8112,7 @@
           "Runs & DAG"
         ],
         "summary": "Send a durable runtime signal to a workflow run",
-        "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId>.",
+        "description": "Delivers a named JSON signal payload to a running or suspended workflow. Fulfills matching waiting DurableDeferred tokens (or buffers for later await), and resolves linked human_approval gates when signalName is human_approval or human_approval:<gateId> (409 when no review waits for that decision).",
         "security": [
           {
             "operatorBearer": []
@@ -9652,7 +9652,7 @@
           "Webhooks"
         ],
         "summary": "Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run.",
-        "description": "Verified against the trigger's HMAC signature over the exact body sent.",
+        "description": "Verified against the trigger's HMAC signature over the exact body sent. A body counts once; to send the same one again, sign `<delivery id>.<body>`.",
         "parameters": [
           {
             "name": "triggerId",
@@ -9691,7 +9691,7 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "Send a trigger a delivery signed with its own secret, to check its filters and mapping.",
+        "summary": "Send a trigger a delivery of your own, to check its filters and mapping.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
