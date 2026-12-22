@@ -1,0 +1,57 @@
+import type { TokenUsage, TurnResult } from "./contract";
+import type { TurnOutput } from "./stream-line";
+
+/** What a turn has said so far. Every provider hands its output through one of these. */
+export interface TurnLog {
+  readonly add: (output: TurnOutput) => void;
+  /** The answer: the agent's final message, or everything it streamed when it marked none as final. */
+  readonly answer: () => string;
+  readonly error: () => { readonly message: string; readonly rateLimited: boolean; readonly turnFailed: boolean };
+  /** What a result or a failure carries besides its text. */
+  readonly facts: () => Omit<TurnResult, "text">;
+}
+
+export const makeTurnLog = (onOutput: (output: TurnOutput) => void): TurnLog => {
+  let streamed = "";
+  let final = "";
+  let message = "";
+  let rateLimited = false;
+  let turnFailed = false;
+  let nativeSessionId: string | undefined;
+  let costMillicents: number | undefined;
+  let usage: TokenUsage | undefined;
+  return {
+    add: (output) => {
+      nativeSessionId ??= output.nativeSessionId;
+      if (output.assistantDelta) streamed += output.assistantDelta;
+      if (output.finalAssistantText) final = output.finalAssistantText;
+      if (output.errorMessage) message = output.errorMessage;
+      if (output.rateLimited) rateLimited = true;
+      if (output.turnFailed) turnFailed = true;
+      costMillicents = output.costMillicents ?? costMillicents;
+      for (const { usedTokens, maxTokens, cachedTokens, reasoningTokens } of output.events) {
+        if (usedTokens !== undefined) usage = { usedTokens, maxTokens, cachedTokens, reasoningTokens };
+      }
+      onOutput(output);
+    },
+    answer: () => (final || streamed).trim(),
+    error: () => ({ message, rateLimited, turnFailed }),
+    facts: () => ({ nativeSessionId, costMillicents, usage }),
+  };
+};
+
+/** Splits output that arrives in pieces into whole lines. `end` hands on a last line without a newline. */
+export const lineReader = (onLine: (line: string) => void): { readonly push: (text: string) => void; readonly end: () => void } => {
+  let rest = "";
+  return {
+    push: (text) => {
+      const lines = (rest + text).split(/\r?\n/);
+      rest = lines.pop() ?? "";
+      for (const line of lines) onLine(line);
+    },
+    end: () => {
+      if (rest.trim()) onLine(rest);
+      rest = "";
+    },
+  };
+};

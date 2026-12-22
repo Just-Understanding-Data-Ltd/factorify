@@ -1,3 +1,4 @@
+import { PROVIDER_CATALOG } from "@tx-agent-kit/provider-registry/catalog";
 import { Schedule, Schema, Stream } from "effect";
 import { Command, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -34,18 +35,15 @@ import {
   UpdateProviderCommand,
 } from "@wb/queries";
 
-const PROTOCOL_OPTIONS = [
-  { value: "claude-agent-rpc", label: "Claude Code (claude-agent-rpc)" },
-  { value: "codex-app-server", label: "Codex (codex-app-server)" },
-  { value: "acp", label: "Antigravity (acp / agy)" },
-  { value: "pi-rpc", label: "Pi Agent (pi-rpc)" },
-  { value: "openai-compat", label: "OpenAI-Compatible HTTP" },
-] as const;
+const PROTOCOL_OPTIONS = PROVIDER_CATALOG.map(({ protocol, displayName }) => ({
+  value: protocol,
+  label: `${displayName} (${protocol})`,
+}));
 
 const oauthMethodForProtocol = (protocol: string): string => {
   if (protocol === "claude-agent-rpc") return "claudeai";
   if (protocol === "codex-app-server") return "chatgpt";
-  if (protocol === "acp") return "google";
+  if (protocol === "agy-stream-json") return "google";
   return "oauth";
 };
 

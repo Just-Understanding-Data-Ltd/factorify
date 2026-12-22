@@ -1,0 +1,99 @@
+import { readStreamLine } from "@tx-agent-kit/provider-core";
+import { turnProcess } from "@tx-agent-kit/provider-core/node";
+import { ANSWER, cliStandIn, describeProvider, type RequestChanges, SOMETHING_BROKE, tryTurn, turnRequest } from "@tx-agent-kit/provider-testing";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { piAgent, piProvider } from "./index";
+
+const session = { type: "session", version: 3, id: "pi-sess-77" };
+const end = {
+  type: "message_end",
+  message: {
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "Keep it brief." },
+      { type: "text", text: ANSWER },
+    ],
+    usage: { input: 500, output: 18, totalTokens: 518 },
+  },
+};
+
+const thinker = { id: "deep", name: "Deep", provider: "one", reasoning: true, thinkingLevelMap: { off: null, minimal: null, max: "max" } };
+const MODELS = {
+  argument: "rpc",
+  lines: [
+    { id: "get_state", type: "response", command: "get_state", success: true, data: { model: thinker } },
+    {
+      id: "get_available_models",
+      type: "response",
+      command: "get_available_models",
+      success: true,
+      data: {
+        models: [
+          thinker,
+          { id: "plain", name: "Plain", provider: "one", reasoning: true },
+          { id: "shared", provider: "one", reasoning: false },
+          { id: "shared", provider: "two", reasoning: true },
+        ],
+      },
+    },
+  ],
+};
+
+describeProvider(
+  piProvider,
+  cliStandIn({
+    answers: { lines: [session, { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: ANSWER } }, end] },
+    fails: { lines: [session, { type: "error", error: { message: SOMETHING_BROKE } }] },
+    "is rate limited": { lines: [session, { type: "error", error: { message: "429 rate_limit_error" } }] },
+    "is signed out": { lines: [], stderr: "No API key found for anthropic. Use /login to sign in.\n", exitCode: 1 },
+  }, MODELS),
+  (_id, value) => `"--thinking","${String(value)}"`,
+);
+
+describe("Pi's models", { timeout: 30_000 }, () => {
+  it("have the levels pi says, and a short name when it is only theirs", async () => {
+    const trial = await tryTurn(piProvider, cliStandIn({ answers: { lines: [] }, fails: { lines: [] }, "is rate limited": { lines: [] }, "is signed out": { lines: [] } }, MODELS), "answers");
+    const models = await Effect.runPromise(piProvider.models(trial.instance));
+    const levels = models.map(({ options = [] }) => options.flatMap((option) => (option.type === "select" ? option.options.map(({ id }) => id) : [])).join(" "));
+    expect(levels).toEqual(["low medium high max", "off minimal low medium high", "", "off minimal low medium high"]);
+    expect(models.map(({ id, aliases, isDefault }) => ({ id, aliases, isDefault }))).toMatchObject([
+      { id: "one/deep", aliases: ["deep"], isDefault: true },
+      { id: "one/plain", aliases: ["plain"] },
+      { id: "one/shared", aliases: undefined },
+      { id: "two/shared", aliases: undefined },
+    ]);
+  });
+});
+
+describe("Pi's command", () => {
+  const start = (changes?: RequestChanges) => turnProcess(piAgent, turnRequest({ prompt: "Go", ...changes })).args.join(" ");
+
+  it("resumes and forks a conversation, with its sessions in the isolated home", () => {
+    expect(start({ conversation: { nativeSessionId: "n-1" } })).toMatch(/--session n-1 Go$/);
+    expect(start({ conversation: { nativeSessionId: "n-1", fork: true } })).toMatch(/--fork n-1 Go$/);
+    expect(start()).toMatch(/--session-dir \S+\/isolated\/\.pi\/sessions /);
+  });
+
+  it("is as it always was for a turn without settings", () => {
+    expect(start().replace(/--session-dir \S+/, "--session-dir X")).toBe(
+      "--print --mode json --no-extensions --no-tools --no-skills --no-context-files --no-prompt-templates --session-dir X Go",
+    );
+  });
+
+  it("takes a key as an argument, and only one that is not blank", () => {
+    expect(start({ setup: { apiKey: " user-key " } })).toContain("--api-key user-key");
+    expect(start({ setup: { apiKey: "  " } })).not.toContain("--api-key");
+  });
+});
+
+describe("Pi's output", () => {
+  it("reads the session, each delta and the message", () => {
+    const readLine = (line: object) => readStreamLine(piAgent.readLine, JSON.stringify(line), "turn_1", 1);
+    expect(readLine(session).nativeSessionId).toBe("pi-sess-77");
+    const ended = readLine(end);
+    expect(ended.finalAssistantText).toBe(ANSWER);
+    expect(ended.events.map((e) => e.itemType)).toEqual(["reasoning", "message_delta", "token_usage"]);
+    expect(ended.events[2]?.usedTokens).toBe(518);
+  });
+});

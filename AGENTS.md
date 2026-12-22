@@ -17,6 +17,7 @@ A self-hosted factory for repeatable, reviewed work: a control plane, workers an
 - **Apps** are thin: transport, process start-up and platform calls. They never import a domain.
 - **The SDK** (`packages/sdk`) is what workflows are written with, and the engine that runs them. Only it imports `effect/workflow`. Workers and the control plane share its `/protocol`.
 - **The worker** (`packages/worker`) carries runs out: `createWorker`. It stands where an app does: it uses the application layer's `/control-plane/worker` entry, never a domain or the database. `apps/studio-worker` and `factorify worker start` only load the plugins and start it. It connects out to the control plane, which alone starts runs: nothing calls a worker.
+- **Agent providers** (`packages/providers/*`) each run one agent behind the contract in `provider-core`. Only the worker runs them, through `provider-registry`; everything else uses their names (`provider-registry/catalog`) and the shape of a model's settings (`provider-core/model`). [Adding one](docs/ARCHITECTURE.md#agent-providers) needs no change outside `packages/providers`.
 - Prefer fewer layers. No ports, repositories or services for a single use case.
 
 ## Rules

@@ -1,0 +1,40 @@
+/**
+ * Runs before every test file: a machine on which no agent is installed or signed in.
+ * A worker looks for agents on PATH and copies their sign-ins out of HOME, so a test that starts
+ * one would otherwise start the developer's own agents with the developer's own accounts.
+ */
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { afterAll } from "vitest";
+
+/** The programs tests may start besides the system's own; agents often live in the same folders. */
+const ALLOWED = ["node", "git", "ffmpeg", "ffprobe"];
+
+const isProgram = (path: string): boolean => {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const machine = mkdtempSync(join(tmpdir(), "factorify-no-agents-"));
+const [bin, home, temporary] = [join(machine, "bin"), join(machine, "home"), join(machine, "tmp")];
+for (const folder of [bin, home, temporary]) mkdirSync(folder);
+
+const folders = [dirname(process.execPath), ...(process.env["PATH"] ?? "").split(delimiter).filter(Boolean)];
+for (const name of ALLOWED) {
+  const found = folders.map((folder) => join(folder, name)).find(isProgram);
+  if (found) symlinkSync(found, join(bin, name));
+}
+
+process.env["PATH"] = [bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter);
+process.env["HOME"] = home;
+// A real worker keeps its agents' home in the temporary folder, and tests must not write there.
+process.env["TMPDIR"] = temporary;
+
+afterAll(() => {
+  rmSync(machine, { recursive: true, force: true, maxRetries: 3 });
+});

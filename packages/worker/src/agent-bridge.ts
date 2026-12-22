@@ -1,40 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type AgentProcess,
-  agentProcess,
   agentWorkspacePath,
-  type ChatMessage,
   type ClaimSpendLimits,
-  type CliAgentProvider,
-  findAgentProvider,
-  type NormalizedLineOutput,
   paidCallRefusal,
   pendingOperatorTurn,
-  readAgentLine,
-  runChatTurn,
 } from "@tx-agent-kit/application/control-plane/worker";
+import { boundedTurn, type ChatMessage, makeTurnLog, type TurnFailure, type TurnOutput, type WantedSettings } from "@tx-agent-kit/provider-core";
+import { providerForProtocol } from "@tx-agent-kit/provider-registry";
 import { Duration, Effect } from "effect";
 import type { AgentSession, AgentThread, ClaimedRun, ControlPlaneClient, ProviderCredential, RunHierarchy } from "./client";
 import type { ExecutionOutcome } from "./executors";
-import { runProcess } from "./subprocess";
+import { setupOf } from "./instance-models";
+import { thisHost } from "./oauth-driver";
 
-/** Where agents keep their settings and sessions when they must not touch the user's own home. */
-const ISOLATED_HOME = join(tmpdir(), "factorify-harness-home");
 const TURN_TIMEOUT_MS = 180_000;
-
-/** How a turn ended, whether a CLI or an HTTP service ran it. */
-interface TurnEnd {
-  readonly ok: boolean;
-  readonly assistantText: string;
-  readonly nativeSessionId: string | null;
-  readonly rateLimited: boolean;
-  /** For a failure: which kind, and what the agent said about it. */
-  readonly errorSignature: string;
-  readonly errorMessage: string;
-}
 
 /** How a turn ended for the run, with what the agent answered. */
 export interface AgentTurnOutcome extends ExecutionOutcome {
@@ -44,76 +26,15 @@ export interface AgentTurnOutcome extends ExecutionOutcome {
 /** Default parent folder for per-attempt agent workspaces; the worker sweeps stale ones. */
 export const DEFAULT_AGENT_WORKSPACE_ROOT = join(tmpdir(), "factorify-agent-workspaces");
 
-/**
- * Run one CLI turn, passing each line of its output on as it arrives. Null when the attempt was
- * aborted before the CLI could start.
- */
-const runCliTurn = (turn: {
-  readonly provider: CliAgentProvider;
-  readonly process: AgentProcess;
-  readonly workspacePath: string;
-  readonly turnId: string;
-  readonly timeoutMs: number;
-  readonly signal: AbortSignal | undefined;
-  readonly onOutput: (output: NormalizedLineOutput) => void;
-}): Effect.Effect<TurnEnd | null> =>
-  Effect.gen(function* () {
-    let buf = "";
-    let seq = 0;
-    let accumulatedText = "";
-    let finalText = "";
-    let lastErrorMsg = "";
-    let rateLimited = false;
-    let turnFailed = false;
-    let nativeSessionId: string | null = null;
-
-    const readLine = (line: string) => {
-      seq += 1;
-      const output = readAgentLine(turn.provider, line, turn.turnId, seq);
-      nativeSessionId ??= output.nativeSessionId ?? null;
-      if (output.assistantDelta) accumulatedText += output.assistantDelta;
-      if (output.finalAssistantText) finalText = output.finalAssistantText;
-      if (output.errorMessage) lastErrorMsg = output.errorMessage;
-      if (output.rateLimited) rateLimited = true;
-      if (output.turnFailed) turnFailed = true;
-      turn.onOutput(output);
-    };
-
-    const end = yield* runProcess({
-      process: turn.process,
-      cwd: turn.workspacePath,
-      timeoutMs: turn.timeoutMs,
-      signal: turn.signal,
-      onStdout: (text) => {
-        buf += text;
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() ?? "";
-        for (const line of lines) readLine(line);
-      },
-    });
-    if (end === null) return null;
-    if (end.exitCode === null) {
-      return {
-        ok: false,
-        assistantText: `Failed to start ${turn.process.bin} (${turn.provider.displayName}): ${end.stderr}`,
-        nativeSessionId,
-        rateLimited: false,
-        errorSignature: "agent_exit_1",
-        errorMessage: end.stderr,
-      };
-    }
-    if (buf.trim().length > 0) readLine(buf);
-    const assistantText = (finalText || accumulatedText || lastErrorMsg || end.stderr.trim() || "Agent turn completed with no output.").trim();
-    return {
-      // A CLI can report a usage-limit or error result and still exit 0; that turn did not succeed.
-      ok: end.exitCode === 0 && !rateLimited && !turnFailed,
-      assistantText,
-      nativeSessionId,
-      rateLimited,
-      errorSignature: end.exitCode === 0 ? "agent_error_result" : `agent_exit_${end.exitCode}`,
-      errorMessage: end.stderr || lastErrorMsg || assistantText,
-    };
-  });
+/** The kind of failure a turn's outcome carries. */
+const signatureOf = ({ reason, exitCode }: TurnFailure, providerId: string): string => {
+  if (reason === "rate_limited") return `provider_rate_limit_${providerId}`;
+  if (reason === "signed_out") return "agent_signed_out";
+  if (reason === "refused") return "agent_refused";
+  if (reason === "timed_out") return "agent_timed_out";
+  if (reason === "unsupported") return "agent_setting_unsupported";
+  return exitCode ? `agent_exit_${exitCode}` : "agent_error_result";
+};
 
 /**
  * What a session's conversation held before its pending turn, for an agent that keeps none itself.
@@ -144,7 +65,7 @@ interface AgentTurn {
   readonly signal?: AbortSignal | undefined;
   readonly spendLimits?: ClaimSpendLimits | undefined;
   /** Set when the turn is a stage's own work: its prompt goes to the agent as written. */
-  readonly stage?: { readonly timeoutMs: number; readonly model: string | undefined } | undefined;
+  readonly stage?: (WantedSettings & { readonly timeoutMs: number; readonly model: string | undefined }) | undefined;
 }
 
 /**
@@ -158,7 +79,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const sessionId = latestMsg.session_id;
     const stageId = latestMsg.stage_id || run.current_stage || "build";
     const requestedProtocol = session?.protocol ?? "claude-agent-rpc";
-    const provider = findAgentProvider(requestedProtocol);
+    const provider = providerForProtocol(requestedProtocol);
     if (provider === undefined) {
       return {
         ok: false,
@@ -169,15 +90,26 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         errorMessage: `This worker has no agent for the protocol "${requestedProtocol}"`,
       };
     }
-    const { protocol } = provider;
-    const providerId = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : provider.providerId;
+    const { protocol } = provider.info;
+    const providerId = session?.provider_id && session.provider_id !== "agent-bridge" ? session.provider_id : provider.info.id;
     const turnId = `turn_${randomUUID().slice(0, 8)}`;
     mkdirSync(workspacePath, { recursive: true });
 
     // Resolve optional user-configured BYOK API key from the separate encrypted credentials store
-    const cred = yield* client
-      .resolveProviderCredential(providerId)
-      .pipe(Effect.orElseSucceed((): ProviderCredential => ({ providerId, authMode: "oauth" })));
+    const resolved = yield* client.resolveProviderCredential(providerId).pipe(Effect.result);
+    if (resolved._tag === "Failure" && providerId !== provider.info.id) {
+      // It has a sign-in, home or address of its own. Run without them, it would be another account.
+      return {
+        ok: false,
+        stageId,
+        stageKind: "agent",
+        durationMs: Date.now() - t0,
+        providerId,
+        errorSignature: "agent_not_configured",
+        errorMessage: `Could not read the settings of provider "${providerId}": ${resolved.failure.message}`,
+      };
+    }
+    const cred: ProviderCredential = resolved._tag === "Success" ? resolved.success : { providerId, authMode: "oauth" };
     const authMode = cred.authMode === "api_key" && cred.apiKey ? "api_key" : "oauth";
 
     const timeoutMs = turn.stage?.timeoutMs ?? TURN_TIMEOUT_MS;
@@ -194,16 +126,16 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const modelToUse =
       turn.stage?.model ??
       (cred.defaultModel && cred.defaultModel.trim().length > 0 ? cred.defaultModel.trim() : undefined) ??
-      provider.defaultModel;
+      provider.info.defaultModel;
 
     // A turn resumes its own session's native conversation. A fork session has none until its
     // first turn runs, so that turn forks the parent's native conversation (same protocol).
-    // agy cannot fork a conversation, so its fork turns always start fresh.
+    // An agent that cannot fork a conversation always starts a fork turn fresh.
     const ownNativeId =
       session?.native_session_id && session.native_session_id !== sessionId ? session.native_session_id : undefined;
     const parentSession =
-      latestMsg.mode === "fork" && ownNativeId === undefined && session?.parent_session_id
-        ? hierarchy.sessions.find((s) => s.session_id === session.parent_session_id && s.protocol === protocol)
+      provider.capabilities.fork && latestMsg.mode === "fork" && ownNativeId === undefined && session?.parent_session_id
+        ? hierarchy.sessions.find((s) => s.session_id === session.parent_session_id && providerForProtocol(s.protocol) === provider)
         : undefined;
     // A native fork copies the parent's whole conversation, so it is used only when the fork
     // point is the parent's latest turn; forking from an earlier turn starts fresh.
@@ -216,7 +148,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       forksAtParentTip && parentSession?.native_session_id && parentSession.native_session_id !== parentSession.session_id
         ? parentSession.native_session_id
         : undefined;
-    const resumeFromNativeId = ownNativeId ?? parentNativeId;
+    const carriesOn = ownNativeId ?? parentNativeId;
 
     // Once the lease is lost (abort), this attempt no longer owns the run: start nothing and
     // write nothing to its transcript, which the new attempt is now working on.
@@ -232,15 +164,13 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     });
     if (signal?.aborted) return leaseLost();
 
+    const setup = setupOf(cred);
     // A key is billed per use. What the turn will cost is not known beforehand, so the least it can
     // cost is checked: a provider that is not allowed, or a run already at its cap, stops here.
-    const refusal =
-      provider.kind === "http" || authMode === "api_key"
-        ? paidCallRefusal(turn.spendLimits, { providerId, estimatedMillicents: 1 })
-        : undefined;
-    // Without an address or a key there is nowhere this conversation was meant to go.
-    const unconfigured = provider.kind === "http" && !cred.baseUrl && authMode !== "api_key";
-    if (refusal !== undefined || unconfigured) {
+    const isPaid = provider.signIn === undefined || authMode === "api_key";
+    const refusal = isPaid ? paidCallRefusal(turn.spendLimits, { providerId, estimatedMillicents: 1 }) : undefined;
+    const missing = provider.missingSetup(setup);
+    if (refusal !== undefined || missing !== undefined) {
       return {
         ok: false,
         stageId,
@@ -249,7 +179,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         providerId,
         ...(refusal ?? {
           errorSignature: "agent_not_configured",
-          errorMessage: `Provider "${providerId}" has no base URL or API key, or this worker could not read them`,
+          errorMessage: `Provider "${providerId}" cannot run: ${missing}. Check its settings, and that this worker may read them`,
         }),
       };
     }
@@ -284,7 +214,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     };
 
     let reportedNativeId = false;
-    const onOutput = (output: NormalizedLineOutput) => {
+    const onOutput = (output: TurnOutput) => {
       if (output.nativeSessionId && ownNativeId === undefined && !reportedNativeId) {
         reportedNativeId = true;
         void runEffect(
@@ -307,55 +237,27 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       }
     };
 
-    const setup = {
-      ...(authMode === "api_key" ? { apiKey: cred.apiKey } : {}),
-      baseUrl: cred.baseUrl,
-      homePath: cred.homePath,
-      binaryPath: cred.binaryPath,
-    };
-    const execResult: TurnEnd | null =
-      provider.kind === "cli"
-        ? yield* runCliTurn({
-            provider,
-            process: agentProcess(
-              provider,
-              { ...setup, isolatedHome: provider.isolateHome?.(homedir(), ISOLATED_HOME) },
-              {
-                model: modelToUse,
-                prompt: fullPrompt,
-                nativeSessionId: resumeFromNativeId,
-                fork: ownNativeId === undefined && parentNativeId !== undefined,
-              },
-              process.env,
-            ),
-            workspacePath,
-            turnId,
-            timeoutMs,
-            signal,
-            onOutput,
-          })
-        : yield* runChatTurn({
-            turnId,
-            model: modelToUse,
-            messages: [...earlierMessages(hierarchy.agentThread, session, sessionId), { role: "user", content: fullPrompt }],
-            baseUrl: setup.baseUrl,
-            apiKey: setup.apiKey,
-            signal: signal
-              ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-              : AbortSignal.timeout(timeoutMs),
-            onOutput,
-          }).pipe(
-            Effect.map(({ ok, text, rateLimited }) => ({
-              ok,
-              assistantText: text,
-              nativeSessionId: null,
-              rateLimited,
-              errorSignature: "agent_error_result",
-              errorMessage: text,
-            })),
-          );
+    const log = makeTurnLog(onOutput);
+    const ended = yield* boundedTurn(
+      provider.runTurn({
+        turnId,
+        model: modelToUse,
+        reasoning: turn.stage?.reasoning,
+        options: turn.stage?.options,
+        prompt: fullPrompt,
+        ...(carriesOn !== undefined && provider.capabilities.resume
+          ? { conversation: { nativeSessionId: carriesOn, fork: ownNativeId === undefined } }
+          : {}),
+        history: earlierMessages(hierarchy.agentThread, session, sessionId),
+        workspacePath,
+        setup,
+        host: thisHost(),
+        onOutput: log.add,
+      }),
+      { timeoutMs, signal },
+    ).pipe(Effect.result);
 
-    if (execResult === null || signal?.aborted) return leaseLost();
+    if (signal?.aborted) return leaseLost();
 
     // Let the streamed events land before the final message: bounded (well inside the worker's
     // stop grace) and cut short by a lost lease, after which this attempt writes nothing.
@@ -370,8 +272,13 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     if (signal?.aborted) return leaseLost();
 
     const durationMs = Date.now() - t0;
-    const { ok } = execResult;
-    const nativeSessionId = ownNativeId ?? execResult.nativeSessionId;
+    const ok = ended._tag === "Success";
+    const failure = ok ? undefined : ended.failure;
+    // A turn that ran out of time leaves what it had said by then.
+    const answer = ok ? ended.success.text : (ended.failure.said ?? (log.answer() || ended.failure.message));
+    const rateLimited = failure?.reason === "rate_limited";
+    const facts = log.facts();
+    const nativeSessionId = ownNativeId ?? facts.nativeSessionId ?? null;
 
     // Mark streaming bubble completed & persist canonical assistant message to agent_messages
     yield* client
@@ -383,8 +290,8 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         turnIndex: latestMsg.turn_index,
         itemType: "message_delta",
         status: ok ? "completed" : "failed",
-        title: ok ? "Assistant response" : execResult.rateLimited ? "Provider quota limit" : "Agent error",
-        detailText: execResult.assistantText,
+        title: ok ? "Assistant response" : rateLimited ? "Provider quota limit" : "Agent error",
+        detailText: answer,
         appendDelta: false,
         durationMs,
       })
@@ -396,13 +303,13 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         stageId,
         role: "assistant",
         mode: latestMsg.mode === "fork" ? "fork" : "resume",
-        contentText: execResult.assistantText,
+        contentText: answer,
         metadataJson: JSON.stringify({
           protocol,
           providerId,
           authMode,
           nativeSessionId,
-          rateLimited: execResult.rateLimited,
+          rateLimited,
           durationMs,
         }),
       })
@@ -427,14 +334,10 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
       stageKind: "agent",
       durationMs,
       providerId,
-      costMillicents: 0,
-      ...(ok ? { answer: execResult.assistantText } : {}),
-      ...(!ok
-        ? {
-            errorSignature: execResult.rateLimited ? `provider_rate_limit_${providerId}` : execResult.errorSignature,
-            errorMessage: execResult.errorMessage,
-          }
-        : {}),
+      // An agent also prices the turns its own sign-in pays for, and nobody is billed for those.
+      costMillicents: isPaid ? (facts.costMillicents ?? 0) : 0,
+      ...(ok ? { answer } : {}),
+      ...(failure ? { errorSignature: signatureOf(failure, providerId), errorMessage: failure.message } : {}),
     };
   });
 

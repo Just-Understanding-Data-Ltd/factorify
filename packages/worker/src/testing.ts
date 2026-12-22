@@ -169,7 +169,8 @@ export const e2e = () => {
     const asked = join(bin, "asked");
     const program = `
 const fs = require("node:fs");
-if (process.argv[2] === "auth") process.exit(1);
+// It is not signed in and lists no models. Neither is a question.
+if (process.argv[2] === "auth" || process.argv.includes("--input-format")) process.exit(1);
 const asked = fs.readFileSync(0, "utf8");
 const file = ${JSON.stringify(asked)};
 const n = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\\n").length : 0;

@@ -1,0 +1,151 @@
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ProviderSetup } from "@tx-agent-kit/provider-core";
+import type { AcpPlan, Setting } from "./acp-plan";
+import type { FakeFile } from "./fake-record";
+
+/** What the agent does with a turn. */
+export type Scene =
+  /** Answers ANSWER. */
+  | "answers"
+  /** Reports that SOMETHING_BROKE. */
+  | "fails"
+  | "is rate limited"
+  | "is signed out"
+  /** Answers ANSWER among output that makes no sense. */
+  | "answers among garbage"
+  /** Ends well without a word. */
+  | "says nothing"
+  /** Starts on an answer and a helper program, and never ends. */
+  | "hangs";
+
+export const ANSWER = "Hello there";
+export const SOMETHING_BROKE = "Something broke";
+
+/** A program or a server in the place of the real agent. */
+export interface StandIn {
+  /** What makes a provider use it. */
+  readonly setup: ProviderSetup;
+  /** Everything it was given, as text; empty when it was never started. */
+  readonly seen: () => string;
+  readonly isRunning: () => boolean;
+  /** How often it was started or called. */
+  readonly starts: () => number;
+}
+
+const isAlive = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+/** A program at `dir`/agent that runs one of the fakes with what was written for it. */
+const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>): StandIn => {
+  const binaryPath = join(dir, "agent");
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+  // For fake-agent.sh to find beside it.
+  writeFileSync(join(dir, "node"), `${process.execPath}\n`);
+  symlinkSync(join(import.meta.dirname, fake), join(dir, "fake.ts"));
+  symlinkSync(join(import.meta.dirname, "fake-agent.sh"), binaryPath);
+  const read = (file: "seen" | "pids") => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : "");
+  return {
+    setup: { binaryPath },
+    seen: () => read("seen"),
+    starts: () => read("seen").split("\n").filter((line) => line.startsWith('{"args":')).length,
+    isRunning: () => read("pids").split("\n").some((pid) => pid !== "" && isAlive(Number(pid))),
+  };
+};
+
+export interface Recording {
+  readonly lines: ReadonlyArray<object>;
+  readonly stderr?: string;
+  readonly exitCode?: number;
+}
+
+/** What a program that runs once per turn prints in each scene. */
+export type CliRecordings = Readonly<Record<"answers" | "fails" | "is rate limited" | "is signed out", Recording>>;
+
+const GARBAGE = ["\u0000\u0007not json", '{"type":"assistant","message":', "null", "42", '{"type":7,"message":[{}],"result":[],"error":3}', "{}"];
+
+/** Stand in for a program that runs once per turn. `listing` is what it prints about its models when started with `argument`. */
+export const cliStandIn =
+  (recordings: CliRecordings, listing?: { readonly argument: string; readonly lines: ReadonlyArray<object> }) =>
+  (scene: Scene, dir: string): StandIn => {
+    const recording: Recording =
+      scene === "says nothing" ? { lines: [] } : scene === "hangs" || scene === "answers among garbage" ? recordings.answers : recordings[scene];
+    const printed = recording.lines.map((line) => JSON.stringify(line));
+    const text = (lines: ReadonlyArray<string>) => lines.map((line) => `${line}\n`).join("");
+    return program(dir, "fake-cli.ts", {
+      lines: text(scene === "answers among garbage" ? printed.flatMap((line) => [...GARBAGE, line]) : printed),
+      stderr: recording.stderr ?? "",
+      exitCode: String(recording.exitCode ?? 0),
+      ...(scene === "hangs" ? { hangs: "" } : {}),
+      ...(listing ? { listingArgument: listing.argument, listing: text(listing.lines.map((line) => JSON.stringify(line))) } : {}),
+    });
+  };
+
+const say = (text: string) => ({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text } });
+const ANSWERING = [
+  { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking it over" } },
+  { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read notes.md", kind: "read", status: "pending" },
+  { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" },
+  say("Hello "),
+  say("there"),
+  { sessionUpdate: "usage_update", used: 1200, size: 200_000, cost: { amount: 0.02, currency: "USD" } },
+];
+const select = (id: string, category: string | undefined, ...values: ReadonlyArray<string>): Setting => ({
+  id,
+  name: id,
+  type: "select",
+  ...(category ? { category } : {}),
+  currentValue: values[0] ?? "",
+  options: values.map((value) => ({ value, name: value })),
+});
+/** Settings that no turn may ever be offered, though the agent has them. */
+export const FORBIDDEN_SETTINGS: ReadonlyArray<Setting> = [
+  select("access", "mode", "ask", "full"),
+  select("environment", undefined, "none", "all"),
+  { id: "auto_approve", name: "Auto-approve", category: "model_config", type: "boolean", currentValue: false },
+];
+const ACP_MODELS: AcpPlan["models"] = {
+  "model-a": [select("effort", "thought_level", "low", "high"), { id: "fast", name: "Fast", category: "speed", type: "boolean", currentValue: false }, ...FORBIDDEN_SETTINGS],
+  "model-b": [select("effort", "thought_level", "off", "max"), select("context", "model_config", "200k", "1m"), ...FORBIDDEN_SETTINGS],
+};
+
+/** What an agent of this kind sees of a setting. */
+export const acpSetting = (id: string, value: string | boolean): string => `"configId":"${id}","value":${JSON.stringify(value)}`;
+
+const PROMPT_ENDS: Readonly<Record<Scene, Partial<AcpPlan>>> = {
+  answers: {},
+  "answers among garbage": { garbled: true },
+  fails: { updates: [], ends: { error: { code: -32603, message: "Internal error", data: SOMETHING_BROKE } } },
+  "is rate limited": { updates: [], ends: { error: { code: -32603, message: "Internal error", data: "429: rate limit exceeded" } } },
+  "is signed out": { opening: { code: -32000, message: "Authentication required" } },
+  "says nothing": { updates: [] },
+  hangs: { ends: "when cancelled" },
+};
+
+/** Stand in for a program that speaks the Agent Client Protocol. `plan` is what is particular to it, or to one test. */
+export const acpStandIn =
+  (plan: Partial<AcpPlan> = {}) =>
+  (scene: Scene, dir: string): StandIn =>
+    program(dir, "fake-acp.ts", {
+      plan: JSON.stringify({
+        protocolVersion: 1,
+        capabilities: { loadSession: true, promptCapabilities: { image: true } },
+        session: {},
+        settings: [],
+        models: ACP_MODELS,
+        terse: false,
+        stubborn: false,
+        wantsAuthentication: false,
+        updates: ANSWERING,
+        asks: [],
+        garbled: false,
+        ends: { stopReason: "end_turn" },
+        ...PROMPT_ENDS[scene],
+        ...plan,
+      } satisfies AcpPlan),
+    });

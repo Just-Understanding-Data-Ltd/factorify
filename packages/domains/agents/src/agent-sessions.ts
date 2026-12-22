@@ -5,6 +5,7 @@
  */
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
+import { currentProtocol } from "@tx-agent-kit/provider-registry/catalog";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import { agentSessions, agentThreads } from "./schema";
 
@@ -89,7 +90,7 @@ export const openRunSession = (
       session_id: session.sessionId,
       run_id: session.runId,
       stage_id: session.stageId,
-      protocol: session.protocol,
+      protocol: currentProtocol(session.protocol),
       provider_id: session.providerId,
       native_session_id: session.nativeSessionId,
       parent_session_id: session.parentSessionId ?? null,
@@ -121,7 +122,7 @@ export const makeAgentSessions = (db: ControlPlaneSqlite) => ({
           session_id: input.sessionId,
           run_id: input.runId ?? null,
           stage_id: input.stageId ?? null,
-          protocol: input.protocol,
+          protocol: currentProtocol(input.protocol),
           provider_id: input.providerId,
           native_session_id: input.nativeSessionId,
           workspace_path: input.workspacePath ?? null,

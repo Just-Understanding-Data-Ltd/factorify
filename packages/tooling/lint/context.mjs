@@ -85,7 +85,7 @@ export function clearDomainNamesCache() {
  * @param {string} path
  */
 export function workspacePackage(path) {
-  const grouped = /^(packages\/(?:domains|media|tooling)\/[^/]+)(?:\/|$)/.exec(path);
+  const grouped = /^(packages\/(?:domains|media|providers|tooling)\/[^/]+)(?:\/|$)/.exec(path);
   if (grouped) return grouped[1];
   const pkg = /^(packages\/[^/]+)(?:\/|$)/.exec(path);
   if (pkg) return pkg[1];

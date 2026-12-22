@@ -8,6 +8,7 @@ packages:
   - packages/worker
   - packages/domains/*
   - packages/media/*
+  - packages/providers/*
   - packages/tooling/*
 
 catalog:

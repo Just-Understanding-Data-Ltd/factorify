@@ -33,7 +33,7 @@ const decodeManifest = Schema.decodeSync(
   ),
 );
 const manifests = await Promise.all(
-  [...(await packagesIn("packages")), ...(await packagesIn("packages/media")), ...domains].map(async (directory) =>
+  [...(await packagesIn("packages")), ...(await packagesIn("packages/media")), ...(await packagesIn("packages/providers")), ...domains].map(async (directory) =>
     decodeManifest(await readFile(join(root, directory, "package.json"), "utf8")),
   ),
 );

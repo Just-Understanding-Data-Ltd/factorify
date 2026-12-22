@@ -1,12 +1,13 @@
 /**
  * The studio worker's runtime policy (INV-DISPATCH-012 to 018), as pure functions the worker in
  * packages/worker calls. The worker keeps no policy of its own: which control-plane failures it
- * retries, when it renews a lease, how long it may take to stop, when it may spawn an agent, what it
+ * retries, when it renews a lease, how long it may take to stop, what it
  * reports for an aborted attempt, where an attempt's agent workspace lives and which operator turn
  * is pending are all decided here.
  */
 import { join } from "node:path";
 import { isSafeRunId } from "@tx-agent-kit/factory-runs";
+import { AGENT_KILL_GRACE_MS } from "@tx-agent-kit/provider-core";
 import { checkAiSpendPreflight } from "@tx-agent-kit/spend";
 import { Option, Schema } from "effect";
 
@@ -29,25 +30,6 @@ export const pendingOperatorTurn = <M extends { readonly role: string; readonly 
 };
 
 /**
- * Spawns an attempt's agent process only if its abort signal has not fired, and ties a later
- * abort to stopping it. The check, the spawn and the listener run in one synchronous step, so no
- * abort can land between them: an abort before the spawn means nothing starts (the caller reports
- * the attempt as lease lost), and an abort after it always reaches the process. Call release once
- * the process has ended.
- */
-export const spawnUnlessAborted = <P>(
-  signal: AbortSignal | undefined,
-  spawn: () => P,
-  stop: (process: P) => void,
-): { readonly process: P; readonly release: () => void } | undefined => {
-  if (signal?.aborted) return undefined;
-  const process = spawn();
-  const onAbort = () => stop(process);
-  signal?.addEventListener("abort", onAbort, { once: true });
-  return { process, release: () => signal?.removeEventListener("abort", onAbort) };
-};
-
-/**
  * Whether a failed control-plane call is worth repeating: a network error (no status), 408, 425,
  * 429 or any 5xx. Every other 4xx is the control plane's final answer and stops the worker at once.
  */
@@ -63,9 +45,6 @@ export const nextRenewDelayMs = (configuredIntervalMs: number, grantedTtlSec: nu
 
 /** launchd sends SIGKILL this long after SIGTERM unless the plist sets ExitTimeOut. */
 export const LAUNCHD_STOP_TIMEOUT_MS = 20_000;
-
-/** An aborted agent CLI gets SIGTERM, then SIGKILL this long after if it is still running. */
-export const AGENT_KILL_GRACE_MS = 5_000;
 
 const STOP_MARGIN_MS = 1_000;
 const STOP_CALL_TIMEOUT_MS = 2_000;

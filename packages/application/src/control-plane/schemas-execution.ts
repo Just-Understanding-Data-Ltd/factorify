@@ -1,12 +1,8 @@
+import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@tx-agent-kit/provider-registry/catalog";
 import { Schema } from "effect";
 
-export const AgentProtocolSchema = Schema.Literals([
-  "acp",
-  "claude-agent-rpc",
-  "codex-app-server",
-  "pi-rpc",
-  "openai-compat",
-]);
+/** The protocols of the built-in providers. "acp" is still taken from callers older than agy-stream-json, and stored as that. */
+export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL]);
 
 export const AttachmentRefSchema = Schema.Struct({
   artifactId: Schema.String,

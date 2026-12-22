@@ -1,13 +1,12 @@
 /** `factorify worker start`: this machine as a worker, in the foreground until it is stopped. */
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { controlPlaneContracts as cp, makeControlPlaneClient } from "@tx-agent-kit/application/control-plane/catalog";
-import { CLI_AGENT_PROVIDERS } from "@tx-agent-kit/application/control-plane/worker";
 import { defaultFactorifyConfig, parseFactorifyConfigToml } from "@tx-agent-kit/config";
-import { createWorker, loadWorkflows, type WorkerStartError } from "@tx-agent-kit/worker";
-import { Cause, Effect, FileSystem, Option } from "effect";
+import { createWorker, findAgents, loadWorkflows, type WorkerStartError } from "@tx-agent-kit/worker";
+import { Cause, Effect, FileSystem } from "effect";
 import { readFlags } from "./flags";
 
 export interface WorkerCommandContext {
@@ -73,19 +72,6 @@ const findToken = (flag: string | undefined, env: WorkerCommandContext["env"], p
   );
 };
 
-/** The agent programs a shell on this machine would find, and the ones it would not. */
-const findAgents = Effect.fnUntraced(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const dirs = path.split(delimiter).filter(Boolean);
-  const found: Array<string> = [];
-  const missing: Array<string> = [];
-  for (const { bin } of CLI_AGENT_PROVIDERS) {
-    const at = yield* Effect.findFirst(dirs, (dir) => fs.exists(join(dir, bin)).pipe(Effect.orElseSucceed(() => false)));
-    (Option.isSome(at) ? found : missing).push(bin);
-  }
-  return { found, missing };
-});
-
 const refusal = (error: WorkerStartError, url: string, token: WorkerToken | undefined): string =>
   error.reason === "token_refused"
     ? `${token ? `${error.message} from ${token.source}` : `The control plane at ${url} asks for a worker token, and none is set`}. Set FACTORIFY_WORKER_TOKEN to the token it was started with, or to one from 'factorify cp serviceAccounts.create --name <name> --role worker'.`
@@ -118,7 +104,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
       ),
     );
 
-  const { found: agents, missing } = yield* findAgents(env["PATH"] ?? "");
+  const { found: agents, missing } = yield* findAgents(env);
   if (agents.length === 0) print(`Warning: no agent program found on PATH (${missing.join(", ")}). Steps that ask an agent will fail here.`);
   else if (missing.length > 0) print(`Not on PATH, so steps that ask for them will fail here: ${missing.join(", ")}`);
 

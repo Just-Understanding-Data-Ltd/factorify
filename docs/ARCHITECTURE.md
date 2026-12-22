@@ -16,6 +16,7 @@ packages/media/<provider> One provider: its models as data, and the calls to its
 packages/application      One use case per operation, the catalog that describes them, and start-up wiring
 packages/config           The settings file and its defaults
 packages/worker           Claims runs and carries out their workflows and stages; it speaks HTTP to the control plane
+packages/providers/<name> One agent each, behind the contract in packages/providers/core
 packages/runtime          The typed SQLite handle and what its failures mean
 packages/testing          Builds valid table rows for tests
 packages/tooling/lint     The lint rules that keep all this true
@@ -43,6 +44,29 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 A use case is a contract (its name, input, output, who may call it and its HTTP route) and a function. The contracts are the *catalog*, which is safe to load in a browser. From it come the HTTP routes, the MCP tools, `factorify cp <name>`, the typed client the workbench and CLI use, and the [API reference](WORKER-API.md). Adding an operation means adding one use case.
 
 A use case names the services it needs with `Pick<ControlPlaneDeps, ...>`, so a test calls its `run` with real services on an in-memory database and no server.
+
+## Agent providers
+
+A provider runs turns with one agent: Claude Code, Codex, pi, Antigravity, Cursor, Kiro, OpenCode, or any service with OpenAI's chat completions API. All keep the contract in `packages/providers/core/src/contract.ts`:
+
+- **`runTurn`** starts, continues or forks a conversation. It hands on what the agent says as one kind of event, and answers with the text, the tokens used and the cost, or fails with a `TurnFailure` that says why and whether another try may help. Interrupting it ends the agent and every program it started.
+- **`signIn`** says whether the agent is signed in, and how to do so.
+- **`models`** lists what an instance offers, as the program or service itself says, without a turn. Settings belong to a model: each has its own list of descriptors, a choice or a switch. One of them may have the role `reasoning`, which a turn's `reasoning` sets, because agents name that differently.
+- **`isPresent`** says whether its program is on this machine, and **`capabilities`** what it can do. Callers check these, never a provider's id.
+
+A row of `provider_credentials` is an *instance*: a provider's protocol with a sign-in or key, home and address of its own. A step names an instance. The worker finds its provider by the protocol, and tells the control plane which models each instance on its machine offers. The control plane serves that with the provider as `offered`.
+
+A turn is checked against its own model before its prompt is sent, and a setting that does not fit fails it with the ones that would. Nothing is rounded or dropped. A model that is not listed runs without settings. With settings it needs the provider's `fallbackOptions`, which a provider has only when its agent or service takes the same values for every model or refuses a wrong one itself. An option can never add arguments, set a variable or change what an agent may do without asking: only what a descriptor offers is accepted, and providers offer no such setting.
+
+### Adding one
+
+1. Make `packages/providers/<name>` with an `info.ts` (its id, name, protocol and default model, as plain data) and an `index.ts`. The id and protocol are stored, so they never change.
+   - A program started once per turn: pass its command, how to read a line of its output and how it signs in to `cliProvider` (`provider-core/node`).
+   - A program that speaks the [Agent Client Protocol](https://agentclientprotocol.com): pass its command to `acpProvider` (`provider-acp`), with the `safeguards` that keep it from acting unasked. Its models and settings come from its sessions.
+   - Anything else: write an `AgentProvider`. `packages/providers/openai-compat` is one.
+2. Name each setting's real flag or field in `turn`, and list the models with `listModels`. Check them against the program's `--help` or its current documentation, and leave out what you cannot confirm.
+3. Call `describeProvider` (`provider-testing`) from its test with a recording of what the real agent prints. It checks everything above, including that no secret of the machine reaches the agent. Tests start no real agent and use no network: `provider-testing/src/no-agents.ts` runs before every test file and leaves only the programs it names on `PATH`, with an empty home.
+4. Add it to `packages/providers/registry`: its info to `catalog.ts` and itself to `index.ts`. The types hold the two together.
 
 ## The database
 

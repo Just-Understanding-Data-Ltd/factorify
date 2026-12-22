@@ -24,6 +24,7 @@ import {
   type StartStepReply,
   StartStepReplySchema,
 } from "@tx-agent-kit/sdk/protocol";
+import type { OptionDescriptor, ProviderModel } from "@tx-agent-kit/provider-core/model";
 import { Data, Effect, Option, Schema } from "effect";
 import {
   type AgentMessageCreateInput,
@@ -134,6 +135,7 @@ export type AgentSession = RunHierarchy["sessions"][number];
 
 const ProviderCredentialSchema = Schema.Struct({
   providerId: Schema.String,
+  protocol: Schema.optionalKey(Schema.String),
   authMode: Schema.Literals(["oauth", "api_key"]),
   apiKey: Schema.optionalKey(Schema.String),
   baseUrl: Schema.optionalKey(Schema.String),
@@ -156,7 +158,10 @@ const OAuthPollSchema = Schema.Struct({
   ),
   submittedCodes: Schema.Array(Schema.Struct({ flowId: Schema.String, code: Schema.String })),
   cancelledFlowIds: Schema.Array(Schema.String),
+  /** Absent from a control plane older than this. */
+  instances: Schema.optionalKey(Schema.Array(Schema.Struct({ providerId: Schema.String, protocol: Schema.String, revision: Schema.String }))),
 });
+export type ProviderInstanceRef = NonNullable<(typeof OAuthPollSchema.Type)["instances"]>[number];
 
 const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String }));
 
@@ -377,6 +382,12 @@ export const makeControlPlaneClient = (cfg: {
         readonly providerId: string;
         readonly oauthStatus: "unknown" | "authenticated" | "unauthenticated" | "pending";
         readonly oauthAccount?: string | null;
+      }>;
+      readonly workerId?: string;
+      readonly providerModels?: ReadonlyArray<{
+        readonly providerId: string;
+        readonly models: ReadonlyArray<ProviderModel>;
+        readonly fallbackOptions: ReadonlyArray<OptionDescriptor>;
       }>;
     }) => post("/v1/workers/oauth/update", payload),
 

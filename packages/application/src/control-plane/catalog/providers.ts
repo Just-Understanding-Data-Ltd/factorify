@@ -1,3 +1,4 @@
+import { OptionDescriptorSchema, ProviderModelSchema } from "@tx-agent-kit/provider-core/model";
 import { Schema } from "effect";
 import { contract } from "./contract";
 
@@ -19,7 +20,7 @@ export const resolveWorkerCredentials = contract({
 
 export const pollOAuthFlows = contract({
   id: "providers.pollOAuth",
-  summary: "Hand a worker the sign-in flows waiting for it and the codes operators have submitted.",
+  summary: "Hand a worker the sign-in flows waiting for it, the codes operators have submitted, and the enabled providers.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/oauth/poll" },
   input: Schema.Struct({ workerId: Schema.String }),
@@ -27,7 +28,7 @@ export const pollOAuthFlows = contract({
 
 export const reportOAuthProgress = contract({
   id: "providers.reportOAuth",
-  summary: "Record a worker's progress on a sign-in flow and the sign-in state it found for each provider.",
+  summary: "Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/oauth/update" },
   input: Schema.Struct({
@@ -47,12 +48,22 @@ export const reportOAuthProgress = contract({
         }),
       ),
     ),
+    workerId: Schema.optionalKey(Schema.String),
+    providerModels: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          providerId: Schema.String,
+          models: Schema.Array(ProviderModelSchema),
+          fallbackOptions: Schema.Array(OptionDescriptorSchema),
+        }),
+      ),
+    ),
   }),
 });
 
 export const listProviders = contract({
   id: "providers.list",
-  summary: "List every provider with its sign-in state. Keys appear only as a masked hint.",
+  summary: "List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/providers" },
   input: Schema.Struct({}),
