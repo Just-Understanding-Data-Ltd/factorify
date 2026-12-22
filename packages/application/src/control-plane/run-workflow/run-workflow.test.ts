@@ -481,7 +481,9 @@ describe("control of a run", () => {
     expect(yield* lastSaid("draft")).toMatchObject({ role: "user" });
     yield* resumeRun.run(t.deps, { runId: "r1" });
     expect(yield* (yield* t.take("r1")).finish()).toBe("passed");
-    expect(yield* lastSaid("draft")).toMatchObject({ role: "system", turn_index: 1, content_text: expect.stringContaining("no step was left to answer") });
+    const note = yield* lastSaid("draft");
+    expect(note).toMatchObject({ role: "system", turn_index: 1 });
+    expect(note?.content_text).toContain("no step was left to answer");
     expect(yield* lastSaid("chat")).toMatchObject({ role: "assistant" });
     expect(yield* lastSaid("plan")).toMatchObject({ role: "user" });
   })));

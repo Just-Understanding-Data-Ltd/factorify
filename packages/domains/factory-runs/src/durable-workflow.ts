@@ -22,8 +22,8 @@
  * same BEGIN IMMEDIATE transaction.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, ne, or, sql, type SQL } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { and, asc, count, desc, eq, inArray, isNotNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { Effect } from "effect";
 import { describeSqliteFailure, type ControlPlaneSqlite } from "@tx-agent-kit/runtime";
 import type { RunEntry } from "@tx-agent-kit/sdk/protocol";
 import {
