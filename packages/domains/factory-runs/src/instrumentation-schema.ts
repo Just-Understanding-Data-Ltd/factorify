@@ -25,6 +25,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
   "annotation_recorded",
   "annotation_view_updated",
   "metric_recorded",
+  "external_ref_recorded",
   "worker_booted",
   "worker_registered",
   "worker_heartbeat",

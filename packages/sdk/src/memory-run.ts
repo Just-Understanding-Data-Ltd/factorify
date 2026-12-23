@@ -1,7 +1,7 @@
 /** A run and its journal kept in memory, by the same rules as the control plane's. For tests. */
 import { Duration, Effect, type Schema } from "effect";
 import { JournalError, type RunJournal } from "./journal";
-import type { AskedAgent, EntryKind, EntryOutcome, Feedback, OpenRun, Wait, WorkflowRef } from "./protocol";
+import type { AskedAgent, EntryKind, EntryOutcome, Feedback, OpenRun, PublishedRef, Wait, WorkflowRef } from "./protocol";
 
 export interface MemoryEntry {
   readonly name: string;
@@ -16,6 +16,8 @@ export interface MemoryEntry {
   blockers?: number | undefined;
   /** Who the step asked, with the settings they were given. */
   agents?: ReadonlyArray<AskedAgent> | undefined;
+  /** External refs published by this step. */
+  refs?: ReadonlyArray<PublishedRef> | undefined;
   /** What a wait asked for. */
   readonly wait?: Wait;
   readonly wakeAt?: number;
@@ -147,7 +149,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           return { next: "run", runSpentMillicents: [...entries.values(), ...forgotten].reduce((sum, each) => sum + each.costMillicents, 0) };
         }),
-      finishStep: ({ name, kind, outcome, retryable, costMillicents, score, blockers, agents }) =>
+      finishStep: ({ name, kind, outcome, retryable, costMillicents, score, blockers, agents, refs }) =>
         leased(() => {
           const entry = started(name, kind);
           entry.costMillicents += costMillicents ?? 0;
@@ -157,6 +159,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             entry.score = score;
             entry.blockers = blockers;
             entry.agents = agents;
+            entry.refs = refs;
           }
           return { next: "continue", outcome: entry.outcome ?? outcome };
         }),

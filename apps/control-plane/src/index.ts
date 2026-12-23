@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync } from "n
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
-import { Cause, Effect, Fiber, Option } from "effect";
+import { Cause, Effect, Fiber, Option, Schema } from "effect";
 import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import {
   type ControlPlaneError,
@@ -14,6 +14,7 @@ import {
   makeEventBus,
   openSqliteDb,
   type R2S3Config,
+  recordRunMetric,
   refuse,
   runLocalFileMover,
   runMigrations,
@@ -21,12 +22,12 @@ import {
   type SqliteDb,
   sweepControlPlane,
 } from "@factorify/application/control-plane";
-import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
+import { BASE_SECURITY_HEADERS, type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, safeDecodePathSegment, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
 import { handleTransportRoute } from "./routes-transport";
-import { makeUseCaseRouter } from "./use-case-http";
+import { invokeUseCase, makeUseCaseRouter } from "./use-case-http";
 import { makeUseCaseMcp } from "./use-case-mcp";
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -272,6 +273,23 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
 
         // Both check each use case's own auth.
         if (yield* serveUseCase(ctx)) return;
+        // Backwards-compatible alias for POST /v1/runs/:runId/metrics (canonical route is POST /v1/metrics).
+        const runMetricMatch = method === "POST" ? /^\/v1\/runs\/([^/]+)\/metrics$/.exec(url.pathname) : null;
+        if (runMetricMatch?.[1] !== undefined) {
+          const runIdParam = yield* safeDecodePathSegment(runMetricMatch[1], "runId");
+          const outcome = yield* invokeUseCase(
+            recordRunMetric,
+            useCaseDeps,
+            tokens,
+            ctx.authHeader,
+            Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject))(ctx.bodyText.trim() || "{}").pipe(
+              Effect.mapError(() => refuse("bad_request", "runs.recordMetric: request body must be a JSON object")),
+              Effect.map((body) => ({ ...body, runId: runIdParam })),
+            ),
+          );
+          sendJson(res, outcome.httpStatus, outcome.output);
+          return;
+        }
         if (yield* serveMcp(ctx)) return;
         if (yield* handleRunFileUpload(ctx, useCaseDeps, tokens)) return;
         if (yield* handlePublishedFileRead(ctx, useCaseDeps, tokens)) return;

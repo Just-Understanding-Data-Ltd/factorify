@@ -17,6 +17,7 @@ import {
   FiberDiagnostics,
   Latch,
   Option,
+  Result,
   Schema,
   Scope,
   Semaphore,
@@ -25,7 +26,19 @@ import {
 import { choiceOf } from "./settings";
 import { describeFailure, WorkflowMistake } from "./failure";
 import { type JournalError, type RunJournal, StepError, type StepHost, type StepNotes, type StepReport } from "./journal";
-import { type Artifact, type AskedAgent, EntryNameSchema, type EntryOutcome, isNote, type LeaveRunInput, noteName, type OpenRun, type Wait } from "./protocol";
+import {
+  type Artifact,
+  type AskedAgent,
+  EntryNameSchema,
+  type EntryOutcome,
+  isNote,
+  type LeaveRunInput,
+  noteName,
+  type OpenRun,
+  type PublishedRef,
+  PublishedRefSchema,
+  type Wait,
+} from "./protocol";
 import { type NamedStep, StepContext } from "./runtime";
 import { outcomeOf } from "./values";
 
@@ -41,6 +54,7 @@ type Blocked =
 type Next = { readonly outcome: EntryOutcome } | { readonly blocked: Blocked };
 
 const isEntryName = Schema.is(EntryNameSchema);
+const decodePublishedRef = Schema.decodeUnknownResult(PublishedRefSchema);
 const InsideStep = Context.Reference<boolean>("@factorify/sdk/attempt/InsideStep", { defaultValue: () => false });
 
 const mistake = (message: string) => Effect.die(new WorkflowMistake({ message }));
@@ -331,6 +345,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       let sessionId: string | undefined;
       let artifact: Artifact | undefined;
       const agents: Array<AskedAgent> = [];
+      const refs: Array<PublishedRef> = [];
       const report: StepReport = {
         addCost: (cost) =>
           Effect.sync(() => {
@@ -353,6 +368,31 @@ export const makeAttempt = Effect.fnUntraced(function* (
             idempotencyKey: `${runId}/${name}`,
             feedback,
             addCost: tools.addCost,
+            publishRef: (ref) =>
+              Effect.suspend(() => {
+                const parsed = decodePublishedRef(ref);
+                if (Result.isFailure(parsed)) {
+                  return new StepError({ signature: "invalid_external_ref", message: parsed.failure.message });
+                }
+                const { system, kind, externalId, url, publishedAt } = parsed.success;
+                const clean: PublishedRef = {
+                  system: system.trim(),
+                  kind: kind.trim(),
+                  externalId: externalId.trim(),
+                  ...(url !== undefined ? { url: url.trim() } : {}),
+                  publishedAt: publishedAt.trim(),
+                };
+                if (!clean.system || !clean.kind || !clean.externalId || !clean.publishedAt) {
+                  return new StepError({
+                    signature: "invalid_external_ref",
+                    message: "External ref requires non-empty system, kind, externalId and publishedAt",
+                  });
+                }
+                if (!refs.some((existing) => existing.system === clean.system && existing.kind === clean.kind && existing.externalId === clean.externalId)) {
+                  refs.push(clean);
+                }
+                return Effect.succeed(clean);
+              }),
             tools: {
               folder: tools.folder,
               askAgent: (ask) =>
@@ -406,6 +446,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         sessionId,
         ...(agents.length > 0 ? { agents } : {}),
         artifact,
+        ...(Exit.isSuccess(exit) && refs.length > 0 ? { refs } : {}),
         score: verdict?.score,
         blockers: verdict?.blockers,
       });

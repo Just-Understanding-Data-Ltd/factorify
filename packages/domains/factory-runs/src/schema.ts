@@ -265,6 +265,30 @@ export const runSpans = sqliteTable(
   (t) => [index("idx_spans_run").on(t.run_id, t.started_at)],
 );
 
+/** External items created by a run in other systems. Unique on (system, kind, external_id); outlives journal pruning. */
+export const runExternalRefs = sqliteTable(
+  "run_external_refs",
+  {
+    id: text("id").primaryKey(),
+    run_id: text("run_id").notNull(),
+    factory_id: text("factory_id").notNull(),
+    step_name: text("step_name"),
+    system: text("system").notNull(),
+    kind: text("kind").notNull(),
+    external_id: text("external_id").notNull(),
+    url: text("url"),
+    published_at: text("published_at").notNull(),
+    superseded_at: text("superseded_at"),
+    created_at: text("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("idx_external_refs_identity").on(t.system, t.kind, t.external_id),
+    index("idx_external_refs_run").on(t.run_id, t.published_at),
+    index("idx_external_refs_factory").on(t.factory_id, t.published_at),
+    index("idx_external_refs_system").on(t.system, t.published_at),
+  ],
+);
+
 export const controlPlaneTables = {
   factoryEvents,
   runEnrichments,
@@ -273,6 +297,7 @@ export const controlPlaneTables = {
   approvalGates,
   workflowSignals,
   runMetrics,
+  runExternalRefs,
   artifacts,
   runSpans,
 };

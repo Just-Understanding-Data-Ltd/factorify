@@ -4,7 +4,7 @@ import { Cause, Effect, Option, Schema, type Scope } from "effect";
 import { type Agent, type AgentQuestion, askAgent, capabilitiesFor } from "./agent";
 import { describeFailure, type StepFailed } from "./failure";
 import { type CommandRun, StepError } from "./journal";
-import { type Artifact, CriterionResultSchema } from "./protocol";
+import { type Artifact, CriterionResultSchema, type PublishedRef } from "./protocol";
 import { criteriaPrompt, GivenCriteria, misfitOf, readCriteria, verdictOf } from "./rubric";
 import { type RunInfo, StepContext, WorkflowRun } from "./runtime";
 import { type SavedAs, savedText, savedWith } from "./values";
@@ -193,3 +193,7 @@ export const generate = <const K extends MediaKind, O = NoOptions>(name: string,
 /** Publish a file from the run's folder, so later steps, reviewers and other machines can reach it. */
 export const publishFile = (path: string): Effect.Effect<Artifact, StepError, StepContext> =>
   StepContext.use(({ tools }) => tools.publishFile(path));
+
+/** Link this run to something the step created elsewhere. Saved in the same transaction as the step's outcome. */
+export const publishRef = (ref: PublishedRef): Effect.Effect<PublishedRef, StepError, StepContext> =>
+  StepContext.use(({ publishRef: record }) => record(ref));

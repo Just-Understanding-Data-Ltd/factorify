@@ -2269,6 +2269,189 @@
         ],
         "additionalProperties": true
       },
+      "MetricRecordInput": {
+        "type": "object",
+        "properties": {
+          "metricKey": {
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "count",
+              "ratio",
+              "percent",
+              "seconds",
+              "currency",
+              "score"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "export",
+              "webhook",
+              "api",
+              "website",
+              "connector"
+            ]
+          },
+          "observedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lagHours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tagsJson": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "system": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "externalId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "system",
+                  "kind",
+                  "externalId"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "metricKey",
+          "value",
+          "unit",
+          "source"
+        ],
+        "additionalProperties": true
+      },
+      "ExternalRefRecordInput": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "system": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "externalId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stepName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "system",
+          "kind",
+          "externalId",
+          "publishedAt"
+        ],
+        "additionalProperties": true
+      },
       "ProposalCreateInput": {
         "type": "object",
         "properties": {
@@ -2785,6 +2968,7 @@
               "annotation_recorded",
               "annotation_view_updated",
               "metric_recorded",
+              "external_ref_recorded",
               "worker_booted",
               "worker_registered",
               "worker_heartbeat",
@@ -3882,6 +4066,47 @@
                   "bytes"
                 ],
                 "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "system": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "externalId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "publishedAt": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "system",
+                    "kind",
+                    "externalId",
+                    "publishedAt"
+                  ],
+                  "additionalProperties": true
+                }
               },
               {
                 "type": "null"
@@ -6192,13 +6417,13 @@
         }
       }
     },
-    "/v1/runs/{runId}/metrics": {
+    "/v1/metrics": {
       "post": {
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "Record a metric of a run",
-        "description": "Accepts manual, export, webhook, api, website, or connector observations. A metric with the key `score`, from 0 to 100, becomes the run's own score, so a run can finish without one and be scored later.",
+        "summary": "Record a metric of a run by runId or external ref",
+        "description": "Accepts manual, export, webhook, api, website, or connector observations. Target a run by `runId` or by an external `ref` (`{ system, kind, externalId }`), which resolves the run and derives `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given. Refuses superseded refs after a rewind. A metric with the key `score`, from 0 to 100, becomes the run's own score.",
         "security": [
           {
             "operatorBearer": []
@@ -6208,22 +6433,51 @@
           },
           {}
         ],
-        "parameters": [
-          {
-            "name": "runId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetricRecordInput"
+              }
             }
           }
+        },
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/refs": {
+      "post": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Record an external ref linking a run to an item created in another system",
+        "description": "For work posted by hand outside a workflow step. Unique on `(system, kind, externalId)`. Recording the same ref again for the same run changes nothing; recording it for another run returns 409 conflict naming the first run.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MetricIngestInput"
+                "$ref": "#/components/schemas/ExternalRefRecordInput"
               }
             }
           }
@@ -6244,8 +6498,8 @@
         "tags": [
           "Runs & DAG"
         ],
-        "summary": "List a run's metrics",
-        "description": "Returns generic metric observations (export, website, webhook, api) tied to runId.",
+        "summary": "List external refs",
+        "description": "Lists external refs newest first by `publishedAt`, filtered by `runId`, `factoryId`, `system`, `publishedBefore`, or `publishedAfter`.",
         "security": [
           {
             "operatorBearer": []
@@ -6258,6 +6512,107 @@
         "parameters": [
           {
             "name": "runId",
+            "in": "query",
+            "required": false,
+            "description": "Filter by run id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Filter by factory id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "system",
+            "in": "query",
+            "required": false,
+            "description": "Filter by external system",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "required": false,
+            "description": "ISO timestamp upper bound on publishedAt",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "required": false,
+            "description": "ISO timestamp lower bound on publishedAt",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum results (default 100)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/refs/{system}/{kind}/{externalId}": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Find one external ref by its unique identity",
+        "description": "Looks up the external ref by `(system, kind, externalId)`.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "system",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
             "in": "path",
             "required": true,
             "schema": {
@@ -7659,6 +8014,45 @@
         "parameters": [
           {
             "name": "queueId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed (ControlPlaneError bad_request)"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        }
+      }
+    },
+    "/v1/runs/{runId}/metrics": {
+      "get": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "List a run's metrics",
+        "description": "Returns generic metric observations (export, website, webhook, api) tied to runId.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "runId",
             "in": "path",
             "required": true,
             "schema": {

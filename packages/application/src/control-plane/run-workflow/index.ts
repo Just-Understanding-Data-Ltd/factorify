@@ -10,10 +10,12 @@ import { evaluateApprovalGate } from "@factorify/factories";
 import {
   addEntryCost,
   attemptsUsed,
+  checkExternalRefConflicts,
   CLEAR_RUN_LEASE,
   closeAttempt,
   enterStage,
   entryOutcome,
+  type ExternalRef,
   factoryPassMark,
   type FactoryEventEnvelope,
   findEntry,
@@ -32,6 +34,7 @@ import {
   pendingCancelRequest,
   pinnedWorkflow,
   recordAutoApproval,
+  recordExternalRef,
   recordRunScore,
   recordRunSpend,
   recordStepOutput,
@@ -221,11 +224,14 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
 
   const finishStep = (workerId: string, input: FinishStepInput): Effect.Effect<FinishStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
-      const { runId, attempt, name, kind, outcome, artifact, score, blockers, agents } = input;
-      const { reply, reported } = yield* leased(
+      const { runId, attempt, name, kind, outcome, artifact, score, blockers, agents, refs } = input;
+      const { reply, reported, createdRefs } = yield* leased(
         workerId,
         input,
-        (run, at): { readonly reply: FinishStepReply; readonly reported?: LeasedRun } | ControlPlaneError => {
+        (
+          run,
+          at,
+        ): { readonly reply: FinishStepReply; readonly reported?: LeasedRun; readonly createdRefs?: ReadonlyArray<ExternalRef> } | ControlPlaneError => {
           // Whatever becomes of the result, the money is gone: record it first, once.
           const newlySpent = spendOn(run, input, at);
           const row = findEntry(orm, runId, name);
@@ -239,14 +245,53 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             const used = attemptsUsed(orm, runId);
             if (used < deps.getConfig().retry.maxAttempts) return { reply: { next: "retry" }, reported: run };
           }
+          if (outcome.ok && refs && refs.length > 0) {
+            const conflict = checkExternalRefConflicts(orm, runId, refs);
+            if (conflict) return refuse(conflict.code, conflict.message);
+          }
           finishEntry(orm, row, { outcome, at, attempt, workerId, durationMs: input.durationMs, score, blockers, artifact, agents });
           if (artifact) recordStepOutput(orm, { runId, ...artifact }, at);
           if (outcome.ok && kind === "eval" && score !== undefined) recordRunScore(orm, { runId, score, blockers: blockers ?? 0, at });
-          return { reply: { next: "continue", outcome }, reported: run };
+          const savedRefs: Array<ExternalRef> = [];
+          if (outcome.ok && refs && refs.length > 0) {
+            for (const ref of refs) {
+              const recorded = recordExternalRef(orm, {
+                runId,
+                factoryId: run.factory_id,
+                stepName: name,
+                system: ref.system,
+                kind: ref.kind,
+                externalId: ref.externalId,
+                url: ref.url,
+                publishedAt: ref.publishedAt,
+                at,
+              });
+              if (!recorded.ok) return refuse(recorded.code, recorded.message);
+              if (recorded.created) savedRefs.push(recorded.ref);
+            }
+          }
+          return {
+            reply: { next: "continue", outcome },
+            reported: run,
+            ...(savedRefs.length > 0 ? { createdRefs: savedRefs } : {}),
+          };
         },
         spendOnLost(input),
       );
-      if (reported) yield* reportStep(workerId, input, reported);
+      if (reported) {
+        yield* reportStep(workerId, input, reported);
+        for (const ref of createdRefs ?? []) {
+          yield* deps.instrumentation.emit({
+            eventType: "external_ref_recorded",
+            actor: `worker:${workerId}`,
+            runId,
+            factoryId: reported.factory_id,
+            stageId: name,
+            workerId,
+            payload: { refId: ref.id, system: ref.system, kind: ref.kind, externalId: ref.external_id, publishedAt: ref.published_at },
+          });
+        }
+      }
       return reply;
     });
 
