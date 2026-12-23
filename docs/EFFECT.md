@@ -4,6 +4,8 @@
 
 An expected failure is a typed error, made with `Schema.TaggedError` and yielded directly: `yield* new RunNotFound({ id })`. Domains and the application layer don't throw, don't use `async` functions and don't make Promises. A vendor library that throws or rejects is wrapped once, where it is called, with `Effect.try` or `Effect.tryPromise`, and its failure becomes one of ours.
 
+What the control plane answers with a status is always a `ControlPlaneError`, in a domain too, so no layer translates it: `yield* refuse("not_found", message)`. `@factorify/runtime` has it, with `attempt` for database work and `inTransaction`, which fails with a refusal that its body returns.
+
 Effects run in apps, at the edge of the process: an HTTP handler, a CLI command, the worker's loop. Never inside another Effect.
 
 ## Services

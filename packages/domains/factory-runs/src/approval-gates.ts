@@ -5,9 +5,8 @@
  */
 import { and, eq } from "drizzle-orm";
 import { filledIn, insertAnnotation } from "@domains/annotations";
-import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
+import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
 import { runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
-import { DurableWorkflowError } from "./durable-workflow-error";
 import { type ApprovalDecision, humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
@@ -138,21 +137,18 @@ export const checkDecision = (
   gate: Pick<ApprovalGate, "id" | "run_id">,
   input: Pick<ApprovalDecision, "decision" | "rewindToStage">,
   at: string,
-): RunResetPlan | undefined | DurableWorkflowError => {
+): RunResetPlan | undefined | ControlPlaneError => {
   const status = runStatus(db, gate.run_id);
   if (status !== "waiting-human-review") {
     supersedeApprovalGate(db, gate.id, at);
-    return new DurableWorkflowError({
-      code: "conflict",
-      message: `Run "${gate.run_id}" is ${status ?? "gone"}, not waiting for review: approval gate "${gate.id}" is superseded`,
-    });
+    return refuse("conflict", `Run "${gate.run_id}" is ${status ?? "gone"}, not waiting for review: approval gate "${gate.id}" is superseded`);
   }
   if (input.decision !== "rewind") return undefined;
   if (input.rewindToStage === undefined) {
-    return new DurableWorkflowError({ code: "bad_request", message: `Run "${gate.run_id}" has no step before this review to go back to` });
+    return refuse("bad_request", `Run "${gate.run_id}" has no step before this review to go back to`);
   }
   const planned = planRunReset(db, { runId: gate.run_id, toStage: input.rewindToStage, invalidateDownstream: true });
-  return planned.ok ? planned.plan : new DurableWorkflowError({ code: planned.code, message: planned.message });
+  return planned.ok ? planned.plan : refuse(planned.code, planned.message);
 };
 
 export interface ReviewGate {

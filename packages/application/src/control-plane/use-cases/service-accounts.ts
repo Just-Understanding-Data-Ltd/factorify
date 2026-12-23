@@ -1,13 +1,13 @@
 /** Service accounts: named operator and worker tokens, each revoked on its own. Changes are audited, tokens never. */
 import { Effect } from "effect";
 import { ControlPlaneError } from "../schemas";
-import { fromDomainError, useCase } from "../use-case";
+import { useCase } from "../use-case";
 import * as contract from "../catalog/service-accounts";
 
 export const listServiceAccounts = useCase({
   ...contract.listServiceAccounts,
   deps: ["serviceAccounts"],
-  run: (deps) => deps.serviceAccounts.list().pipe(Effect.mapBoth({ onFailure: fromDomainError, onSuccess: (accounts) => ({ accounts }) })),
+  run: (deps) => deps.serviceAccounts.list().pipe(Effect.map((accounts) => ({ accounts }))),
 });
 
 export const createServiceAccount = useCase({
@@ -15,7 +15,7 @@ export const createServiceAccount = useCase({
   deps: ["serviceAccounts", "enterpriseRepo"],
   run: (deps, input) =>
     Effect.gen(function* () {
-      const created = yield* deps.serviceAccounts.create(input).pipe(Effect.mapError(fromDomainError));
+      const created = yield* deps.serviceAccounts.create(input);
       yield* deps.enterpriseRepo.recordAudit({
         actor: "operator",
         action: "service_account.created",
@@ -32,7 +32,7 @@ export const revokeServiceAccount = useCase({
   deps: ["serviceAccounts", "enterpriseRepo"],
   run: (deps, { accountId }) =>
     Effect.gen(function* () {
-      const account = yield* deps.serviceAccounts.revoke(accountId).pipe(Effect.mapError(fromDomainError));
+      const account = yield* deps.serviceAccounts.revoke(accountId);
       if (!account) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Service account "${accountId}" not found` });
       }

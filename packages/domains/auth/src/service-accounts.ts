@@ -4,19 +4,14 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { Data, Effect } from "effect";
-import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
 import { serviceAccounts } from "./schema";
 
 export type ServiceAccountRole = (typeof serviceAccounts.$inferSelect)["role"];
 
 /** An account as anyone may see it: never its hash. */
 export type ServiceAccount = Omit<typeof serviceAccounts.$inferSelect, "token_sha256" | "tenant_id">;
-
-export class ServiceAccountError extends Data.TaggedError("ServiceAccountError")<{
-  readonly code: "bad_request" | "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /** How a service account's token starts, so a leaked one is easy to recognise. */
 const TOKEN_PREFIX = "fcp_";
@@ -35,11 +30,9 @@ const PUBLIC_COLUMNS = {
   revoked_at: serviceAccounts.revoked_at,
 } as const;
 
-const attempt = sqliteAttempt((failure) => new ServiceAccountError(failure));
-
 export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
   /** Every account, revoked ones included, newest first. */
-  list: (): Effect.Effect<ReadonlyArray<ServiceAccount>, ServiceAccountError> =>
+  list: (): Effect.Effect<ReadonlyArray<ServiceAccount>, ControlPlaneError> =>
     attempt("all", () => db
         .select(PUBLIC_COLUMNS)
         .from(serviceAccounts)
@@ -50,14 +43,11 @@ export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
   create: (input: {
     readonly name: string;
     readonly role: ServiceAccountRole;
-  }): Effect.Effect<{ readonly account: ServiceAccount; readonly tokenOnce: string }, ServiceAccountError> =>
+  }): Effect.Effect<{ readonly account: ServiceAccount; readonly tokenOnce: string }, ControlPlaneError> =>
     Effect.gen(function* () {
       const name = input.name.trim();
       if (!/^[\w .@-]{1,64}$/.test(name)) {
-        return yield* new ServiceAccountError({
-          code: "bad_request",
-          message: "A service account's name is 1 to 64 letters, digits, spaces or . _ - @",
-        });
+        return yield* refuse("bad_request", "A service account's name is 1 to 64 letters, digits, spaces or . _ - @");
       }
       const tokenOnce = `${TOKEN_PREFIX}${Buffer.from(randomBytes(32)).toString("base64url")}`;
       const account = yield* attempt("get", () =>
@@ -85,32 +75,24 @@ export const makeServiceAccounts = (db: ControlPlaneSqlite) => ({
         ),
       );
       if (!account) {
-        return yield* new ServiceAccountError({
-          code: "conflict",
-          message: `A service account named "${name}" is active; revoke it first or pick another name`,
-        });
+        return yield* refuse("conflict", `A service account named "${name}" is active; revoke it first or pick another name`);
       }
       const { id, role, created_at, last_used_at, revoked_at } = account;
       return { account: { id, name: account.name, role, created_at, last_used_at, revoked_at }, tokenOnce };
     }),
 
   /** Stop an account's token working at once. Undefined for an unknown account; one already revoked keeps its time. */
-  revoke: (id: string): Effect.Effect<ServiceAccount | undefined, ServiceAccountError> =>
-    attempt("tx", () =>
-      db.transaction(
-        (tx) => {
-          tx.update(serviceAccounts)
-            .set({ revoked_at: new Date().toISOString() })
-            .where(and(eq(serviceAccounts.id, id), isNull(serviceAccounts.revoked_at)))
-            .run();
-          return tx.select(PUBLIC_COLUMNS).from(serviceAccounts).where(eq(serviceAccounts.id, id)).get();
-        },
-        { behavior: "immediate" },
-      ),
-    ),
+  revoke: (id: string): Effect.Effect<ServiceAccount | undefined, ControlPlaneError> =>
+    inTransaction(db, (tx) => {
+      tx.update(serviceAccounts)
+        .set({ revoked_at: new Date().toISOString() })
+        .where(and(eq(serviceAccounts.id, id), isNull(serviceAccounts.revoked_at)))
+        .run();
+      return tx.select(PUBLIC_COLUMNS).from(serviceAccounts).where(eq(serviceAccounts.id, id)).get();
+    }),
 
   /** The active account a token belongs to, noting that it was used. */
-  authenticate: (token: string): Effect.Effect<ServiceAccount | undefined, ServiceAccountError> =>
+  authenticate: (token: string): Effect.Effect<ServiceAccount | undefined, ControlPlaneError> =>
     attempt("get", () => {
       if (!token.startsWith(TOKEN_PREFIX)) return undefined;
       const account = db

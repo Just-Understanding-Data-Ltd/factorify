@@ -103,9 +103,7 @@ const RUN_TIMEOUT_BATCH_SIZE = 100;
  */
 const timeOutOverdueRuns: MaintenanceSweep = (deps, now) =>
   Effect.gen(function* () {
-    const { events } = yield* timeOutExpiredRuns(deps.db.orm, { now, batchSize: RUN_TIMEOUT_BATCH_SIZE }).pipe(
-      Effect.mapError(fromDomainError),
-    );
+    const { events } = yield* timeOutExpiredRuns(deps.db.orm, { now, batchSize: RUN_TIMEOUT_BATCH_SIZE });
     for (const event of events) deps.instrumentation.announce(event);
   });
 
@@ -131,7 +129,7 @@ const pruneClosedRunHistoryDaily: MaintenanceSweep = (deps, now) =>
       now,
       retainDays,
       batchSize: RETENTION_BATCH_SIZE,
-    }).pipe(Effect.mapError(fromDomainError));
+    });
     yield* deps.instrumentation.emit({
       eventType: "run_history_pruned",
       actor: "system:retention",

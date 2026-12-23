@@ -14,43 +14,30 @@ import {
   planRunReset,
   resolveRunAttachments,
   type SendSignalParams,
-  type SignalAwaiter,
   type SignalLimits,
 } from "@domains/factory-runs";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { newHexId } from "@factorify/runtime";
 import type { SqliteDb } from "./db/sqlite";
-import type { ApprovalResolveInput } from "./schemas";
-import { fromDomainError, refuse } from "./use-case";
+import { refuse } from "./use-case";
 
 /** `signalLimits` reads the configured signal bounds (config [runs]) at each send. */
 export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () => SignalLimits) => {
   const durable = makeDurableWorkflow(db.orm);
 
   return {
-    listSignalsForRun: (runId: string) => durable.listSignalsForRun(runId).pipe(Effect.mapError(fromDomainError)),
-    awaitSignal: (params: {
-      readonly runId: string;
-      readonly signalName: string;
-      readonly stageId?: string;
-      readonly awaiter: SignalAwaiter;
-    }) =>
-      durable.awaitSignal(params).pipe(Effect.mapError(fromDomainError)),
-    sendSignal: (params: Omit<SendSignalParams, "limits">) =>
-      durable.sendSignal({ ...params, limits: signalLimits() }).pipe(Effect.mapError(fromDomainError)),
-
-    listPendingApprovals: () => durable.listPendingApprovals().pipe(Effect.mapError(fromDomainError)),
-
-    resolveApprovalGate: (approvalId: string, input: ApprovalResolveInput) =>
-      durable.resolveApprovalGate(approvalId, input).pipe(Effect.mapError(fromDomainError)),
-
-    listJournalForRun: (runId: string) => durable.listJournalForRun(runId).pipe(Effect.mapError(fromDomainError)),
+    listSignalsForRun: durable.listSignalsForRun,
+    awaitSignal: durable.awaitSignal,
+    sendSignal: (params: Omit<SendSignalParams, "limits">) => durable.sendSignal({ ...params, limits: signalLimits() }),
+    listPendingApprovals: durable.listPendingApprovals,
+    resolveApprovalGate: durable.resolveApprovalGate,
+    listJournalForRun: durable.listJournalForRun,
 
     /** What a typed workflow has done and waits for, forgotten entries included. */
-    listEntriesForRun: (runId: string) => durable.listEntriesForRun(runId).pipe(Effect.mapError(fromDomainError)),
+    listEntriesForRun: durable.listEntriesForRun,
 
     /** Re-queue sleeping runs whose durable clock is due at `now`, retiring due clocks of runs that moved on. */
-    sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }).pipe(Effect.mapError(fromDomainError)),
+    sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }),
 
     resumeRunFromStage: (params: {
       readonly runId: string;

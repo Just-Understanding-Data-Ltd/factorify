@@ -4,8 +4,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
-import { Data, Effect } from "effect";
-import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { deriveW3cTraceId } from "./instrumentation";
 import { runSpans } from "./schema";
 
@@ -24,11 +24,6 @@ export interface RunSpanInput {
   readonly costMillicents?: number | undefined;
   readonly metadata?: Readonly<Record<string, string | number>> | undefined;
 }
-
-export class RunSpanError extends Data.TaggedError("RunSpanError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 const newSpanId = (): string => randomUUID().replace(/-/g, "").slice(0, 16);
 
@@ -67,12 +62,10 @@ export const toOtlpExport = (runId: string, spans: ReadonlyArray<RunSpan>) => ({
   ],
 });
 
-const attempt = sqliteAttempt((failure) => new RunSpanError(failure));
-
 /** The run spans service on the control-plane database. */
 export const makeRunSpans = (db: ControlPlaneSqlite) => ({
   /** Record a completed stage as a span ending now; a negative duration counts as zero. */
-  record: (input: RunSpanInput): Effect.Effect<RunSpan, RunSpanError> =>
+  record: (input: RunSpanInput): Effect.Effect<RunSpan, ControlPlaneError> =>
     attempt("run", () => {
       const now = Date.now();
       return db
@@ -99,7 +92,7 @@ export const makeRunSpans = (db: ControlPlaneSqlite) => ({
     }),
 
   /** A run's spans, earliest start first. */
-  listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunSpan>, RunSpanError> =>
+  listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunSpan>, ControlPlaneError> =>
     attempt("all", () =>
       db.select().from(runSpans).where(eq(runSpans.run_id, runId)).orderBy(asc(runSpans.started_at)).all(),
     ),

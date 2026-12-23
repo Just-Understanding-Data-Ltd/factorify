@@ -62,7 +62,7 @@ describe("run artifacts", () => {
 
     await run(runArtifacts.record(input({ id: "art_fixed", retentionClass: "attachment" })));
     const error = await failureOf(runArtifacts.record(input({ id: "art_fixed" })));
-    expect(error._tag).toBe("RunArtifactError");
+    expect(error._tag).toBe("ControlPlaneError");
     expect(error.code).toBe("conflict");
   });
 

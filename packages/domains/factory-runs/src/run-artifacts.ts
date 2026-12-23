@@ -4,8 +4,8 @@
  * so they join its transaction.
  */
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { Data, Effect } from "effect";
-import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
 import { artifacts } from "./schema";
 
@@ -43,11 +43,6 @@ export interface RunAttachment {
   readonly bytes: number;
   readonly sha256: string;
 }
-
-export class RunArtifactError extends Data.TaggedError("RunArtifactError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /** How many attachments one resume or agent turn may carry. */
 export const MAX_RUN_ATTACHMENTS = 20;
@@ -197,16 +192,14 @@ export const resolveRunAttachments = (
   return { ok: true, attachments };
 };
 
-const attempt = sqliteAttempt((failure) => new RunArtifactError(failure));
-
 /** The run artifacts service on the control-plane database. */
 export const makeRunArtifacts = (db: ControlPlaneSqlite) => ({
   /** Record an artifact against a run, created now. */
-  record: (input: RunArtifactInput): Effect.Effect<RunArtifact, RunArtifactError> =>
+  record: (input: RunArtifactInput): Effect.Effect<RunArtifact, ControlPlaneError> =>
     attempt("run", () => recordArtifact(db, input, new Date().toISOString())),
 
   /** The run's most recent artifact with that filename. */
-  latestByFilename: (runId: string, filename: string): Effect.Effect<RunArtifact | undefined, RunArtifactError> =>
+  latestByFilename: (runId: string, filename: string): Effect.Effect<RunArtifact | undefined, ControlPlaneError> =>
     attempt("get", () =>
       db
         .select()
@@ -218,10 +211,10 @@ export const makeRunArtifacts = (db: ControlPlaneSqlite) => ({
     ),
 
   /** The newest record that says a published file is in R2. */
-  inR2: (file: PublishedFile): Effect.Effect<RunArtifact | undefined, RunArtifactError> => attempt("all", () => recordInR2(db, file)),
+  inR2: (file: PublishedFile): Effect.Effect<RunArtifact | undefined, ControlPlaneError> => attempt("all", () => recordInR2(db, file)),
 
   /** A run's artifacts, newest first. */
-  listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, RunArtifactError> =>
+  listForRun: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, ControlPlaneError> =>
     attempt("all", () =>
       db.select().from(artifacts).where(eq(artifacts.run_id, runId)).orderBy(desc(artifacts.created_at)).all(),
     ),

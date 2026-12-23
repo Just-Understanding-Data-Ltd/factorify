@@ -13,7 +13,7 @@ import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
 import { putR2File } from "./adapters";
 import { type ArtifactSource, locatePublishedPath } from "./artifacts";
 import type { ControlPlaneError } from "./schemas";
-import { type ControlPlaneDeps, fromDomainError, refuse } from "./use-case";
+import { type ControlPlaneDeps, refuse } from "./use-case";
 
 interface RunLease {
   readonly workerId: string;
@@ -131,7 +131,7 @@ export const receiveRunFile = (
           if (received.sha256 !== sha256) return yield* refuse("bad_request", "The file does not match its sha256");
           const stored: Artifact = { uri, sha256, mimeType, bytes: received.bytes };
           // An artifact's bytes never change once recorded.
-          const recorded = yield* deps.runArtifacts.listForRun(runId).pipe(Effect.mapError(fromDomainError));
+          const recorded = yield* deps.runArtifacts.listForRun(runId);
           if (recorded.some((artifact) => artifact.uri === uri && artifact.sha256 !== sha256)) {
             return yield* refuse("bad_request", `This attempt already has another file named ${name}`);
           }

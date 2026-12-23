@@ -6,9 +6,9 @@
  */
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
-import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote } from "@factorify/sdk/protocol";
-import { cancelRunInTransaction, RunCancellationError } from "./run-cancellation";
+import { cancelRunInTransaction } from "./run-cancellation";
 import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedePendingApprovals } from "./stale-run-work";
 import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
@@ -147,7 +147,7 @@ export const forgetPlanned = (
   const events = entries.flatMap((entry) => {
     if (entry.child_run_id === null || entry.finished_seq !== null) return [];
     const cancelled = cancelRunInTransaction(db, { runId: entry.child_run_id, ...by, reason: "parent_sent_back" });
-    return cancelled instanceof RunCancellationError ? [] : cancelled.events;
+    return cancelled instanceof ControlPlaneError ? [] : cancelled.events;
   });
   const replacedWork = entries.some(({ status }) => status === "completed");
   return { detail: { invalidatedJournalKeys: JSON.stringify(keys), replacedWork }, events };

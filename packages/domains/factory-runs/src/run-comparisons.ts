@@ -5,9 +5,9 @@
  */
 import { randomInt } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { type Effect, Option, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
-import { type ControlPlaneSqlite, newId, sqliteAttempt } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse } from "@factorify/runtime";
 import {
   ArtifactSchema,
   type ComparedResult,
@@ -21,14 +21,11 @@ import {
   type Side,
 } from "@factorify/sdk/protocol";
 import { runAiPassed } from "./control-plane-runs";
-import { DurableWorkflowError } from "./durable-workflow-error";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
 import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
 import { approvalGates, runComparisons } from "./schema";
 
 type ComparisonRow = typeof runComparisons.$inferSelect;
-
-const refusal = (code: DurableWorkflowError["code"], message: string) => new DurableWorkflowError({ code, message });
 
 const RunRows = Schema.Array(
   Schema.Struct({
@@ -69,13 +66,13 @@ const openComparison = (
   db: ControlPlaneSqlite,
   [runId, withRunId]: readonly [string, string],
   at: string,
-): { readonly id: string; readonly created: boolean } | DurableWorkflowError => {
-  if (runId === withRunId) return refusal("bad_request", `Run ${runId} cannot be compared with itself`);
+): { readonly id: string; readonly created: boolean } | ControlPlaneError => {
+  if (runId === withRunId) return refuse("bad_request", `Run ${runId} cannot be compared with itself`);
   const [one, other] = [findRun(db, runId), findRun(db, withRunId)];
-  if (!one || !other) return refusal("not_found", `Run ${one ? withRunId : runId} not found`);
-  if (one.factory_id !== other.factory_id) return refusal("bad_request", `Run ${runId} belongs to factory ${one.factory_id} and run ${withRunId} to ${other.factory_id}. Compare two runs of one factory`);
+  if (!one || !other) return refuse("not_found", `Run ${one ? withRunId : runId} not found`);
+  if (one.factory_id !== other.factory_id) return refuse("bad_request", `Run ${runId} belongs to factory ${one.factory_id} and run ${withRunId} to ${other.factory_id}. Compare two runs of one factory`);
   const unfinished = [one, other].find(({ status }) => !isTerminalRunStatus(status) && status !== "waiting-human-review");
-  if (unfinished) return refusal("conflict", `Run ${unfinished.id} is ${unfinished.status}, so there is nothing to compare yet`);
+  if (unfinished) return refuse("conflict", `Run ${unfinished.id} is ${unfinished.status}, so there is nothing to compare yet`);
   const waits = db
     .select()
     .from(runComparisons)
@@ -187,10 +184,10 @@ const readComparison = (db: ControlPlaneSqlite, id: string): ComparedRuns | unde
 
 const runOn = (row: ComparisonRow, side: Side): string => (side === "a" ? row.a_run_id : row.b_run_id);
 
-const findFile = (db: ControlPlaneSqlite, id: string, side: Side, n: number): { readonly runId: string; readonly filename: string } | DurableWorkflowError => {
+const findFile = (db: ControlPlaneSqlite, id: string, side: Side, n: number): { readonly runId: string; readonly filename: string } | ControlPlaneError => {
   const row = findComparison(db, id);
   const filename = row && findRunUnderReview(db, runOn(row, side))?.main[n - 1]?.name;
-  return row && filename !== undefined ? { runId: runOn(row, side), filename } : refusal("not_found", `Comparison ${id} has no file ${side}/${n}`);
+  return row && filename !== undefined ? { runId: runOn(row, side), filename } : refuse("not_found", `Comparison ${id} has no file ${side}/${n}`);
 };
 
 /** Which of the two a reviewer finds better, and what they say of each. */
@@ -210,10 +207,10 @@ export interface SaidOfRun {
   readonly verdict: "better" | "worse" | "same";
 }
 
-const answerComparison = (db: ControlPlaneSqlite, { id, better, reviewer, ...said }: ComparisonAnswer, at: string): ReadonlyArray<SaidOfRun> | DurableWorkflowError => {
+const answerComparison = (db: ControlPlaneSqlite, { id, better, reviewer, ...said }: ComparisonAnswer, at: string): ReadonlyArray<SaidOfRun> | ControlPlaneError => {
   const row = findComparison(db, id);
-  if (!row) return refusal("not_found", `Comparison ${id} not found`);
-  if (row.better !== null) return refusal("conflict", `Comparison ${id} was answered already, by ${row.reviewer ?? "somebody"}`);
+  if (!row) return refuse("not_found", `Comparison ${id} not found`);
+  if (row.better !== null) return refuse("conflict", `Comparison ${id} was answered already, by ${row.reviewer ?? "somebody"}`);
   db.update(runComparisons).set({ better, reviewer, answered_at: at }).where(eq(runComparisons.id, id)).run();
   return (["a", "b"] as const).map((side) => {
     const runId = runOn(row, side);
@@ -305,34 +302,31 @@ const countContests = (db: ControlPlaneSqlite, factoryId: string | undefined): R
     .sort((x, y) => x.factoryId.localeCompare(y.factoryId) || x.by.localeCompare(y.by) || metOften(y) - metOften(x) || x.one.localeCompare(y.one));
 };
 
-const attempt = sqliteAttempt((failure) => new DurableWorkflowError(failure));
-const orRefused = <A>(kept: A | DurableWorkflowError): Effect.Effect<A, DurableWorkflowError> => (kept instanceof DurableWorkflowError ? Effect.fail(kept) : Effect.succeed(kept));
-
 /** The service behind comparing runs, on the control-plane database. */
 export const makeRunComparisons = (db: ControlPlaneSqlite) => ({
   /**
    * Put two runs side by side, or find where they are already and wait for an answer. `not_found` for an unknown
    * run, `bad_request` for one run twice or two factories, and `conflict` for a run that is still being made.
    */
-  open: ({ runId, withRunId }: { readonly runId: string; readonly withRunId: string }): Effect.Effect<{ readonly id: string; readonly created: boolean }, DurableWorkflowError> =>
-    attempt("tx", () => db.transaction((tx) => openComparison(tx, [runId, withRunId], new Date().toISOString()), { behavior: "immediate" })).pipe(Effect.flatMap(orRefused)),
+  open: ({ runId, withRunId }: { readonly runId: string; readonly withRunId: string }): Effect.Effect<{ readonly id: string; readonly created: boolean }, ControlPlaneError> =>
+    inTransaction(db, (tx) => openComparison(tx, [runId, withRunId], new Date().toISOString())),
 
   /** What a reviewer may see of a comparison, or undefined when there is none. */
-  get: (id: string): Effect.Effect<ComparedRuns | undefined, DurableWorkflowError> => attempt("tx", () => db.transaction((tx) => readComparison(tx, id))),
+  get: (id: string): Effect.Effect<ComparedRuns | undefined, ControlPlaneError> => inTransaction(db, (tx) => readComparison(tx, id), "deferred"),
 
   /** Keep a reviewer's answer. `conflict` when there is one already. */
-  answer: (answer: ComparisonAnswer): Effect.Effect<ReadonlyArray<SaidOfRun>, DurableWorkflowError> =>
-    attempt("tx", () => db.transaction((tx) => answerComparison(tx, answer, new Date().toISOString()), { behavior: "immediate" })).pipe(Effect.flatMap(orRefused)),
+  answer: (answer: ComparisonAnswer): Effect.Effect<ReadonlyArray<SaidOfRun>, ControlPlaneError> =>
+    inTransaction(db, (tx) => answerComparison(tx, answer, new Date().toISOString())),
 
   /** The file behind an address that a comparison gives, counted from 1. */
-  file: (id: string, side: Side, n: number): Effect.Effect<{ readonly runId: string; readonly filename: string }, DurableWorkflowError> =>
-    attempt("tx", () => db.transaction((tx) => findFile(tx, id, side, n))).pipe(Effect.flatMap(orRefused)),
+  file: (id: string, side: Side, n: number): Effect.Effect<{ readonly runId: string; readonly filename: string }, ControlPlaneError> =>
+    inTransaction(db, (tx) => findFile(tx, id, side, n), "deferred"),
 
   /** What else there is of a run's title. */
-  others: (runId: string): Effect.Effect<OtherResults, DurableWorkflowError> => attempt("tx", () => db.transaction((tx) => findOthers(tx, runId))),
+  others: (runId: string): Effect.Effect<OtherResults, ControlPlaneError> => inTransaction(db, (tx) => findOthers(tx, runId), "deferred"),
 
   /** How often each of two arms, and each of two versions, was preferred over the other. */
-  contests: (factoryId?: string): Effect.Effect<ReadonlyArray<Contest>, DurableWorkflowError> => attempt("tx", () => countContests(db, factoryId)),
+  contests: (factoryId?: string): Effect.Effect<ReadonlyArray<Contest>, ControlPlaneError> => attempt("tx", () => countContests(db, factoryId)),
 });
 
 export type RunComparisons = ReturnType<typeof makeRunComparisons>;

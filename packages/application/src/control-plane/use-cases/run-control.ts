@@ -7,7 +7,7 @@
 import { Effect } from "effect";
 import { requestRunCancel, terminateRun as terminateDomainRun } from "@domains/factory-runs";
 import * as contract from "../catalog/runs";
-import { fromDomainError, useCase } from "../use-case";
+import { useCase } from "../use-case";
 
 const now = () => new Date().toISOString();
 
@@ -19,9 +19,7 @@ export const cancelRun = useCase({
   run: (deps, { runId, actor, reason }) =>
     Effect.gen(function* () {
       const by = actorOf(actor);
-      const out = yield* requestRunCancel(deps.db.orm, { runId, actor: by, reason, at: now() }).pipe(
-        Effect.mapError(fromDomainError),
-      );
+      const out = yield* requestRunCancel(deps.db.orm, { runId, actor: by, reason, at: now() });
       for (const event of out.events) deps.instrumentation.announce(event);
       const duplicate = out.status === "cancel_requested" && out.duplicate;
       if (!duplicate) {
@@ -43,9 +41,7 @@ export const terminateRun = useCase({
   run: (deps, { runId, actor, reason }) =>
     Effect.gen(function* () {
       const by = actorOf(actor);
-      const out = yield* terminateDomainRun(deps.db.orm, { runId, actor: by, reason, at: now() }).pipe(
-        Effect.mapError(fromDomainError),
-      );
+      const out = yield* terminateDomainRun(deps.db.orm, { runId, actor: by, reason, at: now() });
       for (const event of out.events) deps.instrumentation.announce(event);
       yield* deps.enterpriseRepo.recordAudit({
         actor: by,

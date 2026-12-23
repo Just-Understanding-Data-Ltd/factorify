@@ -5,8 +5,8 @@
  * append-only logs (factory_events, audit_log) are never touched.
  */
 import { inArray, sql } from "drizzle-orm";
-import { Data, Effect } from "effect";
-import { idsOf, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, idsOf } from "@factorify/runtime";
 import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { runActivities, runSpans, workflowJournal, workflowSignals } from "./schema";
 
@@ -39,11 +39,6 @@ export interface PruneClosedRunHistoryResult {
   readonly prunedRuns: number;
   readonly deleted: PrunedHistoryCounts;
 }
-
-export class RunRetentionError extends Data.TaggedError("RunRetentionError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /** Up to `limit` runs closed before `cutoff` that still have history to prune. */
 const closedRunsWithHistory = (tx: ControlPlaneSqlite, cutoff: string, limit: number): ReadonlyArray<string> =>
@@ -83,8 +78,6 @@ const pruneBatch = (
     { behavior: "immediate" },
   );
 
-const attempt = sqliteAttempt((failure) => new RunRetentionError(failure));
-
 /**
  * Delete the journal, signals, activities and spans of every run that reached a terminal status
  * (by its updated_at) more than `retainDays` before `now`, `batchSize` runs per transaction.
@@ -92,7 +85,7 @@ const attempt = sqliteAttempt((failure) => new RunRetentionError(failure));
 export const pruneClosedRunHistory = (
   db: ControlPlaneSqlite,
   { now, retainDays, batchSize }: PruneClosedRunHistoryOptions,
-): Effect.Effect<PruneClosedRunHistoryResult, RunRetentionError> =>
+): Effect.Effect<PruneClosedRunHistoryResult, ControlPlaneError> =>
   attempt("tx", () => {
     const cutoff = new Date(now.getTime() - retainDays * 86_400_000).toISOString();
     const limit = Math.max(1, Math.floor(batchSize));

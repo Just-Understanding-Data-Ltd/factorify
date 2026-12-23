@@ -14,7 +14,6 @@ export * from "./run-artifacts";
 export * from "./run-hierarchy";
 export * from "./human-approval";
 export * from "./durable-workflow";
-export * from "./durable-workflow-error";
 export * from "./approval-gates";
 export * from "./run-entries";
 export * from "./run-waits";

@@ -3,13 +3,12 @@
  * a review that waits goes through its approval gate (approval-gates.ts), which moves the run on.
  */
 import { and, asc, eq, ne, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { type Effect, Option, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
-import { type ControlPlaneSqlite, sqliteAttempt } from "@factorify/runtime";
+import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
-import { DurableWorkflowError } from "./durable-workflow-error";
 import { entryWait, findEntry, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
@@ -187,38 +186,32 @@ export interface RunRemark extends Remarks {
   readonly reviewer: string;
 }
 
-const refusal = (code: DurableWorkflowError["code"], message: string) => new DurableWorkflowError({ code, message });
-
 /** Keep a remark. A verdict also becomes the run's own, but only once the run has ended: until then its review is what decides. */
-const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | DurableWorkflowError => {
+const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | ControlPlaneError => {
   const { runId, factoryId, verdict } = remark;
   const run = findRun(db, runId);
-  if (!run) return refusal("not_found", `Run ${runId} not found`);
-  if (run.factory_id !== factoryId) return refusal("bad_request", `Run ${runId} belongs to factory ${run.factory_id}, not ${factoryId}`);
+  if (!run) return refuse("not_found", `Run ${runId} not found`);
+  if (run.factory_id !== factoryId) return refuse("bad_request", `Run ${runId} belongs to factory ${run.factory_id}, not ${factoryId}`);
   const gate = waitingGate(db, runId);
   if (verdict !== "note") {
-    if (gate) return refusal("conflict", `Run ${runId} waits for review "${gate.gate_id}": answer it with approval ${gate.id}`);
-    if (!isTerminalRunStatus(run.status)) return refusal("conflict", `Run ${runId} is ${run.status}, so it cannot be judged yet. Leave a note instead`);
+    if (gate) return refuse("conflict", `Run ${runId} waits for review "${gate.gate_id}": answer it with approval ${gate.id}`);
+    if (!isTerminalRunStatus(run.status)) return refuse("conflict", `Run ${runId} is ${run.status}, so it cannot be judged yet. Leave a note instead`);
     db.run(sql`UPDATE factory_runs SET human_verdict = ${verdict}, updated_at = ${at} WHERE id = ${runId}`);
   }
   return { id: insertAnnotation(db, { ...remark, review: gate?.gate_id, aiPassed: runAiPassed(db, runId), createdAt: at }), createdAt: at };
 };
 
-const attempt = sqliteAttempt((failure) => new DurableWorkflowError(failure));
-
 /** The service behind judging runs, on the control-plane database. */
 export const makeRunReviews = (db: ControlPlaneSqlite) => ({
   /** Everything a person needs to judge a run, or undefined when there is no such run. */
-  subject: (runId: string): Effect.Effect<RunUnderReview | undefined, DurableWorkflowError> => attempt("tx", () => db.transaction((tx) => findRunUnderReview(tx, runId))),
+  subject: (runId: string): Effect.Effect<RunUnderReview | undefined, ControlPlaneError> => inTransaction(db, (tx) => findRunUnderReview(tx, runId), "deferred"),
 
   /**
    * Say something about a run outside a review. `not_found` for an unknown run, `bad_request` for a run of
    * another factory, and `conflict` for a verdict on a run that has not ended.
    */
-  annotate: (remark: RunRemark): Effect.Effect<{ readonly id: string; readonly createdAt: string }, DurableWorkflowError> =>
-    attempt("tx", () => db.transaction((tx) => annotateRun(tx, remark, new Date().toISOString()), { behavior: "immediate" })).pipe(
-      Effect.flatMap((kept) => (kept instanceof DurableWorkflowError ? Effect.fail(kept) : Effect.succeed(kept))),
-    ),
+  annotate: (remark: RunRemark): Effect.Effect<{ readonly id: string; readonly createdAt: string }, ControlPlaneError> =>
+    inTransaction(db, (tx) => annotateRun(tx, remark, new Date().toISOString())),
 });
 
 export type RunReviews = ReturnType<typeof makeRunReviews>;
