@@ -124,12 +124,14 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | INV-DUR-052 | When a workflow waits for a signal and says what value it accepts, the control plane shall refuse a value that does not fit with bad_request and the reason, and leave the run waiting; one that was sent before the wait began shall be set aside with an event, and the next one that fits shall be taken. Where the control plane cannot tell, it shall let the value through, because the workflow reads it with its own schema. (signals) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
 | INV-DUR-053 | When a run failed because its workflow could not read the value of a signal, a resume shall forget that signal with the entries that failed, so that the workflow waits for it again, and the run's diagnosis shall name the signal to send. (signals) | integration_test | packages/application/src/control-plane/run-workflow/waits.test.ts |
 | INV-DUR-054 | Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables and a running control plane would be restarted with it, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given. (storage) | integration_test | apps/cli/src/commands/update.test.ts |
+| INV-DUR-056 | When a queue push holds an item whose payloadJson does not read as one JSON object, the control plane shall refuse the whole push with bad_request before it writes anything, naming the item, and it shall save no schedule with such a payload, whether the schedule is created or changed. It shall create no child run whose payloadJson does not read as JSON. A webhook delivery that is no JSON object counts as an empty one, because its filters and its mapping say what the run gets. (run-lifecycle) | integration_test | packages/application/src/control-plane/queues-andon.test.ts |
 
 ## Failure Modes
 
 | ID | Description | Mitigation |
 |-----|-------------|------------|
 | - | A run that failed at its last step is resumed months later, when its history is gone, and pays for every step again. Prevented by INV-DUR-050. | - |
+| - | A push has a stray comma in its input, and the run does paid work on an empty one. Prevented by INV-DUR-056. | - |
 | - | A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017. | - |
 | - | The control plane crashes after commit and before emit, so the event log misses a transition. Prevented by INV-DUR-003. | - |
 | - | Two writers race on one run (approval and cancel, completion and terminate): the loser's conditional update matches no row and reports conflict (INV-DUR-001). | - |

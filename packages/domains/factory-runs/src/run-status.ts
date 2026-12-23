@@ -1,4 +1,4 @@
-/** What may be said of a run in a word: its status, its priority, and what becomes of it when its parent closes. */
+/** What may be said of a run in a word: its status, its priority, its input, and what becomes of it when its parent closes. */
 import { Schema } from "effect";
 
 /** A run that waits for a person is `waiting-human-review`. */
@@ -49,6 +49,11 @@ export const CLOSING_EVENTS: Readonly<Record<string, ReadonlyArray<string>>> = {
 
 export const RunPrioritySchema = Schema.Literals(["high", "normal", "low"]);
 export type RunPriority = typeof RunPrioritySchema.Type;
+
+/** The input of a new run, for whoever pushes one or saves what starts them. */
+export const RunPayloadJsonSchema = Schema.String.annotate({
+  description: "The run's input: a JSON object, as text. Send a long id as text too: a whole number above 9007199254740991 loses its last digits.",
+});
 
 /**
  * What a child run does when its parent reaches a terminal status (INV-DUR-026): `terminate` ends

@@ -511,6 +511,32 @@ describe("the queue of a push or a topic proposal", () => {
   });
 });
 
+describe("an input that cannot be read", () => {
+  // @spec INV-DUR-056
+  it.each(['{"topic":"tea",}', "[1]", '"tea"', "null", "", '{"id":1,"size":1e999}'])("refuses a whole push, and makes nothing, when the input of an item is %s", async (payloadJson) => {
+    const { deps, runCount } = await setup();
+    const push = deps.queueAndon.pushBatch("typo", { factoryId: FACTORY, items: [{ title: "Coffee", payloadJson: "{}" }, { title: "Tea", payloadJson }] });
+    expect(await failureOf(push)).toMatchObject({
+      code: "bad_request",
+      message: 'Item 2 ("Tea"): payloadJson must be a JSON object that can be read, such as {"topic":"tea"}. Nothing in this batch was queued',
+    });
+    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
+    expect(runCount()).toBe(0);
+  });
+
+  // @spec INV-DUR-056
+  it("creates no child run from an input that is not JSON", async () => {
+    const { deps, push, runCount } = await setup();
+    await push("parent");
+    const spawn = (payloadJson: string) => deps.queueAndon.spawnChildWorkflow("parent", { parentStageId: "a", factoryId: FACTORY, title: "C", payloadJson });
+    expect(await failureOf(spawn('{"scene":1,}'))).toMatchObject({ code: "bad_request", message: "payloadJson must be JSON that can be read" });
+    expect(runCount()).toBe(1);
+    // A workflow may give a child text or a list as well.
+    await run(spawn('"scene 1"'));
+    expect(runCount()).toBe(2);
+  });
+});
+
 describe("completeWorkerRun lease expiry", () => {
   // @spec INV-DISPATCH-011, INV-DISPATCH-055
   it("refuses a completion at lease_expires_at with conflict, leaves the run running and records its spend once", async () => {

@@ -40,6 +40,8 @@ pnpm factorify cp queues.push --queueId default \
   --json '{"factoryId":"notes","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
 ```
 
+When the input of one item is not a JSON object, the whole push is refused, and the answer names the item. Send a long id as text: JSON changes the last digits of a whole number above 9007199254740991.
+
 Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or push it with low priority, so that it does not hold up other work.
 
 ## Steps
@@ -312,7 +314,7 @@ Wait for anything outside with a signal, or in a step. A workflow that waits bet
 
 ## Running on a schedule
 
-The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Its overlap policy says what happens when the last run is still open:
+The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Each run gets the schedule's payload as its input, so it must be a JSON object. Its overlap policy says what happens when the last run is still open:
 
 | Policy | When the last run is still open |
 | --- | --- |

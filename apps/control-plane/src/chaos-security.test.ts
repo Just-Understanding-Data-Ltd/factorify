@@ -13,22 +13,18 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     const dir = tempDir();
 
     const { base: base1, close: close1 } = await boot({ dir, workerBearerToken: "tok" });
-    const pushed = await readJson(
+    const push = (payloadJson: string) =>
       fetch(`${base1}/v1/queues/q1/push`, {
         method: "POST",
-        body: JSON.stringify({
-          factoryId: "example-editorial",
-          items: [{ runId: "crash-run-1", title: "Crash Test", payloadJson: "not-even-valid-json" }],
-        }),
-      }),
-      Schema.Struct({ ok: Schema.Boolean, enqueued: Schema.Array(Schema.String) }),
-    );
+        body: JSON.stringify({ factoryId: "example-editorial", items: [{ runId: "crash-run-1", title: "Crash Test", payloadJson }] }),
+      });
+    expect((await push("not-even-valid-json")).status).toBe(400);
+    const pushed = await readJson(push("{}"), Schema.Struct({ ok: Schema.Boolean, enqueued: Schema.Array(Schema.String) }));
     expect(pushed.ok).toBe(true);
     expect(pushed.enqueued).toEqual(["crash-run-1"]);
     const worker1 = articleWorker(base1, "w-crash", "tok");
     await worker1.register();
     expect(await worker1.claim()).toMatchObject({ id: "crash-run-1", attempts: 1 });
-    // The payload was not JSON: the workflow starts with an empty input.
     expect(await worker1.call("open-run", "crash-run-1", 1)).toMatchObject({ input: {}, finished: [] });
 
     // A paid step, then a review that puts the run down; then a SessionStore entry and changed review settings

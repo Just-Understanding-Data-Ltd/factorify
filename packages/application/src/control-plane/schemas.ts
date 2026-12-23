@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { RunPrioritySchema } from "@domains/factory-runs/api";
+import { RunPayloadJsonSchema, RunPrioritySchema } from "@domains/factory-runs/api";
 import { WorkerLoadSchema } from "@domains/hosts/api";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
 import { RemarksSchema } from "@factorify/sdk/protocol";
@@ -101,7 +101,7 @@ export const QueuePushBodySchema = Schema.Struct({
     Schema.Struct({
       runId: Schema.optional(Schema.String),
       title: Schema.String,
-      payloadJson: Schema.String,
+      payloadJson: RunPayloadJsonSchema,
     }),
   ),
 });

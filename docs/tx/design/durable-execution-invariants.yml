@@ -281,9 +281,15 @@ invariants:
     enforcement: integration_test
     subsystem: storage
     test_ref: apps/cli/src/commands/update.test.ts
+  - id: INV-DUR-056
+    rule: "When a queue push holds an item whose payloadJson does not read as one JSON object, the control plane shall refuse the whole push with bad_request before it writes anything, naming the item, and it shall save no schedule with such a payload, whether the schedule is created or changed. It shall create no child run whose payloadJson does not read as JSON. A webhook delivery that is no JSON object counts as an empty one, because its filters and its mapping say what the run gets."
+    enforcement: integration_test
+    subsystem: run-lifecycle
+    test_ref: packages/application/src/control-plane/queues-andon.test.ts
 
 failure_modes:
   - "A run that failed at its last step is resumed months later, when its history is gone, and pays for every step again. Prevented by INV-DUR-050."
+  - "A push has a stray comma in its input, and the run does paid work on an empty one. Prevented by INV-DUR-056."
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."
   - "The control plane crashes after commit and before emit, so the event log misses a transition. Prevented by INV-DUR-003."
   - "Two writers race on one run (approval and cancel, completion and terminate): the loser's conditional update matches no row and reports conflict (INV-DUR-001)."

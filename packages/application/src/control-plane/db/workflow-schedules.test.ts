@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { makeWorkflowSchedules } from "@domains/factories";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
-import { must } from "@factorify/testing/testing";
+import { failureOf, must } from "@factorify/testing/testing";
 import { tickSchedules } from "../maintenance";
 import { queueRules } from "../queue-limit";
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
@@ -693,6 +693,23 @@ describe("workflow schedules on the control-plane database", () => {
       await Effect.runPromise(repo.updateSchedule("sch_saved", change));
       expect(slot()).not.toBe("2026-12-21T09:00:00.000Z");
     }
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DUR-056
+  it("is not saved with a payload that is not a JSON object, whether it is created or changed", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    const saved = { id: "sch_tea", name: "Tea", factoryId: "example-editorial", cronExpr: "0 9 * * *" };
+    const refused = { code: "bad_request", message: 'payloadJson must be a JSON object that can be read, such as {"topic":"tea"}' };
+    for (const payloadJson of ['{"topic":"tea",}', "[1]", "null"]) {
+      expect(await failureOf(repo.createSchedule({ ...saved, payloadJson })), payloadJson).toMatchObject(refused);
+    }
+    expect(await Effect.runPromise(repo.listSchedules())).toEqual([]);
+    // A form that is left empty gives no fields.
+    expect(await Effect.runPromise(repo.createSchedule({ ...saved, payloadJson: " " }))).toMatchObject({ payload_json: "{}" });
+    expect(await failureOf(repo.updateSchedule("sch_tea", { payloadJson: "[1]" }))).toMatchObject(refused);
+    expect(await Effect.runPromise(repo.getSchedule("sch_tea"))).toMatchObject({ payload_json: "{}" });
     await Effect.runPromise(db.close());
   });
 });

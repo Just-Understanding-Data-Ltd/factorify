@@ -6,7 +6,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { Data, Effect, Option } from "effect";
+import { Data, Effect } from "effect";
 import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import {
   activeScheduleRunIds,
@@ -14,12 +14,13 @@ import {
   cancelRunInTransaction,
   type FactoryEventEnvelope,
   factoryRefusal,
+  inputRefusal,
   insertQueuedRootRun,
   makeFactoryEventEnvelope,
   runExistsForInput,
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
-import { ControlPlaneError, type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
+import { ControlPlaneError, type ControlPlaneSqlite, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
 import { computeDueSlots, computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-schema";
 import { workflowSchedules } from "./schema";
@@ -75,7 +76,8 @@ const attempt = sqliteAttempt((failure) => new WorkflowScheduleError(failure));
 
 const validatePayloadJson = (raw: string): Effect.Effect<string, WorkflowScheduleError> => {
   const text = raw.trim() || "{}";
-  return Option.isSome(decodeJson(text)) ? Effect.succeed(text) : Effect.fail(badRequest("payloadJson must be valid JSON"));
+  const refusal = inputRefusal(text);
+  return refusal === undefined ? Effect.succeed(text) : Effect.fail(badRequest(refusal));
 };
 
 const validateCron = (cronExpr: string, timezone: string): Effect.Effect<void, WorkflowScheduleError> => {

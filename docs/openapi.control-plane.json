@@ -3507,7 +3507,8 @@
                   "type": "string"
                 },
                 "payloadJson": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "The run's input: a JSON object, as text. Send a long id as text too: a whole number above 9007199254740991 loses its last digits."
                 }
               },
               "required": [
@@ -4077,7 +4078,8 @@
           "payloadJson": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "description": "The run's input: a JSON object, as text. Send a long id as text too: a whole number above 9007199254740991 loses its last digits."
               },
               {
                 "type": "null"
@@ -4568,7 +4570,8 @@
           "payloadJson": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "description": "The run's input: a JSON object, as text. Send a long id as text too: a whole number above 9007199254740991 loses its last digits."
               },
               {
                 "type": "null"
