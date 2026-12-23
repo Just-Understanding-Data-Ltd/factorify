@@ -808,8 +808,8 @@ export const SCHEMA_VERSION = 1;
 
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
-    yield* db.exec(DDL);
-    yield* db.exec(SERVICE_ACCOUNTS_DDL);
+    // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
+    yield* db.withImmediateTx(() => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
@@ -822,9 +822,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* ensureColumns(db, "webhook_deliveries", WEBHOOK_DELIVERIES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_signals", WORKFLOW_SIGNALS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "provider_credentials", PROVIDER_CREDENTIALS_EXTRA_COLUMNS);
-    yield* db.exec(POST_MIGRATION_INDEXES);
-    yield* db.exec(DATA_REPAIRS);
-    yield* db.exec(SPEND_GUARDS);
+    yield* db.withImmediateTx(() => db.raw.exec(POST_MIGRATION_INDEXES + DATA_REPAIRS + SPEND_GUARDS));
     yield* removeStages(db);
     yield* db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });
