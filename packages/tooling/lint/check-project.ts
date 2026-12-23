@@ -8,7 +8,7 @@ import { repositoryRoot } from "./context.mjs";
 import { checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
 import plugin from "./plugin.mjs";
 import { checkDependencyCycles, checkDomainNames, checkOwnership, schemaTables } from "./project";
-import { scanHardcodedSecrets } from "./secrets";
+import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
 
 const root = repositoryRoot(process.cwd());
 
@@ -51,6 +51,7 @@ const program = ts.getParsedCommandLineOfConfigFile(join(root, "tsconfig.json"),
 });
 const typeChecked = new Set((program?.fileNames ?? []).map((file) => relative(root, file).split(sep).join("/")));
 const suppressions = await Promise.all(files.filter(isCode).map(async (path) => checkSuppressions(path, await read(path))));
+const secrets = await Promise.all(files.filter(isScanned).map(async (path) => checkFileForHardcodedSecrets(path, await read(path))));
 
 const failures = [
   ...(files.length === 0 ? ["git lists no files, so nothing was checked. Run this in a checkout."] : []),
@@ -64,7 +65,7 @@ const failures = [
   ...checkOwnership(tables),
   ...checkDomainNames(manifests.filter(({ directory }) => domains.includes(directory))),
   ...checkDependencyCycles(Object.fromEntries(manifests.map(({ name, dependencies }) => [name, Object.keys(dependencies ?? {})]))),
-  ...(await scanHardcodedSecrets(root)),
+  ...secrets.flat(),
 ];
 
 if (failures.length) {
