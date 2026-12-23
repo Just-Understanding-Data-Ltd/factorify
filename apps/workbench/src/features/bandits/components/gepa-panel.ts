@@ -3,6 +3,7 @@ import { SettingsRow, SettingsSection } from "@wb/components/shared/settings-sec
 import { factoryName } from "@wb/components/shared/run-columns";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
+import { fmtList } from "@wb/lib/format";
 import { runHref } from "@wb/lib/routes";
 import type { BanditArmRow, FactoryRow, GepaState } from "@wb/lib/types";
 
@@ -20,8 +21,6 @@ const STANDING: Readonly<Record<Proposal["status"], string>> = {
   failed: "failed",
   cancelled: "was cancelled",
 };
-
-const inWords = new Intl.ListFormat("en");
 
 /** Whether instructions may improve, a way to ask for each factory that lets them, and the candidates that somebody has to decide on. */
 export const GepaPanel = <Msg>(
@@ -63,7 +62,7 @@ export const GepaPanel = <Msg>(
     SettingsRow(h, {
       title: called(factoryId),
       text: [
-        `Improves what ${inWords.format(agents)} ${agents.length === 1 ? "is" : "are"} told.`,
+        `Improves what ${fmtList(agents)} ${agents.length === 1 ? "is" : "are"} told.`,
         proposal && h.span.children(" ", runLink("The last proposal", proposal.runId), ` ${STANDING[proposal.status]}.`),
         proposal?.notice && h.span.class("block text-amber-300").children(proposal.notice),
       ],

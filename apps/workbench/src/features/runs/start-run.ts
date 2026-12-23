@@ -13,6 +13,7 @@ import { PushRunCommand, QueuesQuery } from "@wb/features/queues/queries";
 import { ReviewQuery } from "@wb/features/review/queries";
 import { RunsListQuery } from "@wb/features/runs/queries";
 import { NullableString, optStr } from "@wb/lib/field-schemas";
+import { fmtList } from "@wb/lib/format";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, loadedOr } from "@wb/lib/results";
 import { openRun, plainClick, runHref, WorkbenchRoute } from "@wb/lib/routes";
@@ -55,8 +56,6 @@ const inputFrom = (start: StartValues | null, fields: ReadonlyArray<StartField>)
   const sent = asSent(start);
   return missingIn(sent, fields).length > 0 || Object.keys(wrongIn(sent, fields)).length > 0 ? undefined : valuesIn(sent.text);
 };
-
-const listed = new Intl.ListFormat("en-GB");
 
 export const StartRun = Html.component({
   name: "StartRun",
@@ -196,7 +195,7 @@ export const StartRun = Html.component({
           footer: FormFooter(h, {
             send: "Start the run",
             canSend: canStart,
-            lacks: missing.length > 0 ? `Fill in ${listed.format(missing)}` : undefined,
+            lacks: missing.length > 0 ? `Fill in ${fmtList(missing)}` : undefined,
             refusal:
               twin === null
                 ? refusal

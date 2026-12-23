@@ -1,6 +1,7 @@
 /** What the form of a schedule holds: what a saved one fills it in with, what has to be put right in it, and what is sent. */
 import { counted, MAX_BATCH_SIZE, parseCronExpression } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
+import { fmtList } from "@wb/lib/format";
 import { fieldLabel, missingIn, type StartField, startFieldsOf, startOf, StartValuesSchema, valuesIn, wrongIn } from "@wb/lib/start-values";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
 import { sentence } from "@wb/lib/utils";
@@ -98,13 +99,11 @@ interface Refusal {
 }
 const refuse = (saidAt: Refusal["saidAt"], message: string): Refusal => ({ ok: false, saidAt, message });
 
-const listed = new Intl.ListFormat("en-GB");
-
 /** What is wrong with the values that its runs start with, or undefined. What they cannot do without comes first, as it does in the form. */
 const startRefusal = ({ start }: ScheduleDraft, factory: FactoryRow | undefined): Refusal | undefined => {
   const fields = startFieldsOf(factory);
   const missing = missingIn(start, fields);
-  if (missing.length > 0) return refuse("nowhere", `Fill in ${listed.format(missing.map(fieldLabel))}`);
+  if (missing.length > 0) return refuse("nowhere", `Fill in ${fmtList(missing.map(fieldLabel))}`);
   if (valuesIn(start.text) === undefined) return refuse("fold", "Start values: the JSON has a mistake");
   // Shown as JSON, that has the last word, and what was half typed into a field is out of sight.
   const shown = fields.filter(({ isRequired }) => isRequired || start.way === "fields");

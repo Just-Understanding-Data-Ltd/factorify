@@ -5,11 +5,8 @@
  */
 import { parseCronExpression, takesEitherDay } from "@factorify/application/control-plane/schemas";
 import { DateTime, Option } from "effect";
-import { clockTime, MONTHS, WEEKDAYS } from "./format";
+import { clockTime, fmtList, MONTHS, WEEKDAYS } from "./format";
 import { sentence } from "./utils";
-
-const listed = new Intl.ListFormat("en-GB");
-const list = (words: Iterable<string>): string => listed.format(words);
 
 /** More of them than this make no sentence that anybody reads. */
 const MOST_NAMED = 4;
@@ -51,7 +48,7 @@ type WithinDay = { readonly at: string } | { readonly over: string; readonly nam
 
 const withinDay = (minutes: ReadonlyArray<number>, hours: ReadonlyArray<number>): WithinDay | undefined => {
   if (minutes.length * hours.length <= MOST_NAMED) {
-    return { at: `at ${list(hours.flatMap((hour) => minutes.map((minute) => clockTime(hour, minute))))}` };
+    return { at: `at ${fmtList(hours.flatMap((hour) => minutes.map((minute) => clockTime(hour, minute))))}` };
   }
   const everyHour = hours.length === 24;
   const span = spanOf(hours);
@@ -65,7 +62,7 @@ const withinDay = (minutes: ReadonlyArray<number>, hours: ReadonlyArray<number>)
       if (everyHour) return { over, names: false };
       return span && { over: `${over} from ${clockTime(span[0], 0)} to ${clockTime(span[1], lastMinute)}`, names: true };
     }
-    return everyHour && minutes.length <= MOST_NAMED ? { over: `Every hour at ${list(minutes.map(String))} minutes past`, names: false } : undefined;
+    return everyHour && minutes.length <= MOST_NAMED ? { over: `Every hour at ${fmtList(minutes.map(String))} minutes past`, names: false } : undefined;
   }
 
   if (minute === undefined) return undefined;
@@ -88,7 +85,7 @@ const weekdaysInWords = (weekdays: ReadonlyArray<number>): { readonly every: str
   if (weekdays.length === 6 && missing !== undefined) return { every: `day except ${missing}`, on: `except on ${missing}s` };
   // A week starts on Monday, so that Saturday comes before Sunday.
   const names = [...weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).flatMap((day) => WEEKDAYS[day] ?? []);
-  return { every: list(names), on: `on ${list(names.map((name) => `${name}s`))}` };
+  return { every: fmtList(names), on: `on ${fmtList(names.map((name) => `${name}s`))}` };
 };
 
 /** "on the 1st and 15th of every month", or undefined for days that are too many to name. */
@@ -99,8 +96,8 @@ const monthDaysInWords = (days: ReadonlyArray<number>, months: ReadonlyArray<str
   if (days.length === 1 && months.length === 1) return day === 29 && month === "February" ? undefined : `on ${day} ${month}`;
   const span = days.length > 2 ? spanOf(days) : undefined;
   if (span === undefined && days.length > MOST_NAMED) return undefined;
-  const named = span ? `from the ${inOrdinal(span[0])} to the ${inOrdinal(span[1])}` : `on the ${list(days.map(inOrdinal))}`;
-  return `${named} of ${months.length > 0 ? list(months) : days.length === 1 && day > 28 ? "the months that have one" : "every month"}`;
+  const named = span ? `from the ${inOrdinal(span[0])} to the ${inOrdinal(span[1])}` : `on the ${fmtList(days.map(inOrdinal))}`;
+  return `${named} of ${months.length > 0 ? fmtList(months) : days.length === 1 && day > 28 ? "the months that have one" : "every month"}`;
 };
 
 /** The days of a schedule, as a sentence starts with them ("Every weekday") and as one goes on with them ("on weekdays"). */
@@ -111,7 +108,7 @@ const daysInWords = (
 ): { readonly start: string; readonly on: string } | undefined => {
   const weekly = weekdaysInWords(weekdays);
   if (days.length === 0) {
-    const during = months.length > 0 ? ` in ${list(months)}` : "";
+    const during = months.length > 0 ? ` in ${fmtList(months)}` : "";
     return { start: `Every ${weekly.every}${during}`, on: `${weekly.on}${during}`.trim() };
   }
   const monthly = monthDaysInWords(days, months);

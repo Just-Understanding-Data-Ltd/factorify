@@ -5,6 +5,7 @@ import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@w
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
 import { Segmented } from "@wb/components/ui/toggle-group";
+import { fmtList } from "@wb/lib/format";
 import { fieldLabel, fieldText, othersIn, type StartField, type StartValues, valuesIn, withField, withText, withWay, wrongIn } from "@wb/lib/start-values";
 import { cn } from "@wb/lib/utils";
 
@@ -14,8 +15,6 @@ interface Values<Msg> {
   readonly fields: ReadonlyArray<StartField>;
   readonly onChange: (start: StartValues) => Msg;
 }
-
-const listed = new Intl.ListFormat("en-GB");
 
 /** What a field that is a choice offers, with the value that it has. */
 const optionsOf = ({ type, options = [], isRequired }: StartField, value: string) => {
@@ -91,7 +90,7 @@ export const StartValuesFields = <Msg>(
   const asFields = () => [
     // A value that no field can show is not hidden behind an empty one.
     FieldGrid(h, { start, fields: fields.filter(({ key, isRequired }) => !(isRequired && neededApart) && !others.includes(key)), onChange }),
-    others.length === 0 ? null : h.p.class(fieldHintClass).children(`Also sent: ${listed.format(others)}. To change that, look at the JSON.`),
+    others.length === 0 ? null : h.p.class(fieldHintClass).children(`Also sent: ${fmtList(others)}. To change that, look at the JSON.`),
   ];
 
   const asJson = () =>

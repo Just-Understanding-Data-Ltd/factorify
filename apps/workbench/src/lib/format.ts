@@ -11,6 +11,10 @@ const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 /** A count, a share or a score: "1,284", "86.4". */
 export const fmtNumber = (value: number): string => number.format(value);
 
+const list = new Intl.ListFormat("en-GB");
+/** Things in a row, as a sentence names them: "Tides, moons and waves". */
+export const fmtList = (things: Iterable<string>): string => list.format(things);
+
 export const fmtDuration = (ms: number | null | undefined): string => {
   if (ms === null || ms === undefined || ms < 0) return "-";
   if (ms < 1000) return `${Math.round(ms)}ms`;
