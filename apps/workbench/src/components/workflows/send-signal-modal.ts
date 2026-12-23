@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
-import { CheckboxField, Field } from "@wb/components/ui/form-field";
+import { CheckboxField, Field, FormActions } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
 import { Textarea } from "@wb/components/ui/textarea";
@@ -10,8 +10,7 @@ import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/compo
 import type { EntrySignals } from "@wb/domain/run-entries";
 import type { WorkflowSignalRow } from "@wb/domain/types";
 import { fmtShortTime, isJson, parseJsonSafe } from "@wb/lib/format";
-import { Icon } from "@wb/lib/icon";
-import { SendIcon, WavesIcon } from "@wb/lib/icons";
+import { WavesIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
 
 export const SignalModalStateSchema = Schema.Struct({
@@ -54,7 +53,7 @@ export const initialSignalModalState: SignalModalState = {
 };
 
 /** What a run can be sent: each signal it waits for, and an approval when it waits for a review. */
-export const entrySignalPresets = ({ awaited, awaitsReview }: EntrySignals): ReadonlyArray<SignalPreset> => [
+const entrySignalPresets = ({ awaited, awaitsReview }: EntrySignals): ReadonlyArray<SignalPreset> => [
   ...awaited.map((name) => ({ id: `signal:${name}`, label: name, signalName: name, payloadJson: "{}", wakeRun: true })),
   ...(awaitsReview ? [APPROVE] : []),
 ];
@@ -189,18 +188,6 @@ export const SendSignalModal = <Msg>(
               )
             : null,
 
-          h.div.class("flex items-center justify-end gap-2 pt-1").children(
-            Button(h, { variant: "outline", size: "sm" })
-              .on("click", () => opts.onClose)
-              .children("Cancel"),
-            Button(h, { size: "sm", props: { disabled: opts.state.sending || opts.state.signalName.trim().length === 0 || jsonError !== null } })
-              .on("click", () => opts.onSubmit)
-              .children(
-                Icon(h, SendIcon, { class: "size-3.5" }),
-                opts.state.sending ? "Delivering..." : "Deliver Signal",
-              ),
-          ),
-
           h.div.class("border-t border-border/60 pt-3 space-y-2").children(
             h.div.class("flex items-center justify-between").children(
               h.span.class("text-[11px] uppercase tracking-wider text-muted-foreground font-medium").children(
@@ -247,5 +234,11 @@ export const SendSignalModal = <Msg>(
                 ),
           ),
         ),
+    footer: FormActions(h, {
+      onCancel: opts.onClose,
+      onSubmit: opts.onSubmit,
+      submit: opts.state.sending ? "Delivering..." : "Deliver Signal",
+      disabled: opts.state.sending || opts.state.signalName.trim().length === 0 || jsonError !== null,
+    }),
   });
 };

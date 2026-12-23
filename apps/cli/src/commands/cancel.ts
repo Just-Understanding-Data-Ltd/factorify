@@ -19,7 +19,7 @@ export const cancel: Command = {
     const reason = values.get("note");
     const { text, value } = yield* plane.ask(cp.runs.cancelRun, { runId: run.id, ...(reason === undefined ? {} : { reason }) });
     if (switches.has("json")) return printed(text);
-    const name = `"${run.title}" (${run.id})`;
+    const name = nameOf(run);
     return printed(value.status === "cancelled" ? `Cancelled ${name}.` : `Asked to cancel ${name}. It ends once its step has stopped.`);
   }),
 };

@@ -5,7 +5,8 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { EmptyNote } from "@wb/components/ui/empty";
 import { Input } from "@wb/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wb/components/ui/table";
+import { TableCell, TableRow } from "@wb/components/ui/table";
+import { HistoryTable, OrderButton } from "@wb/components/workflows/history-table";
 import type { FactoryEventRow } from "@wb/domain/types";
 import { filterEventsByQuery } from "@wb/domain/workflow-history";
 import { fmtShortTime } from "@wb/lib/format";
@@ -17,6 +18,8 @@ export const EventHistoryTable = <Msg>(
   opts: {
     readonly runId: string;
     readonly events: ReadonlyArray<FactoryEventRow>;
+    /** Whether the run has older events than these. */
+    readonly more: boolean;
     readonly search: string;
     readonly sortDesc: boolean;
     readonly expandedEventIds: ReadonlyArray<string>;
@@ -35,9 +38,7 @@ export const EventHistoryTable = <Msg>(
         onUpdate: ({ value }) => opts.onSearch(value),
       }).attr("placeholder", "Filter event type, step, actor, or payload..."),
       h.div.class("flex items-center gap-2").children(
-        Button(h, { variant: "outline", size: "xs" })
-          .on("click", () => opts.onToggleSort)
-          .children(opts.sortDesc ? "Newest first" : "Chronological"),
+        OrderButton(h, opts.sortDesc, opts.onToggleSort),
         Button(h, { variant: "outline", size: "xs" })
           .on("click", () => {
             if (typeof document !== "undefined") {
@@ -56,49 +57,28 @@ export const EventHistoryTable = <Msg>(
     ),
 
     rows.length === 0
-      ? EmptyNote(h, "No raw instrumentation events recorded for this workflow.")
-      : Table(h).children(
-          TableHeader(h).children(
-            TableRow(h).children(
-              TableHead(h, { class: "w-8" }).children(""),
-              TableHead(h).children("#"),
-              TableHead(h).children("Time"),
-              TableHead(h).children("Event Type"),
-              TableHead(h).children("Step"),
-              TableHead(h).children("Actor"),
-            ),
-          ),
-          TableBody(h).children(
-            rows.flatMap((ev, idx) => {
-              const open = opts.expandedEventIds.includes(ev.event_id);
-              const tr = TableRow(h, { class: "cursor-pointer" })
-                .key(ev.event_id)
-                .on("click", () => opts.onToggleEvent(ev.event_id))
-                .children(
-                  TableCell(h).children(
-                    Chevron(h, open),
-                  ),
-                  TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(String(idx + 1)),
-                  TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(fmtShortTime(ev.occurred_at)),
-                  TableCell(h).children(
-                    Badge(h, { variant: "outline", class: "font-mono text-[11px]" }).children(ev.event_type),
-                  ),
-                  TableCell(h, { class: "font-mono text-xs" }).children(ev.stage_id ?? "-"),
-                  TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(ev.actor),
-                );
-              if (!open) return [tr];
-              return [
-                tr,
-                TableRow(h, { class: "bg-zinc-950/90" })
-                  .key(`${ev.event_id}_body`)
-                  .children(
-                    TableCell(h, { class: "p-3" }).attr("colspan", "6").children(
-                      JsonViewer(h, `Event ${ev.event_id} (${ev.source})`, ev.payload_json),
-                    ),
-                  ),
-              ];
-            }),
-          ),
-        ),
+      ? EmptyNote(h, opts.events.length === 0 ? "This run has recorded no events." : "No event matches.")
+      : HistoryTable(h, {
+          columns: ["", "#", "Time", "Event Type", "Step", "Actor"],
+          rows,
+          idOf: (event) => event.event_id,
+          openIds: opts.expandedEventIds,
+          row: (event, { id, open, index }) =>
+            TableRow(h, { class: "cursor-pointer" })
+              .key(id)
+              .on("click", () => opts.onToggleEvent(id))
+              .children(
+                TableCell(h).children(Chevron(h, open)),
+                TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(String(index + 1)),
+                TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(fmtShortTime(event.occurred_at)),
+                TableCell(h).children(
+                  Badge(h, { variant: "outline", class: "font-mono text-[11px]" }).children(event.event_type),
+                ),
+                TableCell(h, { class: "font-mono text-xs" }).children(event.stage_id ?? "-"),
+                TableCell(h, { class: "font-mono text-xs text-muted-foreground" }).children(event.actor),
+              ),
+          detail: (event) => JsonViewer(h, `Event ${event.event_id} (${event.source})`, event.payload_json),
+        }),
+    opts.more && h.p.class("text-xs text-muted-foreground").children(`Only the newest ${opts.events.length} events of this run are listed.`),
   );
 };

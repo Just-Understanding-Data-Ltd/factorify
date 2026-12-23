@@ -4,8 +4,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { isTerminalRunStatus } from "@factorify/application/control-plane/schemas";
 import { QueryView } from "@wb/components/shell/query-view";
-import { Button } from "@wb/components/ui/button";
-import { SelectField } from "@wb/components/ui/form-field";
+import { FormActions, SelectField } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
 import { RUN_WAITING_FOR_HUMAN } from "@wb/domain/run-status";
@@ -51,7 +50,8 @@ export const CompareWith = Html.component({
   },
   view: (h, model) => {
     const { runId, title } = h.props;
-    const others = comparable(loadedOr(h.queries.runs, { runs: [] }).runs, runId, title);
+    const { runs, hasMore } = loadedOr(h.queries.runs, { runs: [], hasMore: false });
+    const others = comparable(runs, runId, title);
     return h.div.children(
       FormModal(h, {
         open: true,
@@ -59,23 +59,26 @@ export const CompareWith = Html.component({
         subtitle: title,
         maxWidthClass: "max-w-lg",
         onClose: Message.Closed(),
-        body: QueryView(h, h.queries.runs, {
-          onRetry: Message.Retried(),
-          isEmpty: () => others.length === 0,
-          emptyTitle: "There is no other run to compare it with",
-          emptyDescription: "A run can be compared once it waits for its review or has ended.",
-          render: () =>
-            h.div.class("space-y-2").children(
-              SelectField(h, {
-                label: "The other run",
-                value: model.picked,
-                options: [{ value: "", label: "Pick one" }, ...others.map((run) => ({ value: run.id, label: `${run.title}, ${fmtDateTime(run.created_at)}` }))],
-                onChange: ({ value }) => Message.Picked({ value }),
-              }),
-              h.p.class("text-xs text-muted-foreground").children("The two are shown as A and B, drawn by lot. You are told which is which once you have answered."),
-            ),
-        }),
-        footer: Button(h, { size: "sm", props: { disabled: model.picked === "" || model.opening } }).on("click", Message.Confirmed()).children("Compare"),
+        body: h.div.class("space-y-2").children(
+          QueryView(h, h.queries.runs, {
+            onRetry: Message.Retried(),
+            isEmpty: () => others.length === 0,
+            emptyTitle: "There is no other run to compare it with",
+            emptyDescription: "A run can be compared once it waits for its review or has ended.",
+            render: () =>
+              h.div.class("space-y-2").children(
+                SelectField(h, {
+                  label: "The other run",
+                  value: model.picked,
+                  options: [{ value: "", label: "Pick one" }, ...others.map((run) => ({ value: run.id, label: `${run.title}, ${fmtDateTime(run.created_at)}` }))],
+                  onChange: ({ value }) => Message.Picked({ value }),
+                }),
+                h.p.class("text-xs text-muted-foreground").children("The two are shown as A and B, drawn by lot. You are told which is which once you have answered."),
+              ),
+          }),
+          hasMore && h.p.class("text-xs text-muted-foreground").children(`Only the newest ${runs.length} runs of this factory are looked through.`),
+        ),
+        footer: FormActions(h, { onCancel: Message.Closed(), onSubmit: Message.Confirmed(), submit: "Compare", disabled: model.picked === "" || model.opening }),
       }),
     );
   },

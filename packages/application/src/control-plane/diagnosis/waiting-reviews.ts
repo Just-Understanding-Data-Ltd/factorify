@@ -33,6 +33,7 @@ export const waitingReviews = Effect.fnUntraced(function* (deps: Pick<ControlPla
           factoryId: factory_id,
           score: run.rubric_score,
           passMark: run.pass_threshold,
+          blockers: run.blocker_count ?? 0,
           since,
           steps,
           goesBackTo: target ?? null,

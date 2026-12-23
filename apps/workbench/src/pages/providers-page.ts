@@ -3,7 +3,8 @@ import { Schedule, Schema, Stream } from "effect";
 import { Head, Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { ChoiceCard } from "@wb/components/shared/choice-card";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -303,58 +304,33 @@ export const ProvidersPage = Html.component({
             );
 
         return h.div.class("space-y-5").children(
-          h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            PageTitle(h, {
-              title: "Providers & Authentication",
-              text: "Sign in with 1-click OAuth (like T3 Code) or optionally store separate encrypted BYOK API keys per provider.",
-              icon: LockKeyholeIcon,
-              iconClass: "text-emerald-400",
-            }),
-            h.div.class("flex items-center gap-2").children(
-              RefreshButton(h, ProvidersMsg.RefreshNow()),
-              Button(h, { variant: "default", size: "xs" })
+          PageHeader(h, {
+            title: "Providers & Authentication",
+            text: "Sign in with 1-click OAuth (like T3 Code) or optionally store separate encrypted BYOK API keys per provider.",
+            icon: LockKeyholeIcon,
+            iconClass: "text-emerald-400",
+            onRefresh: ProvidersMsg.RefreshNow(),
+            actions: [
+              Button(h, { size: "xs" })
                 .on("click", () => ProvidersMsg.OpenAddModal())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "Add Provider"),
-            ),
-          ),
+            ],
+          }),
 
           h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
-            Card(h, { size: "sm", class: "lg:col-span-4 bg-zinc-950/85 border-border/70" }).children(
-              CardHeader(h, { class: "pb-2" }).children(
-                CardTitle(h, { class: "text-xs font-semibold uppercase tracking-wider text-muted-foreground" }).children(
-                  `Configured Providers (${providers.length})`,
-                ),
-              ),
-              CardContent(h, { class: "p-2 space-y-1" }).children(
-                providers.map((p) => {
-                  const isSel = selected?.providerId === p.providerId;
-                  return h.button
-                    .key(p.providerId)
-                    .attr("type", "button")
-                    .class(
-                      cn(
-                        "w-full text-left rounded-lg px-3 py-2.5 transition-colors flex items-center justify-between gap-2",
-                        isSel
-                          ? "bg-accent text-accent-foreground ring-1 ring-border"
-                          : "hover:bg-muted/50 text-foreground/90",
-                      ),
-                    )
-                    .on("click", () => ProvidersMsg.SelectProvider({ providerId: p.providerId }))
-                    .children(
-                      h.div.class("min-w-0").children(
-                        h.div.class("text-sm font-medium truncate flex items-center gap-1.5").children(
-                          Icon(h, BotIcon, { class: "size-3.5 shrink-0 opacity-75" }),
-                          p.displayName,
-                        ),
-                        h.div.class("text-[11px] font-mono text-muted-foreground truncate mt-0.5").children(
-                          `${p.protocol}${p.oauthAccount ? ` · ${p.oauthAccount}` : ""}`,
-                        ),
-                      ),
-                      statusPill(h, p),
-                    );
-                }),
-              ),
-            ),
+            ChoiceCard(h, {
+              title: "Configured Providers",
+              icon: BotIcon,
+              choices: providers.map((p) => ({
+                id: p.providerId,
+                name: p.displayName,
+                about: `${p.protocol}${p.oauthAccount ? ` · ${p.oauthAccount}` : ""}`,
+                badge: statusPill(h, p),
+              })),
+              chosenId: selected?.providerId,
+              onChoose: (providerId) => ProvidersMsg.SelectProvider({ providerId }),
+              empty: "No providers yet. Click Add Provider.",
+            }),
 
             selected
               ? h.div.class("lg:col-span-8 space-y-4").children(

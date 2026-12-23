@@ -17,7 +17,7 @@ import { AddRunToBenchmarkCommand, ResumeRunCommand, SaveWorkflowViewCommand, Se
 import { WorkflowDetailPage } from "./pages/workflow-detail-page";
 import { navigatePush, WorkbenchRoute } from "./routes";
 
-const { attr, inside, text } = Locator;
+const { attr, inside, tag, text } = Locator;
 const row = (key: string) => attr("data-entry", key);
 
 const open = (data: WorkflowHierarchyData, props: { readonly tab?: string; readonly stage?: string } = {}) =>
@@ -390,10 +390,18 @@ describe("the page of a run from before workflows were code", () => {
       event_id: "e1", schema_version: "1", event_type: "run.created", occurred_at: "2026-12-21T07:00:00Z", source: "cp", actor: "operator", trace_id: null,
       run_id: "run_1", factory_id: null, queue_id: null, stage_id: "write", worker_id: null, session_id: null, payload_json: '{"topic":"Tides"}',
     };
-    const history = open(olderRunData({}, { events: [event, { ...event, event_id: "e2", event_type: "run.passed", actor: "studio-1", stage_id: null, payload_json: "{}" }] }), { tab: "history" });
+    const passed = { ...event, event_id: "e2", event_type: "run.passed", occurred_at: "2026-12-21T07:01:00Z", actor: "studio-1", stage_id: null, payload_json: "{}" };
+    // The control plane answers the newest first.
+    const data = olderRunData({}, { events: [passed, event] });
+    const history = open(data, { tab: "history" });
+    const shown = tag("tbody");
+    history.expect(shown).toHaveText(/run\.created.*run\.passed/).click(button("Oldest first")).expect(shown).toHaveText(/run\.passed.*run\.created/);
+    history.expect(text("Only the newest 2 events of this run are listed.")).toBeAbsent();
+    open({ ...data, moreEvents: true }, { tab: "history" }).expect(text("Only the newest 2 events of this run are listed.")).toExist();
     const search = (words: string) => history.type(HtmlLocator.placeholder("Filter event type, step, actor, or payload..."), words);
     for (const words of ["CREATED", "write", "operator", " tides "]) search(words).expect(text("run.created")).toExist().expect(text("run.passed")).toBeAbsent();
-    search("nothing").expect(text("No raw instrumentation events recorded for this workflow.")).toExist();
+    search("nothing").expect(text("No event matches.")).toExist();
+    open(olderRunData(), { tab: "history" }).expect(text("This run has recorded no events.")).toExist();
   });
 
   const message: WorkflowHierarchyData["agentThread"][number] = {

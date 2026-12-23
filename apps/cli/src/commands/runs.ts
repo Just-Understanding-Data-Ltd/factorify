@@ -46,4 +46,4 @@ export const isOver = ({ status }: Pick<Run, "status">): boolean => isTerminalRu
 /** What an open run is doing, as a sentence. */
 export const doing = ({ status, step }: Pick<Run, "status" | "step">): string => `${DOING[status] ?? `It is ${status}`}${step === "" ? "" : `, at "${step}"`}.`;
 
-export const nameOf = ({ id, title }: Pick<Run, "id" | "title">): string => `${id} "${title}"`;
+export const nameOf = ({ id, title }: Pick<Run, "id" | "title">): string => `"${title}" (${id})`;

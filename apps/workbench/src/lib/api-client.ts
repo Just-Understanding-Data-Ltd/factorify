@@ -1,3 +1,4 @@
+import { type AttachmentRef, AttachmentRefSchema } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Schema } from "effect";
 import {
   type AnswerOf,
@@ -11,13 +12,7 @@ import type { Remarks, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
-import {
-  AttachmentRefSchema,
-  type AttachmentRef,
-  type DashboardSnapshotData,
-  type LatestWorkflowRun,
-  type WorkflowHierarchyData,
-} from "@wb/domain/types";
+import type { DashboardSnapshotData, LatestWorkflowRun, WorkflowHierarchyData } from "@wb/domain/types";
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
@@ -75,14 +70,13 @@ export const uploadAttachment = (runId: string, file: File): Effect.Effect<Attac
   });
 
 /** The run list's filters as the pages hold them; a query string carries its flags and limit as text. */
-type RunListParams = Omit<Input<typeof cp.runTelemetry.listRuns>, "rootsOnly" | "unannotatedOnly" | "limit"> & {
+type RunListParams = Omit<Input<typeof cp.runTelemetry.listRuns>, "rootsOnly" | "limit"> & {
   readonly rootsOnly?: boolean | undefined;
-  readonly unannotatedOnly?: boolean | undefined;
   readonly limit?: number | undefined;
 };
 
 /** What a reviewer says of a run. */
-export interface ReviewAnswer extends Remarks {
+interface ReviewAnswer extends Remarks {
   readonly runId: string;
   readonly factoryId: string;
   /** The review it answers; null outside one. */
@@ -131,11 +125,10 @@ export const loadDashboard = () =>
     })),
   );
 
-export const listRuns = ({ rootsOnly, unannotatedOnly, limit = 30, ...filters }: RunListParams) =>
+export const listRuns = ({ rootsOnly, limit = 30, ...filters }: RunListParams) =>
   ask(cp.runTelemetry.listRuns, {
     ...filters,
     rootsOnly: rootsOnly ? "true" : undefined,
-    unannotatedOnly: unannotatedOnly ? "true" : undefined,
     limit: String(limit),
   });
 /** A run with everything its page shows; a workflow's run also has its entries and, while it is queued, what keeps it from starting. */

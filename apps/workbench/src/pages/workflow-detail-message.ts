@@ -1,8 +1,8 @@
+import { AttachmentRefSchema, WorkflowViewTabIdSchema } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { CustomizeViewModalStateSchema } from "@wb/components/workflows/customize-workflow-view-modal";
 import { SignalModalStateSchema } from "@wb/components/workflows/send-signal-modal";
-import { AttachmentRefSchema, WorkflowViewTabIdSchema } from "@wb/domain/types";
 
 /** What was under way when an action ends, so that it ends nothing else. */
 const DetailAction = Schema.Literals(["rewind", "send", "signal", "view", "benchmark"]);

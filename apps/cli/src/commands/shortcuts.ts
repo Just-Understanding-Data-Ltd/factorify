@@ -1,10 +1,10 @@
 /** Short names for the use cases of the control plane that are typed most. What it answers is printed as it is. */
 import { controlPlaneContracts as cp, type UseCaseContract } from "@factorify/application/control-plane/catalog";
-import { Effect, FileSystem, Option, Schema } from "effect";
+import { Effect, FileSystem, Option, type Schema } from "effect";
+import { MISSING } from "../flags";
 import { type Command, misuse } from "./command";
 import { relay } from "./cp";
-
-const MISSING = "Something is missing";
+import { decodeJson } from "./json-text";
 
 interface Shortcut {
   /** What follows its name. */
@@ -34,8 +34,6 @@ const shortcut = (name: string, entry: UseCaseContract, { usage = "", words = []
 
 const queue = { usage: "<queueId>", words: ["queueId"], options: { queue: "queueId" } };
 const worker = { usage: "<workerId>", words: ["workerId"] };
-
-const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 
 /** Pushes what a file holds. `push-csv` is the older form: its words fill, in this order, only what no option says. */
 const push = (name: string, usage: string, isCsv: boolean): [string, Command] => [

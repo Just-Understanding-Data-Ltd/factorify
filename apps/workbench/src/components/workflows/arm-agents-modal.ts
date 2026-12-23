@@ -2,7 +2,7 @@ import type { NamedAgent } from "@factorify/sdk/settings";
 import type { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Button } from "@wb/components/ui/button";
+import { FormActions } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -110,11 +110,6 @@ export const ArmAgentsModal = <Msg>(
       ),
       (opts.agents.length > 0 ? opts.agents : [undefined]).map(section),
     ),
-    footer: h.div.class("flex items-center gap-2").children(
-      Button(h, { variant: "outline", size: "sm" }).on("click", () => opts.onClose).children("Cancel"),
-      Button(h, { size: "sm", props: { disabled: opts.saving || opts.slug.trim() === "" } })
-        .on("click", () => opts.onSave)
-        .children(opts.saving ? "Saving..." : "Save as new arm"),
-    ),
+    footer: FormActions(h, { onCancel: opts.onClose, onSubmit: opts.onSave, submit: opts.saving ? "Saving..." : "Save as new arm", disabled: opts.saving || opts.slug.trim() === "" }),
   });
 };

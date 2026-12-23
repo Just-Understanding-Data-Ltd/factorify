@@ -1,4 +1,5 @@
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { counted } from "@factorify/application/control-plane/schemas";
 import { type Annotation, AnnotationVerdictSchema } from "@factorify/sdk/protocol";
 import { Value } from "@factorify/sdk/review";
 import { Schema } from "effect";
@@ -6,12 +7,11 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Contests } from "@wb/components/review/contests";
 import { QueryView } from "@wb/components/shell/query-view";
-import { FactoryFilter } from "@wb/components/shared/factory-filter";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { NullableString } from "@wb/domain/field-schemas";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
@@ -45,7 +45,7 @@ type Message = typeof Message.Type;
 /** How many there are, and how often the judge says what people say. */
 const summaryOf = ({ alignment, total }: AnswerOf<typeof cp.annotations.listAnnotations>): string => {
   const { agreementRate, totalPairs } = alignment;
-  return `${total} ${total === 1 ? "annotation" : "annotations"}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${totalPairs} verdicts` : ""}.`;
+  return `${counted(total, "annotation")}${totalPairs > 0 ? `. The judge agrees with ${Math.round(agreementRate * 100)}% of ${totalPairs} verdicts` : ""}.`;
 };
 
 export const AnnotationsPage = Html.component({
@@ -168,15 +168,9 @@ export const AnnotationsPage = Html.component({
     };
 
     return h.div.class("space-y-4").children(
-      h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-        PageTitle(h, { title: "Annotations", text: "What people said about runs, of every factory. Each review page adds fields of its own." }),
-        RefreshButton(h, Message.Refreshed()),
-      ),
+      PageHeader(h, { title: "Annotations", text: "What people said about runs, of every factory. Each review page adds fields of its own.", onRefresh: Message.Refreshed() }),
       h.div.class("flex flex-wrap items-center gap-2").children(
-        Input(h, { class: "h-8 min-w-[180px] flex-1 text-xs", props: { value: q ?? "" }, onUpdate: ({ value }) => Message.SearchChanged({ value }) }).attrs({
-          "aria-label": "Search annotations",
-          placeholder: "Search notes, tags, fields and runs...",
-        }),
+        SearchFilter(h, "Search notes, tags, fields and runs...", q, ({ value }) => Message.SearchChanged({ value })),
         FactoryFilter(h, loadedOr(h.queries.factories, []), factory, ({ value }) => Message.Filtered({ by: "factory", value })),
         NativeSelect(h, { size: "sm", class: "w-36 text-xs", value: verdict ?? "", onChange: ({ value }) => Message.Filtered({ by: "verdict", value }) }).children(
           NativeSelectOption(h).attr("value", "").children("All verdicts"),

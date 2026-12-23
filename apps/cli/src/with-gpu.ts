@@ -3,7 +3,7 @@ import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platf
 import { programEnvironment, readWorkerQueues, takeGpu } from "@factorify/worker";
 import { Effect, Layer, Queue, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
-import type { CommandResult } from "./commands/command";
+import { type CommandResult, isHelp, printed } from "./commands/command";
 import { readCommandLine } from "./flags";
 import { signalled } from "./machine/machine";
 
@@ -98,7 +98,7 @@ export const runWithGpu = async (
   const mistake = (message: string): CommandResult => ({ exitCode: 2, stdout: "", stderr: `${message}\n${usage}\n` });
   const end = args.indexOf("--");
   const options = end === -1 ? args : args.slice(0, end);
-  if (args.length === 0 || options.some((arg) => arg === "--help" || arg === "-h")) return { exitCode: 0, stdout: `${usage}\n`, stderr: "" };
+  if (args.length === 0 || options.some(isHelp)) return printed(usage);
   const [program, ...rest] = end === -1 ? [] : args.slice(end + 1);
   if (program === undefined) return mistake("Write the command to run after --");
   const read = readCommandLine(options, { words: [0, 0], values: ["queue", "memory"], switches: [] });

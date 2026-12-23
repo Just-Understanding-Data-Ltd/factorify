@@ -3,6 +3,7 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
 import { CopyableId } from "@wb/components/shared/copyable-id";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -10,10 +11,11 @@ import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
 import type { AuditRow, FactoryEventRow, SessionRow } from "@wb/domain/types";
 import { fmtDateTime, fmtShortTime } from "@wb/lib/format";
-import { AuditLogQuery, EventsLogQuery, SessionsListQuery } from "@wb/queries";
+import { AuditLogQuery, EventsLogQuery, refresh, SessionsListQuery } from "@wb/queries";
 import { navigatePush, navigateTable, openRun, WorkbenchRoute } from "@wb/routes";
 
 const EventsMsg = UiSchema.TaggedEnum({
+  Refresh: {},
   TableChanged: { change: TableChange },
   PageTurned: { next: Schema.NullOr(Schema.String) },
   OpenRun: { runId: Schema.String },
@@ -32,6 +34,7 @@ export const EventsPage = Html.component({
   head: () => [Head.title("Events Stream · Factorify")],
   update: ($, msg) =>
     EventsMsg.match(msg, {
+      Refresh: () => $.run(refresh("events")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Events({ search: mergeUrlSearch($.props, change.search) }))),
       PageTurned: ({ next }) => {
         const { history, cursor } = turnPage($.model.history, $.props.cursor, next);
@@ -41,8 +44,13 @@ export const EventsPage = Html.component({
     }),
   view: (h, model) => {
     return h.div.class("space-y-4").children(
-      h.h1.class("text-xl font-semibold tracking-tight").children("Instrumentation Events"),
+      PageHeader(h, {
+        title: "Events",
+        text: h.props.type ? `Only ${h.props.type}.` : "What the control plane, its workers and people did, the newest first.",
+        onRefresh: EventsMsg.Refresh(),
+      }),
       QueryView(h, h.queries.page, {
+        onRetry: EventsMsg.Refresh(),
         emptyTitle: "No events logged yet",
         isEmpty: (p) => p.events.length === 0,
         render: (p) => {
@@ -104,6 +112,7 @@ export const EventsPage = Html.component({
 });
 
 const SessionsMsg = UiSchema.TaggedEnum({
+  Refresh: {},
   TableChanged: { change: TableChange },
   OpenSessionInWorkflow: { runId: Schema.String, stageId: Schema.NullOr(Schema.String), sessionId: Schema.String },
 });
@@ -121,6 +130,7 @@ export const SessionsPage = Html.component({
   head: () => [Head.title("Agent Sessions · Factorify")],
   update: ($, msg) =>
     SessionsMsg.match(msg, {
+      Refresh: () => $.run(refresh("sessions")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, change.search) }))),
       OpenSessionInWorkflow: ({ runId, stageId, sessionId }) =>
         $.run(
@@ -131,8 +141,14 @@ export const SessionsPage = Html.component({
     }),
   view: (h) => {
     return h.div.class("space-y-4").children(
-      h.h1.class("text-xl font-semibold tracking-tight").children("Canonical <-> Native Agent Sessions"),
+      PageHeader(h, {
+        title: "Agent Sessions",
+        // The control plane answers no more than these, unless it is asked for the sessions of one run.
+        text: h.props.runId ? `The sessions of the run ${h.props.runId}.` : "The 100 sessions that were used last.",
+        onRefresh: SessionsMsg.Refresh(),
+      }),
       QueryView(h, h.queries.sessions, {
+        onRetry: SessionsMsg.Refresh(),
         emptyTitle: "No agent sessions recorded yet",
         isEmpty: (rows) => rows.length === 0,
         render: (rows) => {
@@ -206,6 +222,7 @@ export const SessionsPage = Html.component({
 });
 
 const AuditMsg = UiSchema.TaggedEnum({
+  Refresh: {},
   TableChanged: { change: TableChange },
   PageTurned: { next: Schema.NullOr(Schema.String) },
 });
@@ -223,6 +240,7 @@ export const AuditPage = Html.component({
   head: () => [Head.title("Audit Log · Factorify")],
   update: ($, msg) =>
     AuditMsg.match(msg, {
+      Refresh: () => $.run(refresh("audit")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Audit({ search: mergeUrlSearch($.props, change.search) }))),
       PageTurned: ({ next }) => {
         const { history, cursor } = turnPage($.model.history, $.props.cursor, next);
@@ -231,8 +249,9 @@ export const AuditPage = Html.component({
     }),
   view: (h, model) => {
     return h.div.class("space-y-4").children(
-      h.h1.class("text-xl font-semibold tracking-tight").children("Immutable Audit Log"),
+      PageHeader(h, { title: "Audit Log", text: "What was changed and by whom, the newest first. Nothing in it can be changed.", onRefresh: AuditMsg.Refresh() }),
       QueryView(h, h.queries.page, {
+        onRetry: AuditMsg.Refresh(),
         emptyTitle: "No audit records yet",
         isEmpty: (p) => p.items.length === 0,
         render: (p) => {

@@ -36,7 +36,7 @@ export interface TimelineItem {
   readonly childRunId: string | null;
 }
 
-export interface TimelineBar {
+interface TimelineBar {
   readonly item: TimelineItem;
   readonly label: string;
   readonly leftPct: number;
@@ -181,7 +181,8 @@ export const buildTimelineBars = (items: ReadonlyArray<TimelineItem>, collapseId
 export const flattenChildWorkflows = (nodes: ReadonlyArray<ChildWorkflowNode>): ReadonlyArray<ChildWorkflowNode> =>
   nodes.flatMap((node) => [node, ...flattenChildWorkflows(node.children)]);
 
-export const filterEventsByQuery = (events: ReadonlyArray<FactoryEventRow>, search: string, sortDesc: boolean): ReadonlyArray<FactoryEventRow> => {
+/** The events that `search` is said in, of a list that has the newest first. */
+export const filterEventsByQuery = (events: ReadonlyArray<FactoryEventRow>, search: string, newestFirst: boolean): ReadonlyArray<FactoryEventRow> => {
   const found = rowsMatching(events, search, (event) => [event.event_type, event.stage_id, event.actor, event.payload_json]);
-  return sortDesc ? [...found].reverse() : found;
+  return newestFirst ? found : [...found].reverse();
 };

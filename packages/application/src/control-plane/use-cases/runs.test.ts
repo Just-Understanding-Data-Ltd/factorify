@@ -58,6 +58,17 @@ describe("run use cases", () => {
     db.raw.close();
   });
 
+  it("says when the run has more events than it lists", async () => {
+    const { db, deps } = await setup();
+    const listed = (eventLimit: number) =>
+      run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit })).then(({ events, moreEvents }) => ({ listed: events.length, moreEvents }));
+    expect(await listed(10)).toMatchObject({ moreEvents: false });
+    for (let index = 0; index < 201; index += 1) await run(deps.instrumentation.emit({ eventType: "metric_recorded", actor: "w1", runId: "run_root", payload: { index } }));
+    expect(await listed(10)).toEqual({ listed: 10, moreEvents: true });
+    expect(await listed(300)).toEqual({ listed: 201, moreEvents: false });
+    db.raw.close();
+  });
+
   it("narrows the transcript to one session, from any surface", async () => {
     const { db, deps, events } = await setup();
     for (const sessionId of ["s1", "s2"]) {

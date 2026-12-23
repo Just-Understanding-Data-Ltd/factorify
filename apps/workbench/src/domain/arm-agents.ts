@@ -43,7 +43,7 @@ export const withSettings = (config: Schema.JsonObject, agent: NamedAgent | unde
   return { ...rest, ...(instanceId ? { provider: instanceId } : {}), ...(model ? { model } : {}), ...(reasoning ? { reasoning } : {}) };
 };
 
-export interface AgentForm {
+interface AgentForm {
   readonly agent: NamedAgent | undefined;
   /** What the arm sets. */
   readonly set: AgentSettings;

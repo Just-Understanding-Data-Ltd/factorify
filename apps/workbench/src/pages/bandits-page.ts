@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
-import { PageTitle } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -235,20 +235,19 @@ export const BanditsPage = Html.component({
                 onClose: BanditsMsg.CloseAgents(),
               })
             : null,
-          h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-            PageTitle(h, {
-              title: "Bandits & GEPA",
-              text: `Two-level Thompson Sampling. Human-vs-AI kappa: ${agreement}.`,
-            }),
-            h.div.class("flex flex-wrap items-center gap-2").children(
+          PageHeader(h, {
+            title: "Bandits & GEPA",
+            text: `Two-level Thompson Sampling. Human-vs-AI kappa: ${agreement}.`,
+            onRefresh: BanditsMsg.Refresh(),
+            actions: [
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy || targetFactoryId === null } })
                 .on("click", () => BanditsMsg.SampleArm({ factoryId: targetFactoryId ?? "" }))
                 .children("Sample Thompson"),
               Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
                 .on("click", () => BanditsMsg.ApplyDecay())
                 .children("Apply 0.95x Decay"),
-            ),
-          ),
+            ],
+          }),
 
           DataTable(h, {
             rows: data.arms,

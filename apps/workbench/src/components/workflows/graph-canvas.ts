@@ -17,7 +17,7 @@ const NODE_DOT: Readonly<Record<string, string>> = {
   failed: "bg-rose-400",
 };
 
-export interface GraphNode {
+interface GraphNode {
   readonly id: string;
   readonly status: string;
   /** The second line: what it is on the left, how it went on the right. */

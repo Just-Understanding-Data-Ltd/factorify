@@ -19,7 +19,7 @@ interface Served {
   /** The control plane that it is, or that it works for. */
   readonly plane: ControlPlane;
 }
-export interface RunningPlane extends Served {
+interface RunningPlane extends Served {
   readonly role: "control-plane";
 }
 export interface RunningWorker extends Served {

@@ -1,3 +1,4 @@
+import { AttachmentRefSchema } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { CopyableId } from "@wb/components/shared/copyable-id";
@@ -5,18 +6,12 @@ import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { computeContextUsage } from "@wb/domain/context-usage";
-import {
-  AttachmentRefSchema,
-  type AgentMessageRow,
-  type AgentStreamItemRow,
-  type ApprovalRow,
-  type SessionRow,
-} from "@wb/domain/types";
+import type { AgentMessageRow, AgentStreamItemRow, ApprovalRow, SessionRow } from "@wb/domain/types";
 import { fmtBytes, fmtShortTime, parseJsonSafe } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, CopyIcon, GitBranchIcon, XIcon } from "@wb/lib/icons";
 import { cn, copyText } from "@wb/lib/utils";
-import { T3Composer } from "./t3-composer";
+import { type ComposerActions, T3Composer } from "./t3-composer";
 import { T3ContextBar } from "./t3-context-bar";
 import {
   isWorkLogItem,
@@ -131,7 +126,7 @@ const buildT3Timeline = (
 
 export const AgentSessionDrawer = <Msg>(
   h: Html.H<Msg>,
-  opts: {
+  opts: ComposerActions<Msg> & {
     readonly state: AgentDrawerState;
     readonly sessions: ReadonlyArray<SessionRow>;
     readonly messages: ReadonlyArray<AgentMessageRow>;
@@ -143,16 +138,9 @@ export const AgentSessionDrawer = <Msg>(
     readonly readOnlyBecause: string | undefined;
     readonly onClose: Msg;
     readonly onSelectSession: (sessionId: string) => Msg;
-    readonly onProtocolChange: (protocol: string) => Msg;
     readonly onToggleWorkGroup: (groupId: string) => Msg;
     readonly onToggleWorkItem: (itemId: string) => Msg;
     readonly onResolveApproval: (approvalId: string, decision: "approve" | "reject" | "rewind") => Msg;
-    readonly onPromptInput: (val: string) => Msg;
-    readonly onPickFiles: (files: ReadonlyArray<File>) => Msg;
-    readonly onRemoveAttachment: (artifactId: string) => Msg;
-    readonly onSetDragActive: (active: boolean) => Msg;
-    readonly onSelectForkTurn: (turnIndex: number | null) => Msg;
-    readonly onSubmit: (mode: "resume" | "fork") => Msg;
   },
 ) => {
   if (!opts.state.open) return null;
@@ -348,23 +336,7 @@ export const AgentSessionDrawer = <Msg>(
         // A finished run from before workflows were code has nobody left to answer
         opts.readOnly
           ? opts.readOnlyBecause && h.p.class("shrink-0 border-t border-border/70 p-3 text-xs text-muted-foreground").children(opts.readOnlyBecause)
-          : T3Composer(h, {
-              prompt: opts.state.prompt,
-              protocol: opts.state.protocolChosen ? opts.state.protocol : activeProtocol,
-              forkFromTurn: opts.state.forkFromTurn,
-              attachments: opts.state.attachments,
-              uploading: opts.state.uploading,
-              submitting: opts.state.submitting,
-              dragActive: opts.state.dragActive,
-              error: opts.state.error,
-              onPromptInput: opts.onPromptInput,
-              onProtocolChange: opts.onProtocolChange,
-              onPickFiles: opts.onPickFiles,
-              onRemoveAttachment: opts.onRemoveAttachment,
-              onSetDragActive: opts.onSetDragActive,
-              onClearForkTurn: opts.onSelectForkTurn(null),
-              onSubmit: opts.onSubmit,
-            }),
+          : T3Composer(h, { ...opts, protocol: opts.state.protocolChosen ? opts.state.protocol : activeProtocol }),
       ),
     );
 };

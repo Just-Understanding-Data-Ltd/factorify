@@ -1,3 +1,4 @@
+import { counted } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 
 /** What is said of an action that the control plane took: a warning when it did not do what was asked. */
@@ -14,7 +15,7 @@ export const scheduleTriggerToast = (
 ): ActionToast => {
   const created = result.createdRunIds.length;
   if (result.outcome === "triggered" && created > 0) {
-    return { tone: "success", message: `Triggered "${name}": ${created} ${created === 1 ? "run" : "runs"} queued` };
+    return { tone: "success", message: `Triggered "${name}": ${counted(created, "run")} queued` };
   }
   if (result.outcome === "skipped") {
     return { tone: "warning", message: `"${name}" skipped: its previous runs are still active` };

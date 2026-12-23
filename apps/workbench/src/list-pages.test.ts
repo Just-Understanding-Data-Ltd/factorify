@@ -11,7 +11,7 @@ import { BanditsPage } from "./pages/bandits-page";
 import { AuditPage, EventsPage, SessionsPage } from "./pages/ops-pages";
 import { QueuePage } from "./pages/queue-page";
 import { WorkflowsPage } from "./pages/workflows-page";
-import { PushCsvCommand, RefreshTagsCommand, SampleBanditCommand } from "./queries";
+import { PushCsvCommand, type RefreshScope, RefreshTagsCommand, SampleBanditCommand } from "./queries";
 import { navigatePush, navigateReplace, openComparisonPage, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, banditsData, factoryRow, nobodySaidAnything, runRow } from "./testing/fixtures";
@@ -23,7 +23,7 @@ const { AnnotateRun, Annotations, Audit, Bandits, Events, Queue, Sessions, Workf
 const row = (words: string) =>
   Locator.make(`the row of ${words}`, (root) => Locator.all(root, tag("tr")).filter((tr) => Locator.textOf(tr).includes(words)));
 const inspect = (runId: string) => navigatePush(WorkflowDetail({ params: { runId }, search: {} }));
-const refresh = (scope: "queue" | "workflows" | "all") => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
+const refresh = (scope: RefreshScope) => RefreshTagsCommand.make({ scope }).pipe(Command.asNoop);
 
 const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 const factories = [factoryRow("articles"), factoryRow("clips")];
@@ -158,7 +158,7 @@ describe("what people said about runs", () => {
     open(later).change(choice("rewind"), "rewind").expectHas(navigatePush(Annotations({ search: { ...ordered, verdict: "rewind" } })));
     open(later).click(button("Show only Moons")).expectHas(navigatePush(Annotations({ search: { ...ordered, run: "run_2" } })));
     open(later).click(button("great")).expectHas(navigatePush(Annotations({ search: { ...ordered, tag: "great" } })));
-    open(later).type(HtmlLocator.label("Search annotations"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: " moon " } })));
+    open(later).type(HtmlLocator.label("Search notes, tags, fields and runs..."), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: " moon " } })));
   });
 
   it("leads back to the comparison that something was said in", () => {
@@ -213,7 +213,7 @@ describe("the logs", () => {
 
   it("filter by any word of a row, whatever its case, and page by cursor with the search kept", () => {
     const eventsPage = () => HtmlScene.start(EventsPage, at).loaded("page", events);
-    eventsPage().expect(text("Showing 1 rows")).toExist().expect(row("studio")).toBeAbsent().click(button("run_1 / draft-1")).expectHas(inspect("run_1"));
+    eventsPage().expect(text("1 row on this page, and there are more pages")).toExist().expect(row("studio")).toBeAbsent().click(button("run_1 / draft-1")).expectHas(inspect("run_1"));
     eventsPage().type(placeholder("Filter by event type, actor, run..."), "x").expectHas(navigateReplace(Events({ search: { ...at, q: "x" } })));
     eventsPage().click(button("Actor")).expectHas(navigateReplace(Events({ search: { ...at, sort: "actor", dir: "asc" } })));
     eventsPage().click(button("Next")).keepPending(navigatePush(Events({ search: { ...at, cursor: "c2" } }))).click(button("Previous")).expectHas(navigatePush(Events({ search: at })));
@@ -226,8 +226,30 @@ describe("the logs", () => {
   });
 
   it("say so when nothing matches or nothing is there", () => {
-    HtmlScene.start(EventsPage, { q: "zzz" }).loaded("page", events).expect(text("No records match")).toExist();
+    const { nextCursor, hasMore } = { nextCursor: null, hasMore: false };
+    // Only the page that is open is searched, so the others may still have it.
+    HtmlScene.start(EventsPage, { q: "zzz" }).loaded("page", events).expect(text("Nothing on this page matches")).toExist();
+    HtmlScene.start(EventsPage, { q: "zzz" }).loaded("page", { ...events, nextCursor, hasMore }).expect(text("No records match")).toExist().expect(text("0 rows on this page")).toExist().expect(text("there are more pages")).toBeAbsent();
     HtmlScene.start(AuditPage, {}).loaded("page", { ...audits, items: [] }).expect(text("No audit records yet")).toExist();
+  });
+});
+
+describe("the pages that list what happened", () => {
+  const title = (words: string) => tag("h1").pipe(Locator.and(text(words)));
+
+  it("say what they are, and can be read again, also after that has failed", () => {
+    HtmlScene.start(EventsPage, {}).loadFailed("page", busy).expect(title("Events")).toExist().click(button("Refresh")).expectHas(refresh("events"));
+    HtmlScene.start(EventsPage, {}).loadFailed("page", busy).click(button("Retry")).expectHas(refresh("events"));
+    HtmlScene.start(AuditPage, {}).loadFailed("page", busy).expect(title("Audit Log")).toExist().click(button("Refresh")).expectHas(refresh("audit"));
+    HtmlScene.start(AuditPage, {}).loadFailed("page", busy).click(button("Retry")).expectHas(refresh("audit"));
+    HtmlScene.start(SessionsPage, {}).loadFailed("sessions", busy).expect(title("Agent Sessions")).toExist().click(button("Refresh")).expectHas(refresh("sessions"));
+    HtmlScene.start(SessionsPage, {}).loadFailed("sessions", busy).click(button("Retry")).expectHas(refresh("sessions"));
+  });
+
+  it("say which part of all there is they show", () => {
+    HtmlScene.start(SessionsPage, {}).expect(text("The 100 sessions that were used last.")).toExist();
+    HtmlScene.start(SessionsPage, { runId: "run_1" }).expect(text("The sessions of the run run_1.")).toExist();
+    HtmlScene.start(EventsPage, { type: "run_passed" }).expect(text("Only run_passed.")).toExist();
   });
 });
 
@@ -284,6 +306,10 @@ describe("the arms", () => {
     open().expect(text("Human-vs-AI kappa: 0.61 (8 paired annotations, 75% agreement).")).toExist();
     HtmlScene.start(BanditsPage, {}).loaded("data", data).loaded("factories", factories).loaded("providers", []).loadFailed("annotations", busy)
       .expect(row("dry")).toExist().expect(text("Human-vs-AI kappa: -.")).toExist();
+  });
+
+  it("are read again at any time", () => {
+    open().click(button("Refresh")).expectHas(refresh("all"));
   });
 
   // Without the factories no arm can be drawn, so reading only the arms again would not be enough.

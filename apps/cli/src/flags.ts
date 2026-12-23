@@ -1,3 +1,5 @@
+export const MISSING = "Something is missing";
+
 /** What a command line may hold. */
 export interface Takes {
   /** How many arguments that belong to no flag, such as a run's id: the fewest and the most. */
@@ -59,6 +61,6 @@ export const readCommandLine = (
   }
   const [least, most] = takes.words;
   if (words.length > most) return { ok: false, message: `Unexpected argument: ${words[most]}` };
-  if (words.length < least) return { ok: false, message: "Something is missing" };
+  if (words.length < least) return { ok: false, message: MISSING };
   return { ok: true, line: { words, values, switches } };
 };

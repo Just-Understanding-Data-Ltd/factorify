@@ -12,7 +12,7 @@ const reviews = (input: { readonly factoryId?: string } = {}) =>
 it("lists what waits for a person, the longest first, with the steps it may be sent back to", () => Effect.runPromise(Effect.gen(function* () {
   expect(yield* reviews()).toEqual([]);
   const first = yield* t.begin("r1");
-  yield* first.judge("judge", 72);
+  yield* first.judge("judge", 72, 2);
   yield* first.ask({ kind: "review", name: "approve" });
   yield* first.waitFor("approve");
   later(60_000);
@@ -31,6 +31,7 @@ it("lists what waits for a person, the longest first, with the steps it may be s
       factoryId: "fac",
       score: 72,
       passMark: 80,
+      blockers: 2,
       since: new Date(T0).toISOString(),
       steps: ["write"],
       goesBackTo: "write",
@@ -43,6 +44,7 @@ it("lists what waits for a person, the longest first, with the steps it may be s
       factoryId: "auto",
       score: null,
       passMark: 80,
+      blockers: 0,
       since: new Date(T0 + 60_000).toISOString(),
       steps: [],
       goesBackTo: null,

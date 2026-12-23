@@ -4,13 +4,11 @@ import { runDurationMs } from "@wb/domain/run-status";
 import { Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
-import { FactoryFilter } from "@wb/components/shared/factory-filter";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
-import { Card, CardContent } from "@wb/components/ui/card";
-import { Input } from "@wb/components/ui/input";
 import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/domain/table-url-state";
@@ -97,41 +95,33 @@ export const WorkflowsPage = Html.component({
     const rootsOnly = h.props.rootsOnly === "true";
 
     return h.div.class("space-y-4").children(
-      h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-        PageTitle(h, {
-          title: "Workflows",
-          text: "Every run. Open one to see its steps, what it waits for, its events and what its agents said.",
-          icon: GitBranchIcon,
-        }),
-        h.div.class("flex items-center gap-1.5").children(
+      PageHeader(h, {
+        title: "Workflows",
+        text: "Every run. Open one to see its steps, what it waits for, its events and what its agents said.",
+        icon: GitBranchIcon,
+        onRefresh: WorkflowsMsg.Refresh(),
+        actions: [
           Button(h, { variant: model.autoRefresh ? "secondary" : "outline", size: "xs" })
             .on("click", () => WorkflowsMsg.ToggleAutoRefresh())
             .children(model.autoRefresh ? "Auto 5s: On" : "Auto 5s: Off"),
-          RefreshButton(h, WorkflowsMsg.Refresh()),
-        ),
-      ),
+        ],
+      }),
 
-      Card(h, { size: "sm", class: "bg-zinc-950/80" }).children(
-        CardContent(h, { class: "flex flex-wrap items-center gap-2" }).children(
-          Input(h, {
-            class: "h-8 flex-1 min-w-[180px] text-xs",
-            props: { value: h.props.q ?? "" },
-            onUpdate: ({ value }) => WorkflowsMsg.SearchInput({ value }),
-          }).attr("placeholder", "Search Run ID, title, or step..."),
-          FactoryFilter(h, factories, h.props.factory, ({ value }) => WorkflowsMsg.FilterFactory({ value })),
-          NativeSelect(h, {
-            size: "sm",
-            class: "w-40 text-xs",
-            value: h.props.status ?? "",
-            onChange: ({ value }) => WorkflowsMsg.FilterStatus({ value }),
-          }).children(
-            NativeSelectOption(h).attr("value", "").children("All Statuses"),
-            nativeSelectOptions(h, RUN_STATUSES),
-          ),
-          Button(h, { variant: rootsOnly ? "default" : "outline", size: "xs" })
-            .on("click", () => WorkflowsMsg.ToggleRootsOnly())
-            .children(rootsOnly ? "Without Child Runs" : "With Child Runs"),
+      h.div.class("flex flex-wrap items-center gap-2").children(
+        SearchFilter(h, "Search Run ID, title, or step...", h.props.q, ({ value }) => WorkflowsMsg.SearchInput({ value })),
+        FactoryFilter(h, factories, h.props.factory, ({ value }) => WorkflowsMsg.FilterFactory({ value })),
+        NativeSelect(h, {
+          size: "sm",
+          class: "w-40 text-xs",
+          value: h.props.status ?? "",
+          onChange: ({ value }) => WorkflowsMsg.FilterStatus({ value }),
+        }).children(
+          NativeSelectOption(h).attr("value", "").children("All Statuses"),
+          nativeSelectOptions(h, RUN_STATUSES),
         ),
+        Button(h, { variant: rootsOnly ? "default" : "outline", size: "xs" })
+          .on("click", () => WorkflowsMsg.ToggleRootsOnly())
+          .children(rootsOnly ? "Without Child Runs" : "With Child Runs"),
       ),
 
       QueryView(h, h.queries.runs, {

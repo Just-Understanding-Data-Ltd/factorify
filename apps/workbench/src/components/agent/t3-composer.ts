@@ -3,30 +3,28 @@ import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
-import type { AttachmentRef } from "@wb/domain/types";
 import { fmtBytes } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, PaperclipIcon, SendIcon, VideoIcon, XIcon } from "@wb/lib/icons";
 import { cn } from "@wb/lib/utils";
+import type { AgentDrawerState } from "./agent-session-drawer";
+
+/** What a person does to the turn they are writing. */
+export interface ComposerActions<Msg> {
+  readonly onPromptInput: (val: string) => Msg;
+  readonly onProtocolChange: (protocol: string) => Msg;
+  readonly onPickFiles: (files: ReadonlyArray<File>) => Msg;
+  readonly onRemoveAttachment: (artifactId: string) => Msg;
+  readonly onSetDragActive: (active: boolean) => Msg;
+  readonly onSelectForkTurn: (turnIndex: number | null) => Msg;
+  readonly onSubmit: (mode: "resume" | "fork") => Msg;
+}
 
 export const T3Composer = <Msg>(
   h: Html.H<Msg>,
-  opts: {
-    readonly prompt: string;
+  { state, protocol, ...opts }: ComposerActions<Msg> & {
+    readonly state: Pick<AgentDrawerState, "prompt" | "forkFromTurn" | "attachments" | "uploading" | "submitting" | "dragActive" | "error">;
     readonly protocol: string;
-    readonly forkFromTurn: number | null;
-    readonly attachments: ReadonlyArray<AttachmentRef>;
-    readonly uploading: boolean;
-    readonly submitting: boolean;
-    readonly dragActive: boolean;
-    readonly error: string | null;
-    readonly onPromptInput: (val: string) => Msg;
-    readonly onProtocolChange: (val: string) => Msg;
-    readonly onPickFiles: (files: ReadonlyArray<File>) => Msg;
-    readonly onRemoveAttachment: (artifactId: string) => Msg;
-    readonly onSetDragActive: (active: boolean) => Msg;
-    readonly onClearForkTurn: Msg;
-    readonly onSubmit: (mode: "resume" | "fork") => Msg;
   },
 ) =>
   h.div
@@ -39,35 +37,35 @@ export const T3Composer = <Msg>(
         .class(
           cn(
             "rounded-2xl border bg-zinc-900/80 shadow-lg transition-colors overflow-hidden",
-            opts.dragActive
+            state.dragActive
               ? "border-sky-400 ring-2 ring-sky-400/30 bg-sky-950/30"
               : "border-border/80 focus-within:border-zinc-500",
           ),
         )
         .children(
-          opts.error
+          state.error
             ? h.div.class("px-3 py-1.5 bg-rose-950/50 border-b border-rose-500/30 text-xs text-rose-200").children(
-                opts.error,
+                state.error,
               )
             : null,
 
-          opts.forkFromTurn !== null
+          state.forkFromTurn !== null
             ? h.div.class("px-3 py-1.5 bg-violet-950/35 border-b border-violet-500/30 flex items-center justify-between text-[11px] text-violet-200").children(
                 h.span.class("inline-flex items-center gap-1.5").children(
                   Icon(h, GitBranchIcon, { class: "size-3" }),
-                  `Branching new session from turn ${opts.forkFromTurn}`,
+                  `Branching new session from turn ${state.forkFromTurn}`,
                 ),
                 h.button
                   .attr("type", "button")
                   .class("underline text-[10px]")
-                  .on("click", () => opts.onClearForkTurn)
+                  .on("click", () => opts.onSelectForkTurn(null))
                   .children("Cancel fork"),
               )
             : null,
 
-          opts.attachments.length > 0
+          state.attachments.length > 0
             ? h.div.class("px-3 pt-2.5 flex flex-wrap gap-2").children(
-                opts.attachments.map((att) =>
+                state.attachments.map((att) =>
                   h.div
                     .key(att.artifactId)
                     .class("group relative w-24 h-16 rounded-lg border border-border/80 bg-black overflow-hidden shrink-0")
@@ -97,11 +95,11 @@ export const T3Composer = <Msg>(
           h.div.class("px-2 pt-2").children(
             Textarea(h, {
               class: "border-0 bg-transparent dark:bg-transparent focus-visible:ring-0 min-h-[72px] text-xs resize-none px-1.5 py-1",
-              props: { value: opts.prompt },
+              props: { value: state.prompt },
               onUpdate: ({ value }) => opts.onPromptInput(value),
             }).attr(
               "placeholder",
-              opts.dragActive
+              state.dragActive
                 ? "Drop PNG, JPEG, WebP, MP4, or WebM files to attach..."
                 : "Write to the agent, or drop images and videos here...",
             ),
@@ -111,7 +109,7 @@ export const T3Composer = <Msg>(
             h.div.class("flex items-center gap-1.5").children(
               h.label.class("inline-flex items-center gap-1 cursor-pointer rounded-md border border-border/70 bg-zinc-900 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-zinc-800 transition-colors").children(
                 Icon(h, PaperclipIcon, { class: "size-3.5" }),
-                h.span.children(opts.uploading ? "Uploading..." : "Attach"),
+                h.span.children(state.uploading ? "Uploading..." : "Attach"),
                 h.input
                   .attrs({
                     type: "file",
@@ -124,7 +122,7 @@ export const T3Composer = <Msg>(
               NativeSelect(h, {
                 size: "sm",
                 class: "h-7 w-44 text-[11px] font-mono bg-zinc-900",
-                value: opts.protocol,
+                value: protocol,
                 onChange: ({ value }) => opts.onProtocolChange(value),
               }).children(
                 nativeSelectOptions(h, AGENT_PROTOCOLS),
@@ -132,14 +130,14 @@ export const T3Composer = <Msg>(
             ),
 
             h.div.class("flex items-center gap-1.5").children(
-              Button(h, { variant: "outline", size: "xs", class: "h-7", props: { disabled: opts.submitting || opts.uploading } })
+              Button(h, { variant: "outline", size: "xs", class: "h-7", props: { disabled: state.submitting || state.uploading } })
                 .on("click", () => opts.onSubmit("fork"))
                 .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Fork"),
-              Button(h, { size: "xs", class: "h-7", props: { disabled: opts.submitting || opts.uploading } })
+              Button(h, { size: "xs", class: "h-7", props: { disabled: state.submitting || state.uploading } })
                 .on("click", () => opts.onSubmit("resume"))
                 .children(
                   Icon(h, SendIcon, { class: "size-3" }),
-                  opts.submitting ? "Sending..." : "Resume",
+                  state.submitting ? "Sending..." : "Resume",
                 ),
             ),
           ),

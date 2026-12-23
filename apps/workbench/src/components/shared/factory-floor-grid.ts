@@ -23,7 +23,6 @@ export const FactoryFloorGrid = <Msg>(
     readonly onViewAll: Msg;
   },
 ) => {
-  const tiles = opts.runs.slice(0, 64);
   const counts = floorCounts(opts.runs);
   const tally = (dot: string, text: string) =>
     h.span.class("inline-flex items-center gap-1").children(h.span.class(`size-2 rounded-xs ${dot}`), text);
@@ -33,7 +32,7 @@ export const FactoryFloorGrid = <Msg>(
       h.div.class("flex flex-wrap items-center justify-between gap-2").children(
         h.div.class("flex flex-wrap items-center gap-2").children(
           h.span.class("text-xs font-semibold tracking-tight text-foreground").children("Factory Floor"),
-          Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`${opts.totalRuns} runs`),
+          Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`Latest ${opts.runs.length} of ${opts.totalRuns} runs`),
           h.div.class("flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-muted-foreground ml-1").children(
             tally("bg-sky-400", `${counts.queued} queued`),
             tally("bg-indigo-400", `${counts.running} working`),
@@ -49,13 +48,13 @@ export const FactoryFloorGrid = <Msg>(
           .children("View Runs ->"),
       ),
 
-      tiles.length === 0
+      opts.runs.length === 0
         ? h.div.class("text-xs text-muted-foreground py-2").children("No runs on the factory floor yet.")
         : h.div
             .class("grid grid-cols-8 sm:grid-cols-16 lg:grid-cols-24 xl:grid-cols-32 gap-1")
             .attrs({ "data-factory-floor": "true" })
             .children(
-              tiles.map((r) => {
+              opts.runs.map((r) => {
                 const step = currentStep(r);
                 return h.button
                   .key(r.id)

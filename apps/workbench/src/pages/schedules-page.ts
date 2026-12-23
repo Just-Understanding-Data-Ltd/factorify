@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import { Field, FormActions, SelectField, TextField } from "@wb/components/ui/form-field";
 import { QueryView } from "@wb/components/shell/query-view";
 import { WebhooksSection } from "@wb/pages/webhooks-section";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -214,19 +214,17 @@ export const SchedulesPage = Html.component({
         const totalTriggered = data.schedules.reduce((acc, s) => acc + s.total_runs, 0);
 
         return h.div.class("space-y-5").children(
-          h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            PageTitle(h, {
-              title: "Workflow Schedules",
-              text: "Durable SQLite schedules powered by Effect Cron & Schedule.spaced with timezone awareness and overlap protection.",
-              icon: CalendarDaysIcon,
-            }),
-            h.div.class("flex items-center gap-2").children(
-              RefreshButton(h, SchedMsg.Refresh()),
+          PageHeader(h, {
+            title: "Workflow Schedules",
+            text: "Durable SQLite schedules powered by Effect Cron & Schedule.spaced with timezone awareness and overlap protection.",
+            icon: CalendarDaysIcon,
+            onRefresh: SchedMsg.Refresh(),
+            actions: [
               Button(h, { size: "xs" })
                 .on("click", () => SchedMsg.ToggleCreateForm())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Schedule"),
-            ),
-          ),
+            ],
+          }),
 
           h.div.class("grid grid-cols-2 lg:grid-cols-4 gap-3").children(
             [

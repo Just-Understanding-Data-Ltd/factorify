@@ -2,7 +2,8 @@ import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { ChoiceCard } from "@wb/components/shared/choice-card";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { chosenFactory, factoryChoices } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Badge } from "@wb/components/ui/badge";
@@ -154,60 +155,33 @@ export const BenchmarksPage = Html.component({
         const factory = chosenFactory(model.factoryId, factories);
 
         return h.div.class("space-y-5").children(
-          h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            PageTitle(h, {
-              title: "Benchmarks",
-              text: "Keep past runs as cases and compare arms on them. The scores are estimates from past results: no arm is run.",
-              icon: SparklesIcon,
-            }),
-            h.div.class("flex items-center gap-2").children(
-              RefreshButton(h, BenchMsg.Refresh()),
+          PageHeader(h, {
+            title: "Benchmarks",
+            text: "Keep past runs as cases and compare arms on them. The scores are estimates from past results: no arm is run.",
+            icon: SparklesIcon,
+            onRefresh: BenchMsg.Refresh(),
+            actions: [
               Button(h, { size: "xs" })
                 .on("click", () => BenchMsg.OpenCreate())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Suite"),
-            ),
-          ),
+            ],
+          }),
 
           h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
-            Card(h, { size: "sm", class: "lg:col-span-4 bg-zinc-950/85 border-border/70" }).children(
-              CardHeader(h, { class: "pb-2" }).children(
-                CardTitle(h, { class: "text-xs font-semibold uppercase tracking-wider text-muted-foreground" }).children(
-                  `Benchmark Suites (${suites.length})`,
-                ),
-              ),
-              CardContent(h, { class: "p-2 space-y-1" }).children(
-                suites.length === 0
-                  ? h.div.class("px-3 py-6 text-center text-xs text-muted-foreground").children(
-                      'No suites yet. Open any workflow run and click "Benchmark", or click New Suite.',
-                    )
-                  : suites.map((s) => {
-                      const sel = s.id === activeSuiteId;
-                      return h.button
-                        .key(s.id)
-                        .attr("type", "button")
-                        .class(
-                          cn(
-                            "w-full text-left rounded-lg px-3 py-2.5 transition-colors flex items-center justify-between gap-2",
-                            sel ? "bg-accent text-accent-foreground ring-1 ring-border" : "hover:bg-muted/50",
-                          ),
-                        )
-                        .on("click", () => BenchMsg.SelectSuite({ suiteId: s.id }))
-                        .children(
-                          h.div.class("min-w-0").children(
-                            h.div.class("text-sm font-medium truncate").children(s.name),
-                            h.div.class("text-[11px] font-mono text-muted-foreground truncate").children(
-                              `${s.factory_id} · ${s.caseCount} cases · ${s.runCount} comparisons`,
-                            ),
-                          ),
-                          s.lastWinnerArmId
-                            ? Badge(h, { variant: "outline", class: "text-[10px] font-mono border-emerald-500/35 text-emerald-300" }).children(
-                                "Scored",
-                              )
-                            : null,
-                        );
-                    }),
-              ),
-            ),
+            ChoiceCard(h, {
+              title: "Benchmark Suites",
+              choices: suites.map((s) => ({
+                id: s.id,
+                name: s.name,
+                about: `${s.factory_id} · ${s.caseCount} cases · ${s.runCount} comparisons`,
+                badge: s.lastWinnerArmId
+                  ? Badge(h, { variant: "outline", class: "text-[10px] font-mono border-emerald-500/35 text-emerald-300" }).children("Scored")
+                  : null,
+              })),
+              chosenId: activeSuiteId,
+              onChoose: (suiteId) => BenchMsg.SelectSuite({ suiteId }),
+              empty: 'No suites yet. Open any workflow run and click "Benchmark", or click New Suite.',
+            }),
 
             h.div.class("lg:col-span-8 space-y-4").children(
               !activeSuiteId

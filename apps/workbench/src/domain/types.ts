@@ -1,15 +1,5 @@
 import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { Schema, Struct } from "effect";
-import {
-  AttachmentRefSchema,
-  WorkflowDetailViewConfigSchema,
-  WorkflowViewSectionIdSchema,
-  WorkflowViewTabIdSchema,
-  type AttachmentRef,
-  type WorkflowDetailViewConfig,
-  type WorkflowViewSectionId,
-  type WorkflowViewTabId,
-} from "@factorify/application/control-plane/schemas";
 import { WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { NullableString } from "./field-schemas";
 
@@ -17,17 +7,11 @@ import { NullableString } from "./field-schemas";
  * The control plane's answers, as the contracts of its operations declare them, and what a page puts together from
  * several of them.
  */
-export {
-  AttachmentRefSchema,
-  WorkflowDetailViewConfigSchema,
-  WorkflowViewSectionIdSchema,
-  WorkflowViewTabIdSchema,
-  type AttachmentRef,
-  type WorkflowDetailViewConfig,
-  type WorkflowViewSectionId,
-  type WorkflowViewTabId,
-};
-export * from "./rows";
+export type QueueRow = AnswerOf<typeof cp.queues.listQueues>["queues"][number];
+
+export type WorkerRow = AnswerOf<typeof cp.workers.listWorkers>["workers"][number];
+
+export type FactoryRow = AnswerOf<typeof cp.factories.listFactories>["factories"][number];
 
 type RunHierarchy = AnswerOf<typeof cp.runs.getRunHierarchy>;
 export type ChildWorkflowNode = RunHierarchy["childrenTree"][number];

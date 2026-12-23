@@ -1,16 +1,15 @@
+import {
+  type WorkflowDetailViewConfig,
+  WorkflowDetailViewConfigSchema,
+  type WorkflowViewSectionId,
+  type WorkflowViewTabId,
+} from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
-import { Button } from "@wb/components/ui/button";
-import { CheckboxField, Field } from "@wb/components/ui/form-field";
+import { CheckboxField, Field, FormActions } from "@wb/components/ui/form-field";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
-import {
-  WorkflowDetailViewConfigSchema,
-  type WorkflowDetailViewConfig,
-  type WorkflowViewSectionId,
-  type WorkflowViewTabId,
-} from "@wb/domain/types";
 import { Settings2Icon } from "@wb/lib/icons";
 
 const ALL_TABS: ReadonlyArray<{ readonly id: WorkflowViewTabId; readonly label: string }> = [
@@ -164,18 +163,12 @@ export const CustomizeWorkflowViewModal = <Msg>(
         }).attr("placeholder", "Topic=payload.topic\nProvider=payload.provider"),
       ),
     ),
-    footer: h.div.class("w-full flex items-center justify-between gap-2").children(
-      Button(h, { variant: "ghost", size: "sm", props: { disabled: opts.state.saving } })
-        .on("click", () => opts.onReset)
-        .children("Reset Default"),
-      h.div.class("flex items-center gap-2").children(
-        Button(h, { variant: "outline", size: "sm" })
-          .on("click", () => opts.onClose)
-          .children("Cancel"),
-        Button(h, { size: "sm", props: { disabled: opts.state.saving } })
-          .on("click", () => opts.onSave)
-          .children(opts.state.saving ? "Saving..." : "Save View"),
-      ),
-    ),
+    footer: FormActions(h, {
+      onCancel: opts.onClose,
+      onSubmit: opts.onSave,
+      submit: opts.state.saving ? "Saving..." : "Save View",
+      disabled: opts.state.saving,
+      reset: { label: "Reset Default", onReset: opts.onReset },
+    }),
   });
 };

@@ -155,8 +155,8 @@ describe("picking another run to compare with", () => {
     runRow({ id: "going", title: "Tides", status: "running" }),
     runRow({ id: "tides", title: "Tides", status: "waiting-human-review" }),
   ];
-  const open = (listed = runs) =>
-    HtmlScene.start(CompareWith, { runId: "run_1", factoryId: "films", title: "Tides" }).loaded("runs", { runs: listed, totalCount: listed.length, hasMore: false, nextCursor: null });
+  const open = (listed = runs, hasMore = false) =>
+    HtmlScene.start(CompareWith, { runId: "run_1", factoryId: "films", title: "Tides" }).loaded("runs", { runs: listed, totalCount: listed.length, hasMore, nextCursor: null });
 
   it("offers those whose work is there to see, the same title first", () => {
     const scene = open();
@@ -166,6 +166,16 @@ describe("picking another run to compare with", () => {
       .expectHas(OpenComparisonCommand.make({ runId: "run_1", withRunId: "tides" }).pipe(anyAnswer))
       .resolve(OpenComparisonCommand, { ok: true, comparisonId: "cmp_7", created: true })
       .expectHas(openComparisonPage("cmp_7"));
+  });
+
+  it("says when it offers only the newest runs", () => {
+    const newest = text("Only the newest 4 runs of this factory are looked through.");
+    open().expect(newest).toBeAbsent();
+    open(runs, true).expect(newest).toExist();
+  });
+
+  it("closes without comparing anything", () => {
+    open().click(button("Cancel")).emitted(CompareWithEvents.Closed());
   });
 
   it("says when there is none, and closes", () => {

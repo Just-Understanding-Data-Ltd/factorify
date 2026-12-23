@@ -80,7 +80,6 @@ export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/Run
     search: optStr,
     cursor: optStr,
     rootsOnly: optBool,
-    unannotatedOnly: optBool,
     limit: optNum,
   },
   success: cp.runTelemetry.listRuns.output,

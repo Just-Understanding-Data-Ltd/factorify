@@ -5,6 +5,7 @@ import { workflowKey } from "@factorify/sdk/protocol";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Badge } from "@wb/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
+import { EmptyNote } from "@wb/components/ui/empty";
 import { entryDrawing } from "@wb/components/workflows/entry-graph-view";
 import { GraphCanvas } from "@wb/components/workflows/graph-canvas";
 import type { FactoryRow } from "@wb/domain/types";
@@ -69,7 +70,7 @@ export const FactoriesCard = <Msg>(h: Html.H<Msg>, opts: { readonly factories: R
     CardHeader(h).children(CardTitle(h, { class: "text-sm" }).children(`Factories (${opts.factories.length})`)),
     CardContent(h, { class: "space-y-2" }).children(
       opts.factories.length === 0
-        ? h.div.class("text-xs text-muted-foreground py-4 text-center").children("No factories yet")
+        ? EmptyNote(h, "No factories yet")
         : opts.factories.map((factory) => {
             const { workflow_name: name, workflow_version: version } = factory;
             const workflow = name && version ? workflowKey({ name, version }) : null;

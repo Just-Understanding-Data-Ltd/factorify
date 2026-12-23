@@ -1,9 +1,9 @@
+import { AttachmentRefSchema } from "@factorify/application/control-plane/schemas";
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
-import { AttachmentRefSchema } from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
 import {
   AnnotateTag,

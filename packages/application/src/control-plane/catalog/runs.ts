@@ -66,6 +66,8 @@ export const getRunHierarchy = contract({
     ...ActivityFields,
     spans: Schema.Array(RunSpanSchema),
     events: Schema.Array(FactoryEventRowSchema),
+    /** Whether the run has older events than these. Absent from an older control plane. */
+    moreEvents: Schema.optionalKey(Schema.Boolean),
     sessions: Schema.Array(AgentSessionSchema),
     agentThread: Schema.Array(AgentMessageSchema),
     streamItems: Schema.Array(AgentStreamItemSchema),

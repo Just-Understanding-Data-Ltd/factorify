@@ -6,7 +6,7 @@ import { refuse } from "../commands/command";
 import { isThere } from "./files";
 import { answerOf, type Machine, mustRun } from "./machine";
 
-export interface Checkout {
+interface Checkout {
   /** The commit it is at. */
   readonly head: string;
   readonly branch: string | undefined;
@@ -16,7 +16,7 @@ export interface Checkout {
   readonly changed: ReadonlyArray<string>;
 }
 
-export interface Target {
+interface Target {
   readonly from: string;
   readonly commit: string;
   /** How many commits it has that the checkout lacks. */

@@ -1,14 +1,14 @@
 /** `factorify review`, and the decisions that answer it: `approve`, `reject` and `send-back`. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { counted, duration, listed, type WaitingReview } from "@factorify/application/control-plane/schemas";
+import { counted, duration, listed, scoredText, type WaitingReview } from "@factorify/application/control-plane/schemas";
 import { Clock, Effect } from "effect";
 import { type Command, misuse, printed, refuse } from "./command";
 import { doing, findRun, isOver, nameOf } from "./runs";
 
 const quoted = (names: ReadonlyArray<string>): string => listed(names.map((name) => `"${name}"`));
 
-const oneReview = ({ runId, title, factoryId, review, since, score, passMark, steps, goesBackTo }: WaitingReview, now: number): string => {
-  const scored = score === null ? "Nothing scored it." : `It scored ${score}, and the pass mark is ${passMark}.`;
+const oneReview = ({ runId, title, factoryId, review, since, score, passMark, blockers, steps, goesBackTo }: WaitingReview, now: number): string => {
+  const scored = score === null ? "Nothing scored it." : scoredText(score, passMark, blockers);
   const back = goesBackTo === null ? "" : ` Without --to it goes back to ${goesBackTo}.`;
   return [
     `${runId}  "${title}"  (${factoryId})`,
@@ -86,7 +86,7 @@ const decision = (verb: "approve" | "reject" | "send-back", does: string, more: 
       ...(to === undefined ? {} : { rewindToStage: to }),
     });
     if (switches.has("json")) return printed(text);
-    const name = `"${run.title}" (${run.id})`;
+    const name = nameOf(run);
     if (verb === "reject") return printed(`Rejected ${name}. It is over.`);
     return printed(verb === "approve" ? `Approved ${name}. ${GOES_ON}` : `Sent ${name} back to "${target}". ${GOES_ON}`);
   }),

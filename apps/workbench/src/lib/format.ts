@@ -21,19 +21,16 @@ export const fmtBytes = (bytes: number | null | undefined): string => {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
 
-export const fmtShortTime = (iso: string | null | undefined): string => {
+/** An instant in words, a dash when there is none, and the text as it is when it names none. */
+const fmtInstant = (inWords: (instant: Date) => string) => (iso: string | null | undefined): string => {
   if (!iso) return "-";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 19);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const instant = new Date(iso);
+  return Number.isNaN(instant.getTime()) ? iso.slice(0, 19) : inWords(instant);
 };
+const timeOf = (instant: Date): string => instant.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-export const fmtDateTime = (iso: string | null | undefined): string => {
-  if (!iso) return "-";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 19);
-  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
-};
+export const fmtShortTime = fmtInstant(timeOf);
+export const fmtDateTime = fmtInstant((instant) => `${instant.toLocaleDateString([], { month: "short", day: "numeric" })} ${timeOf(instant)}`);
 
 /** Decode a JSON string with `schema`, or `fallback` when it is empty, malformed or another shape. */
 export const parseJsonSafe = <A>(schema: Schema.Decoder<A>, raw: string | null | undefined, fallback: NoInfer<A>): A =>
