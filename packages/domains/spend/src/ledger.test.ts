@@ -37,6 +37,15 @@ describe("the summary of what was spent", () => {
     });
   });
 
+  it("is what was billed from one instant until another, for a time", async () => {
+    const { db } = openTestDb(spendEntries);
+    const entries = [["billed", 1, "09:59"], ["billed", 10, "10:00"], ["subscription-equivalent", 900, "10:30"], ["billed", 100, "10:59"], ["billed", 1000, "11:00"]] as const;
+    for (const [cost_kind, millicents, time] of entries) db.insert(spendEntries).values(anEntry({ cost_kind, millicents, created_at: `2026-06-01T${time}:00.000Z` })).run();
+    const { billedBetween } = makeSpendLedger(db);
+    expect(await run(billedBetween("2026-06-01T10:00:00.000Z", "2026-06-01T11:00:00.000Z"))).toBe(110);
+    expect(await run(billedBetween("2026-06-02T10:00:00.000Z", "2026-06-02T11:00:00.000Z"))).toBe(0);
+  });
+
   it("fails as every operation of the control plane does", async () => {
     expect(await failureOf(makeSpendLedger(openTestDb().db).summary(NOW))).toMatchObject({ code: "db_error" });
   });

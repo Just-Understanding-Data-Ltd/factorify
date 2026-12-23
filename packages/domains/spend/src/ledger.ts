@@ -1,5 +1,5 @@
 /** The ledger of what paid calls cost, and of what those under a subscription would have. */
-import { and, desc, eq, gte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneSqlite, utcDayStart } from "@factorify/runtime";
 import { spendEntries } from "./schema";
@@ -12,6 +12,9 @@ export const makeSpendLedger = (db: ControlPlaneSqlite) => {
     attempt("get", () => db.select({ total }).from(spendEntries).where(and(eq(spendEntries.cost_kind, "billed"), also)).get()?.total ?? 0);
 
   return {
+    /** What was billed from one instant until another, which is left out. */
+    billedBetween: (from: string, until: string) => billed(and(gte(spendEntries.created_at, from), lt(spendEntries.created_at, until))),
+
     /** What was billed since the UTC day of `now` began and in all, and what each provider cost, billed or not, the most first. */
     summary: (now: Date) =>
       Effect.all({

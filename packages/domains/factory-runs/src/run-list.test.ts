@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { failureOf, run } from "@factorify/testing/testing";
 import { runAiPassed } from "./control-plane-runs";
@@ -7,8 +7,8 @@ import { RUN_STATUSES } from "./run-status";
 import { noteName } from "@factorify/sdk/protocol";
 import { closeAttempt, openAttempt } from "./run-attempts";
 import { startEntry } from "./run-entries";
-import { approvalGates, workflowJournal } from "./schema";
-import { createWorkflowJournalFactory, insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
+import { approvalGates, factoryEvents, workflowJournal } from "./schema";
+import { createFactoryEventsFactory, createWorkflowJournalFactory, insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
 
 const setup = (...rows: ReadonlyArray<RunRow>) => {
   const { db, raw } = openDurableWorkflowDb();
@@ -244,5 +244,75 @@ describe("the analytics", () => {
     expect(analytics.hourlyThroughput).toHaveLength(24);
     expect(analytics.hourlyThroughput[0]).toEqual({ hour: "2026-01-01T02:00", passed: 1, failed: 0, total: 1 });
     expect(analytics.hourlyThroughput[23]).toEqual({ hour: "2026-01-02T01:00", passed: 1, failed: 1, total: 5 });
+  });
+});
+
+describe("what came of the runs of a time", () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 10, minute)).toISOString();
+  /** Each event is its type, the minute after ten at which it happened, and what else of it matters. */
+  const withEvents = (...events: ReadonlyArray<readonly [type: string, minute: number, row?: Partial<typeof factoryEvents.$inferInsert>]>) => {
+    const { db, raw, list } = setup();
+    for (const [event_type, minute, row] of events) {
+      db.insert(factoryEvents).values(createFactoryEventsFactory({ event_type, occurred_at: at(minute), run_id: "r1", factory_id: "f1", payload_json: "{}", ...row })).run();
+    }
+    return { raw, list };
+  };
+  const scored = (minute: number, rubricScore: number | null, factory_id = "f1") => ["run_stage_completed", minute, { factory_id, payload_json: JSON.stringify({ ok: true, rubricScore }) }] as const;
+
+  it("is how each ended, at the moment that it did, by factory", async () => {
+    const { list } = withEvents(
+      ["run_passed", 0],
+      ["run_failed", 5],
+      ["run_dead_lettered", 6],
+      ["run_rejected", 7],
+      ["run_timed_out", 8],
+      // Somebody called these two off, which says nothing of the work.
+      ["run_cancelled", 9],
+      ["run_terminated", 9],
+      ["run_claimed", 9],
+      ["run_passed", 10, { factory_id: "f2" }],
+      ["run_passed", 11, { factory_id: PROPOSAL_FACTORY_ID }],
+      // The end of the time is not in it.
+      ["run_passed", 30],
+    );
+    expect(await run(list.outcomes(at(0), at(30)))).toEqual([
+      { factoryId: "f1", passed: 1, failed: 4, scores: null },
+      { factoryId: "f2", passed: 1, failed: 0, scores: null },
+    ]);
+    expect(await run(list.outcomes(at(31), at(59)))).toEqual([]);
+  });
+
+  it("counts a run each time that it ended", async () => {
+    const { list } = withEvents(["run_failed", 1], ["run_failed", 2], ["run_passed", 3]);
+    expect(await run(list.outcomes(at(0), at(30)))).toEqual([{ factoryId: "f1", passed: 1, failed: 2, scores: null }]);
+  });
+
+  it("is what the judge gave, also a zero, and not what a step without a judge says", async () => {
+    const { list } = withEvents(scored(1, 90), scored(2, 0), scored(3, null), ["run_stage_completed", 4], scored(5, 72.5));
+    expect(await run(list.outcomes(at(0), at(30)))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: { count: 3, average: 162.5 / 3, lowest: 0, highest: 90 } }]);
+    expect(await run(list.outcomes(at(3), at(5)))).toEqual([{ factoryId: "f1", passed: 0, failed: 0, scores: null }]);
+  });
+
+  it("is read by type and time, and never from all of the log", async () => {
+    const { raw, list } = withEvents(["run_passed", 0]);
+    const prepare = vi.spyOn(raw, "prepare");
+    await run(list.outcomes(at(0), at(30)));
+    const [[read] = []] = prepare.mock.calls;
+    prepare.mockRestore();
+    const plan = raw.prepare(`EXPLAIN QUERY PLAN ${read}`).all(...Array.from({ length: String(read).split("?").length - 1 }, () => "x")).map(({ detail }) => detail);
+    expect(plan[0]).toBe("SEARCH factory_events USING INDEX idx_events_type (event_type=? AND occurred_at>? AND occurred_at<?)");
+  });
+
+  it("has the pass marks of factories, each once, the lowest first", async () => {
+    const { list, raw } = setup();
+    withPassMark(raw);
+    expect(await run(list.passMarks(["f2", "f1", "unknown"]))).toEqual([72, 85]);
+    expect(await run(list.passMarks([]))).toEqual([]);
+  });
+
+  it("begins with the first run that is somebody's own", async () => {
+    const { list } = setup({ created_at: at(5) }, { created_at: at(3) }, { created_at: at(1), factory_id: PROPOSAL_FACTORY_ID });
+    expect(await run(list.firstRunAt())).toBe(at(3));
+    expect(await run(setup().list.firstRunAt())).toBeNull();
   });
 });

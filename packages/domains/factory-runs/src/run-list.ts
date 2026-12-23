@@ -1,12 +1,15 @@
 /** Runs as the pages show them: one run, the filtered list, and the counts behind the dashboard. */
-import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, max, ne, not, notLike, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, getColumns, gte, inArray, isNotNull, isNull, lt, max, min, ne, not, notLike, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { NOTE_MARK } from "@factorify/sdk/protocol";
 import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
-import { factoryRuns, runActivities, workflowJournal } from "./schema";
+import type { RunOutcomes } from "./run-outcomes";
+import { CLOSING_EVENTS, type TerminalRunStatus } from "./run-status";
+import { factoryPassMark } from "./run-version-pin";
+import { factoryEvents, factoryRuns, runActivities, workflowJournal } from "./schema";
 
 export type FactoryRunRow = typeof factoryRuns.$inferSelect;
 
@@ -94,6 +97,13 @@ const LAST_PASSED = sql`(SELECT p.id FROM factory_runs p WHERE p.factory_id = fa
 const ofAttempts = (figure: SQL): SQL =>
   sql`(SELECT ${figure} FROM ${runActivities} WHERE ${runActivities.run_id} = ${LISTED} AND ${eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND)})`;
 
+const endedAs = (...statuses: ReadonlyArray<TerminalRunStatus>): Array<string> => statuses.flatMap((status) => CLOSING_EVENTS[status] ?? []);
+const PASSED = endedAs("passed");
+/** A run that somebody called off says nothing of the work, so it is not among these. */
+const NOT_PASSED = endedAs("failed", "rejected", "timed_out");
+/** What the judge gave at the step that an event tells of; null at a step without a judge. */
+const score = sql`json_extract(${factoryEvents.payload_json}, '$.rubricScore')`.mapWith(Number);
+
 /** The run list and its counts. */
 export const makeRunList = (db: ControlPlaneSqlite) => {
   const filtered = (filter: RunListFilter): SQL | undefined => {
@@ -167,6 +177,49 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
           statusCounts: Object.fromEntries(byStatus.map(({ status, n }) => [status, n])),
         };
       }),
+
+    /**
+     * What came of the runs of each factory from one instant until another, which is left out. The log says when a run
+     * ended and when the judge gave a score, and is read by type and time: this takes as long as that time held runs.
+     */
+    outcomes: (from: string, until: string): Effect.Effect<ReadonlyArray<RunOutcomes & { readonly factoryId: string }>, ControlPlaneError> =>
+      attempt("all", () =>
+        db
+          .select({
+            factoryId: factoryEvents.factory_id,
+            passed: countIf(inArray(factoryEvents.event_type, PASSED)),
+            failed: countIf(inArray(factoryEvents.event_type, NOT_PASSED)),
+            count: count(score),
+            average: avg(score).mapWith(Number),
+            lowest: min(score).mapWith(Number),
+            highest: max(score).mapWith(Number),
+          })
+          .from(factoryEvents)
+          .where(
+            and(
+              inArray(factoryEvents.event_type, [...PASSED, ...NOT_PASSED, "run_stage_completed"]),
+              gte(factoryEvents.occurred_at, from),
+              lt(factoryEvents.occurred_at, until),
+              ne(factoryEvents.factory_id, PROPOSAL_FACTORY_ID),
+            ),
+          )
+          .groupBy(factoryEvents.factory_id)
+          .all()
+          .map(({ factoryId, passed, failed, count: scored, average, lowest, highest }) => ({
+            factoryId: factoryId ?? "",
+            passed,
+            failed,
+            scores: average === null || lowest === null || highest === null ? null : { count: scored, average, lowest, highest },
+          })),
+      ),
+
+    /** The pass marks that factories have now, each once, the lowest first. */
+    passMarks: (factoryIds: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<number>, ControlPlaneError> =>
+      attempt("all", () => [...new Set(factoryIds.map((id) => factoryPassMark(db, id)))].sort((a, b) => a - b)),
+
+    /** When the first run was created, or null when there is none. */
+    firstRunAt: (): Effect.Effect<string | null, ControlPlaneError> =>
+      attempt("get", () => db.select({ at: factoryRuns.created_at }).from(factoryRuns).where(notAProposal).orderBy(asc(factoryRuns.created_at)).limit(1).get()?.at ?? null),
 
     /** How the runs of all factories do, by bucket, score and hour. */
     analytics: () =>

@@ -45,12 +45,17 @@ const getEntries = controlPlaneCatalog.filter((entry) => entry.http.method === "
 const pathInput = (path: string, ids: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
   Object.fromEntries(pathParameters(path).map((name) => [name, ids[name] ?? `missing-${name}`]));
 
+/** What a GET cannot do without in its query. */
+const QUERIES: Readonly<Record<string, object>> = {
+  "analytics.outcomes": { from: "2026-11-30", to: "2026-12-01", timeZone: "Europe/London", compareFrom: "2026-11-28", compareTo: "2026-11-29" },
+};
+
 /** Run every GET entry, each against its own before/after snapshot. */
 const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, string>>) => {
   const results: Array<{ readonly id: string; readonly changed: ReadonlyArray<string>; readonly outcome: string }> = [];
   for (const entry of getEntries) {
     const before = snapshot(deps.db);
-    const exit = await Effect.runPromiseExit(execute(deps, entry.id, pathInput(entry.http.path, ids)));
+    const exit = await Effect.runPromiseExit(execute(deps, entry.id, { ...QUERIES[entry.id], ...pathInput(entry.http.path, ids) }));
     const failure = Exit.isFailure(exit) ? exit.cause.reasons.find((reason) => reason._tag === "Fail") : undefined;
     const outcome = Exit.isSuccess(exit) ? "ok" : failure?._tag === "Fail" ? failure.error.code : "defect";
     results.push({ id: entry.id, changed: changedTables(before, snapshot(deps.db)), outcome });
