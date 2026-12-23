@@ -215,10 +215,10 @@ const isCost = Schema.is(Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrE
 const decodeSpend = Schema.decodeUnknownOption(Schema.fromJsonString(CommandSpend));
 
 /** What a command says it spent: `costMillicents` and `providerId` in the JSON object it prints. */
-const reportedSpend = ({ run, stageId }: WorkSite, output: string): Effect.Effect<Spend> =>
+const reportedSpend = ({ run, stageId }: WorkSite, output: string, spends: string | undefined): Effect.Effect<Spend> =>
   Effect.suspend(() => {
     const { costMillicents, providerId } = Option.getOrElse(decodeSpend(output), (): typeof CommandSpend.Type => ({}));
-    if (isCost(costMillicents)) return Effect.succeed({ costMillicents: Math.ceil(costMillicents), providerId });
+    if (isCost(costMillicents)) return Effect.succeed({ costMillicents: Math.ceil(costMillicents), providerId: providerId ?? spends });
     const said = costMillicents === undefined ? Effect.void : Effect.logWarning(`A command of step "${stageId}" of run ${run.id} says it cost ${JSON.stringify(costMillicents)}, which is no amount. That is not counted`);
     return Effect.as(said, { providerId });
   });
@@ -229,10 +229,12 @@ const MAX_READ_CHARS = 16 * MAX_ENTRY_VALUE_CHARS;
 /** Run a command in the run's folder and answer what it printed. */
 export const runCommand = (
   site: WorkSite,
-  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, onCutShort }: {
+  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort }: {
     readonly command: readonly [string, ...ReadonlyArray<string>];
     readonly stdin?: string | undefined;
     readonly timeoutSec?: number | undefined;
+    /** Who is paid, when the command does not say. */
+    readonly spends?: string | undefined;
     /** Told what the command had said it spent when it was stopped before its end. */
     readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
   },
@@ -258,9 +260,9 @@ export const runCommand = (
       onStdout: (piece) => {
         if (output.length <= MAX_READ_CHARS) output += piece;
       },
-    }).pipe(Effect.onInterrupt(() => Effect.flatMap(reportedSpend(site, output), (spend) => onCutShort?.(spend) ?? Effect.void)));
+    }).pipe(Effect.onInterrupt(() => Effect.flatMap(reportedSpend(site, output, spends), (spend) => onCutShort?.(spend) ?? Effect.void)));
     if (end === null) return failed({ errorSignature: "lease_lost", errorMessage: "The attempt was stopped before the command started" });
-    const spend = yield* reportedSpend(site, output);
+    const spend = yield* reportedSpend(site, output, spends);
     if (end.exitCode === 0 && !end.timedOut) {
       return output.length > MAX_ENTRY_VALUE_CHARS
         ? failed({ ...spend, errorSignature: "output_too_long", errorMessage: `The command printed over ${MAX_ENTRY_VALUE_CHARS} characters; keep large output in a file` })

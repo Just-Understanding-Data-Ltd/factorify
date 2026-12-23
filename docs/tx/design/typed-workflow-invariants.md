@@ -153,6 +153,7 @@ queues.
 | INV-WF-090 | While a turn runs that an agent's key pays for, the worker shall keep on its disk what the agent has said it cost so far, whether the agent names a running total or the cost of each part, and when the turn ends or is cut short the step shall report that cost once. (spend) | integration_test | packages/worker/src/step-host.test.ts |
 | INV-WF-095 | When a step says that it cost an amount that is no finite number, the engine shall leave that amount out, log a warning that names the step, and save the step's result and what else it cost, also when a command of the step prints it. A media job whose provider names such a price shall count for its estimate. (journal) | integration_test | packages/sdk/src/engine.test.ts |
 | INV-WF-096 | When a command prints more than a step may keep, the worker shall fail the step and still count what the command says it cost, as long as it prints less than 16 times that much. (spend) | integration_test | packages/worker/src/step-host.test.ts |
+| INV-WF-097 | When a command names the provider it buys from, the worker shall check the run's spend limits and the allowed providers before it starts the command, as for any paid call, and shall count its cost for that provider unless the command names another. A command that names none shall start whatever the run has spent. (spend) | integration_test | packages/worker/src/step-host.test.ts |
 
 ## Failure Modes
 

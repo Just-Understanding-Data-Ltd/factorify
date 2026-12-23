@@ -1,6 +1,6 @@
 /** This machine, as the steps of one attempt at a typed workflow use it. */
 import { mkdirSync, utimesSync } from "node:fs";
-import { type ClaimSpendLimits, runFolderPath } from "@factorify/application/control-plane/worker";
+import { type ClaimSpendLimits, paidCallRefusal, runFolderPath } from "@factorify/application/control-plane/worker";
 import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
 import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
@@ -103,8 +103,12 @@ export const makeStepHost = (job: {
         }).pipe(
           Effect.map(({ text, sessionId, turn, choice }) => ({ text, thread: { ...choiceOf({ ...choice, agent }), sessionId, turn } })),
         ),
-      runCommand: ({ command, stdin, timeoutSec }) =>
-        Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, onCutShort: record }), (work) => settle(work, record)),
+      runCommand: ({ command, stdin, timeoutSec, spends }) =>
+        Effect.suspend(() => {
+          const refusal = spends === undefined ? undefined : paidCallRefusal(ledger.limits(spendLimits), { providerId: spends, estimatedMillicents: 1 });
+          if (refusal) return new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage, retryable: refusal.retryable });
+          return Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, spends, onCutShort: record }), (work) => settle(work, record));
+        }),
       generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
       publishFile: (path) =>
         Effect.flatMap(publishFile(site, path), (work) => settle(work, record)).pipe(Effect.tap((artifact) => labelMedia(site, path, artifact))),

@@ -466,6 +466,11 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
+  - id: INV-WF-097
+    rule: "When a command names the provider it buys from, the worker shall check the run's spend limits and the allowed providers before it starts the command, as for any paid call, and shall count its cost for that provider unless the command names another. A command that names none shall start whatever the run has spent."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-host.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."

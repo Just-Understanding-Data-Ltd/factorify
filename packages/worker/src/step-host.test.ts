@@ -831,6 +831,22 @@ describe("running a command", () => {
     expect(costs.filter(([, millicents]) => millicents !== 0)).toEqual([["voice", 13, "voice"]]);
   });
 
+  // @spec INV-WF-097
+  it("is not started when it spends and the run may buy nothing more there, and is when it spends nothing", async () => {
+    const { step, costs } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: ["voice"], runSpentMillicents: 0 } });
+    const { runCommand } = await step("buy", 299);
+    const buy = (spends: string | undefined) => runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250}))`), spends });
+    expect(await failureOf(buy("film"))).toMatchObject({ signature: "spend_refused:provider-blocked" });
+    expect(costs).toEqual([]);
+    await run(buy("voice"));
+    // It named nobody itself.
+    expect(costs).toEqual([["buy", 250, "voice"]]);
+    expect(await failureOf(buy("voice"))).toMatchObject({ signature: "spend_refused:per-run" });
+    expect(costs).toHaveLength(1);
+    // Such as ffmpeg, which has to go on at the limit.
+    expect(await run(runCommand({ command: node(`console.log("made")`) }))).toBe("made");
+  });
+
   it("is stopped with its step, and what it had spent is still owed", async () => {
     const { step, ledger } = await claimed();
     const { runCommand, folder } = await step("voice");
