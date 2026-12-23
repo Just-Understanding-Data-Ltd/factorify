@@ -218,7 +218,7 @@ const fallbackOptions = [effortOption(REASONING_LEVELS)];
 
 export const openAiCompatProvider: AgentProvider = {
   info: openAiCompatInfo,
-  capabilities: { resume: false, fork: false, models: true, tools: true },
+  capabilities: { resume: false, fork: false, tools: true },
   // Without an address or a key there is nowhere this conversation was meant to go.
   missingSetup: ({ baseUrl, apiKey }) => (baseUrl || apiKey ? undefined : "it has no base URL or API key"),
   // There is no program to look for: a service can be called from any machine.

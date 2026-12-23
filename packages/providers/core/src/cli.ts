@@ -43,7 +43,7 @@ interface AgentProgram extends AgentVariables {
     readonly read: (stdout: string) => ReadonlyArray<ProviderModel> | undefined;
   };
   readonly fallbackOptions?: ReadonlyArray<OptionDescriptor>;
-  readonly turn: (turn: CliTurn) => Pick<AgentProcess, "args" | "stdinText"> & { readonly env?: AgentProcess["env"] };
+  readonly turn: (turn: CliTurn) => Pick<AgentProcess, "args" | "stdinText">;
   /** A home for background use, seeded from the user's own; absent when the program needs the real one. */
   readonly isolateHome?: (realHome: string, isolatedHome: string) => IsolatedHome;
 }
@@ -81,7 +81,7 @@ export const turnProcess = (agent: AgentProgram, request: TurnRequest, settings:
     tools,
     toolConfig: isolated?.toolConfig,
   });
-  const env = { ...agentEnvironment(agent, setup, host.env, isolated), ...command.env };
+  const env = agentEnvironment(agent, setup, host.env, isolated);
   return { bin: setup.binaryPath || agent.bin, ...command, env: tools ? tools.within(env) : env };
 };
 

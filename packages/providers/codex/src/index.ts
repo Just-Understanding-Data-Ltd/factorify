@@ -136,7 +136,7 @@ const models = modelsPerInstance(listModels);
 
 export const codexProvider: AgentProvider = {
   info: codexInfo,
-  capabilities: { resume: true, fork: true, models: true, tools: true },
+  capabilities: { resume: true, fork: true, tools: true },
   models,
   missingSetup: () => undefined,
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),

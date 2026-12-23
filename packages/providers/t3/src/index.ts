@@ -69,7 +69,7 @@ const runTurn = (request: TurnRequest) =>
 
 export const t3Provider: AgentProvider = {
   info: t3Info,
-  capabilities: { resume: true, fork: false, models: true, tools: false },
+  capabilities: { resume: true, fork: false, tools: false },
   signIn: {
     // Its first turn signs in by itself, so there is no login to start.
     hosts: [],

@@ -24,8 +24,6 @@ export interface ProviderCapabilities {
   readonly resume: boolean;
   /** Continues a copy and leaves the original alone. One that cannot starts a new conversation instead. */
   readonly fork: boolean;
-  /** Runs the model a turn names. */
-  readonly models: boolean;
   /** Lets the agent call the tools a turn brings, and nothing more than before. One that cannot fails a turn that has some. */
   readonly tools: boolean;
 }

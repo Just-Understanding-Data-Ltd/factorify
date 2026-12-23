@@ -176,7 +176,7 @@ const decodeAuthStatus = Schema.decodeUnknownOption(
 
 export const claudeProvider: AgentProvider = {
   info: claudeInfo,
-  capabilities: { resume: true, fork: true, models: true, tools: true },
+  capabilities: { resume: true, fork: true, tools: true },
   missingSetup: () => undefined,
   isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
   models,
