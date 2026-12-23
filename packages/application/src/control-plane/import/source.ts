@@ -1,5 +1,5 @@
 /** The database of the control plane whose work is taken: a copy of it, as the file itself is never written to. */
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getTableColumns, getTableName } from "drizzle-orm";
@@ -14,8 +14,8 @@ import { openSqliteDb, type SqliteDb } from "../db/sqlite";
 const COLUMNS: ReadonlySet<string> = new Set(
   Object.values<SQLiteTable>(controlPlaneSchema).flatMap((table) => Object.values(getTableColumns(table)).map((column) => `${getTableName(table)}.${column.name}`)),
 );
-/** A column that an older version made, and that nothing has taken out of its databases. */
-const LEFT_BEHIND: ReadonlySet<string> = new Set(["queues.cooldown_until"]);
+/** Columns that older versions made, and that nothing has taken out of their databases. */
+const LEFT_BEHIND: ReadonlySet<string> = new Set(["annotations.criterion_overrides_json", "queues.cooldown_until", "webhook_deliveries.body_sha256"]);
 
 /** Refuses a database that a newer version made: what this one does not know of would be lost without a word. */
 export const refuseNewer = (db: SqliteDb, name: string): Effect.Effect<ReadonlySet<string>, ControlPlaneError> =>
@@ -48,9 +48,11 @@ export const openCopyOf = (path: string): Effect.Effect<SqliteDb, ControlPlaneEr
     const copy = join(folder, "other.db");
     yield* Effect.try({
       try: () => {
+        // Its log stands beside the file itself, not beside a link to it.
+        const file = realpathSync(path);
         for (const ending of ["", "-wal", "-journal"]) {
-          if (ending !== "" && !existsSync(`${path}${ending}`)) continue;
-          copyFileSync(`${path}${ending}`, `${copy}${ending}`);
+          if (ending !== "" && !existsSync(`${file}${ending}`)) continue;
+          copyFileSync(`${file}${ending}`, `${copy}${ending}`);
           chmodSync(`${copy}${ending}`, 0o600);
         }
       },

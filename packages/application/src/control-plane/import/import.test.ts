@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getTableColumns, getTableName, is } from "drizzle-orm";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { storedRowWriter } from "@domains/factory-runs";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "../artifacts";
@@ -121,12 +122,47 @@ describe("what becomes of each table", () => {
     expect([...names].sort()).toEqual(Object.values<SQLiteTable>(controlPlaneSchema).filter((table) => is(table, SQLiteTable)).map((table) => getTableName(table)).sort());
     for (const [index, decision] of TABLES.entries()) {
       const columns = Object.keys(getTableColumns(decision.table));
+      // Without a key, nothing would tell that a row is here already.
+      expect(Object.values(getTableColumns(decision.table)).filter(({ primary }) => primary), names[index]).toHaveLength(1);
       if (decision.take === "with_run") expect(columns).toContain(decision.run);
       if (decision.take === "unless_here") expect(columns).toEqual(expect.arrayContaining([...decision.aside, ...Object.keys(decision.arrives ?? {})].filter((name) => name !== "updated_at" || columns.includes(name))));
       if (decision.take !== "with_parent") continue;
       expect(columns).toContain(decision.column);
       expect(names.slice(0, index)).toContain(getTableName(decision.parent));
     }
+  });
+
+  // @spec INV-DUR-043
+  it("holds for a row of each: it arrives as it was, or it is one of those that stay behind", async () => {
+    const root = tempDir();
+    const [from, dbPath] = [join(root, "other.db"), join(root, "ours.db")];
+    await run(openTestDb(dbPath).pipe(Effect.flatMap((db) => db.close())));
+    const db = await run(openTestDb(from));
+    for (const { table } of TABLES) {
+      const value = ({ name, dataType }: { readonly name: string; readonly dataType: string }) => {
+        if (name === "lease_expires_at") return null;
+        if (name.endsWith("run_id")) return "a row of factory_runs";
+        if (name === "trigger_id") return "a row of webhook_triggers";
+        if (name === "suite_id") return "a row of benchmark_suites";
+        return dataType.startsWith("number") ? 1 : dataType === "boolean" ? true : name;
+      };
+      const columns = Object.values(getTableColumns(table));
+      storedRowWriter(db.orm, table)(Object.fromEntries(columns.map((column) => [column.name, column.primary ? `a row of ${getTableName(table)}` : value(column)])));
+    }
+    await run(db.close());
+    const theirs = rowsOf(from);
+    const input = { from, dbPath, artifactsRoot: root, apply: true };
+    expect(await run(importControlPlane(input))).toMatchObject({ problems: [], done: true });
+    const [ours, left] = [rowsOf(dbPath), new Array<string>()];
+    for (const [table, [row]] of theirs) {
+      const paused = table === "workflow_schedules" ? { status: "paused" } : table === "webhook_triggers" ? { enabled: 0 } : {};
+      const found = ours.get(table)?.find((each) => Object.values(each).includes(`a row of ${table}`));
+      if (found) expect(found, table).toEqual({ ...row, ...paused });
+      else left.push(table);
+    }
+    expect(left.sort()).toEqual(["agents", "alerts", "provider_credentials", "provider_oauth_flows", "provider_quotas", "service_accounts", "worker_heartbeats", "workers"]);
+    expect(await run(importControlPlane(input))).toMatchObject({ problems: [], done: false });
+    expect(rowsOf(dbPath)).toEqual(ours);
   });
 });
 
@@ -173,6 +209,10 @@ describe("bringing the work of another control plane into this one", () => {
     const { input, bring } = await twoControlPlanes();
     await run(bring());
     const [once, files] = [rowsOf(input.dbPath), filesUnder(input.artifactsRoot)];
+    // The other went on with a run, and made a file for an attempt that the run here has yet to make.
+    const later = join(input.files ?? "", "theirs-passed", "attempt-2");
+    mkdirSync(later);
+    writeFileSync(join(later, "film.mp4"), "another film");
     const again = await run(bring());
     expect(again).toMatchObject({ problems: [], runsHere: 4, evidence: [], done: false, files: { copy: [], missing: [] } });
     expect(taken(again)).toEqual({});
@@ -234,6 +274,18 @@ describe("bringing the work of another control plane into this one", () => {
     const { input, bring } = await twoControlPlanes((t) => t.push("ours-passed", "fac", { of: "theirs" }));
     const before = rowsOf(input.dbPath);
     expect(await run(bring())).toMatchObject({ problems: ["Another run has the same id here: ours-passed."], done: false });
+    expect(rowsOf(input.dbPath)).toEqual(before);
+  });
+
+  // @spec INV-DUR-041
+  it("refuses a row of a run it would take when another row has its id here", async () => {
+    const { input, bring } = await twoControlPlanes();
+    const ours = new DatabaseSync(input.dbPath);
+    ours.exec(`UPDATE artifacts SET id = '${String(rows(input.from, "artifacts")[0]?.["id"])}' WHERE id = '${String(rows(input.dbPath, "artifacts")[0]?.["id"])}'`);
+    ours.close();
+    const before = rowsOf(input.dbPath);
+    const { problems, done } = await run(bring());
+    expect({ problems, done }).toEqual({ problems: [`1 row of artifacts have the id of another row here: ${String(before.get("artifacts")?.[0]?.["id"])}.`], done: false });
     expect(rowsOf(input.dbPath)).toEqual(before);
   });
 
@@ -398,7 +450,11 @@ describe("the database of the other", () => {
     await run(openTestDb(ours).pipe(Effect.flatMap((db) => db.close())));
     later(HOUR);
     const log = readFileSync(`${killed}-wal`);
-    expect(taken(await run(importControlPlane({ from: killed, dbPath: ours, artifactsRoot: root, apply: false })))).toMatchObject({ factory_runs: 4 });
+    const link = join(root, "link.db");
+    symlinkSync(killed, link);
+    for (const from of [killed, link]) {
+      expect(taken(await run(importControlPlane({ from, dbPath: ours, artifactsRoot: root, apply: false })))).toMatchObject({ factory_runs: 4 });
+    }
     expect(readFileSync(`${killed}-wal`)).toEqual(log);
     expect(existsSync(`${killed}-shm`)).toBe(false);
   });
@@ -406,8 +462,14 @@ describe("the database of the other", () => {
   // @spec INV-DUR-042
   it("may be read-only and older than this version, and is brought up to date in the copy alone", async () => {
     const { input, bring } = await twoControlPlanes();
+    // What older versions made stays in a database, also in that of a control plane that was updated since.
+    const leftBehind = `ALTER TABLE queues ADD COLUMN cooldown_until TEXT; ALTER TABLE webhook_deliveries ADD COLUMN body_sha256 TEXT;
+      ALTER TABLE annotations ADD COLUMN criterion_overrides_json TEXT NOT NULL DEFAULT '{}'`;
+    const ours = new DatabaseSync(input.dbPath);
+    ours.exec(leftBehind);
+    ours.close();
     const old = new DatabaseSync(input.from);
-    old.exec("ALTER TABLE annotations DROP COLUMN comparison_id; DROP TABLE run_comparisons; ALTER TABLE queues ADD COLUMN cooldown_until TEXT");
+    old.exec(`${leftBehind}; ALTER TABLE annotations DROP COLUMN comparison_id; DROP TABLE run_comparisons`);
     old.close();
     const bytes = readFileSync(input.from);
     chmodSync(input.from, 0o400);
