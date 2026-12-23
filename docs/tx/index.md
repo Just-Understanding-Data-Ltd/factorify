@@ -11,11 +11,11 @@
 
 ## Invariant Summary
 
-**Total invariants**: 150
+**Total invariants**: 151
 
 **By enforcement type**:
 
-- integration_test: 149
+- integration_test: 150
 - linter: 1
 
 **By subsystem**:
@@ -24,7 +24,7 @@
 - workers: 5
 - retries: 5
 - worker-runtime: 7
-- schedules: 8
+- schedules: 9
 - api-idempotency: 3
 - retention: 2
 - run-lifecycle: 6

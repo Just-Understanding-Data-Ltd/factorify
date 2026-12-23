@@ -270,6 +270,11 @@ invariants:
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
+  - id: INV-DISPATCH-042
+    rule: "When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time."
+    enforcement: integration_test
+    subsystem: schedules
+    test_ref: packages/application/src/control-plane/maintenance.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
