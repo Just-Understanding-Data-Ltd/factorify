@@ -313,18 +313,22 @@ export const forgottenValue = (db: ControlPlaneSqlite, runId: string, name: stri
   return undefined;
 };
 
-/**
- * Whether nobody heard how the last try at an entry of this name ended, before the entry was forgotten: its run was
- * cancelled, or the last attempt was lost with its worker.
- */
-export const wasCutOff = (db: ControlPlaneSqlite, runId: string, name: string): boolean => {
-  const last = db
+/** The last entry of this name that was forgotten. */
+export const lastForgotten = (db: ControlPlaneSqlite, runId: string, name: string) =>
+  db
     .select()
     .from(workflowJournal)
     .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.activity_name, name), eq(workflowJournal.status, "invalidated")))
     .orderBy(desc(workflowJournal.started_seq))
     .limit(1)
     .get();
+
+/**
+ * Whether nobody heard how the last try at an entry of this name ended, before the entry was forgotten: its run was
+ * cancelled, or the last attempt was lost with its worker.
+ */
+export const wasCutOff = (db: ControlPlaneSqlite, runId: string, name: string): boolean => {
+  const last = lastForgotten(db, runId, name);
   if (last?.finished_seq === null) return true;
   const entry = asEntryRow(last);
   const outcome = entry && entryOutcome(entry);

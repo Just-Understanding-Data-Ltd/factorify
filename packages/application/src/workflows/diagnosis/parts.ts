@@ -5,12 +5,11 @@ import type { QueueRefusal } from "@domains/queues";
 import { decodeStrings } from "@factorify/runtime";
 import type { ClaimExplanation } from "../dispatch";
 import type { Finding } from "../../platform/schemas-diagnosis";
-import { ago, dollars, duration, workerName } from "../../platform/words";
+import { ago, dollars, duration, START_WORKER, workerName } from "../../platform/words";
 
 /** How many workers or runs a sentence names before it only counts the rest. */
 export const NAMED = 5;
 
-export const START_WORKER = "pnpm factorify worker start";
 export const WHY_THEY_FAIL = "See why they failed: pnpm factorify cp runs.list --status failed --limit 5";
 
 export const nameOf = ({ worker_id, host_slug }: Pick<Worker, "worker_id" | "host_slug">): string => workerName(worker_id, host_slug);

@@ -2,7 +2,7 @@
 import { dirname, join, resolve } from "node:path";
 import type { ImportReport } from "@factorify/application/control-plane";
 import { counted, listed } from "@factorify/application/control-plane/schemas";
-import { r2FromEnv } from "@factorify/config";
+import { atHome, r2FromEnv } from "@factorify/config";
 import { Effect } from "effect";
 import { envFileOf } from "../machine/env-file";
 import { readSettings } from "../machine/processes";
@@ -14,7 +14,7 @@ const placesOf = Effect.fnUntraced(function* ({ machine, env }: CommandContext) 
   const set = Object.fromEntries(Object.entries(env).filter(([, value]) => value));
   const settings = { ...(yield* readSettings(envFileOf(machine, "control-plane", undefined))), ...set };
   const dbPath = databaseOf(machine, settings);
-  const folder = settings["FACTORIFY_ARTIFACTS_ROOT"]?.replace(/^~(?=\/)/, machine.home);
+  const folder = atHome(settings["FACTORIFY_ARTIFACTS_ROOT"] ?? "", machine.home);
   return { dbPath, artifactsRoot: folder ? resolve(machine.checkout, folder) : join(dirname(dbPath), "artifacts"), r2Bucket: r2FromEnv(settings)?.bucket };
 });
 

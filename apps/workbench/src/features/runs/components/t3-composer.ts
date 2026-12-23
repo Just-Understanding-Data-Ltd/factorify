@@ -1,3 +1,4 @@
+import { ATTACHMENT_ENDINGS } from "@factorify/application/control-plane/schemas";
 import { AGENT_PROTOCOLS } from "@factorify/provider-registry/catalog";
 import type { Html } from "effect/ui/html";
 import { Button } from "@wb/components/ui/button";
@@ -113,7 +114,7 @@ export const T3Composer = <Msg>(
                 h.input
                   .attrs({
                     type: "file",
-                    accept: "image/png,image/jpeg,image/webp,video/mp4,video/webm",
+                    accept: [...ATTACHMENT_ENDINGS.keys()].join(","),
                     multiple: "",
                   })
                   .class("sr-only")

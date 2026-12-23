@@ -37,6 +37,10 @@ export type QueueRefusal =
   | { readonly reason: "full"; readonly running: number; readonly limit: number }
   | { readonly reason: "spent"; readonly spentMillicents: number; readonly capMillicents: number };
 
+/** What the runs of a queue were billed since `dayStartIso` (UTC midnight), in a query on `queues`. */
+const billedSince = (dayStartIso: string) => sql`(SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
+  WHERE s.queue_id = queues.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})`;
+
 /**
  * What stops a queue from leasing one more run, or undefined when nothing does: it is active, fewer of its
  * runs are running than `queueLimit` allows, and its billed spend since `dayStartIso` (UTC midnight), with
@@ -57,8 +61,7 @@ export const queueRefusal = (
       ...getTableColumns(queues),
       running: runsWith("running"),
       /** Billed since midnight, and what the runs under way may still bill. */
-      spent: sql`(SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
-          WHERE s.queue_id = queues.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})
+      spent: sql`${billedSince(dayStartIso)}
         + (SELECT COALESCE(SUM(MAX(0, ${perRunCapMillicents} - r.cost_millicents)), 0) FROM factory_runs r
           WHERE r.queue_id = queues.id AND r.status = 'running')`.mapWith(Number),
     })
@@ -77,8 +80,7 @@ export const queueRefusal = (
 export const queueSpendLeft = (db: ControlPlaneSqlite, queueId: string, dayStartIso: string): number | undefined =>
   db
     .select({
-      left: sql`queues.spend_cap_millicents - (SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
-        WHERE s.queue_id = queues.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})`.mapWith(Number),
+      left: sql`queues.spend_cap_millicents - ${billedSince(dayStartIso)}`.mapWith(Number),
     })
     .from(queues)
     .where(and(eq(queues.id, queueId), isNotNull(queues.spend_cap_millicents)))

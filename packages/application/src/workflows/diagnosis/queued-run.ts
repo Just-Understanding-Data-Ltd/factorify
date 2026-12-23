@@ -10,8 +10,8 @@ import type { ClaimExplanation } from "../dispatch";
 import { queueRules } from "../queue-limit";
 import type { Finding } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
-import { counted, duration, errorText, listed, loweredBy, sentence, whySlowed } from "../../platform/words";
-import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, workflowsOf } from "./parts";
+import { counted, duration, errorText, listed, loweredBy, sentence, START_WORKER, whySlowed } from "../../platform/words";
+import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, WHY_THEY_FAIL, workflowsOf } from "./parts";
 
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {

@@ -7,6 +7,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { artifactUrl, foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
+import { ATTACHMENT_ENDINGS } from "./run-requests";
 import type { AttachmentRef } from "./run-row-schemas";
 import { artifacts } from "./schema";
 
@@ -37,15 +38,6 @@ interface StepOutput {
 
 /** How many attachments one resume or agent turn may carry. */
 export const MAX_RUN_ATTACHMENTS = 20;
-
-/** The types of file a person may attach to a run, and the ending each is kept with. */
-export const ATTACHMENT_ENDINGS: ReadonlyMap<string, string> = new Map([
-  ["image/png", ".png"],
-  ["image/jpeg", ".jpg"],
-  ["image/webp", ".webp"],
-  ["video/mp4", ".mp4"],
-  ["video/webm", ".webm"],
-]);
 
 /** Record an artifact against a run at `at`, in the caller's transaction. */
 export const recordArtifact = (db: ControlPlaneSqlite, input: RunArtifactInput, at: string): RunArtifact =>

@@ -81,3 +81,12 @@ export const EnrichmentUpsertInputSchema = Schema.Struct({
   featuresJson: Schema.optional(Schema.String),
 });
 export type RunEnrichmentInput = typeof EnrichmentUpsertInputSchema.Type;
+
+/** The types of file a person may attach to a run, and the ending each is kept with. */
+export const ATTACHMENT_ENDINGS: ReadonlyMap<string, string> = new Map([
+  ["image/png", ".png"],
+  ["image/jpeg", ".jpg"],
+  ["image/webp", ".webp"],
+  ["video/mp4", ".mp4"],
+  ["video/webm", ".webm"],
+]);

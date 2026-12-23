@@ -1,6 +1,6 @@
 /** The worker itself: it registers, claims runs, keeps their leases, and reports how they went. */
 import { Deferred, Effect, Option, Schema } from "effect";
-import { type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
+import { type ControlPlaneClient, isTransient, outcomeRetries, patiently, type WorkerClientError } from "./client";
 import {
   abortedAttemptReport,
   type AttemptAbortReason,
@@ -185,7 +185,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     // Retry complete() with bounded exponential backoff, only while the failure is retryable.
     // Answers whether the control plane has heard it.
     const completeWithRetry = (payload: Parameters<ControlPlaneClient["complete"]>[0]) =>
-      patiently(client.complete(payload), { baseMs: opts.completeRetryBaseMs ?? 1000, times: 6 }).pipe(
+      patiently(client.complete(payload), outcomeRetries(opts.completeRetryBaseMs)).pipe(
         // Refused for good, or out of reach for too long: the lease runs out and the control plane decides.
         Effect.match({ onSuccess: () => true, onFailure: (error) => !isTransient(error) }),
       );

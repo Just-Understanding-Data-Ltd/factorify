@@ -1,6 +1,6 @@
 /** `factorify install` and `factorify uninstall`: this checkout's control plane or a worker, kept running by launchd or systemd. */
 import { isAbsolute, join } from "node:path";
-import { listed } from "@factorify/application/control-plane/schemas";
+import { listed, START_WORKER } from "@factorify/application/control-plane/schemas";
 import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { parseWorkerQueues } from "@factorify/worker";
 import { Effect, FileSystem, Option } from "effect";
@@ -68,7 +68,7 @@ const readLine = Effect.fnUntraced(function* ({ words: [word], values }: Command
 const uninstallCommand = (role: Role, name: string | undefined): string => `pnpm factorify uninstall ${role}${name === undefined ? "" : ` --name ${name}`}`;
 
 const managerOf = Effect.fnUntraced(function* (machine: Machine, role: Role) {
-  const none = refuse(`There is no launchd or systemd here to keep it running. Start it yourself: ${role === "worker" ? "pnpm factorify worker start" : "pnpm factorify:local"}`);
+  const none = refuse(`There is no launchd or systemd here to keep it running. Start it yourself: ${role === "worker" ? START_WORKER : "pnpm factorify:local"}`);
   const manager = serviceManager(machine);
   if (manager === undefined) return yield* none;
   // It may be there and not answer, as in a container.

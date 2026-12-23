@@ -25,8 +25,8 @@ import { attempt } from "@factorify/runtime";
 import { MAX_JOURNAL_BYTES, MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
-import { ago, duration, endedBy, errorText, listed, scoredText, sentence } from "../../platform/words";
-import { lastHeardFrom, nameOf, START_WORKER, workflowsOf } from "./parts";
+import { ago, duration, endedBy, errorText, listed, scoredText, sentence, START_WORKER } from "../../platform/words";
+import { lastHeardFrom, nameOf, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
 

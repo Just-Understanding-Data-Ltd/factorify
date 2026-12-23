@@ -11,6 +11,9 @@ const UNITS = [
 /** What builds the workbench's page, in a checkout. */
 export const BUILD_PAGE = "pnpm --filter @factorify/workbench build";
 
+/** What starts a worker, on its machine. */
+export const START_WORKER = "pnpm factorify worker start";
+
 export const counted = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
 /** What the judge made of a run. */

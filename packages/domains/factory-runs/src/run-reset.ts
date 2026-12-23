@@ -4,12 +4,12 @@
  * terminal status), forgets what is to be done again, supersedes pending approval gates and records
  * one run_reset event, all in one transaction.
  */
-import { and, desc, eq, gte, isNotNull, lt, or } from "drizzle-orm";
+import { and, eq, gte, isNotNull, lt, or } from "drizzle-orm";
 import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote, VALUE_UNREADABLE, type Wait } from "@factorify/sdk/protocol";
 import { endedAttempts } from "./run-attempts";
 import { cancelRunInTransaction } from "./run-cancellation";
-import { asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
+import { asEntryRow, entriesFrom, entryOutcome, forgetEntries, lastForgotten, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
 import { supersedeExternalRefs } from "./run-external-refs";
 import { supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
@@ -233,15 +233,7 @@ export const applyRunReset = (
  * wait while it was open, or to something that had finished before it started, because that work is to be done anew.
  */
 export const childLeftOff = (db: ControlPlaneSqlite, runId: string, wait: Wait): string | undefined => {
-  const last = asEntryRow(
-    db
-      .select()
-      .from(workflowJournal)
-      .where(and(eq(workflowJournal.run_id, runId), eq(workflowJournal.activity_name, wait.name), eq(workflowJournal.status, "invalidated")))
-      .orderBy(desc(workflowJournal.started_seq))
-      .limit(1)
-      .get(),
-  );
+  const last = asEntryRow(lastForgotten(db, runId, wait.name));
   if (!last || last.child_run_id === null || last.wait_json !== JSON.stringify(wait) || entryOutcome(last)?.ok) return undefined;
   const doneAnew = db
     .select({ id: approvalGates.id })

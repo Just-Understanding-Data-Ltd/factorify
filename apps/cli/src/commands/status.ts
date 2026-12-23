@@ -1,6 +1,6 @@
 /** `factorify status`: the control plane, each machine with its version, and the queues. */
 import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { ago, BUILD_PAGE, listed, workerName } from "@factorify/application/control-plane/schemas";
+import { ago, BUILD_PAGE, listed, START_WORKER, workerName } from "@factorify/application/control-plane/schemas";
 import { Clock, Effect, Option } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { type Command, printed } from "./command";
@@ -37,7 +37,7 @@ export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
     `Factorify ${version ?? "of an unknown version"} at ${plane.baseUrl}.${page}`,
     "",
     "Workers",
-    ...(workers.length === 0 ? ["  None is registered. Start one: pnpm factorify worker start"] : table(workers.map((worker) => workerRow(worker, version, now)))),
+    ...(workers.length === 0 ? [`  None is registered. Start one: ${START_WORKER}`] : table(workers.map((worker) => workerRow(worker, version, now)))),
   ];
 });
 
