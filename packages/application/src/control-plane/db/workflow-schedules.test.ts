@@ -546,6 +546,26 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   // @spec INV-DISPATCH-028
+  it("starts the newer slot alone when one falls due under cancel_other before the waiting one has started", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    await Effect.runPromise(repo.createSchedule({ id: "sch_newer", name: "Newer", factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy: "cancel_other" }));
+    makeDue(db, "sch_newer", "2026-12-21T09:00:00.000Z");
+    const tick = async (time: string) =>
+      (await Effect.runPromise(repo.tickDueSchedules(new Date(`2026-12-21T${time}:00.000Z`), CATCH_UP_WINDOW_SEC))).map((o) => o.outcome);
+
+    expect(await tick("09:01")).toEqual(["triggered"]);
+    db.raw.exec(`UPDATE factory_runs SET status = 'running'`);
+    expect(await tick("10:01")).toEqual(["buffered"]);
+    db.raw.exec(`UPDATE factory_runs SET status = 'cancelled'`);
+    expect(await tick("11:01")).toEqual(["triggered"]);
+    db.raw.exec(`UPDATE factory_runs SET status = 'passed'`);
+    expect(await tick("11:02")).toEqual([]);
+    expect(db.raw.prepare(`SELECT total_runs, skipped_runs, buffered_pending FROM workflow_schedules`).get()).toEqual({ total_runs: 2, skipped_runs: 1, buffered_pending: 0 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-028
   it("keeps the slot that comes within a second of a late fire", async () => {
     const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);

@@ -273,15 +273,16 @@ const triggerInTx = (
     createdRunIds.push(runId);
   }
 
+  // Only the buffered slot's own firing uses it up, except that under cancel_other a newer slot takes its place.
+  const replaced = due && row.overlap_policy === "cancel_other" ? row.buffered_pending : 0;
   return settle(
     createdRunIds.length > 0 ? "triggered" : "duplicate",
-    earlier,
+    earlier + replaced,
     {
       last_run_at: ts,
       last_run_id: createdRunIds[createdRunIds.length - 1] ?? row.last_run_id,
       last_error: null,
-      // Only the buffered slot's own firing uses it up.
-      buffered_pending: manual || due ? row.buffered_pending : 0,
+      buffered_pending: manual || due ? row.buffered_pending - replaced : 0,
     },
     createdRunIds,
     cancelEvents,
