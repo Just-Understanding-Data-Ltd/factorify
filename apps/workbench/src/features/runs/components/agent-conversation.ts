@@ -143,7 +143,8 @@ export const AgentConversation = Html.component({
     const state = session === null ? null : conversationState(session, run.status);
     const why = whyClosed(run, workflowRun === undefined);
     const did = lastLoaded(h.queries.conversation);
-    const contextUse = did === null ? null : contextUsage(did.items);
+    // A copy begins with what was said before it, but how much its agent has in mind is its own.
+    const contextUse = did === null ? null : contextUsage(did.items.filter(({ session_id }) => session === null || session_id === session.session_id));
 
     return Dialog(h, {
       props: { open: model.isOpen },

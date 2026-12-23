@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import { WorkbenchApiError } from "../../../lib/errors";
 import { refresh } from "../../../lib/queries";
-import type { ApprovalRow, SessionRow, WorkflowHierarchyData } from "../../../lib/types";
+import type { AgentStreamItemRow, ApprovalRow, SessionRow, WorkflowHierarchyData } from "../../../lib/types";
 import { anyAnswer, button } from "../../../testing";
 import { answered, asked, at, did, session } from "../../../testing/conversation";
 import { entry, olderRunData, providerView, workflowRunData } from "../../../testing/fixtures";
@@ -20,6 +20,7 @@ const { role } = HtmlLocator;
 
 const drawer = role("dialog");
 const title = role("heading", { level: 2 });
+const meter = role("meter", { name: "Context used" });
 const OPUS: ReadonlyArray<AskedAgent> = [{ instanceId: "claude", model: "opus", reasoning: "high" }];
 const ran = (status: string, sessions: ReadonlyArray<SessionRow>, over: Partial<WorkflowHierarchyData> = {}): WorkflowHierarchyData => ({
   ...workflowRunData([entry("draft", 1, 100, { agents: OPUS })], { run: { status } }),
@@ -106,7 +107,15 @@ describe("a conversation that nobody can go on with", () => {
   });
 
   it("still says how much of its context was used", () => {
-    closed(olderRunData()).expect(role("meter", { name: "Context used" })).toHaveAttribute("aria-valuetext", "92k of 200k tokens");
+    closed(olderRunData()).expect(meter).toHaveAttribute("aria-valuetext", "92k of 200k tokens");
+  });
+
+  it("does not take what the one that it is a copy of has used for its own", () => {
+    const used = (session_id: string, used_tokens: number) => did("token_usage", 9, 9, { session_id, used_tokens, max_tokens: 200_000 });
+    const copy = (...items: ReadonlyArray<AgentStreamItemRow>) =>
+      open(olderRunData({}, { sessions: [session("s1"), session("s2", { parent_session_id: "s1", created_at: at(20) })] }), { sessionId: "s2" }).loaded("conversation", { messages: [], items });
+    copy(used("s1", 92_000)).expect(meter).toBeAbsent();
+    copy(used("s1", 92_000), used("s2", 10_000)).expect(meter).toHaveAttribute("aria-valuetext", "10k of 200k tokens");
   });
 });
 
