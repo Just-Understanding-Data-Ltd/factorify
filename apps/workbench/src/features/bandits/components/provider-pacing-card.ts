@@ -115,6 +115,7 @@ export const ProviderPacingCard = Html.component({
               title: "Pacing",
               text: `Chooses an arm more often while its agents have plenty left, and less often when they run low, so that their limits last until they start again. The scarcest limit counts.${kept}`,
               control: Switch(h, { label: "Pacing", checked: pacing.enabled, onToggle: Message.Toggled }),
+              isSmall: true,
             },
             refusal === null ? null : h.p.attr("role", "alert").class("text-xs leading-relaxed text-rose-400").children(refusal),
             pacing.providers.length > 0 && !hasChoice
