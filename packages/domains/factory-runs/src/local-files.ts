@@ -115,7 +115,7 @@ const markOf = (path: string): { readonly mark: string; readonly bytes: number; 
   }
 };
 
-export type MoveOutcome =
+type MoveOutcome =
   | { readonly kind: "moved"; readonly bytes: number }
   /** The run was opened again, or the file has gone or has only just been written: nothing is wrong. */
   | { readonly kind: "skipped" }
@@ -126,7 +126,7 @@ export type MoveOutcome =
 
 const refused = (reason: string): MoveOutcome => ({ kind: "refused", reason });
 
-export interface MoveLocalFileInput {
+interface MoveLocalFileInput {
   /** The artifacts folder, with no link in its path. */
   readonly root: string;
   readonly file: PublishedFile;

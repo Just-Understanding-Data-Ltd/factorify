@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 import { WORKER_RESOURCES } from "./worker-queues";
 
-export const WorkerQueueLoadSchema = Schema.Struct({
+const WorkerQueueLoadSchema = Schema.Struct({
   name: Schema.String,
   resource: Schema.Literals(WORKER_RESOURCES),
   /** How many of its tasks may run now beside what else runs on the resource, on the GPU also that of the machine's other workers. It can be less than `running` for a while. */

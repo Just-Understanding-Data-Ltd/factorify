@@ -1,6 +1,6 @@
 import type { JudgeAlignment } from "./judge-alignment-schema";
 
-export interface AlignmentPair {
+interface AlignmentPair {
   readonly runId: string;
   readonly aiPass: boolean;
   readonly humanPass: boolean;

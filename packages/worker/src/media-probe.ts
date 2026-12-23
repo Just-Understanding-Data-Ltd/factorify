@@ -4,10 +4,10 @@ import { basename } from "node:path";
 import { mimeTypeOf } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 
-export type AspectRatioCategory = "9:16" | "16:9" | "1:1" | "4:5" | "other";
-export type ProbedMediaKind = "video" | "image" | "audio" | "document" | "other";
+type AspectRatioCategory = "9:16" | "16:9" | "1:1" | "4:5" | "other";
+type ProbedMediaKind = "video" | "image" | "audio" | "document" | "other";
 
-export interface MediaItemProbe {
+interface MediaItemProbe {
   readonly index: number;
   readonly filename: string;
   readonly mediaKind: ProbedMediaKind;
@@ -25,7 +25,7 @@ export interface MediaItemProbe {
   readonly bitrate?: number;
 }
 
-export interface ProbedArraySummary {
+interface ProbedArraySummary {
   readonly itemCount: number;
   readonly totalBytes: number;
   readonly totalDurationSeconds: number;

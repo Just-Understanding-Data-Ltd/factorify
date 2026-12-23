@@ -54,7 +54,7 @@ export const usualStepMs = (
   );
 };
 
-export interface StepPace {
+interface StepPace {
   readonly tookMs: number;
   readonly usualMs: number;
 }

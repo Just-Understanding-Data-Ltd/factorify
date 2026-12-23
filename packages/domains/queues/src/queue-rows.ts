@@ -6,9 +6,9 @@ import { eq, getTableColumns, sql } from "drizzle-orm";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { queues } from "./schema";
 
-export type QueueRow = typeof queues.$inferSelect;
+type QueueRow = typeof queues.$inferSelect;
 
-export interface IntakeQueue {
+interface IntakeQueue {
   readonly id: string;
   /** The table's default when absent. */
   readonly maxConcurrency?: number;

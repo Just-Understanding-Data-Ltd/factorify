@@ -11,7 +11,7 @@ import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction
 import { agentSessions } from "./schema";
 import type { SessionUpsertInput, TranscriptWriter } from "./transcript-inputs";
 
-export type AgentSession = typeof agentSessions.$inferSelect;
+type AgentSession = typeof agentSessions.$inferSelect;
 
 /** Why the writer may not write to the run's conversations: it says who it is, and no longer holds the run. */
 export const refuseReplaced = (db: ControlPlaneSqlite, runId: string | undefined, { workerId, attempt }: TranscriptWriter): ControlPlaneError | undefined =>

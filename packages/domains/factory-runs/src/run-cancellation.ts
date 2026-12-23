@@ -21,7 +21,7 @@ import { closeRunScope, type RunControlRequest } from "./run-scope";
 import { cancelRun, CLEAR_RUN_LEASE, type RunCancelOutcome, transitionEvents, transitionRun } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
 
-export interface RunTerminateOutcome {
+interface RunTerminateOutcome {
   readonly fromStatus: RunStatus;
   /** Every event the termination recorded, in append order: the run's descendants' first, its own last. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;

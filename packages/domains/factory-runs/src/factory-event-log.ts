@@ -12,12 +12,12 @@ import { factoryEvents } from "./schema";
 export type FactoryEvent = typeof factoryEvents.$inferSelect;
 
 /** Where a page of events ends: the last event's occurred_at and event_id. */
-export interface FactoryEventPosition {
+interface FactoryEventPosition {
   readonly occurredAt: string;
   readonly eventId: string;
 }
 
-export interface FactoryEventFilter {
+interface FactoryEventFilter {
   /** Events of any of these types; of every type when absent. */
   readonly eventTypes?: ReadonlyArray<string> | undefined;
   readonly runId?: string | undefined;

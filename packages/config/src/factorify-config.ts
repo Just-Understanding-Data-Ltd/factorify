@@ -1,7 +1,7 @@
 /** The settings of config.toml, and what they are when it does not say. Safe in a browser. */
 import { Schema } from "effect";
 
-export const FactorifyQueueConfigSchema = Schema.Struct({
+const FactorifyQueueConfigSchema = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["intake", "resource"]),
   maxConcurrency: Schema.Finite,
@@ -11,7 +11,7 @@ export const FactorifyQueueConfigSchema = Schema.Struct({
 export type FactorifyQueueConfig = typeof FactorifyQueueConfigSchema.Type;
 
 /** Another machine that `factorify update --all` keeps up to date. */
-export const FactorifyMachineSchema = Schema.Struct({
+const FactorifyMachineSchema = Schema.Struct({
   /** What it is called here. */
   name: Schema.String,
   /** What to type after `ssh` to reach it. */

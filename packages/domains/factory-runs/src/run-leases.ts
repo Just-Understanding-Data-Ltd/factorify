@@ -61,7 +61,7 @@ export const renewRunLease = (
 };
 
 /** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
-export interface LeaseRelease {
+interface LeaseRelease {
   readonly requeued: number;
   readonly deadLettered: number;
   /** Runs that held a pending cancel request and so ended cancelled (INV-DISPATCH-004). */
@@ -152,7 +152,7 @@ export const releaseRuns = (
 };
 
 /** A run that a worker holds, and the step it is at. */
-export interface HeldRun {
+interface HeldRun {
   readonly runId: string;
   readonly title: string;
   readonly step: string;

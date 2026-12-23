@@ -15,7 +15,7 @@ export class R2S3Error extends Data.TaggedError("R2S3Error")<{
   readonly message: string;
 }> {}
 
-export interface ListedR2Object {
+interface ListedR2Object {
   readonly key: string;
   readonly lastModifiedIso: string;
   readonly size: number;

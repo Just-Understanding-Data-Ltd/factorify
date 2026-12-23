@@ -34,7 +34,7 @@ export interface RunResetPlan {
   readonly sentBackTo: string | undefined;
 }
 
-export interface RunResetRefusal {
+interface RunResetRefusal {
   readonly ok: false;
   readonly code: "not_found" | "conflict" | "bad_request";
   readonly message: string;

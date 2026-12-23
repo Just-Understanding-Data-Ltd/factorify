@@ -84,7 +84,7 @@ export const spentToday = (
   );
 
 /** What one attempt that just ended says about its queue. */
-export interface EndedAttempt {
+interface EndedAttempt {
   readonly queueId: string;
   readonly startedAt: string;
   readonly at: string;
@@ -94,7 +94,7 @@ export interface EndedAttempt {
   readonly good: boolean;
 }
 
-export interface LimitChange {
+interface LimitChange {
   readonly from: number;
   readonly to: number;
   /** Null when the limit went up. */

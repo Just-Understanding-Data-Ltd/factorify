@@ -10,7 +10,7 @@ const Share = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
 export const SCORE_METRIC = "score";
 
 /** How one metric counts: a part of `fullMarkAt`, or everything from `hitAt` on and nothing below it. */
-export const RewardTermSchema = Schema.Struct({
+const RewardTermSchema = Schema.Struct({
   /** The `metricKey` it is recorded under. */
   metric: Schema.NonEmptyString,
   weight: Share,
@@ -56,7 +56,7 @@ export const ImproveSchema = Schema.Struct({
 export type Improve = typeof ImproveSchema.Type;
 
 /** Whether reviews wait for a person or pass by themselves. */
-export const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve"]);
+const ApprovalModeSchema = Schema.Literals(["needs_human_approve", "auto_approve"]);
 export type ApprovalMode = typeof ApprovalModeSchema.Type;
 
 export const ArmStatusSchema = Schema.Literals(["active", "candidate", "retired"]);

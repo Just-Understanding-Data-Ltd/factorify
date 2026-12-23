@@ -67,7 +67,7 @@ const RUN_TRANSITIONS: { readonly [From in RunStatus]: ReadonlyArray<RunStatus> 
  * running, terminal ones included, and is the only way out of a terminal status. `retire` ends an
  * open run that nothing can carry out any more, whatever it was doing.
  */
-export type RunTransitionKind =
+type RunTransitionKind =
   | "claim"
   | "complete"
   | "release"
@@ -119,7 +119,7 @@ export type RunColumnPatch = { readonly [Column in keyof RunColumns]?: RunColumn
 /** The patch that takes a run off its worker. */
 export const CLEAR_RUN_LEASE = { leased_by_worker: null, lease_expires_at: null } as const satisfies RunColumnPatch;
 
-export interface RunTransition {
+interface RunTransition {
   readonly runId: string;
   /** The statuses the caller expects the run to be in; the table filters out illegal ones. */
   readonly from: ReadonlyArray<RunStatus>;

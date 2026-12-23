@@ -36,7 +36,7 @@ export interface WorkflowOptions<I, IEncoded> {
 }
 
 /** What a workflow does, from its input to its output. */
-export type WorkflowCode<I, O, E> = (input: I, run: RunInfo) => Effect.Effect<O, E, WorkflowServices>;
+type WorkflowCode<I, O, E> = (input: I, run: RunInfo) => Effect.Effect<O, E, WorkflowServices>;
 
 /**
  * Define a workflow. Its code is called from the top every time a worker takes up the run, and every

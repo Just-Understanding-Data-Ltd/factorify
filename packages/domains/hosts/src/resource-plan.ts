@@ -22,7 +22,7 @@ export interface HostLoad {
   readonly gpuMemoryTotalGb?: number | undefined;
 }
 
-export type MemoryPressure = "healthy" | "warm" | "congested";
+type MemoryPressure = "healthy" | "warm" | "congested";
 
 /** Free memory a large host should keep. A smaller one keeps the same share of what it has. */
 const COMFORTABLE_RAM = { gb: 32, share: 0.25 };
@@ -126,7 +126,7 @@ export interface WaitingTask {
   readonly isAway?: boolean | undefined;
 }
 
-export interface WorkerNow {
+interface WorkerNow {
   /** The queue of every slot that is held, by the tasks of this worker and of the machine's others. */
   readonly running: ReadonlyArray<MachineQueue>;
   /** The limit of the resource that this queue uses. */

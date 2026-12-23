@@ -19,7 +19,7 @@ const ARM = {
   trials: banditArms.trials,
   reward_sum: banditArms.reward_sum,
 };
-export type FactoryArm = Pick<typeof banditArms.$inferSelect, keyof typeof ARM>;
+type FactoryArm = Pick<typeof banditArms.$inferSelect, keyof typeof ARM>;
 
 /** The arm of a factory that a run names by its id or its slug. */
 const armNamed = (factoryId: string, armRef: string) => and(eq(banditArms.factory_id, factoryId), or(eq(banditArms.id, armRef), eq(banditArms.slug, armRef)));

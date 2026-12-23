@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { factoryRuns } from "./schema";
 
-export interface RunSpend {
+interface RunSpend {
   readonly runId: string;
   readonly factory_id: string;
   readonly queue_id: string;

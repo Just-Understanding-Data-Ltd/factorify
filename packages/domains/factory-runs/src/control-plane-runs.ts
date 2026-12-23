@@ -54,7 +54,7 @@ export const inFlightRunsByArm = (db: ControlPlaneSqlite, factoryId: string): Re
       .map(({ armId, runs }) => [armId, runs]),
   );
 
-export interface QueuedRootRun {
+interface QueuedRootRun {
   readonly id: string;
   readonly factoryId: string;
   readonly queueId: string;

@@ -11,7 +11,7 @@ import { runEnrichments } from "./schema";
 /** What a worker keeps its measurements of published media under, and where a review page looks for them. */
 export const MEDIA_PROBE_ENRICHER = "core-media-probe";
 
-export type RunEnrichment = typeof runEnrichments.$inferSelect;
+type RunEnrichment = typeof runEnrichments.$inferSelect;
 
 /** The run enrichments service on the control-plane database. */
 export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({

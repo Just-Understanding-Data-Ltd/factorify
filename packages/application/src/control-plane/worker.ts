@@ -28,12 +28,14 @@ export {
 export type { AgentMessageCreateInput, AgentStreamItemUpsertInput, SessionUpsertInput, WorkerOAuthReport } from "@domains/agents";
 export type { ClaimSpendLimits } from "@domains/spend/api";
 export {
+  attemptFolder,
   buildR2SignedRequest,
   type FactoryEventPayloadValue,
   type FactoryEventType,
   pinnedWorkflow,
   makeFactoryEventEnvelope,
   MEDIA_PROBE_ENRICHER,
+  publishedR2Key,
   putR2File,
   type R2S3Config,
   sha256OfFile,

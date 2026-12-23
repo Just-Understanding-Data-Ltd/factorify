@@ -155,7 +155,7 @@ export const checkDecision = (
   return planned.ok ? planned.plan : refuse(planned.code, planned.message);
 };
 
-export interface ReviewGate {
+interface ReviewGate {
   readonly runId: string;
   readonly factoryId: string;
   readonly gateId: string;
@@ -163,7 +163,7 @@ export interface ReviewGate {
   readonly at: string;
 }
 
-export interface OpenedGate {
+interface OpenedGate {
   readonly approvalId: string;
   readonly deferredToken: string;
 }

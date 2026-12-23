@@ -103,7 +103,7 @@ export const runWorkflow = (workflow: AnyWorkflow, machine: Machine): Effect.Eff
   });
 
 /** The list of workflows cannot be used, because two of them would answer to the same run. */
-export class DuplicateWorkflow extends Schema.TaggedError<DuplicateWorkflow>()("DuplicateWorkflow", {
+class DuplicateWorkflow extends Schema.TaggedError<DuplicateWorkflow>()("DuplicateWorkflow", {
   message: Schema.String,
 }) {}
 

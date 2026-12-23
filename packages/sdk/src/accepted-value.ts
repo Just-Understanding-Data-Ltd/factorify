@@ -6,7 +6,7 @@ export const AcceptedValueSchema = Schema.Struct({
   schema: Schema.JsonObject,
   definitions: Schema.Record(Schema.String, Schema.JsonObject),
 });
-export type AcceptedValue = typeof AcceptedValueSchema.Type;
+type AcceptedValue = typeof AcceptedValueSchema.Type;
 
 const decodeAccepted = Schema.decodeUnknownOption(AcceptedValueSchema);
 

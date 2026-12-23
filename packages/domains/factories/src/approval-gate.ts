@@ -8,13 +8,13 @@ export interface ApprovalGateConfig {
   };
 }
 
-export interface GateMetricsInput {
+interface GateMetricsInput {
   /** Undefined when nothing scored the work. */
   readonly rubricScore0to100: number | undefined;
   readonly blockerCount: number;
 }
 
-export interface GateEvaluation {
+interface GateEvaluation {
   readonly action: "auto_approved" | "needs_human_approve";
   readonly reason: string;
 }

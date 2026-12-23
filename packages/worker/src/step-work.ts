@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants, copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import {
+  attemptFolder,
   type ClaimSpendLimits,
   pendingOperatorTurn,
+  publishedR2Key,
   putR2File,
   sha256OfFile,
 } from "@factorify/application/control-plane/worker";
@@ -52,7 +54,7 @@ export type Work<A> = { readonly ok: true; readonly value: A; readonly spend: Sp
 const failed = (failure: WorkFailure) => ({ ok: false as const, failure });
 
 /** `reasoning` and `options` are checked against the model that answers. */
-export interface AgentQuestion extends WantedSettings {
+interface AgentQuestion extends WantedSettings {
   readonly prompt: string;
   /** A configured provider: a built-in one, or one with its own sign-in, home or address. */
   readonly provider: string;
@@ -70,7 +72,7 @@ export interface AgentQuestion extends WantedSettings {
   readonly onSpend?: ((spend: Spend) => void) | undefined;
 }
 
-export interface AgentAnswer {
+interface AgentAnswer {
   readonly text: string;
   readonly sessionId: string;
   /** The answer's place in the session. */
@@ -333,7 +335,7 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
       );
 
     if (runtime.r2 === undefined && runtime.artifactsRoot !== undefined) {
-      const kept = yield* keepCopy(real, join(resolve(runtime.artifactsRoot), run.id, `attempt-${run.attempts}`), nameOf).pipe(Effect.result);
+      const kept = yield* keepCopy(real, join(resolve(runtime.artifactsRoot), run.id, attemptFolder(run.attempts)), nameOf).pipe(Effect.result);
       return kept._tag === "Success"
         ? yield* recorded({ ...kept.success, mimeType })
         : failed({ retryable: true, errorSignature: "artifact_not_copied", errorMessage: `Could not copy "${file}" to the artifacts folder: ${kept.failure}` });
@@ -346,7 +348,7 @@ export const publishFile = (site: WorkSite, file: string): Effect.Effect<Work<Ar
     const facts = { sha256, mimeType, bytes };
     const name = nameOf(sha256);
     if (runtime.r2 !== undefined) {
-      const sent = yield* putR2File({ cfg: runtime.r2, key: `runs/${run.id}/attempt-${run.attempts}/${name}`, path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
+      const sent = yield* putR2File({ cfg: runtime.r2, key: publishedR2Key({ runId: run.id, folder: attemptFolder(run.attempts), name }), path: real, sha256, bytes, contentType: mimeType }).pipe(Effect.result);
       return sent._tag === "Success"
         ? yield* recorded({ uri: sent.success.uri, ...facts })
         : failed({ retryable: true, errorSignature: "r2_backup_failed", errorMessage: `Could not upload "${file}": ${sent.failure.message}` });

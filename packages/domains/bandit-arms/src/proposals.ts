@@ -114,7 +114,7 @@ export const withInstructions = (parent: Schema.JsonObject, agent: string, instr
   return { ...settings, agents: { ...agents, [agent]: { ...before, instructions } } };
 };
 
-export interface ProposedArm {
+interface ProposedArm {
   readonly factoryId: string;
   readonly parent: { readonly id: string; readonly slug: string };
   /** The settings without marks. */

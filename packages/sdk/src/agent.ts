@@ -2,7 +2,7 @@
 import { Effect, Result, Schema } from "effect";
 import { StepFailed } from "./failure";
 import { StepError } from "./journal";
-import { type AgentThread, answerIn, type Feedback, SavedAnswerSchema } from "./protocol";
+import { type AgentThread, answerIn, type Feedback, SavedAnswerSchema, VALUE_UNREADABLE } from "./protocol";
 import { StepContext, WorkflowRun } from "./runtime";
 import { agentCapability, choose, type NamedAgent, settled, type Whom, type WrittenSettings } from "./settings";
 import type { StepOptions } from "./step";
@@ -146,7 +146,7 @@ export const agent = <S extends AnswerSchema = never>(
       Schema.decodeUnknownEffect(SavedAnswerSchema)(saved).pipe(
         Effect.mapError(({ message }) => message),
         Effect.flatMap(({ value, thread }) => Effect.map(read<S>(options.returns, value), (read) => ({ value: read, thread }))),
-        Effect.mapError((why) => new StepFailed({ step: name, signature: "value_unreadable", message: `"${name}" holds an answer that does not fit its schema: ${why}` })),
+        Effect.mapError((why) => new StepFailed({ step: name, signature: VALUE_UNREADABLE, message: `"${name}" holds an answer that does not fit its schema: ${why}` })),
       ),
     ),
   );

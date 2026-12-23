@@ -13,19 +13,19 @@ export const WorkflowViewSectionIdSchema = Schema.Literals([
 ]);
 export type WorkflowViewSectionId = typeof WorkflowViewSectionIdSchema.Type;
 
-export const WorkflowViewSectionConfigSchema = Schema.Struct({
+const WorkflowViewSectionConfigSchema = Schema.Struct({
   id: WorkflowViewSectionIdSchema,
   enabled: Schema.Boolean,
   defaultExpanded: Schema.Boolean,
 });
 
-export const WorkflowCustomMetadataFieldSchema = Schema.Struct({
+const WorkflowCustomMetadataFieldSchema = Schema.Struct({
   key: Schema.String,
   label: Schema.String,
   jsonPath: Schema.String,
 });
 
-export const WorkflowCustomPanelSchema = Schema.Struct({
+const WorkflowCustomPanelSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   source: Schema.Literals(["manifest", "enrichment", "metrics"]),

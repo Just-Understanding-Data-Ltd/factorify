@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { Effect, Option, Schema } from "effect";
-import { ATTEMPT_ACTIVITY_KIND, isSafeRunId, MEDIA_PROBE_ENRICHER, type PublishedFile, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex } from "@domains/factory-runs";
+import { ATTEMPT_ACTIVITY_KIND, attemptFolder, isSafeRunId, MEDIA_PROBE_ENRICHER, type PublishedFile, publishedFileAt, publishedPath, publishedR2Key, putR2Buffer, type R2S3Config, type RunArtifact, sha256Hex } from "@domains/factory-runs";
 import { type Artifact, mimeTypeOf, type Side, textFileOf } from "@factorify/sdk/protocol";
 import { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, refuse } from "./use-case";
@@ -46,7 +46,7 @@ const findSibling = (
     const during = activities
       .filter((each) => each.activity_kind === ATTEMPT_ACTIVITY_KIND && each.started_at !== null && each.started_at <= probe.created_at)
       .at(-1);
-    const file = during && publishedFileAt(`${runId}/attempt-${during.attempt}/${filename}`);
+    const file = during && publishedFileAt(`${runId}/${attemptFolder(during.attempt)}/${filename}`);
     return file && { mimeType, source: yield* locatePublishedPath(deps, join(deps.artifactsRoot, publishedPath(file))) };
   });
 
@@ -196,7 +196,7 @@ export const storeRunText = (
     if (!isSafeRunId(runId)) return yield* refuse("bad_request", "Unsafe run id");
     const { mimeType, ending } = textFileOf(file.outputType);
     const name = `${file.name.replace(/[^\w-]+/g, "-")}.${ending}`;
-    const { uri, sha256, bytes } = yield* storeRunBytes(deps, { runId, folder: `attempt-${attempt}`, name, body: Buffer.from(text), mimeType });
+    const { uri, sha256, bytes } = yield* storeRunBytes(deps, { runId, folder: attemptFolder(attempt), name, body: Buffer.from(text), mimeType });
     return { uri, sha256, mimeType, bytes };
   });
 

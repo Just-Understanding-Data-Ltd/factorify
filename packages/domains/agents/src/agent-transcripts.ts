@@ -12,11 +12,11 @@ import { findRunSession, refuseReplaced } from "./agent-sessions";
 import { agentMessages, agentStreamItems } from "./schema";
 import type { AgentMessageCreateInput, AgentStreamItemUpsertInput } from "./transcript-inputs";
 
-export type AgentMessage = typeof agentMessages.$inferSelect;
-export type NewAgentMessage = typeof agentMessages.$inferInsert;
-export type AgentStreamItem = typeof agentStreamItems.$inferSelect;
+type AgentMessage = typeof agentMessages.$inferSelect;
+type NewAgentMessage = typeof agentMessages.$inferInsert;
+type AgentStreamItem = typeof agentStreamItems.$inferSelect;
 
-export interface TranscriptFilter {
+interface TranscriptFilter {
   readonly sessionId?: string | undefined;
   readonly stageId?: string | undefined;
 }

@@ -100,7 +100,7 @@ const nextSeq = (db: ControlPlaneSqlite, runId: string): number => {
   return Math.max(last?.started ?? 0, last?.finished ?? 0) + 1;
 };
 
-export interface StartedEntry {
+interface StartedEntry {
   readonly runId: string;
   readonly name: string;
   readonly kind: EntryKind;
@@ -175,7 +175,7 @@ export const noteRetry = (db: ControlPlaneSqlite, row: RunEntryRow, at: string):
       .run().changes,
   ) > 0;
 
-export interface EntryFinish {
+interface EntryFinish {
   readonly outcome: EntryOutcome;
   readonly at: string;
   readonly attempt?: number | undefined;

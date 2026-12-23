@@ -29,7 +29,7 @@ export interface ArmConfig<Name extends string = string> {
   readonly [setting: string]: Schema.Json | ReplacedAgents<Name>;
 }
 
-export interface FactoryDefinition<Name extends string = string> {
+interface FactoryDefinition<Name extends string = string> {
   readonly id: string;
   readonly name: string;
   readonly outputType: OutputType;
@@ -72,7 +72,7 @@ export interface FactoryDefinition<Name extends string = string> {
   readonly review?: Partial<ReviewSettings>;
 }
 
-export interface PluginDefinition {
+interface PluginDefinition {
   readonly id: string;
   readonly name: string;
   readonly version?: string;
@@ -80,7 +80,7 @@ export interface PluginDefinition {
 }
 
 /** What `definePlugin` makes: the shape the control plane and the worker load. */
-export interface VerticalPlugin extends Omit<FactorifyVerticalPlugin, "factories"> {
+interface VerticalPlugin extends Omit<FactorifyVerticalPlugin, "factories"> {
   readonly factories: ReadonlyArray<
     Omit<VerticalFactorySpec, "outputType" | "workflow" | "agents"> & {
       readonly outputType: OutputType;

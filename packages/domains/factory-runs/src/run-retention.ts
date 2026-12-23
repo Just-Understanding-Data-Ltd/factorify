@@ -20,7 +20,7 @@ const NONE_PRUNED: PrunedHistoryCounts = Record.map(HISTORY, () => 0);
 
 const addCounts = (a: PrunedHistoryCounts, b: PrunedHistoryCounts): PrunedHistoryCounts => Record.map(a, (count, table) => count + b[table]);
 
-export interface PruneClosedRunHistoryOptions {
+interface PruneClosedRunHistoryOptions {
   readonly now: Date;
   /** History of a run closed more than this many days before `now` is pruned. */
   readonly retainDays: number;
@@ -28,7 +28,7 @@ export interface PruneClosedRunHistoryOptions {
   readonly batchSize: number;
 }
 
-export interface PruneClosedRunHistoryResult {
+interface PruneClosedRunHistoryResult {
   readonly prunedRuns: number;
   readonly deleted: PrunedHistoryCounts;
 }

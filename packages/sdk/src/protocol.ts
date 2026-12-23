@@ -13,7 +13,7 @@ import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-co
 import { Effect, Option, Schema } from "effect";
 import { AcceptedValueSchema } from "./accepted-value";
 
-export { type AcceptedValue, acceptedBy, whyItDoesNotFit } from "./accepted-value";
+export { acceptedBy, whyItDoesNotFit } from "./accepted-value";
 export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
@@ -47,7 +47,7 @@ export const isNote = (name: string): boolean => name.includes(NOTE_MARK);
 /** The step an entry is, or is a note of. */
 export const stepOfEntry = (name: string): string => name.split(NOTE_MARK)[0] ?? name;
 
-export const EntryKindSchema = Schema.Literals(["step", "eval", "review", "timer", "signal", "child"]);
+const EntryKindSchema = Schema.Literals(["step", "eval", "review", "timer", "signal", "child"]);
 export type EntryKind = typeof EntryKindSchema.Type;
 
 /** Which workflow a run carries out. A run keeps the version it was created with. */
@@ -120,10 +120,10 @@ export const criteriaIn = (value: Schema.Json): ReadonlyArray<CriterionResult> =
   Option.match(decodeCriteria(value), { onNone: () => [], onSome: ({ criteria }) => criteria });
 
 /** Names a review page: the file `review/<page>.ts` of a vertical. */
-export const PageNameSchema = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/)));
+const PageNameSchema = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/)));
 
 /** The most characters a review page's own fields may take as JSON. */
-export const MAX_ANNOTATION_DATA_CHARS = 65_536;
+const MAX_ANNOTATION_DATA_CHARS = 65_536;
 
 /** What a review page asks for besides the verdict, such as scores or ticked faults. Every page has fields of its own. */
 export const AnnotationDataSchema = Schema.JsonObject.pipe(
@@ -153,7 +153,7 @@ export const ReviewValueSchema = Schema.Struct({
 export type ReviewValue = typeof ReviewValueSchema.Type;
 
 /** What a person or a check asked for when the run was sent back to a step. */
-export const FeedbackSchema = Schema.Struct({
+const FeedbackSchema = Schema.Struct({
   /** The step the run went back to; only it is given the note. */
   step: Schema.String,
   ...RemarksSchema.fields,
@@ -245,7 +245,7 @@ export type AskedAgent = typeof AskedAgentSchema.Type;
  * A conversation up to one answer, and who holds it. It never changes: carrying it on answers with a new
  * thread, so going back to an earlier one leaves out what was said since.
  */
-export const AgentThreadSchema = Schema.Struct({
+const AgentThreadSchema = Schema.Struct({
   ...AgentChoiceSchema.fields,
   sessionId: Schema.String,
   /** The place of the answer in the session. Messages after it are not part of the thread. */
@@ -447,7 +447,7 @@ export const AnnotationSchema = Schema.Struct({
 export type Annotation = typeof AnnotationSchema.Type;
 
 /** A file a run published. */
-export const ReviewFileSchema = Schema.Struct({
+const ReviewFileSchema = Schema.Struct({
   name: Schema.String,
   /** Where the workbench loads it from. */
   url: Schema.String,
@@ -463,7 +463,7 @@ export const ReviewFileSchema = Schema.Struct({
 export type ReviewFile = typeof ReviewFileSchema.Type;
 
 /** A step or a verdict of the run that still counts. */
-export const ReviewStepSchema = Schema.Struct({
+const ReviewStepSchema = Schema.Struct({
   name: Schema.String,
   kind: EntryKindSchema,
   /** What it made. An agent's is its answer alone. Null when it failed. */
@@ -550,7 +550,7 @@ export const PreferenceSchema = Schema.Literals(["a", "b", "same"]);
 export type Preference = typeof PreferenceSchema.Type;
 
 /** One of the two results. Nothing in it says which run it is, how it was made or what anybody thought of it. */
-export const ComparedResultSchema = Schema.Struct({
+const ComparedResultSchema = Schema.Struct({
   /** Its film, its sound or its pictures, under names of their own: "A", or "A 1" and "A 2". */
   files: Schema.Array(ReviewFileSchema.mapFields(({ name, url, mimeType }) => ({ name, url, mimeType }))),
   /** What the workflow shows of it, or else what its last step made when it has no files, without what names a file or a run. */
@@ -559,7 +559,7 @@ export const ComparedResultSchema = Schema.Struct({
 export type ComparedResult = typeof ComparedResultSchema.Type;
 
 /** What one of the two turns out to be. */
-export const ComparedRunSchema = Schema.Struct({
+const ComparedRunSchema = Schema.Struct({
   id: Schema.String,
   status: Schema.String,
   ended: Schema.Boolean,

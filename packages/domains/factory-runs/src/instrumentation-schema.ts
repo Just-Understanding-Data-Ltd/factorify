@@ -93,7 +93,7 @@ export const FactoryEventTypeSchema = Schema.Literals([
 ]);
 export type FactoryEventType = typeof FactoryEventTypeSchema.Type;
 
-export const FactoryEventSourceSchema = Schema.Literals([
+const FactoryEventSourceSchema = Schema.Literals([
   "control-plane",
   // Any worker. Stored with every event and sent by older workers, so the name stays.
   "studio-worker",
@@ -102,7 +102,7 @@ export const FactoryEventSourceSchema = Schema.Literals([
 ]);
 export type FactoryEventSource = typeof FactoryEventSourceSchema.Type;
 
-export const FactoryEventPayloadValueSchema = Schema.Union([
+const FactoryEventPayloadValueSchema = Schema.Union([
   Schema.String,
   Schema.Number,
   Schema.Boolean,

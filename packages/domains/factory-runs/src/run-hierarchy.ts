@@ -37,7 +37,7 @@ const nextAttempt = (db: ControlPlaneSqlite, runId: string, stageId: string): nu
     )
     .get()?.m ?? 0) + 1;
 
-export interface ScheduledActivity {
+interface ScheduledActivity {
   readonly runId: string;
   readonly stageId: string;
   readonly activityName: string;
