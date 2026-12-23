@@ -6,16 +6,17 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { FactoryInputFieldSchema } from "@factorify/application/control-plane/schemas";
 import { Button } from "@wb/components/ui/button";
 import { Dialog } from "@wb/components/ui/dialog";
-import { fieldHintClass, LabelledField } from "@wb/components/ui/labelled-field";
+import { LabelledField } from "@wb/components/ui/labelled-field";
 import { Textarea } from "@wb/components/ui/textarea";
 import { actionsId } from "@wb/features/schedules/components/list-row";
 import { RunLink } from "@wb/features/schedules/components/run-link";
 import { TestWebhookCommand } from "@wb/features/schedules/queries";
-import { exampleBody, verdictOn } from "@wb/features/schedules/webhook-words";
+import { exampleBody, obstacleInWords, verdictOn } from "@wb/features/schedules/webhook-words";
 import { prettyJson } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SendIcon } from "@wb/lib/icons";
 import { answeredBy } from "@wb/lib/results";
+import type { StartField } from "@wb/lib/start-values";
 import type { WebhookTriggerView } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
@@ -39,9 +40,10 @@ const outcomeOf = ({ status, detail, runId }: (typeof cp.webhooks.testWebhook.ou
 };
 
 /** Why no test can be sent now, or undefined. */
-const whyNot = ({ enabled, obstacle }: WebhookTriggerView): string | undefined => {
-  if (!enabled) return "This webhook is off, so a test is refused as every call is. Turn it on first.";
-  return obstacle ? `A test is refused, as every call is. ${obstacle}.` : undefined;
+const whyNot = (webhook: WebhookTriggerView, fields: ReadonlyArray<StartField>): string | undefined => {
+  if (!webhook.enabled) return "This webhook is off, so a test is refused as every call is. Turn it on first.";
+  const obstacle = obstacleInWords(webhook, fields);
+  return obstacle && `A test is refused, as every call is. ${obstacle.text}.`;
 };
 
 const TONES = { good: "text-emerald-300", waits: "text-amber-300", bad: "text-red-300" } as const;
@@ -63,7 +65,7 @@ export const WebhookTest = Html.component({
     Sent: ($) => {
       const { webhook, fields } = $.props;
       const { body, busy } = $.model;
-      if (busy || whyNot(webhook) !== undefined || verdictOn(body, webhook, fields).tone === "bad") return $;
+      if (busy || whyNot(webhook, fields) !== undefined || verdictOn(body, webhook, fields).tone === "bad") return $;
       return $.evolve({ busy: true, outcome: null }).run(TestWebhookCommand.make({ triggerId: webhook.id, rawBody: body }).pipe(ends((answer) => Message.Heard({ outcome: outcomeOf(answer) }))));
     },
     Heard: ($, { outcome }) => $.evolve({ busy: false, outcome }),
@@ -71,7 +73,7 @@ export const WebhookTest = Html.component({
   },
   view: (h, { body, busy, outcome }) => {
     const { webhook, fields } = h.props;
-    const refused = whyNot(webhook);
+    const refused = whyNot(webhook, fields);
     const verdict = verdictOn(body, webhook, fields);
     return h.div.class("contents").children(
       Dialog(
@@ -102,7 +104,6 @@ export const WebhookTest = Html.component({
                   outcome.runId === null ? null : [" ", RunLink(h, { class: "font-medium underline", runId: outcome.runId }).children("Open the run")],
                 ),
           ),
-          webhook.payloadMap.length === 0 ? null : h.p.class(fieldHintClass).children("The start values of the run are taken from it as this webhook was set up to."),
         ),
       ),
     );

@@ -28,6 +28,8 @@ const open = (webhooks: ReadonlyArray<WebhookTriggerView>, origin = "https://fac
 /** What the menu of a webhook says when somebody picks from it, which a scene does not run. */
 const picked = (id: string, action: string) => [Menu, `actions-${id}`, MenuEvents.Picked({ value: action })] as const;
 const onOff = (name: string) => role("switch", { name });
+/** Its runs cannot do without a topic. */
+const strict = factoryRow("articles", { name: "Articles", inputFields: [{ key: "topic", label: "Topic", type: "string", isRequired: true, example: "An example" }] });
 
 describe("the webhooks", () => {
   beforeEach(() => {
@@ -84,8 +86,15 @@ describe("the webhooks", () => {
     how.childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" })).expect(text('How to call "Site"')).toBeAbsent();
   });
 
+  it("say in words that nobody told where a call has what the factory needs, and lead to where to tell it", () => {
+    const outdated: WebhookTriggerView = { ...site, payloadMap: [{ targetField: "tone", sourcePath: "data.tone" }], obstacle: 'Its payload map gives no "topic", which "articles" needs' };
+    const section = () => HtmlScene.start(WebhooksSection, { now, origin: "" }).loaded("webhooks", [outdated]).loaded("factories", [strict]);
+    section().expect(text('Every call is refused. Its runs need "Topic", and nobody has said where a call has it.')).toExist().click(button("Say where")).childEmit(WebhookForm, "webhook form", WebhookFormEvents.Closed());
+    const both = factoryRow("articles", { inputFields: [...(strict.inputFields ?? []), { key: "sources", label: "Sources", type: "json", isRequired: true }] });
+    HtmlScene.start(WebhooksSection, { now, origin: "" }).loaded("webhooks", [outdated]).loaded("factories", [both]).expect(text('Its runs need "Topic" and "Sources", and nobody has said where a call has them.')).toExist();
+  });
+
   it("say what a call has to have for the factory that they start", () => {
-    const strict = factoryRow("articles", { name: "Articles", inputFields: [{ key: "topic", label: "Topic", type: "string", isRequired: true, example: "An example" }] });
     HtmlScene.start(WebhooksSection, { now, origin: "" }).loaded("webhooks", [site]).loaded("factories", [strict]).childEmit(...picked("wh-1", "how"))
       .expect(text("A JSON object with topic. Without that it is refused. A run starts only when event is post.published.")).toExist();
   });

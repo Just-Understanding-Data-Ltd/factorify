@@ -134,7 +134,7 @@ export const WebhooksSection = Html.component({
                       webhook,
                       now,
                       origin,
-                      factoryName: factoryOf(webhook)?.name,
+                      factory: factoryOf(webhook),
                       calls: callsOpen ? WebhookCalls(h, { key: `calls of ${id}`, props: { triggerId: id, now } }) : null,
                       callsOpen,
                       onCalls: Message.ToggledCalls({ triggerId: id }),

@@ -2,7 +2,7 @@
 import { counted, matchesWebhookFilters, readJsonPath } from "@factorify/application/control-plane/schemas";
 import { Option, Schema } from "effect";
 import { fmtAgo, fmtDayAndTime, fmtList } from "@wb/lib/format";
-import type { StartField } from "@wb/lib/start-values";
+import { fieldLabel, type StartField } from "@wb/lib/start-values";
 import type { WebhookCall, WebhookTriggerView } from "@wb/lib/types";
 import { sentence } from "@wb/lib/utils";
 
@@ -67,6 +67,14 @@ export const lastCallInWords = ({ enabled, lastDeliveryAt }: WebhookTriggerView,
   const last = lastDeliveryAt === null ? undefined : `Last called ${fmtAgo(lastDeliveryAt, now)}`;
   if (!enabled) return { text: "Off", detail: ["Every call is refused", ...(last === undefined ? [] : [last])].join(". ") };
   return last === undefined || lastDeliveryAt === null ? { text: "No call got through yet" } : { text: last, detail: sentence(fmtDayAndTime(lastDeliveryAt, now)) };
+};
+
+/** Why every call to it is refused, and what to do about that, or undefined. The control plane names a value as the JSON does, and here it is called as its field is. */
+export const obstacleInWords = ({ obstacle, payloadMap }: WebhookTriggerView, fields: ReadonlyArray<StartField>): { readonly text: string; readonly remedy: string } | undefined => {
+  if (!obstacle) return undefined;
+  const nowhere = payloadMap.length === 0 ? [] : fields.filter(({ key, isRequired }) => isRequired && !payloadMap.some(({ targetField }) => targetField === key));
+  if (nowhere.length === 0) return { text: obstacle, remedy: "Choose another factory" };
+  return { text: `Its runs need ${fmtList(nowhere.map((field) => `"${fieldLabel(field)}"`))}, and nobody has said where a call has ${nowhere.length === 1 ? "it" : "them"}`, remedy: "Say where" };
 };
 
 /** The address of a webhook, for who reaches Factorify where this page came from. */

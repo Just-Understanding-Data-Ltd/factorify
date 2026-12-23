@@ -6,7 +6,7 @@ import { Locator } from "effect/ui/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WebhookCall, WebhookTriggerView, WorkflowScheduleRow } from "../../lib/types";
 import { button, inWorkbench } from "../../testing";
-import { factories } from "../../testing/fixtures";
+import { factories, factoryRow } from "../../testing/fixtures";
 
 const { text } = Locator;
 const { label, role } = HtmlLocator;
@@ -29,15 +29,15 @@ const scheduleRow = (body: string): WorkflowScheduleRow => {
   };
 };
 const webhookView = (body: string): WebhookTriggerView => {
-  const { name, factoryId, filterRules = [] } = newWebhook(body);
+  const { name, factoryId, filterRules = [], payloadMap = [] } = newWebhook(body);
   return {
-    id: "wh-1", name, factoryId, queueId: "default", armId: "auto", secretHint: "whse••••once", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id", filterRules, payloadMap: [], enabled: true,
+    id: "wh-1", name, factoryId, queueId: "default", armId: "auto", secretHint: "whse••••once", signatureHeader: "x-factorify-signature", idempotencyHeader: "x-delivery-id", filterRules, payloadMap, enabled: true,
     totalDeliveries: 0, matchedDeliveries: 0, lastDeliveryAt: null, ingestPath: "/v1/webhooks/wh-1/ingest", createdAt: now, updatedAt: now, obstacle: null,
   };
 };
 
-/** A control plane with two factories, which keeps one schedule and one webhook. Gives what the page asked it to change, in order. */
-const stubStarters = () => {
+/** A control plane that keeps one schedule and one webhook. Gives what the page asked it to change, in order. */
+const stubStarters = (rows = factories) => {
   const asked: Array<string> = [];
   let schedule: WorkflowScheduleRow | undefined;
   let webhook: WebhookTriggerView | undefined;
@@ -45,7 +45,7 @@ const stubStarters = () => {
   const answer = (request: string, body: string): object => {
     switch (request) {
       case "GET /v1/factories":
-        return { factories, rubrics: [] };
+        return { factories: rows, rubrics: [] };
       case "GET /v1/schedules":
         return { schedules: schedule === undefined ? [] : [schedule], presets: [] };
       case "POST /v1/schedules":
@@ -143,12 +143,13 @@ it("a schedule is made in the form, run, turned off, changed and deleted, and th
   );
 });
 
-it("a webhook is made with a condition, shows its secret this once, is tried, says what came of the call, and is deleted", () => {
-  const asked = stubStarters();
+it("a webhook is made for what another app calls, shows its secret this once, is tried, says what came of the call, and is deleted", () => {
+  const asked = stubStarters([factoryRow("articles", { name: "Articles", inputFields: [{ key: "topic", label: "Topic", type: "string", isRequired: true, example: "An example" }] })]);
   return inWorkbench("/schedules", (play) =>
     Effect.gen(function* () {
       yield* play.click(button("New webhook"));
       yield* play.type(label("Name"), "Site");
+      yield* play.type(label("Topic"), "data.title");
       yield* play.click(button("Add a condition"));
       yield* play.expect(label("Part of the call")).toBeFocused();
       yield* play.type(label("Part of the call"), "event");
@@ -158,6 +159,8 @@ it("a webhook is made with a condition, shows its secret this once, is tried, sa
       yield* play.expect(role("dialog", { name: '"Site" can be called now' })).toExist();
       yield* play.expect(text(SECRET)).toHaveCount(1);
       yield* play.expect(text("SECRET='paste the secret here'")).toExist();
+      yield* play.expect(text("A JSON object with data.title. Without that it is refused. A run starts only when event is post.published.")).toExist();
+      yield* play.expect(text(`BODY='{"data":{"title":"An example"},"event":"post.published"}'`)).toExist();
       yield* play.click(button("Done"));
       yield* play.expect(text(SECRET)).toBeAbsent();
       for (const said of ["Site", "Only when event is post.published", "No call got through yet"]) yield* play.expect(inList(said)).toExist();
@@ -165,6 +168,9 @@ it("a webhook is made with a condition, shows its secret this once, is tried, sa
       yield* play.click(button("Actions for Site"));
       yield* play.click(inMenu("Send a test"));
       yield* play.expect(text("This should get through")).toExist();
+      yield* play.type(label("What to send"), '{"event":"post.published","title":"Tides"}');
+      yield* play.expect(text("It would be refused: data.title is missing")).toExist();
+      yield* play.type(label("What to send"), '{"event":"post.published","data":{"title":"Tides"}}');
       yield* play.click(button("Send"));
       yield* play.expect(role("link", { name: "Open the run" })).toHaveAttribute("href", "/workflows/run_2");
       yield* play.click(button("Done"));

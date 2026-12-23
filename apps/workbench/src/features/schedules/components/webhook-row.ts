@@ -6,10 +6,10 @@ import { CopyField } from "@wb/components/ui/copy-field";
 import type { MenuAction } from "@wb/components/ui/menu";
 import { FactoryLine, ListRow, type RowControls, RowWarning } from "@wb/features/schedules/components/list-row";
 import { Sentence } from "@wb/features/schedules/components/sentence";
-import { addressAt, callsInWords, filterInWords, lastCallInWords } from "@wb/features/schedules/webhook-words";
+import { addressAt, callsInWords, filterInWords, lastCallInWords, obstacleInWords } from "@wb/features/schedules/webhook-words";
 import { Icon } from "@wb/lib/icon";
 import { ChevronRightIcon, PencilIcon, SendIcon, TerminalIcon, Trash2Icon } from "@wb/lib/icons";
-import type { WebhookTriggerView } from "@wb/lib/types";
+import type { FactoryRow, WebhookTriggerView } from "@wb/lib/types";
 import { cn } from "@wb/lib/utils";
 
 const ACTIONS = [
@@ -34,16 +34,17 @@ export const WebhookRow = <Msg, R = never>(
     readonly now: number;
     /** Where Factorify is reached, from this page. */
     readonly origin: string;
-    /** What its factory is called, unless there is none any more. */
-    readonly factoryName: string | undefined;
+    /** Its factory, unless there is none any more. */
+    readonly factory: FactoryRow | undefined;
     /** The last calls, while they are shown. */
     readonly calls: View.Input<Msg, R>;
     readonly callsOpen: boolean;
     readonly onCalls: Msg;
   },
 ) => {
-  const { webhook, now, origin, factoryName, calls, callsOpen, onCalls, ...controls } = opts;
-  const { id, name, enabled, obstacle } = webhook;
+  const { webhook, now, origin, factory, calls, callsOpen, onCalls, ...controls } = opts;
+  const { id, name, enabled } = webhook;
+  const obstacle = obstacleInWords(webhook, factory?.inputFields ?? []);
   const { started, leftOut } = callsInWords(webhook);
   return ListRow(
     h,
@@ -55,7 +56,7 @@ export const WebhookRow = <Msg, R = never>(
       actions: ACTIONS,
       about: [
         h.p.class("text-sm text-muted-foreground").children(...Sentence(h, filterInWords(webhook.filterRules))),
-        FactoryLine(h, name, factoryName ?? webhook.factoryId),
+        FactoryLine(h, name, factory?.name ?? webhook.factoryId),
         CopyField(h, { key: `address of ${id}`, props: { id: `address-${id}`, label: `The address of ${name}`, text: addressAt(origin, webhook), inline: true } }),
       ],
       facts: [
@@ -73,8 +74,8 @@ export const WebhookRow = <Msg, R = never>(
       ? RowWarning(
           h,
           { stopped: true },
-          `Every call is refused. ${obstacle}. `,
-          Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => opts.onAction("edit")).children("Choose another factory"),
+          `Every call is refused. ${obstacle.text}. `,
+          Button(h, { variant: "link", class: "h-auto p-0 text-xs font-medium text-foreground underline" }).on("click", () => opts.onAction("edit")).children(obstacle.remedy),
         )
       : null,
     calls,

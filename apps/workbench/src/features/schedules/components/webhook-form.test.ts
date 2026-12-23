@@ -6,7 +6,7 @@ import { describe, it } from "vitest";
 import { toast, ToastProvider } from "../../../components/ui/sonner";
 import type { WebhookTriggerView } from "../../../lib/types";
 import { anyAnswer, button, choice } from "../../../testing";
-import { armRow, banditsData, busy, factories } from "../../../testing/fixtures";
+import { armRow, banditsData, busy, factories, factoryRow } from "../../../testing/fixtures";
 import { CreateWebhookCommand, UpdateWebhookCommand } from "../queries";
 import { WebhookForm, WebhookFormEvents } from "./webhook-form";
 
@@ -30,7 +30,7 @@ const add = button("Add a condition");
 /** The focus went to where somebody goes on. */
 const focused = [HtmlCommand.Focus, { found: true }] as const;
 const unfolded = [Collapsible, "More options", CollapsibleEvents.Toggled({ open: true, reason: "trigger-press" })] as const;
-const asked = { name: "Articles", factoryId: "articles", queueId: "default", armId: "auto", filterRules: [] } as const;
+const asked = { name: "Articles", factoryId: "articles", queueId: "default", armId: "auto", filterRules: [], payloadMap: [] } as const;
 
 describe("the form of a webhook", () => {
   it("needs nothing filled in but what somebody wants otherwise", () => {
@@ -61,6 +61,44 @@ describe("the form of a webhook", () => {
     event().click(button("Remove the condition")).resolve(...focused).expect(text("Every call starts a run.")).toExist().click(create).expectHas(CreateWebhookCommand.make(asked).pipe(anyAnswer));
   });
 
+  it("asks where a call has what the runs of the factory need, and has the rest folded away", () => {
+    const needsTopic = { key: "topic", label: "Topic", type: "string", description: "What it is about", isRequired: true } as const;
+    const letters = factoryRow("letters", { name: "Letters", inputFields: [needsTopic, { key: "tone", label: "Tone", type: "string", isRequired: false }] });
+    const notes = factoryRow("notes", { name: "Notes", inputFields: [needsTopic] });
+    const form = () => start(null).loaded("webhooks", []).loaded("factories", [letters, notes]).loaded("bandits", banditsData([])).loaded("queues", ["default"]);
+    const made = { ...asked, name: "Letters", factoryId: "letters" } as const;
+    const topic = Locator.inside(role("group", { name: "Where a call has what a run needs" }), box("Topic"));
+
+    form().expect(topic).toHaveValue("topic").expect(text("What it is about")).toExist().click(create).expectHas(CreateWebhookCommand.make(made).pipe(anyAnswer));
+    form().type(topic, "").expect(create).toBeDisabled().expect(text('Say where a call has "Topic"')).toExist()
+      .type(topic, "data.title").click(create)
+      .expectHas(CreateWebhookCommand.make({ ...made, payloadMap: [{ targetField: "topic", sourcePath: "data.title" }, { targetField: "tone", sourcePath: "tone" }] }).pipe(anyAnswer));
+    form().expect(box("Tone")).toBeAbsent().childEmit(...unfolded).type(Locator.inside(role("group", { name: "Where a call has the rest" }), box("Tone")), "data.tone").click(create)
+      .expectHas(CreateWebhookCommand.make({ ...made, payloadMap: [{ targetField: "topic", sourcePath: "topic" }, { targetField: "tone", sourcePath: "data.tone" }] }).pipe(anyAnswer));
+    // How a part of a call is named is explained once.
+    const how = text("with a dot for one inside another");
+    form().expect(how).toHaveCount(1).click(add).resolve(...focused).expect(how).toHaveCount(1);
+    open().expect(how).toBeAbsent().click(add).resolve(...focused).expect(how).toHaveCount(1);
+    // The same app calls it, whatever factory it starts.
+    form().type(topic, "data.title").change(select("Factory"), "notes").expect(topic).toHaveValue("data.title").click(create)
+      .expectHas(CreateWebhookCommand.make({ ...asked, name: "Notes", factoryId: "notes", payloadMap: [{ targetField: "topic", sourcePath: "data.title" }] }).pipe(anyAnswer));
+    // One that needs nothing asks for nothing.
+    open().expect(role("group", { name: "Where a call has what a run needs" })).toBeAbsent().childEmit(...unfolded).expect(role("group", { name: "Where a call has the rest" })).toBeAbsent();
+  });
+
+  it("says why every call is refused, and can be changed otherwise without putting that right", () => {
+    const letters = factoryRow("letters", { name: "Letters", inputFields: [{ key: "topic", label: "Topic", type: "string", isRequired: true }] });
+    const tone = { targetField: "tone", sourcePath: "data.tone" };
+    const outdated: WebhookTriggerView = { ...saved, factoryId: "letters", payloadMap: [tone], obstacle: 'Its payload map gives no "topic", which "letters" needs' };
+    const form = () => start(outdated).loaded("webhooks", [outdated]).loaded("factories", [...factories, letters]).loaded("bandits", banditsData([])).loaded("queues", ["default"]);
+    form().expect(text('Its runs need "Topic", and nobody has said where a call has it. Every call is refused until that is put right.')).toExist()
+      .type(box("Name"), "Blog").click(save).expectHas(UpdateWebhookCommand.make({ triggerId: "wh-1", name: "Blog" }).pipe(anyAnswer));
+    form().type(box("Topic"), "data.title").click(save)
+      .expectHas(UpdateWebhookCommand.make({ triggerId: "wh-1", payloadMap: [tone, { targetField: "topic", sourcePath: "data.title" }] }).pipe(anyAnswer));
+    const gone: WebhookTriggerView = { ...saved, factoryId: "gone", obstacle: 'There is no factory "gone"' };
+    open(gone, [gone]).expect(text('There is no factory "gone". Every call is refused until that is put right.')).toExist();
+  });
+
   it("changes and removes the condition that somebody means", () => {
     const rules = [{ path: "event", op: "eq", value: "a" }, { path: "lang", op: "eq", value: "en" }] as const;
     const second = (locator: Locator.Locator) => Locator.make("the second", (root) => Locator.all(root, locator).slice(1, 2));
@@ -82,7 +120,7 @@ describe("the form of a webhook", () => {
   });
 
   it("has the queue, the arm and the names of the headers folded away", () => {
-    open().expect(text("Queue, arm, and the headers of a sender that has its own")).toExist().childEmit(...unfolded)
+    open().expect(text("Queue, arm and the headers of a sender that has its own")).toExist().childEmit(...unfolded)
       .change(choice("slow"), "slow").change(choice("arm-2"), "arm-2").type(box("Header of the signature"), "X-Hub-Signature-256").type(box("Header of the call's number"), "X-GitHub-Delivery")
       .click(create)
       .expectHas(CreateWebhookCommand.make({ ...asked, queueId: "slow", armId: "arm-2", signatureHeader: "x-hub-signature-256", idempotencyHeader: "x-github-delivery" }).pipe(anyAnswer));
@@ -108,6 +146,6 @@ describe("the form of a webhook", () => {
     // Its counts go on while the form is open, which is no change.
     open(saved, [{ ...saved, totalDeliveries: 5, enabled: false }]).expect(text("while the form was open")).toBeAbsent();
     open({ ...saved, signatureHeader: "x-hub-signature-256" }, []).expect(text("This webhook was deleted while the form was open")).toExist().click(button("Create it again"))
-      .expectHas(CreateWebhookCommand.make({ name: "Site", factoryId: "articles", queueId: "default", armId: "arm-2", filterRules: saved.filterRules, signatureHeader: "x-hub-signature-256" }).pipe(anyAnswer));
+      .expectHas(CreateWebhookCommand.make({ name: "Site", factoryId: "articles", queueId: "default", armId: "arm-2", filterRules: saved.filterRules, payloadMap: [], signatureHeader: "x-hub-signature-256" }).pipe(anyAnswer));
   });
 });

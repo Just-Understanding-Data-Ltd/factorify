@@ -20,6 +20,8 @@ import {
   HEADERS,
   newCondition,
   newWebhookDraft,
+  type Place,
+  placesOf,
   readWebhookDraft,
   TESTS,
   type WebhookDraft,
@@ -29,6 +31,7 @@ import {
   webhookRestInWords,
   whatConditionLacks,
 } from "@wb/features/schedules/webhook-draft";
+import { obstacleInWords } from "@wb/features/schedules/webhook-words";
 import { chosenFactory } from "@wb/lib/factory-choice";
 import { Icon } from "@wb/lib/icon";
 import { PlusIcon, XIcon } from "@wb/lib/icons";
@@ -70,12 +73,13 @@ const subject = (
   const names = (webhooks ?? []).filter(({ id }) => id !== saved?.id).map(({ name }) => name);
   const suggestedName = saved?.name ?? freeName(factory?.name ?? "", names);
   const now = webhooks?.find(({ id }) => id === saved?.id);
+  const deleted = saved !== null && webhooks !== null && now === undefined;
   return {
     factory,
     names,
     suggestedName,
-    answer: readWebhookDraft(draft, { factory, suggestedName }),
-    deleted: saved !== null && webhooks !== null && now === undefined,
+    answer: readWebhookDraft(draft, { factory, suggestedName, saved: deleted ? null : saved }),
+    deleted,
     changedSince: saved !== null && now !== undefined && Object.keys(changesIn(webhookFieldsIn(saved), webhookFieldsIn(now))).length > 0,
   };
 };
@@ -84,12 +88,41 @@ const subject = (
 const ConditionPart = Html.ref("ConditionPart", "input");
 const AddCondition = Html.ref("AddCondition", "button");
 
+/** What to type as an app has it: no keyboard is to begin it with a capital or to put it right. */
+const AS_TYPED = { autocapitalize: "off", autocomplete: "off", spellcheck: "false" } as const;
+
+/** How a part of a call is named, for who has not done that before. */
+const NAMING = "as its JSON names it, with a dot for one inside another: data.title";
+
+/** Which part of a call each of these things is. */
+const Places = <Msg>(h: Html.H<Msg>, opts: { readonly label: string; readonly text: string; readonly places: ReadonlyArray<Place>; readonly onChange: (key: string, path: string) => Msg }) =>
+  opts.places.length === 0
+    ? null
+    : h.fieldset.class("min-w-0 space-y-2").children(
+        h.legend.class(cn(fieldLabelClass, "mb-1.5")).children(opts.label),
+        h.p.class(fieldHintClass).children(opts.text),
+        h.div.class(cn("grid gap-4 pt-1", opts.places.length > 1 && "sm:grid-cols-2")).children(
+          opts.places.map(({ key, label, about, path, fallback }) =>
+            LabelledField(
+              h,
+              {
+                // The form has fields of its own, and one of these may be called the same.
+                key: `place ${key}`,
+                label,
+                hint: fallback === undefined ? about : [about === undefined ? null : h.span.class("block").children(about), h.span.class("block").children(`Without it a run is given "${fallback}"`)],
+              },
+              Input(h, { class: cn(controlClass, "font-mono"), props: { value: path }, onUpdate: ({ value }) => opts.onChange(key, value) }).attrs({ placeholder: "data.title", ...AS_TYPED }),
+            ),
+          ),
+        ),
+      );
+
 /** One thing that a call has to say. */
 const ConditionFields = <Msg>(h: Html.H<Msg>, opts: { readonly condition: Condition; readonly index: number; readonly onChange: (condition: Condition) => Msg; readonly onRemove: Msg }) => {
   const { condition, index, onChange } = opts;
   const lacks = whatConditionLacks(condition);
   const typed = (value: string, label: string, example: string, onUpdate: (event: { readonly value: string }) => Msg) =>
-    Input(h, { class: cn(controlClass, "font-mono"), props: { value }, onUpdate }).attrs({ "aria-label": label, placeholder: example, autocapitalize: "off", autocomplete: "off", spellcheck: "false" });
+    Input(h, { class: cn(controlClass, "font-mono"), props: { value }, onUpdate }).attrs({ "aria-label": label, placeholder: example, ...AS_TYPED });
   return h.div.class("space-y-1.5").children(
     h.div.class("grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_minmax(0,1fr)_auto]").children(
       h.div.class("max-sm:col-span-2").children(typed(condition.path, "Part of the call", "event", ({ value }) => onChange({ ...condition, path: value })).ref(ConditionPart.at(index))),
@@ -117,16 +150,23 @@ const ConditionFields = <Msg>(h: Html.H<Msg>, opts: { readonly condition: Condit
 /** Which calls start a run: every one, or those for which all of the conditions hold. */
 const Conditions = <Msg>(
   h: Html.H<Msg>,
-  opts: { readonly conditions: ReadonlyArray<Condition>; readonly onChange: (conditions: ReadonlyArray<Condition>) => Msg; readonly onAdd: Msg; readonly onRemove: (index: number) => Msg },
+  opts: {
+    readonly conditions: ReadonlyArray<Condition>;
+    /** Whether how a part is named is said already, in the part of the form before this one. */
+    readonly isNamingSaid: boolean;
+    readonly onChange: (conditions: ReadonlyArray<Condition>) => Msg;
+    readonly onAdd: Msg;
+    readonly onRemove: (index: number) => Msg;
+  },
 ) => {
-  const { conditions, onChange } = opts;
+  const { conditions, isNamingSaid, onChange } = opts;
   const none = conditions.length === 0;
   return h.fieldset.class("min-w-0 space-y-2").children(
     h.legend.class(cn(fieldLabelClass, "mb-1.5")).children("Which calls start a run"),
     h.p.class(fieldHintClass).children(
       none
         ? "Every call starts a run. With a condition only some do, such as those whose event is post.published."
-        : "Only those for which this holds. Name a part of the call as its JSON does, with a dot for one inside another: data.title.",
+        : `Only those for which this holds.${isNamingSaid ? "" : ` Name each part of the call ${NAMING}.`}`,
     ),
     conditions.map((condition, index) =>
       h.div.key(String(index)).children(
@@ -204,11 +244,15 @@ export const WebhookForm = Html.component({
     const name = draft.name ?? suggestedName;
     const arms = lastLoaded(h.queries.bandits)?.arms ?? [];
     const isNew = saved === null || deleted;
+    const places = placesOf(draft, factory);
+    const needed = places.filter(({ isNeeded }) => isNeeded);
+    const placed = (key: string, path: string) => change({ places: { ...draft.places, [key]: path } });
+    const obstacle = saved === null ? undefined : obstacleInWords(saved, factories?.find(({ id }) => id === saved.factoryId)?.inputFields ?? []);
     const notice = deleted
       ? "This webhook was deleted while the form was open. You can create it again from what is here, with a new address and secret."
       : changedSince
         ? "This webhook was changed while the form was open. What you leave alone here stays as it is there."
-        : undefined;
+        : obstacle && `${obstacle.text}. Every call is refused until that is put right.`;
     // What is wrong with a condition is said at it.
     const lacks = factories === null ? "The factories are still loading" : answer.ok || answer.about === "conditions" ? undefined : answer.message;
 
@@ -239,8 +283,15 @@ export const WebhookForm = Html.component({
               Input(h, { class: controlClass, props: { value: name }, onUpdate: ({ value }) => change({ name: value }) }),
             ),
           ),
+          Places(h, {
+            label: "Where a call has what a run needs",
+            text: `Name each part of the call ${NAMING}. A call without it is refused.`,
+            places: needed,
+            onChange: placed,
+          }),
           Conditions(h, {
             conditions: draft.conditions,
+            isNamingSaid: needed.length > 0,
             onChange: (conditions) => change({ conditions }),
             onAdd: Message.AddedCondition(),
             onRemove: (index) => Message.RemovedCondition({ index }),
@@ -249,27 +300,35 @@ export const WebhookForm = Html.component({
             h,
             {
               label: "More options",
-              summary: webhookRestInWords(draft, { armName: armName(arms, { factoryId, armId: draft.armId }), isNew }),
+              summary: webhookRestInWords(draft, { armName: armName(arms, { factoryId, armId: draft.armId }), isNew, factory }),
               open: restOpen,
               onToggle: ({ open }) => Message.ToggledRest({ open }),
             },
-            h.div.class("grid gap-4 sm:grid-cols-2").children(
-              QueueField(h, { queues: lastLoaded(h.queries.queues), queueId: draft.queueId, onPick: (queueId) => change({ queueId }) }),
-              ArmField(h, { arms, factoryId, armId: draft.armId, onPick: (armId) => change({ armId }) }),
-              ...(isNew
-                ? [
-                    LabelledField(
-                      h,
-                      { label: "Header of the signature", hint: "GitHub sends X-Hub-Signature-256" },
-                      Input(h, { class: cn(controlClass, "font-mono"), props: { value: draft.signatureHeader }, onUpdate: ({ value }) => change({ signatureHeader: value }) }).attrs({ placeholder: HEADERS.signatureHeader, spellcheck: "false" }),
-                    ),
-                    LabelledField(
-                      h,
-                      { label: "Header of the call's number", hint: "By which a call that comes twice is known. GitHub sends X-GitHub-Delivery" },
-                      Input(h, { class: cn(controlClass, "font-mono"), props: { value: draft.idempotencyHeader }, onUpdate: ({ value }) => change({ idempotencyHeader: value }) }).attrs({ placeholder: HEADERS.idempotencyHeader, spellcheck: "false" }),
-                    ),
-                  ]
-                : []),
+            h.div.class("space-y-5").children(
+              h.div.class("grid gap-4 sm:grid-cols-2").children(
+                QueueField(h, { queues: lastLoaded(h.queries.queues), queueId: draft.queueId, onPick: (queueId) => change({ queueId }) }),
+                ArmField(h, { arms, factoryId, armId: draft.armId, onPick: (armId) => change({ armId }) }),
+                ...(isNew
+                  ? [
+                      LabelledField(
+                        h,
+                        { label: "Header of the signature", hint: "GitHub sends X-Hub-Signature-256" },
+                        Input(h, { class: cn(controlClass, "font-mono"), props: { value: draft.signatureHeader }, onUpdate: ({ value }) => change({ signatureHeader: value }) }).attrs({ placeholder: HEADERS.signatureHeader, ...AS_TYPED }),
+                      ),
+                      LabelledField(
+                        h,
+                        { label: "Header of the call's number", hint: "By which a call that comes twice is known. GitHub sends X-GitHub-Delivery" },
+                        Input(h, { class: cn(controlClass, "font-mono"), props: { value: draft.idempotencyHeader }, onUpdate: ({ value }) => change({ idempotencyHeader: value }) }).attrs({ placeholder: HEADERS.idempotencyHeader, ...AS_TYPED }),
+                      ),
+                    ]
+                  : []),
+              ),
+              Places(h, {
+                label: "Where a call has the rest",
+                text: "A run can do without these. Nothing is read for one that is left empty.",
+                places: places.filter(({ isNeeded }) => !isNeeded),
+                onChange: placed,
+              }),
             ),
           ),
         ),
