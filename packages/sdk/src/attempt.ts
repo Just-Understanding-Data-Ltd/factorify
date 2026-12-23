@@ -530,7 +530,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         sessionId,
         ...(agents.length > 0 ? { agents } : {}),
         artifact,
-        ...(Exit.isSuccess(exit) && refs.length > 0 ? { refs } : {}),
+        ...(outcome.ok && refs.length > 0 ? { refs } : {}),
         score: verdict?.score,
         blockers: verdict?.blockers,
       });

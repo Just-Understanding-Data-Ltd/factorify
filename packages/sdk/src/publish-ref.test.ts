@@ -74,9 +74,13 @@ describe("publishRef in SDK steps", () => {
     }
   });
 
-  it("keeps none of a step that fails after it", async () => {
+  // @spec INV-WF-066
+  it("keeps none of a step that fails after it, also when only its value is too large", async () => {
     const test = await publishing([ARTICLE], new StepError({ signature: "boom", message: "failed after publishing" }));
     expect(test.entries()[0]).toMatchObject({ outcome: { ok: false, error: { signature: "boom" } } });
     expect(test.entries()[0]?.refs).toBeUndefined();
+    const tooLarge = await publishing([ARTICLE], Effect.succeed("x".repeat(300_000)));
+    expect(tooLarge.entries()[0]).toMatchObject({ outcome: { ok: false, error: { signature: "value_too_large" } } });
+    expect(tooLarge.entries()[0]?.refs).toBeUndefined();
   });
 });
