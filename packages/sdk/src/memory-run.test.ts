@@ -10,7 +10,7 @@ const openTrial = (rule?: ApprovalRule) =>
       claim: Effect.sync(memory.claim),
       status: Effect.sync(memory.status),
       passTime: (ms) => Effect.sync(() => memory.passTime(ms)),
-      signal: (name, value) => Effect.sync(() => memory.answer(name, { ok: true, value })),
+      signal: (name, value) => Effect.sync(() => memory.signal(name, value)),
       approve: (review) => Effect.sync(() => memory.answer(review, { ok: true, value: { by: "ann", automatic: false } })),
       sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
       rerun: Effect.sync(memory.rerun),

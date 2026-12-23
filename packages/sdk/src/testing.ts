@@ -197,7 +197,7 @@ export const testWorkflow = <I, O>(workflow: Workflow<I, O>, options: TestOption
         memory.entries().some((entry) => entry.name === to && entry.outcome)
           ? after(() => memory.rewind(to, note, more))
           : Effect.die(`The run cannot go back to "${to}", which has not finished`),
-      signal: (name, value) => after(() => memory.answer(name, { ok: true, value })),
+      signal: (name, value) => after(() => memory.signal(name, value)),
       finishChild: (name, value) => answer(name, { ok: true, value }),
       failChild: (name, error) => answer(name, { ok: false, error }),
       passTime: (duration) => after(() => memory.passTime(duration)),

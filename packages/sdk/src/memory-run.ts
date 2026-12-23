@@ -67,6 +67,8 @@ export interface MemoryRun {
   readonly forgotten: () => ReadonlyArray<Readonly<MemoryEntry>>;
   /** Answer a review, a signal or a child run. A signal may come before the workflow asks for it. */
   readonly answer: (name: string, outcome: EntryOutcome) => void;
+  /** Send a signal as a person does: a review or a child run of that name does not take it. */
+  readonly signal: (name: string, value: Schema.Json) => void;
   readonly passTime: (duration: Duration.Input) => void;
   readonly rewind: (to: string, note: string, more?: Omit<Remarks, "note">) => void;
   /** Queue a failed run again, without what failed. */
@@ -119,6 +121,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   /** Queue the run again without these entries, nor what an ended run failed at or left unfinished. */
   const again = (which: (entry: MemoryEntry) => boolean) => {
     const failed = status === "failed" || status === "cancelled";
+    // An operator gives the run its tries again. A reviewer who sends it back does not.
+    const underReview = status === "waiting" && waitingFor.some((name) => entries.get(name)?.kind === "review");
     for (const [name, entry] of entries) {
       const undone = entry.outcome ? failed && !entry.outcome.ok : failed || status === "completed";
       if (!undone && !which(entry)) continue;
@@ -126,7 +130,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       entries.delete(name);
     }
     ended = undefined;
-    failures = 0;
+    if (!underReview) failures = 0;
     cancelling = false;
     status = "queued";
   };
@@ -240,7 +244,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         leased(() => {
           const asked = entries.get(wait.name);
           if (asked && asked.kind !== wait.kind) return refuse(`"${wait.name}" is already a ${asked.kind}`);
-          if (wait.kind === "timer" && !(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {
+          if (!asked && wait.kind === "timer" && !(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {
             return refuse(`Timer "${wait.name}" lasts ${wait.durationMs} ms; use 0 to ${MAX_TIMER_MS}`);
           }
           const entry = asked ?? started(wait.name, wait.kind, wait);
@@ -283,6 +287,13 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     };
   };
 
+  const answer = (name: string, outcome: EntryOutcome, onlyA?: EntryKind) => {
+    const entry = entries.get(name);
+    if (entry && !entry.outcome && (onlyA ?? entry.kind) === entry.kind) finish(entry, outcome);
+    else sent.set(name, [...(sent.get(name) ?? []), outcome]);
+    wake();
+  };
+
   return {
     claim,
     status: () => status,
@@ -290,12 +301,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     outcome: () => ended,
     entries: () => [...entries.values()],
     forgotten: () => forgotten,
-    answer: (name, outcome) => {
-      const entry = entries.get(name);
-      if (entry && !entry.outcome) finish(entry, outcome);
-      else sent.set(name, [...(sent.get(name) ?? []), outcome]);
-      wake();
-    },
+    answer,
+    signal: (name, value) => answer(name, { ok: true, value }, "signal"),
     passTime: (duration) => {
       now += Duration.toMillis(duration);
       ringTimers();

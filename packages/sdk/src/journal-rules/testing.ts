@@ -209,6 +209,13 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         yield* done(run, noteName("film", `job-${attempt}`));
       }
       same(yield* failForNow(yield* trial.claim, "film"), "continue");
+      const reviewed = yield* open();
+      yield* done(yield* reviewed.claim, "draft");
+      // The one that finished the draft died, so this is the second of three.
+      yield* putDown(yield* reviewed.claim, "ok");
+      yield* reviewed.sendBack("ok", "draft", "again");
+      same(yield* failForNow(yield* reviewed.claim, "draft"), "retry", "sent back by a reviewer");
+      same(yield* failForNow(yield* reviewed.claim, "draft"), "continue", "sent back by a reviewer");
     }),
   },
   {
@@ -297,6 +304,8 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same(yield* run.askWait(timer("now", 0)), { state: "ready", outcome: ok() });
       for (const ms of [-1, Number.NaN, MAX_TIMER_MS + 1]) same(yield* refusal(run.askWait(timer("bad", ms))), "refused", String(ms));
       same(yield* run.askWait(timer("nap", 60_000)), { state: "waiting" });
+      // One that is under way keeps its time.
+      same(yield* run.askWait(timer("nap", -1)), { state: "waiting" });
       yield* waitFor(run, "nap");
       yield* trial.passTime(50_000);
       same(yield* trial.status, "waiting");
@@ -326,6 +335,9 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       same(yield* trial.status, "running");
       yield* waitFor(again, "last");
       same(yield* trial.status, "queued");
+      yield* putDown(yield* trial.claim, "ok");
+      yield* trial.signal("ok", "no answer to a review");
+      same(yield* trial.status, "waiting");
     }),
   },
   {
