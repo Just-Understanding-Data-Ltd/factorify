@@ -115,7 +115,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     const { srv, base } = await boot({ dir, workerBearerToken: "tok" });
     const longAgo = new Date(Date.now() - 120_000).toISOString();
     srv.db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(longAgo);
-    await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, now: new Date() }));
+    await Effect.runPromise(srv.dispatch.reclaimStaleWorkers({ ttlSec: 90, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, now: new Date() }));
 
     const worker2 = articleWorker(base, "w2", "tok");
     await worker2.register();
@@ -129,7 +129,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       body: JSON.stringify({ runId: "paid", attempt: 1, name: "cut", kind: "step" }),
     });
     expect(late.status).toBe(409);
-    expect((await Effect.runPromise(srv.execRepo.getRun("paid")))?.cost_millicents).toBe(1500);
+    expect((await Effect.runPromise(srv.dispatch.getRun("paid")))?.cost_millicents).toBe(1500);
   });
 
   it("enforces atomic single-winner concurrent claim, stale worker 90s reclaim, draining guard, path traversal 400, and Range 206/416", async () => {
@@ -154,7 +154,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     // Force winning worker stale (>90s ago) and trigger reclaim -> run returns to queued!
     const staleTs = new Date(Date.now() - 120_000).toISOString();
     srv.db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(staleTs);
-    const reclaimed = await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: defaultFactorifyConfig.retry, now: new Date() }));
+    const reclaimed = await Effect.runPromise(srv.dispatch.reclaimStaleWorkers({ ttlSec: 90, retry: defaultFactorifyConfig.retry, now: new Date() }));
     expect(reclaimed.reclaimedRuns).toBe(1);
     expect(reclaimed.offlineWorkers).toHaveLength(2);
 

@@ -13,17 +13,17 @@ const DEFAULT_QUEUE = "default";
 const FLAGS = { kind: "kind", max_concurrency: "maxConcurrency", spend_cap_millicents: "spendCapMillicents" } as const;
 
 /** Add the queues that config.toml has and the database does not. */
-export const createConfiguredQueues = Effect.fnUntraced(function* ({ configStore, db, execRepo }: Pick<ControlPlaneDeps, "configStore" | "db" | "execRepo">) {
+export const createConfiguredQueues = Effect.fnUntraced(function* ({ configStore, db, dispatch }: Pick<ControlPlaneDeps, "configStore" | "db" | "dispatch">) {
   for (const queue of configStore.getConfig().queues) {
-    if ((yield* execRepo.getQueue(queue.id)) === undefined) yield* execRepo.createOrUpdateQueue(queue);
+    if ((yield* dispatch.getQueue(queue.id)) === undefined) yield* dispatch.createOrUpdateQueue(queue);
   }
   yield* inTransaction(db.orm, (tx) => ensureIntakeQueue(tx, { id: DEFAULT_QUEUE, updatedAt: new Date().toISOString() }));
 });
 
 /** All that config.toml says and that does nothing, by line: also what a queue does otherwise than its block says. */
-export const configWarnings = Effect.fnUntraced(function* ({ configStore, execRepo }: Pick<ControlPlaneDeps, "configStore" | "execRepo">) {
+export const configWarnings = Effect.fnUntraced(function* ({ configStore, dispatch }: Pick<ControlPlaneDeps, "configStore" | "dispatch">) {
   const { config, warnings, queueSettings } = configStore.getReading();
-  const queues = yield* execRepo.listQueues(queueRules(config));
+  const queues = yield* dispatch.listQueues(queueRules(config));
   const overruled = queueSettings.flatMap(({ queueId, key, value, line }): ReadonlyArray<ConfigWarning> => {
     const queue = queues.find(({ id }) => id === queueId);
     if (queue === undefined || value === null || queue[key] === value) return [];

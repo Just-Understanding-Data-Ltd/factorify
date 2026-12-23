@@ -78,7 +78,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     const trigAuto = await fetch(`${base}/v1/schedules/${schedAuto.schedule.id}/trigger`, { method: "POST" });
     expect(trigAuto.status).toBe(200);
     const trigAutoJson = await readJson(trigAuto, ScheduleTriggered);
-    const runRow = await Effect.runPromise(srv.execRepo.getRun(must(trigAutoJson.createdRunIds[0], "a triggered run")));
+    const runRow = await Effect.runPromise(srv.dispatch.getRun(must(trigAutoJson.createdRunIds[0], "a triggered run")));
     expect(runRow?.arm_id).toBe(armJson.arm.id);
     const manifest = Schema.decodeUnknownSync(
       Schema.fromJsonString(
@@ -135,7 +135,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     expect(createdRunIds.length).toBe(6);
     const arms = new Map<string, number>();
     for (const id of createdRunIds) {
-      const { arm_id } = must(await Effect.runPromise(srv.execRepo.getRun(id)), `run ${id}`);
+      const { arm_id } = must(await Effect.runPromise(srv.dispatch.getRun(id)), `run ${id}`);
       arms.set(arm_id, (arms.get(arm_id) ?? 0) + 1);
     }
     // The share floor gives every fresh arm a run before sampling takes over.

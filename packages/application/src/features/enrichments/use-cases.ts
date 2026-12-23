@@ -10,16 +10,16 @@ const MAX_TAGS = 100;
 
 export const listRunEnrichments = useCase({
   ...contract.listRunEnrichments,
-  deps: ["enrichmentRepo"],
-  run: (deps, { runId }) => deps.enrichmentRepo.listForRun(runId).pipe(Effect.map((enrichments) => ({ runId, enrichments }))),
+  deps: ["runEnrichments"],
+  run: (deps, { runId }) => deps.runEnrichments.listForRun(runId).pipe(Effect.map((enrichments) => ({ runId, enrichments }))),
 });
 
 export const upsertRunEnrichment = useCase({
   ...contract.upsertRunEnrichment,
-  deps: ["execRepo", "enrichmentRepo", "instrumentation"],
+  deps: ["dispatch", "runEnrichments", "instrumentation"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* deps.execRepo.requireRun(runId);
+      const run = yield* deps.dispatch.requireRun(runId);
       if (input.tags && input.tags.length > MAX_TAGS) return yield* refuse("bad_request", `tags exceeds maximum of ${MAX_TAGS} items`);
       if (input.itemsJson !== undefined && !Option.exists(decodeJson(input.itemsJson), Array.isArray)) {
         return yield* refuse("bad_request", "itemsJson must be a valid JSON array");
@@ -27,7 +27,7 @@ export const upsertRunEnrichment = useCase({
       if (input.featuresJson !== undefined && !Option.exists(decodeJson(input.featuresJson), isJsonObject)) {
         return yield* refuse("bad_request", "featuresJson must be a valid JSON object");
       }
-      const out = yield* deps.enrichmentRepo.upsertForRun({ runId, factoryId: run.factory_id, input });
+      const out = yield* deps.runEnrichments.upsertForRun({ runId, factoryId: run.factory_id, input });
       yield* deps.instrumentation.emit({
         eventType: "run_enriched",
         actor: "enricher",

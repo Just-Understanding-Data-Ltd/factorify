@@ -41,7 +41,7 @@ const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: 
   });
 
 const queue = Effect.fnUntraced(function* (
-  { execRepo }: Pick<ControlPlaneDeps, "execRepo">,
+  { dispatch }: Pick<ControlPlaneDeps, "dispatch">,
   queueId: string,
   refusal: NonNullable<ClaimExplanation["queue"]>,
   config: FactorifyConfig,
@@ -59,7 +59,7 @@ const queue = Effect.fnUntraced(function* (
       return spentQueue(its, queueId, refusal, now);
     case "full": {
       const rules = queueRules(config);
-      const row = (yield* execRepo.listQueues(rules)).find(({ id }) => id === queueId);
+      const row = (yield* dispatch.listQueues(rules)).find(({ id }) => id === queueId);
       const slowed = row && whySlowed(row, rules.repeatedFailures);
       if (slowed) return { code: "queue_slowed", text: `${its} takes one run at a time, and one runs now: ${slowed}`, todo: WHY_THEY_FAIL } satisfies Finding;
       const lowered = row?.last_signal ? `, and was last lowered by ${loweredBy(row.last_signal)}` : "";
@@ -125,14 +125,14 @@ const handedBack = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow) =>
 
 /** Everything that keeps a queued run from being claimed now. */
 export const queuedRun = Effect.fnUntraced(function* (
-  deps: Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo">,
+  deps: Pick<ControlPlaneDeps, "db" | "configStore" | "dispatch">,
   run: FactoryRunRow,
   registered: ReadonlyArray<Worker>,
   now: number,
 ) {
   const config = deps.configStore.getConfig();
   const asking = registered.filter(({ status }) => status !== "offline").map(({ worker_id }) => worker_id);
-  const why = yield* deps.execRepo.explainClaim(run, asking, { ...claimLimits(config), now: new Date(now) });
+  const why = yield* deps.dispatch.explainClaim(run, asking, { ...claimLimits(config), now: new Date(now) });
   if (why.workflow === undefined) {
     const todo = `Queue its input again, and cancel this one: pnpm factorify cancel ${run.id}`;
     return [{ code: "made_of_stages", text: "It was made of stages, from before workflows. Nothing can carry it out any more.", todo }] satisfies ReadonlyArray<Finding>;

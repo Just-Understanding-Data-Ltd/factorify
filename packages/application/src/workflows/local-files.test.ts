@@ -84,7 +84,7 @@ describe("moving finished files to R2", () => {
     t.addFile("passed/attachments/att_1-frame.png");
     const started = daysAgo(9);
     openAttempt(t.db.orm, { runId: "passed", attempt: 1, workerId: "w1", stageId: "draw", at: started });
-    await Effect.runPromise(t.deps.enrichmentRepo.upsertForRun({ runId: "passed", factoryId: "f1", input: { enricherId: "core-media-probe", itemsJson: '[{"filename":"slide.png"}]' } }));
+    await Effect.runPromise(t.deps.runEnrichments.upsertForRun({ runId: "passed", factoryId: "f1", input: { enricherId: "core-media-probe", itemsJson: '[{"filename":"slide.png"}]' } }));
     t.addFile("passed/attempt-1/slide.png", "a slide", false);
     t.db.raw.prepare(`UPDATE factory_runs SET final_artifact_uri = ?, final_artifact_sha256 = ? WHERE id = 'passed'`).run(t.uris()[0] ?? "", sha256Hex("passed/attempt-1/post.md"));
 

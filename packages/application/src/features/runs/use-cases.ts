@@ -26,7 +26,7 @@ const groupActivitiesByStage = (
 export const getRun = useCase({
   ...contract.getRun,
   deps: [
-    "execRepo",
+    "dispatch",
     "runMetrics",
     "agentSessions",
     "runSpans",
@@ -37,7 +37,7 @@ export const getRun = useCase({
   ],
   run: (deps, { runId }) =>
     Effect.gen(function* () {
-      const run = yield* deps.execRepo.requireRun(runId);
+      const run = yield* deps.dispatch.requireRun(runId);
       const artifacts = yield* deps.runArtifacts.listForRun(runId);
       const metrics = yield* deps.runMetrics.listForRun(runId);
       const sessions = yield* deps.agentSessions.list(runId);
@@ -53,7 +53,7 @@ export const getRun = useCase({
 export const getRunHierarchy = useCase({
   ...contract.getRunHierarchy,
   deps: [
-    "execRepo",
+    "dispatch",
     "agentSessions",
     "workflowViews",
     "runSpans",
@@ -64,7 +64,7 @@ export const getRunHierarchy = useCase({
   ],
   run: (deps, { runId, eventLimit, sessionId }) =>
     Effect.gen(function* () {
-      const run = yield* deps.execRepo.requireRun(runId);
+      const run = yield* deps.dispatch.requireRun(runId);
       const limit = Math.max(10, Math.min(1000, eventLimit));
       const filter = { sessionId };
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
@@ -103,9 +103,9 @@ export const getRunHierarchy = useCase({
 
 export const listRunEntries = useCase({
   ...contract.listRunEntries,
-  deps: ["execRepo", "workflow"],
+  deps: ["dispatch", "workflow"],
   run: (deps, { runId }) =>
-    deps.execRepo.requireRun(runId).pipe(
+    deps.dispatch.requireRun(runId).pipe(
       Effect.andThen(deps.workflow.listEntriesForRun(runId)),
       Effect.map((entries) => ({ entries })),
     ),
@@ -128,13 +128,13 @@ export const reviewRun = useCase({
 
 export const diagnoseRun = useCase({
   ...contract.diagnoseRun,
-  deps: ["db", "configStore", "execRepo", "workerRegistry", "instrumentation"],
-  run: (deps, { runId }) => deps.execRepo.requireRun(runId).pipe(Effect.flatMap((run) => diagnose(deps, run))),
+  deps: ["db", "configStore", "dispatch", "workerRegistry", "instrumentation"],
+  run: (deps, { runId }) => deps.dispatch.requireRun(runId).pipe(Effect.flatMap((run) => diagnose(deps, run))),
 });
 
 export const listWaitingReviews = useCase({
   ...contract.listWaitingReviews,
-  deps: ["db", "execRepo", "workflow"],
+  deps: ["db", "dispatch", "workflow"],
   run: (deps, { factoryId }) => waitingReviews(deps, factoryId),
 });
 
@@ -156,10 +156,10 @@ export const listRunActivities = useCase({
 
 export const listRunAttachments = useCase({
   ...contract.listRunAttachments,
-  deps: ["execRepo", "runHierarchy"],
+  deps: ["dispatch", "runHierarchy"],
   run: (deps, { runId }) =>
     Effect.gen(function* () {
-      yield* deps.execRepo.requireRun(runId);
+      yield* deps.dispatch.requireRun(runId);
       const rows = yield* deps.runHierarchy.listAttachments(runId);
       return {
         runId,
@@ -183,12 +183,12 @@ export const listRunAttachments = useCase({
  * must exist before any of it is read or stored.
  */
 export const uploadRunAttachment = (
-  deps: Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "instrumentation" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "dispatch" | "runArtifacts" | "instrumentation" | "artifactsRoot" | "r2Config">,
   runId: string,
   read: Effect.Effect<{ readonly originalFilename: string; readonly mimeType: string; readonly body: Buffer }, ControlPlaneError>,
 ) =>
   Effect.gen(function* () {
-    const run = yield* deps.execRepo.requireRun(runId);
+    const run = yield* deps.dispatch.requireRun(runId);
     const { originalFilename, mimeType, body } = yield* read;
     const artifactId = newHexId("art");
     const filename = `${newHexId("att")}-${originalFilename}`;

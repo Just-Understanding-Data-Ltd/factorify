@@ -69,7 +69,7 @@ const addRun = (
   });
 
 const claim = async (t: UseCaseTestDeps, workerId: string, now: Date = T0) =>
-  (await run(t.deps.execRepo.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now }))).claimed?.job ??
+  (await run(t.deps.dispatch.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now }))).claimed?.job ??
   null;
 
 const lease = (t: UseCaseTestDeps, runId: string) =>
@@ -99,7 +99,7 @@ const attemptEvents = (t: UseCaseTestDeps, runId: string) =>
   ).map((event) => ({ workerId: event.worker_id, ...decodePayload(event.payload_json) }));
 
 const reclaim = (t: UseCaseTestDeps, now: Date) =>
-  run(t.deps.execRepo.reclaimStaleWorkers({ ttlSec: 3600, retry, now }));
+  run(t.deps.dispatch.reclaimStaleWorkers({ ttlSec: 3600, retry, now }));
 
 /** Worker w1 claims the next run and loses its lease, `times` times over, each well after the backoff. */
 const loseLeases = async (t: UseCaseTestDeps, times: number) => {
@@ -126,7 +126,7 @@ describe("lease renewal", () => {
     addRun(t, "run_a");
     expect((await claim(t, "w1"))?.id).toBe("run_a");
     const renew = async (now: Date, attempt = 1) =>
-      (await run(t.deps.execRepo.renewLease("w1", { runId: "run_a", attempt, leaseTtlSec: 90, now }))).renewed;
+      (await run(t.deps.dispatch.renewLease("w1", { runId: "run_a", attempt, leaseTtlSec: 90, now }))).renewed;
 
     expect(await renew(at(89))).toBe(true);
     expect(lease(t, "run_a").lease_expires_at).toBe(at(179).toISOString());
@@ -225,7 +225,7 @@ describe("claim filters", () => {
 
     await claim(t, "w1", at(200));
     const renewed = async (attempt: number) =>
-      (await run(t.deps.execRepo.renewLease("w1", { runId: "run_a", attempt, leaseTtlSec: 90, now: at(210) }))).renewed;
+      (await run(t.deps.dispatch.renewLease("w1", { runId: "run_a", attempt, leaseTtlSec: 90, now: at(210) }))).renewed;
     expect([await renewed(1), await renewed(3), await renewed(2)]).toEqual([false, false, true]);
   });
 
@@ -276,9 +276,9 @@ describe("claim filters", () => {
   it("skips a queue whose billed spend since UTC midnight reached its cap; no cap is no limit and a cap of 0 admits nothing", async () => {
     const t = await setup();
     await register(t, "w1");
-    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-capped", kind: "intake", maxConcurrency: 4, spendCapMillicents: 1000 }));
-    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-zero", kind: "intake", maxConcurrency: 4, spendCapMillicents: 0 }));
-    await run(t.deps.execRepo.createOrUpdateQueue({ id: "q-yesterday", kind: "intake", maxConcurrency: 4, spendCapMillicents: 1000 }));
+    await run(t.deps.dispatch.createOrUpdateQueue({ id: "q-capped", kind: "intake", maxConcurrency: 4, spendCapMillicents: 1000 }));
+    await run(t.deps.dispatch.createOrUpdateQueue({ id: "q-zero", kind: "intake", maxConcurrency: 4, spendCapMillicents: 0 }));
+    await run(t.deps.dispatch.createOrUpdateQueue({ id: "q-yesterday", kind: "intake", maxConcurrency: 4, spendCapMillicents: 1000 }));
     addRun(t, "run_capped", { queue: "q-capped", createdAt: "2026-12-21T06:00:00.000Z" });
     addRun(t, "run_zero", { queue: "q-zero", createdAt: "2026-12-21T07:00:00.000Z" });
     addRun(t, "run_yesterday", { queue: "q-yesterday", createdAt: "2026-12-21T08:00:00.000Z" });
@@ -301,12 +301,12 @@ describe("claim filters", () => {
 describe("why a queued run is not claimed", () => {
   const limits = { dailySpendCapMillicents: 1_000, queueRules: queueRules(defaultFactorifyConfig) };
   const explain = async (t: UseCaseTestDeps, runId = "run_a", now: Date = T0) => {
-    const row = must(await run(t.deps.execRepo.getRun(runId)), "the run");
+    const row = must(await run(t.deps.dispatch.getRun(runId)), "the run");
     const workers = await run(t.deps.workerRegistry.list());
-    return run(t.deps.execRepo.explainClaim(row, workers.map(({ worker_id }) => worker_id), { ...limits, now }));
+    return run(t.deps.dispatch.explainClaim(row, workers.map(({ worker_id }) => worker_id), { ...limits, now }));
   };
   const claimed = async (t: UseCaseTestDeps, now: Date = T0) =>
-    (await run(t.deps.execRepo.claimNextRun("w1", { ...limits, leaseTtlSec: 90, now }))).claimed?.job.id;
+    (await run(t.deps.dispatch.claimNextRun("w1", { ...limits, leaseTtlSec: 90, now }))).claimed?.job.id;
   const set = (t: UseCaseTestDeps, sql: string) => t.db.raw.exec(sql);
   const nothing = {
     retryAt: undefined,
@@ -397,7 +397,7 @@ describe("why a queued run is not claimed", () => {
     const t = await setup();
     await register(t, "w1", ["render"]);
     await register(t, "w2", ["render", "gpu"]);
-    const unserved = async (...workerIds: ReadonlyArray<string>) => run(t.deps.execRepo.unservedRuns(workerIds));
+    const unserved = async (...workerIds: ReadonlyArray<string>) => run(t.deps.dispatch.unservedRuns(workerIds));
     addRun(t, "run_a");
     addRun(t, "run_b", { needs: ["gpu", "render", "editor"] });
     addRun(t, "run_c", { needs: ["editor", "gpu"], createdAt: "2026-12-21T07:00:00.000Z" });
@@ -455,7 +455,7 @@ describe("retry backoff", () => {
     for (let stop = 1; stop <= stops; stop += 1) {
       await register(t, "w1");
       expect((await claim(t, "w1", at(stop)))?.attempts).toBe(stop);
-      expect(await run(t.deps.execRepo.deregisterWorker("w1", retry, at(stop)))).toMatchObject({ requeued: 1, deadLettered: 0 });
+      expect(await run(t.deps.dispatch.deregisterWorker("w1", retry, at(stop)))).toMatchObject({ requeued: 1, deadLettered: 0 });
       expect(lease(t, "run_a")).toMatchObject({ status: "queued", not_before: null, leased_by_worker: null });
     }
     expect(attemptsUsed(t.db.orm, "run_a", { at: at(stops).toISOString() })).toEqual({ used: 0, made: 0 });
@@ -504,7 +504,7 @@ describe("attempt records", () => {
     await reclaim(t, at(91));
     await claim(t, "w2", at(200));
     // Deregistration: attempt 2 is released, and the run is queued again at once.
-    await run(t.deps.execRepo.deregisterWorker("w2", retry, at(210)));
+    await run(t.deps.dispatch.deregisterWorker("w2", retry, at(210)));
     await claim(t, "w1", at(220));
 
     expect(attemptRecords(t, "run_a").map((r) => [r.attempt, r.status, r.worker_id, r.output_json])).toEqual([
@@ -585,7 +585,7 @@ describe("cancel requests on a released lease", () => {
     }
 
     // The workers vanish: w2 deregisters, then the reaper finds the other lease expired.
-    const released = await run(t.deps.execRepo.deregisterWorker("w2", retry, at(20)));
+    const released = await run(t.deps.dispatch.deregisterWorker("w2", retry, at(20)));
     expect(released).toMatchObject({ requeued: 0, deadLettered: 0, cancelled: 1 });
     const reclaimed = await reclaim(t, at(91));
     expect(reclaimed).toMatchObject({ reclaimedRuns: 0, deadLetteredRuns: 0, cancelledRuns: 1 });

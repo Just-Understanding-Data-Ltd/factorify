@@ -15,12 +15,12 @@ export const waysBack = (
 });
 
 /** The reviews that wait, the longest first. */
-export const waitingReviews = Effect.fnUntraced(function* (deps: Pick<ControlPlaneDeps, "db" | "execRepo" | "workflow">, factoryId: string | undefined) {
+export const waitingReviews = Effect.fnUntraced(function* (deps: Pick<ControlPlaneDeps, "db" | "dispatch" | "workflow">, factoryId: string | undefined) {
   const gates = (yield* deps.workflow.listPendingApprovals()).filter((gate) => factoryId === undefined || gate.factory_id === factoryId);
   const reviews = yield* Effect.forEach(
     gates,
     Effect.fnUntraced(function* ({ id: approvalId, run_id: runId, factory_id, gate_id: review, created_at: since }) {
-      const run = yield* deps.execRepo.getRun(runId);
+      const run = yield* deps.dispatch.getRun(runId);
       // A run that went on without its answer takes none any more.
       if (run?.status !== "waiting-human-review") return [];
       const { places: steps, target } = yield* attempt("read where a review sends its run", () => waysBack(review, liveEntries(deps.db.orm, runId)));

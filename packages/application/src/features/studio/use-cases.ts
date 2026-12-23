@@ -10,7 +10,7 @@ import * as contract from "./contract";
 
 export const getConfig = useCase({
   ...contract.getConfig,
-  deps: ["configStore", "execRepo"],
+  deps: ["configStore", "dispatch"],
   run: (deps) =>
     configWarnings(deps).pipe(
       Effect.map((warnings) => {

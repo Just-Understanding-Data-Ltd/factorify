@@ -20,7 +20,7 @@ describe("arm config reaches the run", () => {
       )
       .run();
     const configOf = async (runId: string) =>
-      Schema.decodeUnknownSync(ManifestConfig)((await Effect.runPromise(srv.execRepo.getRun(runId)))?.manifest_json ?? "{}")
+      Schema.decodeUnknownSync(ManifestConfig)((await Effect.runPromise(srv.dispatch.getRun(runId)))?.manifest_json ?? "{}")
         .config;
 
     const push = await postJson(`${base}/v1/queues/default/push`, { factoryId: "arm-fac", armId: "eight-slides", items: [{ title: "Ratios", payloadJson: "{}" }] });

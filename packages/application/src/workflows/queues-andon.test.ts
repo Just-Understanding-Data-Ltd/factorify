@@ -476,8 +476,8 @@ describe("the queue of a push or a topic proposal", () => {
 
   it("is made when it is missing, and keeps its settings when it is there", async () => {
     const { deps } = await setup();
-    await run(deps.execRepo.createOrUpdateQueue({ id: "kept", ...settings }));
-    const before = await run(deps.execRepo.getQueue("kept"));
+    await run(deps.dispatch.createOrUpdateQueue({ id: "kept", ...settings }));
+    const before = await run(deps.dispatch.getQueue("kept"));
     vi.setSystemTime(T0 + 5_000);
     for (const queueId of ["kept", "pushed"]) {
       await run(deps.queueAndon.pushBatch(queueId, { factoryId: FACTORY, items: [{ title: `push ${queueId}`, payloadJson: "{}" }] }));
@@ -485,11 +485,11 @@ describe("the queue of a push or a topic proposal", () => {
     for (const queueId of ["kept", "proposed"]) {
       await run(proposeUniqueTopics(deps.db.orm, queueId, { factoryId: FACTORY, topics: [{ title: `topic ${queueId}`, payloadJson: "{}" }] }));
     }
-    expect(await run(deps.execRepo.getQueue("kept"))).toEqual(before);
+    expect(await run(deps.dispatch.getQueue("kept"))).toEqual(before);
     for (const queueId of ["pushed", "proposed"]) {
-      expect(await run(deps.execRepo.getQueue(queueId))).toMatchObject({ kind: "intake", status: "active", cwnd: 1, spend_cap_millicents: null });
+      expect(await run(deps.dispatch.getQueue(queueId))).toMatchObject({ kind: "intake", status: "active", cwnd: 1, spend_cap_millicents: null });
     }
-    expect(await run(deps.execRepo.getQueue("pushed"))).toMatchObject({ max_concurrency: 3 });
+    expect(await run(deps.dispatch.getQueue("pushed"))).toMatchObject({ max_concurrency: 3 });
   });
 
   it("is not made by a push that is refused, for its factory or for a run id that is taken", async () => {
@@ -499,7 +499,7 @@ describe("the queue of a push or a topic proposal", () => {
       deps.queueAndon.pushBatch("typo", { factoryId, items: [{ title: "new", payloadJson: "{}" }, { ...(runId ? { runId } : {}), title: "t", payloadJson: "{}" }] });
     expect(await failureOf(pushTo("no-such-factory"))).toMatchObject({ code: "bad_request" });
     expect(await failureOf(pushTo(FACTORY, "r1"))).toMatchObject({ code: "conflict" });
-    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
+    expect(await run(deps.dispatch.getQueue("typo"))).toBeUndefined();
     expect(runCount()).toBe(1);
   });
 
@@ -507,7 +507,7 @@ describe("the queue of a push or a topic proposal", () => {
     const { deps } = await setup();
     const refused = proposeUniqueTopics(deps.db.orm, "typo", { factoryId: "no-such-factory", topics: [{ title: "t", payloadJson: "{}" }] });
     expect(await failureOf(refused)).toMatchObject({ code: "bad_request" });
-    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
+    expect(await run(deps.dispatch.getQueue("typo"))).toBeUndefined();
   });
 });
 
@@ -520,7 +520,7 @@ describe("an input that cannot be read", () => {
       code: "bad_request",
       message: 'Item 2 ("Tea"): payloadJson must be a JSON object that can be read, such as {"topic":"tea"}. Nothing in this batch was queued',
     });
-    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
+    expect(await run(deps.dispatch.getQueue("typo"))).toBeUndefined();
     expect(runCount()).toBe(0);
   });
 

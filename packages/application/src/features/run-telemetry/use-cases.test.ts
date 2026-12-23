@@ -28,7 +28,7 @@ const decodeQuery = <I, E>(useCase: { readonly id: string; readonly input: Schem
 describe("a run's pass mark", () => {
   it("is the one the run was created with, 85 when its factory had no rubric, and its factory's for a run that has none of its own", async () => {
     const { db, deps, runId } = await setup();
-    const markOf = async () => (await run(deps.execRepo.getRun(runId)))?.pass_threshold;
+    const markOf = async () => (await run(deps.dispatch.getRun(runId)))?.pass_threshold;
     expect(await markOf()).toBe(85);
     db.raw
       .prepare(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb72', 'R', '1', 72, '[]', 'now')`)

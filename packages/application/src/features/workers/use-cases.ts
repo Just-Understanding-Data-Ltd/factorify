@@ -67,11 +67,11 @@ export const heartbeatWorker = useCase({
 
 export const renewWorkerLease = useCase({
   ...contract.renewWorkerLease,
-  deps: ["execRepo", "instrumentation", "configStore"],
+  deps: ["dispatch", "instrumentation", "configStore"],
   run: (deps, { workerId, ...input }) =>
     Effect.gen(function* () {
       const leaseTtlSec = clampLeaseTtlSec(input.leaseTtlSec ?? deps.configStore.getConfig().workers.leaseReclaimTtlSec);
-      const renewal = yield* deps.execRepo.renewLease(workerId, {
+      const renewal = yield* deps.dispatch.renewLease(workerId, {
         runId: input.runId,
         attempt: input.attempt,
         leaseTtlSec,
@@ -133,10 +133,10 @@ export const resumeWorker = useCase({
 
 export const deregisterWorker = useCase({
   ...contract.deregisterWorker,
-  deps: ["execRepo", "auditLog", "instrumentation", "bus", "configStore"],
+  deps: ["dispatch", "auditLog", "instrumentation", "bus", "configStore"],
   run: (deps, { workerId, instanceId }) =>
     Effect.gen(function* () {
-      const released = yield* deps.execRepo.deregisterWorker(workerId, deps.configStore.getConfig().retry, new Date(), instanceId);
+      const released = yield* deps.dispatch.deregisterWorker(workerId, deps.configStore.getConfig().retry, new Date(), instanceId);
       if (!released) return yield* nameTaken(workerId);
       // Each released run's transition and attempt events committed with the release.
       for (const event of released.events) deps.instrumentation.announce(event);
@@ -166,13 +166,13 @@ export const deregisterWorker = useCase({
 
 export const claimRun = useCase({
   ...contract.claimRun,
-  deps: ["execRepo", "instrumentation", "configStore"],
+  deps: ["dispatch", "instrumentation", "configStore"],
   run: (deps, { workerId, instanceId, available, noRoomFor = [] }) =>
     Effect.gen(function* () {
       const config = deps.configStore.getConfig();
       const { spend, workers } = config;
       const leaseTtlSec = clampLeaseTtlSec(workers.leaseReclaimTtlSec);
-      const { claimed, passedOver } = yield* deps.execRepo.claimNextRun(workerId, {
+      const { claimed, passedOver } = yield* deps.dispatch.claimNextRun(workerId, {
         leaseTtlSec,
         ...claimLimits(config),
         available,

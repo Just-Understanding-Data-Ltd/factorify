@@ -29,7 +29,7 @@ import { lastHeardFrom, nameOf, START_WORKER, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
 
-type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo" | "workerRegistry" | "instrumentation">;
+type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "dispatch" | "workerRegistry" | "instrumentation">;
 type Run = FactoryRunRow & { readonly pass_threshold: number };
 
 const sendCommand = (runId: string, signal: string): string => `pnpm factorify cp signals.send --runId ${runId} --signalName ${signal}`;
@@ -132,7 +132,7 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered
           return { code: "waits_for_signal", text: `${waited} the signal "${name}".`, todo, since } satisfies Finding;
         }
         case "child": {
-          const child = child_run_id === null ? undefined : yield* deps.execRepo.getRun(child_run_id);
+          const child = child_run_id === null ? undefined : yield* deps.dispatch.getRun(child_run_id);
           if (!child) return { code: "waits_for_child", text: `${waited} a child run, "${name}", that is gone.`, todo: `End it: pnpm factorify cancel ${run.id}`, since } satisfies Finding;
           const text = `${waited} its child run ${child.id} ("${child.title}"), which is ${child.status}.`;
           return { code: "waits_for_child", text, todo: `See what keeps that one: pnpm factorify diagnose ${child.id}`, since } satisfies Finding;

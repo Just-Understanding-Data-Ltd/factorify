@@ -86,7 +86,7 @@ describe("worker use cases", () => {
     const job = (await run(claimRun.run(deps, { workerId: "w1" }))).job;
     expect(job?.id).toBe("r1");
     const leaseSeconds = async () => {
-      const row = await run(deps.execRepo.getRun("r1"));
+      const row = await run(deps.dispatch.getRun("r1"));
       return (Date.parse(row?.lease_expires_at ?? "") - Date.now()) / 1000;
     };
     expect(await leaseSeconds()).toBeGreaterThan(1790);
@@ -97,7 +97,7 @@ describe("worker use cases", () => {
       ok: true,
       renewed: true,
       leaseTtlSec: 1800,
-      leaseExpiresAt: (await run(deps.execRepo.getRun("r1")))?.lease_expires_at,
+      leaseExpiresAt: (await run(deps.dispatch.getRun("r1")))?.lease_expires_at,
       cancelRequested: false,
     });
     expect(await leaseSeconds()).toBeGreaterThan(1790);
@@ -140,7 +140,7 @@ describe("worker use cases", () => {
     expect(events.map(({ type }) => type).slice(-2)).toEqual(["worker_resumed", "worker.resumed"]);
 
     const { retry } = deps.configStore.getConfig();
-    await run(deps.execRepo.reclaimStaleWorkers({ ttlSec: 60, retry, now: new Date(Date.now() + 3_600_000) }));
+    await run(deps.dispatch.reclaimStaleWorkers({ ttlSec: 60, retry, now: new Date(Date.now() + 3_600_000) }));
     expect(await run(resumeWorker.run(deps, { workerId: "w1", caller: "operator" }))).toEqual({ ok: true, status: "offline" });
   });
 
@@ -177,7 +177,7 @@ describe("queue use cases", () => {
     const { deps } = await setup();
     const out = await run(pushCsvToQueue.run(deps, { queueId: "default", factoryId: "example-editorial", csv: "title,angle\nRivers,maps\nMountains,\n" }));
     expect(out.enqueued).toHaveLength(2);
-    const run0 = await run(deps.execRepo.getRun(out.enqueued[0] ?? ""));
+    const run0 = await run(deps.dispatch.getRun(out.enqueued[0] ?? ""));
     expect(run0?.factory_id).toBe("example-editorial");
   });
 

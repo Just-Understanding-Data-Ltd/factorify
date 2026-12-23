@@ -54,7 +54,7 @@ type MaintenanceSweep = (deps: ControlPlaneDeps, now: Date) => Effect.Effect<voi
 const reclaimStaleWorkers: MaintenanceSweep = (deps, now) =>
   Effect.gen(function* () {
     const { workers, retry } = deps.configStore.getConfig();
-    const r = yield* deps.execRepo.reclaimStaleWorkers({ ttlSec: workers.leaseReclaimTtlSec, retry, now });
+    const r = yield* deps.dispatch.reclaimStaleWorkers({ ttlSec: workers.leaseReclaimTtlSec, retry, now });
     // Each released run's transition and attempt events committed with the reclaim.
     for (const event of r.events) deps.instrumentation.announce(event);
     if (r.offlineWorkers.length > 0 || r.reclaimedRuns > 0 || r.deadLetteredRuns > 0 || r.cancelledRuns > 0) {

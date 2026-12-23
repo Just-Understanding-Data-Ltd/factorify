@@ -7,11 +7,11 @@ import * as contract from "./contract";
 
 export const checkHealth = useCase({
   ...contract.checkHealth,
-  deps: ["execRepo", "configStore", "workerRegistry", "bus", "build"],
+  deps: ["dispatch", "configStore", "workerRegistry", "bus", "build"],
   run: (deps) =>
     Effect.gen(function* () {
       const workers = yield* deps.workerRegistry.list();
-      const queues = yield* deps.execRepo.listQueues(queueRules(deps.configStore.getConfig()));
+      const queues = yield* deps.dispatch.listQueues(queueRules(deps.configStore.getConfig()));
       return {
         ok: true as const,
         service: "factorify-control-plane",
@@ -27,7 +27,7 @@ export const checkHealth = useCase({
 
 export const diagnoseSystem = useCase({
   ...contract.diagnoseSystem,
-  deps: ["configStore", "execRepo", "workerRegistry", "instrumentation", "alerts", "runtimeMetrics", "build", "r2Config"],
+  deps: ["configStore", "dispatch", "workerRegistry", "instrumentation", "alerts", "runtimeMetrics", "build", "r2Config"],
   run: (deps) => diagnose(deps),
 });
 

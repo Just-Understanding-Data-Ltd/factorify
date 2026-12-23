@@ -24,7 +24,7 @@ import { type EventBus, makeResendNotifier } from "./platform/adapters";
 import { makeBackupRunner } from "./workflows/backup";
 import type { SecretsCipher } from "@factorify/runtime";
 import type { ConfigStore } from "./platform/config-store";
-import { makeExecutionRepo } from "./workflows/dispatch";
+import { makeDispatch } from "./workflows/dispatch";
 import type { SqliteDb } from "./platform/db/sqlite";
 import { makeInstrumentation } from "./platform/instrumentation";
 import { makeQueueAndonService } from "./workflows/queues-andon";
@@ -56,7 +56,7 @@ interface ControlPlaneResources {
 /** Every service the control plane's use cases and adapters run on, built over one database. */
 export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlPlaneDeps => {
   const { db, configStore, secretsCipher, bus, r2Config } = resources;
-  const execRepo = makeExecutionRepo(db);
+  const dispatch = makeDispatch(db);
   const auditLog = makeAuditLog(db.orm);
   const instrumentation = makeInstrumentation(db, bus);
   const queueAndon = makeQueueAndonService({
@@ -70,14 +70,14 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
   return {
     db,
     configStore,
-    execRepo,
+    dispatch,
     arms: makeArms(db.orm),
     factoryDefinitions: makeFactoryDefinitions(db.orm),
     rubrics: makeRubrics(db.orm),
     spendLedger: makeSpendLedger(db.orm),
     auditLog,
     runList: makeRunList(db.orm, PROPOSAL_FACTORY_ID),
-    enrichmentRepo: makeRunEnrichments(db.orm),
+    runEnrichments: makeRunEnrichments(db.orm),
     instrumentation,
     workflow: makeDurableWorkflow(db.orm),
     queueAndon,

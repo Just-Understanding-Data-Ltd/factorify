@@ -29,14 +29,14 @@ const decodeProbeItems = Schema.decodeUnknownOption(Schema.fromJsonString(Schema
  * once core-media-probe has named them, from the folder of the attempt that was running when it did.
  */
 const findSibling = (
-  deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "runArtifacts" | "runEnrichments" | "runHierarchy" | "artifactsRoot" | "r2Config">,
   runId: string,
   filename: string,
 ): Effect.Effect<LocatedArtifact | undefined, ControlPlaneError> =>
   Effect.gen(function* () {
     const mimeType = mimeTypeOf(filename);
     if (!/^(image|video|audio)\//.test(mimeType)) return undefined;
-    const enrichments = yield* deps.enrichmentRepo.listForRun(runId);
+    const enrichments = yield* deps.runEnrichments.listForRun(runId);
     const probe = enrichments.find(
       ({ enricher_id, items_json }) =>
         enricher_id === MEDIA_PROBE_ENRICHER &&
@@ -113,7 +113,7 @@ export const locatePublishedPath = (
 
 /** Find a run's artifact by filename and where its bytes may be served from. */
 export const locateRunArtifact = (
-  deps: Pick<ControlPlaneDeps, "runArtifacts" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config">,
+  deps: Pick<ControlPlaneDeps, "runArtifacts" | "runEnrichments" | "runHierarchy" | "artifactsRoot" | "r2Config">,
   runId: string,
   filename: string,
 ): Effect.Effect<LocatedArtifact, ControlPlaneError> =>

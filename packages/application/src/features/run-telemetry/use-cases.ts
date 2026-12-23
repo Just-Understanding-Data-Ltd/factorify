@@ -41,10 +41,10 @@ export const listRunMetrics = useCase({
 
 export const recordRunMetric = useCase({
   ...contract.recordRunMetric,
-  deps: ["db", "execRepo", "instrumentation", "bus"],
+  deps: ["db", "dispatch", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* deps.execRepo.requireRun(runId);
+      const run = yield* deps.dispatch.requireRun(runId);
       const isScore = input.metricKey === SCORE_METRIC;
       if (isScore && !(input.value >= 0 && input.value <= 100)) {
         return yield* refuse("bad_request", "A run's score is a number from 0 to 100");

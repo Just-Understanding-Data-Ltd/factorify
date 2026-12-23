@@ -19,16 +19,16 @@ const open = async (...lines: ReadonlyArray<string>) => {
 it("has nothing to warn of after a first start", async () => {
   const { deps, messages } = await open();
   await run(createConfiguredQueues(deps));
-  expect(await run(deps.execRepo.getQueue("default"))).toMatchObject({ kind: "intake", max_concurrency: 3, spend_cap_millicents: null });
+  expect(await run(deps.dispatch.getQueue("default"))).toMatchObject({ kind: "intake", max_concurrency: 3, spend_cap_millicents: null });
   expect(await messages()).toEqual([]);
 });
 
 it("creates the queues of config.toml that are not there yet, as they are written", async () => {
   const { deps, messages } = await open("[[queues]]", 'id = "gpu"', 'kind = "resource"', "max_concurrency = 2", "spend_cap_millicents = 500");
   await run(createConfiguredQueues(deps));
-  expect(await run(deps.execRepo.getQueue("gpu"))).toMatchObject({ kind: "resource", max_concurrency: 2, spend_cap_millicents: 500 });
+  expect(await run(deps.dispatch.getQueue("gpu"))).toMatchObject({ kind: "resource", max_concurrency: 2, spend_cap_millicents: 500 });
   // Runs that name no queue go to this one.
-  expect(await run(deps.execRepo.getQueue("default"))).toBeDefined();
+  expect(await run(deps.dispatch.getQueue("default"))).toBeDefined();
   expect(await messages()).toEqual([]);
 });
 
@@ -37,7 +37,7 @@ it("says when a queue does something else than its block in config.toml says, an
   const { path, deps, messages } = await open("[[queues]]", 'id = "default"', "max_concurrency = 5", 'max = "x"', "spend_cap_millicents = 100");
   await run(addQueue(deps, "default", 4));
   await run(createConfiguredQueues(deps));
-  expect(await run(deps.execRepo.getQueue("default"))).toMatchObject({ max_concurrency: 4, spend_cap_millicents: null });
+  expect(await run(deps.dispatch.getQueue("default"))).toMatchObject({ max_concurrency: 4, spend_cap_millicents: null });
   expect(await messages()).toEqual([
     '3: queues.max_concurrency = 5 does nothing: the queue "default" is there already, with 4. This changes it: pnpm factorify cp queues.create --id default --maxConcurrency 5',
     "4: queues.max does nothing: there is no such setting.",

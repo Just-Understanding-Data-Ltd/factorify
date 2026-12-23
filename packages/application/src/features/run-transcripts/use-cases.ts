@@ -15,10 +15,10 @@ export const listRunMessages = useCase({
 
 export const recordRunMessage = useCase({
   ...contract.recordRunMessage,
-  deps: ["execRepo", "agentTranscripts", "instrumentation", "bus"],
+  deps: ["dispatch", "agentTranscripts", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* deps.execRepo.requireRun(runId);
+      const run = yield* deps.dispatch.requireRun(runId);
       const message = yield* deps.agentTranscripts.recordMessage(runId, input);
       yield* deps.instrumentation.emit({
         // One event, however often the worker sends the message.
@@ -45,10 +45,10 @@ export const listRunStreamItems = useCase({
 
 export const recordRunStreamItem = useCase({
   ...contract.recordRunStreamItem,
-  deps: ["execRepo", "agentTranscripts", "instrumentation", "bus"],
+  deps: ["dispatch", "agentTranscripts", "instrumentation", "bus"],
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
-      const run = yield* deps.execRepo.requireRun(runId);
+      const run = yield* deps.dispatch.requireRun(runId);
       const item = yield* deps.agentTranscripts.upsertStreamItem(runId, input);
       yield* deps.instrumentation.emit({
         eventType: "agent_stream_item",

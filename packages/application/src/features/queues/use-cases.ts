@@ -13,13 +13,13 @@ const QUEUE_ID = /^[a-zA-Z0-9._:-]{1,64}$/;
 
 export const listQueues = useCase({
   ...contract.listQueues,
-  deps: ["execRepo", "configStore"],
-  run: (deps) => deps.execRepo.listQueues(queueRules(deps.configStore.getConfig())).pipe(Effect.map((queues) => ({ queues }))),
+  deps: ["dispatch", "configStore"],
+  run: (deps) => deps.dispatch.listQueues(queueRules(deps.configStore.getConfig())).pipe(Effect.map((queues) => ({ queues }))),
 });
 
 export const createQueue = useCase({
   ...contract.createQueue,
-  deps: ["execRepo", "configStore", "auditLog", "instrumentation", "bus"],
+  deps: ["dispatch", "configStore", "auditLog", "instrumentation", "bus"],
   run: (deps, body) =>
     Effect.gen(function* () {
       const queueId = body.id.trim();
@@ -28,7 +28,7 @@ export const createQueue = useCase({
       }
       // On an existing queue a field the request leaves out keeps its current value (an explicit
       // null still clears the cap), so re-posting an id cannot silently drop its spend cap.
-      const existing = yield* deps.execRepo.getQueue(queueId);
+      const existing = yield* deps.dispatch.getQueue(queueId);
       const storedKind = existing?.kind === "resource" ? "resource" : "intake";
       const config = {
         id: queueId,
@@ -38,7 +38,7 @@ export const createQueue = useCase({
           body.spendCapMillicents !== undefined ? body.spendCapMillicents : (existing?.spend_cap_millicents ?? null),
       };
       const { kind, maxConcurrency, spendCapMillicents } = config;
-      const queue = yield* deps.execRepo.createOrUpdateQueue(config);
+      const queue = yield* deps.dispatch.createOrUpdateQueue(config);
       yield* deps.configStore.syncQueueToToml(config);
       yield* deps.auditLog.record({
         actor: "operator",
@@ -113,13 +113,13 @@ const QUEUE_TRANSITIONS = {
 } as const;
 
 const setQueueStatus = (
-  deps: Pick<ControlPlaneDeps, "execRepo" | "auditLog" | "instrumentation" | "bus">,
+  deps: Pick<ControlPlaneDeps, "dispatch" | "auditLog" | "instrumentation" | "bus">,
   queueId: string,
   action: keyof typeof QUEUE_TRANSITIONS,
 ) =>
   Effect.gen(function* () {
     const { status, eventType } = QUEUE_TRANSITIONS[action];
-    const updated = yield* deps.execRepo.setQueueStatus(queueId, status);
+    const updated = yield* deps.dispatch.setQueueStatus(queueId, status);
     if (!updated) {
       return yield* refuse("not_found", `Queue "${queueId}" not found`);
     }
@@ -135,7 +135,7 @@ const setQueueStatus = (
     return { ok: true as const, queueId, status };
   });
 
-const queueStatusDeps = ["execRepo", "auditLog", "instrumentation", "bus"] as const;
+const queueStatusDeps = ["dispatch", "auditLog", "instrumentation", "bus"] as const;
 
 export const pauseQueue = useCase({
   ...contract.pauseQueue,

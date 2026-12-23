@@ -13,7 +13,7 @@ import { type ControlPlaneError, refuse } from "@factorify/runtime";
 import type { EventBus } from "./adapters";
 import type { BackupRunner } from "../workflows/backup";
 import type { ConfigStore } from "./config-store";
-import type { ExecutionRepo } from "../workflows/dispatch";
+import type { Dispatch } from "../workflows/dispatch";
 import type { SqliteDb } from "./db/sqlite";
 import type { Instrumentation } from "./instrumentation";
 import type { QueueAndonService } from "../workflows/queues-andon";
@@ -44,14 +44,14 @@ export interface ControlPlaneBuild {
 export interface ControlPlaneDeps {
   readonly db: SqliteDb;
   readonly configStore: ConfigStore;
-  readonly execRepo: ExecutionRepo;
+  readonly dispatch: Dispatch;
   readonly arms: Arms;
   readonly factoryDefinitions: FactoryDefinitions;
   readonly rubrics: Rubrics;
   readonly spendLedger: SpendLedger;
   readonly auditLog: AuditLog;
   readonly runList: RunList;
-  readonly enrichmentRepo: RunEnrichments;
+  readonly runEnrichments: RunEnrichments;
   readonly instrumentation: Instrumentation;
   readonly workflow: DurableWorkflow;
   readonly queueAndon: QueueAndonService;

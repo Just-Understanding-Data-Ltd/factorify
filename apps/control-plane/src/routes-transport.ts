@@ -24,7 +24,7 @@ import type { HttpCtx } from "./http-ctx";
 import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment, sendJson } from "./http-security";
 
 interface TransportDeps
-  extends Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "runComparisons" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
+  extends Pick<ControlPlaneDeps, "dispatch" | "runArtifacts" | "runComparisons" | "runEnrichments" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
   readonly bus: EventBus;
   /** Whether a token admits an operator at this moment. */
   readonly admitsOperator: (authHeader: string | undefined) => boolean;

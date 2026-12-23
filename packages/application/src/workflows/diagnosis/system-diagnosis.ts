@@ -6,7 +6,7 @@ import type { FactoryEvent } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
 import { claimLimits } from "../claim-rules";
 import { configWarnings } from "../configured-queues";
-import type { ExecutionRepo, UnservedRuns } from "../dispatch";
+import type { Dispatch, UnservedRuns } from "../dispatch";
 import { queueRules } from "../queue-limit";
 import type { Finding, SystemDiagnosis } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
@@ -15,9 +15,9 @@ import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue,
 
 type Deps = Pick<
   ControlPlaneDeps,
-  "configStore" | "execRepo" | "workerRegistry" | "instrumentation" | "alerts" | "runtimeMetrics" | "build" | "r2Config"
+  "configStore" | "dispatch" | "workerRegistry" | "instrumentation" | "alerts" | "runtimeMetrics" | "build" | "r2Config"
 >;
-type Queue = Effect.Success<ReturnType<ExecutionRepo["listQueues"]>>[number];
+type Queue = Effect.Success<ReturnType<Dispatch["listQueues"]>>[number];
 
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
@@ -100,7 +100,7 @@ const withoutWorker = (unserved: ReadonlyArray<UnservedRuns>): ReadonlyArray<Fin
   ];
 };
 
-type OpenRun = Effect.Success<ReturnType<ExecutionRepo["openRunWorkflows"]>>[number];
+type OpenRun = Effect.Success<ReturnType<Dispatch["openRunWorkflows"]>>[number];
 
 /** The runs that are not queued now, as `withoutWorker` tells of those that are, of workflows that no online worker has. */
 const withoutWorkflow = (missing: ReadonlyArray<readonly [string, ReadonlyArray<OpenRun>]>): ReadonlyArray<Finding> => {
@@ -194,12 +194,12 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
   const { version } = deps.build;
   const workers = yield* deps.workerRegistry.list();
   const online = workers.filter(({ status }) => status === "online").map(({ worker_id }) => worker_id);
-  const openRuns = yield* deps.execRepo.openRunWorkflows();
+  const openRuns = yield* deps.dispatch.openRunWorkflows();
   const needed = [...new Set(openRuns.map(({ workflow }) => workflow))].map((workflow) => [workflow, openRuns.filter((run) => run.workflow === workflow)] as const);
   const having = (workflow: string) => workers.filter((worker) => worker.status === "online" && workflowsOf(worker).includes(workflow)).map(({ worker_id }) => worker_id);
-  const queues = yield* deps.execRepo.listQueues(rules);
+  const queues = yield* deps.dispatch.listQueues(rules);
   const queued = queues.reduce((sum, queue) => sum + queue.queued, 0);
-  const { dailyCap, refusals } = yield* deps.execRepo.explainQueues(
+  const { dailyCap, refusals } = yield* deps.dispatch.explainQueues(
     queues.map(({ id }) => id),
     { ...claimLimits(config), now: new Date(now) },
   );
@@ -218,7 +218,7 @@ export const diagnoseSystem = Effect.fnUntraced(function* (deps: Deps) {
       ...settings(yield* configWarnings(deps), deps.configStore.isOutdated()),
       ...workers.map((worker) => oneWorker(worker, version, now)),
       ...(workers.length > 0 ? [] : [{ code: "no_worker", text: "No worker is registered, so no run is carried out.", todo: `Start one: ${START_WORKER}` }]),
-      ...(online.length > 0 ? withoutWorker(yield* deps.execRepo.unservedRuns(online)) : workers.length > 0 && queued > 0 ? [waiting] : []),
+      ...(online.length > 0 ? withoutWorker(yield* deps.dispatch.unservedRuns(online)) : workers.length > 0 && queued > 0 ? [waiting] : []),
       ...withoutWorkflow(needed.filter(([workflow]) => having(workflow).length === 0)),
       ...allQueues(queues, rules.repeatedFailures),
       ...(dailyCap ? [reachedDailyCap(dailyCap, now)] : []),

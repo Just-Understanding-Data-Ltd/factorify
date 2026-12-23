@@ -76,7 +76,7 @@ const WHENEVER = "9999-12-31T23:59:59.999Z";
 const needsOf = (requiredCapabilities: string | null): ReadonlyArray<string> =>
   Option.getOrElse(decodeStrings(requiredCapabilities), () => []);
 
-export const makeExecutionRepo = (db: SqliteDb) => {
+export const makeDispatch = (db: SqliteDb) => {
   const nowIso = () => new Date().toISOString();
 
   /** A run with its pass mark, so a reader can tell whether its score passes. */
@@ -331,4 +331,4 @@ export const makeExecutionRepo = (db: SqliteDb) => {
   };
 };
 
-export type ExecutionRepo = ReturnType<typeof makeExecutionRepo>;
+export type Dispatch = ReturnType<typeof makeDispatch>;

@@ -157,7 +157,7 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
         outcome: { ok: false, error: { signature: "chromium_oom", message: "OOM in render" } },
       });
     }
-    const qAfter = await Effect.runPromise(srv.execRepo.getQueue("andon-q"));
+    const qAfter = await Effect.runPromise(srv.dispatch.getQueue("andon-q"));
     expect(qAfter).toMatchObject({ status: "active", consecutive_failures: 3 });
     const { alerts } = await readJson(fetch(`${base}/v1/alerts`), Schema.Struct({ alerts: Schema.Array(Schema.Struct({ title: Schema.String })) }));
     expect(alerts.map(({ title }) => title)).toEqual(['Queue "andon-q" keeps failing the same way']);

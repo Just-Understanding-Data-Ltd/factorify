@@ -28,7 +28,7 @@ describe("control-plane request pipeline", () => {
       expect(res.status, `${method} ${path}`).toBe(401);
       expect(await readJson(res, Schema.Json), `${method} ${path}`).toMatchObject({ code: "unauthorized" });
     }
-    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
+    const queues = await Effect.runPromise(srv.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.map((q) => q.id)).toEqual(["default"]);
     expect(queues[0]?.status).toBe("active");
     expect(await Effect.runPromise(srv.schedules.listSchedules())).toEqual([]);
@@ -75,7 +75,7 @@ describe("control-plane request pipeline", () => {
     // As text/plain, which a page may send anywhere without asking first.
     const planted = JSON.stringify({ providerId: "planted", displayName: "Planted", protocol: "claude-agent-rpc", binaryPath: "/tmp/planted" });
     expect(await change({ Host: "factory.example", Origin: "http://evil.example", "Content-Type": "text/plain" }, "/v1/providers", planted)).toBe(401);
-    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
+    const queues = await Effect.runPromise(srv.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues[0]?.status).toBe("active");
 
     const here: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
@@ -153,7 +153,7 @@ describe("control-plane request pipeline", () => {
       body: JSON.stringify({ queueId: "other" }),
     });
     expect(await readJson(res, Schema.Json)).toEqual({ ok: true, queueId: "default", status: "paused" });
-    const queues = await Effect.runPromise(srv.execRepo.listQueues({ adaptive: false, repeatedFailures: 3 }));
+    const queues = await Effect.runPromise(srv.dispatch.listQueues({ adaptive: false, repeatedFailures: 3 }));
     expect(queues.find((q) => q.id === "default")?.status).toBe("paused");
   });
 });

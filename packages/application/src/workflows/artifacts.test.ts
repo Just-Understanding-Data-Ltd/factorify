@@ -13,7 +13,7 @@ const setup = async (withR2 = false, bucket = "media") => {
   mkdirSync(join(artifactsRoot, "run1"), { recursive: true });
   const deps = {
     runArtifacts: makeRunArtifacts(db.orm),
-    enrichmentRepo: makeRunEnrichments(db.orm),
+    runEnrichments: makeRunEnrichments(db.orm),
     runHierarchy: makeRunHierarchy(db.orm),
     artifactsRoot,
     ...(withR2 ? { r2Config: { ...fakeR2Config, bucket } } : {}),
@@ -36,7 +36,7 @@ const setup = async (withR2 = false, bucket = "media") => {
     openAttempt(db.orm, { runId: "run1", attempt, workerId: "w1", stageId: "slides", at });
   const probe = (filenames: ReadonlyArray<string>, artifactSha256?: string) =>
     run(
-      deps.enrichmentRepo.upsertForRun({
+      deps.runEnrichments.upsertForRun({
         runId: "run1",
         factoryId: "example-editorial",
         input: { enricherId: "core-media-probe", artifactSha256, itemsJson: JSON.stringify(filenames.map((filename) => ({ filename }))) },
