@@ -80,7 +80,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
       posted.push({ path, body });
-      return Response.json({ ok: true, message: { turn_index: 9 } });
+      return Response.json({ ok: true, message: message("s1", 9, "assistant", "") });
     };
     const delay = postDelayMs(path, body);
     return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : Promise.resolve(record());
