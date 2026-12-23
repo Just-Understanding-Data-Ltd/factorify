@@ -1,0 +1,158 @@
+/**
+ * The leases of running runs: who holds one, renewing it, and taking runs off a worker that is gone. The functions
+ * that write join the caller's transaction, and announcing the events they return is the caller's job, after it commits.
+ */
+import { and, desc, eq, gt, isNotNull, lte, type SQL, sql } from "drizzle-orm";
+import type { Effect } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
+import type { FactoryEventEnvelope } from "./instrumentation-schema";
+import { nextNotBefore, type RetryPolicy } from "./retry-policy";
+import { closeAttempt } from "./run-attempts";
+import { finishCancelRequest } from "./run-cancellation";
+import { attemptsUsed } from "./run-progress";
+import { pendingCancelRequest } from "./run-scope";
+import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
+import { factoryRuns } from "./schema";
+
+/**
+ * SQL for "this worker holds the run's lease at `at`, for its current attempt". The instant a lease expires belongs
+ * to expiry, even when the reaper has not come by yet (INV-DISPATCH-002, INV-DISPATCH-011).
+ */
+export const leaseFence = (lease: { readonly workerId: string; readonly attempt: number; readonly at: string }): SQL =>
+  sql`${eq(factoryRuns.leased_by_worker, lease.workerId)} AND ${eq(factoryRuns.attempts, lease.attempt)} AND ${gt(factoryRuns.lease_expires_at, lease.at)}`;
+
+/** The answer to a lease renewal (INV-DISPATCH-002, 005). */
+export interface LeaseRenewal {
+  readonly renewed: boolean;
+  /** The lease's new expiry, or null when the renewal was refused. */
+  readonly leaseExpiresAt: string | null;
+  /** True exactly when the run holds a pending cancel request. */
+  readonly cancelRequested: boolean;
+}
+
+/** Extend a running run's lease by `leaseTtlSec`. Only the holder of its current attempt may, and only before the lease expires. */
+export const renewRunLease = (
+  db: ControlPlaneSqlite,
+  workerId: string,
+  { runId, attempt: held, leaseTtlSec, now }: { readonly runId: string; readonly attempt: number; readonly leaseTtlSec: number; readonly now: Date },
+): LeaseRenewal => {
+  const at = now.toISOString();
+  const expires = new Date(now.getTime() + leaseTtlSec * 1000).toISOString();
+  const { changes } = db
+    .update(factoryRuns)
+    .set({ lease_expires_at: expires, updated_at: at })
+    .where(and(eq(factoryRuns.id, runId), eq(factoryRuns.status, "running"), leaseFence({ workerId, attempt: held, at })))
+    .run();
+  const renewed = Number(changes) > 0;
+  return { renewed, leaseExpiresAt: renewed ? expires : null, cancelRequested: pendingCancelRequest(db, runId) !== undefined };
+};
+
+/** What a lease release did: the runs it requeued, dead-lettered and cancelled, and the events to announce. */
+export interface LeaseRelease {
+  readonly requeued: number;
+  readonly deadLettered: number;
+  /** Runs that held a pending cancel request and so ended cancelled (INV-DISPATCH-004). */
+  readonly cancelled: number;
+  /** Each run's transition and attempt-closed events, committed with the release. */
+  readonly events: ReadonlyArray<FactoryEventEnvelope>;
+}
+
+/**
+ * Take running runs off their worker (deregister, offline worker or expired lease), each through
+ * the run state machine. A run holding a pending cancel request ends cancelled with reason
+ * cancel_requested and its scope closed (INV-DISPATCH-004); otherwise a run at the retry policy's
+ * attempt limit is dead-lettered with max_attempts_exceeded, and every other one goes back on its
+ * queue, claimable again after the retry backoff (not_before). Each released attempt is closed
+ * with its outcome and its own event.
+ */
+export const releaseRuns = (
+  db: ControlPlaneSqlite,
+  {
+    held,
+    kind,
+    actor,
+    retry,
+    now,
+  }: {
+    /** The runs one worker holds, or those whose lease had expired at an instant. */
+    readonly held: { readonly by: string } | { readonly expiredAt: string };
+    readonly kind: "release" | "reclaim";
+    readonly actor: string;
+    readonly retry: RetryPolicy;
+    readonly now: Date;
+  },
+): LeaseRelease => {
+  const at = now.toISOString();
+  const running = db
+    .select({
+      id: factoryRuns.id,
+      factoryId: factoryRuns.factory_id,
+      queueId: factoryRuns.queue_id,
+      stageId: factoryRuns.current_stage,
+      attempt: factoryRuns.attempts,
+      holder: factoryRuns.leased_by_worker,
+    })
+    .from(factoryRuns)
+    .where(and(eq(factoryRuns.status, "running"), "by" in held ? eq(factoryRuns.leased_by_worker, held.by) : lte(factoryRuns.lease_expires_at, held.expiredAt)))
+    .all();
+  const counts = { requeued: 0, dead_lettered: 0, cancelled: 0 };
+  const events: Array<FactoryEventEnvelope> = [];
+  for (const { id: runId, holder, ...run } of running) {
+    const workerId = holder ?? "unknown";
+    const cancelRequest = pendingCancelRequest(db, runId);
+    const used = attemptsUsed(db, runId);
+    const outcome = cancelRequest !== undefined ? "cancelled" : used >= retry.maxAttempts ? "dead_lettered" : "requeued";
+    const result = transitionRun(db, {
+      runId,
+      from: ["running"],
+      actor,
+      at,
+      event: {
+        stageId: run.stageId,
+        workerId,
+        ...(cancelRequest !== undefined ? { detail: { requestedBy: cancelRequest.sender, requestReason: cancelRequest.note } } : {}),
+      },
+      ...(outcome === "cancelled"
+        ? { to: "cancelled", kind, reason: "cancel_requested", set: CLEAR_RUN_LEASE }
+        : outcome === "dead_lettered"
+          ? { to: "failed", kind: "dead_letter", set: { ...CLEAR_RUN_LEASE, last_error: "max_attempts_exceeded" } }
+          : { to: "queued", kind, set: { ...CLEAR_RUN_LEASE, not_before: nextNotBefore(used, retry, now) } }),
+    });
+    if (!result.ok) continue;
+    counts[outcome] += 1;
+    events.push(
+      ...result.relatedEvents,
+      result.event,
+      // Closed before the cancelled run's scope, which would otherwise cancel the record without its outcome.
+      closeAttempt(db, { ...run, runId, workerId, outcome, actor, at }),
+    );
+    if (outcome === "cancelled") finishCancelRequest(db, runId, at);
+  }
+  return { requeued: counts.requeued, deadLettered: counts.dead_lettered, cancelled: counts.cancelled, events };
+};
+
+/** A run that a worker holds, and the step it is at. */
+export interface HeldRun {
+  readonly runId: string;
+  readonly title: string;
+  readonly step: string;
+}
+
+/** Every running run that a worker holds, by worker, newest first. */
+export const heldRuns = (db: ControlPlaneSqlite): Effect.Effect<ReadonlyMap<string, ReadonlyArray<HeldRun>>, ControlPlaneError> =>
+  attempt("read the runs workers hold", () => {
+    const byWorker = new Map<string, Array<HeldRun>>();
+    const running = db
+      .select({ workerId: factoryRuns.leased_by_worker, runId: factoryRuns.id, title: factoryRuns.title, step: factoryRuns.current_stage })
+      .from(factoryRuns)
+      .where(and(eq(factoryRuns.status, "running"), isNotNull(factoryRuns.leased_by_worker)))
+      .orderBy(desc(factoryRuns.created_at), desc(factoryRuns.id))
+      .all();
+    for (const { workerId, ...run } of running) {
+      if (workerId === null) continue;
+      const held = byWorker.get(workerId);
+      if (held) held.push(run);
+      else byWorker.set(workerId, [run]);
+    }
+    return byWorker;
+  });

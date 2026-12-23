@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { failureOf, run } from "@factorify/testing/testing";
+import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
+import { RUN_STATUSES } from "./run-status";
+import { approvalGates, factoryRuns } from "./schema";
+import { createFactoryRunsFactory, openDurableWorkflowDb } from "./testing";
+
+type Row = Partial<typeof factoryRuns.$inferInsert>;
+
+const setup = (...rows: ReadonlyArray<Row>) => {
+  const { db, raw } = openDurableWorkflowDb();
+  for (const row of rows) db.insert(factoryRuns).values(createFactoryRunsFactory({ factory_id: "f1", ...row })).run();
+  const list = makeRunList(db, "own");
+  const ids = async (filter: RunListFilter) => {
+    const { runs, totalCount } = await run(list.page({ ...filter, limit: 50 }));
+    expect(totalCount).toBe(runs.length);
+    return runs.map(({ id }) => id);
+  };
+  return { db, raw, list, ids };
+};
+
+/** Rubric rb72 is the one of factory f1; f2 has none. */
+const withPassMark = (raw: ReturnType<typeof setup>["raw"]) =>
+  raw.exec(`INSERT INTO rubrics (id, pass_threshold) VALUES ('rb72', 72); INSERT INTO factories (id, default_rubric_id) VALUES ('f1', 'rb72'), ('f2', 'gone')`);
+
+describe("one run", () => {
+  it("comes with every column, in the order of the table, and its factory's pass mark, 85 when it has none", () => {
+    const { db, raw } = setup({ id: "r1" }, { id: "r2", factory_id: "f2" });
+    withPassMark(raw);
+    const row = findRunRow(db, "r1");
+    expect(Object.keys(row ?? {})).toEqual(raw.prepare(`SELECT name FROM pragma_table_info('factory_runs')`).all().map(({ name }) => name));
+    expect(findRun(db, "r1")).toEqual({ ...row, pass_threshold: 72 });
+    expect(findRun(db, "r2")?.pass_threshold).toBe(85);
+    expect([findRun(db, "nobody"), findRunRow(db, "nobody")]).toEqual([undefined, undefined]);
+  });
+});
+
+describe("a page of runs", () => {
+  it("goes on after a run, newest first, by id when two are as old, and counts the runs of all pages", async () => {
+    const [old, late] = ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"];
+    const { list } = setup({ id: "b", created_at: old }, { id: "c", created_at: old }, { id: "a", created_at: old }, { id: "z", created_at: late });
+    const page = async (after?: { readonly createdAt: string; readonly id: string }) => {
+      const { runs, totalCount } = await run(list.page({ after, limit: 2 }));
+      return [runs.map(({ id }) => id), totalCount];
+    };
+    // One run more than was asked for says that there is another page.
+    expect(await page()).toEqual([["z", "c", "b"], 4]);
+    expect(await page({ createdAt: old, id: "c" })).toEqual([["b", "a"], 4]);
+    expect(await page({ createdAt: old, id: "a" })).toEqual([[], 4]);
+  });
+
+  it("counts the runs that each one started", async () => {
+    const { list } = setup({ id: "parent" }, { id: "one", parent_run_id: "parent" }, { id: "two", parent_run_id: "parent" }, { id: "below", parent_run_id: "one" });
+    const { runs } = await run(list.page({ limit: 50 }));
+    expect(Object.fromEntries(runs.map(({ id, child_count }) => [id, child_count]))).toEqual({ parent: 2, one: 1, two: 0, below: 0 });
+  });
+
+  it("looks for the text of a search as it stands", async () => {
+    const { ids } = setup(
+      { id: "percent", title: "100% wool" },
+      { id: "plain", title: "100 wool" },
+      { id: "under_score", title: "x" },
+      { id: "underxscore", title: "y" },
+      { id: "slash", title: "back\\slash" },
+      { id: "step", title: "z", current_stage: "50%_done" },
+      { id: "accent", title: "École 東京" },
+    );
+    const found = async (search: string) => (await ids({ search })).sort();
+    expect(await found("%")).toEqual(["percent", "step"]);
+    expect(await found("r_s")).toEqual(["under_score"]);
+    expect(await found("\\")).toEqual(["slash"]);
+    expect(await found(" WOOL ")).toEqual(["percent", "plain"]);
+    expect(await found("東京")).toEqual(["accent"]);
+    expect(await found("  ")).toHaveLength(7);
+  });
+
+  it("finds the runs whose reviewer and score disagree, by the pass mark of the factory", async () => {
+    const { ids, raw } = setup(
+      { id: "bad-passed", human_verdict: "bad", rubric_score: 72 },
+      { id: "good-failed", human_verdict: "good", rubric_score: 71.9 },
+      { id: "agreed", human_verdict: "good", rubric_score: 72 },
+      { id: "no-score", human_verdict: "bad" },
+      { id: "no-verdict", rubric_score: 10 },
+      { id: "default-mark", factory_id: "f2", human_verdict: "good", rubric_score: 84 },
+    );
+    withPassMark(raw);
+    expect((await ids({ onlyDisagreements: true })).sort()).toEqual(["bad-passed", "default-mark", "good-failed"]);
+  });
+
+  it("leaves Factorify's own runs out of what people review, unless that factory is asked for", async () => {
+    const { ids } = setup({ id: "theirs", status: "passed" }, { id: "ours", factory_id: "own", status: "passed" });
+    for (const filter of [{ bucket: "all" }, { bucket: "passed" }, { unannotatedOnly: true }] as const) expect(await ids(filter)).toEqual(["theirs"]);
+    expect((await ids({})).sort()).toEqual(["ours", "theirs"]);
+    expect(await ids({ factoryId: "own", bucket: "unjudged" })).toEqual(["ours"]);
+  });
+
+  it("narrows by status, step, parent and roots at once", async () => {
+    const { ids } = setup({ id: "root", status: "running", current_stage: "render" }, { id: "child", status: "running", current_stage: "render", parent_run_id: "root" }, { id: "done", status: "passed" });
+    expect(await ids({ status: "running", stage: "render", rootsOnly: true })).toEqual(["root"]);
+    expect(await ids({ parentRunId: "root", rootsOnly: true })).toEqual(["child"]);
+    expect(await ids({ factoryId: "f2" })).toEqual([]);
+  });
+
+  it("says that the database failed", async () => {
+    const { list, raw } = setup();
+    raw.exec("DROP TABLE factory_runs");
+    expect(await failureOf(list.page({ limit: 1 }))).toMatchObject({ code: "db_error", message: "SQLite all failed: no such table: factory_runs" });
+  });
+});
+
+describe("the review queue's buckets", () => {
+  it("are known by their names", () => {
+    expect(RUN_BUCKETS).toEqual(["all", "human-approval", "unjudged", "in-flight", "queued", "paused", "passed"]);
+    expect([isRunBucket("paused"), isRunBucket("toString"), isRunBucket("")]).toEqual([true, false, false]);
+  });
+
+  it("list the runs that they count", async () => {
+    const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "half", status: "running" }, { id: "ours", factory_id: "own" });
+    db.insert(approvalGates).values({ id: "ap1", run_id: "half", factory_id: "f1", gate_id: "g", mode: "m", status: "pending", deferred_token: "t", created_at: "now" }).run();
+    const { bucketCounts } = await run(list.analytics());
+    const listed = Object.fromEntries(await Promise.all(RUN_BUCKETS.map(async (bucket) => [bucket, (await ids({ bucket })).sort()] as const)));
+    expect(listed).toMatchObject({
+      "human-approval": ["half", "waiting-human-review"],
+      unjudged: ["passed"],
+      "in-flight": ["half", "running"],
+      queued: ["queued", "sleeping"],
+      paused: ["cancelled", "failed", "paused", "rejected", "terminated", "timed_out"],
+      passed: ["judged", "passed"],
+    });
+    expect(bucketCounts).toEqual(Object.fromEntries(Object.entries(listed).map(([bucket, found]) => [bucket, found.length])));
+  });
+});
+
+describe("the analytics", () => {
+  it("are empty lists and zeros without a run", async () => {
+    expect(await run(setup({ factory_id: "own" }).list.analytics())).toEqual({
+      statusCounts: [],
+      stageCounts: [],
+      bucketCounts: { "human-approval": 0, unjudged: 0, "in-flight": 0, queued: 0, paused: 0, passed: 0, all: 0 },
+      scoreBuckets: [],
+      hourlyThroughput: [],
+    });
+  });
+
+  it("count by status, step, score and hour", async () => {
+    const hour = (n: number) => new Date(Date.UTC(2026, 0, 1, n, 30)).toISOString();
+    const { list } = setup(
+      ...Array.from({ length: 26 }, (_, n) => ({ status: "passed", current_stage: "publish", created_at: hour(n) })),
+      { status: "rejected", current_stage: "render", rubric_score: 69.9, created_at: hour(25) },
+      { status: "queued", current_stage: "render", rubric_score: 90, created_at: hour(25) },
+      { status: "queued", current_stage: "", rubric_score: 70, created_at: hour(25) },
+      { status: "queued", current_stage: "publish", rubric_score: 100, created_at: hour(25) },
+    );
+    const analytics = await run(list.analytics());
+    expect(analytics.statusCounts).toEqual([
+      { status: "passed", cnt: 26 },
+      { status: "queued", cnt: 3 },
+      { status: "rejected", cnt: 1 },
+    ]);
+    expect(analytics.stageCounts).toEqual([
+      { current_stage: "publish", cnt: 27 },
+      { current_stage: "render", cnt: 2 },
+      { current_stage: "", cnt: 1 },
+    ]);
+    expect(analytics.scoreBuckets).toEqual([
+      { bucket: "<70", cnt: 1 },
+      { bucket: "90-100", cnt: 2 },
+      { bucket: "70-79", cnt: 1 },
+    ]);
+    // The last 24 hours, the oldest first.
+    expect(analytics.hourlyThroughput).toHaveLength(24);
+    expect(analytics.hourlyThroughput[0]).toEqual({ hour: "2026-01-01T02:00", passed: 1, failed: 0, total: 1 });
+    expect(analytics.hourlyThroughput[23]).toEqual({ hour: "2026-01-02T01:00", passed: 1, failed: 1, total: 5 });
+  });
+});
