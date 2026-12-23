@@ -5,7 +5,7 @@
 import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
-import type { MemoryRunOptions, MemoryRunStatus } from "../memory-run";
+import { type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "../memory-run";
 import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
@@ -19,6 +19,8 @@ export interface JournalTrial {
   readonly status: Effect.Effect<MemoryRunStatus>;
   readonly passTime: (ms: number) => Effect.Effect<void>;
   readonly signal: (name: string, value: string) => Effect.Effect<void>;
+  /** End a child run that the workflow asked for, with what it produced. */
+  readonly finishChild: (name: string, value: string) => Effect.Effect<void>;
   /** Approve a review that the run was put down for, as "ann". */
   readonly approve: (review: string) => Effect.Effect<void>;
   /** Answer a review that the run was put down for by sending the run back. */
@@ -33,6 +35,25 @@ export const TRIAL = { workflow: { name: "trial", version: 1 }, passMark: 80, ma
 
 /** The factory's rule for reviews, which only a person passes when it is left out. */
 export type ApprovalRule = Pick<MemoryRunOptions, "approvalMode" | "autoApproveMinScore">;
+
+/** The run in memory, as a trial. */
+export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial & { readonly memory: MemoryRun }> =>
+  Effect.sync(() => {
+    const memory = memoryRun({ ...TRIAL, input: null, ...rule });
+    const answer = (name: string, value: Schema.Json) => Effect.sync(() => memory.answer(name, { ok: true, value }));
+    return {
+      memory,
+      claim: Effect.sync(memory.claim),
+      status: Effect.sync(memory.status),
+      passTime: (ms) => Effect.sync(() => memory.passTime(ms)),
+      signal: answer,
+      finishChild: answer,
+      approve: (review) => answer(review, { by: "ann", automatic: false }),
+      sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
+      rerun: Effect.sync(memory.rerun),
+      requestCancel: Effect.sync(memory.requestCancel),
+    };
+  });
 
 export interface JournalRule {
   readonly rule: string;
