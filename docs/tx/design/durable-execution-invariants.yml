@@ -46,7 +46,7 @@ architecture: |
   In packages/application/src/control-plane:
   - workflow-engine.ts resumes a run (INV-DUR-005).
   - use-cases/run-control.ts, workflow-signals.ts and runs.ts: the operations people and workers call.
-  - db/sqlite.ts opens the database file (INV-DUR-034).
+  - db/sqlite.ts opens the database file, and db/migrations.ts brings its tables up to date (INV-DUR-034, 035).
 
   The limits are in the [runs] section of config.toml.
 
@@ -238,6 +238,11 @@ invariants:
     enforcement: integration_test
     subsystem: storage
     test_ref: packages/application/src/control-plane/db/sqlite.test.ts
+  - id: INV-DUR-035
+    rule: "If the database was written by a newer version, then the control plane shall not start, shall say which version of the tables it found and which it knows, and shall leave the file as it was."
+    enforcement: integration_test
+    subsystem: storage
+    test_ref: packages/application/src/control-plane/db/sqlite.test.ts
 
 failure_modes:
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."
@@ -250,6 +255,7 @@ failure_modes:
   - "A child dead-letters and its parent waits on the child activity forever. Prevented by INV-DUR-025."
   - "A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022."
   - "The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034."
+  - "An operator puts an older version back after an update, and it writes to tables it does not know. Prevented by INV-DUR-035."
 
 edge_cases:
   - "Two signals of one name sent in the same millisecond are consumed in send order (rowid tiebreak)."

@@ -790,6 +790,12 @@ UPDATE factory_runs SET arm_reward = MIN(1, MAX(0, COALESCE(rubric_score, 100) /
   WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL;
 `;
 
+/**
+ * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
+ * program that knows a lower number refuses to open the file (INV-DUR-035).
+ */
+export const SCHEMA_VERSION = 1;
+
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     yield* db.exec(DDL);
@@ -809,4 +815,5 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     yield* db.exec(POST_MIGRATION_INDEXES);
     yield* db.exec(DATA_REPAIRS);
     yield* removeStages(db);
+    yield* db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });

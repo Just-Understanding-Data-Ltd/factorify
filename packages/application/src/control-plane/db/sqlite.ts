@@ -5,6 +5,7 @@ import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
 import { Effect, Schema } from "effect";
 import { describeSqliteFailure } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
+import { SCHEMA_VERSION } from "./migrations";
 
 export interface SqliteDb {
   readonly path: string;
@@ -44,6 +45,15 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
         mkdirSync(dirname(dbPath), { recursive: true });
       }
       const raw = new DatabaseSync(dbPath);
+      // Asked before anything is written, so that a file this program is too old for stays as it is.
+      const version = Number(raw.prepare("PRAGMA user_version").get()?.["user_version"]);
+      if (version > SCHEMA_VERSION) {
+        raw.close();
+        return new ControlPlaneError({
+          code: "db_error",
+          message: `The database has tables of version ${version}, and this program knows them up to version ${SCHEMA_VERSION}: a newer Factorify wrote it. Start the newer one, or restore a backup from before the update`,
+        });
+      }
       raw.exec("PRAGMA journal_mode = WAL;");
       // An answer says that something is stored, so a power cut must not take it back (INV-DUR-034). In WAL mode only
       // FULL writes each commit to the disk, and on macOS only fullfsync gets it past the drive's own cache.
@@ -136,4 +146,4 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
       return db;
     },
     catch: (err) => toDbError("open", err instanceof Error ? err : String(err)),
-  });
+  }).pipe(Effect.flatMap((opened) => (opened instanceof ControlPlaneError ? Effect.fail(opened) : Effect.succeed(opened))));

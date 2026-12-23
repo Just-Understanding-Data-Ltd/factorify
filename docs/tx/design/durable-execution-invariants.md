@@ -49,7 +49,7 @@ In packages/domains/factory-runs/src:
 In packages/application/src/control-plane:
 - workflow-engine.ts resumes a run (INV-DUR-005).
 - use-cases/run-control.ts, workflow-signals.ts and runs.ts: the operations people and workers call.
-- db/sqlite.ts opens the database file (INV-DUR-034).
+- db/sqlite.ts opens the database file, and db/migrations.ts brings its tables up to date (INV-DUR-034, 035).
 
 The limits are in the [runs] section of config.toml.
 
@@ -109,6 +109,7 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | INV-DUR-032 | Until a comparison of two runs is answered, nothing the control plane says of it shall tell which run is on which side: the sides shall be drawn by chance when it is opened and kept from then on, each file shall be named after its side and served under the comparison's own address, and a refusal to serve one shall name neither run. (approvals) | integration_test | packages/domains/factory-runs/src/run-comparisons.test.ts |
 | INV-DUR-033 | The answer to a comparison shall be kept once, in one transaction with an annotation of each of its two runs. A second answer shall be refused with conflict, and the same two runs shall not be offered for comparison again. (approvals) | integration_test | packages/domains/factory-runs/src/run-comparisons.test.ts |
 | INV-DUR-034 | What the control plane has answered as stored (a step, a review, a signal, a push) shall survive a power cut: each commit shall be written through to the disk before the answer. (storage) | integration_test | packages/application/src/control-plane/db/sqlite.test.ts |
+| INV-DUR-035 | If the database was written by a newer version, then the control plane shall not start, shall say which version of the tables it found and which it knows, and shall leave the file as it was. (storage) | integration_test | packages/application/src/control-plane/db/sqlite.test.ts |
 
 ## Failure Modes
 
@@ -124,6 +125,7 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | - | A child dead-letters and its parent waits on the child activity forever. Prevented by INV-DUR-025. | - |
 | - | A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022. | - |
 | - | The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034. | - |
+| - | An operator puts an older version back after an update, and it writes to tables it does not know. Prevented by INV-DUR-035. | - |
 
 ## Edge Cases
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { agentSessions, providerCredentials } from "@domains/agents/schema";
 import { PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
 import { Effect } from "effect";
@@ -6,7 +7,7 @@ import { OPEN_RUN_STATUSES, openReviewGate } from "@domains/factory-runs";
 import { addFactories, openWorkflowTest, type WorkflowTest } from "../run-workflow/testing";
 import { spawnChildRun } from "../use-cases/runs";
 import { cancelRun } from "../use-cases/run-control";
-import { runMigrations } from "./migrations";
+import { runMigrations, SCHEMA_VERSION } from "./migrations";
 import type { SqliteDb } from "./sqlite";
 import { openTestDb } from "../use-cases/testing";
 
@@ -46,6 +47,19 @@ describe("a database from before the Agent Client Protocol providers", () => {
     expect(read()).toEqual(migrated);
     db.raw.close();
   });
+});
+
+// An older program is kept from a database by this number alone. When this fails, a column changed:
+// raise SCHEMA_VERSION, unless its number has not been released yet, and put both here.
+// @spec INV-DUR-035
+it("has another SCHEMA_VERSION when the tables have other columns", async () => {
+  const db = await Effect.runPromise(openTestDb());
+  const columns = db.raw
+    .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
+    .all()
+    .map((row) => String(row["col"]));
+  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([1, "5e93248b9af5"]);
+  await Effect.runPromise(db.close());
 });
 
 // @spec INV-WF-041
