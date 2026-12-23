@@ -62,7 +62,8 @@ export const DataTable = <Row, Msg>(
   const { url, search, onChange, onRowClick, cursor } = opts;
   const found = search ? rowsMatching(opts.rows, url.q, search.words) : opts.rows;
   const sorted = sortDataTableRows(found, opts.columns, url.sortKey, url.sortDir);
-  const shown = cursor ? sorted : paginateOffsetRows(sorted, url.page, url.pageSize).items;
+  const paged = paginateOffsetRows(sorted, url.page, url.pageSize);
+  const shown = cursor ? sorted : paged.items;
 
   const footer = (count: ReadonlyArray<View.Content<Msg>>, turns: ReadonlyArray<View.Content<Msg>>) =>
     h.div.class("flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 text-xs text-muted-foreground").children(
@@ -88,9 +89,9 @@ export const DataTable = <Row, Msg>(
     );
 
   const offsetFooter = () => {
-    const { page, pageSize } = url;
+    const { page, pageCount } = paged;
+    const { pageSize } = url;
     const total = found.length;
-    const pageCount = Math.max(1, Math.ceil(total / pageSize));
     const turnTo = (to: number) => onChange({ search: { page: String(to) }, how: "push" });
     return footer(
       [

@@ -231,6 +231,13 @@ describe("the agent sessions", () => {
     open({ page: "2" }).type(placeholder("Filter sessions by ID, protocol, provider, run..."), "pi").expectHas(navigateReplace(Sessions({ search: { pageSize: "10", q: "pi" } })));
   });
 
+  // An old link, or a list that got shorter, once said "81-12 of 12" and "Page 9 / 2".
+  it("shows the last page for a page past the end, and goes back from there", () => {
+    open({ page: "9" }).expect(row("ses-11")).toExist().expect(text("11-12 of 12")).toExist().expect(text("Page 2 / 2")).toExist()
+      .click(button("Prev")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "1" } })));
+    open({ page: "3", q: "zzz" }).expect(text("0-0 of 0")).toExist().expect(text("Page 1 / 1")).toExist();
+  });
+
   it("opens a thread at its step, and offers none for a session without a run", () => {
     open({ q: "PI-RPC" }).expect(row("pi-rpc · claude")).toExist().expect(button("Open Thread")).toBeAbsent();
     open({ q: "ses-3" }).click(button("Open Thread")).expectHas(navigatePush(WorkflowDetail({ params: { runId: "run_1" }, search: { tab: "dag", stage: "draft-1", session: "ses-3" } })));
