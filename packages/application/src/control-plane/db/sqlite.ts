@@ -32,8 +32,14 @@ export interface SqliteDb {
   readonly vacuumBackup: (
     destPath: string,
   ) => Effect.Effect<{ readonly destPath: string; readonly integrityOk: boolean }, ControlPlaneError>;
+  /** Whether SQLite finds no damage anywhere in the file. */
+  readonly isSound: () => Effect.Effect<boolean, ControlPlaneError>;
+  /** Keeps every other program out until this is closed. A conflict when one has the database open, busy or not. */
+  readonly takeAlone: () => Effect.Effect<void, ControlPlaneError>;
   readonly close: () => Effect.Effect<void>;
 }
+
+const SQLITE_BUSY = 5;
 
 const toDbError = (op: string, err: Error | string): ControlPlaneError =>
   new ControlPlaneError(describeSqliteFailure(op, err));
@@ -131,6 +137,20 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
               }
             },
             catch: (err) => toDbError("vacuumBackup", err instanceof Error ? err : String(err)),
+          }),
+        isSound: () =>
+          Effect.try({
+            try: () => raw.prepare("PRAGMA integrity_check").get()?.["integrity_check"] === "ok",
+            catch: (err) => toDbError("integrity_check", err instanceof Error ? err : String(err)),
+          }),
+        takeAlone: () =>
+          Effect.try({
+            // Whoever has it open may keep it so for days, so there is nothing to wait for.
+            try: () => raw.exec("PRAGMA busy_timeout = 0; PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; COMMIT;"),
+            catch: (err) =>
+              err instanceof Error && "errcode" in err && err.errcode === SQLITE_BUSY
+                ? new ControlPlaneError({ code: "conflict", message: `Another program has ${dbPath} open` })
+                : toDbError("takeAlone", err instanceof Error ? err : String(err)),
           }),
         close: () =>
           Effect.sync(() => {

@@ -125,3 +125,31 @@ A *comparison* (`run_comparisons`) puts two runs side by side. The control plane
 ## Files
 
 Finished files go to a Cloudflare R2 bucket, or to a folder the control plane and its workers share. With `move_local_files_to_r2` the control plane moves the files of closed runs from that folder to R2 (`local-files.ts`). The journal keeps their old `file://` addresses, so whoever reads one asks the control plane where the file is now. Database backups go to R2 when it is set up.
+
+## Two control planes into one
+
+Whoever runs two control planes can go on with one. `factorify import` brings the work of the other into the database and the files folder of the one that stays:
+
+1. On both machines, stop the control plane and its workers. An installed one stops with `systemctl --user stop factorify-control-plane.service`, or on a Mac with `launchctl bootout gui/$(id -u)/com.factorify.control-plane`.
+
+2. On the machine that stays, copy the database and the files folder of the other. Unless its settings say otherwise, both are in `~/.local/state/factorify`. The `*` matters: after a crash, the last writes are in a second file.
+
+   ```sh
+   mkdir other
+   rsync -a 'other-machine:.local/state/factorify/factorify.db*' other-machine:.local/state/factorify/artifacts other/
+   ```
+
+3. See what it would take and what is in the way. This changes nothing. Then do it, and start the control plane again:
+
+   ```sh
+   pnpm factorify import other/factorify.db --files other/artifacts
+   pnpm factorify import other/factorify.db --files other/artifacts --yes
+   ```
+
+   Start it with `systemctl --user start factorify-control-plane.service`, or on a Mac with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.factorify.control-plane.plist`.
+
+4. Set up sign-ins, API keys and access tokens here, put the other's verticals in `verticals/`, and give its workers the address of this control plane. Schedules and webhooks arrive paused.
+
+The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step once its lease has ended. A second import takes only what the first did not. `import/tables.ts` says what becomes of each table.
+
+If it went wrong, stop the control plane, put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.

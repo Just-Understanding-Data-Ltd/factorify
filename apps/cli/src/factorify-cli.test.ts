@@ -95,7 +95,7 @@ describe("pnpm factorify", () => {
 
   it("names every command for a person in its help, and each says more of itself", async () => {
     const { stdout } = await runFactorifyCli(["help"]);
-    for (const name of ["status", "diagnose", "watch", "review", "approve", "reject", "send-back", "cancel", "install", "update", "uninstall", "verticals"]) {
+    for (const name of ["status", "diagnose", "watch", "review", "approve", "reject", "send-back", "cancel", "install", "update", "uninstall", "verticals", "import"]) {
       expect(stdout).toContain(`\n  factorify ${name}`);
       expect((await runFactorifyCli([name, "--help"])).stdout).toMatch(new RegExp(`^Usage: factorify ${name}\\b`));
     }

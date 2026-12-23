@@ -16,6 +16,7 @@ import {
 import { cancel } from "./commands/cancel";
 import { type Command, type CommandResult, printed, runCommand } from "./commands/command";
 import { diagnose } from "./commands/diagnose";
+import { importCommand } from "./commands/import";
 import { install, uninstall } from "./commands/install";
 import { approve, reject, review, sendBack } from "./commands/review";
 import { status } from "./commands/status";
@@ -39,6 +40,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["cancel", cancel],
   ["watch", watch],
   ["verticals", verticals],
+  ["import", importCommand],
   ["install", install],
   ["update", update],
   ["uninstall", uninstall],
@@ -253,6 +255,7 @@ export const runFactorifyCli = async (
         "  factorify update --all [--check]     The same on every machine that config.toml lists",
         "  factorify uninstall control-plane    Stop and remove what install made",
         "  factorify verticals                  What each vertical holds, and what does not load",
+        "  factorify import <database file>     Bring the work of another control plane into this one",
         "",
         "These speak to a person, and --help says more of each. For a script they take --json where there is something to read.",
         "",
@@ -490,7 +493,7 @@ export const runFactorifyCli = async (
 };
 
 /** The commands that change this machine, and must not leave it half way. */
-const CHANGES_THE_MACHINE: ReadonlySet<string> = new Set(["install", "uninstall", "update"]);
+const CHANGES_THE_MACHINE: ReadonlySet<string> = new Set(["install", "uninstall", "update", "import"]);
 
 /** Runs one command as this process, and ends the process with it. */
 export const runAsProgram = (argv: ReadonlyArray<string>, opts: Pick<FactorifyCliOptions, "machine"> = {}): void => {

@@ -88,22 +88,28 @@ const recordedInR2 = (
 /**
  * Where the bytes of a published file are now: at its local path, or in R2 once they have moved there.
  * What a run's journal saved keeps the `file://` address for good, and a database restored from a
- * backup has it again. A worker without R2 may also share the folder of a control plane that has it.
+ * backup has it again. A run that came from another control plane has the address it had there, so a
+ * file is found by its place under this one's artifacts root, whatever folder the address names.
+ * A worker without R2 may also share the folder of a control plane that has it.
  */
 export const locatePublishedPath = (
   { runArtifacts, artifactsRoot, r2Config }: Pick<ControlPlaneDeps, "runArtifacts" | "artifactsRoot" | "r2Config">,
   localPath: string,
 ): Effect.Effect<Exclude<ArtifactSource, { readonly kind: "record" }>, ControlPlaneError> =>
   Effect.gen(function* () {
-    const published = existsSync(localPath) ? undefined : publishedFileAt(localPath);
+    const published = publishedFileAt(localPath);
     if (published) {
+      const here = join(artifactsRoot, publishedPath(published));
+      if (existsSync(here)) return yield* containedLocalFile(artifactsRoot, here);
       const moved = yield* runArtifacts.inR2(published);
       if (moved) return yield* recordedInR2(r2Config, moved);
-      if (r2Config) return { kind: "r2", cfg: r2Config, key: publishedR2Key(published) } as const;
-      return yield* new ControlPlaneError({
-        code: "not_found",
-        message: `${publishedPath(published)} is not in the artifacts folder, and this control plane has no R2 settings to look for it there`,
-      });
+      if (!existsSync(localPath)) {
+        if (r2Config) return { kind: "r2", cfg: r2Config, key: publishedR2Key(published) } as const;
+        return yield* new ControlPlaneError({
+          code: "not_found",
+          message: `${publishedPath(published)} is not in the artifacts folder, and this control plane has no R2 settings to look for it there`,
+        });
+      }
     }
     return yield* containedLocalFile(artifactsRoot, localPath);
   });

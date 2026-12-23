@@ -108,7 +108,7 @@ A *worker queue* says how much of one kind of work the worker may do at once, an
 
 [Several workers on one machine](docs/SETTINGS.md#several-workers-on-one-machine) share its GPU and memory, also when they work for different control planes. `pnpm factorify with-gpu -- <command>` gives [work of your own](docs/SETTINGS.md#your-own-work-on-the-gpu) its turn on the GPU.
 
-On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`.
+On another machine, check out the same code and verticals, and set `FACTORIFY_CONTROL_PLANE_URL` and `FACTORIFY_WORKER_TOKEN`. If you have run two control planes so far, you can [make them one](docs/ARCHITECTURE.md#two-control-planes-into-one).
 
 ## How it fits together
 

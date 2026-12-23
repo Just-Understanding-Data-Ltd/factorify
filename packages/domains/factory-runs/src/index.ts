@@ -2,6 +2,7 @@ export * from "./api";
 export * from "./published-file";
 export * from "./local-files";
 export * from "./r2-s3";
+export * from "./stored-rows";
 export * from "./r2-retention";
 export * from "./instrumentation";
 export * from "./media-probe";

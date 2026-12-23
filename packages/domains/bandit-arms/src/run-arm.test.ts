@@ -1,16 +1,14 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { rowBuilder } from "@factorify/testing";
 import { openTestDb } from "@factorify/testing/testing";
-import { recordArmTrial, setArmStatus, takeBackArmTrial } from "./run-arm";
+import { addArmEvidence, listFactoryArms, recordArmTrial, setArmStatus, shareOfEvidence, takeBackArmTrial } from "./run-arm";
 import { banditArms } from "./schema";
-
-const buildArm = rowBuilder(banditArms);
+import { createBanditArmsFactory } from "./testing";
 
 const setup = () => {
   const { db } = openTestDb(banditArms);
   const add = (id: string, row: Partial<typeof banditArms.$inferInsert> = {}) =>
-    db.insert(banditArms).values(buildArm({ id, slug: id, factory_id: "news", updated_at: "then", ...row })).run();
+    db.insert(banditArms).values(createBanditArmsFactory({ id, slug: id, factory_id: "news", updated_at: "then", ...row })).run();
   const arm = (id: string) =>
     db
       .select({ trials: banditArms.trials, successes: banditArms.successes, reward_sum: banditArms.reward_sum, updated_at: banditArms.updated_at })
@@ -65,4 +63,20 @@ it("gives one arm a status, and says when there is no such arm", () => {
     { status: "candidate", at: "t1" },
     { status: "active", at: "then" },
   ]);
+});
+
+const EARNED = { trials: 7, successes: 5, rewardSum: 4.2, costMillicents: 1000 };
+
+it("shares out what an arm earned in whole trials, with the rest in the same ratio to them", () => {
+  expect(shareOfEvidence(EARNED, 1)).toEqual(EARNED);
+  expect(shareOfEvidence(EARNED, 0)).toEqual({ trials: 0, successes: 0, rewardSum: 0, costMillicents: 0 });
+  expect(shareOfEvidence(EARNED, 0.3)).toEqual({ trials: 2, successes: 1, rewardSum: 1.2, costMillicents: 300 });
+  expect(shareOfEvidence({ ...EARNED, trials: 0, successes: 0, rewardSum: 0 }, 1)).toMatchObject({ trials: 0, rewardSum: 0 });
+});
+
+it("adds what an arm earned elsewhere to one arm", () => {
+  const { db, add } = setup();
+  for (const id of ["a", "b"]) add(id, { trials: 1, successes: 1, reward_sum: 0.5 });
+  addArmEvidence(db, "a", EARNED, "now");
+  expect(listFactoryArms(db, "news")).toMatchObject([{ id: "a", trials: 8, reward_sum: 4.7 }, { id: "b", trials: 1, reward_sum: 0.5 }]);
 });
