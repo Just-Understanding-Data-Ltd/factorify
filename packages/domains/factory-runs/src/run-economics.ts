@@ -164,10 +164,15 @@ const costOf = (
   }
   for (const row of usage) tryOf(row.attempt, row.step).usage.push(row);
 
-  for (const { attempt: of, step, begun, saysNeeds, ok, stopped, billed: paid, usage: used } of tries.values()) {
+  // The last good try of each step, whose work stands. Older events do not always say that the work before was thrown away.
+  const lastGood = new Map<string, number>();
+  for (const { attempt: of, step, begun, ok, stopped } of tries.values()) {
     const isSentBack = thrownAway.some(({ attempts, keys }) => of <= attempts && keys.has(entryKey(runId, step)));
     // A try of which no event is left is taken to have finished well.
-    const place = !isSentBack && (ok ?? !(begun || stopped)) ? stands : redone;
+    if (!isSentBack && (ok ?? !(begun || stopped))) lastGood.set(step, Math.max(of, lastGood.get(step) ?? of));
+  }
+  for (const { attempt: of, step, saysNeeds, ok, stopped, billed: paid, usage: used } of tries.values()) {
+    const place = lastGood.get(step) === of ? stands : redone;
     if (!isNote(step)) place.push(costOfTry({ billed: paid, usage: used, told: saysNeeds && (ok !== undefined || stopped || paid !== undefined || used.length > 0) }));
     else if (paid !== undefined) place.push(costOfNote(paid));
   }

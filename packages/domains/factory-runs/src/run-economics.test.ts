@@ -72,6 +72,23 @@ describe("what an older run cost", () => {
   });
 
   // @spec INV-DUR-075
+  it("is what the last good try of a step cost, also when nothing says that the work of the one before was thrown away", async () => {
+    const { event, paid, read } = setup({ id: "r1" });
+    for (const attempt of [1, 2, 3]) {
+      event("run_claimed", { attempt }, { stage_id: null });
+      event("run_stage_started", {});
+      event("run_stage_completed", { ok: attempt !== 2 });
+    }
+    paid("spd_r1_a1_write", 7);
+    paid("spd_r1_a2_write", 1);
+    paid("spd_r1_a3_write", 20);
+    // And of two that no event tells of.
+    paid("spd_r1_a1_print", 4);
+    paid("spd_r1_a2_print", 5);
+    expect(await read()).toMatchObject({ making: { billed: 25, tries: 2 }, rework: { billed: 12, tries: 3 } });
+  });
+
+  // @spec INV-DUR-075
   it("is all that was paid, also when no event tells of the step or the entry names none", async () => {
     const { paid, read } = setup({ id: "r1" });
     paid("spd_r1_a1_write", 5);
