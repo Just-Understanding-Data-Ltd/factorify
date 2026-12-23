@@ -50,4 +50,11 @@ describe("instrumentation", () => {
     expect(JSON.stringify(bad)).toContain('"code":"bad_request"');
     db.raw.close();
   });
+
+  it("gives as many events as it is asked for", async () => {
+    const { db, instrumentation } = await setup();
+    await Effect.runPromise(Effect.forEach(Array.from({ length: 205 }), () => instrumentation.emit({ eventType: "run_created", actor: "operator", runId: "r1" })));
+    expect((await Effect.runPromise(instrumentation.listEventsKeyset({ runId: "r1", limit: 1000 }))).events).toHaveLength(205);
+    db.raw.close();
+  });
 });

@@ -42,9 +42,8 @@ export const getAnalytics = useCase({
 export const listAudit = useCase({
   ...contract.listAudit,
   deps: ["auditLog"],
-  run: (deps, { cursor, ...input }) =>
+  run: (deps, { cursor, limit }) =>
     Effect.gen(function* () {
-      const limit = Math.min(200, input.limit);
       const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/audit");
       return keysetPage(yield* deps.auditLog.page({ after, limit }), limit);
     }),

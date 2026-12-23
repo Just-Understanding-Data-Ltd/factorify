@@ -14,9 +14,8 @@ import { requireRun } from "./runs";
 export const listRuns = useCase({
   ...contract.listRuns,
   deps: ["runList"],
-  run: (deps, { cursor, ...input }) =>
+  run: (deps, { cursor, limit, ...input }) =>
     Effect.gen(function* () {
-      const limit = Math.min(200, input.limit);
       // An empty query value asks for nothing.
       const bucket = input.bucket || undefined;
       if (bucket !== undefined && !isRunBucket(bucket)) return yield* refuse("bad_request", `Unknown queue bucket "${bucket}" (allowed: ${RUN_BUCKETS.join(", ")})`);

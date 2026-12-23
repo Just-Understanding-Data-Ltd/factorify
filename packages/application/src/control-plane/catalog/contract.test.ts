@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { listRuns } from "./run-telemetry";
-import { QueryFlag, QueryWholeNumber } from "./contract";
+import { QueryFlag, QueryPageSize, QueryWholeNumber } from "./contract";
 
 describe("query fields", () => {
   const Query = Schema.Struct({ limit: QueryWholeNumber(50, "How many."), only: QueryFlag("Only some.") });
@@ -13,6 +13,11 @@ describe("query fields", () => {
     expect((await read({ limit: "2.9" })).limit).toBe(2);
     expect((await read({ limit: 2.9 })).limit).toBe(2);
     expect((await read({ limit: 40 })).limit).toBe(40);
+  });
+
+  it("gives no page more than it may hold", async () => {
+    const size = (limit?: string) => Effect.runPromise(Schema.decodeUnknownEffect(Schema.Struct({ limit: QueryPageSize(30) }))({ limit }));
+    expect(await Promise.all([size("5000"), size("200"), size("7"), size()])).toEqual([{ limit: 200 }, { limit: 200 }, { limit: 7 }, { limit: 30 }]);
   });
 
   it("reads a flag as set for true and for the text true only", async () => {

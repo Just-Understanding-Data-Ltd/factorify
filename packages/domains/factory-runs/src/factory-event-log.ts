@@ -27,7 +27,6 @@ interface FactoryEventFilter {
   readonly upTo?: string | undefined;
   /** Only events strictly older than this position. */
   readonly before?: FactoryEventPosition | undefined;
-  /** Page size, clamped to 1..200; 50 when absent. */
   readonly limit?: number | undefined;
 }
 
@@ -95,7 +94,7 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
   list: (
     filter: FactoryEventFilter,
   ): Effect.Effect<{ readonly events: ReadonlyArray<FactoryEvent>; readonly hasMore: boolean }, ControlPlaneError> => {
-    const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
+    const limit = Math.max(1, filter.limit ?? 50);
     const { before } = filter;
     return attempt("all", () =>
       db
