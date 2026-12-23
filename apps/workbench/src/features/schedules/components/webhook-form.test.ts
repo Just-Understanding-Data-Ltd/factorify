@@ -77,12 +77,12 @@ describe("the form of a webhook", () => {
       .resolve(UpdateWebhookCommand, { trigger: { ...saved, name: "Blog" } })
       .sent(ToastProvider, toast.success({ id: "webhook-saved", title: 'Saved "Blog"' }))
       .emitted(WebhookFormEvents.Closed());
-    // Another factory has other variants.
+    // Another factory has other arms.
     open(saved).change(select("Factory"), "clips").click(save).expectHas(UpdateWebhookCommand.make({ triggerId: "wh-1", factoryId: "clips", armId: "auto" }).pipe(anyAnswer));
   });
 
-  it("has the queue, the variant and the names of the headers folded away", () => {
-    open().expect(text("Queue, variant, and the headers of a sender that has its own")).toExist().childEmit(...unfolded)
+  it("has the queue, the arm and the names of the headers folded away", () => {
+    open().expect(text("Queue, arm, and the headers of a sender that has its own")).toExist().childEmit(...unfolded)
       .change(choice("slow"), "slow").change(choice("arm-2"), "arm-2").type(box("Header of the signature"), "X-Hub-Signature-256").type(box("Header of the call's number"), "X-GitHub-Delivery")
       .click(create)
       .expectHas(CreateWebhookCommand.make({ ...asked, queueId: "slow", armId: "arm-2", signatureHeader: "x-hub-signature-256", idempotencyHeader: "x-github-delivery" }).pipe(anyAnswer));

@@ -1,4 +1,4 @@
-/** What a run's page says first: what is made, how that stands, how long it took, what it cost and which variant made it. */
+/** What a run's page says first: what is made, how that stands, how long it took, what it cost and which arm made it. */
 import { Head } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
@@ -29,12 +29,12 @@ const attempt = (number: number, from: string, to: string | null): WorkflowHiera
 describe("the top of a run's page", () => {
   const open = (data: WorkflowHierarchyData) => HtmlScene.start(WorkflowDetailPage, { runId: data.run.id }).loaded("hierarchy", data);
 
-  it("says what is made, how it stands, how long it took, what it cost, how it scored and which variant made it", () => {
+  it("says what is made, how it stands, how long it took, what it cost, how it scored and which arm made it", () => {
     const run = { status: "waiting-human-review", rubric_score: 92.5, blocker_count: 0, cost_millicents: 182_000, arm_id: "arm-1" };
     open({ ...workflowRunData(article, { run }), factoryName: "Weekly letter", armSlug: "warm-tone", activities: [attempt(1, "08:00", "08:20"), attempt(2, "11:00", "11:10")] })
       .expect(inside(top, tag("h1"))).toHaveText("How tides work")
       .expect(top).toHaveText(/How tides work\s*waiting for review/)
-      .expect(facts).toHaveText(/^\s*Time taken\s*30m 0s\s*Cost\s*\$1\.82\s*Score\s*92\.5 out of 100\s*Variant\s*warm-tone\s*Factory\s*Weekly letter\s*Started/)
+      .expect(facts).toHaveText(/^\s*Time taken\s*30m 0s\s*Cost\s*\$1\.82\s*Score\s*92\.5 out of 100\s*Arm\s*warm-tone\s*Factory\s*Weekly letter\s*Started/)
       .expect(inside(facts, text(fmtDateTime("2026-12-21T08:00:00Z")))).toExist();
   });
 
@@ -59,11 +59,11 @@ describe("the top of a run's page", () => {
     ended("passed").expect(inside(top, text("the disk is full"))).toBeAbsent();
   });
 
-  it("says what a run earned its variant, and names none for a run that was made without one", () => {
-    open({ ...workflowRunData(article, { run: { status: "passed", arm_id: "arm-1", arm_reward: 0.625 } }), armSlug: "warm-tone" }).expect(facts).toHaveText(/Variant\s*warm-tone\s*Earned it 0\.63 of 1/);
-    open(waitingRun).expect(inside(facts, text("Variant"))).toBeAbsent();
+  it("says what a run earned its arm, and names none for a run that was made without one", () => {
+    open({ ...workflowRunData(article, { run: { status: "passed", arm_id: "arm-1", arm_reward: 0.625 } }), armSlug: "warm-tone" }).expect(facts).toHaveText(/Arm\s*warm-tone\s*Earned it 0\.63 of 1/);
+    open(waitingRun).expect(inside(facts, text("Arm"))).toBeAbsent();
     // From a control plane that does not say what they are called.
-    open(workflowRunData(article, { run: { arm_id: "arm-1" } })).expect(facts).toHaveText(/Variant\s*arm-1\s*Factory\s*articles/);
+    open(workflowRunData(article, { run: { arm_id: "arm-1" } })).expect(facts).toHaveText(/Arm\s*arm-1\s*Factory\s*articles/);
   });
 
   it("gives the browser's tab the title of the run, and its id until that is read", () => {

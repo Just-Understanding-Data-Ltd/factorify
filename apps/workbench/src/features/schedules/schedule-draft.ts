@@ -133,7 +133,7 @@ const WHILE_GOING: Readonly<Record<ScheduleDraft["overlapPolicy"], (last: string
   cancel_other: (last, are) => `stopping ${last} if ${are === "is" ? "it is" : "they are"} still going`,
 };
 
-/** What the part of the form that is folded away says, in one line. `armName` is the variant that was chosen, if one was. */
+/** What the part of the form that is folded away says, in one line. `armName` is the arm that was chosen, if one was. */
 export const restInWords = (draft: ScheduleDraft, armName: string | undefined): string => {
   const batch = batchOf(draft.batchSize);
   const [last, are] = (batch ?? 1) > 1 ? ["the last ones", "are"] : ["the last one", "is"];
@@ -142,7 +142,7 @@ export const restInWords = (draft: ScheduleDraft, armName: string | undefined): 
     batch === undefined ? [] : `${counted(batch, "run")} each time`,
     WHILE_GOING[draft.overlapPolicy](last, are),
     draft.queueId === DEFAULT_QUEUE ? [] : `in the queue "${draft.queueId}"`,
-    armName === undefined ? [] : `with the variant "${armName}"`,
+    armName === undefined ? [] : `with the arm "${armName}"`,
     values === 0 ? [] : `with ${counted(values, "start value")}`,
   ].flat().join(", "));
 };

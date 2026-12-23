@@ -82,7 +82,7 @@ describe("the form of a schedule", () => {
       .type(box("Runs each time"), "3")
       .change(select("If the last run is still going"), "buffer_one")
       .change(select("Queue"), "slow")
-      .change(select("Variant"), "arm-2")
+      .change(select("Arm"), "arm-2")
       .type(box("Topic"), "Tides")
       .change(choice("high"), "high")
       .click(create)
@@ -100,10 +100,10 @@ describe("the form of a schedule", () => {
     open(lost, [lost]).expect(text('There is no time zone "Mars/Base"', { exact: true })).toHaveCount(1).expect(save).toBeDisabled();
   });
 
-  it("offers the variants of its factory, but for those that were retired", () => {
+  it("offers the arms of its factory, but for those that were retired", () => {
     const form = open().childEmit(...unfolded);
     for (const [arm, there] of [["auto", true], ["arm-1", true], ["arm-3", false], ["arm-4", false]] as const) {
-      const option = Locator.inside(select("Variant"), Locator.attr("value", arm));
+      const option = Locator.inside(select("Arm"), Locator.attr("value", arm));
       if (there) form.expect(option).toExist();
       else form.expect(option).toBeAbsent();
     }
@@ -149,7 +149,7 @@ describe("the form of a schedule", () => {
       .sent(ToastProvider, toast.success({ id: "schedule-saved", title: 'Saved "Moons"', description: "It is off, so it starts nothing." }))
       .emitted(ScheduleFormEvents.Closed());
     form().click(save).emitted(ScheduleFormEvents.Closed());
-    // The variant is one of the factory that it was for.
+    // The arm is one of the factory that it was for.
     form().change(select("Factory"), "clips").click(save).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-1", factoryId: "clips", armId: "auto" }).pipe(anyAnswer));
   });
 
@@ -162,7 +162,7 @@ describe("the form of a schedule", () => {
   it("shows what it was given that is not there any more", () => {
     const orphan = { ...saved, factory_id: "letters", queue_id: "closed", arm_id: "arm-9", timezone: "Mars/Base" };
     const form = open(orphan, [orphan]).expect(select("Factory")).toHaveValue("letters").expect(text("letters (gone)")).toExist().expect(text('There is no time zone "Mars/Base"')).toExist();
-    form.childEmit(...unfolded).expect(select("Queue")).toHaveValue("closed").expect(select("Variant")).toHaveValue("arm-9");
+    form.childEmit(...unfolded).expect(select("Queue")).toHaveValue("closed").expect(select("Arm")).toHaveValue("arm-9");
   });
 
   it("says when somebody else has changed the schedule since, and overwrites only what was changed here", () => {

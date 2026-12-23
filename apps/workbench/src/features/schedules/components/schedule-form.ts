@@ -12,7 +12,7 @@ import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import { FormFooter } from "@wb/features/schedules/components/form-footer";
 import { actionsId } from "@wb/features/schedules/components/list-row";
-import { armName, FactoryField, QueueField, VariantField } from "@wb/features/schedules/components/run-fields";
+import { ArmField, armName, FactoryField, QueueField } from "@wb/features/schedules/components/run-fields";
 import { StartValuesFields } from "@wb/features/schedules/components/start-values-fields";
 import { WhenFields } from "@wb/features/schedules/components/when-fields";
 import { CreateScheduleCommand, IntakeQueuesQuery, SchedulesQuery, UpdateScheduleCommand } from "@wb/features/schedules/queries";
@@ -183,7 +183,7 @@ export const ScheduleForm = Html.component({
                 }).children(nativeSelectOptions(h, OVERLAPS)),
               ),
               QueueField(h, { queues: lastLoaded(h.queries.queues), queueId: draft.queueId, onPick: (queueId) => change({ queueId }) }),
-              VariantField(h, { arms, factoryId, armId: draft.armId, onPick: (armId) => change({ armId }) }),
+              ArmField(h, { arms, factoryId, armId: draft.armId, onPick: (armId) => change({ armId }) }),
             ),
             StartValuesFields(h, { start: draft.start, fields: factory?.payloadFields ?? [], onChange: (start) => change({ start }) }),
           ),

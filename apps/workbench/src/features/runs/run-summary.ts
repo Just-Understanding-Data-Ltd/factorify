@@ -59,7 +59,7 @@ export const runFacts = (
   // The worker that has a run says so again and again, and the last time that it did is all that is known here.
   const worked = workedMs(work, Date.parse(run.updated_at));
   const began = work.began ?? (run.attempts > 0 ? run.created_at : null);
-  const variant = armSlug ?? (run.arm_id === "default" ? null : run.arm_id);
+  const arm = armSlug ?? (run.arm_id === "default" ? null : run.arm_id);
   const manifest = parseJsonSafe(Schema.Json, run.manifest_json, null);
   const facts: ReadonlyArray<RunFact | null> = [
     worked === null
@@ -67,7 +67,7 @@ export const runFacts = (
       : { label: "Time taken", value: `${fmtDuration(worked)}${work.working_since === null ? "" : " so far"}`, hint: "How long it was worked on, without its waits" },
     { label: "Cost", value: fmtUsd(run.cost_millicents) },
     scoreOf(run),
-    variant === null ? null : { label: "Variant", value: variant, ...(run.arm_reward == null ? {} : { more: `Earned it ${run.arm_reward.toFixed(2)} of 1` }) },
+    arm === null ? null : { label: "Arm", value: arm, ...(run.arm_reward == null ? {} : { more: `Earned it ${run.arm_reward.toFixed(2)} of 1` }) },
     { label: "Factory", value: factoryName ?? run.factory_id },
     began === null ? { label: "Queued", value: fmtDateTime(run.created_at) } : { label: "Started", value: fmtDateTime(began) },
     ...fields.map(({ label, jsonPath }): RunFact | null => {

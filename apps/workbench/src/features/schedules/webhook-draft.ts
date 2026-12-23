@@ -141,13 +141,13 @@ export const readWebhookDraft = (
   };
 };
 
-/** What the part of the form that is folded away says, in one line. `armName` is the variant that was chosen, if one was. */
+/** What the part of the form that is folded away says, in one line. `armName` is the arm that was chosen, if one was. */
 export const webhookRestInWords = (draft: WebhookDraft, { armName, isNew }: { readonly armName: string | undefined; readonly isNew: boolean }): string => {
   const headers = headersOf(draft);
   const set = [
     draft.queueId === DEFAULT_QUEUE ? [] : `in the queue "${draft.queueId}"`,
-    armName === undefined ? [] : `with the variant "${armName}"`,
+    armName === undefined ? [] : `with the arm "${armName}"`,
     isNew && (headers.signatureHeader !== HEADERS.signatureHeader || headers.idempotencyHeader !== HEADERS.idempotencyHeader) ? "with other headers" : [],
   ].flat();
-  return set.length > 0 ? sentence(set.join(", ")) : isNew ? "Queue, variant, and the headers of a sender that has its own" : "Queue and variant";
+  return set.length > 0 ? sentence(set.join(", ")) : isNew ? "Queue, arm, and the headers of a sender that has its own" : "Queue and arm";
 };

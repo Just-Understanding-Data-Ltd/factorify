@@ -56,7 +56,7 @@ describe("starting a run by hand", () => {
       .expectExact(push("Moons", { topic: "The moon", urgent: true }));
   });
 
-  it("lets Factorify choose the variant unless one of the factory's is picked, and takes any queue for runs", () => {
+  it("lets Factorify choose the arm unless one of the factory's is picked, and takes any queue for runs", () => {
     open()
       .expect(choice("arm_dry")).toHaveText(/^Let Factorify choose\s*dry-humour$/)
       .expect(choice("films")).toHaveText(/^default\s*films \(paused\)$/)

@@ -34,7 +34,7 @@ export const RunTitle = <Msg>(
     CopyIdButton(h, run.id, "-my-1 ml-0.5 align-middle opacity-60 hover:opacity-100 focus-visible:opacity-100"),
     h.div.class("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground").children(
       h.span.children(factoryName(factories, run.factory_id)),
-      arm ? h.span.attr("title", "The variant it was made with").class("rounded-md bg-muted px-1.5 text-[11px] text-foreground/80 wrap-anywhere").children(arm) : null,
+      arm ? h.span.attr("title", "The arm it was made with").class("rounded-md bg-muted px-1.5 text-[11px] text-foreground/80 wrap-anywhere").children(arm) : null,
     ),
     below ?? null,
   );

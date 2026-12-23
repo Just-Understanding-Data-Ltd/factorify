@@ -1,7 +1,7 @@
 /** What the forms of a schedule and of a webhook have in common: where the runs go that they start, their names, and what was changed. */
 import { Equal, Struct } from "effect";
 
-/** The queue and the variant of one for which nobody chose any. */
+/** The queue and the arm of one for which nobody chose any. */
 export const DEFAULT_QUEUE = "default";
 export const ANY_ARM = "auto";
 
@@ -10,7 +10,7 @@ interface FactoryAndArm {
   readonly armId: string;
 }
 
-/** For another factory, which has other variants. `saved` is as it was when the form was opened. */
+/** For another factory, which has other arms. `saved` is as it was when the form was opened. */
 export const withFactory = <Draft extends FactoryAndArm>(draft: Draft, factoryId: string, saved: FactoryAndArm | null): Draft => ({
   ...draft,
   factoryId,

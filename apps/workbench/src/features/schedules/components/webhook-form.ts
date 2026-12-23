@@ -13,7 +13,7 @@ import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
 import { FormFooter } from "@wb/features/schedules/components/form-footer";
 import { actionsId } from "@wb/features/schedules/components/list-row";
-import { armName, FactoryField, QueueField, VariantField } from "@wb/features/schedules/components/run-fields";
+import { ArmField, armName, FactoryField, QueueField } from "@wb/features/schedules/components/run-fields";
 import { CreateWebhookCommand, IntakeQueuesQuery, UpdateWebhookCommand, WebhooksListQuery } from "@wb/features/schedules/queries";
 import { changesIn, freeName, isTaken, withFactory } from "@wb/features/schedules/run-target";
 import {
@@ -256,7 +256,7 @@ export const WebhookForm = Html.component({
             },
             h.div.class("grid gap-4 sm:grid-cols-2").children(
               QueueField(h, { queues: lastLoaded(h.queries.queues), queueId: draft.queueId, onPick: (queueId) => change({ queueId }) }),
-              VariantField(h, { arms, factoryId, armId: draft.armId, onPick: (armId) => change({ armId }) }),
+              ArmField(h, { arms, factoryId, armId: draft.armId, onPick: (armId) => change({ armId }) }),
               ...(isNew
                 ? [
                     LabelledField(

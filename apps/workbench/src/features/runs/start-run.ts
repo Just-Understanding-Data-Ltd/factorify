@@ -248,10 +248,10 @@ export const StartRun = Html.component({
       );
     };
 
-    const compareVariants = h.a
+    const compareArms = h.a
       .attrs({ href: WorkbenchRoute.print(WorkbenchRoute.Bandits({ search: { factory: factory?.id } })), target: "_blank", rel: "noopener" })
       .class("text-foreground underline underline-offset-4 hover:no-underline")
-      .children("Compare variants");
+      .children("Compare arms");
 
     return h.div.class("contents").children(
       Dialog(
@@ -273,9 +273,9 @@ export const StartRun = Html.component({
           (arms.length > 0 || queues.length > 1) &&
             h.div.class("grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2").children(
               arms.length > 0 &&
-                select("Variant", armId, [{ value: "", label: "Let Factorify choose" }, ...arms.map(({ id, slug }) => ({ value: id, label: slug }))], ({ value }) => Message.PickedArm({ value }), [
+                select("Arm", armId, [{ value: "", label: "Let Factorify choose" }, ...arms.map(({ id, slug }) => ({ value: id, label: slug }))], ({ value }) => Message.PickedArm({ value }), [
                   "The settings it is made with. ",
-                  compareVariants,
+                  compareArms,
                 ]),
               queues.length > 1 &&
                 select(

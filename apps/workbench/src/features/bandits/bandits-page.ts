@@ -234,7 +234,7 @@ export const BanditsPage = Html.component({
     return h.div.class("space-y-4").children(
       PageHeader(h, {
         title: "Bandits",
-        text: "Each way a factory can do its work is an arm, which its runs and schedules call their variant. The better an arm does, the more of the new runs it gets.",
+        text: "Each way a factory can do its work is an arm. The better an arm does, the more of the new runs it gets.",
         onRefresh: BanditsMsg.Refresh(),
       }),
       filters,

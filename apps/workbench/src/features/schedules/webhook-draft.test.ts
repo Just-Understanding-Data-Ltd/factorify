@@ -90,9 +90,9 @@ describe("the form of a webhook", () => {
 
   it("says in one line what is folded away", () => {
     const words = (draft: WebhookDraft, isNew: boolean, armName?: string) => webhookRestInWords(draft, { armName, isNew });
-    expect(words(newWebhookDraft, true)).toBe("Queue, variant, and the headers of a sender that has its own");
-    expect(words(newWebhookDraft, false)).toBe("Queue and variant");
-    expect(words(webhookDraftOf(saved), false, "warm")).toBe('In the queue "slow", with the variant "warm"');
+    expect(words(newWebhookDraft, true)).toBe("Queue, arm, and the headers of a sender that has its own");
+    expect(words(newWebhookDraft, false)).toBe("Queue and arm");
+    expect(words(webhookDraftOf(saved), false, "warm")).toBe('In the queue "slow", with the arm "warm"');
     expect(words({ ...newWebhookDraft, signatureHeader: "X-Hub-Signature-256" }, true)).toBe("With other headers");
   });
 });

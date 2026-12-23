@@ -128,7 +128,7 @@ describe("webhook triggers service", () => {
     expect(await Effect.runPromise(making({ signatureHeader: " X-Hub-Signature-256 ", idempotencyHeader: "" }))).toMatchObject({ trigger: { signatureHeader: "x-hub-signature-256", idempotencyHeader: "x-delivery-id" } });
   });
 
-  it("moves to another factory with the address and the secret that it has, and lets go of a variant of the old one", async () => {
+  it("moves to another factory with the address and the secret that it has, and lets go of an arm of the old one", async () => {
     const { db, webhooks, trigger, deliver, runOf } = await setup();
     await Effect.runPromise(addFactories(db, "next-fac"));
     const change = (patch: Parameters<typeof webhooks.updateTrigger>[1]) => webhooks.updateTrigger(trigger.id, patch);

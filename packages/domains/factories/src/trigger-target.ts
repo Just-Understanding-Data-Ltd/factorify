@@ -11,7 +11,7 @@ interface TargetChange {
   readonly armId?: string | undefined;
 }
 
-/** Where they go after a change. A variant belongs to one factory, so another factory lets go of it unless a new one is named too. */
+/** Where they go after a change. An arm belongs to one factory, so another factory lets go of it unless a new one is named too. */
 export const targetAfter = (existing: TriggerTarget, change: TargetChange): TriggerTarget => {
   const factory_id = change.factoryId?.trim() || existing.factory_id;
   return {

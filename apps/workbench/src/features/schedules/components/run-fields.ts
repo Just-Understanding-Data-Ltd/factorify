@@ -1,4 +1,4 @@
-/** The fields for the runs that a schedule or a webhook starts: of which factory, in which queue and with which variant. */
+/** The fields for the runs that a schedule or a webhook starts: of which factory, in which queue and with which arm. */
 import type { Html } from "effect/ui/html";
 import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
@@ -20,7 +20,7 @@ const withChosen = (choices: ReadonlyArray<Choice>, chosen: string): ReadonlyArr
 const factoryChoices = (factories: ReadonlyArray<FactoryRow>): ReadonlyArray<Choice> =>
   factories.map(({ id, name }) => ({ value: id, label: factories.some((other) => other.id !== id && other.name === name) ? `${name} (${id})` : name }));
 
-/** The variants of a factory that its runs can stay with. A retired one is only shown to who has it. */
+/** The arms of a factory that its runs can stay with. A retired one is only shown to who has it. */
 const armChoices = (arms: ReadonlyArray<BanditArmRow>, factoryId: string, chosen: string): ReadonlyArray<Choice> => [
   { value: ANY_ARM, label: "Let Factorify choose" },
   ...arms
@@ -28,7 +28,7 @@ const armChoices = (arms: ReadonlyArray<BanditArmRow>, factoryId: string, chosen
     .map(({ id, slug, status }) => ({ value: id, label: status === "active" ? slug : `${slug} (${status})` })),
 ];
 
-/** What the chosen variant is called, or undefined when Factorify chooses. */
+/** What the chosen arm is called, or undefined when Factorify chooses. */
 export const armName = (arms: ReadonlyArray<BanditArmRow>, { factoryId, armId }: { readonly factoryId: string; readonly armId: string }): string | undefined =>
   armId === ANY_ARM ? undefined : withChosen(armChoices(arms, factoryId, armId), armId).find(({ value }) => value === armId)?.label;
 
@@ -54,7 +54,7 @@ export const QueueField = <Msg>(
   return LabelledField(h, { label: "Queue", hint: "Where its runs wait for a worker" }, Choose(h, { value: queueId, choices: withChosen(choices, queueId), onPick }));
 };
 
-export const VariantField = <Msg>(
+export const ArmField = <Msg>(
   h: Html.H<Msg>,
   opts: { readonly arms: ReadonlyArray<BanditArmRow>; readonly factoryId: string; readonly armId: string; readonly onPick: (armId: string) => Msg },
 ) => {
@@ -64,7 +64,7 @@ export const VariantField = <Msg>(
     h.a
       .attrs({ href: WorkbenchRoute.print(WorkbenchRoute.Bandits({ search: { factory: factoryId } })), target: "_blank", rel: "noopener" })
       .class("text-foreground underline underline-offset-4 hover:no-underline")
-      .children("Compare or make variants"),
+      .children("Compare or make arms"),
   ];
-  return LabelledField(h, { label: "Variant", hint }, Choose(h, { value: armId, choices: withChosen(armChoices(arms, factoryId, armId), armId), onPick }));
+  return LabelledField(h, { label: "Arm", hint }, Choose(h, { value: armId, choices: withChosen(armChoices(arms, factoryId, armId), armId), onPick }));
 };

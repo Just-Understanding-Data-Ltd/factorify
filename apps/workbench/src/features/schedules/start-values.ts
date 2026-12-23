@@ -1,6 +1,6 @@
 /**
  * What a schedule gives its runs to start with: a JSON object, that can be filled in as fields for what the
- * factory declares. A field that is left empty is not sent, so that the factory or the variant decides.
+ * factory declares. A field that is left empty is not sent, so that the factory or the arm decides.
  */
 import type { FactoryPayloadField } from "@factorify/application/control-plane/schemas";
 import { Option, Record, Schema } from "effect";

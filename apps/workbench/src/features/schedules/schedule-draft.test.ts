@@ -51,7 +51,7 @@ describe("the form of a schedule", () => {
     expect(sentAfter({ start: withField(startOf(saved.payload_json), { key: "topic", label: "Topic", type: "string" }, "") })).toEqual({ payloadJson: "{}" });
   });
 
-  it("lets go of a variant that another factory does not have, and finds it again with its own", () => {
+  it("lets go of an arm that another factory does not have, and finds it again with its own", () => {
     const elsewhere = withFactory(draftOf(saved), "clips", draftOf(saved));
     expect(elsewhere).toMatchObject({ factoryId: "clips", armId: "auto", queueId: "slow" });
     expect(withFactory(elsewhere, "articles", draftOf(saved))).toEqual(draftOf(saved));
@@ -85,7 +85,7 @@ describe("the form of a schedule", () => {
   it("says in one line what is folded away", () => {
     const draft = newDraft(NEW_TIMING, "UTC");
     expect(restInWords(draft, undefined)).toBe("1 run each time, none while the last one is still going");
-    expect(restInWords(draftOf(saved), "warm")).toBe('3 runs each time, waiting while the last ones are still going, in the queue "slow", with the variant "warm", with 1 start value');
+    expect(restInWords(draftOf(saved), "warm")).toBe('3 runs each time, waiting while the last ones are still going, in the queue "slow", with the arm "warm", with 1 start value');
     expect(restInWords({ ...draft, batchSize: "", overlapPolicy: "allow" }, undefined)).toBe("Also while the last one is still going");
   });
 });
