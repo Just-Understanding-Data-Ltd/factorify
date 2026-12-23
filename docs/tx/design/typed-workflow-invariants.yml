@@ -112,7 +112,7 @@ invariants:
     subsystem: retries
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-010
-    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished an entry (a step's note is not one); an attempt that ended by waiting or by moving to another worker shall not count."
+    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished a step or an eval (a step's note and a wait are none); an attempt that ended by waiting or by moving to another worker shall not count."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -252,7 +252,7 @@ invariants:
     subsystem: checks
     test_ref: packages/application/src/control-plane/use-cases/run-telemetry.test.ts
   - id: INV-WF-038
-    rule: "A replay shall hand out finished entries one at a time in the order they finished, and an attempt shall be told of a wait that ended before any step that finished after it, so a race has the same winner every time."
+    rule: "A replay shall hand out finished entries one at a time in the order they finished, and an attempt shall be told of a wait that ended before any step that finished after it, so a race has the same winner every time. When the answer to a save is lost, that attempt shall hand the workflow nothing more: only a replay knows what was kept first."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/order.test.ts
@@ -391,6 +391,11 @@ invariants:
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
+  - id: INV-WF-072
+    rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
+    enforcement: integration_test
+    subsystem: engine
+    test_ref: packages/application/src/control-plane/run-workflow/histories.test.ts
 
 failure_modes:
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key."
@@ -419,7 +424,10 @@ testing_strategy: |
   `it(...)`.
 
   The engine is tested against the in-memory journal, with no server. That journal and the control plane's
-  pass one suite of rules (INV-WF-071), so what a test of a workflow says holds in production. The control plane's half is tested
+  pass one suite of rules (INV-WF-071), so what a test of a workflow says holds in production. Both also carry out
+  random workflows while workers die, leases run out, calls get lost and answers come at any time (INV-WF-072): the two
+  `histories.test.ts` files try some seeds in every test run, and `FIRST_SEED=1 HISTORIES=20000 pnpm exec vitest run <file>`
+  searches further. A failure prints the shortest history found and the command that repeats it. The control plane's half is tested
   through its use cases on a real SQLite database. The worker's tests run its real loop against the real
   control plane over HTTP, with commands that are small Node programs and an agent CLI replaced by a
   script. The plan for a resource is pure and tested alone. The `*.e2e.test.ts` files of packages/worker and apps/cli
