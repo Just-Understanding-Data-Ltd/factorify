@@ -34,12 +34,6 @@ import { makeUseCaseMcp } from "./use-case-mcp";
 import { makeWebPage } from "./web-page";
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
-/**
- * How much of an oversized upload is read and thrown away so the client can finish sending and
- * read its 413. Past this the connection is cut: nobody honest sends that much after a refusal.
- */
-const MAX_DISCARDED_BODY_BYTES = 64 * 1024 * 1024;
-
 /** How long a JSON body may take to arrive. */
 const BODY_TIMEOUT = "120 seconds";
 /** How long any request may take to arrive: a worker's finished video over a slow link. */
@@ -64,7 +58,6 @@ const expandHome = (p: string): string =>
 const readBody = (req: IncomingMessage): Effect.Effect<string, ControlPlaneError> =>
   collectBody(req, {
     maxBytes: MAX_BODY_BYTES,
-    cutAfterBytes: MAX_DISCARDED_BODY_BYTES,
     tooLarge: refuse("payload_too_large", `Request body exceeds ${MAX_BODY_BYTES} bytes limit`),
     aborted: "Request stream aborted",
   }).pipe(Effect.map((body) => body.toString("utf8")));

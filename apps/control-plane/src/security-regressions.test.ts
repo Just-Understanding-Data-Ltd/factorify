@@ -6,7 +6,7 @@ import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it, vi } from "vitest";
 import { openSqliteDb, runMigrations } from "@factorify/application/control-plane";
 import { must } from "@factorify/testing/testing";
-import { Claimed, Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { Claimed, Enqueued, postJson, readJson, Refused, testServers, WebhookCreated } from "./test-http";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
@@ -780,6 +780,22 @@ describe("control plane security regressions", () => {
     // The discarded remainder was never read as a request: the next call is answered normally.
     const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
+  });
+  it("an attachment that is too large, or a form with one, is told so", async () => {
+    const { base } = await boot();
+    await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] });
+    const upload = (body: FormData | Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}) => fetch(`${base}/v1/runs/run_a/attachments`, { method: "POST", headers, body });
+    const picture = new Uint8Array(16 * 1024 * 1024);
+    // A closed connection reaches the client before the answer only some of the time.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const res = await upload(picture, { "Content-Type": "image/png" });
+      expect(res.status).toBe(413);
+      expect((await readJson(res, Refused)).code).toBe("payload_too_large");
+    }
+    const form = await upload(new FormData());
+    expect(form.status).toBe(400);
+    expect((await readJson(form, Refused)).error).toContain("Allowed: image/png, image/jpeg, image/webp, video/mp4, video/webm");
+    expect((await fetch(`${base}/health`)).status).toBe(200);
   });
   // A player recovers from a 416 after a seek past the end, and an R2 outage is not a missing file.
   it("artifact playback passes through R2's 416 and reports R2 failures as server errors", async () => {

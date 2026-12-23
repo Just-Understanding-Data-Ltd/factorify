@@ -28,9 +28,6 @@ const EXT_BY_MIME: Readonly<Record<string, string>> = {
   "video/webm": ".webm",
 };
 
-const normalizeMime = (raw: string | undefined): string =>
-  (raw ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-
 const detectMagicMime = (buf: Buffer): string | null => {
   if (
     buf.length >= 8 &&
@@ -74,46 +71,6 @@ const sanitizeFilename = (raw: string | undefined, mimeType: string): string => 
   return `${stem}${ext}`;
 };
 
-const extractMultipartFile = (
-  rawBuf: Buffer,
-  contentType: string,
-): { readonly data: Buffer; readonly mimeType: string; readonly filename: string } | null => {
-  const bMatch = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
-  const boundary = bMatch?.[1] ?? bMatch?.[2];
-  if (!boundary) return null;
-  const delim = Buffer.from(`--${boundary}`);
-  const firstIdx = rawBuf.indexOf(delim);
-  if (firstIdx < 0) return null;
-
-  let cursor = firstIdx + delim.length;
-  while (cursor < rawBuf.length) {
-    if (rawBuf[cursor] === 0x2d && rawBuf[cursor + 1] === 0x2d) break;
-    if (rawBuf[cursor] === 0x0d && rawBuf[cursor + 1] === 0x0a) cursor += 2;
-    const headerEnd = rawBuf.indexOf(Buffer.from("\r\n\r\n"), cursor);
-    if (headerEnd < 0) break;
-    const headerText = textDecoder.decode(rawBuf.subarray(cursor, headerEnd));
-    const bodyStart = headerEnd + 4;
-    const nextDelim = rawBuf.indexOf(delim, bodyStart);
-    if (nextDelim < 0) break;
-    const bodyEnd =
-      nextDelim >= 2 && rawBuf[nextDelim - 2] === 0x0d && rawBuf[nextDelim - 1] === 0x0a
-        ? nextDelim - 2
-        : nextDelim;
-
-    const filename = /filename="([^"]+)"/i.exec(headerText)?.[1];
-    const ctMatch = /content-type:\s*([^\r\n]+)/i.exec(headerText);
-    if (filename) {
-      return {
-        data: rawBuf.subarray(bodyStart, bodyEnd),
-        mimeType: normalizeMime(ctMatch?.[1]),
-        filename,
-      };
-    }
-    cursor = nextDelim + delim.length;
-  }
-  return null;
-};
-
 interface UploadedAttachment {
   readonly artifactId: string;
   readonly runId: string;
@@ -136,59 +93,26 @@ const receiveAndStoreAttachment = (params: {
   readonly r2Config?: R2S3Config;
 }): Effect.Effect<UploadedAttachment, ControlPlaneError> =>
   Effect.gen(function* () {
-    const contentType = String(params.req.headers["content-type"] ?? "");
-    const baseMime = normalizeMime(contentType);
-    const isMultipart = baseMime === "multipart/form-data";
-    const initialMax = isMultipart
-      ? MAX_VIDEO_BYTES + 64 * 1024
-      : baseMime.startsWith("video/")
-        ? MAX_VIDEO_BYTES
-        : MAX_IMAGE_BYTES;
-
-    if (!isMultipart && !EXT_BY_MIME[baseMime]) {
-      return yield* refuse("bad_request", `Unsupported attachment Content-Type "${baseMime || "missing"}". Allowed: image/png, image/jpeg, image/webp, video/mp4, video/webm, or multipart/form-data`);
+    const mimeType = params.req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!EXT_BY_MIME[mimeType]) {
+      return yield* refuse("bad_request", `Unsupported attachment Content-Type "${mimeType || "missing"}". Allowed: ${Object.keys(EXT_BY_MIME).join(", ")}`);
     }
-
-    const rawBuf = yield* collectBody(params.req, {
-      maxBytes: initialMax,
-      cutAfterBytes: initialMax,
-      tooLarge: refuse("bad_request", `Attachment exceeds maximum allowed size (${initialMax} bytes)`),
+    const maxBytes = mimeType.startsWith("video/") ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    const data = yield* collectBody(params.req, {
+      maxBytes,
+      tooLarge: refuse("payload_too_large", `Attachment exceeds ${maxBytes} bytes, the limit for ${mimeType}`),
       aborted: "Attachment upload stream aborted",
     });
-    let data = rawBuf;
-    let declaredMime = baseMime;
-    let originalFilename =
-      params.queryFilename ??
-      (typeof params.req.headers["x-filename"] === "string" ? params.req.headers["x-filename"] : undefined) ??
-      "attachment";
-
-    if (isMultipart) {
-      const part = extractMultipartFile(rawBuf, contentType);
-      if (!part) {
-        return yield* refuse("bad_request", "Multipart upload must include a file field with filename");
-      }
-      data = part.data;
-      declaredMime = part.mimeType;
-      originalFilename = part.filename;
-    }
-
     if (data.byteLength === 0) {
       return yield* refuse("bad_request", "Attachment file is empty");
     }
-    if (!EXT_BY_MIME[declaredMime]) {
-      return yield* refuse("bad_request", `Unsupported attachment MIME type "${declaredMime}"`);
-    }
-    const maxForMime = declaredMime.startsWith("video/") ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-    if (data.byteLength > maxForMime) {
-      return yield* refuse("bad_request", `Attachment exceeds size cap (${maxForMime} bytes for ${declaredMime})`);
-    }
 
     const detected = detectMagicMime(data);
-    if (!detected || detected !== declaredMime) {
-      return yield* refuse("bad_request", `Attachment bytes (${detected ?? "unknown"}) do not match declared Content-Type (${declaredMime})`);
+    if (!detected || detected !== mimeType) {
+      return yield* refuse("bad_request", `Attachment bytes (${detected ?? "unknown"}) do not match declared Content-Type (${mimeType})`);
     }
 
-    const safeOriginal = sanitizeFilename(originalFilename, declaredMime);
+    const safeOriginal = sanitizeFilename(params.queryFilename, mimeType);
     const idSuffix = randomUUID().replace(/-/g, "").slice(0, 12);
     const storedFilename = `att_${idSuffix}-${safeOriginal}`;
     const stored = (where: Pick<UploadedAttachment, "backend" | "storageKey" | "uri">): UploadedAttachment => ({
@@ -196,7 +120,7 @@ const receiveAndStoreAttachment = (params: {
       runId: params.runId,
       filename: storedFilename,
       originalFilename: safeOriginal,
-      mimeType: declaredMime,
+      mimeType,
       bytes: data.byteLength,
       sha256: createHash("sha256").update(data).digest("hex"),
       ...where,
@@ -209,7 +133,7 @@ const receiveAndStoreAttachment = (params: {
         cfg: params.r2Config,
         key: storageKey,
         body: data,
-        contentType: declaredMime,
+        contentType: mimeType,
       }).pipe(
         Effect.mapError((e) => refuse("external_error", `Failed to upload attachment to R2: ${e.message}`)),
       );

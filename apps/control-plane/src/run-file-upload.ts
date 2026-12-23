@@ -1,7 +1,7 @@
-import type { IncomingMessage } from "node:http";
 import { Effect } from "effect";
 import { ControlPlaneError, type ControlPlaneDeps, locateForWorker, receiveRunFile } from "@factorify/application/control-plane";
 import type { HttpCtx } from "./http-ctx";
+import { discardRest } from "./request-body";
 import { sendArtifact } from "./routes-transport";
 import { type ControlPlaneTokens, safeDecodePathSegment, sendJson, verifyWorker } from "./http-security";
 
@@ -9,22 +9,8 @@ const RUN_FILE_PATH = /^\/v1\/workers\/([^/]+)\/runs\/([^/]+)\/files\/([^/]+)$/;
 
 const PUBLISHED_FILE_PATH = /^\/v1\/workers\/([^/]+)\/runs\/([^/]+)\/published-file$/;
 
-/** After a refusal, how much of the file is read and thrown away so the worker can read the answer. */
-const MAX_DISCARDED_BYTES = 64 * 1024 * 1024;
-
 /** Whether the body is a file to stream, which must not be read into memory first. */
 export const isRunFileUpload = (method: string, pathname: string): boolean => method === "PUT" && RUN_FILE_PATH.test(pathname);
-
-const discardRest = (req: IncomingMessage): void => {
-  let discarded = 0;
-  req.on("data", (chunk: Buffer) => {
-    discarded += chunk.byteLength;
-    if (discarded > MAX_DISCARDED_BYTES) req.destroy();
-  });
-  // The worker may hang up once it has read the answer.
-  req.on("error", () => undefined);
-  req.resume();
-};
 
 const header = (value: string | ReadonlyArray<string> | undefined): string | undefined => (typeof value === "string" ? value : undefined);
 
