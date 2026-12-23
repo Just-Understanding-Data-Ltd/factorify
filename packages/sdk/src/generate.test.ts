@@ -166,6 +166,24 @@ describe("a run that pays for a job", () => {
       }),
     ));
 
+  // @spec INV-WF-089
+  it("corrects what it was charged once, also when the step fails after that and is tried again", () =>
+    run(
+      Effect.gen(function* () {
+        const provider = fakeMedia({ costMillicents: 3500 });
+        let tries = 0;
+        const larger = workflow("w", options, () =>
+          step("clip", Effect.flatMap(generateMedia({ kind: "video", model: fakeVideo, prompt: "Tide", durationSec: 4 }), ({ uri }) => ((tries += 1) === 1 ? new StepError({ signature: "busy", message: "busy", retryable: true }) : Effect.succeed(uri)))),
+        );
+        const memory = memoryRun({ workflow: larger, input: null });
+        yield* runWorkflow(larger, { journal: memory.claim(), host: studio(provider) });
+        yield* runWorkflow(larger, { journal: memory.claim(), host: studio(provider) });
+        expect(memory.outcome()).toMatchObject({ ok: true });
+        expect(provider.paid).toHaveLength(1);
+        expect(spent(memory)).toBe(3500);
+      }),
+    ));
+
   it("starts another when it is sent back to the step", () =>
     run(
       Effect.gen(function* () {
