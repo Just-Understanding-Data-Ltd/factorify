@@ -6,7 +6,7 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
-import { type Remarks, type ReviewSettings, ReviewSubjectSchema, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
+import { ComparisonSchema, ContestSchema, type Remarks, type ReviewSettings, ReviewSubjectSchema, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
@@ -257,6 +257,12 @@ const makeClient = () => {
       }
       return call(ApiAckResponseSchema, resolveApproval, { approvalId, decision: DECISIONS[verdict], reviewer: REVIEWER, rewindToStage: to, ...remarks });
     },
+    /** Puts two results side by side, or finds where they are already. */
+    openComparison: (runs: Input<typeof cp.comparisons.openComparison>) => call(Schema.Struct({ comparisonId: Schema.String }), cp.comparisons.openComparison, runs),
+    getComparison: (comparisonId: string) => call(ComparisonSchema, cp.comparisons.getComparison, { comparisonId }),
+    answerComparison: (answer: Omit<Input<typeof cp.comparisons.answerComparison>, "reviewer">) =>
+      call(ApiAckResponseSchema, cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER }),
+    listContests: (factoryId?: string) => call(Schema.Struct({ contests: Schema.Array(ContestSchema) }), cp.comparisons.tallyComparisons, { factoryId }).pipe(Effect.map((r) => r.contests)),
     saveReviewSettings: (factoryId: string, settings: ReviewSettings) => call(ApiAckResponseSchema, cp.factories.saveReviewSettings, { ...settings, factoryId }),
     resetReviewSettings: (factoryId: string) => call(ApiAckResponseSchema, cp.factories.resetReviewSettings, { factoryId }),
     listFactories,

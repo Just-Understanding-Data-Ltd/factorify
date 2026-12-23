@@ -90,7 +90,7 @@ export const WORKBENCH_NAV_ITEMS: ReadonlyArray<NavItem> = [
     icon: BadgeCheckIcon,
     href: "/annotate",
     route: () => WorkbenchRoute.Annotate({ search: {} }),
-    isActive: (r) => r._tag === "Annotate" || r._tag === "AnnotateRun",
+    isActive: (r) => r._tag === "Annotate" || r._tag === "AnnotateRun" || r._tag === "Comparison",
   },
   {
     id: "annotations",
@@ -181,6 +181,7 @@ export const pageTitleForRoute = (route: WorkbenchRouteValue): string => {
       return "Queue";
     case "Annotate":
     case "AnnotateRun":
+    case "Comparison":
       return "Review";
     case "Annotations":
       return "Annotations";

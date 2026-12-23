@@ -1,9 +1,11 @@
 /**
  * The page the example's articles are reviewed on: the draft next to its facts, a score for clarity, and faults to
  * tick. The workbench uses it because it is named after the factory. Without it, the factory would have the
- * standard page.
+ * standard page. At the end is the page two articles are compared on.
  */
-import { Decision, Earlier, reviewPage, ReviewEvents, ReviewProps, savedFields, Score, Section, stepValue, Ticks, toggled, Value } from "@factorify/sdk/review";
+import {
+  CompareEvents, comparePage, CompareProps, Decision, Earlier, Preference, reviewPage, ReviewEvents, ReviewProps, savedFields, Score, Section, Sides, SideSchema, stepValue, Ticks, toggled, Value,
+} from "@factorify/sdk/review";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -43,3 +45,25 @@ export const ArticleReview = Html.component({ name: "ArticleReview", props: Revi
 });
 
 export default reviewPage(ArticleReview);
+
+const Clarity = Schema.NullOr(Schema.Number);
+const CompareMessage = UiSchema.TaggedEnum({ PickedClarity: { side: SideSchema, score: Clarity }, Decided: { event: CompareEvents } });
+
+/** Two articles side by side, each with its own score for clarity. Nothing here says which is which: that comes after the answer. */
+export const ArticleComparison = Html.component({ name: "ArticleComparison", props: CompareProps, model: Schema.Struct({ a: Clarity, b: Clarity }), message: CompareMessage, events: CompareEvents }).make({
+  init: () => ({ a: null, b: null }),
+  update: {
+    PickedClarity: ($, { side, score }) => $.evolve(side === "a" ? { a: score } : { b: score }),
+    Decided: ($, { event }) => $.emit(event),
+  },
+  view: (h, clarity) =>
+    h.div.class("space-y-4").children(
+      Sides(h, (side) => [
+        h.div.class("max-w-prose text-base leading-relaxed").children(Value(h, h.props[side].show)),
+        Score(h, { label: "Clarity", of: 5, score: clarity[side], onPick: (score) => CompareMessage.PickedClarity({ side, score }) }),
+      ]),
+      Preference(h, { props: { ...h.props, data: { a: { clarity: clarity.a }, b: { clarity: clarity.b } } }, onEmit: (event) => CompareMessage.Decided({ event }) }),
+    ),
+});
+
+export const compare = comparePage(ArticleComparison);

@@ -2,15 +2,21 @@
 import { Option, Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { type Annotation, ArtifactSchema, type ReviewFile, type ReviewStep, type ReviewSubject } from "../protocol";
+import { type Annotation, ArtifactSchema, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject } from "../protocol";
 import { Section } from "./controls";
 import { FileLink } from "./media";
 
 const artifactIn = Schema.decodeUnknownOption(ArtifactSchema);
 
 /** Whether anything is filled in: a score of null, an empty text or list, and an unticked box are not. */
-export const isFilledIn = (value: Schema.Json): boolean =>
-  typeof value === "object" && value !== null ? Object.values(value).some(isFilledIn) : value !== null && value !== "" && value !== false;
+export const isFilledIn = (value: Schema.Json | Remarks | undefined): boolean =>
+  typeof value === "object" && value !== null ? Object.values(value).some(isFilledIn) : value !== null && value !== undefined && value !== "" && value !== false;
+
+/** What a reviewer said, with nothing in it that they left empty. */
+export const remarksOf = (said: { readonly note: string; readonly tags: ReadonlyArray<string> }, data: Remarks["data"]): Remarks => {
+  const note = said.note.trim();
+  return { ...(note ? { note } : {}), ...(said.tags.length > 0 ? { tags: said.tags } : {}), ...(data ? { data } : {}) };
+};
 
 /** Any value, to read: text, a list, or names with what they hold. A file among `files` is a link to it. */
 export const Value = <M>(h: Html.H<M>, value: Schema.Json, files: ReadonlyArray<ReviewFile> = []): View.Content<M> => {

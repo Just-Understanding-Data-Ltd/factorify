@@ -22,6 +22,7 @@ interface Film {
   readonly createdAt?: string;
   readonly show?: Schema.Json;
   readonly review?: string;
+  readonly page?: string;
   readonly files?: ReadonlyArray<string>;
 }
 
@@ -42,8 +43,8 @@ const setup = () => {
   /** A run whose film waits for a person. Gives the approval that would answer it. */
   const waits = (id: string, film: Film = {}) => {
     start(id, film);
-    const { factoryId = "films", review = "look", show } = film;
-    startEntry(db, { runId: id, name: review, kind: "review", attempt: 1, workerId: "w1", at: "2026-12-21T10:00:00.000Z", wait: { kind: "review", name: review, ...(show === undefined ? {} : { show }) } });
+    const { factoryId = "films", review = "look", show, page } = film;
+    startEntry(db, { runId: id, name: review, kind: "review", attempt: 1, workerId: "w1", at: "2026-12-21T10:00:00.000Z", wait: { kind: "review", name: review, ...(show === undefined ? {} : { show }), ...(page === undefined ? {} : { page }) } });
     return holdAtReview(db, { runId: id, gateId: review, factoryId });
   };
   /** A run that has passed without a person. */
@@ -69,7 +70,7 @@ describe("two results side by side", () => {
     const id = await open("run_old", "run_new");
     const shown = await get(id);
     const file = (side: Side) => ({ files: [{ name: side.toUpperCase(), url: `/v1/comparisons/${id}/files/${side}/1`, mimeType: "video/mp4" }], show: null });
-    expect(shown).toEqual({ id, factoryId: "films", title: "Tides", input: { topic: "tides" }, a: file("a"), b: file("b"), outcome: null });
+    expect(shown).toEqual({ id, factoryId: "films", title: "Tides", page: null, input: { topic: "tides" }, a: file("a"), b: file("b"), outcome: null });
     // Its id is drawn by chance, so it can hold any digits.
     expect(JSON.stringify(shown).replaceAll(id, "")).not.toMatch(/old|new|opus|sonnet|1\.0\.0|2\.0\.0|61|93|2026/);
   });
@@ -103,6 +104,15 @@ describe("two results side by side", () => {
     expect(await run(comparisons.file(id, side, 2))).toEqual({ runId: "r1", filename: "two.png" });
     expect(await failureCode(comparisons.file(id, side, 3))).toBe("not_found");
     expect(await failureCode(comparisons.file("cmp_none", "a", 1))).toBe("not_found");
+  });
+
+  it("are shown on the page their workflow asks for, when both ask for the same", async () => {
+    const { waits, open, get } = setup();
+    waits("r1", { page: "lip-sync" });
+    waits("r2", { page: "lip-sync" });
+    waits("r3");
+    expect(await get(await open("r1", "r2"))).toMatchObject({ page: "lip-sync" });
+    expect(await get(await open("r1", "r3"))).toMatchObject({ page: null });
   });
 
   it("show what was written where there is no film, sound or picture, without what names a file or a run", async () => {

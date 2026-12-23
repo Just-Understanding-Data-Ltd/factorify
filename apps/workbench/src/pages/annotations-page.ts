@@ -3,6 +3,7 @@ import { Value } from "@factorify/sdk/review";
 import { Schema } from "effect";
 import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { Contests } from "@wb/components/review/contests";
 import { QueryView } from "@wb/components/shell/query-view";
 import { FactoryFilter } from "@wb/components/shared/factory-filter";
 import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
@@ -17,8 +18,8 @@ import type { AnnotationsPageData } from "@wb/domain/types";
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SearchIcon, XIcon } from "@wb/lib/icons";
-import { AnnotationsQuery, FactoriesQuery, loadedOr, refresh } from "@wb/queries";
-import { navigatePush, navigateReplace, navigateTable, reviewRun, WorkbenchRoute } from "@wb/routes";
+import { AnnotationsQuery, ContestsQuery, FactoriesQuery, loadedOr, refresh } from "@wb/queries";
+import { navigatePush, navigateReplace, navigateTable, openComparisonPage, reviewRun, WorkbenchRoute } from "@wb/routes";
 
 const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
   good: "good",
@@ -36,6 +37,7 @@ const Message = UiSchema.TaggedEnum({
   TableChanged: { change: TableChange },
   PageTurned: { next: NullableString },
   OpenedRun: { runId: Schema.String },
+  OpenedComparison: { comparisonId: Schema.String },
   Refreshed: {},
 });
 type Message = typeof Message.Type;
@@ -53,6 +55,7 @@ export const AnnotationsPage = Html.component({
   message: Message,
   queries: {
     factories: { query: FactoriesQuery, args: () => ({}) },
+    contests: { query: ContestsQuery, args: ({ props }) => ({ factoryId: props.factory }) },
     page: {
       query: AnnotationsQuery,
       debounce: "250 millis",
@@ -82,6 +85,7 @@ export const AnnotationsPage = Html.component({
         return $.evolve({ history }).run(navigatePush(filtered({ cursor })));
       },
       OpenedRun: ({ runId }) => $.run(reviewRun(runId)),
+      OpenedComparison: ({ comparisonId }) => $.run(openComparisonPage(comparisonId)),
       Refreshed: () => $.run(refresh("annotate")),
     });
   },
@@ -132,7 +136,12 @@ export const AnnotationsPage = Html.component({
           header: "Verdict",
           sortValue: (row) => row.verdict,
           cellClass: "align-top",
-          render: ({ review, ...row }) => h.div.class("space-y-0.5").children(StatusBadge(h, VERDICTS[row.verdict]), review !== null && h.div.children(quiet(`at ${review}`))),
+          render: ({ comparison, review, ...row }) =>
+            h.div.class("space-y-0.5").children(
+              StatusBadge(h, VERDICTS[row.verdict]),
+              review !== null && h.div.children(quiet(`at ${review}`)),
+              comparison !== null && Button(h, { variant: "ghost", size: "xs" }).on("click", Message.OpenedComparison({ comparisonId: comparison })).children("See both"),
+            ),
         },
         {
           id: "note",
@@ -176,6 +185,7 @@ export const AnnotationsPage = Html.component({
         run !== undefined && filter("run", `Run ${run}`),
         tag !== undefined && filter("tag", `Tag ${tag}`),
       ),
+      Contests(h, loadedOr(h.queries.contests, [])),
       QueryView(h, h.queries.page, {
         onRetry: Message.Refreshed(),
         emptyTitle: [factory, q, run, tag, verdict].some((value) => value !== undefined) ? "No annotation matches" : "Nobody has said anything yet",

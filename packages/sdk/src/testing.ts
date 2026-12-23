@@ -15,7 +15,8 @@ import { choiceOf } from "./settings";
 import { runWorkflow } from "./engine";
 import { type AgentAsk, type AgentReply, type CommandRun, StepError, type StepHost, type HostTools } from "./journal";
 import { type MemoryEntry, memoryRun, type MemoryRunOptions } from "./memory-run";
-import { type Artifact, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import { type Artifact, type ComparedResult, DEFAULT_REVIEW_SETTINGS, type EntryError, type EntryOutcome, type Remarks, type ReviewSettings, type ReviewSubject } from "./protocol";
+import type { CompareProps } from "./review/compare";
 import type { ReviewProps } from "./review/page";
 import type { Workflow } from "./workflow";
 
@@ -240,6 +241,27 @@ export const reviewProps = ({ run, review = {}, settings, ...more }: TestReview 
   annotations: [],
   compareWith: null,
   stillMaking: 0,
+  settings: { ...DEFAULT_REVIEW_SETTINGS, ...settings },
+  sending: false,
+  ...more,
+});
+
+/** What a test says of two results side by side. The rest is made up. */
+export interface TestComparison extends Partial<Omit<CompareProps, "a" | "b" | "settings">> {
+  readonly a?: Partial<ComparedResult>;
+  readonly b?: Partial<ComparedResult>;
+  readonly settings?: Partial<ReviewSettings>;
+}
+
+/** What a comparison page is given: `HtmlScene.make(FilmComparison, compareProps({ a: { show: "One" }, b: { show: "Other" } }))`. */
+export const compareProps = ({ a, b, settings, ...more }: TestComparison = {}): CompareProps => ({
+  id: "cmp_1",
+  factoryId: "factory",
+  title: "A run",
+  page: null,
+  input: {},
+  a: { files: [], show: null, ...a },
+  b: { files: [], show: null, ...b },
   settings: { ...DEFAULT_REVIEW_SETTINGS, ...settings },
   sending: false,
   ...more,

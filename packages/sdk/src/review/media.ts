@@ -36,13 +36,16 @@ export const mediaTime = <M>({ name }: Pick<ReviewFile, "name">, f: (seconds: nu
 /** Plays a film or sound that `Media` shows from a time in seconds, and brings it into view: `$.run(playMedia(film, mark.seconds))`. */
 export const playMedia = ({ name }: Pick<ReviewFile, "name">, from: number) => PlayMedia.make({ file: name, from }).pipe(Command.asNoop);
 
+/** A file to look at. What was measured of it is left out where nobody may know it, as in a comparison. */
+type Shown = Pick<ReviewFile, "name" | "url" | "mimeType"> & Partial<ReviewFile>;
+
 const sizeOf = (bytes: number): string => (bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
 
-const factsOf = ({ width, height, seconds, bytes }: ReviewFile): string =>
-  [width !== null && height !== null ? `${width} x ${height}` : null, seconds === null ? null : `${seconds.toFixed(1)} s`, sizeOf(bytes)].filter((fact) => fact !== null).join(", ");
+const factsOf = ({ width = null, height = null, seconds = null, bytes }: Shown): string =>
+  [width !== null && height !== null ? `${width} x ${height}` : null, seconds === null ? null : `${seconds.toFixed(1)} s`, bytes === undefined ? null : sizeOf(bytes)].filter((fact) => fact !== null).join(", ");
 
 /** A link to a file, with its size and what was measured of it. */
-export const FileLink = <M>(h: Html.H<M>, file: ReviewFile) =>
+export const FileLink = <M>(h: Html.H<M>, file: Shown) =>
   h.span.class("text-xs text-muted-foreground").children(
     h.a.attrs({ href: file.url, target: "_blank", rel: "noreferrer" }).class("text-foreground underline underline-offset-4").children(file.name),
     ` ${factsOf(file)}`,
@@ -50,7 +53,7 @@ export const FileLink = <M>(h: Html.H<M>, file: ReviewFile) =>
 
 const FRAME = "max-h-[70vh] w-full rounded-xl bg-black object-contain";
 
-const Player = <M>(h: Html.H<M>, { mimeType, name, url }: ReviewFile, autoPlay: boolean) => {
+const Player = <M>(h: Html.H<M>, { mimeType, name, url }: Shown, autoPlay: boolean) => {
   const plays = { src: url, controls: "", preload: "auto", ...(autoPlay ? { autoplay: "" } : {}) };
   if (mimeType.startsWith("video/")) return h.video.ref(Film.at(name)).attrs({ ...plays, playsinline: "" }).class(FRAME);
   if (mimeType.startsWith("audio/")) return h.audio.ref(Sound.at(name)).attrs(plays).class("w-full");
@@ -59,7 +62,7 @@ const Player = <M>(h: Html.H<M>, { mimeType, name, url }: ReviewFile, autoPlay: 
 };
 
 /** Films, sounds and pictures to look at: one fills the page's width, several can be scrolled through. Only the first plays by itself. */
-export const Media = <M>(h: Html.H<M>, { files, autoPlay = false }: { readonly files: ReadonlyArray<ReviewFile>; readonly autoPlay?: boolean }) =>
+export const Media = <M>(h: Html.H<M>, { files, autoPlay = false }: { readonly files: ReadonlyArray<Shown>; readonly autoPlay?: boolean }) =>
   h.div.class("flex snap-x snap-mandatory items-start gap-3 overflow-x-auto").children(
     files.map((file, index) =>
       h.figure.key(file.url).class(files.length > 1 ? "w-5/6 shrink-0 snap-center space-y-1" : "w-full space-y-1").children(Player(h, file, autoPlay && index === 0), h.figcaption.children(FileLink(h, file))),

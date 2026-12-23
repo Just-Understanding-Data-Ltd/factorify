@@ -118,6 +118,8 @@ The workbench is built with the pages of the verticals in its checkout, each in 
 
 Whatever page it comes from, an answer is one row of `annotations`, with the page's own fields as JSON. It is written together with what it does to the run.
 
+A *comparison* (`run_comparisons`) puts two runs side by side. The control plane draws which is A, and until there is an answer it sends nothing that names a run, an arm or a file: even the films have addresses of the comparison's own. The answer is one annotation on each run and changes neither of them. What becomes of them is decided afterwards, through their reviews.
+
 ## Files
 
 Finished files go to a Cloudflare R2 bucket, or to a folder the control plane and its workers share. With `move_local_files_to_r2` the control plane moves the files of closed runs from that folder to R2 (`local-files.ts`). The journal keeps their old `file://` addresses, so whoever reads one asks the control plane where the file is now. Database backups go to R2 when it is set up.

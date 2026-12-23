@@ -228,6 +228,28 @@ A few settings need no page. A person can change them in the workbench too:
 defineFactory({ id: "films", review: { quickTags: ["great hook", "too slow"], autoPlay: false } /* ... */ });
 ```
 
+### Two results side by side
+
+Small differences are easier to see when both results are in front of you. One setting has a factory's results shown in pairs, as A and B, without saying which is which:
+
+```ts
+defineFactory({ id: "films", review: { mode: "blind-comparison" } /* ... */ });
+```
+
+The other choice is `"single"`. Anyone can switch under **Page settings** on the review page.
+
+- **A pair** is two results of the same title that wait at the same point. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side.
+- **The answer** is A, B or no difference, with a note and tags for each. Then the page says which was which, what each was made with and where they differed, and one more click keeps the better one and rejects the other. The answer alone decides nothing.
+- **To compare settings,** push the same items twice, each time with another `--armId`. The Annotations page counts how often each arm, and each version of the factory, was preferred over the other, and how often chance alone gives such a count.
+
+A page of your own for it goes in the same file as the review page:
+
+```ts
+export const compare = comparePage(FilmComparison); // takes CompareProps, emits CompareEvents
+```
+
+`Sides` draws something for each of the two, and `Preference` is the answer with its keys. [The example](../verticals/example/review/example-editorial.ts) has one with a score for each. The page is given no run, setting or score, so it cannot give away which is which. What a review `show`s is on it, so leave the name of a model out of that.
+
 ### Everything people said
 
 Each answer is an *annotation*: the verdict, the note, the tags and the fields of the page it was given on. All of them are on the workbench's Annotations page, from every factory. Filter them by factory, run, verdict, tag or text. The fields of a factory's page are columns there. To read them elsewhere:

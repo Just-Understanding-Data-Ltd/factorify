@@ -38,6 +38,7 @@ export const WorkbenchRoute = Route.union({
   }),
   Annotate: Route.make("/annotate", { search: reviewSearch }),
   AnnotateRun: Route.make("/annotate/:runId", { params: { runId: Schema.String }, search: reviewSearch }),
+  Comparison: Route.make("/compare/:comparisonId", { params: { comparisonId: Schema.String } }),
   Annotations: Route.make("/annotations", {
     search: {
       ...TABLE_URL_SEARCH_FIELDS,
@@ -80,6 +81,7 @@ export type WorkbenchRouteValue = typeof WorkbenchRoute.Type;
 export const navigatePush = (route: WorkbenchRouteValue) => Router.push(WorkbenchRoute, route).pipe(Command.asNoop);
 export const navigateReplace = (route: WorkbenchRouteValue) => Router.replace(WorkbenchRoute, route).pipe(Command.asNoop);
 export const openRun = (runId: string) => navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }));
+export const openComparisonPage = (comparisonId: string) => navigatePush(WorkbenchRoute.Comparison({ params: { comparisonId } }));
 export const reviewRun = (runId: string) => navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: {} }));
 
 /** Goes where a table's change leads. */

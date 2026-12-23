@@ -3,9 +3,9 @@ import { Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { AnnotationDataSchema } from "../protocol";
-import { type LOOKS, Press, Section, Ticks, toggled } from "./controls";
+import { KeyHint, Labelled, type LOOKS, NoteBox, Press, Section, Ticks, toggled } from "./controls";
 import { ReviewEvents, ReviewProps } from "./page";
-import { isFilledIn } from "./values";
+import { isFilledIn, remarksOf } from "./values";
 
 const AnswerSchema = Schema.Literals(["Approved", "Rejected", "SentBack", "Noted", "Skipped"]);
 
@@ -41,7 +41,6 @@ const stepBackTo = ({ review }: ReviewProps, chosen: string | null): string | nu
   chosen !== null && review?.steps.includes(chosen) ? chosen : (review?.sendsBackTo ?? null);
 
 const NoteField = Html.ref("Decision.note", "textarea");
-const FIELD = "w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /**
  * What the reviewer says, for any page:
@@ -76,9 +75,7 @@ export const Decision = Html.component({
       const { data, sending } = $.props;
       if (sending) return $.model;
       if (answer === "Skipped") return $.emit(ReviewEvents.Skipped());
-      const { tags } = $.model;
-      const note = $.model.note.trim();
-      const remarks = { ...(note ? { note } : {}), ...(tags.length > 0 ? { tags } : {}), ...(data ? { data } : {}) };
+      const remarks = remarksOf($.model, data);
       if (answer === "Approved" || answer === "Rejected") return $.emit(ReviewEvents[answer](remarks));
       if (!isFilledIn(remarks)) return $.evolve({ saidNothing: true }).run(HtmlCommand.Focus.make({ ref: NoteField }).pipe(Command.asNoop));
       const to = stepBackTo($.props, $.model.to);
@@ -93,19 +90,15 @@ export const Decision = Html.component({
   view: (h, model) => {
     const { data = {}, review, sending, settings } = h.props;
     const choices = choicesOf(h.props);
-    const key = (name: string) => h.kbd.class("ml-1.5 text-xs opacity-60 pointer-coarse:hidden").children(name.toUpperCase());
     return Section(h, "Your verdict").children(
       choices.length === 0 && h.p.children("This run is still being made, so it can't be judged yet. You can leave a note."),
       settings.quickTags.length > 0 && Ticks(h, { label: "Tags", of: settings.quickTags, ticked: model.tags, onToggle: (tag) => Message.ToggledTag({ tag }) }),
-      h.label.class("block space-y-1").children(
-        h.span.class("text-xs text-muted-foreground").children("Note"),
-        h.textarea.ref(NoteField).attr("rows", "3").class(FIELD).value(model.note).on("input", ({ value }) => Message.UpdatedNote({ note: value })),
-      ),
+      Labelled(h, "Note").children(NoteBox(h, model.note).ref(NoteField).on("input", ({ value }) => Message.UpdatedNote({ note: value }))),
       model.saidNothing && h.p.attr("role", "alert").class("text-rose-400").children("Say what should change first, in a note or with a tag."),
       choices.length > 0 &&
         h.div.class("flex gap-2 *:min-h-11 *:flex-1").children(
           choices.map(({ answer, label, look, key: shortcut }) =>
-            Press(h, { look, disabled: sending }).key(answer).attr("aria-keyshortcuts", shortcut).on("click", Message.Answered({ answer })).children(label, key(shortcut)),
+            Press(h, { look, disabled: sending }).key(answer).attr("aria-keyshortcuts", shortcut).on("click", Message.Answered({ answer })).children(label, KeyHint(h, shortcut)),
           ),
         ),
       review &&
@@ -122,7 +115,7 @@ export const Decision = Html.component({
         Press(h, { look: "quiet", disabled: sending || !isFilledIn([model.tags, model.note.trim(), data]) })
           .on("click", Message.Answered({ answer: "Noted" }))
           .children("Save without deciding"),
-        Press(h, { look: "quiet", disabled: sending }).attr("aria-keyshortcuts", "n").on("click", Message.Answered({ answer: "Skipped" })).children("Skip", key("n")),
+        Press(h, { look: "quiet", disabled: sending }).attr("aria-keyshortcuts", "n").on("click", Message.Answered({ answer: "Skipped" })).children("Skip", KeyHint(h, "n")),
       ),
     );
   },

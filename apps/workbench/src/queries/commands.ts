@@ -1,5 +1,5 @@
 import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
-import { RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
+import { PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
@@ -288,6 +288,37 @@ export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()(
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.submitReview));
 }
 
+/** Puts two results side by side for the reviewer. */
+export class OpenComparisonCommand extends Command.Service<OpenComparisonCommand>()("workbench/OpenComparison", {
+  args: { runId: Schema.String, withRunId: Schema.String },
+  success: Schema.Struct({ comparisonId: Schema.String }),
+  error: WorkbenchApiError,
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.openComparison));
+}
+
+/** Says which of two results is better, and what the reviewer thinks of each. */
+export class AnswerComparisonCommand extends Command.Service<AnswerComparisonCommand>()("workbench/AnswerComparison", {
+  args: { comparisonId: Schema.String, better: PreferenceSchema, a: Schema.optional(RemarksSchema), b: Schema.optional(RemarksSchema) },
+  success: ApiAckResponseSchema,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => api.answerComparison));
+}
+
+/** Decides what becomes of the runs that were compared, one after the other. */
+export class DecideComparedCommand extends Command.Service<DecideComparedCommand>()("workbench/DecideCompared", {
+  args: {
+    decisions: Schema.Array(Schema.Struct({ runId: Schema.String, factoryId: Schema.String, approvalId: Schema.NullOr(Schema.String), verdict: Schema.Literals(["good", "bad"]) })),
+  },
+  success: ApiAckResponseSchema,
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ decisions }) => Effect.as(Effect.forEach(decisions, api.submitReview, { discard: true }), { ok: true })));
+}
+
 export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSettingsCommand>()("workbench/SaveReviewSettings", {
   args: { factoryId: Schema.String, settings: ReviewSettingsSchema },
   success: ApiAckResponseSchema,
@@ -396,6 +427,9 @@ export const CommandsLayer = Layer.mergeAll(
   SendWorkflowSignalCommand.layer,
   CompactSessionCommand.layer,
   SubmitReviewCommand.layer,
+  OpenComparisonCommand.layer,
+  AnswerComparisonCommand.layer,
+  DecideComparedCommand.layer,
   SaveReviewSettingsCommand.layer,
   ResetReviewSettingsCommand.layer,
   SampleBanditCommand.layer,

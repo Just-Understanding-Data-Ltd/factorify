@@ -36,12 +36,12 @@ const props = Schema.Struct({ runId: optStr, factory: optStr, queue: optStr });
 /** What the address keeps while the reviewer goes through a list. */
 const listAddress = ({ factory, queue }: typeof props.Type) => filled({ factory, queue });
 
-/** Where a run stands in the list, and the one after it. The last is followed by the first. */
+/** Where a run stands in the list, and the others from there on. The last is followed by the first. */
 const placeOf = (runId: string, { runs, totalCount }: Pick<RunsPageData, "runs" | "totalCount">) => {
-  const at = runs.findIndex(({ id }) => id === runId);
-  const next = runs[(at + 1) % runs.length]?.id;
+  const ids = runs.map(({ id }) => id);
+  const at = ids.indexOf(runId);
   const place = totalCount === 0 ? "" : at < 0 ? `${totalCount} to review` : `${at + 1} of ${totalCount}`;
-  return { place, next: next === undefined || next === runId ? null : next };
+  return { place, others: [...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0))] };
 };
 
 /** The runs of a list; of the one that is not looked at, only how many there are. */

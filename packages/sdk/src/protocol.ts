@@ -529,6 +529,8 @@ export const ComparisonSchema = Schema.Struct({
   factoryId: Schema.String,
   /** The title of both; null when each has its own. */
   title: Schema.NullOr(Schema.String),
+  /** The page the workflow asks for; null for the factory's own. */
+  page: Schema.NullOr(Schema.String),
   /** What both were asked for. */
   input: Schema.Json,
   a: ComparedResultSchema,

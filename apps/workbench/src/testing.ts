@@ -1,6 +1,7 @@
 /** What the scene tests look for and compare with, and the whole workbench without a browser. Their data is in testing/fixtures.ts. */
-import { reviewProps, type TestReview } from "@factorify/sdk/testing";
-import { Effect, Layer } from "effect";
+import { type ComparedRun, type Preference, PreferenceSchema } from "@factorify/sdk/protocol";
+import { compareProps, reviewProps, type TestReview } from "@factorify/sdk/testing";
+import { Effect, Layer, Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -26,18 +27,35 @@ export const anyAnswer = Command.match({ onSuccess: answered, onFailure: answere
 
 type RunToReview = TestReview & { readonly run: { readonly id: string; readonly factoryId: string; readonly title: string } };
 
-/** Has the workbench's requests answered as if these runs waited for a review. A run stops waiting once its review is answered. Gives what was sent, in order. */
+const comparedRun = ({ id }: RunToReview["run"]): ComparedRun => ({
+  id, status: "waiting-human-review", ended: false, armId: `the settings of ${id}`, version: null, score: null, costMillicents: 0, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null,
+});
+const decodePreference = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ better: PreferenceSchema })));
+
+/**
+ * Has the workbench's requests answered as if these runs waited for a review. A run stops waiting once its review is
+ * answered. The first two of one title can be compared, as A and B. Gives what was sent, in order.
+ */
 export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
   const sent: Array<{ readonly path: string; readonly body: string }> = [];
   const waiting = new Map(runs.map((review) => [`appr_${review.run.id}`, review]));
+  const [a, b] = runs.filter(({ run }) => runs.some((other) => other.run.id !== run.id && other.run.title === run.title));
+  let preferred: Preference | null = null;
   const answer = (path: string, bucket: string | null): object => {
     const reviewed = /^\/v1\/runs\/(.+)\/review$/.exec(path)?.[1];
     if (reviewed !== undefined) {
       const review = runs.find(({ run }) => run.id === reviewed);
       const approvalId = `appr_${reviewed}`;
-      return reviewProps({ ...review, review: waiting.has(approvalId) ? { ...review?.review, approvalId } : null });
+      const other = review === a ? b : review === b ? a : undefined;
+      return reviewProps({ ...review, compareWith: preferred === null ? (other?.run.id ?? null) : null, review: waiting.has(approvalId) ? { ...review?.review, approvalId } : null });
+    }
+    if (path === "/v1/comparisons/cmp_1" && a && b) {
+      const outcome = preferred && { better: preferred, reviewer: "operator", answeredAt: "2026-12-22T09:00:00.000Z", a: comparedRun(a.run), b: comparedRun(b.run), differences: [], toJudge: 0 };
+      return { ...compareProps({ factoryId: a.run.factoryId, title: a.run.title, a: { show: a.show ?? null }, b: { show: b.show ?? null }, settings: a.settings ?? {} }), outcome };
     }
     switch (path) {
+      case "/v1/comparisons":
+        return { comparisonId: "cmp_1", contests: [] };
       case "/v1/runs": {
         const listed = bucket === "human-approval" ? [...waiting.values()].map(({ run }) => runRow({ id: run.id, title: run.title, factory_id: run.factoryId })) : [];
         return { runs: listed, totalCount: listed.length, hasMore: false, nextCursor: null };
@@ -53,7 +71,9 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url, "http://workbench");
     if (init?.method === "POST") {
-      sent.push({ path: pathname, body: String(init.body) });
+      const body = String(init.body);
+      sent.push({ path: pathname, body });
+      if (pathname === "/v1/comparisons/cmp_1/answer") preferred = decodePreference(body).better;
       waiting.delete(/^\/v1\/approvals\/(.+)\/resolve$/.exec(pathname)?.[1] ?? "");
     }
     return Promise.resolve(Response.json(answer(pathname, searchParams.get("bucket"))));

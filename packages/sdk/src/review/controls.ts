@@ -14,6 +14,14 @@ export const LOOKS = {
 export const Press = <M>(h: Html.H<M>, { look = "plain", disabled = false }: { readonly look?: keyof typeof LOOKS; readonly disabled?: boolean } = {}) =>
   h.button.attr("type", "button").disabled(disabled).class(`${PRESSABLE} ${LOOKS[look]} min-h-8 px-2.5 py-1 text-sm pointer-coarse:min-h-10 pointer-coarse:min-w-10`);
 
+/** The key that does the same as a button, for its `children`. It is left out on a touch screen. */
+export const KeyHint = <M>(h: Html.H<M>, key: string) => h.kbd.class("ml-1.5 text-xs opacity-60 pointer-coarse:hidden").children(key.toUpperCase());
+
+/** A box to write a note in, under its label: add what becomes of it with `on("input", ...)`. */
+export const NoteBox = <M>(h: Html.H<M>, note: string) =>
+  h.textarea.attr("rows", "3").class("w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50").value(note);
+export const Labelled = <M>(h: Html.H<M>, label: string) => h.label.class("block space-y-1").children(h.span.class("text-xs text-muted-foreground").children(label));
+
 /** A titled part of the page: `Section(h, "The script").children(...)`. */
 export const Section = <M>(h: Html.H<M>, title: string) =>
   h.section.class("space-y-2 rounded-xl border border-border bg-card p-3 text-sm text-card-foreground").children(h.h2.class("text-xs font-medium text-muted-foreground").children(title));

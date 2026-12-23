@@ -1,5 +1,6 @@
 /** The pages that list things: what a row says, and that search, order and page live in the address. */
 import { describe, it } from "vitest";
+import type { Contest } from "@factorify/sdk/protocol";
 import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -11,7 +12,7 @@ import { AuditPage, EventsPage, SessionsPage } from "./pages/ops-pages";
 import { QueuePage } from "./pages/queue-page";
 import { WorkflowsPage } from "./pages/workflows-page";
 import { PushCsvCommand, RefreshTagsCommand, UpsertProviderQuotaCommand } from "./queries";
-import { navigatePush, navigateReplace, WorkbenchRoute } from "./routes";
+import { navigatePush, navigateReplace, openComparisonPage, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
 import { armRow, factoryRow, runRow } from "./testing/fixtures";
 
@@ -123,7 +124,7 @@ describe("what people said about runs", () => {
   const later = { q: "tide", verdict: "good", sort: "when", dir: "asc", cursor: "c1" };
   const { cursor: _, ...ordered } = later;
   const open = (props: Partial<typeof later & { factory: string; run: string; tag: string }> = {}, annotations = [article, clip]) =>
-    HtmlScene.start(AnnotationsPage, props).loaded("factories", factories).loaded("page", page(annotations));
+    HtmlScene.start(AnnotationsPage, props).loaded("factories", factories).loaded("contests", []).loaded("page", page(annotations));
   const heading = (name: string) => tag("th").pipe(Locator.and(text(name)));
 
   it("is one list for every factory, with each page's own fields beside the verdict", () => {
@@ -149,6 +150,19 @@ describe("what people said about runs", () => {
     open(later).click(button("Show only Moons")).expectHas(navigatePush(Annotations({ search: { ...ordered, run: "run_2" } })));
     open(later).click(button("great")).expectHas(navigatePush(Annotations({ search: { ...ordered, tag: "great" } })));
     open(later).type(HtmlLocator.label("Search annotations"), " moon ").expectHas(navigateReplace(Annotations({ search: { ...ordered, q: "moon" } })));
+  });
+
+  it("leads back to the comparison that something was said in", () => {
+    open({}, [said("a4", { verdict: "better", comparison: "cmp_1" })]).expect(row("Tides")).toHaveText(/better of two/).click(button("See both")).expectHas(openComparisonPage("cmp_1"));
+  });
+
+  it("counts which settings and versions were preferred, and says when that may be chance", () => {
+    const contest = (over: Partial<Contest>): Contest => ({ factoryId: "clips", by: "arm", one: "opus", other: "sonnet", oneBetter: 9, otherBetter: 1, same: 0, chance: 0.021, ...over });
+    open().expect(text("Which was better")).toBeAbsent();
+    open()
+      .loaded("contests", [contest({}), contest({ by: "version", one: "1.2.0", other: "1.1.0", oneBetter: 2, otherBetter: 1, same: 3, chance: 1 })])
+      .expect(row("opus")).toHaveText(/clips.*opus.*9.*sonnet.*1.*0.*2% of the time/)
+      .expect(row("version 1.2.0")).toHaveText(/2.*version 1.1.0.*1.*3.*Too close to tell/);
   });
 
   it("lets go of a run when another factory is picked, and of any filter by itself", () => {

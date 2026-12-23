@@ -5,10 +5,12 @@ import { WorkbenchShell } from "@wb/components/shell/workbench-shell";
 import { Toaster, ToastProvider } from "@wb/components/ui/sonner";
 import { filled } from "@wb/domain/table-url-state";
 import { refreshScopeForEvent, refreshScopeOnStreamConnect } from "@wb/domain/live-events";
+import { makeOnePlayer } from "@wb/lib/one-player";
 import { makeSseStream } from "@wb/lib/sse-stream";
 import { AnnotationsPage } from "@wb/pages/annotations-page";
 import { BanditsPage } from "@wb/pages/bandits-page";
 import { BenchmarksPage } from "@wb/pages/benchmarks-page";
+import { ComparisonPage } from "@wb/pages/comparison-page";
 import { DashboardPage } from "@wb/pages/dashboard-page";
 import { AuditPage, EventsPage, SessionsPage } from "@wb/pages/ops-pages";
 import { ProvidersPage } from "@wb/pages/providers-page";
@@ -48,6 +50,8 @@ export const RouteContent = Html.component({
         return ReviewQueuePage(h, { props: filled(route.search) });
       case "AnnotateRun":
         return ReviewQueuePage(h, { props: { ...filled(route.search), runId: route.params.runId } });
+      case "Comparison":
+        return ComparisonPage(h, { key: route.params.comparisonId, props: route.params });
       case "Annotations":
         return AnnotationsPage(h, { props: filled(route.search) });
       case "Benchmarks":
@@ -102,6 +106,7 @@ export const App = Html.component({
   ],
   subscriptions: ({ model }) => [
     Router.subscription(WorkbenchRoute, model.route, (route) => AppMsg.RouteChanged({ route })),
+    Subscription.make("workbench/OnePlayer", makeOnePlayer()),
     Subscription.make(
       "workbench/SseEvents",
       makeSseStream().pipe(

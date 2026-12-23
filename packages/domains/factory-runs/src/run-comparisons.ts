@@ -177,6 +177,7 @@ const readComparison = (db: ControlPlaneSqlite, id: string): ComparedRuns | unde
     id,
     factoryId: row.factory_id,
     title: runA.title === runB.title ? runA.title : null,
+    page: a.page === b.page ? a.page : null,
     input: asked.same[0] ?? null,
     a: resultOn(id, "a", a),
     b: resultOn(id, "b", b),

@@ -1,4 +1,4 @@
-import { AnnotationVerdictSchema, ReviewSubjectSchema } from "@factorify/sdk/protocol";
+import { AnnotationVerdictSchema, ComparisonSchema, ContestSchema, ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { Layer, Schema } from "effect";
 import { Query } from "effect/ui";
 import { WorkbenchApiError } from "@wb/domain/errors";
@@ -123,6 +123,28 @@ export class ReviewQuery extends Query.Service<ReviewQuery>()("workbench/Review"
   static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ runId }) => api.getReview(runId)));
 }
 
+/** Two results side by side. Which is which is in it once somebody has answered. */
+export class ComparisonQuery extends Query.Service<ComparisonQuery>()("workbench/Comparison", {
+  args: { comparisonId: Schema.String },
+  success: ComparisonSchema,
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [RunDetailTag, AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ comparisonId }) => api.getComparison(comparisonId)));
+}
+
+/** How often each arm and version was preferred over another. */
+export class ContestsQuery extends Query.Service<ContestsQuery>()("workbench/Contests", {
+  args: { factoryId: optStr },
+  success: Schema.Array(ContestSchema),
+  error: WorkbenchApiError,
+  staleTime: "10 seconds",
+  tags: [AnnotateTag],
+}) {
+  static readonly layer = this.toLayer(ControlPlaneClient.useSync((api) => ({ factoryId }) => api.listContests(factoryId)));
+}
+
 /** What people said about runs, of all factories unless one is picked. */
 export class AnnotationsQuery extends Query.Service<AnnotationsQuery>()("workbench/Annotations", {
   args: { factoryId: optStr, runId: optStr, verdict: Schema.optional(AnnotationVerdictSchema), tag: optStr, search: optStr, cursor: optStr },
@@ -183,6 +205,8 @@ export const ReadQueriesLayer = Layer.mergeAll(
   RunsListQuery.layer,
   WorkflowHierarchyQuery.layer,
   ReviewQuery.layer,
+  ComparisonQuery.layer,
+  ContestsQuery.layer,
   AnnotationsQuery.layer,
   BanditsQuery.layer,
   EventsLogQuery.layer,
