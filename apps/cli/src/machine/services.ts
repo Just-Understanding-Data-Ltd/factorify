@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Option, Result, Schedule } from "effect";
 import { type CommandFailure, refuse } from "../commands/command";
+import { makeFolder, removeFile, writeFile } from "./files";
 import { answerOf, type Machine, mustRun } from "./machine";
 import { type Code, codeOf, readSettings, type Role } from "./processes";
 import { type InstalledService, launchdFile, readServiceFile, systemdFile } from "./service-files";
@@ -38,22 +39,6 @@ export interface ServiceManager {
 const LINES = 15;
 
 const indented = (text: string): string => text.trimEnd().split("\n").slice(-LINES).map((line) => `  ${line}`).join("\n");
-
-const makeFolder = Effect.fnUntraced(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  yield* Effect.mapError(fs.makeDirectory(path, { recursive: true }), ({ message }) => refuse(message));
-});
-
-const writeFile = Effect.fnUntraced(function* (path: string, text: string) {
-  const fs = yield* FileSystem.FileSystem;
-  yield* makeFolder(dirname(path));
-  yield* Effect.mapError(fs.writeFileString(path, text), ({ message }) => refuse(message));
-});
-
-const removeFile = Effect.fnUntraced(function* (path: string) {
-  const fs = yield* FileSystem.FileSystem;
-  yield* Effect.mapError(fs.remove(path, { force: true }), ({ message }) => refuse(message));
-});
 
 const launchd = (machine: Machine): ServiceManager => {
   const PREFIX = "com.factorify.";
@@ -147,8 +132,6 @@ export const serviceManager = (machine: Machine): ServiceManager | undefined =>
 export interface KnownService extends Service {
   /** What it runs. Undefined when that is nothing of ours, or cannot be told because it does not run. */
   readonly code: Code | undefined;
-  /** Whether `factorify install` wrote its file. */
-  readonly isOurs: boolean;
 }
 
 /** Every service that is called Factorify's, and what each runs. */
@@ -163,10 +146,10 @@ export const findServices = Effect.fnUntraced(function* (machine: Machine) {
       const ours = Option.isSome(file) ? readServiceFile(file.value) : undefined;
       if (ours) {
         const settings = yield* readSettings(ours.envFile);
-        return { ...service, code: { role: ours.role, folder: ours.checkout, settings }, isOurs: true } satisfies KnownService;
+        return { ...service, code: { role: ours.role, folder: ours.checkout, settings } } satisfies KnownService;
       }
       const code = service.pid === undefined ? undefined : yield* codeOf(machine, service.pid);
-      return { ...service, code, isOurs: false } satisfies KnownService;
+      return { ...service, code } satisfies KnownService;
     }),
   );
 });

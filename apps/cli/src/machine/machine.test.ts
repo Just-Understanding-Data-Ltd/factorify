@@ -20,6 +20,8 @@ it("runs a program to its end, in a folder, with settings of its own over those 
 it("says so, as a shell does, when there is no such program or it was stopped", async () => {
   expect(await run("no-such-program-here", [])).toEqual({ exitCode: 127, stdout: "", stderr: "no-such-program-here: command not found" });
   expect(await sh("kill -TERM $$")).toMatchObject({ exitCode: 143 });
+  // As Node does when it is out of memory.
+  expect(await sh("kill -ABRT $$")).toMatchObject({ exitCode: 134 });
 });
 
 it("answers what a program printed, or fails with the end of what it said", async () => {

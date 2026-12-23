@@ -110,7 +110,8 @@ describe("stopping it", () => {
   // @spec INV-WF-069
   it("passes the signal on to everything the command started, and lets it end in its own way", async () => {
     const { file, lines, pids } = makeLog();
-    const { child, ended } = spawnWithGpu(...sh(`trap 'echo told >> ${file}; exit 3' TERM; sleep 60 & echo $! >> ${file}; wait`));
+    // Not `wait`: a shell can miss a signal that comes just before it.
+    const { child, ended } = spawnWithGpu(...sh(`trap 'echo told >> ${file}; exit 3' TERM; sleep 60 & echo $! >> ${file}; while :; do sleep 0.05; done`));
     await until(() => expect(pids()).toHaveLength(1));
     child.kill("SIGTERM");
     expect(await ended).toEqual({ code: 3, output: "" });

@@ -141,7 +141,7 @@ describe("a service that Factorify installed", () => {
     const service = spec(home);
     writeFiles("/", { [service.envFile]: "FACTORIFY_WORKER_NAME=films\n" });
     await attempt(manager.add(id, service));
-    expect(await attempt(findServices(machine))).toEqual([{ id, pid: undefined, code: { role: "worker", folder: "/opt/factorify", settings: { FACTORIFY_WORKER_NAME: "films" } }, isOurs: true }]);
+    expect(await attempt(findServices(machine))).toEqual([{ id, pid: undefined, code: { role: "worker", folder: "/opt/factorify", settings: { FACTORIFY_WORKER_NAME: "films" } } }]);
   });
 
   it("runs from its checkout, with its settings in a file and the PATH that its tools were found on", async () => {

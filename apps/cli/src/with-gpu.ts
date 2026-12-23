@@ -1,11 +1,11 @@
 /** `factorify with-gpu`: a command of your own takes its turn on this machine's GPU, among the steps of all its workers. */
-import { constants } from "node:os";
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { programEnvironment, readWorkerQueues, takeGpu } from "@factorify/worker";
 import { Effect, Layer, Queue, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import type { CommandResult } from "./commands/command";
-import { readFlags } from "./flags";
+import { readCommandLine } from "./flags";
+import { signalled } from "./machine/machine";
 
 /** How long what the command started may take to end once it is told to. */
 const GRACE_MS = 10_000;
@@ -50,10 +50,6 @@ interface WithGpuContext {
   readonly signals: Effect.Effect<Queue.Dequeue<NodeJS.Signals>, never, Scope.Scope>;
   readonly graceMs: number;
 }
-
-const SIGNAL_NUMBERS: Readonly<Record<string, number | undefined>> = constants.signals;
-/** The exit code of what a signal ended, as a shell says it. */
-const signalled = (signal: string): number => 128 + (SIGNAL_NUMBERS[signal] ?? 0);
 
 /** What it takes of the GPU. */
 interface Taken {
@@ -105,11 +101,9 @@ export const runWithGpu = async (
   if (args.length === 0 || options.some((arg) => arg === "--help" || arg === "-h")) return { exitCode: 0, stdout: `${usage}\n`, stderr: "" };
   const [program, ...rest] = end === -1 ? [] : args.slice(end + 1);
   if (program === undefined) return mistake("Write the command to run after --");
-  const flags = readFlags(options);
-  if (!flags.ok) return mistake(flags.message);
-  const { queue, memory, ...others } = Object.fromEntries(flags.values);
-  const [unknown] = Object.keys(others);
-  if (unknown !== undefined) return mistake(`Unknown option: --${unknown}`);
+  const read = readCommandLine(options, { words: [0, 0], values: ["queue", "memory"], switches: [] });
+  if (!read.ok) return mistake(read.message);
+  const { queue, memory } = Object.fromEntries(read.line.values);
   const memoryGb = memory === undefined ? undefined : Number(/^(\d+(?:\.\d+)?)gb$/i.exec(memory)?.[1] ?? 0);
   if (memoryGb === 0) return mistake(`--memory takes a size like 20gb, not ${memory}`);
   const named = queue === undefined ? undefined : readWorkerQueues({ [queue]: 1 });

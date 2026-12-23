@@ -1,7 +1,7 @@
 /** A machine for tests. Its git is the real one. Any other program is a stand-in that the test gives it, or it is not there. */
 import { createServer } from "node:http";
 import { NodeServices } from "@effect/platform-node";
-import { type Files, GIT_ALONE, makeRemote, must, tempDir } from "@factorify/testing/testing";
+import { type Files, GIT_ALONE, makeRemote, must, tempDir, writeFiles } from "@factorify/testing/testing";
 import { Effect } from "effect";
 import { type Machine, type Ran, runProgram, type RunOptions } from "./machine";
 
@@ -27,6 +27,13 @@ export type StandInProgram = (args: ReadonlyArray<string>, options: RunOptions) 
 
 /** What a stand-in for a program says. */
 export const said = (stdout = "", exitCode = 0, stderr = ""): Ran => ({ exitCode, stdout, stderr });
+
+/** A pnpm (corepack) that installs nothing, and builds this page where it is told to. */
+export const pagePnpm = (page: () => string = () => "page"): StandInProgram => (args) => {
+  const out = args[args.indexOf("--outDir") + 1];
+  if (args.includes("build") && out !== undefined) writeFiles(out, { "index.html": page() });
+  return said();
+};
 
 export const makeMachine = (about: Partial<Machine> & Pick<Machine, "checkout">, programs: Readonly<Record<string, StandInProgram>> = {}) => {
   /** What was run, as it would be typed. */

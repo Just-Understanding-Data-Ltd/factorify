@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import type { Machine } from "../machine/machine";
 import { systemdFile } from "../machine/service-files";
-import { factorifyRemote, makeMachine, said, type StandInProgram } from "../machine/testing";
+import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
 import { cliTests } from "./testing";
 import type { Vertical } from "./verticals";
 
@@ -42,11 +42,9 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [] }: Setup 
   const { machine, ran } = makeMachine(
     { checkout: folder, ...about },
     {
-      corepack: (args) => {
-        const out = args[args.indexOf("--outDir") + 1];
-        if (args.includes("build") && out !== undefined) writeFiles(out, { "index.html": `page of ${head()}` });
+      corepack: (args, options) => {
         happened.push(args.includes("build") ? "build" : "install");
-        return said();
+        return pagePnpm(() => `page of ${head()}`)(args, options);
       },
       node: (args) => {
         expect(args.slice(0, 4)).toEqual(["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals"]);
@@ -252,6 +250,21 @@ describe("factorify update", () => {
     expect(happened).toEqual(["install", "build", `restart ${PLANE}`, `restart ${WORKER}`]);
     expect((await update("--check")).exitCode).toBe(0);
   }, 20_000);
+
+  it("checks verticals that were changed also where there is no service to restart", async () => {
+    const problem = { name: "news", holds: ["rubric rb"], problems: ["verticals/news: factory films was skipped"] };
+    let news: Vertical = problem;
+    const { folder, update, happened, pids } = await setup({ verticals: () => [news, { name: "old", holds: [], problems: ["verticals/old: it does not load"] }] });
+    for (const id of [PLANE, WORKER]) pids[id] = 0;
+    writeFiles(folder, { "verticals/news/index.mjs": "", "verticals/old/index.mjs": "" });
+    expect(await update("--verticals", "news")).toMatchObject({ exitCode: 1, stderr: "verticals/news has a problem:\n  verticals/news: factory films was skipped\n" });
+    expect((await update("--check")).stdout).toContain("verticals/news was changed, and the services were not restarted since.\n");
+
+    news = { ...problem, problems: [] };
+    const checked = await update("--verticals", "news");
+    expect([checked.exitCode, checked.stdout.split(":")[0]]).toEqual([0, "Nothing is new"]);
+    expect([(await update("--check")).exitCode, happened]).toEqual([0, []]);
+  });
 
   it("changes nothing that somebody changed, and restarts nothing that it cannot ask", async () => {
     const { folder, publish, head, first, update, happened, plane } = await setup();

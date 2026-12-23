@@ -7,9 +7,10 @@ import { e2e, WORKER_TOKEN } from "@factorify/worker/testing";
 import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
-import { runWorkerCommand } from "./worker-start";
 
 const { openLab } = e2e();
+/** A vertical whose one workflow makes a page. */
+const PAGES = fileURLToPath(new URL("./test-verticals", import.meta.url));
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
@@ -69,7 +70,7 @@ const run = async (args: ReadonlyArray<string>, env: Readonly<Record<string, str
     lines.push(line);
     if (line.startsWith("Worker ")) stopping.abort();
   };
-  const result = await runWorkerCommand(["start", ...args], { env, baseUrl, print, stop: stopping.signal });
+  const result = await runFactorifyCli(["worker", "start", ...args], { env, baseUrl, print, stop: stopping.signal });
   return { ...result, lines };
 };
 
@@ -135,19 +136,12 @@ describe("factorify worker start", () => {
     expect(`${withKey}${lines.join()}`).not.toContain("sk-secret");
   });
 
-  it("sends finished files to its own R2, past the control plane", async () => {
-    const r2 = await openFakeR2();
-    vi.stubGlobal("fetch", r2.fetch);
-    cleanups.push(() => void vi.unstubAllGlobals());
-    const { env } = project();
-    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
-    const lab = await openLab(verticals);
+  /** Where the file is that a worker with these settings makes, in a run of its own. */
+  const carryPage = async (lab: Awaited<ReturnType<typeof openLab>>, settings: Readonly<Record<string, string>>) => {
     await lab.push("pages", "run_page");
-    const { accountId, bucket, accessKeyId, secretAccessKey } = fakeR2Config;
-    const settings = { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey };
     const stopping = new AbortController();
-    const worker = runWorkerCommand(["start", "--verticals", verticals], {
-      env: { ...env, ...settings, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
+    const worker = runFactorifyCli(["worker", "start", "--verticals", PAGES], {
+      env: { ...project().env, ...settings, PATH: process.env["PATH"], FACTORIFY_WORKER_TOKEN: WORKER_TOKEN },
       baseUrl: lab.base,
       print: () => undefined,
       stop: stopping.signal,
@@ -155,9 +149,24 @@ describe("factorify worker start", () => {
     await lab.until("run_page", "passed");
     stopping.abort();
     await worker;
-    const { artifact } = await lab.entry("run_page", "page");
-    expect(artifact?.uri).toMatch(/^r2:\/\/media\/runs\/run_page\/attempt-1\//);
-    expect(r2.uploads()).toEqual([artifact?.uri.replace("r2://media/", "")]);
+    return (await lab.entry("run_page", "page")).artifact?.uri;
+  };
+
+  it("sends finished files to its own R2, past the control plane", async () => {
+    const r2 = await openFakeR2();
+    vi.stubGlobal("fetch", r2.fetch);
+    cleanups.push(() => void vi.unstubAllGlobals());
+    const { accountId, bucket, accessKeyId, secretAccessKey } = fakeR2Config;
+    const uri = await carryPage(await openLab(PAGES), { R2_ACCOUNT_ID: accountId, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey });
+    expect(uri).toMatch(/^r2:\/\/media\/runs\/run_page\/attempt-1\//);
+    expect(r2.uploads()).toEqual([uri?.replace("r2://media/", "")]);
+  }, 30_000);
+
+  it("shares the control plane's folder in the home folder, as the control plane reads the same setting", async () => {
+    const lab = await openLab(PAGES);
+    vi.stubEnv("HOME", lab.dir);
+    cleanups.push(() => void vi.unstubAllEnvs());
+    expect(await carryPage(lab, { FACTORIFY_ARTIFACTS_ROOT: "~/artifacts" })).toContain(join(lab.dir, "artifacts/run_page/attempt-1/"));
   }, 30_000);
 
   it("starts without a token when the settings cannot be read, and says so", async () => {
@@ -238,6 +247,8 @@ describe("factorify worker start", () => {
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toContain("Set the worker token as FACTORIFY_WORKER_TOKEN");
     expect((await runFactorifyCli(["worker", "begin"])).stderr).toContain("Unknown worker command: begin");
+    // A service that starts it so would otherwise end well, and carry nothing.
+    expect(await runFactorifyCli(["worker", "--name", "films"])).toMatchObject({ exitCode: 2, stdout: "" });
     const { env } = project();
     vi.stubEnv("FACTORIFY_CONFIG_PATH", env.FACTORIFY_CONFIG_PATH);
     vi.stubEnv("FACTORIFY_VERTICALS_DIR", env.FACTORIFY_VERTICALS_DIR);

@@ -1,18 +1,19 @@
 /** `factorify install` and `factorify uninstall`: this checkout's control plane or a worker, kept running by launchd or systemd. */
 import { isAbsolute, join } from "node:path";
 import { listed } from "@factorify/application/control-plane/schemas";
-import { codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
+import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { parseWorkerQueues } from "@factorify/worker";
 import { Effect, FileSystem, Option } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, usePage } from "../machine/checkout";
 import { envFileOf, SETTINGS, writeEnvFile } from "../machine/env-file";
+import { isThere } from "../machine/files";
 import { type Machine, mustRun } from "../machine/machine";
 import { readSettings, type Role, type Settings } from "../machine/processes";
-import { bringUp, drain, resume, type Running, type RunningWorker, runningOf, signOf, untilIdle } from "../machine/running";
+import { bringUp, drain, giveBack, resume, type Running, type RunningWorker, runningOf, signOf, untilIdle } from "../machine/running";
 import { readServiceFile } from "../machine/service-files";
 import { findServices, serviceManager } from "../machine/services";
-import { type Command, type CommandContext, misuse, printed, refuse } from "./command";
+import { type Command, type CommandContext, type CommandFailure, misuse, printed, refuse } from "./command";
 import { describeFleet } from "./status";
 import { table } from "./table";
 
@@ -76,11 +77,9 @@ const managerOf = Effect.fnUntraced(function* (machine: Machine, role: Role) {
   return manager;
 });
 
-const isThere = (path: string) => FileSystem.FileSystem.pipe(Effect.flatMap((fs) => fs.exists(path)), Effect.orElseSucceed(() => false));
-
 /** The database file of a control plane with these settings. */
 export const databaseOf = ({ home, checkout }: Machine, settings: Settings): string => {
-  const path = (settings["FACTORIFY_SQLITE_PATH"] || CONTROL_PLANE_DEFAULTS.sqlitePath).replace(/^~(?=\/)/, home);
+  const path = atHome(settings["FACTORIFY_SQLITE_PATH"] || CONTROL_PLANE_DEFAULTS.sqlitePath, home);
   return isAbsolute(path) ? path : join(checkout, path);
 };
 
@@ -157,7 +156,7 @@ export const install: Command = {
     const settings = Option.isSome(kept) ? yield* readSettings(envFile) : yield* gather(role, typed, context);
     const other = FLAGS.find(({ setting }) => typed[setting] !== undefined && typed[setting] !== settings[setting]);
     if (other) return yield* refuse(`${envFile} is there already and is used as it is, but it does not say ${other.setting}=${typed[other.setting]}. Change it there, or leave --${other.flag} out.`);
-    const [running] = yield* runningOf([{ id, pid: undefined, code: { role, folder: checkout, settings }, isOurs: true }], context);
+    const [running] = yield* runningOf([{ id, pid: undefined, code: { role, folder: checkout, settings } }], context);
     if (running) yield* checkPlane(running);
 
     if (Option.isSome(kept)) {
@@ -211,14 +210,15 @@ export const install: Command = {
 
 /** Lets a worker finish what it holds. When that is given up, or `then` does not work, it takes runs again. */
 const afterItsWork = <E, R>(id: string, worker: RunningWorker, context: CommandContext, then: Effect.Effect<void, E, R>) =>
-  Effect.gen(function* () {
+  Effect.uninterruptibleMask((restore) => {
     context.print(`Letting ${worker.workerId} finish what it holds. --now would not wait.`);
-    yield* drain(worker).pipe(
-      Effect.andThen(untilIdle([worker], context)),
-      Effect.mapError(({ message }) => refuse(`${id} cannot be asked what it holds: ${message} To remove it all the same: --now`)),
+    const asked = Effect.mapError(({ message }: CommandFailure) => refuse(`${id} cannot be asked what it holds: ${message} To remove it all the same: --now`));
+    return restore(asked(drain(worker))).pipe(
+      // It may have been heard, and only its answer lost.
+      Effect.onError(() => Effect.ignore(resume(worker))),
+      Effect.andThen(restore(Effect.andThen(asked(untilIdle([worker], context)), then)).pipe(Effect.onError(() => giveBack(worker, context.print)))),
     );
-    yield* then;
-  }).pipe(Effect.onError(() => Effect.ignore(resume(worker))));
+  });
 
 export const uninstall: Command = {
   usage: [

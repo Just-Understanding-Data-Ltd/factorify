@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, installPackages, moveTo, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
-import { bringUp, drain, resume, type Running, type RunningWorker, untilIdle } from "../machine/running";
+import { bringUp, drain, giveBack, type Running, type RunningWorker, untilIdle } from "../machine/running";
 import { serviceManager } from "../machine/services";
 import { type CommandContext, printed, refuse } from "./command";
 import { describeFleet } from "./status";
@@ -31,11 +31,9 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
 });
 
 const Copy = Schema.Struct({ localPath: Schema.optionalKey(Schema.NullOr(Schema.String)), r2Key: Schema.optionalKey(Schema.NullOr(Schema.String)) });
-/** Copying a large database, and sending it to R2, takes minutes. */
-const COPY_TIMEOUT_MS = 15 * 60_000;
 
 const copyDatabase = ({ plane }: Running, print: CommandContext["print"]) =>
-  Effect.map(plane.ask(cp.admin.backupDatabase, {}, Copy, { signal: AbortSignal.timeout(COPY_TIMEOUT_MS) }), ({ value: { localPath, r2Key } }) =>
+  Effect.map(plane.ask(cp.admin.backupDatabase, {}, Copy), ({ value: { localPath, r2Key } }) =>
     print(`Copied the database to ${localPath ?? r2Key ?? "the control plane's backups"}`),
   );
 
@@ -65,13 +63,7 @@ const makeDrain = (print: CommandContext["print"]) => {
       return drain(worker);
     },
     wasRestarted: (worker: RunningWorker): void => void drained.delete(worker),
-    undo: Effect.suspend(() =>
-      Effect.forEach(
-        drained,
-        (worker) => resume(worker).pipe(Effect.catch(({ code, message }) => Effect.sync(() => (code === "not_found" ? undefined : print(`${worker.workerId} still takes no runs: ${message}`))))),
-        { discard: true },
-      ),
-    ),
+    undo: Effect.suspend(() => Effect.forEach(drained, (worker) => giveBack(worker, print), { discard: true })),
   };
 };
 
@@ -95,6 +87,8 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
   const isNew = target.commit !== target.from;
   const restarts = line.values.has("services") || fresh.length > 0 ? parts : parts.filter((part) => !isCurrent(part));
   if (!isNew && pageBuilt && restarts.length === 0) {
+    // The code is what it was, so whatever else does not load did not load before either.
+    if (fresh.length > 0) yield* compareVerticals(context, readVerticals((yield* askVerticals(machine)).stdout), fresh);
     yield* forgetVerticals(machine);
     return printed([`Nothing is new: this is ${version}.`, ...(yield* describeFleets(parts))].join("\n"));
   }

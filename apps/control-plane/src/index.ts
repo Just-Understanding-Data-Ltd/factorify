@@ -1,9 +1,9 @@
 import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
-import { codeVersion, CONTROL_PLANE_DEFAULTS, missingR2Settings, r2FromEnv } from "@factorify/config";
+import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS, missingR2Settings, r2FromEnv } from "@factorify/config";
 import {
   configWarnings,
   type ControlPlaneError,
@@ -51,9 +51,6 @@ const endSseSafely = (res: ServerResponse): void => {
     // already closed
   }
 };
-
-const expandHome = (p: string): string =>
-  p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
 
 const readBody = (req: IncomingMessage): Effect.Effect<string, ControlPlaneError> =>
   collectBody(req, {
@@ -140,19 +137,19 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
               : undefined;
       if (problem !== undefined) return yield* refuse("bad_request", problem);
     }
-    const resolvedDbPath = expandHome(opts.dbPath);
+    const resolvedDbPath = atHome(opts.dbPath);
     const db: SqliteDb = yield* openSqliteDb(resolvedDbPath);
     yield* runMigrations(db);
     // An in-memory database has no folder, and dirname(":memory:") is the working directory,
     // so its config goes to a fresh temp folder instead of the repo or service root.
-    const resolvedConfigPath = expandHome(
+    const resolvedConfigPath = atHome(
       opts.configPath ??
         (resolvedDbPath === ":memory:"
           ? join(mkdtempSync(join(tmpdir(), "factorify-config-")), "config.toml")
           : join(dirname(resolvedDbPath), "config.toml")),
     );
     const configStore = yield* createConfigStore(resolvedConfigPath);
-    const artifactsRoot = expandHome(
+    const artifactsRoot = atHome(
       opts.allowedArtifactsRoot ?? join(dirname(resolvedDbPath), "artifacts"),
     );
 

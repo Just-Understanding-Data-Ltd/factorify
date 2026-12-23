@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { counted } from "@factorify/application/control-plane/schemas";
 import { Effect, FileSystem } from "effect";
 import { refuse } from "../commands/command";
+import { isThere } from "./files";
 import { answerOf, type Machine, mustRun } from "./machine";
 
 export interface Checkout {
@@ -31,8 +32,7 @@ const git = (machine: Machine, what: string, ...args: ReadonlyArray<string>) =>
   mustRun(machine, what, "git", ["-C", machine.checkout, ...args], { env: { GIT_TERMINAL_PROMPT: "0" } });
 
 export const readCheckout = Effect.fnUntraced(function* (machine: Machine) {
-  const fs = yield* FileSystem.FileSystem;
-  if (!(yield* fs.exists(join(machine.checkout, ".git")).pipe(Effect.orElseSucceed(() => false)))) {
+  if (!(yield* isThere(join(machine.checkout, ".git")))) {
     return yield* refuse(`${machine.checkout} was not made with git clone, so there is nothing to update it from.`);
   }
   const status = yield* git(machine, "Reading the checkout", "status", "--porcelain=v2", "--branch", "--untracked-files=no");
@@ -127,11 +127,7 @@ const PAGE = "apps/workbench/dist";
 const NEXT_PAGE = ".factorify/next-page";
 const LAST_PAGE = ".factorify/last-page";
 
-export const isPageBuilt = (machine: Machine) =>
-  FileSystem.FileSystem.pipe(
-    Effect.flatMap((fs) => fs.exists(join(machine.checkout, PAGE, "index.html"))),
-    Effect.orElseSucceed(() => false),
-  );
+export const isPageBuilt = (machine: Machine) => isThere(join(machine.checkout, PAGE, "index.html"));
 
 /** Builds the workbench's page aside: the one that is shown stays whole until `usePage`. */
 export const buildPage = (machine: Machine) =>

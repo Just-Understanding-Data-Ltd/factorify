@@ -1,7 +1,8 @@
 /** `factorify verticals`: whether this version can load every vertical, and what it finds in each. */
 import { join, resolve } from "node:path";
 import { listed } from "@factorify/application/control-plane/schemas";
-import { Effect, FileSystem, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { isThere } from "../machine/files";
 import type { Machine } from "../machine/machine";
 import { type Command, printed, refuse } from "./command";
 
@@ -57,9 +58,8 @@ export const verticals: Command = {
   ],
   takes: { words: [0, 0], values: ["folder"], switches: ["json"] },
   run: Effect.fnUntraced(function* ({ values, switches }, { env }) {
-    const fs = yield* FileSystem.FileSystem;
     const folder = resolve(values.get("folder") ?? (env["FACTORIFY_VERTICALS_DIR"] || "verticals"));
-    if (!(yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false)))) return yield* refuse(`There is no folder ${folder}.`);
+    if (!(yield* isThere(folder))) return yield* refuse(`There is no folder ${folder}.`);
     const found = yield* checkVerticals(folder);
     const exitCode = found.some(({ problems }) => problems.length > 0) ? 1 : 0;
     if (switches.has("json")) return printed(encodeAnswer({ verticals: found }), exitCode);

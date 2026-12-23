@@ -1,7 +1,8 @@
 /** The settings and tokens of a service that Factorify installs: in a file that only its owner can read, and never in the service's own. */
-import { dirname, join } from "node:path";
-import { Effect, FileSystem } from "effect";
+import { join } from "node:path";
+import { Effect } from "effect";
 import { refuse } from "../commands/command";
+import { writeFile } from "./files";
 import type { Machine } from "./machine";
 import type { Role, Settings } from "./processes";
 
@@ -43,15 +44,11 @@ const written = (value: string): string | undefined => {
 
 /** Writes a new file with these settings. One that is there stays as it is. */
 export const writeEnvFile = Effect.fnUntraced(function* (path: string, comment: string, settings: Settings) {
-  const fs = yield* FileSystem.FileSystem;
   const lines = [comment];
   for (const [name, value = ""] of Object.entries(settings)) {
     const text = written(value);
     if (text === undefined) return yield* refuse(`${name} has every kind of quotes in it, which no such file can hold.`);
     lines.push(`${name}=${text}`);
   }
-  yield* fs.makeDirectory(dirname(path), { recursive: true }).pipe(
-    Effect.andThen(fs.writeFileString(path, `${lines.join("\n")}\n`, { flag: "wx", mode: 0o600 })),
-    Effect.mapError(({ message }) => refuse(message)),
-  );
+  yield* writeFile(path, `${lines.join("\n")}\n`, { flag: "wx", mode: 0o600 });
 });

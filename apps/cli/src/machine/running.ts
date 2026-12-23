@@ -5,7 +5,7 @@ import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { workerIdOf } from "@factorify/worker";
 import { Effect, Option, Schedule, Schema } from "effect";
 import { type CommandContext, refuse } from "../commands/command";
-import { type ControlPlane, makeControlPlane } from "../control-plane";
+import { type ControlPlane, makeControlPlane, planeAddress } from "../control-plane";
 import { findToken } from "../worker-start";
 import type { Machine } from "./machine";
 import type { Code } from "./processes";
@@ -29,10 +29,8 @@ export interface RunningWorker extends Served {
 }
 export type Running = RunningPlane | RunningWorker;
 
-const LOCAL = `http://127.0.0.1:${CONTROL_PLANE_DEFAULTS.port}`;
-
 const addressOf = ({ role, settings }: Code): string => {
-  if (role === "worker") return settings["FACTORIFY_URL"] || settings["FACTORIFY_CONTROL_PLANE_URL"] || LOCAL;
+  if (role === "worker") return planeAddress(settings);
   const bound = settings["FACTORIFY_BIND_HOST"] || CONTROL_PLANE_DEFAULTS.host;
   const host = bound === "0.0.0.0" || bound === "::" ? "127.0.0.1" : bound;
   return `http://${host.includes(":") ? `[${host}]` : host}:${settings["FACTORIFY_PORT"] || CONTROL_PLANE_DEFAULTS.port}`;
@@ -97,6 +95,10 @@ const Done = Schema.Struct({ ok: Schema.Literal(true) });
 export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.drainWorker, { workerId }, Done));
 /** Lets a worker that was drained take runs again. */
 export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.resumeWorker, { workerId }, Done));
+
+/** Takes a drain back, and says so when that does not work. A worker that its control plane does not have takes nothing anyway. */
+export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) =>
+  resume(worker).pipe(Effect.catch(({ code, message }) => Effect.sync(() => (code === "not_found" ? undefined : print(`${worker.workerId} still takes no runs: ${message}`)))));
 
 /** What a worker does for a run now, in the words of the diagnosis when it may be asked for that. */
 const doingFor = ({ plane, workerId }: RunningWorker, runId: string, step: string) =>
