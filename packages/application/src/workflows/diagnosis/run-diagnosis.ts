@@ -6,6 +6,7 @@ import {
   CLOSING_EVENTS,
   endedAttempts,
   entryBefore,
+  EXTERNAL_REF_CONFLICT,
   type FactoryRunRow,
   finishedEntries,
   firstDivergence,
@@ -216,11 +217,16 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
     const reached = entries.find((entry) => entry.activity_name === step);
     // Nothing is left to try again when every step did what it should, and a judge turned the result down.
     const target = signature === "below_pass_mark" && reached ? entryBefore(entries, reached) : undefined;
+    // Saving failed and not the work, so what the step made is out there. Going on does that step again.
+    const repair =
+      signature === EXTERNAL_REF_CONFLICT
+        ? `What "${step}" made is still there, and doing it again makes all of it once more. So take that away first, and see to it that no two runs make the same. Then ${again}`
+        : `Put that right, then ${again}`;
     const place = step === "" ? "" : ` ${reached?.status === "completed" && cause === undefined && target === undefined ? "after" : "at"} "${step}"`;
     return {
       code: "failed",
       text: `It failed${place} ${when}${tries > 1 ? `, after ${tries} attempts` : ""}: ${sentence(error)}`,
-      todo: target === undefined ? `Put that right, then ${again}` : `Have its work done again from a step: ${resumeCommand(run.id, target)}`,
+      todo: target === undefined ? repair : `Have its work done again from a step: ${resumeCommand(run.id, target)}`,
       since: at,
     };
   });

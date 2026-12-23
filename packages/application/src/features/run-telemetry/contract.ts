@@ -53,7 +53,7 @@ export const recordRunMetric = contract({
   id: "runs.recordMetric",
   summary: "Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself.",
   details:
-    "So a run can finish without a score and be scored later. Name the run by its `runId`, or by the `ref` of something it made in another system. `lagHours` then counts from when that was published, unless you give it.",
+    "So a run can finish without a score and be scored later. Name the run by its `runId`, or by the `ref` of something it made in another system. `lagHours` then counts from when that was published, unless you give it. A reward goes by the latest number of each metric name, whichever `ref` it was of, so what a run made in two systems needs two names.",
   auth: "tailscale-operator",
   http: {
     method: "POST",

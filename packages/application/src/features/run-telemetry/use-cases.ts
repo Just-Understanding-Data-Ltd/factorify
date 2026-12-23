@@ -11,6 +11,7 @@ import {
   hoursBetween,
   insertRunMetric,
   isRunBucket,
+  MAX_CLOCK_SKEW_MS,
   nameOfRef,
   rescoreRun,
   RUN_BUCKETS,
@@ -54,13 +55,13 @@ export const listRunMetrics = useCase({
 
 interface Measured {
   readonly run: FactoryRunRow;
-  /** When what was measured was published, if a `ref` names it. */
-  readonly publishedAt?: string | undefined;
+  /** What was measured, and when that was published, if a `ref` names it. */
+  readonly published?: { readonly name: string; readonly at: string } | undefined;
 }
 
-const measuredRun = (db: ControlPlaneSqlite, runId: string, publishedAt?: string): Measured | ControlPlaneError => {
+const measuredRun = (db: ControlPlaneSqlite, runId: string, published?: Measured["published"]): Measured | ControlPlaneError => {
   const run = findRunRow(db, runId);
-  return run ? { run, publishedAt } : refuse("not_found", `Run "${runId}" not found`);
+  return run ? { run, published } : refuse("not_found", `Run "${runId}" not found`);
 };
 
 /** What a number is about: the run that is named, or the one that made what `ref` names. */
@@ -73,8 +74,17 @@ const findMeasured = (
   const made = findExternalRef(db, ref);
   if (!made) return refuse("not_found", `There is no external ref ${nameOfRef(ref)}`);
   return made.superseded_at === null
-    ? measuredRun(db, made.run_id, made.published_at)
+    ? measuredRun(db, made.run_id, { name: nameOfRef(ref), at: made.published_at })
     : refuse("conflict", `Run "${made.run_id}" was sent back after it had published ${nameOfRef(ref)}, so a metric of that does not count for what the run made since`);
+};
+
+/** Why it cannot have been measured then, if so: a time that has yet to come would count before every later one for good. Clocks may differ a little. */
+const refuseTime = (observedAt: string, now: string, { published }: Measured): ControlPlaneError | undefined => {
+  const measured = Date.parse(observedAt);
+  if (measured > Date.parse(now) + MAX_CLOCK_SKEW_MS) return refuse("bad_request", `Nothing can have been measured at ${observedAt} yet: it is ${now}`);
+  return published && measured < Date.parse(published.at) - MAX_CLOCK_SKEW_MS
+    ? refuse("bad_request", `It was measured at ${observedAt}, before ${published.name} was published at ${published.at}`)
+    : undefined;
 };
 
 export const recordRunMetric = useCase({
@@ -88,10 +98,12 @@ export const recordRunMetric = useCase({
       const { id, runId, factoryId, lagHours } = yield* inTransaction(deps.db.orm, (tx) => {
         const measured = findMeasured(tx, { runId: named, ref });
         if (measured instanceof ControlPlaneError) return measured;
-        const { run, publishedAt } = measured;
+        const { run, published } = measured;
         const at = new Date().toISOString();
         const observedAt = given.observedAt ?? at;
-        const input = { ...given, observedAt, lagHours: given.lagHours ?? (publishedAt === undefined ? undefined : hoursBetween(publishedAt, observedAt)) };
+        const refusal = refuseTime(observedAt, at, measured);
+        if (refusal) return refusal;
+        const input = { ...given, observedAt, lagHours: given.lagHours ?? (published && hoursBetween(published.at, observedAt)) };
         const of = { factoryId: run.factory_id, armId: run.arm_id };
         const recorded = insertRunMetric(tx, { runId: run.id, ...of, input });
         if (isScore) rescoreRun(tx, { runId: run.id, score: value, at });

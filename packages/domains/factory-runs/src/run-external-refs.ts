@@ -10,6 +10,9 @@ import { runExternalRefs } from "./schema";
 
 export type ExternalRef = typeof runExternalRefs.$inferSelect;
 
+/** How a step failed that made something another run has already. */
+export const EXTERNAL_REF_CONFLICT = "external_ref_conflict";
+
 export const nameOfRef = ({ system, kind, externalId }: ExternalRefKey): string => `${system}/${kind}/${externalId}`;
 
 export const findExternalRef = (db: ControlPlaneSqlite, { system, kind, externalId }: ExternalRefKey): ExternalRef | undefined =>
@@ -45,7 +48,12 @@ const refuseTaken = (db: ControlPlaneSqlite, refs: ReadonlyArray<ExternalRefKey>
 
 const keepRef = (db: ControlPlaneSqlite, { system, kind, externalId, url, publishedAt }: PublishedRef, { runId, factoryId, stepName, at }: RefMaker): RecordedRef => {
   const before = findExternalRef(db, { system, kind, externalId });
-  if (before?.superseded_at === null) return { ref: before, created: false };
+  if (before?.superseded_at === null) {
+    if (before.step_name !== null || !stepName) return { ref: before, created: false };
+    // A person was first to say so, and now the step that made it does.
+    db.update(runExternalRefs).set({ step_name: stepName }).where(eq(runExternalRefs.id, before.id)).run();
+    return { ref: { ...before, step_name: stepName }, created: false };
+  }
   const said = { step_name: stepName || null, url: url || null, published_at: publishedAt, superseded_at: null };
   if (before) {
     db.update(runExternalRefs).set(said).where(eq(runExternalRefs.id, before.id)).run();
@@ -57,8 +65,9 @@ const keepRef = (db: ControlPlaneSqlite, { system, kind, externalId, url, publis
 };
 
 /**
- * Keep that a run made this. Saying it again changes nothing, unless a rewind had set it aside: then the work that
- * replaced the old has made the same thing again, so it stands with what is said of it now.
+ * Keep that a run made this. Saying it again only adds the step that made it, if that was not known. But when a
+ * rewind had set it aside, the work that replaced the old has made the same thing again, so it stands with what is
+ * said of it now.
  */
 export const recordExternalRef = (db: ControlPlaneSqlite, ref: PublishedRef, by: RefMaker): RecordedRef | ControlPlaneError =>
   refuseTaken(db, [ref], by) ?? keepRef(db, ref, by);

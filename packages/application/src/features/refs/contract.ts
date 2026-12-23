@@ -9,7 +9,7 @@ export const recordRef = contract({
   id: "refs.record",
   summary: "Record that a run made something in another system, such as an article that somebody posted by hand.",
   details:
-    "A step does this itself with `publishRef`. What a `system`, `kind` and `externalId` name belongs to one run: recording it again changes nothing, unless a rewind had set it aside, and then it stands again. Give the `stepName` that made it, and a rewind past that step sets it aside.",
+    "A step does this itself with `publishRef`. What a `system`, `kind` and `externalId` name belongs to one run: recording it again changes nothing, unless a rewind had set it aside, and then it stands again. Give the run's step that made it as `stepName`, and a rewind past that step sets it aside.",
   auth: "tailscale-operator",
   http: {
     method: "POST",

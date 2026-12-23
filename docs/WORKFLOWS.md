@@ -321,6 +321,7 @@ yield* step("publish", Effect.gen(function* () {
 
 - A run may have many refs, and each belongs to one run. When another run has one already, the step ends as failed, names that run and saves none of its refs. It is not done again, since that would post everything once more.
 - When you send a run back past that step, its refs are set aside: a metric of one is refused, because it says nothing about the new work. One that the new work publishes again counts again.
+- A reward goes by the latest number of each metric, whichever ref it was of. When a run makes more than one thing, give each number a name of its own, such as `cms_views` and `feed_views`.
 - For what a person posts by hand, `pnpm factorify cp refs.record` does the same. `refs.list` and `refs.find` look refs up.
 - A time without a zone is read as UTC.
 - Refs stay when the history of a run is deleted, so late metrics still find it.

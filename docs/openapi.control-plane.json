@@ -21033,7 +21033,7 @@
           "Runs & DAG"
         ],
         "summary": "Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself.",
-        "description": "So a run can finish without a score and be scored later. Name the run by its `runId`, or by the `ref` of something it made in another system. `lagHours` then counts from when that was published, unless you give it. For operators: needs the operator token when the control plane has one.",
+        "description": "So a run can finish without a score and be scored later. Name the run by its `runId`, or by the `ref` of something it made in another system. `lagHours` then counts from when that was published, unless you give it. A reward goes by the latest number of each metric name, whichever `ref` it was of, so what a run made in two systems needs two names. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -21085,7 +21085,7 @@
           "Runs & DAG"
         ],
         "summary": "Record that a run made something in another system, such as an article that somebody posted by hand.",
-        "description": "A step does this itself with `publishRef`. What a `system`, `kind` and `externalId` name belongs to one run: recording it again changes nothing, unless a rewind had set it aside, and then it stands again. Give the `stepName` that made it, and a rewind past that step sets it aside. For operators: needs the operator token when the control plane has one.",
+        "description": "A step does this itself with `publishRef`. What a `system`, `kind` and `externalId` name belongs to one run: recording it again changes nothing, unless a rewind had set it aside, and then it stands again. Give the run's step that made it as `stepName`, and a rewind past that step sets it aside. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

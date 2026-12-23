@@ -68,10 +68,20 @@ describe("what a run made in another system", () => {
 
     supersedeExternalRefs(db, { runId: "run-1", stepNames: ["tell"], replacedWork: false, at: LATER });
     expect(standing()).toEqual(["by-hand", "ext-1", "of-another"]);
-    supersedeExternalRefs(db, { runId: "run-1", stepNames: ["post"], replacedWork: true, at: "2026-06-03T00:00:00.000Z" });
+    supersedeExternalRefs(db, { runId: "run-1", stepNames: ["post", "tell"], replacedWork: true, at: "2026-06-03T00:00:00.000Z" });
     expect(standing()).toEqual(["of-another"]);
     expect(findExternalRef(db, ITEM)?.superseded_at).toBe(LATER);
     expect(findExternalRef(db, ARTICLE)?.superseded_at).toBe("2026-06-03T00:00:00.000Z");
+  });
+
+  // @spec INV-WF-068
+  it("goes by the step that made it, also when a person had recorded it before that step could", () => {
+    const { ref } = record(ARTICLE, by("run-1"));
+    expect(record(ARTICLE, by("run-1"))).toEqual({ ref, created: false });
+    expect(record(ARTICLE)).toEqual({ ref: { ...ref, step_name: "post" }, created: false });
+    expect(record(ARTICLE, by("run-1", "tell")).ref.step_name).toBe("post");
+    supersedeExternalRefs(db, { runId: "run-1", stepNames: ["tell"], replacedWork: true, at: LATER });
+    expect(standing()).toEqual(["ext-1"]);
   });
 
   // @spec INV-WF-068

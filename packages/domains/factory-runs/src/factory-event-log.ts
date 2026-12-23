@@ -30,8 +30,8 @@ interface FactoryEventFilter {
   readonly limit?: number | undefined;
 }
 
-/** How far ahead of the control plane's clock an event's timestamp may be. */
-const MAX_CLOCK_SKEW_MS = 5 * 60_000;
+/** How far ahead of the control plane's clock the clock of whoever reports something may be. */
+export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 
 /**
  * An event's occurred_at as stored: normalised to ISO-8601, or now when it is not a date or lies

@@ -26,7 +26,9 @@ const metric = (runId: string, metricKey: string, value: number, observedAt?: st
     ...(observedAt ? { observedAt } : {}),
     ...(lagHours === undefined ? {} : { lagHours }),
   });
-const hourLater = Effect.sync(() => later(3_600_000));
+const HOUR_MS = 3_600_000;
+const hourLater = Effect.sync(() => later(HOUR_MS));
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS).toISOString();
 const again = (runId: string) => t.resume(runId, "write");
 
 /** Take up a queued run, and end it with this score; a score below 80 fails it. */
@@ -46,12 +48,12 @@ it("corrects a passed run's reward as the metrics of its factory's formula come 
   yield* judged("other", 100);
   yield* judged("r1", 80);
   expect(armReward()).toBeCloseTo(1.8);
-  yield* metric("r1", "hold", 0.4, "2026-06-03T00:00:00Z");
+  yield* metric("r1", "hold", 0.4, hoursAgo(1));
   expect(earned("r1")).toBeCloseTo(0.6);
-  yield* metric("r1", "hold", 0.4, "2026-06-03T00:00:00Z");
+  yield* metric("r1", "hold", 0.4, hoursAgo(1));
   expect(armReward()).toBeCloseTo(1.6);
   // Measured earlier, but recorded later.
-  yield* metric("r1", "hold", 1, "2026-06-02T00:00:00Z");
+  yield* metric("r1", "hold", 1, hoursAgo(2));
   expect(armReward()).toBeCloseTo(1.6);
   yield* metric("r1", "score", 100);
   expect(armReward()).toBeCloseTo(1.7);
@@ -213,7 +215,7 @@ it("keeps the arm at the sum of what its runs earned through any order of events
   for (let turn = 0; turn < 150; turn++) {
     const runId = pick(["r1", "r2", "r3", "r4"]);
     const act = pick(["measure", "measure", "measure", "score", "again", "formula"]);
-    if (act === "measure") yield* metric(runId, pick(["hold", "clicks", "views"]), pick([0, 0.3, 0.9, 40, -2, Infinity]), pick(["2026-06-02T00:00:00Z", "2026-06-05T00:00:00Z", "never"]));
+    if (act === "measure") yield* metric(runId, pick(["hold", "clicks", "views"]), pick([0, 0.3, 0.9, 40, -2, Infinity]), pick([hoursAgo(3), hoursAgo(0.5), "never"]));
     if (act === "score") yield* metric(runId, "score", pick([0, 55, 100]));
     if (act === "formula") yield* useFormula(pick([null, HALF, { scoreWeight: 0, metrics: [{ metric: "clicks", weight: 3, fullMarkAt: 2 }, { metric: "hold", weight: 1, hitAt: 0.5 }] }]));
     if (act === "again") {

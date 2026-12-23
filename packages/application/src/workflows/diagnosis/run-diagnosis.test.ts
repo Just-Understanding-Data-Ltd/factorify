@@ -591,6 +591,23 @@ describe("a run that ended", () => {
     ]);
   }));
 
+  // @spec INV-WF-066
+  test("failed because another run has what it published, all of which going on would make once more", () => Effect.gen(function* () {
+    for (const runId of ["r0", "r1"]) {
+      const attempt = yield* t.begin(runId);
+      yield* attempt.startStep("post");
+      const reply = yield* attempt.finishStep("post", ok("live"), { refs: [{ system: "cms", kind: "article", externalId: "art-1", publishedAt: at(0) }] });
+      yield* attempt.finish(reply.next === "continue" ? reply.outcome : undefined);
+    }
+    expect(yield* said("r1")).toEqual([
+      {
+        code: "failed",
+        text: 'It failed at "post" a moment ago: External ref cms/article/art-1 already belongs to run "r0" (external_ref_conflict).',
+        todo: `What "post" made is still there, and doing it again makes all of it once more. So take that away first, and see to it that no two runs make the same. Then carry on from there: ${resume}`,
+      },
+    ]);
+  }));
+
   test("scored too low, and can have its work done again", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.judge("judge", 60);

@@ -352,17 +352,17 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/queue-keeper.test.ts
   - id: INV-WF-065
-    rule: "An external ref shall have a unique `(system, kind, external_id)` identity, while a run may have many. Recording one again for the same run shall change nothing, unless a rewind had set it aside (INV-WF-068). Recording it for another run shall fail with conflict naming the first run."
+    rule: "An external ref shall have a unique `(system, kind, external_id)` identity, while a run may have many. Recording one again for the same run shall change nothing but name the step that made it, if none was named yet, unless a rewind had set it aside (INV-WF-068). Recording it for another run shall fail with conflict naming the first run, and one said to be made by a step that the run does not have shall be refused."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/features/refs/use-cases.test.ts
   - id: INV-WF-066
-    rule: "What a step publishes with `publishRef` shall be saved in the same transaction as the step's outcome, and nothing of a step that failed. When another run has one of its refs, none of them shall be saved, and the step shall end as failed with `external_ref_conflict`, naming that run. It shall not be done again, since it would publish everything once more."
+    rule: "What a step publishes with `publishRef` shall be saved in the same transaction as the step's outcome, and nothing of a step that failed. When another run has one of its refs, none of them shall be saved, and the step shall end as failed with `external_ref_conflict`, naming that run. It shall not be done again by itself, since it would publish everything once more, and the diagnosis of the run shall say so before it names the way to go on."
     enforcement: integration_test
     subsystem: files
     test_ref: packages/application/src/features/refs/use-cases.test.ts
   - id: INV-WF-067
-    rule: "`runs.recordMetric` shall take a run by its `runId` or by an external `ref`, and refuse both and neither. For a ref it shall resolve the owning run, and derive `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given."
+    rule: "`runs.recordMetric` shall take a run by its `runId` or by an external `ref`, and refuse both and neither. For a ref it shall resolve the owning run, and derive `lagHours` from `publishedAt` and `observedAt` unless `lagHours` is given. What was measured before the ref was published, or at a time that has yet to come, shall be refused, but for the 5 minutes that clocks may differ: a reward goes by the latest measurement, so one dated ahead would count for good."
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/features/refs/use-cases.test.ts

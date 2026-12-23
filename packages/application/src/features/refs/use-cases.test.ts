@@ -109,6 +109,20 @@ describe("refs.record", () => {
     expect(yield* t.code(record("missing"))).toBe("not_found");
     for (const wrong of [{ publishedAt: "yesterday" }, { system: " " }]) expect(yield* t.code(record("r1", wrong))).toBe("bad_request");
   })));
+
+  // @spec INV-WF-068
+  it("sets aside what a person posted with the step that is said to have made it, which the run must have", () => Effect.runPromise(Effect.gen(function* () {
+    yield* published("r1");
+    const record = (stepName: string) => execute(t.deps, "refs.record", { runId: "r1", ...ARTICLE, stepName });
+    for (const unknown of ["Deliver", "deliver ", "delivery"]) {
+      expect(yield* Effect.flip(record(unknown))).toMatchObject({ code: "bad_request", message: `Run "r1" has no step called "${unknown}"` });
+    }
+    yield* record("deliver");
+    yield* t.resume("r1", "tell");
+    expect(yield* find(ARTICLE)).toMatchObject({ step_name: "deliver", superseded_at: null });
+    yield* t.resume("r1", "deliver");
+    expect((yield* find(ARTICLE)).superseded_at).not.toBeNull();
+  })));
 });
 
 describe("refs.list", () => {
@@ -132,7 +146,7 @@ describe("a metric of what a run published", () => {
   it("is one of the run, measured from when it was published unless it says otherwise", () => Effect.runPromise(Effect.gen(function* () {
     yield* earnByViews;
     yield* published("r1", ARTICLE);
-
+    later(96 * HOUR_MS);
     const { id, ...answer } = yield* measure({ ref: ARTICLE }, 50, { observedAt: "2026-06-02T10:00:00.000Z" });
     expect(answer).toEqual({ ok: true, runId: "r1", lagHours: 24 });
     expect(earned()).toBeCloseTo(0.5);
@@ -140,11 +154,10 @@ describe("a metric of what a run published", () => {
     expect(yield* measure({ ref: ARTICLE }, 80, { observedAt: "2026-06-05T10:00:00.000Z", lagHours: 25 })).toMatchObject({ lagHours: 25 });
     expect(earned()).toBeCloseTo(0.8);
     // Now, when it does not say when.
-    later(20 * HOUR_MS);
-    expect(yield* measure({ ref: ARTICLE }, 1)).toMatchObject({ lagHours: 22 });
+    expect(yield* measure({ ref: ARTICLE }, 1)).toMatchObject({ lagHours: 98 });
     later(1);
     expect((yield* measure({ runId: "r1" }, 1)).lagHours).toBeUndefined();
-    expect(yield* lagsOf("r1")).toEqual([22, null, 24, 25]);
+    expect(yield* lagsOf("r1")).toEqual([24, 25, 98, null]);
   })));
 
   // @spec INV-WF-067
@@ -154,6 +167,20 @@ describe("a metric of what a run published", () => {
     expect(yield* t.code(measure({ runId: "r1", ref: ARTICLE }, 1))).toBe("bad_request");
     expect(yield* t.code(measure({ ref: ITEM }, 1))).toBe("not_found");
     expect(yield* lagsOf("r1")).toEqual([]);
+  })));
+
+  // @spec INV-WF-067
+  it("is refused when it was measured before that was published, or has yet to be, give or take what clocks differ", () => Effect.runPromise(Effect.gen(function* () {
+    yield* published("r1", ARTICLE);
+    const refusalOf = (of: Parameters<typeof measure>[0], observedAt: string) => Effect.map(Effect.flip(measure(of, 1, { observedAt })), ({ code, message }) => `${code}: ${message}`);
+    expect(yield* refusalOf({ ref: ARTICLE }, "2026-06-01T09:54:00.000Z")).toBe(
+      "bad_request: It was measured at 2026-06-01T09:54:00.000Z, before cms/article/art-1 was published at 2026-06-01T10:00:00.000Z",
+    );
+    expect(yield* refusalOf({ runId: "r1" }, "2062-06-01T10:00:00.000Z")).toBe("bad_request: Nothing can have been measured at 2062-06-01T10:00:00.000Z yet: it is 2026-06-01T12:00:00.000Z");
+    expect(yield* lagsOf("r1")).toEqual([]);
+    yield* measure({ ref: ARTICLE }, 1, { observedAt: "2026-06-01T09:57:00.000Z" });
+    yield* measure({ ref: ARTICLE }, 1, { observedAt: "2026-06-01T12:03:00.000Z" });
+    expect(yield* lagsOf("r1")).toEqual([-0.05, 2.05]);
   })));
 
   // @spec INV-WF-068
@@ -180,7 +207,8 @@ describe("a metric of what a run published", () => {
     yield* deliver("r1", { ...ARTICLE, publishedAt: "2026-06-01T13:00:00.000Z" });
     expect(yield* find(ARTICLE)).toMatchObject({ superseded_at: null, published_at: "2026-06-01T13:00:00.000Z" });
     expect(announced("r1")).toHaveLength(3);
-    expect(yield* measure({ ref: ARTICLE }, 60, { observedAt: "2026-06-02T13:00:00.000Z" })).toMatchObject({ runId: "r1", lagHours: 24 });
+    later(24 * HOUR_MS);
+    expect(yield* measure({ ref: ARTICLE }, 60)).toMatchObject({ runId: "r1", lagHours: 24 });
   })));
 
   // @spec INV-WF-045
