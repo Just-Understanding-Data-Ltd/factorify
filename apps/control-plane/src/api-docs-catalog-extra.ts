@@ -432,8 +432,8 @@ export const EXTRA_CONTROL_PLANE_ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     description: "Validates a typed JSON payload for a factory, computes a deterministic configHash, creates a new active or candidate bandit arm, and makes it immediately selectable in Schedules and Thompson Sampling.",
     auth: "tailscale-operator",
     requestSchemaName: "BanditArmCreateInput",
-    curlExample: `curl -X POST $FACTORIFY_URL/v1/bandits/arms -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","slug":"claude-fast-hook","role":"explore","status":"active","configJson":"{\\"codingProvider\\":\\"claude\\",\\"temperature\\":0.35}"}'`,
-    responseExample: '{"ok":true,"arm":{"id":"arm_123","slug":"claude-fast-hook","status":"active"},"configHash":"a1b2c3d4e5f60708"}',
+    curlExample: `curl -X POST $FACTORIFY_URL/v1/bandits/arms -H "Content-Type: application/json" -d '{"factoryId":"example-editorial","slug":"claude-high","role":"explore","status":"active","configJson":"{\\"provider\\":\\"claude\\",\\"reasoning\\":\\"high\\"}"}'`,
+    responseExample: '{"ok":true,"arm":{"id":"arm_123","slug":"claude-high","status":"active"},"configHash":"a1b2c3d4e5f60708"}',
   },  {
     method: "GET",
     path: "/v1/factories/{factoryId}/workflow-view",

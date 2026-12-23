@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { inferPayloadFieldsForFactory } from "./payload-schema";
+import { inferPayloadFields } from "./payload-schema";
 
-describe("the settings offered for an arm", () => {
-  const offered = (outputType: string) => inferPayloadFieldsForFactory({ outputType }).map(({ key }) => key);
+describe("the settings offered for a new arm", () => {
+  it("are those for its agents, without a value, when the factory has no arms", () => {
+    expect(inferPayloadFields([]).map(({ key, defaultValue }) => [key, defaultValue])).toEqual([
+      ["provider", undefined],
+      ["model", undefined],
+      ["reasoning", undefined],
+    ]);
+  });
 
-  it.each([
-    ["video/quicktime", ["durationSec", "aspectRatio"]],
-    ["audio/wav", ["durationSec"]],
-    ["image/jpeg", ["slideCount", "aspectRatio"]],
-    ["application/vnd.openxmlformats-officedocument.presentationml.presentation", ["slideCount", "aspectRatio"]],
-    ["application/pdf", ["wordCount", "includeSummary"]],
-  ])("go by what its factory makes: %s", (outputType, own) => {
-    expect(offered(outputType)).toEqual(["codingProvider", "model", "temperature", "hookStyle", ...own]);
+  it("also are what the factory's arms set already, but not what an arm says about itself", () => {
+    const arms = ['{"tone":"dry","model":"large","role":"explore","configHash":"ab"}', '{"tone":"warm","maxWords":300,"openEnd":true,"agents":{},"note":null}', "[]", "{"];
+    expect(inferPayloadFields(arms).slice(3)).toEqual([
+      { key: "tone", label: "Tone", type: "string", defaultValue: "dry" },
+      { key: "maxWords", label: "Max Words", type: "number", defaultValue: 300 },
+      { key: "openEnd", label: "Open End", type: "boolean", defaultValue: true },
+    ]);
   });
 });

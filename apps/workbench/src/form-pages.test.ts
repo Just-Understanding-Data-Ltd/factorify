@@ -43,7 +43,7 @@ const at = "2026-12-21T07:00:00Z";
 const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 
 const factories = [
-  factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }] }),
+  factoryRow("articles", { name: "Articles", payloadFields: [{ key: "topic", label: "Topic", type: "string" }, { key: "count", label: "Count", type: "number", defaultValue: 3 }, { key: "effort", label: "Effort", type: "enum", options: ["low", "high"] }] }),
   factoryRow("clips", { name: "Clips" }),
 ];
 const bandits: BanditsPageData = {
@@ -105,6 +105,15 @@ describe("the schedules", () => {
       .change(choice("mipro"), "mipro")
       .click(button("Create Arm & Select"))
       .expectHas(CreateBanditArmCommand.make({ factoryId: "articles", slug: "sea", role: "mipro", status: "active", configJson: '{"topic":"Tides","count":3}' }).pipe(anyAnswer));
+  });
+
+  it("show a choice that nobody made as not set, and send the first option once it is picked", () => {
+    const form = () => open().click(button("New Schedule")).click(button("New Arm from Typed Payload")).type(placeholder("e.g. claude-bold-v2"), "sea");
+    form().expect(choice("low")).toHaveValue("").expect(text("not set")).toExist();
+    form()
+      .change(choice("low"), "low")
+      .click(button("Create Arm & Select"))
+      .expectHas(CreateBanditArmCommand.make({ factoryId: "articles", slug: "sea", role: "explore", status: "active", configJson: '{"count":3,"effort":"low"}' }).pipe(anyAnswer));
   });
 });
 

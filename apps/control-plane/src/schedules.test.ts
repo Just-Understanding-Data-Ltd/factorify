@@ -49,14 +49,13 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     // 1. Create a new arm from typed payload inputs
     const armRes = await postJson(`${base}/v1/bandits/arms`, {
       factoryId: "example-editorial",
-      slug: "claude-bold-claim-v1",
+      slug: "claude-bold-v1",
       role: "explore",
       status: "active",
       configJson: JSON.stringify({
-        codingProvider: "claude",
-        temperature: 0.3,
-        hookStyle: "bold-claim",
-        wordCount: 450,
+        provider: "claude",
+        tone: "bold",
+        maxWords: 450,
       }),
     });
     expect(armRes.status).toBe(201);
@@ -64,7 +63,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
       armRes,
       Schema.Struct({ arm: Schema.Struct({ id: Schema.String, slug: Schema.String }), configHash: Schema.String }),
     );
-    expect(armJson.arm.slug).toBe("claude-bold-claim-v1");
+    expect(armJson.arm.slug).toBe("claude-bold-v1");
     expect(armJson.configHash.length).toBe(16);
 
     // 2. Schedule with armId: "auto" automatically samples the active arm and imprints its typed config
@@ -87,14 +86,14 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
       Schema.fromJsonString(
         Schema.Struct({
           armSelectionMode: Schema.String,
-          config: Schema.Struct({ codingProvider: Schema.String, hookStyle: Schema.String, wordCount: Schema.Number }),
+          config: Schema.Struct({ provider: Schema.String, tone: Schema.String, maxWords: Schema.Number }),
         }),
       ),
     )(runRow?.manifest_json || "{}");
     expect(manifest.armSelectionMode).toBe("bandit-auto");
-    expect(manifest.config.codingProvider).toBe("claude");
-    expect(manifest.config.hookStyle).toBe("bold-claim");
-    expect(manifest.config.wordCount).toBe(450);
+    expect(manifest.config.provider).toBe("claude");
+    expect(manifest.config.tone).toBe("bold");
+    expect(manifest.config.maxWords).toBe(450);
 
     // 3. GET /v1/factories exposes typed payloadFields
     const facRes = await fetch(`${base}/v1/factories`);
@@ -107,7 +106,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
         ),
       }),
     );
-    expect(Array.isArray(facJson.factories)).toBe(true);
+    expect(facJson.factories.find(({ id }) => id === "example-editorial")?.payloadFields.map(({ key }) => key)).toEqual(["provider", "model", "reasoning", "maxWords", "tone"]);
   });
 
   // An arm's stats change only when a run completes, so they are the same for the whole batch.

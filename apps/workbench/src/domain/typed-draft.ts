@@ -1,5 +1,9 @@
 import type { FactoryPayloadField } from "./types";
 
+/** What a field starts with: its default as text, else blank. */
+export const initialDraftValue = (field: FactoryPayloadField): string =>
+  field.defaultValue !== undefined ? String(field.defaultValue) : field.type === "boolean" ? "false" : "";
+
 /**
  * Turns a typed payload draft into config JSON. A blank number or text field is left out (so
  * the factory default applies), never sent as 0 or an empty string.
@@ -10,7 +14,7 @@ export const serializeTypedDraftToJson = (
 ): string => {
   const obj: Record<string, string | number | boolean> = {};
   for (const f of fields) {
-    const raw = (draftValues[f.key] ?? (f.defaultValue !== undefined ? String(f.defaultValue) : "")).trim();
+    const raw = (draftValues[f.key] ?? initialDraftValue(f)).trim();
     if (f.type === "boolean") {
       obj[f.key] = raw === "true";
     } else if (raw.length === 0) {
