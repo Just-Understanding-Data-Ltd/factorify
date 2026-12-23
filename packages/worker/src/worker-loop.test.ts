@@ -489,6 +489,38 @@ describe("the machine of a worker", () => {
 });
 
 describe("the lease of a run", () => {
+  // As after an older database was put back under a worker that kept running: the attempt has the same number.
+  // @spec INV-DISPATCH-077
+  it("ends the attempt that the worker still has under way when it is given the run again, before the new one starts", async () => {
+    const claude = fakeClaude("trap 'sleep 1; exit 0' TERM", "cat > /dev/null", "sleep 60 & wait");
+    const jobs = [claimedRun("run_a")];
+    let started = 0;
+    let wasUp: boolean | undefined;
+    const { cp, operations } = await shift({
+      jobs: [],
+      engine: (flow, machine) => {
+        if ((started += 1) === 1) {
+          return Effect.gen(function* () {
+            const { addCost } = yield* toolsOf(machine);
+            yield* addCost({ millicents: 40 });
+            return yield* asksAnAgent(flow, machine);
+          }).pipe(Effect.catchTag("StepError", Effect.die));
+        }
+        wasUp = isAlive(claude.pid());
+        return finished(flow, machine);
+      },
+      answers: (operation) => (operation === "claim" ? { body: { job: jobs.shift() ?? null } } : undefined),
+      options: { queues: [workerQueue("agent", 2)] },
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    jobs.push(claimedRun("run_a"));
+    await until(() => expect(cp.sent("finish-run")).toHaveLength(1));
+    expect({ started, wasUp }).toEqual({ started: 2, wasUp: false });
+    // Told before the new attempt begins, and not as a failure.
+    expect(operations().indexOf("complete")).toBeLessThan(operations().indexOf("finish-run"));
+    expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", costMillicents: 40, retryable: true, errorSignature: "worker_shutdown" }]);
+  }, 30_000);
+
   it("is not renewed again once the run has ended, though a renewal is still being answered", async () => {
     const { cp } = await shift({
       jobs: [claimedRun("run_a")],

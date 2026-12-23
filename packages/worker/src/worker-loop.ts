@@ -100,7 +100,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     });
     const readHostLoad = makeHostLoadReader();
     const awake = makeMachineAwake();
-    const activeAborts = new Set<(reason: AttemptAbortReason) => void>();
+    /** The attempts that have not been reported yet, by run. */
+    const underWay = new Map<string, { readonly abort: (reason: AttemptAbortReason) => void; readonly over: Deferred.Deferred<void> }>();
     // A job stopped by shutdown still holds its lease, so it reports its spend once deregister
     // has released the lease (a failed completion before then would fail the run).
     const deregistered = yield* Deferred.make<void>();
@@ -245,6 +246,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       };
       let gotWork = false;
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
+      const over = Deferred.makeUnsafe<void>();
       return Effect.gen(function* () {
         // The run itself holds no room: its steps take their own.
         let askedAt = 0;
@@ -268,7 +270,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           aborted.reason ??= reason;
           abortCtrl.abort();
         };
-        activeAborts.add(abortAttempt);
+        // An older database that was put back under this worker hands out a run that it still works on, and even the
+        // attempt's number again. The lease does not tell the two apart then.
+        const older = underWay.get(job.id);
+        older?.abort("lease_lost");
+        underWay.set(job.id, { abort: abortAttempt, over });
+        const isReplaced = () => underWay.get(job.id)?.over !== over;
 
         // The claim is the first grant, and each renewal answered is another.
         let grantedTtlSec: number | undefined;
@@ -310,6 +317,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           void runPromise(pollOnce());
         };
         placingTimer = setTimeout(onPlaced, PLACING_TIMEOUT_MS);
+        if (older) yield* Deferred.await(older.over);
         const { outcome, owed, ended, unreadable } = yield* runWorkflowAttempt({
           run: job,
           registry: opts.workflows,
@@ -322,13 +330,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           owedSpend,
           retryBaseMs: opts.completeRetryBaseMs ?? 1000,
           onPlaced,
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              activeAborts.delete(abortAttempt);
-            }),
-          ),
-        );
+        });
 
         aborted.reason ??= ended;
         if (unreadable) yield* retire(unreadable);
@@ -337,7 +339,9 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         const attempt = { runId: job.id, attempt: job.attempts };
         const reportOwed = (reason: AttemptAbortReason, parts: ReadonlyArray<ExecutionOutcome>) =>
           Effect.forEach(
-            parts.flatMap((part) => abortedAttemptReport(attempt, part, reason) ?? []),
+            // The report of a replaced attempt may be taken for one of the new attempt, which then stops. As from a worker
+            // that stops, it sends the run back to its queue at once and uses up no try.
+            parts.flatMap((part) => abortedAttemptReport(attempt, part, isReplaced() ? "shutdown" : reason) ?? []),
             completeWithRetry,
           ).pipe(
             // What it has not heard is told when this worker next starts.
@@ -373,6 +377,8 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         Effect.catchDefect((defect) => Effect.logError("A job step failed unexpectedly", String(defect))),
         Effect.ensuring(
           Effect.sync(() => {
+            for (const [runId, each] of underWay) if (each.over === over) underWay.delete(runId);
+            Deferred.doneUnsafe(over, Effect.void);
             stopRenewing();
             clearTimeout(placingTimer);
             claimSettled();
@@ -434,10 +440,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           const budget = shutdownBudget(opts.shutdownGraceMs);
           yield* client.drain(budget.drainTimeoutMs).pipe(Effect.ignore);
           yield* untilAtMost(() => 0, Date.now() + budget.graceMs);
-          for (const abortAttempt of activeAborts) {
-            abortAttempt("shutdown");
-          }
-          activeAborts.clear();
+          for (const { abort } of underWay.values()) abort("shutdown");
           // Let the aborted jobs end (their CLIs are killed, SIGKILL included) before the process
           // exits. A job holding spend to report waits for deregister, so it does not hold this up.
           const abortedUntil = Date.now() + budget.abortWaitMs;

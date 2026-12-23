@@ -141,6 +141,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-068 | When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take. (queues) | integration_test | packages/domains/queues/src/queued-runs.test.ts |
 | INV-DISPATCH-075 | When a worker cannot read the control plane's answer to a claim, it shall take no more runs, shall say once that the control plane is newer than it and that it has to be updated, shall finish the runs it holds and then end as one that is stopped does. If the answer says which run it gives, the worker shall give that run back at once, without using up a try. An answer that is not JSON does not come from a control plane, and counts as no answer. (worker-runtime) | integration_test | packages/worker/src/worker-loop.test.ts |
 | INV-DISPATCH-076 | When a worker cannot read an answer about a run it holds that a newer worker may be able to read, it shall not fail the run for good. If it is an answer about the run's journal, the worker shall give the run back without using up a try, and shall take no more runs (INV-DISPATCH-075). (worker-runtime) | integration_test | packages/worker/src/worker-loop.test.ts |
+| INV-DISPATCH-077 | When a claim gives a worker a run that the same process still works on, the worker shall stop the older attempt as one that lost its lease, and shall start the new one only after the older has ended and told what it spent, also when both attempts have the same number. The older attempt shall not use up one of the run's tries. (worker-runtime) | integration_test | packages/worker/src/typed-workflow-failures.e2e.test.ts |
 
 ## Failure Modes
 
@@ -158,6 +159,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | A crashing run is reclaimed and reclaimed again in a tight loop, burning all five attempts in minutes. Prevented by INV-DISPATCH-009. | - |
 | - | An operator cancels a running run and the worker vanishes: the reaper would requeue it. Prevented by INV-DISPATCH-004. | - |
 | - | The control plane is updated and a worker on another machine is not: it fails every run it takes for good, or takes run after run and starts none. Prevented by INV-DISPATCH-075 and 076. | - |
+| - | An older database is put back while a worker keeps running: it claims the run it works on once more, under the same attempt number, and does a paid step twice at once. Prevented by INV-DISPATCH-077 for one worker. Runs that another worker held may still be done twice, so stop all workers first. | - |
 | - | The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012. | - |
 | - | Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013. | - |
 | - | launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014. | - |

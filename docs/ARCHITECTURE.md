@@ -179,7 +179,7 @@ Whoever runs two control planes can go on with one. `factorify import` brings th
 
 The import is all or nothing. It keeps a copy of the database in `backups/` beside it first, and it never writes to what it takes from. Where both have a factory, rubric, queue or the like of one name, the one here stays and the answer names those that differ. An arm that both have gets the trials of both, and the runs that were made with it there name the one here. A run that was under way goes on from its last finished step once its lease has ended. A second import takes only what the first did not. `import/tables.ts` says what becomes of each table.
 
-If it went wrong, stop the control plane, put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
+If it went wrong, stop the control plane and its workers, so that none goes on with a run that the older database gives out again. Then put the copy from `backups/` in the place of the database, and remove the database's `-wal` and `-shm` files.
 
 ## Going back after an update
 
