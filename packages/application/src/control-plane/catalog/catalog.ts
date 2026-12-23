@@ -24,56 +24,34 @@ import * as studio from "./studio";
 import * as webhooks from "./webhooks";
 import * as workers from "./workers";
 import * as workflowSignals from "./workflow-signals";
-import { type UseCaseContract, type UseCaseEffects, useCaseArea, useCaseEffects } from "./contract";
+import { READ, type UseCaseContract, type UseCaseEffects, useCaseArea } from "./contract";
 
-/** Every contract by area, for a typed call: `controlPlaneContracts.queues.listQueues`. */
+/** Every contract by area, for a typed call: `controlPlaneContracts.queues.listQueues`. The routes and the reference keep this order. */
 export const controlPlaneContracts = {
-  admin,
-  annotations,
-  approvals,
-  bandits,
-  benchmarks,
-  comparisons,
-  enrichments,
-  events,
-  factories,
-  providers,
-  queues,
-  serviceAccounts,
-  runTelemetry,
-  runTranscripts,
-  runs,
   schedules,
-  sessions,
-  studio,
-  webhooks,
-  workers,
+  runs,
+  runTranscripts,
   workflowSignals,
+  studio,
+  factories,
+  annotations,
+  comparisons,
+  bandits,
+  serviceAccounts,
+  enrichments,
+  runTelemetry,
+  sessions,
+  admin,
+  events,
+  workers,
+  queues,
+  approvals,
+  providers,
+  webhooks,
+  benchmarks,
 };
 
-const contracts: ReadonlyArray<UseCaseContract> = [
-  ...schedules.scheduleContracts,
-  ...runs.runContracts,
-  ...runTranscripts.runTranscriptContracts,
-  ...workflowSignals.workflowSignalContracts,
-  ...studio.studioContracts,
-  ...factories.factoryContracts,
-  ...annotations.annotationContracts,
-  ...comparisons.comparisonContracts,
-  ...bandits.banditContracts,
-  ...serviceAccounts.serviceAccountContracts,
-  ...enrichments.enrichmentContracts,
-  ...runTelemetry.runTelemetryContracts,
-  ...sessions.sessionContracts,
-  ...admin.adminContracts,
-  ...events.eventContracts,
-  ...workers.workerContracts,
-  ...queues.queueContracts,
-  ...approvals.approvalContracts,
-  ...providers.providerContracts,
-  ...webhooks.webhookContracts,
-  ...benchmarks.benchmarkContracts,
-];
+const contracts = Object.values(controlPlaneContracts).flatMap((area): ReadonlyArray<UseCaseContract> => area.contracts);
 
 /** A contract with its area and resolved effects, as every surface sees it. */
 export interface ControlPlaneCatalogEntry extends UseCaseContract {
@@ -85,8 +63,23 @@ export interface ControlPlaneCatalogEntry extends UseCaseContract {
 export const controlPlaneCatalog: ReadonlyArray<ControlPlaneCatalogEntry> = contracts.map((contract) => ({
   ...contract,
   area: useCaseArea(contract.id),
-  effects: useCaseEffects(contract),
+  effects: contract.effects ?? READ,
 }));
+
+const ACCESS: Readonly<Record<ControlPlaneCatalogEntry["auth"], string>> = {
+  "worker-bearer": "Needs the worker Bearer token.",
+  "tailscale-operator": "For operators: needs the operator token when the control plane has one.",
+  "signed-webhook": "Checks the trigger's HMAC signature over the exact body sent.",
+};
+
+/** What to know before calling an operation, after its summary: its details, whether it may spend, and who may call it. */
+export const useCaseNotes = ({ details, effects, auth, alsoFor }: Pick<ControlPlaneCatalogEntry, "details" | "effects" | "auth" | "alsoFor">): string =>
+  [
+    ...(details === undefined ? [] : [details]),
+    ...(effects.spends ? ["Can start work that costs money."] : []),
+    alsoFor === "anyone" ? "Anyone may call it, without a token." : ACCESS[auth],
+    ...(alsoFor === "workers" ? ["Workers may call it too, with their own token."] : []),
+  ].join(" ");
 
 /** The entry for an id, or undefined when the catalog holds no such use case. */
 export const findCatalogEntry = (id: string): ControlPlaneCatalogEntry | undefined =>

@@ -2,7 +2,7 @@ import { Schema, SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
 import { CallerSchema } from "../use-case";
 import { controlPlaneUseCases } from "../use-cases";
-import { controlPlaneCatalog, findCatalogEntry } from "./catalog";
+import { controlPlaneCatalog, controlPlaneContracts, findCatalogEntry } from "./catalog";
 
 /** A struct input's fields by name, each as its schema AST. */
 const fieldsOf = (schema: Schema.Top): ReadonlyMap<string, SchemaAST.AST> => {
@@ -17,16 +17,7 @@ describe("control-plane catalog", () => {
       const entry = findCatalogEntry(useCase.id);
       expect(entry, useCase.id).toBeDefined();
       if (entry === undefined) continue;
-      expect({ ...entry, input: undefined }).toEqual({
-        id: useCase.id,
-        area: useCase.area,
-        summary: useCase.summary,
-        auth: useCase.auth,
-        ...(useCase.alsoFor ? { alsoFor: useCase.alsoFor } : {}),
-        http: useCase.http,
-        effects: useCase.effects,
-        input: undefined,
-      });
+      expect(useCase).toMatchObject({ ...entry, input: useCase.input });
       // One definition: the server spreads the very same route object.
       expect(entry.http).toBe(useCase.http);
     }
@@ -52,5 +43,54 @@ describe("control-plane catalog", () => {
     const routes = controlPlaneCatalog.map((entry) => `${entry.http.method} ${entry.http.path}`);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(routes).size).toBe(routes.length);
+  });
+
+  it("holds every contract an area file has, so none is offered to clients without being served", () => {
+    const isContract = Schema.is(Schema.Struct({ id: Schema.String, http: Schema.Struct({ path: Schema.String }) }));
+    const written = Object.values(controlPlaneContracts).flatMap((area) => Object.values<object>(area).filter(isContract));
+    expect(written.map(({ id }) => id).sort()).toEqual(controlPlaneCatalog.map((entry) => entry.id).sort());
+  });
+
+  it("says which operations undo or remove something, and which may set paid work going", () => {
+    const having = (effect: "destructive" | "spends") =>
+      controlPlaneCatalog.filter(({ effects, http }) => effects[effect] && http.method !== "DELETE").map(({ id }) => id);
+    expect(having("destructive")).toEqual([
+      "runs.resume",
+      "runs.cancel",
+      "runs.terminate",
+      "signals.send",
+      "factories.resetWorkflowView",
+      "factories.resetReviewSettings",
+      "approvals.resolve",
+    ]);
+    expect(having("spends")).toEqual([
+      "schedules.create",
+      "schedules.trigger",
+      "schedules.update",
+      "runs.spawnChild",
+      "runs.resume",
+      "signals.send",
+      "bandits.triggerGepa",
+      "workers.askWait",
+      "queues.push",
+      "queues.pushCsv",
+      "queues.proposeTopics",
+      "approvals.resolve",
+      "webhooks.ingest",
+      "webhooks.test",
+    ]);
+  });
+
+  it("takes every parameter in a route's path as an input", () => {
+    for (const { id, http, input } of controlPlaneCatalog) {
+      const parameters = Array.from(http.path.matchAll(/:([A-Za-z]+)/g), (match) => match[1]);
+      expect([...fieldsOf(input).keys()], id).toEqual(expect.arrayContaining(parameters));
+    }
+  });
+
+  it("tells a worker that a call about an attempt it does not hold is refused", () => {
+    const silent = controlPlaneCatalog.filter(({ area, http, input }) => area === "workers" && fieldsOf(input).has("attempt") && !http.otherStatuses?.[409]);
+    // A renewal answers `renewed` false instead.
+    expect(silent.map(({ id }) => id)).toEqual(["workers.renewLease"]);
   });
 });

@@ -30,7 +30,6 @@ export const QueueCreateInputSchema = Schema.Struct({
   maxConcurrency: Schema.optional(Schema.Number),
   spendCapMillicents: Schema.optional(Schema.NullOr(Schema.Number)),
 });
-export type QueueCreateInput = typeof QueueCreateInputSchema.Type;
 
 export const ChildWorkflowSpawnInputSchema = Schema.Struct({
   parentStageId: Schema.String,

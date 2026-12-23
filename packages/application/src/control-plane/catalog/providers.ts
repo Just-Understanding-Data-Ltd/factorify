@@ -1,6 +1,6 @@
 import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
 import { Schema } from "effect";
-import { contract } from "./contract";
+import { contract, DELETE, READ, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 const AuthMode = Schema.Literals(["oauth", "api_key"]);
 
@@ -11,11 +11,11 @@ const ProviderFlowInput = Schema.Struct({ ...ProviderIdInput.fields, flowId: Sch
 
 export const resolveWorkerCredentials = contract({
   id: "providers.resolveCredentials",
-  summary: "Give a worker a provider's decrypted credentials. Only a worker holding the bearer token may call it.",
+  summary: "Give a worker a provider's decrypted credentials.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/credentials/resolve" },
   input: ProviderIdInput,
-  effects: { readOnly: true, idempotent: true },
+  effects: READ,
 });
 
 export const pollOAuthFlows = contract({
@@ -24,6 +24,7 @@ export const pollOAuthFlows = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/oauth/poll" },
   input: Schema.Struct({ workerId: Schema.String }),
+  effects: WRITE,
 });
 
 export const reportOAuthProgress = contract({
@@ -59,6 +60,7 @@ export const reportOAuthProgress = contract({
       ),
     ),
   }),
+  effects: WRITE,
 });
 
 export const listProviders = contract({
@@ -86,6 +88,7 @@ export const createProvider = contract({
     baseUrl: Schema.optionalKey(Schema.String),
     defaultModel: Schema.optionalKey(Schema.String),
   }),
+  effects: WRITE,
 });
 
 export const startProviderOAuth = contract({
@@ -94,7 +97,7 @@ export const startProviderOAuth = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers/:providerId/oauth/start", successStatus: 201 },
   input: Schema.Struct({ ...ProviderIdInput.fields, authMethod: Schema.optionalKey(Schema.String) }),
-  effects: { idempotent: false },
+  effects: WRITE,
 });
 
 export const getProviderOAuthFlow = contract({
@@ -111,6 +114,7 @@ export const submitProviderOAuthCode = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers/:providerId/oauth/flows/:flowId/code" },
   input: Schema.Struct({ ...ProviderFlowInput.fields, code: Schema.String }),
+  effects: WRITE,
 });
 
 export const cancelProviderOAuth = contract({
@@ -119,7 +123,7 @@ export const cancelProviderOAuth = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/providers/:providerId/oauth/flows/:flowId/cancel" },
   input: ProviderFlowInput,
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const clearProviderApiKey = contract({
@@ -128,6 +132,7 @@ export const clearProviderApiKey = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/providers/:providerId/key" },
   input: ProviderIdInput,
+  effects: DELETE,
 });
 
 export const updateProvider = contract({
@@ -146,6 +151,7 @@ export const updateProvider = contract({
     baseUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
     defaultModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const deleteProvider = contract({
@@ -154,6 +160,7 @@ export const deleteProvider = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/providers/:providerId" },
   input: ProviderIdInput,
+  effects: DELETE,
 });
 
-export const providerContracts = [resolveWorkerCredentials, pollOAuthFlows, reportOAuthProgress, listProviders, createProvider, startProviderOAuth, getProviderOAuthFlow, submitProviderOAuthCode, cancelProviderOAuth, clearProviderApiKey, updateProvider, deleteProvider] as const;
+export const contracts = [resolveWorkerCredentials, pollOAuthFlows, reportOAuthProgress, listProviders, createProvider, startProviderOAuth, getProviderOAuthFlow, submitProviderOAuthCode, cancelProviderOAuth, clearProviderApiKey, updateProvider, deleteProvider] as const;

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { contract } from "./contract";
+import { contract, DELETE, WRITE } from "./contract";
 
 const SuiteIdInput = Schema.Struct({ suiteId: Schema.String });
 
@@ -22,6 +22,7 @@ export const createBenchmark = contract({
     description: Schema.optionalKey(Schema.String),
     baselineArmId: Schema.optionalKey(Schema.String),
   }),
+  effects: WRITE,
 });
 
 export const removeBenchmarkCase = contract({
@@ -30,6 +31,7 @@ export const removeBenchmarkCase = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/benchmarks/:suiteId/cases/:caseId" },
   input: Schema.Struct({ ...SuiteIdInput.fields, caseId: Schema.String }),
+  effects: DELETE,
 });
 
 export const addBenchmarkCase = contract({
@@ -40,8 +42,10 @@ export const addBenchmarkCase = contract({
     method: "POST",
     path: "/v1/benchmarks/:suiteId/cases",
     status: ({ createdNew }: { readonly createdNew: boolean }) => (createdNew ? 201 : 200),
+    otherStatuses: { 201: "The run is a new case of the suite" },
   },
   input: Schema.Struct({ ...SuiteIdInput.fields, runId: Schema.String }),
+  effects: WRITE,
 });
 
 export const replayBenchmark = contract({
@@ -51,6 +55,7 @@ export const replayBenchmark = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/run" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armIds: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  effects: WRITE,
 });
 
 export const promoteBenchmarkArm = contract({
@@ -59,6 +64,7 @@ export const promoteBenchmarkArm = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/benchmarks/:suiteId/promote" },
   input: Schema.Struct({ ...SuiteIdInput.fields, armId: Schema.String }),
+  effects: WRITE,
 });
 
 export const getBenchmark = contract({
@@ -75,6 +81,7 @@ export const deleteBenchmark = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/benchmarks/:suiteId" },
   input: SuiteIdInput,
+  effects: DELETE,
 });
 
-export const benchmarkContracts = [listBenchmarks, createBenchmark, removeBenchmarkCase, addBenchmarkCase, replayBenchmark, promoteBenchmarkArm, getBenchmark, deleteBenchmark] as const;
+export const contracts = [listBenchmarks, createBenchmark, removeBenchmarkCase, addBenchmarkCase, replayBenchmark, promoteBenchmarkArm, getBenchmark, deleteBenchmark] as const;

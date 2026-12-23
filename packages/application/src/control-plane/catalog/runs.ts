@@ -4,7 +4,7 @@ import {
   RunControlInputSchema,
   RunResumeInputSchema,
 } from "../schemas-execution";
-import { contract } from "./contract";
+import { contract, DELETE, QueryText, QueryWholeNumber, SPENDS, WRITE } from "./contract";
 
 export const RunIdInput = Schema.Struct({ runId: Schema.String });
 
@@ -24,10 +24,8 @@ export const getRunHierarchy = contract({
   http: { method: "GET", path: "/v1/runs/:runId/hierarchy" },
   input: Schema.Struct({
     runId: Schema.String,
-    /** Events to include, clamped to 10..1000 (default 500). */
-    eventLimit: Schema.optional(Schema.Union([Schema.Number, Schema.String])),
-    /** Narrow the transcript and stream items to one session. */
-    sessionId: Schema.optional(Schema.String),
+    eventLimit: QueryWholeNumber(500, "How many events, from 10 to 1000."),
+    sessionId: QueryText("Only the messages and stream items of this agent session."),
   }),
 });
 
@@ -60,16 +58,23 @@ export const listWaitingReviews = contract({
   summary: "List the runs that wait for a person to decide, the longest first, with their score and the steps each may be sent back to.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/reviews" },
-  input: Schema.Struct({ factoryId: Schema.optional(Schema.String) }),
+  input: Schema.Struct({ factoryId: QueryText("Only the runs of this factory.") }),
 });
 
 export const spawnChildRun = contract({
   id: "runs.spawnChild",
   summary: "Spawn a sub-workflow run under a parent run's step.",
+  details: "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing.",
   auth: "tailscale-operator",
   // The body's runId names the child, so the parent's path parameter has its own name.
-  http: { method: "POST", path: "/v1/runs/:parentRunId/children", successStatus: 201 },
+  http: {
+    method: "POST",
+    path: "/v1/runs/:parentRunId/children",
+    successStatus: 201,
+    otherStatuses: { 409: "The parent has ended, or the `runId` belongs to another run" },
+  },
   input: Schema.Struct({ parentRunId: Schema.String, ...ChildWorkflowSpawnInputSchema.fields }),
+  effects: SPENDS,
 });
 
 export const listRunActivities = contract({
@@ -77,7 +82,7 @@ export const listRunActivities = contract({
   summary: "List a run's activities, optionally for one step, also grouped by step.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/activities" },
-  input: Schema.Struct({ runId: Schema.String, stageId: Schema.optional(Schema.String) }),
+  input: Schema.Struct({ runId: Schema.String, stageId: QueryText("Only those of this step.") }),
 });
 
 export const listRunAttachments = contract({
@@ -91,34 +96,48 @@ export const listRunAttachments = contract({
 export const resumeRun = contract({
   id: "runs.resume",
   summary: "Resume a run from one of its steps (without one it carries on where it failed), or fork its agent session, optionally with a prompt and attachments.",
+  details: "`fromStage` names a step of the run. The run forgets that step and everything that started after it finished. Without it, the run forgets only what failed and carries on. A review it waited for is withdrawn.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/runs/:runId/resume" },
+  http: {
+    method: "POST",
+    path: "/v1/runs/:runId/resume",
+    otherStatuses: { 409: "A worker holds the run, or it is a proposal of bandits.triggerGepa, which is never resumed" },
+  },
   input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
+  effects: { ...SPENDS, destructive: true },
 });
 
 export const cancelRun = contract({
   id: "runs.cancel",
   summary:
     "Cancel a run: at once when no worker holds it, otherwise by a durable request that ends it cancelled when its attempt completes.",
+  details: "Its open child runs do what their parent-close policy says: be cancelled, be terminated or carry on.",
   auth: "tailscale-operator",
   http: {
     method: "POST",
     path: "/v1/runs/:runId/cancel",
     status: ({ status }: { readonly status: "cancelled" | "cancel_requested" }) => (status === "cancelled" ? 200 : 202),
+    otherStatuses: { 202: "A worker holds the run: it ends cancelled when its attempt completes", 409: "The run has ended" },
   },
   input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
+  effects: DELETE,
 });
 
 export const terminateRun = contract({
   id: "runs.terminate",
   summary: "Terminate an open run at once and take it off its worker, whose later completion is refused.",
+  details: "What the attempt had cost still counts. Its open child runs do what their parent-close policy says: be cancelled, be terminated or carry on.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/runs/:runId/terminate" },
+  http: {
+    method: "POST",
+    path: "/v1/runs/:runId/terminate",
+    otherStatuses: { 409: "The run has ended" },
+  },
   input: Schema.Struct({ ...RunControlInputSchema.fields, ...RunIdInput.fields }),
-  effects: { destructive: true },
+  effects: DELETE,
 });
 
-export const runContracts = [
+export const contracts = [
   getRun,
   getRunHierarchy,
   listRunEntries,

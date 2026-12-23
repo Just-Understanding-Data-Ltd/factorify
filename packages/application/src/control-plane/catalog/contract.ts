@@ -31,19 +31,32 @@ export interface UseCaseHttp<S = never> {
   readonly rawBodyField?: string;
   /** The input field that receives the request headers, names lower-cased. */
   readonly headersField?: string;
+  /** The answers besides the usual one that a caller should be ready for, and what each says. */
+  readonly otherStatuses?: Readonly<Record<number, string>>;
 }
 
 export interface UseCaseEffects {
   readonly readOnly: boolean;
   readonly destructive: boolean;
   readonly idempotent: boolean;
+  /** It may set paid agent work going: it queues runs, now or on a schedule, or sends a waiting one on. */
+  readonly spends: boolean;
 }
+
+export const READ: UseCaseEffects = { readOnly: true, destructive: false, idempotent: true, spends: false };
+export const WRITE: UseCaseEffects = { readOnly: false, destructive: false, idempotent: false, spends: false };
+export const WRITE_IDEMPOTENT: UseCaseEffects = { ...WRITE, idempotent: true };
+/** It removes or stops something. Doing it again changes nothing more. */
+export const DELETE: UseCaseEffects = { ...WRITE_IDEMPOTENT, destructive: true };
+export const SPENDS: UseCaseEffects = { ...WRITE, spends: true };
 
 /** The part of a use case every surface shares. The server adds its services and `run`. */
 export interface UseCaseContract {
   /** `<area>.<verb>`, unique across the control plane, e.g. `schedules.create`. */
   readonly id: string;
   readonly summary: string;
+  /** What a caller has to know that the summary leaves out, for the MCP tool and the API reference. */
+  readonly details?: string;
   readonly auth: ControlPlaneAuth;
   /**
    * Who else may call an operator's use case once an operator token is set: "workers", which need it
@@ -62,34 +75,32 @@ export interface UseCaseContract {
    * field on the server; it is never part of the contract.
    */
   readonly input: Schema.Decoder<object>;
-  readonly effects?: Partial<UseCaseEffects>;
+  /** What it does to the world, which `contract` asks of everything but a GET: a GET only reads. */
+  readonly effects?: UseCaseEffects;
 }
 
 /** Declare a use case's contract; the literal types (its id, method and path) are kept. */
-export const contract = <const C extends UseCaseContract>(spec: C): C => spec;
+export const contract = <const C extends UseCaseContract>(
+  spec: C & (C["http"]["method"] extends "GET" ? object : { readonly effects: UseCaseEffects }),
+): C => spec;
 
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;
 
-/** A use case's effects: reads are GETs, removals DELETEs, and GET, PUT and DELETE repeat safely, unless it says otherwise. */
-export const useCaseEffects = (spec: Pick<UseCaseContract, "http" | "effects">): UseCaseEffects => {
-  const method = spec.http.method;
-  return {
-    readOnly: method === "GET",
-    destructive: method === "DELETE",
-    idempotent: method === "GET" || method === "PUT" || method === "DELETE",
-    ...spec.effects,
-  };
-};
+/** An optional text field of a query, and what it does. */
+export const QueryText = (description: string) => Schema.optional(Schema.String).annotate({ description });
+
+export const QueryCursor = QueryText("`nextCursor` of the page before.");
 
 /**
- * A whole-number query field such as `?limit=`. SQLite refuses a fractional LIMIT, so the value is
- * rounded down; an absent, non-numeric or non-positive value gives the fallback rather than an error.
+ * A whole-number query field such as `?limit=`: text over HTTP, a number from MCP. SQLite refuses a
+ * fractional LIMIT, so the value is rounded down; anything absent, not a number or not positive
+ * gives the fallback rather than an error.
  */
-export const QueryWholeNumber = (fallback: number) =>
-  Schema.optionalKey(Schema.String).pipe(
+export const QueryWholeNumber = (fallback: number, description: string) =>
+  Schema.optional(Schema.Union([Schema.String, Schema.Finite])).annotate({ description: `${description} By default ${fallback}.` }).pipe(
     Schema.decodeTo(Schema.Number, {
-      decode: SchemaGetter.transformOptional((raw: Option.Option<string>) => {
+      decode: SchemaGetter.transformOptional((raw: Option.Option<string | number | undefined>) => {
         const n = Math.floor(Number(Option.getOrUndefined(raw)));
         return Option.some(Number.isFinite(n) && n > 0 ? n : fallback);
       }),
@@ -97,10 +108,13 @@ export const QueryWholeNumber = (fallback: number) =>
     }),
   );
 
-/** A query flag such as `?rootsOnly=true`: true only for the exact text "true". */
-export const QueryFlag = Schema.optionalKey(Schema.String).pipe(
-  Schema.decodeTo(Schema.Boolean, {
-    decode: SchemaGetter.transformOptional((raw: Option.Option<string>) => Option.some(Option.getOrUndefined(raw) === "true")),
-    encode: SchemaGetter.String(),
-  }),
-);
+/** A query flag such as `?rootsOnly=true`: set for true, and for the exact text "true". */
+export const QueryFlag = (description: string) =>
+  Schema.optional(Schema.Union([Schema.String, Schema.Boolean])).annotate({ description }).pipe(
+    Schema.decodeTo(Schema.Boolean, {
+      decode: SchemaGetter.transformOptional((raw: Option.Option<string | boolean | undefined>) =>
+        Option.some(String(Option.getOrUndefined(raw)) === "true"),
+      ),
+      encode: SchemaGetter.String(),
+    }),
+  );

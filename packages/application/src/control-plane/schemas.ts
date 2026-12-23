@@ -35,7 +35,6 @@ export const WorkerRegisterInputSchema = Schema.Struct({
   /** True from a worker that was already running and only changed what it offers: if it was drained, it stays drained. */
   refresh: Schema.optional(Schema.Boolean),
 });
-export type WorkerRegisterInput = typeof WorkerRegisterInputSchema.Type;
 
 export const WorkerHeartbeatInputSchema = Schema.Struct({
   inFlight: Schema.Number,
@@ -46,7 +45,6 @@ export const WorkerHeartbeatInputSchema = Schema.Struct({
   /** Its worker queues, and how busy its processor and GPU are; absent from an older worker. */
   load: Schema.optional(WorkerLoadSchema),
 });
-export type WorkerHeartbeatInput = typeof WorkerHeartbeatInputSchema.Type;
 
 /** Which of the worker's registered capabilities it has room for now; all of them when absent. It can only narrow them. */
 const AvailableCapabilities = Schema.optional(Schema.Array(Schema.String));
@@ -156,7 +154,6 @@ export const WorkerRenewLeaseInputSchema = Schema.Struct({
   attempt: Schema.Number,
   leaseTtlSec: Schema.optional(Schema.Number),
 });
-export type WorkerRenewLeaseInput = typeof WorkerRenewLeaseInputSchema.Type;
 
 export const TopicProposalInputSchema = Schema.Struct({
   factoryId: Schema.String,
@@ -204,7 +201,6 @@ export const EnrichmentUpsertInputSchema = Schema.Struct({
   itemsJson: Schema.optional(Schema.String),
   featuresJson: Schema.optional(Schema.String),
 });
-export type EnrichmentUpsertInput = typeof EnrichmentUpsertInputSchema.Type;
 
 export interface SseEvent {
   readonly type: string;

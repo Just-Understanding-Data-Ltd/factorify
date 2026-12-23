@@ -43,7 +43,7 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 
 ## One operation, every surface
 
-A use case is a contract (its name, input, output, who may call it and its HTTP route) and a function. The contracts are the *catalog*, which is safe to load in a browser. From it come the HTTP routes, the MCP tools, `factorify cp <name>`, the typed client the workbench and CLI use, and the [API reference](WORKER-API.md). Adding an operation means adding one use case.
+A use case is a contract (its name, input, output, who may call it, whether it changes, removes or spends anything, its HTTP route and what a caller has to know) and a function. The contracts are the *catalog*, which is safe to load in a browser. From it come the HTTP routes, the MCP tools, `factorify cp <name>`, the typed client the workbench and CLI use, and the [API reference](WORKER-API.md). Adding an operation means adding one use case, and nothing about it is written anywhere else but an example answer in `apps/control-plane/src/api-docs-responses.ts`.
 
 A use case names the services it needs with `Pick<ControlPlaneDeps, ...>`, so a test calls its `run` with real services on an in-memory database and no server.
 

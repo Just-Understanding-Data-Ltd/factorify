@@ -232,23 +232,22 @@ describe("event use cases", () => {
     for (const eventType of ["run_reset", "run_history_pruned", "run_passed", "run_cancel_requested", "queue_limit_changed"] as const) {
       expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", eventType), caller: "worker" }))), eventType).toBe("unauthorized");
     }
-    expect((await run(eventLog.run(deps, {}))).events).toEqual([]);
+    expect((await run(eventLog.run(deps, { limit: 50 }))).events).toEqual([]);
     close();
   });
 
-  it("pages the log with a whole-number limit, falling back to 50 for anything else", async () => {
+  it("filters the log by type, up to the limit", async () => {
     const { deps, close } = await setup();
     for (let i = 0; i < 3; i += 1) {
       await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" }));
     }
     const filter = { eventType: "ui_page_viewed" };
-    expect((await run(eventLog.run(deps, { ...filter, limit: "2.9" }))).events).toHaveLength(2);
     expect((await run(eventLog.run(deps, { ...filter, limit: 1 }))).events).toHaveLength(1);
-    expect((await run(eventLog.run(deps, { ...filter, limit: "-4" }))).events).toHaveLength(3);
-    const page = await run(eventLog.run(deps, filter));
+    const page = await run(eventLog.run(deps, { ...filter, limit: 50 }));
+    expect(page.events).toHaveLength(3);
     expect(page.countsByType).toContainEqual({ event_type: "ui_page_viewed", cnt: 3 });
     await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_verdict_clicked"), caller: "operator" }));
-    expect((await run(eventLog.run(deps, { eventType: "ui_verdict_clicked, ui_page_viewed" }))).events).toHaveLength(4);
+    expect((await run(eventLog.run(deps, { eventType: "ui_verdict_clicked, ui_page_viewed", limit: 50 }))).events).toHaveLength(4);
     close();
   });
 });

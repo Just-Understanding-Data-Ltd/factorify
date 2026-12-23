@@ -21,11 +21,11 @@ import type { RuntimeMetricsTracker } from "./runtime-metrics";
 import type { SqliteWorkflowOrchestrator } from "./workflow-engine";
 import {
   type ControlPlaneAuth,
+  READ,
   type UseCaseContract,
   type UseCaseEffects,
   type UseCaseHttp,
   useCaseArea,
-  useCaseEffects,
 } from "./catalog/contract";
 
 /** What the host knows of itself. */
@@ -144,17 +144,6 @@ export const decodeUseCaseInput = <I, E>(
     Effect.mapError((error) => refuse("bad_request", `${id}: ${error.message}`)),
   );
 
-/**
- * A whole-number input such as a `?limit=` query value, which arrives as a string over HTTP and a
- * number from the CLI or MCP. SQLite refuses a fractional LIMIT, so the value is rounded down;
- * anything absent, not finite or not positive gives the fallback.
- */
-export const positiveWholeNumber = (raw: string | number | null | undefined, fallback: number): number => {
-  if (raw === null || raw === undefined) return fallback;
-  const n = Math.floor(Number(raw));
-  return Number.isFinite(n) && n > 0 ? n : fallback;
-};
-
 /** Define a control-plane use case: the one place its logic lives, whichever surface calls it. */
 export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S, S extends object = object>(
   spec: UseCaseSpec<K, I, E, O, S>,
@@ -163,7 +152,7 @@ export const useCase = <K extends keyof ControlPlaneDeps, I, E, O extends S, S e
   return {
     ...spec,
     area: useCaseArea(spec.id),
-    effects: useCaseEffects(spec),
+    effects: spec.effects ?? READ,
     checkPrecondition,
     execute: (deps, raw) =>
       checkPrecondition(deps, raw).pipe(

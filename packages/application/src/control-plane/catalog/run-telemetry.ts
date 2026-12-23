@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { MetricIngestInputSchema } from "../schemas";
-import { contract, QueryFlag, QueryWholeNumber } from "./contract";
+import { contract, QueryCursor, QueryFlag, QueryText, QueryWholeNumber, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 
 export const listRuns = contract({
@@ -9,26 +9,28 @@ export const listRuns = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs" },
   input: Schema.Struct({
-    factoryId: Schema.optional(Schema.String),
-    status: Schema.optional(Schema.String),
-    bucket: Schema.optional(Schema.String),
-    stage: Schema.optional(Schema.String),
-    search: Schema.optional(Schema.String),
-    cursor: Schema.optional(Schema.String),
-    parentRunId: Schema.optional(Schema.String),
-    rootsOnly: QueryFlag,
-    unannotatedOnly: QueryFlag,
-    onlyDisagreements: QueryFlag,
-    limit: QueryWholeNumber(50),
+    factoryId: QueryText("Only the runs of this factory."),
+    status: QueryText("Only runs of this status, such as queued, running, sleeping, waiting-human-review, passed or failed."),
+    bucket: QueryText(
+      "One group of the review queue: human-approval (waits for a person), unjudged (passed, and nobody has judged it), in-flight, queued, paused (or ended without passing), passed or all.",
+    ),
+    stage: QueryText("Only runs at this step."),
+    search: QueryText("Text in the title, the id or the step."),
+    cursor: QueryCursor,
+    parentRunId: QueryText("Only the child runs of this run."),
+    rootsOnly: QueryFlag("true for only runs that no other run started."),
+    unannotatedOnly: QueryFlag("true for only runs that nobody has judged."),
+    onlyDisagreements: QueryFlag("true for only runs about which a person and the judge disagree."),
+    limit: QueryWholeNumber(50, "How many, up to 200."),
   }),
 });
 
 export const listRunSpans = contract({
   id: "runs.listSpans",
-  summary: "List a run's trace spans; `format=otlp` returns them as an OTLP JSON export.",
+  summary: "List a run's trace spans, also as an OTLP JSON export.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/spans" },
-  input: Schema.Struct({ ...RunIdInput.fields, format: Schema.optional(Schema.String) }),
+  input: Schema.Struct({ ...RunIdInput.fields, format: QueryText("otlp for an OpenTelemetry (OTLP) JSON export instead of a plain list.") }),
 });
 
 export const listRunMetrics = contract({
@@ -42,9 +44,11 @@ export const listRunMetrics = contract({
 export const recordRunMetric = contract({
   id: "runs.recordMetric",
   summary: "Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself.",
+  details: "So a run can finish without a score and be scored later.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/metrics", successStatus: 201 },
   input: Schema.Struct({ ...MetricIngestInputSchema.fields, ...RunIdInput.fields }),
+  effects: WRITE,
 });
 
-export const runTelemetryContracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;
+export const contracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;

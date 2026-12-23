@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect";
 import { buildInstrumentationJsonSchema, type FactoryEventType } from "@domains/factory-runs";
 import { ControlPlaneError } from "../schemas";
-import { CallerSchema, mayActAsWorker, positiveWholeNumber, useCase } from "../use-case";
+import { CallerSchema, mayActAsWorker, useCase } from "../use-case";
 import * as contract from "../catalog/events";
 
 /** The workbench may only report its own UI interactions. */
@@ -38,8 +38,6 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "gepa_proposal_skipped",
 ]);
 
-const DEFAULT_LOG_LIMIT = 50;
-
 export const eventSchema = useCase({
   ...contract.eventSchema,
   deps: [],
@@ -57,7 +55,7 @@ export const eventLog = useCase({
         ...(input.factoryId ? { factoryId: input.factoryId } : {}),
         ...(input.workerId ? { workerId: input.workerId } : {}),
         ...(input.cursor ? { cursor: input.cursor } : {}),
-        limit: positiveWholeNumber(input.limit, DEFAULT_LOG_LIMIT),
+        limit: input.limit,
       });
       const countsByType = yield* deps.instrumentation.countsByType();
       return { ...page, countsByType };

@@ -34,11 +34,14 @@ export const cpList: Command = {
   takes: { words: [0, 0], values: [], switches: ["json"] },
   run: ({ switches }) => {
     if (switches.has("json")) {
-      const entries = controlPlaneCatalog.map(({ id, summary, auth, http, effects }) => ({ id, method: http.method, path: http.path, auth, readOnly: effects.readOnly, summary }));
+      const entries = controlPlaneCatalog.map(({ id, summary, auth, http, effects }) => ({ id, method: http.method, path: http.path, auth, readOnly: effects.readOnly, spends: effects.spends, summary }));
       return Effect.succeed(printed(JSON.stringify(entries, null, 2)));
     }
     const width = Math.max(...controlPlaneCatalog.map(({ id }) => id.length));
-    return Effect.succeed(printed(controlPlaneCatalog.map(({ id, http, summary }) => `${id.padEnd(width)}  ${http.method} ${http.path}  ${summary}`).join("\n")));
+    const lines = controlPlaneCatalog.map(
+      ({ id, http, summary, effects }) => `${id.padEnd(width)}  ${http.method} ${http.path}  ${summary}${effects.spends ? " Can start work that costs money." : ""}`,
+    );
+    return Effect.succeed(printed(lines.join("\n")));
   },
 };
 

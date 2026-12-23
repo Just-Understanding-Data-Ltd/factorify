@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { WorkflowDetailViewConfigSchema } from "@domains/factories/api";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
-import { contract } from "./contract";
+import { contract, DELETE, WRITE_IDEMPOTENT } from "./contract";
 
 export const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
 
@@ -27,6 +27,7 @@ export const saveWorkflowView = contract({
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/factories/:factoryId/workflow-view" },
   input: Schema.Struct({ ...WorkflowDetailViewConfigSchema.fields, ...FactoryIdInput.fields }),
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const resetWorkflowView = contract({
@@ -35,7 +36,7 @@ export const resetWorkflowView = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/factories/:factoryId/workflow-view/reset" },
   input: FactoryIdInput,
-  effects: { idempotent: true },
+  effects: DELETE,
 });
 
 export const getReviewSettings = contract({
@@ -52,6 +53,7 @@ export const saveReviewSettings = contract({
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/factories/:factoryId/review-settings" },
   input: Schema.Struct({ ...ReviewSettingsSchema.fields, ...FactoryIdInput.fields }),
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const resetReviewSettings = contract({
@@ -60,10 +62,10 @@ export const resetReviewSettings = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/factories/:factoryId/review-settings/reset" },
   input: FactoryIdInput,
-  effects: { idempotent: true },
+  effects: DELETE,
 });
 
-export const factoryContracts = [
+export const contracts = [
   listFactories,
   getWorkflowView,
   saveWorkflowView,

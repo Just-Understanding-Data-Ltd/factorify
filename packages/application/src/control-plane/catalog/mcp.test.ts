@@ -28,6 +28,11 @@ describe("MCP tools derived from the catalog", () => {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     });
     expect(register?.description).toContain("worker Bearer token");
+    expect(register?.description).toContain("only when a heartbeat answers 404");
+    expect(tools.find((tool) => tool.useCaseId === "workers.list")?.description).toContain("Workers may call it too");
+    expect(tools.find((tool) => tool.useCaseId === "admin.health")?.description).toContain("Anyone may call it, without a token.");
+    expect(tools.find((tool) => tool.useCaseId === "queues.push")?.description).toContain("Can start work that costs money.");
+    expect(register?.description).not.toContain("costs money");
     for (const tool of tools) {
       const method = entry(tool.useCaseId).http.method;
       if (method === "GET") expect(tool.annotations.readOnlyHint).toBe(true);

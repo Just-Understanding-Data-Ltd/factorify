@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { contract } from "./contract";
+import { contract, DELETE, WRITE } from "./contract";
 
 export const listServiceAccounts = contract({
   id: "serviceAccounts.list",
@@ -13,8 +13,14 @@ export const createServiceAccount = contract({
   id: "serviceAccounts.create",
   summary: "Create a named operator or worker token. The token is in this answer only.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/service-accounts", successStatus: 201 },
+  http: {
+    method: "POST",
+    path: "/v1/service-accounts",
+    successStatus: 201,
+    otherStatuses: { 409: "An account of that name is active: revoke it first" },
+  },
   input: Schema.Struct({ name: Schema.String, role: Schema.Literals(["operator", "worker"]) }),
+  effects: WRITE,
 });
 
 export const revokeServiceAccount = contract({
@@ -23,6 +29,7 @@ export const revokeServiceAccount = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/service-accounts/:accountId" },
   input: Schema.Struct({ accountId: Schema.String }),
+  effects: DELETE,
 });
 
-export const serviceAccountContracts = [listServiceAccounts, createServiceAccount, revokeServiceAccount] as const;
+export const contracts = [listServiceAccounts, createServiceAccount, revokeServiceAccount] as const;

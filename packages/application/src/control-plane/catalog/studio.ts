@@ -1,9 +1,10 @@
 import { Schema } from "effect";
-import { contract, QueryWholeNumber } from "./contract";
+import { contract, QueryCursor, QueryWholeNumber, WRITE_IDEMPOTENT } from "./contract";
 
 export const getConfig = contract({
   id: "config.get",
   summary: "Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing.",
+  details: "`warnings` lists each line of config.toml that does not count as it is written, and what counts instead.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/config" },
   input: Schema.Struct({}),
@@ -30,12 +31,12 @@ export const listAudit = contract({
   summary: "Page through the audit log, newest first, by keyset cursor.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/audit" },
-  input: Schema.Struct({ cursor: Schema.optional(Schema.String), limit: QueryWholeNumber(30) }),
+  input: Schema.Struct({ cursor: QueryCursor, limit: QueryWholeNumber(30, "How many, up to 200.") }),
 });
 
 export const getSpend = contract({
   id: "spend.get",
-  summary: "Read the spend summary alongside the configured spend caps.",
+  summary: "Read what was billed today (UTC) and in all, the total of each provider, and the configured spend caps.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/spend" },
   input: Schema.Struct({}),
@@ -55,7 +56,7 @@ export const acknowledgeAlert = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/alerts/:alertId/ack" },
   input: Schema.Struct({ alertId: Schema.String }),
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
-export const studioContracts = [getConfig, getRuntimeMetrics, getAnalytics, listAudit, getSpend, listAlerts, acknowledgeAlert] as const;
+export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, listAudit, getSpend, listAlerts, acknowledgeAlert] as const;

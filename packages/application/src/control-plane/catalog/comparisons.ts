@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { PreferenceSchema, RemarksSchema } from "@factorify/sdk/protocol";
-import { contract } from "./contract";
+import { contract, QueryText, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 const ComparisonIdInput = Schema.Struct({ comparisonId: Schema.String });
 
@@ -8,9 +8,14 @@ export const openComparison = contract({
   id: "comparisons.open",
   summary: "Put two results of a factory side by side for a person to compare without being told which is which, or find where they are already and wait for an answer.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/comparisons", status: ({ created }: { readonly created: boolean }) => (created ? 201 : 200) },
+  http: {
+    method: "POST",
+    path: "/v1/comparisons",
+    status: ({ created }: { readonly created: boolean }) => (created ? 201 : 200),
+    otherStatuses: { 201: "The two are side by side for the first time", 409: "One of the runs has nothing to compare yet" },
+  },
   input: Schema.Struct({ runId: Schema.String, withRunId: Schema.String }),
-  effects: { idempotent: true },
+  effects: WRITE_IDEMPOTENT,
 });
 
 export const getComparison = contract({
@@ -25,7 +30,11 @@ export const answerComparison = contract({
   id: "comparisons.answer",
   summary: "Say which of two results is better, a or b, or that they are the same, with a note, tags and fields of your own for each. It is kept with both runs and decides about neither.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/comparisons/:comparisonId/answer" },
+  http: {
+    method: "POST",
+    path: "/v1/comparisons/:comparisonId/answer",
+    otherStatuses: { 409: "Somebody has answered already" },
+  },
   input: Schema.Struct({
     better: PreferenceSchema,
     a: Schema.optional(RemarksSchema),
@@ -33,6 +42,7 @@ export const answerComparison = contract({
     reviewer: Schema.String,
     ...ComparisonIdInput.fields,
   }),
+  effects: WRITE,
 });
 
 export const tallyComparisons = contract({
@@ -40,7 +50,7 @@ export const tallyComparisons = contract({
   summary: "Count how often the results of each two arms, and of each two versions of a factory, were preferred over the other's, and how likely chance alone is to give that count.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/comparisons" },
-  input: Schema.Struct({ factoryId: Schema.optional(Schema.String) }),
+  input: Schema.Struct({ factoryId: QueryText("Only comparisons of this factory.") }),
 });
 
-export const comparisonContracts = [openComparison, getComparison, answerComparison, tallyComparisons] as const;
+export const contracts = [openComparison, getComparison, answerComparison, tallyComparisons] as const;
