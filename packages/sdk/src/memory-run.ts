@@ -118,6 +118,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   /** Queue the run again without these entries, nor what an ended run failed at or left unfinished. */
   const again = (which: (entry: MemoryEntry) => boolean) => {
     const failed = status === "failed" || status === "cancelled";
+    // An operator gives the run its tries again. A reviewer who sends it back does not.
+    const underReview = status === "waiting" && waitingFor.some((name) => entries.get(name)?.kind === "review");
     for (const [name, entry] of entries) {
       const undone = entry.outcome ? failed && !entry.outcome.ok : failed || status === "completed";
       if (!undone && !which(entry)) continue;
@@ -125,7 +127,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       entries.delete(name);
     }
     ended = undefined;
-    failures = 0;
+    if (!underReview) failures = 0;
     cancelling = false;
     status = "queued";
   };

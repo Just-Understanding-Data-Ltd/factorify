@@ -230,6 +230,13 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         yield* done(run, noteName("film", `job-${attempt}`));
       }
       same(yield* failForNow(yield* trial.claim, "film"), "continue");
+      const reviewed = yield* open();
+      yield* done(yield* reviewed.claim, "draft");
+      // The one that finished the draft died, so this is the second of three.
+      yield* putDown(yield* reviewed.claim, "ok");
+      yield* reviewed.sendBack("ok", "draft", "again");
+      same(yield* failForNow(yield* reviewed.claim, "draft"), "retry", "sent back by a reviewer");
+      same(yield* failForNow(yield* reviewed.claim, "draft"), "continue", "sent back by a reviewer");
     }),
   },
   {
