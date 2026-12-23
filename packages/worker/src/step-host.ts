@@ -35,8 +35,7 @@ export const makeStepHost = (job: {
   const answering = new Set<string>();
 
   const toolsFor = ({ name, needs, feedback, report, notes }: Parameters<StepHost["tools"]>[0], folder: string): HostTools => {
-    // The SDK has settled who answers, so the arm has no more say.
-    const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), arm: {}, folder, client, runtime, signal };
+    const site: WorkSite = { run, stageId: name, holdsGpu: queues.takesGpu(needs), folder, client, runtime, signal };
     let asked = 0;
     const onRateLimit = () => queues.rateLimited(holding.flat());
     const record = (spend: Spend): Effect.Effect<void> => {

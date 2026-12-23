@@ -235,13 +235,12 @@ describe("asking an agent", { timeout: 30_000 }, () => {
             run: { id: "run_a", factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
             stageId: "draft",
             holdsGpu: false,
-            arm: {},
             folder: tempDir(),
             client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }),
             runtime: {},
             signal: new AbortController().signal,
           },
-          { prompt: "one", sessionId: "s1", spendLimits: undefined, takeWaiting: () => true },
+          { prompt: "one", provider: "claude", sessionId: "s1", spendLimits: undefined, takeWaiting: () => true },
         ),
       );
     };

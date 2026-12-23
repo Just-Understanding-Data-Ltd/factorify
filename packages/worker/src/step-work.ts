@@ -31,8 +31,6 @@ export interface WorkSite {
   readonly stageId: string;
   /** Whether that step has the GPU, or a part of it. */
   readonly holdsGpu: boolean;
-  /** The run's arm, whose `provider` and `model` are the defaults for its agents. */
-  readonly arm: Schema.JsonObject;
   readonly folder: string;
   readonly client: ControlPlaneClient;
   readonly runtime: WorkerRuntimeConfig;
@@ -58,8 +56,6 @@ export type Work<A> = { readonly ok: true; readonly value: A; readonly spend: Sp
 
 const failed = (failure: WorkFailure) => ({ ok: false as const, failure });
 
-const nonBlank = (value: Schema.Json | undefined): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
-
 /** Marks a question the factory asked itself, so that it is never taken for an operator's message. */
 const FACTORY_QUESTION = JSON.stringify({ askedBy: "factory" });
 
@@ -73,7 +69,7 @@ const waitingOperatorMessage = (messages: ReadonlyArray<AgentMessage>, stageId: 
 export interface AgentQuestion extends WantedSettings {
   readonly prompt: string;
   /** A configured provider: a built-in one, or one with its own sign-in, home or address. */
-  readonly provider?: string | undefined;
+  readonly provider: string;
   readonly model?: string | undefined;
   readonly timeoutSec?: number | undefined;
   /** The conversation the question starts. No two questions may share one: a session has one answer at a time. */
@@ -107,9 +103,8 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
     const own = new AbortController();
     const signal = AbortSignal.any([site.signal, own.signal]);
     return Effect.gen(function* () {
-      const { run, stageId, arm, client, folder } = site;
-      const armProvider = nonBlank(arm["provider"]);
-      const providerId = question.provider ?? armProvider ?? "claude";
+      const { run, stageId, client, folder } = site;
+      const { provider: providerId } = question;
       const unavailable = (doing: string) => (err: WorkerClientError) =>
         failed({ retryable: isTransient(err), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
       const builtIn = providerById(providerId);
@@ -177,7 +172,6 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         answers !== undefined
           ? answers === providerId
           : session === undefined ? provider.info.id === "claude" : providerForProtocol(session.protocol) === provider;
-      const model = question.model ?? (providerId === (armProvider ?? "claude") ? nonBlank(arm["model"]) : undefined);
       const settings: WantedSettings = sameAgent ? { reasoning: question.reasoning, options: question.options } : {};
       const turn = yield* runAgentTurn({
         run,
@@ -192,7 +186,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         stage: {
           holdsGpu: site.holdsGpu,
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
-          model: sameAgent ? model : undefined,
+          model: sameAgent ? question.model : undefined,
           ...settings,
           tools: question.tools,
           replay: isCopy && !(atHand && provider.capabilities.fork),
