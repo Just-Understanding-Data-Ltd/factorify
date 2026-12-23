@@ -56,7 +56,7 @@ Most use cases call one or two domains and are written in one place, in `use-cas
 | `queues-andon.ts`, `propose-topics.ts`, `child-spawn.ts` | Queueing runs, and ending an attempt |
 | `db/execution-repo.ts`, `claim-rules.ts`, `queue-limit.ts` | Giving runs to workers |
 | `run-workflow/` | What a worker reports about a run that it holds |
-| `workflow-engine.ts` | Signals and reviews, and sending a run back to a step |
+| `workflow-engine.ts` | Sending a run back to a step |
 | `plugins.ts`, `plugin-files.ts`, `arm-agents.ts` | Loading verticals, and checking what they declare |
 | `gepa.ts` | Proposals for better instructions |
 | `diagnosis/` | Why a run or the whole system does not go on |

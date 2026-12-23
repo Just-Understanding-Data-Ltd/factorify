@@ -13,6 +13,7 @@ import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
 import type { ControlPlaneError } from "../schemas";
 import { type ControlPlaneDeps, refuse, useCase } from "../use-case";
+import { resumeRunFromStage } from "../workflow-engine";
 import * as contract from "../catalog/runs";
 
 const noSuchRun = (runId: string): ControlPlaneError => refuse("not_found", `Run "${runId}" not found`);
@@ -220,11 +221,11 @@ export const uploadRunAttachment = (
 
 export const resumeRun = useCase({
   ...contract.resumeRun,
-  deps: ["workflow", "auditLog", "instrumentation", "bus"],
+  deps: ["db", "auditLog", "instrumentation", "bus"],
   run: (deps, { runId, ...body }) =>
     Effect.gen(function* () {
       const invalidateDownstream = body.invalidateDownstream ?? true;
-      const { resetEvents, ...out } = yield* deps.workflow.resumeRunFromStage({ runId, ...body, invalidateDownstream });
+      const { resetEvents, ...out } = yield* resumeRunFromStage(deps.db.orm, { runId, ...body, invalidateDownstream });
       // The reset's run_reset event, and any child run it cancelled, committed with it; announce them to live subscribers.
       for (const event of resetEvents) deps.instrumentation.announce(event);
       yield* deps.auditLog.record({

@@ -76,7 +76,7 @@ const reclaimStaleWorkers: MaintenanceSweep = (deps, now) =>
 
 /** Wake runs whose durable sleep has ended. */
 const wakeDueDurableClocks: MaintenanceSweep = (deps, now) =>
-  deps.workflow.sweepDueDurableClocks(now.toISOString()).pipe(
+  deps.workflow.wakeDueClocks({ now: now.toISOString() }).pipe(
     Effect.map(({ events }) => {
       for (const event of events) deps.instrumentation.announce(event);
     }),

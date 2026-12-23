@@ -412,3 +412,5 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       return { wokenCount, events };
     }),
 });
+
+export type DurableWorkflow = ReturnType<typeof makeDurableWorkflow>;

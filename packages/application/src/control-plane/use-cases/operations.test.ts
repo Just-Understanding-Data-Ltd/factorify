@@ -353,6 +353,7 @@ describe("approval verdicts against the rubric's pass mark", () => {
         runId: "r-signal",
         signalName: "human_approval:g2",
         payloadJson: JSON.stringify({ decision: "approved", reviewer: "operator" }),
+        limits: deps.configStore.getConfig().runs,
       }),
     );
     expect(aiPassedFor(deps, "r-route")).toEqual([0]);

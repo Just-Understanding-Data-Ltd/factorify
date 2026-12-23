@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import type { ServiceAccounts } from "@domains/auth";
 import type { AgentSessions, AgentTranscripts, ProviderCredentials } from "@domains/agents";
 import type { Benchmarks, FactoryDefinitions, WebhookTriggers, WorkflowSchedules, WorkflowViews } from "@domains/factories";
-import type { R2S3Config, RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunList, RunMetrics, RunReviews, RunSpans } from "@domains/factory-runs";
+import type { DurableWorkflow, R2S3Config, RunArtifacts, RunComparisons, RunEnrichments, RunHierarchy, RunList, RunMetrics, RunReviews, RunSpans } from "@domains/factory-runs";
 import type { Annotations, ReviewSettingsStore } from "@domains/annotations";
 import type { WorkerRegistry } from "@domains/hosts";
 import type { Alerts, AuditLog } from "@domains/audit";
@@ -19,7 +19,6 @@ import type { Instrumentation } from "./instrumentation";
 import type { QueueAndonService } from "./queues-andon";
 import type { RunWorkflow } from "./run-workflow";
 import type { RuntimeMetricsTracker } from "./runtime-metrics";
-import type { SqliteWorkflowOrchestrator } from "./workflow-engine";
 import {
   type ControlPlaneAuth,
   READ,
@@ -54,7 +53,7 @@ export interface ControlPlaneDeps {
   readonly runList: RunList;
   readonly enrichmentRepo: RunEnrichments;
   readonly instrumentation: Instrumentation;
-  readonly workflow: SqliteWorkflowOrchestrator;
+  readonly workflow: DurableWorkflow;
   readonly queueAndon: QueueAndonService;
   readonly runWorkflow: RunWorkflow;
   readonly schedules: WorkflowSchedules;
