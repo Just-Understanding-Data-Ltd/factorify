@@ -31,6 +31,8 @@ export const tempDir = (): string => {
 /** A server on this machine that answers like this until the test that asks for it is done, and where it can be reached. */
 export const serve = async (listener: RequestListener): Promise<string> => {
   const server = createServer(listener);
+  // Else it hangs up after 5 idle seconds, which a busy machine takes between two requests of a test.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
   onTestFinished(
     () =>
