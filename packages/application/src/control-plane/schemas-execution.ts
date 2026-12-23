@@ -47,7 +47,13 @@ export const ChildWorkflowSpawnInputSchema = Schema.Struct({
 });
 export type ChildWorkflowSpawnInput = typeof ChildWorkflowSpawnInputSchema.Type;
 
+/** The worker and attempt that write to a run's conversations: refused once another holds the run. Absent from an older worker. */
+export const TranscriptWriterFields = { workerId: Schema.optional(Schema.String), attempt: Schema.optional(Schema.Number) };
+
 export const AgentMessageCreateInputSchema = Schema.Struct({
+  ...TranscriptWriterFields,
+  /** The sender's own id for the message: sent again with it, the message is stored once. */
+  messageId: Schema.optional(Schema.String),
   sessionId: Schema.String,
   stageId: Schema.String,
   role: Schema.Literals(["user", "assistant", "system", "tool"]),
@@ -101,6 +107,7 @@ const AgentStreamItemStatusSchema = Schema.Literals([
 ]);
 
 export const AgentStreamItemUpsertInputSchema = Schema.Struct({
+  ...TranscriptWriterFields,
   itemId: Schema.optional(Schema.String),
   sessionId: Schema.String,
   stageId: Schema.String,

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { WorkerLoadSchema } from "@domains/hosts/api";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
 import { RemarksSchema } from "@factorify/sdk/protocol";
-import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema } from "./schemas-execution";
+import { AgentProtocolSchema, ExecutionTimeoutSecSchema, RunPrioritySchema, TranscriptWriterFields } from "./schemas-execution";
 
 export { CLOSING_EVENTS, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
 export { ControlPlaneError } from "@factorify/runtime";
@@ -127,6 +127,7 @@ export const MetricIngestInputSchema = Schema.Struct({
 });
 
 export const SessionUpsertInputSchema = Schema.Struct({
+  ...TranscriptWriterFields,
   sessionId: Schema.String,
   runId: Schema.optional(Schema.String),
   stageId: Schema.optional(Schema.String),

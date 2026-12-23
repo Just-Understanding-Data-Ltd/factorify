@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import {
   type Artifact,
@@ -123,6 +124,9 @@ const MessagesSchema = Schema.Struct({
     }),
   ),
 });
+
+/** Where the control plane put a message in its session. */
+const RecordedMessageSchema = Schema.Struct({ message: Schema.Struct({ turn_index: Schema.Number }) });
 
 /** A run's conversations: every message, and the session each belongs to. */
 export type Conversations = typeof SessionsSchema.Type & typeof MessagesSchema.Type;
@@ -295,7 +299,8 @@ export const makeControlPlaneClient = (cfg: {
 
     deregister: (timeoutMs: number) => send(workers.deregisterWorker, { workerId }, timeoutMs),
 
-    upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, session),
+    /** This and the two below are refused once another attempt holds the run, for a caller that names its own attempt. */
+    upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, { workerId, ...session }),
 
     /** The messages first: the session of each is then among those read after them. */
     getConversations: (runId: string): Effect.Effect<Conversations, WorkerClientError> =>
@@ -303,9 +308,14 @@ export const makeControlPlaneClient = (cfg: {
         Effect.flatMap(({ messages }) => Effect.map(read(SessionsSchema, sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
       ),
 
-    postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { ...item, runId }),
+    postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { workerId, ...item, runId }),
 
-    postAgentMessage: (runId: string, message: AgentMessageCreateInput) => send(runTranscripts.recordRunMessage, { ...message, runId }),
+    /** The message gets its id here and not when it is sent, so whoever repeats this effect sends the same message. */
+    postAgentMessage: (runId: string, message: AgentMessageCreateInput) =>
+      Effect.map(
+        read(RecordedMessageSchema, runTranscripts.recordRunMessage, { messageId: `msg_${randomUUID()}`, workerId, ...message, runId }),
+        ({ message: { turn_index } }) => turn_index,
+      ),
 
     upsertEnrichment: (runId: string, enrichment: InputOf<typeof enrichments.upsertRunEnrichment, "runId">) =>
       send(enrichments.upsertRunEnrichment, { ...enrichment, runId }),

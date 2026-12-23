@@ -130,6 +130,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           client.upsertSession({
             sessionId,
             runId: run.id,
+            attempt: run.attempts,
             stageId,
             protocol: provider.info.protocol,
             providerId,
@@ -140,14 +141,17 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
           }),
         ).pipe(
           Effect.andThen(
-            client.postAgentMessage(run.id, {
-              sessionId,
-              stageId,
-              role: "user",
-              ...(isCopy ? { mode: "fork" } : goesOn ? { mode: "resume" } : {}),
-              contentText: question.prompt,
-              metadataJson: FACTORY_QUESTION,
-            }),
+            patiently(
+              client.postAgentMessage(run.id, {
+                attempt: run.attempts,
+                sessionId,
+                stageId,
+                role: "user",
+                ...(isCopy ? { mode: "fork" } : goesOn ? { mode: "resume" } : {}),
+                contentText: question.prompt,
+                metadataJson: FACTORY_QUESTION,
+              }),
+            ),
           ),
           Effect.andThen(patiently(client.getConversations(run.id))),
           Effect.result,

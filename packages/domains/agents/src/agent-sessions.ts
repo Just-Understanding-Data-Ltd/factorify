@@ -6,12 +6,25 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { Effect } from "effect";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
+import { holdsRunLease } from "@domains/factory-runs";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
 import { agentSessions } from "./schema";
 
 export type AgentSession = typeof agentSessions.$inferSelect;
 
-export interface AgentSessionUpsert {
+/** The attempt that a worker writes for. A worker of an earlier version does not say. */
+export interface TranscriptWriter {
+  readonly workerId?: string | undefined;
+  readonly attempt?: number | undefined;
+}
+
+/** Why the writer may not write to the run's conversations: it says who it is, and no longer holds the run. */
+export const refuseReplaced = (db: ControlPlaneSqlite, runId: string | undefined, { workerId, attempt }: TranscriptWriter): ControlPlaneError | undefined =>
+  runId === undefined || workerId === undefined || attempt === undefined || holdsRunLease(db, { runId, workerId, attempt, at: new Date().toISOString() })
+    ? undefined
+    : refuse("conflict", `Worker ${workerId} does not hold attempt ${attempt} of run ${runId}`);
+
+export interface AgentSessionUpsert extends TranscriptWriter {
   readonly sessionId: string;
   readonly runId?: string | undefined;
   readonly stageId?: string | undefined;
@@ -102,10 +115,12 @@ export const makeAgentSessions = (db: ControlPlaneSqlite) => ({
    * time, and its workspace path when this call names one. Its run, stage and lineage stay.
    */
   upsert: (input: AgentSessionUpsert): Effect.Effect<void, ControlPlaneError> =>
-    attempt("run", () => {
+    inTransaction(db, (tx) => {
+      const refused = refuseReplaced(tx, input.runId, input);
+      if (refused) return refused;
       const ts = new Date().toISOString();
       const status = input.status ?? "active";
-      db.insert(agentSessions)
+      tx.insert(agentSessions)
         .values({
           session_id: input.sessionId,
           run_id: input.runId ?? null,

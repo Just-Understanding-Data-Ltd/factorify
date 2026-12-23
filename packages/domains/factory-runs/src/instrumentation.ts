@@ -15,6 +15,8 @@ export const deriveW3cTraceId = (runId: string): string =>
   createHash("sha256").update(`factorify:trace:${runId}`).digest("hex").slice(0, 32);
 
 export const makeFactoryEventEnvelope = (input: {
+  /** For an event that may be recorded again: the second one with the same id is not kept. */
+  readonly eventId?: string;
   readonly eventType: FactoryEventType;
   readonly source?: FactoryEventSource;
   readonly actor: string;
@@ -28,7 +30,7 @@ export const makeFactoryEventEnvelope = (input: {
   readonly occurredAt?: string;
 }): FactoryEventEnvelope => {
   const candidate = {
-    eventId: newHexId("evt", 16),
+    eventId: input.eventId ?? newHexId("evt", 16),
     schemaVersion: INSTRUMENTATION_SCHEMA_VERSION,
     eventType: input.eventType,
     occurredAt: input.occurredAt ?? new Date().toISOString(),

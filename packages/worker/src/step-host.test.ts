@@ -429,6 +429,30 @@ describe("carrying on a conversation", () => {
     expect(agentThread.filter(({ session_id }) => session_id === shorter.thread.sessionId).map(({ content_text }) => content_text)[0]).toBe("Shorten it");
   });
 
+  // @spec INV-DISPATCH-060
+  it("still finds the agent's own conversation when the control plane's reply to a message was lost", async () => {
+    const said = talking();
+    const { step, thread: transcript, srv } = await claimed();
+    const elsewhere = globalThis.fetch;
+    const lost: Array<string> = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await elsewhere(input, init);
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (init?.method !== "POST" || !pathname.endsWith("/messages")) return response;
+      const role = /"role":"(\w+)"/.exec(typeof init.body === "string" ? init.body : "")?.[1] ?? "";
+      // The first reply to the question, and to the answer.
+      if (lost.includes(role)) return response;
+      lost.push(role);
+      throw new Error("socket hang up");
+    });
+    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    expect(lost).toEqual(["user", "assistant"]);
+    expect((await transcript()).agentThread.map(({ role, content_text }) => [role, content_text])).toEqual([["user", "Write"], ["assistant", "Answer 1"]]);
+    expect(srv.db.raw.prepare("SELECT COUNT(*) AS n FROM factory_events WHERE event_type = 'agent_message_recorded'").get()).toEqual({ n: 2 });
+    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    expect(said().at(-1)?.args).toContain("--resume=native-1");
+  });
+
   // @spec INV-WF-035
   it("tells the agent what was said when its folder, and so its conversation, is gone", async () => {
     const said = talking();

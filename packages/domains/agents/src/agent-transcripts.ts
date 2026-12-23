@@ -8,14 +8,16 @@ import { type Effect, Option, Schema } from "effect";
 import { resolveRunAttachments } from "@domains/factory-runs";
 import { currentProtocol } from "@factorify/provider-registry/catalog";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newHexId, refuse } from "@factorify/runtime";
-import { findRunSession } from "./agent-sessions";
+import { findRunSession, refuseReplaced, type TranscriptWriter } from "./agent-sessions";
 import { agentMessages, agentStreamItems } from "./schema";
 
 export type AgentMessage = typeof agentMessages.$inferSelect;
 export type NewAgentMessage = typeof agentMessages.$inferInsert;
 export type AgentStreamItem = typeof agentStreamItems.$inferSelect;
 
-export interface AgentMessageInput {
+export interface AgentMessageInput extends TranscriptWriter {
+  /** The sender's own id for the message, the same each time it is sent. */
+  readonly messageId?: string | undefined;
   readonly sessionId: string;
   readonly stageId: string;
   readonly role: string;
@@ -27,7 +29,7 @@ export interface AgentMessageInput {
 }
 
 /** A stream item to create, or to update when the run already has one with `itemId`. */
-export interface AgentStreamItemInput {
+export interface AgentStreamItemInput extends TranscriptWriter {
   readonly itemId?: string | undefined;
   readonly sessionId: string;
   readonly stageId: string;
@@ -170,13 +172,23 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
         .all();
     }, "deferred"),
 
-  /** Record the next turn of a session, with its attachments resolved against the run's artifacts. */
+  /**
+   * Record the next turn of a session, with its attachments resolved against the run's artifacts. A
+   * message that was sent before under the same id is answered as it was stored.
+   */
   recordMessage: (runId: string, input: AgentMessageInput): Effect.Effect<AgentMessage, ControlPlaneError> =>
     inTransaction(db, (tx) => {
+      const refused = refuseReplaced(tx, runId, input);
+      if (refused) return refused;
+      const id = input.messageId ?? newHexId("msg");
+      const stored = tx.select().from(agentMessages).where(eq(agentMessages.id, id)).get();
+      if (stored) {
+        return stored.run_id === runId && stored.session_id === input.sessionId ? stored : refuse("conflict", `Message "${id}" belongs to another conversation`);
+      }
       const resolved = resolveRunAttachments(tx, runId, input.attachmentIds ?? [], "turn");
       if (!resolved.ok) return refuse("bad_request", resolved.message);
       return insertAgentMessage(tx, {
-        id: newHexId("msg"),
+        id,
         session_id: input.sessionId,
         run_id: runId,
         stage_id: input.stageId,
@@ -216,6 +228,8 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
    */
   upsertStreamItem: (runId: string, input: AgentStreamItemInput): Effect.Effect<AgentStreamItem, ControlPlaneError> =>
     inTransaction(db, (tx) => {
+      const refused = refuseReplaced(tx, runId, input);
+      if (refused) return refused;
       const ts = new Date().toISOString();
       const id = input.itemId ?? newHexId("itm");
       const stored = tx.select().from(agentStreamItems).where(eq(agentStreamItems.id, id)).get();

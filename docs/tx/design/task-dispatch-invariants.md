@@ -46,6 +46,8 @@ In packages/domains:
 - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
 - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
   run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
+- agents/src: the conversations of a run's agents: agent-transcripts.ts (messages and stream items) and
+  agent-sessions.ts (INV-DISPATCH-060, 063).
 - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
 
 The settings are in the [retry], [schedules] and [retention] sections of config.toml.
@@ -65,6 +67,8 @@ The settings are in the [retry], [schedules] and [retention] sections of config.
 | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
 | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
 | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out (INV-DISPATCH-003) |
+
+| agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
 
 A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 
@@ -114,6 +118,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-040 | When a schedule is due while a run it started is open, one that sleeps or waits for a person included, the control plane shall count the slot as skipped under skip, keep it waiting under buffer_one until no run of the schedule is open, and start its runs at once under allow. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-041 | While a schedule is paused the control plane shall fire none of its slots. When it is resumed, the next to fire shall be the first slot after that moment; those in between, and one that was waiting when it was paused, shall be neither fired nor counted. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-042 | When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time. (schedules) | integration_test | packages/application/src/control-plane/maintenance.test.ts |
+| INV-DISPATCH-060 | When a worker sends a message of a conversation again with the id it gave it the first time, the control plane shall keep it once and answer with the message it stored. An id that a message of another run or conversation has shall be refused as a conflict. (transcripts) | integration_test | packages/domains/agents/src/agent-transcripts.test.ts |
+| INV-DISPATCH-063 | When a worker names the attempt it writes for and no longer holds the run's lease for it, the control plane shall refuse its message, stream item or session with conflict and store nothing. (transcripts) | integration_test | packages/domains/agents/src/agent-transcripts.test.ts |
 
 ## Failure Modes
 
@@ -131,6 +137,8 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020. | - |
 | - | A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021. | - |
 | - | Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024. | - |
+| - | The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060. | - |
+| - | A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063. | - |
 
 ## Edge Cases
 

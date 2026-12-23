@@ -23,6 +23,8 @@ export const recordRunMessage = useCase({
       const run = yield* requireRun(deps.execRepo, runId);
       const message = yield* deps.agentTranscripts.recordMessage(runId, input);
       yield* deps.instrumentation.emit({
+        // One event, however often the worker sends the message.
+        eventId: `evt_${message.id}`,
         eventType: "agent_message_recorded",
         actor: input.role === "user" ? "operator" : "agent",
         runId,

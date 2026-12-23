@@ -165,9 +165,10 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       };
     }
 
-    const place = { sessionId, stageId, protocol, turnIndex: latestMsg.turn_index };
+    const { attempts: attempt } = run;
+    const place = { attempt, sessionId, stageId, protocol, turnIndex: latestMsg.turn_index };
     const answerItem = { ...place, itemId: `${turnId}_msg`, itemType: "message_delta" } as const;
-    const conversationOf = { sessionId, protocol, providerId, workspacePath, runId: run.id, stageId };
+    const conversationOf = { attempt, sessionId, protocol, providerId, workspacePath, runId: run.id, stageId };
     // Shown at once, before the agent says anything.
     yield* client
       .postStreamEvent(run.id, {
@@ -283,6 +284,7 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Spend) => void): Effect.E
       .pipe(Effect.ignore);
 
     const saved = client.postAgentMessage(run.id, {
+      attempt,
       sessionId,
       stageId,
       role: "assistant",

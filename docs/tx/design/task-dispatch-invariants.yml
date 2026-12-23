@@ -43,6 +43,8 @@ architecture: |
   - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
   - factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
     run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
+  - agents/src: the conversations of a run's agents: agent-transcripts.ts (messages and stream items) and
+    agent-sessions.ts (INV-DISPATCH-060, 063).
   - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
 
   The settings are in the [retry], [schedules] and [retention] sections of config.toml.
@@ -61,6 +63,8 @@ data_model: |
   | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
   | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
   | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out (INV-DISPATCH-003) |
+
+  | agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
 
   A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 
@@ -275,6 +279,16 @@ invariants:
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/maintenance.test.ts
+  - id: INV-DISPATCH-060
+    rule: "When a worker sends a message of a conversation again with the id it gave it the first time, the control plane shall keep it once and answer with the message it stored. An id that a message of another run or conversation has shall be refused as a conflict."
+    enforcement: integration_test
+    subsystem: transcripts
+    test_ref: packages/domains/agents/src/agent-transcripts.test.ts
+  - id: INV-DISPATCH-063
+    rule: "When a worker names the attempt it writes for and no longer holds the run's lease for it, the control plane shall refuse its message, stream item or session with conflict and store nothing."
+    enforcement: integration_test
+    subsystem: transcripts
+    test_ref: packages/domains/agents/src/agent-transcripts.test.ts
 
 failure_modes:
   - "A step that needs a GPU is leased to a CPU worker and fails or burns paid calls. Prevented by INV-DISPATCH-006."
@@ -289,6 +303,8 @@ failure_modes:
   - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
   - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
+  - "The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060."
+  - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."
 
 edge_cases:
   - "A worker that registered no capabilities can only take runs whose next step needs none."
