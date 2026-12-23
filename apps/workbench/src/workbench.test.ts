@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
-import { LIVE_EVENT_NAMES, refreshScopeForEvent, refreshScopeOnStreamConnect } from "./domain/live-events";
+import { LIVE_EVENT_NAMES, refreshScopeForEvent, refreshScopeOnStreamConnect, staleScopes } from "./domain/live-events";
 import * as QueryTags from "./queries/tags";
 import { scheduleTriggerToast, webhookTestToast } from "./domain/action-outcome";
 import { turnProtocolField } from "./domain/agent-turn";
@@ -134,6 +134,13 @@ describe("live events", () => {
     // agent.stream fires for every streamed chunk; refetching every query each time stalls the UI.
     expect(refreshScopeForEvent("agent.stream")).toBe("run-detail");
     expect(refreshScopeForEvent("run.created")).toBe("all");
+  });
+
+  it("refreshes each part once for many events", () => {
+    expect(staleScopes(["run.message", "run.message", "run.message"])).toEqual(["all"]);
+    expect(staleScopes(["agent.stream", "worker.heartbeat", "agent.stream"])).toEqual(["run-detail", "dashboard"]);
+    expect(staleScopes(["agent.stream", "run.created", "worker.heartbeat"])).toEqual(["all"]);
+    expect(staleScopes([])).toEqual([]);
   });
 });
 

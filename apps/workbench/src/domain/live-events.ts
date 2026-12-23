@@ -48,6 +48,12 @@ export const refreshScopeForEvent = (eventType: string): RefreshScope => {
   return "all";
 };
 
+/** Every part that one of these events can make stale, each once. "all" holds the others. */
+export const staleScopes = (eventTypes: ReadonlyArray<string>): ReadonlyArray<RefreshScope> => {
+  const scopes = new Set(eventTypes.map(refreshScopeForEvent));
+  return scopes.has("all") ? ["all"] : [...scopes];
+};
+
 /**
  * What to refresh when the event stream (re)connects. Events sent while it was down are lost (the
  * control plane also ends old streams at its subscriber cap and on restart), so a reconnect makes

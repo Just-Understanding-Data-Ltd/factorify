@@ -61,3 +61,8 @@ it("reads everything again once the event stream is back, and nothing when it fi
   expect(first.pending).toEqual([]);
   first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
 });
+
+it("reads again what the control plane's events made stale", () => {
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers() }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
+    .expectHas(RefreshTagsCommand.make({ scope: "annotate" }).pipe(Command.asNoop));
+});
