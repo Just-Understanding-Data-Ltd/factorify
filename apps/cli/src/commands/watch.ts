@@ -1,6 +1,6 @@
 /** `factorify watch`: what happens to a run until it is over, or everything that happens. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { CLOSING_EVENTS, type RunDiagnosis, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
+import { CLOSING_EVENTS, type RunDiagnosis } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Schema } from "effect";
 import { type Command, type CommandContext, type CommandResult, printed } from "./command";
 import { describeFindings, headOf } from "./diagnose";
@@ -44,7 +44,7 @@ const watchRun = Effect.fnUntraced(function* (typed: string, { plane, print }: C
     toldLast = where;
     print(`\n${where}\n`);
   };
-  const ask = Effect.map(plane.askAs(cp.runs.diagnoseRun, { runId: run.id }, RunDiagnosisSchema), ({ value }) => value);
+  const ask = Effect.map(plane.ask(cp.runs.diagnoseRun, { runId: run.id }), ({ value }) => value);
   const ifOver = (now: RunDiagnosis): Option.Option<RunDiagnosis> => (isOver(now.run) ? Option.some(now) : Option.none());
 
   if (!json) print(headOf(run));
@@ -84,7 +84,7 @@ const watchEverything = Effect.fnUntraced(function* ({ plane, print }: CommandCo
   const titleOf = (runId: string, { payload }: PlaneEvent) =>
     Effect.gen(function* () {
       const known = titles.get(runId) ?? payload["title"];
-      const title = typeof known === "string" ? known : (yield* plane.askAs(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema)).value.run.title;
+      const title = typeof known === "string" ? known : (yield* plane.ask(cp.runs.diagnoseRun, { runId })).value.run.title;
       titles.set(runId, title);
       return `  "${title}"`;
     }).pipe(Effect.orElseSucceed(() => ""));

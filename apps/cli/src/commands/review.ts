@@ -1,7 +1,7 @@
 /** `factorify review`, and the decisions that answer it: `approve`, `reject` and `send-back`. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted, duration, listed, type WaitingReview } from "@factorify/application/control-plane/schemas";
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Effect } from "effect";
 import { type Command, misuse, printed, refuse } from "./command";
 import { doing, findRun, isOver, nameOf } from "./runs";
 
@@ -37,7 +37,6 @@ export const review: Command = {
   }),
 };
 
-const Decided = Schema.Struct({ nextStatus: Schema.String });
 const GOES_ON = "It goes on when a worker takes it.";
 
 /** The review that a decision is about, of those that a run waits for. */
@@ -79,17 +78,13 @@ const decision = (verb: "approve" | "reject" | "send-back", does: string, more: 
       if (target === null) return yield* refuse(`Name the step it goes back to with --to: ${steps.join(", ")}.`);
       if (to !== undefined && !steps.includes(to)) return yield* refuse(`It cannot go back to "${to}". It may go back to: ${steps.join(", ")}.`);
     }
-    const { text } = yield* plane.askAs(
-      cp.approvals.resolveApproval,
-      {
-        approvalId,
-        decision: verb === "approve" ? "approved" : verb === "reject" ? "rejected" : "rewind",
-        reviewer: "operator",
-        ...(note === undefined ? {} : { note }),
-        ...(to === undefined ? {} : { rewindToStage: to }),
-      },
-      Decided,
-    );
+    const { text } = yield* plane.ask(cp.approvals.resolveApproval, {
+      approvalId,
+      decision: verb === "approve" ? "approved" : verb === "reject" ? "rejected" : "rewind",
+      reviewer: "operator",
+      ...(note === undefined ? {} : { note }),
+      ...(to === undefined ? {} : { rewindToStage: to }),
+    });
     if (switches.has("json")) return printed(text);
     const name = `"${run.title}" (${run.id})`;
     if (verb === "reject") return printed(`Rejected ${name}. It is over.`);

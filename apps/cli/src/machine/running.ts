@@ -1,6 +1,6 @@
 /** Factorify's services as the control plane sees them: what they run, what they hold, and whether they are back. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { counted, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
+import { counted } from "@factorify/application/control-plane/schemas";
 import { CONTROL_PLANE_DEFAULTS } from "@factorify/config";
 import { workerIdOf } from "@factorify/worker";
 import { Effect, Option, Schedule, Schema } from "effect";
@@ -102,7 +102,7 @@ export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) 
 
 /** What a worker does for a run now, in the words of the diagnosis when it may be asked for that. */
 const doingFor = ({ plane, workerId }: RunningWorker, runId: string, step: string) =>
-  plane.askAs(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema).pipe(
+  plane.ask(cp.runs.diagnoseRun, { runId }).pipe(
     Effect.map(({ value }) => value.findings[0]?.text),
     Effect.orElseSucceed(() => undefined),
     Effect.map((text) => text ?? `${workerId} is at "${step}".`),
