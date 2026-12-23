@@ -76,8 +76,8 @@ export const Steps = <M>(h: Html.H<M>, { files, steps }: Pick<ReviewSubject, "fi
   );
 
 const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
-  good: "Good",
-  bad: "Bad",
+  good: "Approved",
+  bad: "Rejected",
   rewind: "Sent back",
   note: "Note",
   better: "Better than another",

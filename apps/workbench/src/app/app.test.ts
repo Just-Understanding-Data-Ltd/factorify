@@ -2,6 +2,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { expect, it } from "vitest";
 import { App, RouteContent } from "./app";
 import { AnnotationsPage } from "../features/review/annotations-page";
+import { ApprovalsPage } from "../features/review/approvals-page";
 import { BanditsPage } from "../features/bandits/bandits-page";
 import { BenchmarksPage } from "../features/benchmarks/benchmarks-page";
 import { DashboardPage } from "../features/dashboard/dashboard-page";
@@ -30,6 +31,7 @@ it("each address shows its page", () => {
   shown(WorkbenchRoute.Bandits({ search: {} })).toHaveProperty("component", BanditsPage);
   shown(WorkbenchRoute.Events({ search: {} })).toHaveProperty("component", EventsPage);
   shown(WorkbenchRoute.Sessions({ search: {} })).toHaveProperty("component", SessionsPage);
+  shown(WorkbenchRoute.Approvals()).toHaveProperty("component", ApprovalsPage);
   shown(WorkbenchRoute.Providers()).toHaveProperty("component", ProvidersPage);
   shown(WorkbenchRoute.Audit({ search: {} })).toHaveProperty("component", AuditPage);
 });

@@ -8,13 +8,13 @@ export const SettingsGroup = <Msg>(h: Html.H<Msg>, options: ClassOption = {}) =>
   h.div.class(cn("rounded-xl border border-border/60 bg-card/40 *:not-first:border-t *:not-first:border-border/50", options.class));
 
 /** A group with its name over it, and what can be done with all of it beside the name. */
-export const SettingsSection = <Msg>(
+export const SettingsSection = <Msg, R = never>(
   h: Html.H<Msg>,
-  opts: { readonly title: View.Content<Msg>; readonly text?: View.Content<Msg>; readonly action?: View.Content<Msg> },
-  ...rows: ReadonlyArray<View.Content<Msg>>
+  opts: { readonly title: View.Input<Msg>; readonly text?: View.Input<Msg>; readonly action?: View.Input<Msg> },
+  ...rows: ReadonlyArray<View.Input<Msg, R>>
 ) =>
   h.section.class("space-y-2").children(
-    h.div.class("flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1").children(
+    h.div.class("flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1").children(
       h.h2.class("flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground").children(opts.title),
       opts.action ? h.div.class("flex flex-wrap items-center gap-2").children(opts.action) : null,
       opts.text ? h.p.class("w-full text-xs text-muted-foreground").children(opts.text) : null,
@@ -25,8 +25,8 @@ export const SettingsSection = <Msg>(
 /** One thing that can be set: its name, what it is for, and beside them (below them on a narrow page) its control. */
 export const SettingsRow = <Msg>(
   h: Html.H<Msg>,
-  opts: { readonly title: View.Content<Msg>; readonly text?: View.Content<Msg>; readonly control?: View.Content<Msg> },
-  ...below: ReadonlyArray<View.Content<Msg>>
+  opts: { readonly title: View.Input<Msg>; readonly text?: View.Input<Msg>; readonly control?: View.Input<Msg> },
+  ...below: ReadonlyArray<View.Input<Msg>>
 ) =>
   h.div.class("@container/settings-row space-y-3 px-3 py-3 sm:px-4").children(
     h.div

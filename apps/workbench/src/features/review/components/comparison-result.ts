@@ -25,21 +25,20 @@ const Message = UiSchema.TaggedEnum({
 });
 const ends = answeredBy((why) => Message.NotDecided({ why }));
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+const FATES: Readonly<Record<Fate, string>> = { good: "Approve", bad: "Reject", later: "Later" };
 
 export const ComparisonResultEvents = UiSchema.TaggedEnum({ Done: {} });
 
-/** What can still be said of a run: an answer to its review, a verdict once it has ended, or nothing any more. */
-const wordsFor = ({ approvalId, ended, verdict }: ComparedRun): Readonly<Record<Fate, string>> | null =>
-  approvalId !== null ? { good: "Approve", bad: "Reject", later: "Later" } : ended && verdict === null ? { good: "Good", bad: "Bad", later: "Later" } : null;
+/** Whether a run is still to be judged: at the review it waits for, or once it has ended. */
+const isUndecided = ({ approvalId, ended, verdict }: ComparedRun): boolean => approvalId !== null || (ended && verdict === null);
 
 /** The runs that something is decided about, and what the button says of each. */
 const decisionsIn = (outcome: ComparisonOutcome, fates: Readonly<Record<Side, Fate>>) =>
   SideSchema.literals.flatMap((side) => {
     const run = outcome[side];
     const verdict = fates[side];
-    if (wordsFor(run) === null || verdict === "later") return [];
-    const name = side.toUpperCase();
-    return [{ run, verdict, says: run.approvalId === null ? `call ${name} ${verdict}` : `${verdict === "good" ? "approve" : "reject"} ${name}` }];
+    if (!isUndecided(run) || verdict === "later") return [];
+    return [{ run, verdict, says: `${FATES[verdict].toLowerCase()} ${side.toUpperCase()}` }];
   });
 
 /** The better one is kept and the other is not, unless more of the title are still to be judged: then the better one is compared with those. */
@@ -94,10 +93,7 @@ export const ComparisonResult = Html.component({
         h.th.attr("scope", "row").class("py-1.5 pr-3 text-left font-normal text-muted-foreground").children(name),
         SideSchema.literals.map((side) => h.td.key(side).class("py-1.5 pr-3").children(cell(side))),
       );
-    const fates = SideSchema.literals.flatMap((side) => {
-      const words = wordsFor(outcome[side]);
-      return words === null ? [] : [{ side, words }];
-    });
+    const undecided = SideSchema.literals.filter((side) => isUndecided(outcome[side]));
     const decided = decisionsIn(outcome, model);
 
     return Card(h).children(
@@ -118,9 +114,9 @@ export const ComparisonResult = Html.component({
             ),
           ),
         ),
-        fates.length > 0 &&
+        undecided.length > 0 &&
           h.div.class("grid gap-3 sm:grid-cols-2").children(
-            fates.map(({ side, words }) =>
+            undecided.map((side) =>
               h.div.key(side).class("space-y-1").attrs({ role: "group", "aria-label": `What becomes of ${side.toUpperCase()}` }).children(
                 h.p.class("text-muted-foreground").children(`What becomes of ${side.toUpperCase()}`),
                 h.div.class("flex gap-1.5 *:min-h-10 *:flex-1").children(
@@ -129,7 +125,7 @@ export const ComparisonResult = Html.component({
                       .key(fate)
                       .attr("aria-pressed", `${model[side] === fate}`)
                       .on("click", Message.PickedFate({ side, fate }))
-                      .children(words[fate]),
+                      .children(FATES[fate]),
                   ),
                 ),
               ),

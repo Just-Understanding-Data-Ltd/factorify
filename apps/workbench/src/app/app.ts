@@ -8,6 +8,7 @@ import { refreshScopeOnStreamConnect } from "@wb/app/live-events";
 import { makeOnePlayer } from "@wb/app/one-player";
 import { makeSseStream } from "@wb/app/sse-stream";
 import { AnnotationsPage } from "@wb/features/review/annotations-page";
+import { ApprovalsPage } from "@wb/features/review/approvals-page";
 import { BanditsPage } from "@wb/features/bandits/bandits-page";
 import { BenchmarksPage } from "@wb/features/benchmarks/benchmarks-page";
 import { ComparisonPage } from "@wb/features/review/comparison-page";
@@ -65,6 +66,8 @@ export const RouteContent = Html.component({
         return EventsPage(h, { props: filled(route.search) });
       case "Sessions":
         return SessionsPage(h, { props: filled(route.search) });
+      case "Approvals":
+        return ApprovalsPage(h, { props: {} });
       case "Providers":
         return ProvidersPage(h, { props: {} });
       case "Audit":

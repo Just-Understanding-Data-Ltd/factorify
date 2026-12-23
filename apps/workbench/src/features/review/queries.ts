@@ -5,7 +5,7 @@ import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { optStr } from "@wb/lib/field-schemas";
-import { AnnotateTag, DashboardTag, QueueTag, RunDetailTag, WorkflowsTag } from "@wb/lib/tags";
+import { AnnotateTag, DashboardTag, FactoriesTag, QueueTag, RunDetailTag, WorkflowsTag } from "@wb/lib/tags";
 
 export class ApprovalsQuery extends Query.Service<ApprovalsQuery>()("workbench/Approvals", {
   success: cp.approvals.listApprovals.output.fields.approvals,
@@ -130,6 +130,58 @@ export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSetti
   static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetReviewSettings, factory));
 }
 
+/** What the work of the factories is judged by. */
+export class RubricsQuery extends Query.Service<RubricsQuery>()("workbench/Rubrics", {
+  success: cp.factories.listFactories.output.fields.rubrics,
+  error: WorkbenchApiError,
+  staleTime: "1 minute",
+  tags: [FactoriesTag],
+}) {
+  static readonly layer = this.toLayer(() => Effect.map(api.ask(cp.factories.listFactories, {}), ({ rubrics }) => rubrics));
+}
+
+/** Who approves a factory's work, and what its code says about that. */
+export const FactoryApprovalSchema = cp.factories.setApproval.output.fields.approval;
+
+/** Says who approves a factory's work from now on; without a rule, the one that its code says. */
+export class ChooseApprovalCommand extends Command.Service<ChooseApprovalCommand>()("workbench/ChooseApproval", {
+  args: { factoryId: Schema.String, rule: Schema.NullOr(FactoryApprovalSchema.fields.byCode) },
+  success: cp.factories.setApproval.output,
+  error: WorkbenchApiError,
+  invalidates: () => [FactoriesTag, DashboardTag],
+}) {
+  static readonly layer = this.toLayer(({ factoryId, rule }) =>
+    rule ? api.ask(cp.factories.setApproval, { factoryId, ...rule }) : api.ask(cp.factories.resetApproval, { factoryId }),
+  );
+}
+
+/** Has the runs of these factories wait for nobody from now on. */
+export class NeverWaitCommand extends Command.Service<NeverWaitCommand>()("workbench/NeverWait", {
+  args: { factoryIds: Schema.Array(Schema.String) },
+  success: Done,
+  error: WorkbenchApiError,
+  invalidates: () => [FactoriesTag, DashboardTag],
+}) {
+  static readonly layer = this.toLayer(({ factoryIds }) =>
+    Effect.as(Effect.forEach(factoryIds, (factoryId) => api.ask(cp.factories.setApproval, { factoryId, mode: "review_after" }), { discard: true }), { ok: true }),
+  );
+}
+
+/** Lets the runs of these factories go on that wait although their factory no longer asks. Says how many did, and how many still wait. */
+export class LetGoOnCommand extends Command.Service<LetGoOnCommand>()("workbench/LetGoOn", {
+  args: { factoryIds: Schema.Array(Schema.String) },
+  success: Schema.Struct({ wentOn: Schema.Finite, waiting: Schema.Finite }),
+  error: WorkbenchApiError,
+  invalidates: () => [AnnotateTag, QueueTag, WorkflowsTag, DashboardTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(({ factoryIds }) =>
+    Effect.map(Effect.forEach(factoryIds, (factoryId) => api.ask(cp.factories.applyApproval, { factoryId })), (answers) => ({
+      wentOn: answers.reduce((sum, { wentOn }) => sum + wentOn, 0),
+      waiting: answers.reduce((sum, { waiting }) => sum + waiting, 0),
+    })),
+  );
+}
+
 export const ReviewQueriesLayer = Layer.mergeAll(
   ApprovalsQuery.layer,
   ReviewQuery.layer,
@@ -142,4 +194,8 @@ export const ReviewQueriesLayer = Layer.mergeAll(
   DecideComparedCommand.layer,
   SaveReviewSettingsCommand.layer,
   ResetReviewSettingsCommand.layer,
+  RubricsQuery.layer,
+  ChooseApprovalCommand.layer,
+  NeverWaitCommand.layer,
+  LetGoOnCommand.layer,
 );

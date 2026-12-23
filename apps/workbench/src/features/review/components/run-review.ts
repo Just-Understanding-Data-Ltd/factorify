@@ -52,13 +52,8 @@ const NO_OTHER = toast.info({ id: "review-next", title: "There is no other run t
 
 const VERDICTS = { Approved: "good", Rejected: "bad", SentBack: "rewind", Noted: "note" } as const;
 
-/** What the reviewer is told once it is in: of an answer to a review, and of a verdict on a run that has ended. */
-const TOLD = {
-  Approved: { review: "Approved", ended: "Called good" },
-  Rejected: { review: "Rejected", ended: "Called bad" },
-  SentBack: { review: "Sent back", ended: "Sent back" },
-  Noted: { review: "Saved", ended: "Saved" },
-} as const;
+/** What the reviewer is told once their answer is in. */
+const TOLD = { Approved: "Approved", Rejected: "Rejected", SentBack: "Sent back", Noted: "Saved" } as const;
 
 /** The run to show next to this one, when its factory's page shows two at once. */
 const partnerOf = ({ compareWith, settings }: ReviewSubject): string | null => (settings.mode === "blind-comparison" ? compareWith : null);
@@ -117,7 +112,7 @@ export const RunReview = Html.component({
       return $.evolve({ sending: true }).run(
         SubmitReviewCommand.make({ runId: run.id, factoryId: run.factoryId, approvalId: review?.approvalId ?? null, verdict: VERDICTS[_tag], ...said }).pipe(
           Command.afterRefetch("5 seconds"),
-          ends(() => Message.Sent({ title: TOLD[_tag][review ? "review" : "ended"], next: after })),
+          ends(() => Message.Sent({ title: TOLD[_tag], next: after })),
         ),
       );
     },
@@ -152,8 +147,8 @@ export const RunReview = Html.component({
           h.h2.class("min-w-0 break-words text-sm font-medium").children(run.title),
           h.span.class("font-mono text-xs text-muted-foreground").children(run.factoryId),
         ),
-        h.div.class("flex items-center gap-1.5").children(
-          h.span.class("mr-1 text-xs text-muted-foreground").children(h.props.place),
+        h.div.class("flex flex-wrap items-center gap-1.5").children(
+          h.span.class("mr-1 whitespace-nowrap text-xs text-muted-foreground").children(h.props.place),
           Button(h, { variant: "outline", size: "xs" }).on("click", Message.Opened({ form: "settings" })).children(Icon(h, Settings2Icon), "Page settings"),
           ...(compared
             ? [Button(h, { variant: "outline", size: "xs" }).on("click", Message.WantedAlone()).children("Show one at a time")]

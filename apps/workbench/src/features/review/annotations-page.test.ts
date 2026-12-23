@@ -29,7 +29,7 @@ describe("what people said about runs", () => {
   it("is one list for every factory, with each page's own fields beside the verdict", () => {
     open()
       .expect(text("40 annotations. The judge agrees with 75% of 8 verdicts.")).toExist()
-      .expect(row("Tides")).toHaveText(/articles.*good.*Clear.*great.*clarity.*4.*faults.*filler.*operator.*did not pass/)
+      .expect(row("Tides")).toHaveText(/articles.*approved.*Clear.*great.*clarity.*4.*faults.*filler.*operator.*did not pass/)
       .expect(row("Moons")).toHaveText(/clips.*sent back.*at cut.*likeness.*2.*operator.*passed/)
       .expect(button("clarity")).toBeAbsent();
   });

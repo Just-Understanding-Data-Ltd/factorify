@@ -24,8 +24,8 @@ import { loadedOr } from "@wb/lib/results";
 import { navigatePush, navigateReplace, navigateTable, openComparisonPage, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
 
 const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
-  good: "good",
-  bad: "bad",
+  good: "approved",
+  bad: "rejected",
   rewind: "sent back",
   note: "note",
   better: "better of two",

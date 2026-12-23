@@ -67,6 +67,7 @@ export const WorkbenchRoute = Route.union({
       runId: optStr,
     },
   }),
+  Approvals: Route.make("/settings/approvals"),
   Providers: Route.make("/settings/providers"),
   Audit: Route.make("/audit", {
     search: {

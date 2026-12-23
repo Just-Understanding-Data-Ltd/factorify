@@ -24,15 +24,14 @@ interface Choice {
   readonly look: keyof typeof LOOKS;
 }
 
-/** How this run can be judged: an answer to its review, a verdict once it has ended, and until then not at all. */
+/** How this run can be judged: at its review, or once it has ended. Only one that waits can go back. */
 const choicesOf = ({ review, run }: ReviewProps): ReadonlyArray<Choice> => {
   if (!review && !run.ended) return [];
-  const [good, bad] = review ? ["Approve", "Reject"] : ["Good", "Bad"];
   const back: Choice = { answer: "SentBack", label: "Send back", key: "r", look: "plain" };
   return [
-    { answer: "Approved", label: good, key: "g", look: "good" },
+    { answer: "Approved", label: "Approve", key: "g", look: "good" },
     ...(review && review.steps.length > 0 ? [back] : []),
-    { answer: "Rejected", label: bad, key: "b", look: "bad" },
+    { answer: "Rejected", label: "Reject", key: "b", look: "bad" },
   ];
 };
 
@@ -88,10 +87,11 @@ export const Decision = Html.component({
     ),
   ],
   view: (h, model) => {
-    const { data = {}, review, sending, settings } = h.props;
+    const { data = {}, review, run, sending, settings } = h.props;
     const choices = choicesOf(h.props);
     return Section(h, "Your verdict").children(
       choices.length === 0 && h.p.children("This run is still being made, so it can't be judged yet. You can leave a note."),
+      run.ended && run.status !== "passed" && h.p.class("text-muted-foreground").children("This run ended without passing. Your verdict is kept, but does not change that."),
       settings.quickTags.length > 0 && Ticks(h, { label: "Tags", of: settings.quickTags, ticked: model.tags, onToggle: (tag) => Message.ToggledTag({ tag }) }),
       Labelled(h, "Note").children(NoteBox(h, model.note).ref(NoteField).on("input", ({ value }) => Message.UpdatedNote({ note: value }))),
       model.saidNothing && h.p.attr("role", "alert").class("text-rose-400").children("Say what should change first, in a note or with a tag."),

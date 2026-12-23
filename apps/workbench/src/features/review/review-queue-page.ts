@@ -7,6 +7,8 @@ import { FactoryFilter } from "@wb/components/shared/factory-filter";
 import { PageTitle } from "@wb/components/shared/page-title";
 import { Button } from "@wb/components/ui/button";
 import { optStr } from "@wb/lib/field-schemas";
+import { Icon } from "@wb/lib/icon";
+import { Settings2Icon } from "@wb/lib/icons";
 import { filled } from "@wb/lib/table-url-state";
 import type { RunsPageData } from "@wb/lib/types";
 import { RunsListQuery } from "@wb/features/runs/queries";
@@ -16,8 +18,8 @@ import { navigatePush, navigateReplace, WorkbenchRoute } from "@wb/lib/routes";
 
 /** The two lists a reviewer goes through. */
 const QUEUES = {
-  waiting: { label: "Waiting for you", bucket: "human-approval", empty: "Nothing waits for you", about: "Runs that go on when somebody has judged them." },
-  unjudged: { label: "Finished, not judged", bucket: "unjudged", empty: "Every finished run has been judged", about: "Runs that passed without a person's verdict." },
+  waiting: { label: "Waiting for you", bucket: "human-approval", empty: "Nothing waits for you", about: "Runs that go on once you have judged them." },
+  unjudged: { label: "Finished", bucket: "unjudged", empty: "Every finished run has been judged", about: "Results that nobody has judged yet. What you say counts for the arm that made them." },
 } as const;
 const QueueName = Schema.Literals(["waiting", "unjudged"]);
 type QueueName = typeof QueueName.Type;
@@ -30,6 +32,7 @@ const Message = UiSchema.TaggedEnum({
   PickedQueue: { queue: QueueName },
   PickedFactory: { factory: Schema.String },
   WentOn: { runId: Schema.String },
+  OpenedApprovals: {},
   Retried: {},
 });
 
@@ -74,13 +77,18 @@ export const ReviewQueuePage = Html.component({
   update: {
     // The run stays put from then on: one that joins the list later does not take its place under the reviewer's hands.
     Listed: ($) => {
+      const { queue, runId } = $.props;
+      if (runId !== undefined) return $.model;
       const first = lastLoaded($.queries[queueOf($.props)])?.runs[0];
-      if ($.props.runId !== undefined || first === undefined) return $.model;
-      return $.run(navigateReplace(WorkbenchRoute.AnnotateRun({ params: { runId: first.id }, search: listAddress($.props) })));
+      if (first) return $.run(navigateReplace(WorkbenchRoute.AnnotateRun({ params: { runId: first.id }, search: listAddress($.props) })));
+      // Whoever only came to review is shown what has finished when nothing waits.
+      const goesOn = queue === undefined && lastLoaded($.queries.waiting)?.totalCount === 0 && (lastLoaded($.queries.unjudged)?.totalCount ?? 0) > 0;
+      return goesOn ? $.run(navigateReplace(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, queue: "unjudged" }) }))) : $.model;
     },
     PickedQueue: ($, { queue }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, queue }) }))),
     PickedFactory: ($, { factory }) => $.run(navigatePush(WorkbenchRoute.Annotate({ search: listAddress({ ...$.props, factory }) }))),
     WentOn: ($, { runId }) => $.run(navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: listAddress($.props) }))),
+    OpenedApprovals: ($) => $.run(navigatePush(WorkbenchRoute.Approvals())),
     Retried: ($) => $.run(refresh("queue")),
   },
   view: (h) => {
@@ -104,6 +112,7 @@ export const ReviewQueuePage = Html.component({
             ),
           ),
           FactoryFilter(h, loadedOr(h.queries.factories, []), h.props.factory, ({ value }) => Message.PickedFactory({ factory: value })),
+          Button(h, { variant: "ghost", size: "xs" }).on("click", Message.OpenedApprovals()).children(Icon(h, Settings2Icon), "When runs wait"),
         ),
       ),
       runId === undefined

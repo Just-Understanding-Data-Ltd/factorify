@@ -124,7 +124,7 @@ describe("what is known of a run", () => {
 
   it("leaves out the fields that nobody filled in", () => {
     const data = { likeness: 2, lips: null, faults: [], note: "", sure: false, moments: [{ at: 0 }] };
-    expect(Locator.textOf(drawn((h) => Earlier(h, [said("bad", { data })])))).toMatch(/likeness2moments.*at0$/);
+    expect(Locator.textOf(drawn((h) => Earlier(h, [said("bad", { data })])))).toMatch(/Rejected by ann.*likeness2moments.*at0$/);
     expect(Locator.textOf(drawn((h) => Earlier(h, [said("good", { data: { lips: null } })])))).not.toContain("lips");
   });
 

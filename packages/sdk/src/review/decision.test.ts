@@ -11,6 +11,7 @@ const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const note = HtmlLocator.role("textbox", { name: "Note" });
 const step = HtmlLocator.role("combobox", { name: "Goes back to" });
 const problem = HtmlLocator.role("alert");
+const unchanged = Locator.text("This run ended without passing. Your verdict is kept, but does not change that.");
 
 const waits: TestReview = { review: { steps: ["script", "film"], sendsBackTo: "film" } };
 const ended: TestReview = { run: { status: "passed", ended: true }, review: null };
@@ -62,15 +63,19 @@ describe("the reviewer's answer", () => {
     open(waits).click(button(/^Send back/)).resolve(HtmlCommand.Focus, { found: true }).type(note, "Shorter").expect(problem).toBeAbsent();
   });
 
-  it("calls a run that has ended good or bad", () => {
-    open(ended).expect(button(/^Send back/)).toBeAbsent().click(button(/^Good/)).emitted(Approved({}));
+  it("approves or rejects what a finished run made, which can't be sent back any more", () => {
+    open(ended).expect(button(/^Send back/)).toBeAbsent().expect(unchanged).toBeAbsent().click(button(/^Approve/)).emitted(Approved({}));
     open(ended).fireDocument(...press("b")).emitted(Rejected({}));
+  });
+
+  it("says that a verdict does not make a failed run pass", () => {
+    open({ run: { status: "failed", ended: true }, review: null }).expect(unchanged).toExist().click(button(/^Approve/)).emitted(Approved({}));
   });
 
   it("takes only a note while the run is under way", () => {
     open(underWay)
       .expect(Locator.text("can't be judged yet")).toExist()
-      .expect(button(/^(Good|Bad|Approve|Reject)/)).toBeAbsent()
+      .expect(button(/^(Approve|Reject)/)).toBeAbsent()
       .fireDocument(...press("g")).expectIgnored()
       .expect(button("Save without deciding")).toBeDisabled()
       .type(note, "Watch the hands").click(button("Save without deciding")).emitted(Noted({ note: "Watch the hands" }));

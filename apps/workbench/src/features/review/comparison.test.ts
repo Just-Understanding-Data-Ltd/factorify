@@ -134,9 +134,9 @@ describe("what two results turned out to be", () => {
     open({ better: "same" }).expect(text("No difference")).toExist().click(button("Go on")).emitted(ComparisonResultEvents.Done());
   });
 
-  it("calls runs that have ended good or bad, and leaves alone what has been judged", () => {
+  it("approves or rejects what finished runs made, and leaves alone what has been judged", () => {
     const ended = { status: "passed", ended: true, approvalId: null };
-    open({ a: run("one", ended), b: run("two", ended) }).click(button("Call A good and call B bad")).expectHas(decided({ runId: "one", approvalId: null, verdict: "good" }, { runId: "two", approvalId: null, verdict: "bad" }));
+    open({ a: run("one", ended), b: run("two", ended) }).click(button("Approve A and reject B")).expectHas(decided({ runId: "one", approvalId: null, verdict: "good" }, { runId: "two", approvalId: null, verdict: "bad" }));
     open({ a: run("one", { ...ended, verdict: "good" }), b: run("two", { ...ended, verdict: "bad" }) }).expect(text("What becomes of A")).toBeAbsent().click(button("Go on")).emitted(ComparisonResultEvents.Done());
   });
 

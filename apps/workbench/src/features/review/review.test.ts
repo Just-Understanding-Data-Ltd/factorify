@@ -52,7 +52,7 @@ describe("a run under review", () => {
       .childEmit(page, "0", ReviewEvents.Rejected({}))
       .expectHas(SubmitReviewCommand.make({ ...answered, approvalId: null, verdict: "bad" }).pipe(anyAnswer));
     saved(scene, ended)
-      .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Called bad", description: "A run" }));
+      .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Rejected", description: "A run" }));
   });
 
   it("stays with the run after a note, on a fresh page", () => {
@@ -184,13 +184,23 @@ describe("going through the runs to review", () => {
     expect(shown(open({ runId: "x" }))).toMatchObject([{ props: { place: "", others: [] } }]);
   });
 
-  it("says when nothing waits, and offers the runs that finished without a verdict", () => {
-    open({}, none, list(["a"], 94)).expect(text("Nothing waits for you")).toExist().expect(button("Finished, not judged (94)")).toHaveCount(2);
-    open({ queue: "unjudged" }).expect(text("Every finished run has been judged")).toExist();
+  it("goes to the finished runs when nothing waits", () => {
+    open({ factory: "films" }, none, list(["a"], 94)).expectHas(navigateReplace(Annotate({ search: { factory: "films", queue: "unjudged" } })));
+    open({}, list(["a"]), list(["b"])).expectHas(navigateReplace(AnnotateRun({ params: { runId: "a" }, search: {} })));
+    open({}).expectNone().expect(text("Nothing waits for you")).toExist();
+  });
+
+  it("stays on the list that was asked for, and offers the other when it is empty", () => {
+    open({ queue: "waiting" }, none, list(["a"], 94)).expectNone().expect(text("Nothing waits for you")).toExist().expect(button("Finished (94)")).toHaveCount(2);
+    open({ queue: "unjudged" }).expectNone().expect(text("Every finished run has been judged")).toExist();
+  });
+
+  it("leads to the factories whose runs wait", () => {
+    open({ runId: "a" }, list(["a"])).click(button("When runs wait")).expectHas(navigatePush(WorkbenchRoute.Approvals()));
   });
 
   it("changes list and factory from the start of the list", () => {
-    open({ runId: "a", factory: "films" }, list(["a"])).click(button("Finished, not judged (0)")).expectHas(navigatePush(Annotate({ search: { factory: "films", queue: "unjudged" } })));
+    open({ runId: "a", factory: "films" }, list(["a"])).click(button("Finished (0)")).expectHas(navigatePush(Annotate({ search: { factory: "films", queue: "unjudged" } })));
     open({ runId: "a" }, list(["a"])).change(choice("films"), "films").expectHas(navigatePush(Annotate({ search: { factory: "films" } })));
   });
 

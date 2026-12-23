@@ -17,6 +17,7 @@ it("leads to each page by its address", () => {
     ["Bandits & GEPA", "/bandits"],
     ["Worker API Docs", "/v1/docs"],
     ["OpenAPI 3.1 JSON", "/v1/openapi.json"],
+    ["Approvals", "/settings/approvals"],
     ["Providers & Keys", "/settings/providers"],
     ["Events Stream", "/events"],
     ["Audit Log", "/audit"],
