@@ -84,7 +84,7 @@ export const ProviderPacingCard = Html.component({
     Switched: ($, { enabled }) =>
       $.send(ToastProvider, toast.success({ id: "pacing", title: `Pacing is ${enabled ? "on" : "off"}`, description: "It counts from the next run on" })),
     NotSwitched: ($, { why }) => $.evolve({ refusal: why }),
-    OpenedProviders: ($) => $.run(navigatePush(WorkbenchRoute.Providers())),
+    OpenedProviders: ($) => $.run(navigatePush(WorkbenchRoute.Providers({ search: {} }))),
     Retried: ($) => $.run(refresh("providers")),
   },
   view: (h, { now, refusal }) =>

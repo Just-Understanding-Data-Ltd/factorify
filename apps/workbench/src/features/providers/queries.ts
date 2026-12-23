@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { ProvidersTag } from "@wb/lib/tags";
+import { DashboardTag, ProvidersTag } from "@wb/lib/tags";
 
 export class ProvidersListQuery extends Query.Service<ProvidersListQuery>()("workbench/ProvidersList", {
   args: {},
@@ -13,6 +13,17 @@ export class ProvidersListQuery extends Query.Service<ProvidersListQuery>()("wor
   tags: [ProvidersTag],
 }) {
   static readonly layer = this.toLayer(() => Effect.map(api.ask(cp.providers.listProviders, {}), ({ providers }) => providers));
+}
+
+/** Agents run and sign in on the machines of these. What a worker says about itself refreshes the dashboard's tag. */
+export class WorkersQuery extends Query.Service<WorkersQuery>()("workbench/ProvidersWorkers", {
+  args: {},
+  success: cp.workers.listWorkers.output.fields.workers,
+  error: WorkbenchApiError,
+  staleTime: "3 seconds",
+  tags: [ProvidersTag, DashboardTag],
+}) {
+  static readonly layer = this.toLayer(() => Effect.map(api.ask(cp.workers.listWorkers, {}), ({ workers }) => workers));
 }
 
 export class CreateProviderCommand extends Command.Service<CreateProviderCommand>()("workbench/CreateProvider", {
@@ -80,6 +91,7 @@ export class CancelProviderOAuthCommand extends Command.Service<CancelProviderOA
 
 export const ProvidersQueriesLayer = Layer.mergeAll(
   ProvidersListQuery.layer,
+  WorkersQuery.layer,
   CreateProviderCommand.layer,
   UpdateProviderCommand.layer,
   ClearProviderKeyCommand.layer,

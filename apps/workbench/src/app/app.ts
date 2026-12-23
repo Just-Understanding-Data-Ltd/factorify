@@ -70,7 +70,7 @@ export const RouteContent = Html.component({
       case "Approvals":
         return ApprovalsPage(h, { props: {} });
       case "Providers":
-        return ProvidersPage(h, { props: {} });
+        return ProvidersPage(h, { props: filled(route.search) });
       case "Audit":
         return AuditPage(h, { props: filled(route.search) });
     }

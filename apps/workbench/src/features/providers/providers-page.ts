@@ -1,549 +1,140 @@
-import { infoForProtocol, PROVIDER_CATALOG } from "@factorify/provider-registry/catalog";
-import { Schedule, Schema, Stream } from "effect";
-import { Head, Subscription, UiSchema, type View } from "effect/ui";
-import { Html } from "effect/ui/html";
-import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
-import { ChoiceCard } from "@wb/components/shared/choice-card";
+/** The agents that factories can use: a list of them, and beside it (below it on a phone) the one that was chosen. */
+import { Clock, Schedule, Schema, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { CopyButton } from "@wb/components/shared/copy-button";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shared/query-view";
-import { Badge } from "@wb/components/ui/badge";
-import { Button } from "@wb/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@wb/components/ui/card";
-import { FormModal } from "@wb/components/ui/form-modal";
-import { Input } from "@wb/components/ui/input";
-import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { type ProviderFormDraft, providerFormDraft } from "@wb/features/providers/provider-form";
-import type { ProviderCredentialView } from "@wb/lib/types";
-import { Icon } from "@wb/lib/icon";
-import {
-  BadgeCheckIcon,
-  BotIcon,
-  ExternalLinkIcon,
-  LockKeyholeIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "@wb/lib/icons";
-import { cn } from "@wb/lib/utils";
-import {
-  CancelProviderOAuthCommand,
-  ClearProviderKeyCommand,
-  CreateProviderCommand,
-  DeleteProviderCommand,
-  ProvidersListQuery,
-  StartProviderOAuthCommand,
-  SubmitProviderOAuthCodeCommand,
-  UpdateProviderCommand,
-} from "@wb/features/providers/queries";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@wb/components/ui/empty";
+import { AddProvider } from "@wb/features/providers/components/add-provider";
+import { ProviderList } from "@wb/features/providers/components/provider-list";
+import { ProviderPanel } from "@wb/features/providers/components/provider-panel";
+import { ProvidersListQuery, WorkersQuery } from "@wb/features/providers/queries";
+import { machinesOf, machinesWith, standingOf } from "@wb/features/providers/standing";
 import { refresh } from "@wb/lib/queries";
-import { answeredBy, loadedOr } from "@wb/lib/results";
+import { lastLoaded, loadedOr } from "@wb/lib/results";
+import { navigateReplace, WorkbenchRoute } from "@wb/lib/routes";
 
-const PROTOCOL_OPTIONS = PROVIDER_CATALOG.map(({ protocol, displayName }) => ({
-  value: protocol,
-  label: `${displayName} (${protocol})`,
-}));
-
-const AUTH_MODE_OPTIONS = [
-  { value: "api_key", label: "BYOK API Key (Encrypted)" },
-  { value: "oauth", label: "OAuth Subscription (CLI)" },
-];
-
-const ProvidersMsg = UiSchema.TaggedEnum({
-  SelectProvider: { providerId: Schema.String },
-  SetAuthMode: { mode: Schema.Literals(["oauth", "api_key"]) },
-  ApiKeyChanged: { value: Schema.String },
-  BaseUrlChanged: { value: Schema.String },
-  DefaultModelChanged: { value: Schema.String },
-  HomePathChanged: { value: Schema.String },
-  OAuthCodeChanged: { value: Schema.String },
-  SaveProvider: { providerId: Schema.String },
-  ClearApiKey: { providerId: Schema.String },
-  DeleteProvider: { providerId: Schema.String },
-  StartOAuth: { providerId: Schema.String },
-  SubmitOAuthCode: { providerId: Schema.String, flowId: Schema.String },
-  CancelOAuth: { providerId: Schema.String, flowId: Schema.String },
-  OpenAddModal: {},
-  CloseAddModal: {},
-  AddIdChanged: { value: Schema.String },
-  AddNameChanged: { value: Schema.String },
-  AddProtocolChanged: { value: Schema.String },
-  AddAuthModeChanged: { value: Schema.Literals(["oauth", "api_key"]) },
-  AddApiKeyChanged: { value: Schema.String },
-  AddBaseUrlChanged: { value: Schema.String },
-  AddModelChanged: { value: Schema.String },
-  AddHomePathChanged: { value: Schema.String },
-  SubmitAddProvider: {},
-  RefreshNow: {},
+const Message = UiSchema.TaggedEnum({
+  Chosen: { providerId: Schema.String },
+  Removed: {},
+  AddAsked: {},
+  AddClosed: {},
+  Refreshed: {},
   PollTick: {},
-  ProviderAdded: { providerId: Schema.String, displayName: Schema.String },
-  Saved: { message: Schema.String },
-  Done: { message: Schema.String },
-  Failed: { error: Schema.String },
+  Ticked: { now: Schema.Number },
 });
+type Message = typeof Message.Type;
 
-const ends = answeredBy((error) => ProvidersMsg.Failed({ error }));
-const did = (message: string) => ProvidersMsg.Done({ message });
+/** Where the chosen one begins. Each is only there in one of the two layouts, and what is not there is not scrolled to. */
+const BesideTheList = Html.ref("BesideTheList", "div");
+const BelowTheList = Html.ref("BelowTheList", "div");
 
-const pill = (tone: string, text: string) => ({ class: cn("h-5 text-[10px]", tone), text });
-const statusOf = ({ authMode, hasApiKey, activeOAuthFlow, oauthStatus }: ProviderCredentialView) => {
-  if (authMode === "api_key" && hasApiKey) return pill("bg-violet-500/15 text-violet-300 border-violet-500/35", "BYOK Key");
-  if (activeOAuthFlow) return pill("bg-amber-500/15 text-amber-300 border-amber-500/35", "Signing In...");
-  if (oauthStatus === "authenticated") return pill("bg-emerald-500/15 text-emerald-300 border-emerald-500/35", "OAuth Ready");
-  if (oauthStatus === "unauthenticated") return pill("bg-zinc-800 text-zinc-400 border-zinc-700", "Not Signed In");
-  return null;
-};
-const statusPill = <Msg>(h: Html.H<Msg>, provider: ProviderCredentialView) => {
-  const status = statusOf(provider);
-  return status
-    ? Badge(h, { variant: "outline", class: status.class }).children(status.text)
-    : Badge(h, { variant: "secondary", class: "h-5 text-[10px]" }).children("OAuth");
+const Notice = (h: Html.H<Message>, title: string, ...body: ReadonlyArray<View.Input<Message>>) =>
+  h.div.attr("role", "status").class("space-y-1 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3 py-3 sm:px-4").children(
+    h.p.class("text-sm font-medium").children(title),
+    ...body,
+  );
+
+const START_WORKER = "pnpm factorify worker start";
+
+const NoWorker = (h: Html.H<Message>) =>
+  Notice(
+    h,
+    "No worker is connected",
+    h.p.class("text-xs leading-relaxed text-muted-foreground").children("Agents run on the machine of a worker, and that is also where they are signed in. Until one is connected you see what was last known. Start one in Factorify's folder there:"),
+    h.div.class("flex items-center gap-1 pt-1").children(h.code.class("min-w-0 rounded-md bg-foreground/[0.08] px-2 py-1 font-mono text-xs [overflow-wrap:anywhere]").children(START_WORKER), CopyButton(h, { props: { label: "Copy the command", text: START_WORKER } })),
+  );
+
+const NoWorkerForAgents = (h: Html.H<Message>) => {
+  const code = (text: string) => h.code.class("rounded bg-foreground/[0.08] px-1 py-0.5 font-mono text-foreground").children(text);
+  return Notice(
+    h,
+    "No connected worker runs agents",
+    h.p.class("text-xs leading-relaxed text-muted-foreground").children("Add ", code("agent=4"), " to ", code("FACTORIFY_QUEUES"), " where one of them is started, and start it again."),
+  );
 };
 
-const NOTHING_TO_ADD = {
-  addId: "",
-  addName: "",
-  addProtocol: "openai-compat",
-  addAuthMode: "api_key" as const,
-  addApiKey: "",
-  addBaseUrl: "",
-  addModel: "",
-  addHomePath: "",
-};
+const Unknown = (h: Html.H<Message>, providerId: string) =>
+  Empty(h, { class: "border border-border/60 py-12" }).children(
+    EmptyHeader(h).children(EmptyTitle(h).children(`There is no provider ${providerId}.`), EmptyDescription(h).children("It may have been removed. Choose another one, or add it again.")),
+  );
 
 export const ProvidersPage = Html.component({
-  name: "ProvidersSettingsPage",
-  props: Schema.Struct({}),
+  name: "ProvidersPage",
+  props: WorkbenchRoute.cases.Providers.fields.search,
   model: Schema.Struct({
-    selectedId: Schema.String,
-    draftProviderId: Schema.String,
-    authMode: Schema.Literals(["oauth", "api_key"]),
-    apiKeyInput: Schema.String,
-    baseUrlInput: Schema.String,
-    defaultModelInput: Schema.String,
-    homePathInput: Schema.String,
-    oauthCodeInput: Schema.String,
-    busy: Schema.Boolean,
-    addOpen: Schema.Boolean,
-    addId: Schema.String,
-    addName: Schema.String,
-    addProtocol: Schema.String,
-    addAuthMode: Schema.Literals(["oauth", "api_key"]),
-    addApiKey: Schema.String,
-    addBaseUrl: Schema.String,
-    addModel: Schema.String,
-    addHomePath: Schema.String,
+    isAdding: Schema.Boolean,
+    /** Null until the clock was read. */
+    now: Schema.NullOr(Schema.Number),
   }),
-  message: ProvidersMsg,
+  message: Message,
   queries: {
     providers: { query: ProvidersListQuery, args: () => ({}) },
+    workers: { query: WorkersQuery, args: () => ({}) },
   },
 }).make({
-  init: () => ({
-    selectedId: "claude",
-    draftProviderId: "",
-    authMode: "oauth" as const,
-    apiKeyInput: "",
-    baseUrlInput: "",
-    defaultModelInput: "",
-    homePathInput: "",
-    oauthCodeInput: "",
-    busy: false,
-    addOpen: false,
-    ...NOTHING_TO_ADD,
-  }),
+  init: () => ({ isAdding: false, now: null }),
   head: () => [Head.title("Providers · Factorify")],
   subscriptions: () => [
-    Subscription.make(
-      "workbench/ProvidersPoll",
-      Stream.fromSchedule(Schedule.spaced("4 seconds")).pipe(Stream.map(() => ProvidersMsg.PollTick())),
-    ),
+    Subscription.make("workbench/ProvidersPoll", Stream.fromSchedule(Schedule.spaced("4 seconds")).pipe(Stream.map(() => Message.PollTick()))),
+    Subscription.make("workbench/ProvidersClock", Stream.tick("1 minute").pipe(Stream.mapEffect(() => Clock.currentTimeMillis), Stream.map((now) => Message.Ticked({ now })))),
   ],
-  update: ($, message) => {
-    const providers = loadedOr($.queries.providers, []);
-    /** The form values that are live for a provider: the draft if it belongs to it, else its saved values. */
-    const formDraft = (providerId: string) =>
-      providerFormDraft($.model, providers.find((p) => p.providerId === providerId) ?? providers[0]);
-
-    return ProvidersMsg.match(message, {
-      SelectProvider: ({ providerId }) => {
-        const target = providers.find((p) => p.providerId === providerId);
-        return $.evolve({
-          selectedId: providerId,
-          draftProviderId: providerId,
-          authMode: target?.authMode ?? "oauth",
-          apiKeyInput: "",
-          baseUrlInput: target?.baseUrl ?? "",
-          defaultModelInput: target?.defaultModel ?? "",
-          homePathInput: target?.homePath ?? "",
-          oauthCodeInput: "",
-        });
-      },
-      SetAuthMode: ({ mode }) => $.evolve({ ...formDraft($.model.selectedId), authMode: mode }),
-      ApiKeyChanged: ({ value }) => $.evolve({ apiKeyInput: value }),
-      BaseUrlChanged: ({ value }) => $.evolve({ ...formDraft($.model.selectedId), baseUrlInput: value }),
-      DefaultModelChanged: ({ value }) => $.evolve({ ...formDraft($.model.selectedId), defaultModelInput: value }),
-      HomePathChanged: ({ value }) => $.evolve({ ...formDraft($.model.selectedId), homePathInput: value }),
-      OAuthCodeChanged: ({ value }) => $.evolve({ oauthCodeInput: value }),
-      SaveProvider: ({ providerId }) => {
-        const form = formDraft(providerId);
-        return $.evolve({ busy: true }).run(
-          UpdateProviderCommand.make({
-            providerId,
-            authMode: form.authMode,
-            ...($.model.apiKeyInput.trim() ? { apiKey: $.model.apiKeyInput.trim() } : {}),
-            baseUrl: form.baseUrlInput,
-            defaultModel: form.defaultModelInput,
-            homePath: form.homePathInput,
-          }).pipe(ends(() => ProvidersMsg.Saved({ message: `Saved ${providerId} credentials` }))),
-        );
-      },
-      ClearApiKey: ({ providerId }) =>
-        $.evolve({ busy: true }).run(
-          ClearProviderKeyCommand.make({ providerId }).pipe(ends(() => ProvidersMsg.Saved({ message: `Removed BYOK API key for ${providerId} (reverted to OAuth)` }))),
-        ),
-      DeleteProvider: ({ providerId }) =>
-        $.evolve({ busy: true, selectedId: "claude", draftProviderId: "", apiKeyInput: "" }).run(
-          DeleteProviderCommand.make({ providerId }).pipe(ends(() => did(`Deleted custom provider ${providerId}`))),
-        ),
-      StartOAuth: ({ providerId }) =>
-        $.evolve({ busy: true, oauthCodeInput: "" }).run(
-          StartProviderOAuthCommand.make({ providerId }).pipe(ends(() => did(`Started OAuth sign-in for ${providerId}`))),
-        ),
-      SubmitOAuthCode: ({ providerId, flowId }) => {
-        if (!$.model.oauthCodeInput.trim()) return $.model;
-        return $.evolve({ busy: true }).run(
-          SubmitProviderOAuthCodeCommand.make({
-            providerId,
-            flowId,
-            code: $.model.oauthCodeInput.trim(),
-          }).pipe(ends(() => did("Submitted one-time OAuth code to worker"))),
-        );
-      },
-      CancelOAuth: ({ providerId, flowId }) =>
-        $.evolve({ busy: true }).run(
-          CancelProviderOAuthCommand.make({ providerId, flowId }).pipe(ends(() => did("Cancelled OAuth sign-in flow"))),
-        ),
-      OpenAddModal: () => $.evolve({ ...NOTHING_TO_ADD, addOpen: true }),
-      CloseAddModal: () => $.evolve({ addOpen: false }),
-      AddIdChanged: ({ value }) => $.evolve({ addId: value }),
-      AddNameChanged: ({ value }) => $.evolve({ addName: value }),
-      AddProtocolChanged: ({ value }) => $.evolve({ addProtocol: value }),
-      AddAuthModeChanged: ({ value }) => $.evolve({ addAuthMode: value }),
-      AddApiKeyChanged: ({ value }) => $.evolve({ addApiKey: value }),
-      AddBaseUrlChanged: ({ value }) => $.evolve({ addBaseUrl: value }),
-      AddModelChanged: ({ value }) => $.evolve({ addModel: value }),
-      AddHomePathChanged: ({ value }) => $.evolve({ addHomePath: value }),
-      SubmitAddProvider: () => {
-        const providerId = $.model.addId.trim();
-        const displayName = $.model.addName.trim() || providerId;
-        if (!providerId) return $;
-        return $.evolve({ busy: true }).run(
-          CreateProviderCommand.make({
-            providerId,
-            displayName,
-            protocol: $.model.addProtocol,
-            authMode: $.model.addAuthMode,
-            ...($.model.addApiKey.trim() ? { apiKey: $.model.addApiKey.trim() } : {}),
-            ...(infoForProtocol($.model.addProtocol)?.takesBaseUrl && $.model.addBaseUrl.trim() ? { baseUrl: $.model.addBaseUrl.trim() } : {}),
-            ...($.model.addModel.trim() ? { defaultModel: $.model.addModel.trim() } : {}),
-            ...($.model.addHomePath.trim() ? { homePath: $.model.addHomePath.trim() } : {}),
-          }).pipe(ends(({ provider }) => ProvidersMsg.ProviderAdded({ providerId: provider.providerId, displayName: provider.displayName }))),
-        );
-      },
-      RefreshNow: () => $.run(refresh("providers")),
-      PollTick: () => (providers.some((p) => p.activeOAuthFlow !== null) ? $.run(refresh("providers")) : $.model),
-      ProviderAdded: ({ providerId, displayName }) =>
-        $.send(ToastProvider, toast.success({ id: `prov-added-${providerId}`, title: `Added provider ${displayName}` })).evolve({
-          busy: false,
-          addOpen: false,
-          selectedId: providerId,
-          draftProviderId: "",
-          apiKeyInput: "",
-          ...NOTHING_TO_ADD,
-        }),
-      Done: ({ message: text }) =>
-        $.send(ToastProvider, toast.success({ id: `prov-${text}`, title: text })).evolve({ busy: false, oauthCodeInput: "" }),
-      Saved: ({ message: text }) =>
-        $.send(ToastProvider, toast.success({ id: `prov-${text}`, title: text })).evolve({
-          busy: false,
-          apiKeyInput: "",
-          oauthCodeInput: "",
-          draftProviderId: "",
-        }),
-      Failed: ({ error }) =>
-        $.send(ToastProvider, toast.error({ id: "prov-fail", title: "Provider update failed", description: error })).evolve({
-          busy: false,
-        }),
-    });
+  update: {
+    Chosen: ($, { providerId }) =>
+      $.evolve({ isAdding: false }).run(
+        Router.patchSearch(WorkbenchRoute, WorkbenchRoute.Providers({ search: $.props }), { provider: providerId }, { history: "push" }).pipe(Command.asNoop),
+        HtmlCommand.scrollIntoView(BelowTheList, () => undefined, { block: "start" }).pipe(Command.asNoop),
+        HtmlCommand.scrollIntoView(BesideTheList, () => undefined, { block: "nearest" }).pipe(Command.asNoop),
+      ),
+    // The address must not go on naming it: the back button would lead to one that is gone.
+    Removed: ($) => $.run(navigateReplace(WorkbenchRoute.Providers({ search: {} }))),
+    AddAsked: ($) => $.evolve({ isAdding: true }),
+    AddClosed: ($) => $.evolve({ isAdding: false }),
+    Refreshed: ($) => $.run(refresh("providers")),
+    PollTick: ($) => (loadedOr($.queries.providers, []).some(({ activeOAuthFlow }) => activeOAuthFlow !== null) ? $.run(refresh("providers")) : $.model),
+    // A limit starts again, and what was heard of one gets too old, without anybody telling the page.
+    Ticked: ($, { now }) => ($.model.now === null ? $.evolve({ now }) : $.evolve({ now }).run(refresh("providers"))),
   },
-  view: (h, model) =>
-    QueryView(h, h.queries.providers, {
-      errorTitle: "Unable to load provider settings",
-      onRetry: ProvidersMsg.RefreshNow(),
-      render: (providers) => {
-        const selected = providers.find((p) => p.providerId === model.selectedId) ?? providers[0];
-        const form = providerFormDraft(model, selected);
-        const activeMode = form.authMode;
-        const activeFlow = selected?.activeOAuthFlow ?? null;
-        const info = selected && infoForProtocol(selected.protocol);
-        const signInElsewhere = info?.signInElsewhere;
-        // One that was saved earlier is shown everywhere, or nobody could take it out.
-        const asksForBaseUrl = info?.takesBaseUrl || selected?.baseUrl;
-        const authModeTile = (
-          mode: ProviderFormDraft["authMode"],
-          tile: { readonly title: string; readonly text: string; readonly picked: string; readonly mark: View.Content<typeof ProvidersMsg.Type> },
-        ) =>
-          h.button
-            .attr("type", "button")
-            .class(cn("rounded-lg border p-3 text-left transition-colors", activeMode === mode ? tile.picked : "border-border/70 bg-zinc-900/50 hover:bg-zinc-900"))
-            .on("click", () => ProvidersMsg.SetAuthMode({ mode }))
-            .children(
-              h.div.class("text-xs font-semibold text-foreground flex items-center justify-between").children(tile.title, activeMode === mode ? tile.mark : null),
-              h.div.class("text-[11px] text-muted-foreground mt-1").children(tile.text),
-            );
+  view: (h, model) => {
+    const both = AsyncResult.all({ providers: h.queries.providers, workers: h.queries.workers });
+    const loaded = lastLoaded(both);
+    const header = PageHeader(h, { title: "Providers", text: "The agents your factories can use, and how each one is signed in.", onRefresh: Message.Refreshed() });
+    const page = h.div.class("@container/providers mx-auto max-w-5xl space-y-6");
+    // What was read before stays under a failure: somebody may be typing a key or a code.
+    const problem = loaded === null || AsyncResult.isFailure(both) ? QueryView(h, both, { errorTitle: "The providers could not be read", onRetry: Message.Refreshed(), render: () => h.div }) : null;
+    if (loaded === null) return page.children(header, problem);
 
-        return h.div.class("space-y-5").children(
-          PageHeader(h, {
-            title: "Providers & Authentication",
-            text: "Sign in with 1-click OAuth (like T3 Code) or optionally store separate encrypted BYOK API keys per provider.",
-            icon: LockKeyholeIcon,
-            iconClass: "text-emerald-400",
-            onRefresh: ProvidersMsg.RefreshNow(),
-            actions: [
-              Button(h, { size: "xs" })
-                .on("click", () => ProvidersMsg.OpenAddModal())
-                .children(Icon(h, PlusIcon, { class: "size-3.5" }), "Add Provider"),
-            ],
-          }),
-
-          h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
-            ChoiceCard(h, {
-              title: "Configured Providers",
-              icon: BotIcon,
-              choices: providers.map((p) => ({
-                id: p.providerId,
-                name: p.displayName,
-                about: `${p.protocol}${p.oauthAccount ? ` · ${p.oauthAccount}` : ""}`,
-                badge: statusPill(h, p),
-              })),
-              chosenId: selected?.providerId,
-              onChoose: (providerId) => ProvidersMsg.SelectProvider({ providerId }),
-              empty: "No providers yet. Click Add Provider.",
-            }),
-
-            selected
-              ? h.div.class("lg:col-span-8 space-y-4").children(
-                  Card(h, { size: "sm", class: "bg-zinc-950/85 border-border/70" }).children(
-                    CardHeader(h, { class: "pb-3" }).children(
-                      h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-                        h.div.children(
-                          CardTitle(h, { class: "text-base flex items-center gap-2" }).children(
-                            selected.displayName,
-                            statusPill(h, selected),
-                          ),
-                          CardDescription(h, { class: "text-xs font-mono mt-0.5" }).children(
-                            `id: ${selected.providerId} · protocol: ${selected.protocol}`,
-                          ),
-                        ),
-                        !selected.isBuiltin
-                          ? Button(h, { variant: "destructive", size: "xs" })
-                              .prop("disabled", model.busy)
-                              .on("click", () => ProvidersMsg.DeleteProvider({ providerId: selected.providerId }))
-                              .children(Icon(h, Trash2Icon, { class: "size-3.5" }), "Remove Provider")
-                          : null,
-                      ),
-                    ),
-                    CardContent(h, { class: "space-y-5" }).children(
-                      h.div.class("space-y-2").children(
-                        h.div.class("text-[11px] font-semibold uppercase tracking-wider text-muted-foreground").children(
-                          "Authentication Mode",
-                        ),
-                        h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-2").children(
-                          authModeTile("oauth", {
-                            title: "OAuth Subscription (Recommended)",
-                            text: "Uses your existing CLI subscription via OAuth. Credentials stay in the CLI native store.",
-                            picked: "border-emerald-500/60 bg-emerald-500/10",
-                            mark: Icon(h, BadgeCheckIcon, { class: "size-4 text-emerald-400" }),
-                          }),
-                          authModeTile("api_key", {
-                            title: "BYOK API Key (Stored Separately)",
-                            text: "Optional per-provider API key encrypted at rest with AES-256-GCM in a dedicated keyfile.",
-                            picked: "border-violet-500/60 bg-violet-500/10",
-                            mark: Icon(h, LockKeyholeIcon, { class: "size-4 text-violet-400" }),
-                          }),
-                        ),
-                      ),
-
-                      activeMode === "oauth" && signInElsewhere
-                        ? h.div.class("rounded-lg border border-border/70 bg-zinc-900/40 p-4 text-[11px] text-muted-foreground").children(signInElsewhere)
-                        : null,
-
-                      activeMode === "oauth" && !signInElsewhere
-                        ? h.div.class("rounded-lg border border-border/70 bg-zinc-900/40 p-4 space-y-3").children(
-                            h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-                              h.div.children(
-                                h.div.class("text-xs font-semibold text-foreground").children("1-Click Browser OAuth Setup"),
-                                h.div.class("text-[11px] text-muted-foreground").children(
-                                  selected.oauthStatus === "authenticated"
-                                    ? `Connected on worker${selected.oauthAccount ? ` (${selected.oauthAccount})` : ""}. Re-authenticate anytime without opening a terminal.`
-                                    : "Starts the native CLI sign-in flow on your worker and surfaces the sign-in link right here.",
-                                ),
-                              ),
-                              Button(h, {
-                                variant: selected.oauthStatus === "authenticated" ? "outline" : "default",
-                                size: "xs",
-                              })
-                                .prop("disabled", model.busy)
-                                .on("click", () => ProvidersMsg.StartOAuth({ providerId: selected.providerId }))
-                                .children(
-                                  selected.oauthStatus === "authenticated" ? "Re-Authenticate OAuth" : "Sign In with OAuth",
-                                ),
-                            ),
-
-                            activeFlow
-                              ? h.div.class("rounded-md border border-amber-500/35 bg-amber-500/5 p-3 space-y-2.5").children(
-                                  h.div.class("flex items-center justify-between gap-2").children(
-                                    h.span.class("text-xs font-medium text-amber-200").children(
-                                      activeFlow.detailMessage ?? "OAuth sign-in in progress...",
-                                    ),
-                                    Button(h, { variant: "ghost", size: "xs" })
-                                      .on("click", () =>
-                                        ProvidersMsg.CancelOAuth({
-                                          providerId: selected.providerId,
-                                          flowId: activeFlow.flowId,
-                                        }),
-                                      )
-                                      .children("Cancel"),
-                                  ),
-                                  activeFlow.signInUrl
-                                    ? h.div.class("flex flex-wrap items-center gap-2").children(
-                                        h.a
-                                          .attrs({
-                                            href: activeFlow.signInUrl,
-                                            target: "_blank",
-                                            rel: "noopener noreferrer",
-                                          })
-                                          .class(
-                                            "inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-medium text-white",
-                                          )
-                                          .children(
-                                            "Open Sign-In Page",
-                                            Icon(h, ExternalLinkIcon, { class: "size-3.5" }),
-                                          ),
-                                        activeFlow.userCode
-                                          ? Badge(h, {
-                                              variant: "outline",
-                                              class: "font-mono text-xs px-2.5 py-1 bg-zinc-900 border-amber-500/40 text-amber-200",
-                                            }).children(`Code: ${activeFlow.userCode}`)
-                                          : null,
-                                      )
-                                    : null,
-                                  // With a code of its own to enter there, the sign-in page gives none.
-                                  activeFlow.status === "awaiting_code" && !activeFlow.userCode && !activeFlow.hasSubmittedCode ? h.div.class("flex items-center gap-2").children(
-                                    Input(h, {
-                                      class: "h-8 text-xs font-mono bg-zinc-900",
-                                      props: { value: model.oauthCodeInput },
-                                      onUpdate: ({ value }) => ProvidersMsg.OAuthCodeChanged({ value }),
-                                      }).attr("placeholder", "Paste one-time code from browser (if prompted)..."),
-                                    Button(h, { variant: "secondary", size: "xs" })
-                                      .prop("disabled", model.busy || !model.oauthCodeInput.trim())
-                                      .on("click", () =>
-                                        ProvidersMsg.SubmitOAuthCode({
-                                          providerId: selected.providerId,
-                                          flowId: activeFlow.flowId,
-                                        }),
-                                      )
-                                      .children("Submit Code"),
-                                  ) : null,
-                                )
-                              : selected.failedOAuthFlow
-                                ? h.p.attr("role", "alert").class("text-xs text-destructive").children(selected.failedOAuthFlow.detailMessage ?? "The last sign-in failed.")
-                                : null,
-                          )
-                        : null,
-
-                      activeMode === "api_key"
-                        ? h.div.class("rounded-lg border border-violet-500/30 bg-violet-500/5 p-4 space-y-3").children(
-                            h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-                              h.div.children(
-                                h.div.class("text-xs font-semibold text-foreground").children("Separate Encrypted API Key Vault"),
-                                h.div.class("text-[11px] text-muted-foreground").children(
-                                  "Encrypted with AES-256-GCM using ~/.config/factorify/secrets.key (0600). Strictly separate from OAuth & run manifests.",
-                                ),
-                              ),
-                              selected.hasApiKey
-                                ? h.div.class("flex items-center gap-2").children(
-                                    Badge(h, {
-                                      variant: "outline",
-                                      class: "font-mono text-[11px] border-violet-500/40 text-violet-200",
-                                    }).children(selected.keyHint ?? "Stored"),
-                                    Button(h, { variant: "ghost", size: "xs" })
-                                      .prop("disabled", model.busy)
-                                      .on("click", () => ProvidersMsg.ClearApiKey({ providerId: selected.providerId }))
-                                      .children(Icon(h, Trash2Icon, { class: "size-3" }), "Clear Key"),
-                                  )
-                                : null,
-                            ),
-                            TextField(h, {
-                              label: selected.hasApiKey ? "Rotate API Key (leave blank to keep stored key)" : "API Key",
-                              value: model.apiKeyInput,
-                              onChange: ProvidersMsg.ApiKeyChanged,
-                              placeholder: "Paste provider API key (never returned in plaintext after save)",
-                              mono: true,
-                              secret: true,
-                            }),
-                          )
-                        : null,
-
-                      h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                        TextField(h, { label: "Default Model", value: form.defaultModelInput, onChange: ProvidersMsg.DefaultModelChanged, placeholder: "e.g. sonnet, auto, gpt-5.4-codex", mono: true }),
-                        activeMode === "api_key"
-                          ? asksForBaseUrl && TextField(h, { label: "Custom Base URL (optional)", value: form.baseUrlInput, onChange: ProvidersMsg.BaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true })
-                          : TextField(h, { label: "Custom CLI Home Dir (multi-account OAuth)", value: form.homePathInput, onChange: ProvidersMsg.HomePathChanged, placeholder: "Leave blank for default CLI home", mono: true }),
-                      ),
-
-                      h.div.class("flex justify-end pt-1").children(
-                        Button(h, { variant: "default", size: "sm" })
-                          .prop("disabled", model.busy)
-                          .on("click", () => ProvidersMsg.SaveProvider({ providerId: selected.providerId }))
-                          .children("Save Provider Settings"),
-                      ),
-                    ),
-                  ),
-                )
-              : null,
-          ),
-
-          FormModal(h, {
-            open: model.addOpen,
-            title: "Add Provider Instance",
-            subtitle: "Register an extra OAuth account or BYOK OpenAI-compatible gateway.",
-            icon: PlusIcon,
-            onClose: ProvidersMsg.CloseAddModal(),
-            body: h.div.class("space-y-3").children(
-              h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                TextField(h, { label: "Provider ID", value: model.addId, onChange: ProvidersMsg.AddIdChanged, placeholder: "e.g. openrouter-fast or claude-team", mono: true }),
-                TextField(h, { label: "Display Name", value: model.addName, onChange: ProvidersMsg.AddNameChanged, placeholder: "e.g. OpenRouter Fast" }),
-              ),
-              h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                SelectField(h, { label: "Protocol", value: model.addProtocol, onChange: ProvidersMsg.AddProtocolChanged, options: PROTOCOL_OPTIONS }),
-                SelectField(h, {
-                  label: "Auth Mode",
-                  value: model.addAuthMode,
-                  onChange: ({ value }) => ProvidersMsg.AddAuthModeChanged({ value: value === "oauth" ? "oauth" : "api_key" }),
-                  options: AUTH_MODE_OPTIONS,
-                }),
-              ),
-              model.addAuthMode === "api_key"
-                ? TextField(h, { label: "API Key (stored encrypted separately)", value: model.addApiKey, onChange: ProvidersMsg.AddApiKeyChanged, placeholder: "sk-...", mono: true, secret: true })
-                : TextField(h, { label: "Dedicated OAuth Home Path (optional)", value: model.addHomePath, onChange: ProvidersMsg.AddHomePathChanged, placeholder: "~/.claude-team", mono: true }),
-              h.div.class("grid grid-cols-1 sm:grid-cols-2 gap-3").children(
-                TextField(h, { label: "Default Model", value: model.addModel, onChange: ProvidersMsg.AddModelChanged, placeholder: "e.g. gpt-4o-mini", mono: true }),
-                infoForProtocol(model.addProtocol)?.takesBaseUrl && TextField(h, { label: "Base URL (optional)", value: model.addBaseUrl, onChange: ProvidersMsg.AddBaseUrlChanged, placeholder: "https://openrouter.ai/api/v1", mono: true }),
-              ),
-            ),
-            footer: FormActions(h, { onCancel: ProvidersMsg.CloseAddModal(), onSubmit: ProvidersMsg.SubmitAddProvider(), submit: "Add Provider", disabled: model.busy || !model.addId.trim() }),
-          }),
-        );
-      },
-    }),
+    const { providers, workers } = loaded;
+    const machines = machinesOf(workers);
+    const rows = providers.map((provider) => ({ provider, standing: standingOf(provider, providers, machines) }));
+    const wanted = h.props.provider;
+    const chosen = wanted === undefined ? rows[0] : rows.find(({ provider }) => provider.providerId === wanted);
+    return page.children(
+      header,
+      problem,
+      machines.length > 0 ? null : workers.some(({ status }) => status === "online") ? NoWorkerForAgents(h) : NoWorker(h),
+      h.div.class("grid items-start gap-x-8 gap-y-9 @min-[44rem]/providers:grid-cols-[17rem_minmax(0,1fr)]").children(
+        ProviderList(h, { rows, chosenId: chosen?.provider.providerId, onChoose: (providerId) => Message.Chosen({ providerId }), onAdd: Message.AddAsked() }),
+        h.div.class("min-w-0").children(
+          h.div.ref(BelowTheList).class("scroll-mt-20 @min-[44rem]/providers:hidden"),
+          h.div.ref(BesideTheList).class("hidden h-px scroll-mt-6 @min-[44rem]/providers:block"),
+          chosen === undefined
+            ? Unknown(h, wanted ?? "")
+            : ProviderPanel(h, {
+                key: chosen.provider.providerId,
+                props: { ...chosen, machines, withAgent: machinesWith(chosen.provider, providers, machines), now: model.now },
+                onEmit: { Removed: () => Message.Removed() },
+              }),
+        ),
+      ),
+      model.isAdding
+        ? AddProvider(h, {
+            props: { takenIds: providers.map(({ providerId }) => providerId) },
+            onEmit: { Closed: () => Message.AddClosed(), Added: ({ providerId }) => Message.Chosen({ providerId }) },
+          })
+        : null,
+    );
+  },
 });

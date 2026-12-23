@@ -32,7 +32,7 @@ it("each address shows its page", () => {
   shown(WorkbenchRoute.Events({ search: {} })).toHaveProperty("component", EventsPage);
   shown(WorkbenchRoute.Sessions({ search: {} })).toHaveProperty("component", SessionsPage);
   shown(WorkbenchRoute.Approvals()).toHaveProperty("component", ApprovalsPage);
-  shown(WorkbenchRoute.Providers()).toHaveProperty("component", ProvidersPage);
+  shown(WorkbenchRoute.Providers({ search: {} })).toHaveProperty("component", ProvidersPage);
   shown(WorkbenchRoute.Audit({ search: {} })).toHaveProperty("component", AuditPage);
 });
 
@@ -48,6 +48,7 @@ it("a page is told all that its search says, and nothing for what is empty", () 
   shown(WorkbenchRoute.Bandits({ search: { factory: "example" } })).toHaveProperty("props", { factory: "example" });
   shown(WorkbenchRoute.Events({ search: { type: "run.started" } })).toHaveProperty("props", { type: "run.started" });
   shown(WorkbenchRoute.Sessions({ search: { runId: "run-1" } })).toHaveProperty("props", { runId: "run-1" });
+  shown(WorkbenchRoute.Providers({ search: { provider: "claude" } })).toHaveProperty("props", { provider: "claude" });
 });
 
 it("a run's page is made anew for each run", () => {
@@ -59,7 +60,7 @@ it("a run's page is made anew for each run", () => {
 
 it("counts the reviews that wait beside the queue, which opens on them", () => {
   const review = { id: "appr_1", run_id: "run-1", factory_id: "example", gate_id: "approve", mode: "human", status: "pending", decision: null, reviewer: null, note: null, rewind_to_stage: null, created_at: "2026-12-21T07:00:00Z", resolved_at: null, annotation_id: null };
-  HtmlScene.start(App, { route: WorkbenchRoute.Providers() })
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) })
     .loaded("approvals", [review, { ...review, id: "appr_2" }])
     .expect(HtmlLocator.role("link", { name: /^Queue/ })).toHaveText(/^Queue\s*2$/)
     .click(HtmlLocator.role("link", { name: /^Queue/ }))
@@ -68,12 +69,12 @@ it("counts the reviews that wait beside the queue, which opens on them", () => {
 
 // Whatever happened while the event stream was down stayed unseen: the dashboard, the queues and the approvals.
 it("reads everything again once the event stream is back, and nothing when it first connects", () => {
-  const first = HtmlScene.start(App, { route: WorkbenchRoute.Providers() }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "SseConnected" });
+  const first = HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "SseConnected" });
   expect(first.pending).toEqual([]);
   first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(refresh("all"));
 });
 
 it("reads again what the control plane's events made stale", () => {
-  HtmlScene.start(App, { route: WorkbenchRoute.Providers() }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
+  HtmlScene.start(App, { route: WorkbenchRoute.Providers({ search: {} }) }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
     .expectHas(refresh("annotate"));
 });

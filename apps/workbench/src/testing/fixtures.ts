@@ -171,6 +171,22 @@ export const providerView = (providerId: string, over: Partial<ProviderCredentia
   ...over,
 });
 
+/** A sign-in that waits for the code of its page. */
+export const signInFlow = (over: Partial<NonNullable<ProviderCredentialView["activeOAuthFlow"]>> = {}): NonNullable<ProviderCredentialView["activeOAuthFlow"]> => ({
+  flowId: "flow-1",
+  providerId: "claude",
+  status: "awaiting_code",
+  authMethod: "claudeai",
+  signInUrl: "https://sign-in.test/start",
+  userCode: null,
+  hasSubmittedCode: false,
+  workerId: null,
+  detailMessage: null,
+  createdAt: "2026-12-21T07:00:00Z",
+  updatedAt: "2026-12-21T07:00:00Z",
+  ...over,
+});
+
 type Remaining = NonNullable<ProviderCredentialView["remaining"]>;
 
 /** A limit of a week of which half is left. */

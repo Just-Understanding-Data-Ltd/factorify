@@ -97,7 +97,7 @@ describe("where pacing has nothing to choose", () => {
         .expect(text("No limits are known yet")).toExist()
         .expect(text("The line on a bar")).toBeAbsent()
         .expect(text(YET)).toBeAbsent()
-        .click(button("Open Providers")).expectHas(navigatePush(WorkbenchRoute.Providers()));
+        .click(button("Open Providers")).expectHas(navigatePush(WorkbenchRoute.Providers({ search: {} })));
     }
   });
 });

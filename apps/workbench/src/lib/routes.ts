@@ -72,7 +72,7 @@ export const WorkbenchRoute = Route.union({
     },
   }),
   Approvals: Route.make("/settings/approvals"),
-  Providers: Route.make("/settings/providers"),
+  Providers: Route.make("/settings/providers", { search: { provider: optStr } }),
   Audit: Route.make("/audit", {
     search: {
       ...TABLE_URL_SEARCH_FIELDS,

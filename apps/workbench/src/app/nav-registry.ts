@@ -66,7 +66,7 @@ export const WORKBENCH_NAV: ReadonlyArray<{ readonly label: string; readonly ite
 
 export const WORKBENCH_SETTINGS: ReadonlyArray<PageItem> = [
   { label: "Approvals", icon: CircleCheckIcon, route: WorkbenchRoute.Approvals() },
-  { label: "Providers & Keys", icon: LockKeyholeIcon, route: WorkbenchRoute.Providers() },
+  { label: "Providers & Keys", icon: LockKeyholeIcon, route: WorkbenchRoute.Providers({ search: {} }) },
   { label: "Events Stream", icon: TerminalIcon, route: WorkbenchRoute.Events({ search: {} }) },
   { label: "Audit Log", icon: ShieldAlertIcon, route: WorkbenchRoute.Audit({ search: {} }) },
 ];
