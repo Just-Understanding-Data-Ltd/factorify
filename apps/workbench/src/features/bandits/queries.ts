@@ -3,7 +3,7 @@ import { Layer } from "effect";
 import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
-import { BanditsTag, EventsTag, FactoriesTag } from "@wb/lib/tags";
+import { BanditsTag, EventsTag, FactoriesTag, ProvidersTag } from "@wb/lib/tags";
 
 export class BanditsQuery extends Query.Service<BanditsQuery>()("workbench/Bandits", {
   args: cp.bandits.listBandits.input.fields,
@@ -60,6 +60,26 @@ export class DecideProposalCommand extends Command.Service<DecideProposalCommand
   static readonly layer = this.toLayer((decided) => api.ask(cp.proposals.decideProposal, decided));
 }
 
+/** Pacing goes by what workers tell of the providers, so it is read again whenever they are. */
+export class PacingQuery extends Query.Service<PacingQuery>()("workbench/Pacing", {
+  args: cp.bandits.getPacing.input.fields,
+  success: cp.bandits.getPacing.output,
+  error: WorkbenchApiError,
+  staleTime: "3 seconds",
+  tags: [BanditsTag, ProvidersTag],
+}) {
+  static readonly layer = this.toLayer((question) => api.ask(cp.bandits.getPacing, question));
+}
+
+export class SetPacingCommand extends Command.Service<SetPacingCommand>()("workbench/SetPacing", {
+  args: cp.bandits.setPacing.input.fields,
+  success: cp.bandits.setPacing.output,
+  error: WorkbenchApiError,
+  invalidates: () => [BanditsTag],
+}) {
+  static readonly layer = this.toLayer((pacing) => api.ask(cp.bandits.setPacing, pacing));
+}
+
 export const BanditsQueriesLayer = Layer.mergeAll(
   BanditsQuery.layer,
   SampleBanditCommand.layer,
@@ -67,4 +87,6 @@ export const BanditsQueriesLayer = Layer.mergeAll(
   CreateBanditArmCommand.layer,
   CreateProposalCommand.layer,
   DecideProposalCommand.layer,
+  PacingQuery.layer,
+  SetPacingCommand.layer,
 );

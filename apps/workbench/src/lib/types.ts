@@ -30,6 +30,8 @@ export type BanditsPageData = AnswerOf<typeof cp.bandits.listBandits>;
 export type BanditArmRow = BanditsPageData["arms"][number];
 /** Whether GEPA is on, how to switch it on when it is not, and the factories that opted in. */
 export type GepaState = BanditsPageData["gepa"];
+/** Whether pacing is on, and what it does to the arms of each agent whose limits are known. */
+export type PacingState = AnswerOf<typeof cp.bandits.getPacing>;
 
 export const DashboardSnapshotDataSchema = Schema.Struct({
   queues: cp.queues.listQueues.output.fields.queues,

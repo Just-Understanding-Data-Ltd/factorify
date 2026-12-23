@@ -11,6 +11,7 @@ import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
 import { mergeUrlSearch, readTableUrlState, TableChange } from "@wb/lib/table-url-state";
 import { ArmAgentsModal } from "@wb/features/bandits/components/arm-agents-modal";
 import { GepaPanel } from "@wb/features/bandits/components/gepa-panel";
+import { ProviderPacingCard } from "@wb/features/bandits/components/provider-pacing-card";
 import { armAgentsLine, armBelief, armLike } from "@wb/lib/arm-agents";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import type { BanditArmRow } from "@wb/lib/types";
@@ -262,6 +263,8 @@ export const BanditsPage = Html.component({
             onChange: (change) => BanditsMsg.TableChanged({ change }),
             emptyTitle: "No bandit arms match",
           }),
+
+          ProviderPacingCard(h, { props: {} }),
 
           GepaPanel(h, {
             gepa: data.gepa,
