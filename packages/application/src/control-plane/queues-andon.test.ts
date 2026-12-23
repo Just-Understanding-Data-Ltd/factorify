@@ -310,6 +310,33 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     expect(arm()).toEqual({ trials: 0 });
   });
 
+  it("only notes when the arm was last used after a run that is no trial of it", async () => {
+    const { db, push, claim, complete } = await withArm();
+    const arm = () => db.raw.prepare(`SELECT trials, successes, reward_sum, total_cost_millicents, updated_at FROM bandit_arms WHERE id = 'default'`).get();
+    await push("r1");
+    await claim();
+    vi.setSystemTime(T0 + 5_000);
+    await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503" }));
+    expect(arm()).toEqual({ trials: 0, successes: 0, reward_sum: 0, total_cost_millicents: 0, updated_at: new Date(T0 + 5_000).toISOString() });
+  });
+
+  it("leaves the queue's count alone when a completion comes after its lease was lost", async () => {
+    const { db, push, claim, complete } = await setup();
+    const queue = () => db.raw.prepare(`SELECT consecutive_failures, last_failure_sig, updated_at FROM queues WHERE id = 'default'`).get();
+    await push("r1");
+    await claim();
+    await run(complete({ runId: "r1", attempt: 1, ok: false, errorSignature: "boom" }));
+    const counted = queue();
+    expect(counted).toMatchObject({ consecutive_failures: 1, last_failure_sig: "publish:boom" });
+
+    await push("r2");
+    await claim();
+    vi.setSystemTime(T0 + 90_000);
+    expect(await failureOf(complete({ runId: "r2", attempt: 1, ok: false, errorSignature: "boom" }))).toMatchObject({ code: "conflict" });
+    expect(await failureOf(complete({ runId: "r2", attempt: 1, ok: true }))).toMatchObject({ code: "conflict" });
+    expect(queue()).toEqual(counted);
+  });
+
   // @spec INV-DISPATCH-037
   it("never stops a queue: the same failure again and again slows it to one run, until one passes", async () => {
     const { deps, db, push, claim, complete, queue } = await withArm();
@@ -382,6 +409,34 @@ describe("runs created from a push or a topic proposal", () => {
     const arms = db.raw.prepare(`SELECT arm_id FROM factory_runs`).all().map((created) => created["arm_id"]);
     expect(arms).toHaveLength(7);
     expect(new Set(arms)).toEqual(new Set(["bold", "calm"]));
+  });
+});
+
+describe("the queue of a push or a topic proposal", () => {
+  const settings = { kind: "resource", maxConcurrency: 7, spendCapMillicents: 500 } as const;
+
+  it("is made when it is missing, and keeps its settings when it is there", async () => {
+    const { deps } = await setup();
+    await run(deps.execRepo.createOrUpdateQueue({ id: "kept", ...settings }));
+    const before = await run(deps.execRepo.getQueue("kept"));
+    vi.setSystemTime(T0 + 5_000);
+    for (const queueId of ["kept", "pushed"]) {
+      await run(deps.queueAndon.pushBatch(queueId, { factoryId: FACTORY, items: [{ title: `push ${queueId}`, payloadJson: "{}" }] }));
+    }
+    for (const queueId of ["kept", "proposed"]) {
+      await run(deps.enterpriseRepo.proposeUniqueTopics(queueId, { factoryId: FACTORY, topics: [{ title: `topic ${queueId}`, payloadJson: "{}" }] }));
+    }
+    expect(await run(deps.execRepo.getQueue("kept"))).toEqual(before);
+    for (const queueId of ["pushed", "proposed"]) {
+      expect(await run(deps.execRepo.getQueue(queueId))).toMatchObject({ kind: "intake", status: "active", cwnd: 1, spend_cap_millicents: null });
+    }
+  });
+
+  it("is not made by a proposal that is refused", async () => {
+    const { deps } = await setup();
+    const refused = deps.enterpriseRepo.proposeUniqueTopics("typo", { factoryId: "no-such-factory", topics: [{ title: "t", payloadJson: "{}" }] });
+    expect(await failureOf(refused)).toMatchObject({ code: "bad_request" });
+    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
   });
 });
 

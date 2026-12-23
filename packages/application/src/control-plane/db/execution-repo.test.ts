@@ -53,13 +53,13 @@ const register = (t: UseCaseTestDeps, workerId: string, capabilities: ReadonlyAr
 const addRun = (
   t: UseCaseTestDeps,
   id: string,
-  options: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string } = {},
+  options: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string; readonly priority?: string } = {},
 ): void => {
   t.db.raw
     .prepare(
       `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         required_capabilities, created_at, updated_at)
-       VALUES (?, 'f1', ?, ?, ?, '{"workflow":{"name":"film","version":1}}', 'queued', '', ?, ?, ?)`,
+         required_capabilities, created_at, updated_at, priority)
+       VALUES (?, 'f1', ?, ?, ?, '{"workflow":{"name":"film","version":1}}', 'queued', '', ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -69,6 +69,7 @@ const addRun = (
       options.needs ? JSON.stringify(options.needs) : null,
       options.createdAt ?? "2026-12-21T09:00:00.000Z",
       options.createdAt ?? "2026-12-21T09:00:00.000Z",
+      options.priority ?? "normal",
     );
 };
 
@@ -142,6 +143,25 @@ describe("lease renewal", () => {
 
     // A stale attempt does not renew either.
     expect(await renew(at(100), 2)).toBe(false);
+    t.db.raw.close();
+  });
+});
+
+describe("claim order", () => {
+  it("takes high priority first, then normal, then any other, and the oldest of each, whatever queue they are on", async () => {
+    const t = await setup();
+    await register(t, "w1", [], 6);
+    await run(t.deps.execRepo.ensureQueue("other", 64));
+    addRun(t, "low_old", { priority: "low", createdAt: "2026-12-21T01:00:00.000Z" });
+    addRun(t, "odd", { priority: "someday", queue: "other", createdAt: "2026-12-21T02:00:00.000Z" });
+    addRun(t, "normal_new", { createdAt: "2026-12-21T05:00:00.000Z" });
+    addRun(t, "normal_old", { queue: "other", createdAt: "2026-12-21T04:00:00.000Z" });
+    addRun(t, "high_new", { priority: "high", queue: "other", createdAt: "2026-12-21T07:00:00.000Z" });
+    addRun(t, "high_old", { priority: "high", createdAt: "2026-12-21T06:00:00.000Z" });
+
+    const order: Array<string | undefined> = [];
+    for (let i = 0; i < 6; i += 1) order.push((await claim(t, "w1"))?.id);
+    expect(order).toEqual(["high_old", "high_new", "normal_old", "normal_new", "low_old", "odd"]);
     t.db.raw.close();
   });
 });
