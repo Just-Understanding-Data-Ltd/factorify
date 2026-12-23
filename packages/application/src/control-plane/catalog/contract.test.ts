@@ -4,7 +4,7 @@ import { listRuns } from "./run-telemetry";
 import { QueryFlag, QueryWholeNumber } from "./contract";
 
 describe("query fields", () => {
-  const Query = Schema.Struct({ limit: QueryWholeNumber(50), only: QueryFlag });
+  const Query = Schema.Struct({ limit: QueryWholeNumber(50, "How many."), only: QueryFlag("Only some.") });
   const read = (raw: object) => Effect.runPromise(Schema.decodeUnknownEffect(Query)(raw));
 
   it("reads a whole number leniently, from text or a number, and gives the fallback for anything else", async () => {

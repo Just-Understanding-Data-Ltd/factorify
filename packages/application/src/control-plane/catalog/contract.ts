@@ -31,6 +31,8 @@ export interface UseCaseHttp<S = never> {
   readonly rawBodyField?: string;
   /** The input field that receives the request headers, names lower-cased. */
   readonly headersField?: string;
+  /** The answers besides the usual one that a caller should be ready for, and what each says. */
+  readonly otherStatuses?: Readonly<Record<number, string>>;
 }
 
 export interface UseCaseEffects {
@@ -53,6 +55,8 @@ export interface UseCaseContract {
   /** `<area>.<verb>`, unique across the control plane, e.g. `schedules.create`. */
   readonly id: string;
   readonly summary: string;
+  /** What a caller has to know that the summary leaves out, for the MCP tool and the API reference. */
+  readonly details?: string;
   readonly auth: ControlPlaneAuth;
   /**
    * Who else may call an operator's use case once an operator token is set: "workers", which need it
@@ -83,13 +87,18 @@ export const contract = <const C extends UseCaseContract>(
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;
 
+/** An optional text field of a query, and what it does. */
+export const QueryText = (description: string) => Schema.optional(Schema.String).annotate({ description });
+
+export const QueryCursor = QueryText("`nextCursor` of the page before.");
+
 /**
  * A whole-number query field such as `?limit=`: text over HTTP, a number from MCP. SQLite refuses a
  * fractional LIMIT, so the value is rounded down; anything absent, not a number or not positive
  * gives the fallback rather than an error.
  */
-export const QueryWholeNumber = (fallback: number) =>
-  Schema.optional(Schema.Union([Schema.String, Schema.Finite])).pipe(
+export const QueryWholeNumber = (fallback: number, description: string) =>
+  Schema.optional(Schema.Union([Schema.String, Schema.Finite])).annotate({ description: `${description} By default ${fallback}.` }).pipe(
     Schema.decodeTo(Schema.Number, {
       decode: SchemaGetter.transformOptional((raw: Option.Option<string | number | undefined>) => {
         const n = Math.floor(Number(Option.getOrUndefined(raw)));
@@ -100,11 +109,12 @@ export const QueryWholeNumber = (fallback: number) =>
   );
 
 /** A query flag such as `?rootsOnly=true`: set for true, and for the exact text "true". */
-export const QueryFlag = Schema.optional(Schema.Union([Schema.String, Schema.Boolean])).pipe(
-  Schema.decodeTo(Schema.Boolean, {
-    decode: SchemaGetter.transformOptional((raw: Option.Option<string | boolean | undefined>) =>
-      Option.some(String(Option.getOrUndefined(raw)) === "true"),
-    ),
-    encode: SchemaGetter.String(),
-  }),
-);
+export const QueryFlag = (description: string) =>
+  Schema.optional(Schema.Union([Schema.String, Schema.Boolean])).annotate({ description }).pipe(
+    Schema.decodeTo(Schema.Boolean, {
+      decode: SchemaGetter.transformOptional((raw: Option.Option<string | boolean | undefined>) =>
+        Option.some(String(Option.getOrUndefined(raw)) === "true"),
+      ),
+      encode: SchemaGetter.String(),
+    }),
+  );

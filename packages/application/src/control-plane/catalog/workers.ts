@@ -15,7 +15,8 @@ const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
 
 export const listWorkers = contract({
   id: "workers.list",
-  summary: "List every registered worker with its status, its capacity and the runs it holds. Callable by a worker or an operator.",
+  summary: "List every registered worker with its status, its capacity and the runs it holds.",
+  details: "`load` is what the worker last said of its worker queues, processor and GPU, as in its heartbeat, and null when it has said nothing since it started. Shares are from 0 to 1.",
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "GET", path: "/v1/workers" },
@@ -25,6 +26,7 @@ export const listWorkers = contract({
 export const registerWorker = contract({
   id: "workers.register",
   summary: "Register a worker (or refresh its registration) with its host, capabilities and concurrency.",
+  details: "Call it at the start, and again only when a heartbeat answers 404. A worker that carries out typed workflows lists them in `workflows`, each as name@version, and is only offered runs of those.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/register" },
   input: WorkerRegisterInputSchema,
@@ -34,6 +36,7 @@ export const registerWorker = contract({
 export const heartbeatWorker = contract({
   id: "workers.heartbeat",
   summary: "Record a worker's liveness, in-flight count and free resources.",
+  details: "Call it every `[workers] heartbeat_interval_sec` seconds. It answers 404 when the control plane no longer knows the worker, which then registers again.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/heartbeat" },
   input: Schema.Struct({ ...WorkerHeartbeatInputSchema.fields, ...WorkerIdInput.fields }),
@@ -42,8 +45,8 @@ export const heartbeatWorker = contract({
 
 export const renewWorkerLease = contract({
   id: "workers.renewLease",
-  summary:
-    "Extend a worker's lease on the run it is executing; a stale attempt does not renew. The answer carries the granted TTL, the new expiry and whether the run's cancellation was requested.",
+  summary: "Extend a worker's lease on the run it is executing; a stale attempt does not renew.",
+  details: "Without `leaseTtlSec` the lease lasts `[workers] lease_reclaim_ttl_sec` seconds. When `renewed` is false, stop the work at once. When `cancelRequested` is true, stop the step and complete the attempt, which ends the run cancelled.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/renew-lease" },
   input: Schema.Struct({ ...WorkerRenewLeaseInputSchema.fields, ...WorkerIdInput.fields }),
@@ -52,7 +55,7 @@ export const renewWorkerLease = contract({
 
 export const drainWorker = contract({
   id: "workers.drain",
-  summary: "Stop a worker taking new runs; it finishes its in-flight work. Callable by the worker or an operator.",
+  summary: "Stop a worker taking new runs; it finishes its in-flight work.",
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/drain" },
@@ -62,7 +65,7 @@ export const drainWorker = contract({
 
 export const resumeWorker = contract({
   id: "workers.resume",
-  summary: "Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline. Callable by the worker or an operator.",
+  summary: "Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline.",
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/resume" },
@@ -73,6 +76,7 @@ export const resumeWorker = contract({
 export const deregisterWorker = contract({
   id: "workers.deregister",
   summary: "Remove a worker after a graceful shutdown, releasing any runs it still held.",
+  details: "Each run goes back on its queue after the retry backoff, fails for good at the attempt limit, or ends cancelled when somebody asked for that.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/deregister" },
   input: WorkerIdInput,
@@ -82,6 +86,7 @@ export const deregisterWorker = contract({
 export const claimRun = contract({
   id: "workers.claim",
   summary: "Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready.",
+  details: "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `job` is null when no queue with room has such a run, when the worker is full, draining or offline, and once today's billed spend has reached the cap. While `[spend] enforced` is on, `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `passedOver` is what the first run in line needs that the worker registered but left out of `available`: a worker that hears it for long should keep room for that run.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/claim" },
   input: Schema.Struct({ ...WorkerClaimInputSchema.fields, ...WorkerIdInput.fields }),
@@ -91,8 +96,13 @@ export const claimRun = contract({
 export const completeStage = contract({
   id: "workers.complete",
   summary: "Give a claimed run back outside its workflow: the worker stopped the attempt, or could not start it. Reports the failure and any money still owed, and records a span.",
+  details: "A retryable failure puts the run back on its queue while it has attempts left. After `[alerts] andon_consecutive_failures` failures in a row for the same reason an alert is raised, and the queue runs one at a time until a run passes. It never stops by itself.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/complete" },
+  http: {
+    method: "POST",
+    path: "/v1/workers/:workerId/complete",
+    otherStatuses: { 409: "The worker does not hold this attempt, or its lease has run out" },
+  },
   input: Schema.Struct({ ...WorkerCompleteInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
 });

@@ -13,8 +13,13 @@ export const listApprovals = contract({
 export const resolveApproval = contract({
   id: "approvals.resolve",
   summary: "Approve, reject or rewind a gated run, auditing the reviewer's decision.",
+  details: "The note, the tags and the review page's own fields (`data`) are kept as one annotation, and go to the workflow, or to the step the run goes back to.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/approvals/:approvalId/resolve" },
+  http: {
+    method: "POST",
+    path: "/v1/approvals/:approvalId/resolve",
+    otherStatuses: { 409: "The review has an answer already, or its run no longer waits" },
+  },
   input: Schema.Struct({ ...ApprovalResolveInputSchema.fields, approvalId: Schema.String }),
   effects: SPENDS,
 });

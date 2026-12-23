@@ -1,11 +1,11 @@
 /**
  * MCP tools derived from the catalog: one per use case, named after its id, described by its
- * summary and taking its input as a JSON Schema. The transport (apps/control-plane) serves them
+ * summary and notes and taking its input as a JSON Schema. The transport (apps/control-plane) serves them
  * and runs each call through the same path as the HTTP route.
  */
 import { Effect, Option, Schema } from "effect";
 import { ControlPlaneError } from "../schemas";
-import { type ControlPlaneCatalogEntry, controlPlaneCatalog } from "./catalog";
+import { type ControlPlaneCatalogEntry, controlPlaneCatalog, useCaseNotes } from "./catalog";
 
 export interface ControlPlaneMcpTool {
   /** The use case id with dots as underscores, e.g. `schedules_create`. */
@@ -23,12 +23,6 @@ export interface ControlPlaneMcpTool {
     readonly openWorldHint: boolean;
   };
 }
-
-const AUTH_NOTES: Readonly<Record<ControlPlaneCatalogEntry["auth"], string>> = {
-  "worker-bearer": "Needs the worker Bearer token.",
-  "tailscale-operator": "For operators: needs the operator token when the control plane has one.",
-  "signed-webhook": "Checks the HMAC signature in headers over rawBody.",
-};
 
 export const mcpToolName = (useCaseId: string): string => useCaseId.replaceAll(".", "_");
 
@@ -50,16 +44,14 @@ const inputJsonSchema = (entry: ControlPlaneCatalogEntry): ControlPlaneMcpTool["
 };
 
 /** Every catalog entry as an MCP tool. Read-only, destructive and idempotent hints come from its effects. */
-export const deriveControlPlaneMcpTools = (
-  catalog: ReadonlyArray<ControlPlaneCatalogEntry> = controlPlaneCatalog,
-): ReadonlyArray<ControlPlaneMcpTool> =>
-  catalog.map((entry) => {
+export const deriveControlPlaneMcpTools = (): ReadonlyArray<ControlPlaneMcpTool> =>
+  controlPlaneCatalog.map((entry) => {
     const title = `${entry.http.method} ${entry.http.path}`;
     return {
       name: mcpToolName(entry.id),
       useCaseId: entry.id,
       title,
-      description: `${entry.summary}${entry.effects.spends ? " Can start work that costs money." : ""} ${AUTH_NOTES[entry.auth]}`,
+      description: `${entry.summary} ${useCaseNotes(entry)}`,
       inputSchema: inputJsonSchema(entry),
       annotations: {
         title,

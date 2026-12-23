@@ -1,12 +1,12 @@
 import { Schema } from "effect";
 import { AgentMessageCreateInputSchema, AgentStreamItemUpsertInputSchema, SessionCompactInputSchema } from "../schemas-execution";
-import { contract, WRITE } from "./contract";
+import { contract, QueryText, WRITE } from "./contract";
 import { RunIdInput } from "./runs";
 
 const TranscriptQueryInput = Schema.Struct({
   runId: Schema.String,
-  sessionId: Schema.optional(Schema.String),
-  stageId: Schema.optional(Schema.String),
+  sessionId: QueryText("Only those of this agent session."),
+  stageId: QueryText("Only those of this step."),
 });
 
 export const listRunMessages = contract({
@@ -37,6 +37,7 @@ export const listRunStreamItems = contract({
 export const recordRunStreamItem = contract({
   id: "transcripts.recordStreamItem",
   summary: "Create or update a live agent stream item, appending a text delta when asked.",
+  details: "The workbench shows it at once.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/stream-events" },
   input: Schema.Struct({ ...AgentStreamItemUpsertInputSchema.fields, ...RunIdInput.fields }),

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { AnnotationVerdictSchema } from "@factorify/sdk/protocol";
 import { AnnotationCreateInputSchema } from "../schemas";
-import { contract, QueryWholeNumber, WRITE } from "./contract";
+import { contract, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
 
 export const listAnnotations = contract({
   id: "annotations.list",
@@ -9,17 +9,15 @@ export const listAnnotations = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/annotations" },
   input: Schema.Struct({
-    factoryId: Schema.optional(Schema.String),
-    runId: Schema.optional(Schema.String),
-    verdict: Schema.optional(AnnotationVerdictSchema),
-    reviewer: Schema.optional(Schema.String),
-    /** The name of the review it was given at. */
-    review: Schema.optional(Schema.String),
-    tag: Schema.optional(Schema.String),
-    /** Text in the note, a tag, the review page's own fields, or the run's title or id. */
-    search: Schema.optional(Schema.String),
-    cursor: Schema.optional(Schema.String),
-    limit: QueryWholeNumber(50),
+    factoryId: QueryText("Only those of this factory."),
+    runId: QueryText("Only those of this run."),
+    verdict: Schema.optional(AnnotationVerdictSchema).annotate({ description: `Only this verdict: ${AnnotationVerdictSchema.literals.join(", ")}.` }),
+    reviewer: QueryText("Only those by this reviewer."),
+    review: QueryText("Only those given at the review of this name."),
+    tag: QueryText("Only those with this tag."),
+    search: QueryText("Text in the note, a tag, the review page's own fields, or the run's title or id."),
+    cursor: QueryCursor,
+    limit: QueryWholeNumber(50, "How many, up to 200."),
   }),
 });
 

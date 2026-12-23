@@ -68,6 +68,21 @@ export const controlPlaneCatalog: ReadonlyArray<ControlPlaneCatalogEntry> = cont
   effects: contract.effects ?? READ,
 }));
 
+const ACCESS: Readonly<Record<ControlPlaneCatalogEntry["auth"], string>> = {
+  "worker-bearer": "Needs the worker Bearer token.",
+  "tailscale-operator": "For operators: needs the operator token when the control plane has one.",
+  "signed-webhook": "Checks the trigger's HMAC signature over the exact body sent.",
+};
+
+/** What to know before calling an operation, after its summary: its details, whether it may spend, and who may call it. */
+export const useCaseNotes = ({ details, effects, auth, alsoFor }: Pick<ControlPlaneCatalogEntry, "details" | "effects" | "auth" | "alsoFor">): string =>
+  [
+    ...(details === undefined ? [] : [details]),
+    ...(effects.spends ? ["Can start work that costs money."] : []),
+    alsoFor === "anyone" ? "Anyone may call it, without a token." : ACCESS[auth],
+    ...(alsoFor === "workers" ? ["Workers may call it too, with their own token."] : []),
+  ].join(" ");
+
 /** The entry for an id, or undefined when the catalog holds no such use case. */
 export const findCatalogEntry = (id: string): ControlPlaneCatalogEntry | undefined =>
   controlPlaneCatalog.find((entry) => entry.id === id);

@@ -44,6 +44,7 @@ export const createWebhook = contract({
 export const ingestWebhook = contract({
   id: "webhooks.ingest",
   summary: "Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run.",
+  details: "A body counts once. To send the same one again, sign `<delivery id>.<body>`.",
   auth: "signed-webhook",
   http: {
     method: "POST",
@@ -51,6 +52,7 @@ export const ingestWebhook = contract({
     rawBodyField: "rawBody",
     headersField: "headers",
     status: (result: { readonly status: WebhookDeliveryStatus }) => DELIVERY_HTTP_STATUS[result.status],
+    otherStatuses: { 201: "A run was queued", 401: "The signature does not match", 409: "The trigger is turned off" },
   },
   input: Schema.Struct({
     ...TriggerIdInput.fields,

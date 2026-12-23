@@ -7,7 +7,7 @@ const ScheduleIdInput = Schema.Struct({ scheduleId: Schema.String });
 
 export const listSchedules = contract({
   id: "schedules.list",
-  summary: "List every schedule, with the cron presets the editor offers.",
+  summary: "List every schedule with its next times, and the cron presets the editor offers.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/schedules" },
   input: Schema.Struct({}),
@@ -16,6 +16,7 @@ export const listSchedules = contract({
 export const createSchedule = contract({
   id: "schedules.create",
   summary: "Create a schedule that enqueues runs for a factory on a cron expression.",
+  details: "`overlapPolicy` says what happens when earlier runs of it are still open: skip this time (the default), allow both, buffer_one to start once they have ended, or cancel_other to cancel them first.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/schedules", successStatus: 201 },
   input: ScheduleCreateInputSchema,
@@ -24,7 +25,8 @@ export const createSchedule = contract({
 
 export const triggerSchedule = contract({
   id: "schedules.trigger",
-  summary: "Fire a schedule now, outside its cron times, honouring its overlap policy.",
+  summary: "Fire a schedule now, outside its cron times and whatever its overlap policy says.",
+  details: "Runs still under way are neither waited for nor cancelled. The next cron time stays as it is.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/schedules/:scheduleId/trigger" },
   input: ScheduleIdInput,

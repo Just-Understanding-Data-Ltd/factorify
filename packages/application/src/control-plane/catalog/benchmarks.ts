@@ -49,6 +49,7 @@ export const addBenchmarkCase = contract({
     method: "POST",
     path: "/v1/benchmarks/:suiteId/cases",
     status: ({ createdNew }: { readonly createdNew: boolean }) => (createdNew ? 201 : 200),
+    otherStatuses: { 201: "The run is a new case of the suite" },
   },
   input: Schema.Struct({ ...SuiteIdInput.fields, runId: Schema.String }),
   effects: WRITE,

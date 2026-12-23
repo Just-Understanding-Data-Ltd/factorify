@@ -19,16 +19,7 @@ describe("control-plane catalog", () => {
       const entry = findCatalogEntry(useCase.id);
       expect(entry, useCase.id).toBeDefined();
       if (entry === undefined) continue;
-      expect({ ...entry, input: undefined }).toEqual({
-        id: useCase.id,
-        area: useCase.area,
-        summary: useCase.summary,
-        auth: useCase.auth,
-        ...(useCase.alsoFor ? { alsoFor: useCase.alsoFor } : {}),
-        http: useCase.http,
-        effects: useCase.effects,
-        input: undefined,
-      });
+      expect(useCase).toMatchObject({ ...entry, input: useCase.input });
       // One definition: the server spreads the very same route object.
       expect(entry.http).toBe(useCase.http);
     }

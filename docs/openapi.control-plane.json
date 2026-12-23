@@ -9434,7 +9434,7 @@
         "tags": [
           "Workers"
         ],
-        "summary": "Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline. Callable by the worker or an operator.",
+        "summary": "Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline.",
         "description": "For operators: needs the operator token when the control plane has one.",
         "security": [
           {
@@ -9809,7 +9809,7 @@
         "tags": [
           "Providers"
         ],
-        "summary": "Give a worker a provider's decrypted credentials. Only a worker holding the bearer token may call it.",
+        "summary": "Give a worker a provider's decrypted credentials.",
         "description": "Needs the worker Bearer token.",
         "security": [
           {

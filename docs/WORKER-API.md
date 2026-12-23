@@ -82,7 +82,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/workers/{workerId}/deregister` | worker | Sign the worker off and give its runs back at once |
 | `PUT /v1/workers/{workerId}/runs/{runId}/files/{name}` | worker | Send a finished file of a run the worker holds |
 | `GET /v1/workers/{workerId}/runs/{runId}/published-file` | worker | Read a published file by the file:// address a step was given |
-| `POST /v1/workers/{workerId}/resume` | operator | Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline. Callable by the worker or an operator |
+| `POST /v1/workers/{workerId}/resume` | operator | Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline |
 | `POST /v1/workers/{workerId}/open-run` | worker | Read what a worker needs to carry out the typed workflow of a run it claimed: its input, and every entry already finished |
 | `POST /v1/workers/{workerId}/start-step` | worker | Start a step of a typed workflow: do the work, take the outcome it already has, or stop because the run is being cancelled |
 | `POST /v1/workers/{workerId}/finish-step` | worker | Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left |
@@ -177,7 +177,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 
 | Route | Auth | |
 | --- | --- | --- |
-| `POST /v1/workers/credentials/resolve` | worker | Give a worker a provider's decrypted credentials. Only a worker holding the bearer token may call it |
+| `POST /v1/workers/credentials/resolve` | worker | Give a worker a provider's decrypted credentials |
 | `POST /v1/workers/oauth/poll` | worker | Hand a worker the sign-in flows waiting for it, the codes operators have submitted, and the enabled providers |
 | `POST /v1/workers/oauth/update` | worker | Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider |
 | `GET /v1/providers` | operator | List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint |

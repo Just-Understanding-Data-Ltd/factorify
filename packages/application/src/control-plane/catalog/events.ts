@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { FactoryEventEnvelopeSchema } from "@domains/factory-runs/api";
-import { contract, QueryWholeNumber, WRITE } from "./contract";
+import { contract, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
 
 export const eventSchema = contract({
   id: "events.schema",
@@ -16,18 +16,19 @@ export const eventLog = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/events/log" },
   input: Schema.Struct({
-    eventType: Schema.optional(Schema.String),
-    runId: Schema.optional(Schema.String),
-    factoryId: Schema.optional(Schema.String),
-    workerId: Schema.optional(Schema.String),
-    cursor: Schema.optional(Schema.String),
-    limit: QueryWholeNumber(50),
+    eventType: QueryText("Only this type, or several with commas, such as run_created,run_passed."),
+    runId: QueryText("Only those of this run."),
+    factoryId: QueryText("Only those of this factory."),
+    workerId: QueryText("Only those of this worker."),
+    cursor: QueryCursor,
+    limit: QueryWholeNumber(50, "How many, up to 200."),
   }),
 });
 
 export const ingestEvent = contract({
   id: "events.ingest",
   summary: "Record an instrumentation event from a worker, the CLI or the workbench.",
+  details: "The sources `studio-worker` and `cli` need the worker token. The workbench may only report its own ui_* events, and nobody may report what the control plane itself did.",
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/events/ingest", successStatus: 201 },

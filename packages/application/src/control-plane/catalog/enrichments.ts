@@ -13,7 +13,8 @@ export const listRunEnrichments = contract({
 
 export const upsertRunEnrichment = contract({
   id: "enrichments.upsert",
-  summary: "Record an enricher's output for a run; the same enricher and artifact is served from cache.",
+  summary: "Record what an enricher found out about a run, such as tags, a transcript or an embedding.",
+  details: "It is kept by run, enricher, artifact and schema version. Sending it again changes only the fields that are given, and answers `cached` true.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/enrichments", successStatus: 201 },
   input: Schema.Struct({ ...EnrichmentUpsertInputSchema.fields, ...RunIdInput.fields }),

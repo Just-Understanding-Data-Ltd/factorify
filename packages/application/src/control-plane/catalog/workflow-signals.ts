@@ -14,8 +14,13 @@ export const listRunSignals = contract({
 export const sendRunSignal = contract({
   id: "signals.send",
   summary: "Send a named signal to a run, waking a waiting step or buffering it until one awaits.",
+  details: "The signal human_approval, or human_approval:<gateId>, answers a review that waits, as approvals.resolve does. A retry with the same `requestId` answers with the first signal and changes nothing.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/runs/:runId/signals" },
+  http: {
+    method: "POST",
+    path: "/v1/runs/:runId/signals",
+    otherStatuses: { 409: "The run has ended, or no review waits for the decision" },
+  },
   input: Schema.Struct({ ...SendWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
   effects: SPENDS,
 });

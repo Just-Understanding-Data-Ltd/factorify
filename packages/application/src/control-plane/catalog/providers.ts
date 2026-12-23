@@ -11,7 +11,7 @@ const ProviderFlowInput = Schema.Struct({ ...ProviderIdInput.fields, flowId: Sch
 
 export const resolveWorkerCredentials = contract({
   id: "providers.resolveCredentials",
-  summary: "Give a worker a provider's decrypted credentials. Only a worker holding the bearer token may call it.",
+  summary: "Give a worker a provider's decrypted credentials.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/credentials/resolve" },
   input: ProviderIdInput,
