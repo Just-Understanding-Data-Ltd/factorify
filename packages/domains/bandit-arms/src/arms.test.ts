@@ -41,9 +41,20 @@ describe("arms", () => {
       factory_id: "news", slug: "bold", status: "candidate", parent_arm_id: null, optimizer: "operator", config_json: `{"tone":"kühn"}`,
       trials: 0, successes: 0, reward_sum: 0, total_cost_millicents: 0, proposal_json: null,
     });
-    expect(await run(arms.create({ factoryId: "news", slug: "bold", status: "active", configJson: "{}", parentArmId: "base", optimizer: "mipro" }))).toMatchObject({
+    expect(await run(arms.create({ factoryId: "news", slug: "brave", status: "active", configJson: "{}", parentArmId: "base", optimizer: "mipro" }))).toMatchObject({
       status: "active", parent_arm_id: "base", optimizer: "mipro",
     });
+  });
+
+  // A run may name its arm, and would get one of the two.
+  it("are refused a name that finds another arm of their factory", async () => {
+    const { arms } = setup({ id: "arm_1", slug: "bold", status: "retired" }, { id: "arm_2", slug: "calm", factory_id: "sport" });
+    const make = (slug: string) => arms.create({ factoryId: "news", slug, status: "active", configJson: "{}" });
+    for (const taken of ["bold", "arm_1"]) {
+      expect(await failureOf(make(taken))).toMatchObject({ code: "conflict", message: `Factory "news" already has an arm "${taken}". Give the new one another name` });
+    }
+    expect(await run(make("calm"))).toMatchObject({ slug: "calm" });
+    expect(await run(arms.list("news"))).toHaveLength(2);
   });
 
   it("are found by the id or the slug that a run of their factory has, and by no other factory's", async () => {

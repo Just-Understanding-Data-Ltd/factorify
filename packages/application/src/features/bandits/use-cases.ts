@@ -95,9 +95,6 @@ export const createBanditArm = useCase({
         optimizer: input.optimizer ?? "operator-typed-payload",
         configJson,
       });
-      if (!arm) {
-        return yield* refuse("db_error", "Failed to persist new bandit arm");
-      }
       yield* deps.auditLog.record({
         actor: "operator",
         action: "bandit.arm_created",

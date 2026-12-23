@@ -68,6 +68,7 @@ export const listBandits = contract({
 export const createBanditArm = contract({
   id: "bandits.createArm",
   summary: "Create a bandit arm from an operator-typed config, stamped with its role and config hash.",
+  details: "409 when the factory has an arm of that name already: a run may name its arm.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/arms", successStatus: 201 },
   input: BanditArmCreateInputSchema,

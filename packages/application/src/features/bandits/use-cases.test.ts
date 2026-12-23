@@ -67,9 +67,11 @@ describe("bandit use cases", () => {
       }),
     );
     addStagesFactory(db, "old");
+    let named = 0;
     const create = (settings: object, factoryId = "articles") => {
       const configJson = JSON.stringify(settings);
-      return run(createBanditArm.run(deps, arm(factoryId, "a", configJson)).pipe(Effect.match({ onSuccess: () => "created", onFailure: ({ code, message }) => `${code}: ${message}` })));
+      named += 1;
+      return run(createBanditArm.run(deps, arm(factoryId, `arm-${named}`, configJson)).pipe(Effect.match({ onSuccess: () => "created", onFailure: ({ code, message }) => `${code}: ${message}` })));
     };
     const writer = (settings: object) => create({ agents: { writer: settings } });
 

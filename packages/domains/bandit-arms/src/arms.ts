@@ -1,7 +1,7 @@
 /** A factory's arms, for whoever looks after them: list, add, switch on or off, and let old trials count for less. */
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse } from "@factorify/runtime";
 import type { TwoLevelArmState } from "./arm-schema";
 import { armNamed, setArmStatus } from "./run-arm";
 import { banditArms } from "./schema";
@@ -32,6 +32,7 @@ export const makeArms = (db: ControlPlaneSqlite) => ({
   find: (factoryId: string, armRef: string): Effect.Effect<BanditArmRow | undefined, ControlPlaneError> =>
     attempt("get", () => db.select().from(banditArms).where(armNamed(factoryId, armRef)).get()),
 
+  /** A run may name its arm, so a name that finds another arm of the factory is refused. */
   create: (arm: {
     readonly factoryId: string;
     readonly slug: string;
@@ -39,25 +40,26 @@ export const makeArms = (db: ControlPlaneSqlite) => ({
     readonly parentArmId?: string;
     readonly optimizer?: string;
     readonly configJson: string;
-  }): Effect.Effect<BanditArmRow | undefined, ControlPlaneError> =>
-    Effect.gen(function* () {
-      const id = newId("arm");
-      yield* attempt("run", () =>
-        db
-          .insert(banditArms)
-          .values({
-            id,
-            factory_id: arm.factoryId,
-            slug: arm.slug,
-            status: arm.status,
-            parent_arm_id: arm.parentArmId ?? null,
-            optimizer: arm.optimizer ?? "operator",
-            config_json: arm.configJson,
-            updated_at: new Date().toISOString(),
-          })
-          .run(),
-      );
-      return yield* attempt("get", () => db.select().from(banditArms).where(eq(banditArms.id, id)).get());
+  }): Effect.Effect<BanditArmRow, ControlPlaneError> =>
+    inTransaction(db, (tx) => {
+      const { factoryId, slug } = arm;
+      if (tx.select({ id: banditArms.id }).from(banditArms).where(armNamed(factoryId, slug)).get()) {
+        return refuse("conflict", `Factory "${factoryId}" already has an arm "${slug}". Give the new one another name`);
+      }
+      return tx
+        .insert(banditArms)
+        .values({
+          id: newId("arm"),
+          factory_id: factoryId,
+          slug,
+          status: arm.status,
+          parent_arm_id: arm.parentArmId ?? null,
+          optimizer: arm.optimizer ?? "operator",
+          config_json: arm.configJson,
+          updated_at: new Date().toISOString(),
+        })
+        .returning()
+        .get();
     }),
 
   /** Whether there is such an arm. */
