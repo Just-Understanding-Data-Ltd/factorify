@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { makeBackupRunner } from "./backup";
-import { openSqliteDb } from "./db/sqlite";
-import { addQueue, openUseCaseTestDeps } from "./use-cases/testing";
+import { addQueue, openTestDb, openUseCaseTestDeps } from "./use-cases/testing";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,14 +29,12 @@ it("puts a copy of the database in R2 that opens, with more time the larger it i
 
   const copy = join(tempDir(), "copy.db");
   writeFileSync(copy, must(r2.objects.get(r2Key ?? ""), "the stored copy"));
-  const restored = await run(openSqliteDb(copy));
+  const restored = await run(openTestDb(copy));
   expect(restored.raw.prepare("SELECT id FROM queues WHERE id = 'kept-in-the-copy'").get()).toBeDefined();
-  await run(restored.close());
-  await run(db.close());
 });
 
 it("counts only the old copies that it could delete", async () => {
-  const { r2, db, backup } = await setup();
+  const { r2, backup } = await setup();
   const listed = Array.from({ length: 31 }, (_, i) => `2026-01-${String(i + 1).padStart(2, "0")}`).flatMap((day) =>
     ["08", "09"].map((hour) => `<Contents><Key>backups/sqlite/factorify-${day}T${hour}.db</Key><LastModified>${day}T${hour}:00:00Z</LastModified></Contents>`),
   );
@@ -49,5 +46,4 @@ it("counts only the old copies that it could delete", async () => {
   const { prunedCount } = await run(backup("test"));
   expect(deletes()).toBeGreaterThan(1);
   expect(prunedCount).toBe(deletes() - 1);
-  await run(db.close());
 });

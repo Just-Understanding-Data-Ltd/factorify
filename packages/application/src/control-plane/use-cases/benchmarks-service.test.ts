@@ -52,7 +52,6 @@ describe("benchmarks service", () => {
       [newer.id, 0, 0, null],
       [older.id, 0, 2, "arm-new"],
     ]);
-    db.raw.close();
   });
 
   it("reads a suite with its cases and its 15 latest comparisons decoded", async () => {
@@ -82,11 +81,10 @@ describe("benchmarks service", () => {
     expect(detail?.runs).toHaveLength(15);
     expect(detail?.runs[0]).toMatchObject({ armIds: ["arm-15"], matrix: emptyMatrix, startedAt: "2026-01-16" });
     expect(await Effect.runPromise(benchmarks.getSuiteDetail("missing"))).toBeNull();
-    db.raw.close();
   });
 
   it("freezes a run's input, verdict and score, creating the factory suite for `auto` once", async () => {
-    const { db, benchmarks } = await setup();
+    const { benchmarks } = await setup();
     const first = await Effect.runPromise(benchmarks.addRunToBenchmark({ suiteId: "auto", runId: "run-a" }));
     expect(first?.createdNew).toBe(true);
     expect(first?.suite).toMatchObject({
@@ -115,11 +113,10 @@ describe("benchmarks service", () => {
     const other = await Effect.runPromise(benchmarks.addRunToBenchmark({ suiteId: "auto", runId: "run-b" }));
     expect(other?.suite).toMatchObject({ factory_id: "fac-b", baseline_arm_id: null });
     expect(await Effect.runPromise(benchmarks.addRunToBenchmark({ suiteId: "nope", runId: "run-a" }))).toBeNull();
-    db.raw.close();
   });
 
   it("refuses a run from another factory than the suite's", async () => {
-    const { db, benchmarks } = await setup();
+    const { benchmarks } = await setup();
     const suite = await Effect.runPromise(benchmarks.createSuite({ name: " A ", factoryId: "fac-a" }));
     expect(suite).toMatchObject({ name: "A", description: "", baseline_arm_id: null });
     const error = await failureOf(benchmarks.addRunToBenchmark({ suiteId: suite.id, runId: "run-b" }));
@@ -127,7 +124,6 @@ describe("benchmarks service", () => {
       code: "bad_request",
       message: `Run run-b is from factory fac-b; suite ${suite.id} benchmarks fac-a`,
     });
-    db.raw.close();
   });
 
   it("compares the factory's first four arms by default without touching the live bandit", async () => {
@@ -146,7 +142,6 @@ describe("benchmarks service", () => {
     const detail = await Effect.runPromise(benchmarks.getSuiteDetail(suiteId));
     expect(detail?.runs.map((r) => r.armIds)).toContainEqual(["arm-a3", "arm-a1", "arm-a5", "arm-a2"]);
     expect(await Effect.runPromise(benchmarks.runSuiteReplay({ suiteId: "missing" }))).toBeNull();
-    db.raw.close();
   });
 
   it("gives an arm without results no score, lists it as untried and never makes it the winner", async () => {
@@ -160,7 +155,6 @@ describe("benchmarks service", () => {
 
     const untried = await Effect.runPromise(benchmarks.runSuiteReplay({ suiteId, armIds: ["arm-b"] }));
     expect(untried?.matrix).toEqual({ baselineArmId: null, winnerArmId: null, armSummaries: [], cells: [], untriedArms: ["b"] });
-    db.raw.close();
   });
 
   it("still reads a comparison stored with costs and durations", async () => {
@@ -178,7 +172,6 @@ describe("benchmarks service", () => {
     db.orm.insert(benchmarkRuns).values(createBenchmarkRunsFactory({ suite_id: suite.id, arm_ids_json: "[]", results_json: JSON.stringify(matrix) })).run();
     const detail = await Effect.runPromise(benchmarks.getSuiteDetail(suite.id));
     expect(detail?.runs[0]?.matrix).toEqual({ ...matrix, armSummaries: [summary], cells: [cell] });
-    db.raw.close();
   });
 
   it("promotes only an existing arm of the suite's own factory, making it the baseline", async () => {
@@ -198,7 +191,6 @@ describe("benchmarks service", () => {
     expect(statusOf("arm-a2")).toBe("active");
     const [listed] = await Effect.runPromise(benchmarks.listSuites());
     expect(listed?.baseline_arm_id).toBe("arm-a2");
-    db.raw.close();
   });
 
   it("deletes a suite with its cases and comparisons, and removes one case", async () => {
@@ -217,6 +209,5 @@ describe("benchmarks service", () => {
     const left = (table: string) => db.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.["n"];
     expect([left("benchmark_suites"), left("benchmark_cases"), left("benchmark_runs")]).toEqual([0, 0, 0]);
     expect(await Effect.runPromise(benchmarks.deleteSuite(suiteId))).toBe(false);
-    db.raw.close();
   });
 });

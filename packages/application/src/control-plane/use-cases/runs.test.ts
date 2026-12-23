@@ -24,7 +24,7 @@ const setup = () => run(openQueuedRunTestDeps("run_root"));
 
 describe("run use cases", () => {
   it("answers 404 for a missing run before it validates the body", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     const invalidBody = { signalName: 1 };
     expect(sendRunSignal.precondition).toBe(runMustExist);
     const missing = await failureOf(runMustExist(deps, { runId: "run_missing", ...invalidBody }));
@@ -32,7 +32,6 @@ describe("run use cases", () => {
     await run(runMustExist(deps, { runId: "run_root", ...invalidBody }));
     const invalid = await failureOf(decodeUseCaseInput(sendRunSignal.id, sendRunSignal.input, { runId: "run_root", ...invalidBody }));
     expect(invalid.code).toBe("bad_request");
-    db.raw.close();
   });
 
   it("shows a child run and its activity in the run's hierarchy, grouped by stage", async () => {
@@ -61,11 +60,10 @@ describe("run use cases", () => {
 
     const detail = await run(getRun.run(deps, { runId: "run_child" }));
     expect(detail.run.id).toBe("run_child");
-    db.raw.close();
   });
 
   it("narrows the transcript to one session, from any surface", async () => {
-    const { db, deps, events } = await setup();
+    const { deps, events } = await setup();
     for (const sessionId of ["s1", "s2"]) {
       await run(
         recordRunMessage.run(deps, { runId: "run_root", sessionId, stageId: "generate", role: "assistant", contentText: sessionId }),
@@ -79,11 +77,10 @@ describe("run use cases", () => {
     expect(events.filter((e) => e.type === "run.message")).toHaveLength(2);
     const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", sessionId: "s2", eventLimit: 500 }));
     expect(hierarchy.agentThread.map((m) => m.content_text)).toEqual(["s2"]);
-    db.raw.close();
   });
 
   it("appends a streamed text delta to the item it continues", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     const item = { runId: "run_root", itemId: "itm_1", sessionId: "s1", stageId: "generate", itemType: "message_delta" } as const;
     await run(recordRunStreamItem.run(deps, { ...item, detailText: "Analysing " }));
     const appended = await run(
@@ -92,11 +89,10 @@ describe("run use cases", () => {
     expect(appended.item.detail_text).toBe("Analysing pacing.");
     const listed = await run(listRunStreamItems.run(deps, { runId: "run_root", stageId: "generate" }));
     expect(listed.items.map((i) => i.id)).toEqual(["itm_1"]);
-    db.raw.close();
   });
 
   it("keeps a signal sent before the workflow waits for it, and audits the send", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     const sent = await run(
       sendRunSignal.run(deps, { runId: "run_root", signalName: "override_params", payloadJson: "{}" }),
     );
@@ -104,11 +100,10 @@ describe("run use cases", () => {
     expect(sent.signal.status).toBe("delivered");
     const audit = await run(deps.auditLog.page({ limit: 10 }));
     expect(audit.map((entry) => entry.action)).toContain("workflow.signal.sent");
-    db.raw.close();
   });
 
   it("checks the run exists before storing an upload, then records and lists the attachment", async () => {
-    const { db, deps: all } = await setup();
+    const { deps: all } = await setup();
     const deps = { ...all, artifactsRoot: tempDir() };
     let reads = 0;
     const read = Effect.sync(() => {
@@ -139,7 +134,6 @@ describe("run use cases", () => {
     expect(readFileSync(attachment.uri.slice("file://".length), "utf8")).toBe("png");
     const listed = await run(listRunAttachments.run(deps, { runId: "run_root" }));
     expect(listed.attachments.map((a) => a.mediaUrl)).toEqual([attachment.mediaUrl]);
-    db.raw.close();
   });
 
   it("sends every column that is on record of a run, whatever an old row holds, but never the token that answers a wait", async () => {
@@ -162,12 +156,10 @@ describe("run use cases", () => {
       answers.push((await run(execute(deps, id, input))).output);
     }
     expect(JSON.stringify(answers)).not.toContain("deferred_token");
-    db.raw.close();
   });
 
   it("answers not_found when resuming a run that does not exist", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     expect((await failureOf(resumeRun.run(deps, { runId: "run_missing", fromStage: "generate" }))).code).toBe("not_found");
-    db.raw.close();
   });
 });

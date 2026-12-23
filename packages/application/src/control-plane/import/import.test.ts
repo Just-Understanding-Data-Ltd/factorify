@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { storedRowWriter } from "@domains/factory-runs";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
-import { failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
+import { closeWithTest, failureOf, fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "../artifacts";
 import { SCHEMA_VERSION } from "../db/migrations";
 import { controlPlaneSchema } from "../db/schema";
@@ -78,11 +78,11 @@ const twoControlPlanes = async <A, E>(alsoThere?: (t: WorkflowTest) => Effect.Ef
   await run(fill(other.t, "theirs"));
   if (alsoThere) await run(alsoThere(other.t));
   const files = other.t.deps.artifactsRoot;
-  other.t.close();
+  other.t.db.raw.close();
   const ours = await openAt(join(root, "ours"));
   await run(fill(ours.t, "ours"));
   const { artifactsRoot } = ours.t.deps;
-  ours.t.close();
+  ours.t.db.raw.close();
   later(HOUR);
 
   const input: ImportInput = { from: other.dbPath, files, dbPath: ours.dbPath, artifactsRoot, apply: false };
@@ -96,6 +96,13 @@ const twoControlPlanes = async <A, E>(alsoThere?: (t: WorkflowTest) => Effect.Ef
       return { ...t, deps: { ...t.deps, artifactsRoot } };
     },
   };
+};
+
+/** Runs SQL on a database that nobody has open. */
+const change = (path: string, sql: string): void => {
+  const raw = new DatabaseSync(path);
+  raw.exec(sql);
+  raw.close();
 };
 
 /** Every row of a database, by table, in the order they were written. */
@@ -248,7 +255,6 @@ describe("bringing the work of another control plane into this one", () => {
         expect(t.runRow("theirs-sleeping").status).toBe("queued");
       }),
     );
-    t.close();
   });
 
   // @spec INV-DUR-044
@@ -265,7 +271,7 @@ describe("bringing the work of another control plane into this one", () => {
     const key = "runs/theirs-passed/attempt-1/film.mp4";
     expect(r2.objects.get(key)?.toString()).toBe("the film of theirs");
     expect((await run(locateRunArtifact(deps, "theirs-passed", "film.mp4"))).source).toMatchObject({ kind: "r2", key });
-    t.close();
+    t.db.raw.close();
     expect(await run(bring({ r2Bucket: fakeR2Config.bucket }))).toMatchObject({ done: false, files: { copy: [] } });
     expect(existsSync(join(input.artifactsRoot, "theirs-passed", "attempt-1", "film.mp4"))).toBe(false);
   });
@@ -281,9 +287,7 @@ describe("bringing the work of another control plane into this one", () => {
   // @spec INV-DUR-041
   it("refuses a row of a run it would take when another row has its id here", async () => {
     const { input, bring } = await twoControlPlanes();
-    const ours = new DatabaseSync(input.dbPath);
-    ours.exec(`UPDATE artifacts SET id = '${String(rows(input.from, "artifacts")[0]?.["id"])}' WHERE id = '${String(rows(input.dbPath, "artifacts")[0]?.["id"])}'`);
-    ours.close();
+    change(input.dbPath, `UPDATE artifacts SET id = '${String(rows(input.from, "artifacts")[0]?.["id"])}' WHERE id = '${String(rows(input.dbPath, "artifacts")[0]?.["id"])}'`);
     const before = rowsOf(input.dbPath);
     const { problems, done } = await run(bring());
     expect({ problems, done }).toEqual({ problems: [`1 row of artifacts have the id of another row here: ${String(before.get("artifacts")?.[0]?.["id"])}.`], done: false });
@@ -304,11 +308,9 @@ describe("bringing the work of another control plane into this one", () => {
   // @spec INV-DUR-041, INV-DUR-043
   it("takes what belongs to no run once, and gives a run that is here nothing of the other's", async () => {
     const { input, bring } = await twoControlPlanes();
-    const theirs = new DatabaseSync(input.from);
     for (const [id, runId] of [["no-run", "NULL"], ["run-gone", "'gone'"], ["run-of-ours", "'ours-passed'"]]) {
-      theirs.exec(`INSERT INTO spend_entries (id, run_id, provider_id, cost_kind, millicents, created_at) VALUES ('${id}', ${runId}, 'p', 'billed', 5, '2026-06-01')`);
+      change(input.from, `INSERT INTO spend_entries (id, run_id, provider_id, cost_kind, millicents, created_at) VALUES ('${id}', ${runId}, 'p', 'billed', 5, '2026-06-01')`);
     }
-    theirs.close();
     for (const once of [true, false]) {
       expect(await run(bring())).toMatchObject({ problems: [], done: once });
       expect(rows(input.dbPath, "spend_entries").map(({ id }) => id)).toEqual(["no-run", "run-gone"]);
@@ -319,7 +321,7 @@ describe("bringing the work of another control plane into this one", () => {
     const { input, bring, start } = await twoControlPlanes();
     const running = await start();
     expect(await failureOf(bring())).toMatchObject({ code: "conflict", message: `Another program has ${input.dbPath} open. Stop this control plane first.` });
-    running.close();
+    running.db.raw.close();
     expect(await run(bring())).toMatchObject({ done: true });
   });
 
@@ -351,12 +353,8 @@ describe("bringing the work of another control plane into this one", () => {
   it("leaves the database as it was when a row cannot be written", async () => {
     const { input, bring } = await twoControlPlanes();
     // Two entries of a journal cannot have one key, and nothing looks for that before.
-    const ours = new DatabaseSync(input.dbPath);
-    ours.exec("UPDATE workflow_journal SET idempotency_key = 'theirs-waiting' WHERE run_id = 'ours-waiting' AND activity_name = 'ok'");
-    ours.close();
-    const theirs = new DatabaseSync(input.from);
-    theirs.exec("UPDATE workflow_journal SET idempotency_key = 'theirs-waiting' WHERE run_id = 'theirs-waiting' AND activity_name = 'ok'");
-    theirs.close();
+    change(input.dbPath, "UPDATE workflow_journal SET idempotency_key = 'theirs-waiting' WHERE run_id = 'ours-waiting' AND activity_name = 'ok'");
+    change(input.from, "UPDATE workflow_journal SET idempotency_key = 'theirs-waiting' WHERE run_id = 'theirs-waiting' AND activity_name = 'ok'");
     const before = rowsOf(input.dbPath);
     expect(await failureOf(bring())).toMatchObject({ code: "conflict" });
     for (const table of ["factory_runs", "workflow_journal", "artifacts", "bandit_arms"]) expect(rows(input.dbPath, table), table).toEqual(before.get(table));
@@ -380,7 +378,6 @@ describe("bringing the work of another control plane into this one", () => {
     expect(rows(input.dbPath, "factory_runs")).toEqual(before.get("factory_runs"));
     const t = await start();
     expect((await run(locateRunArtifact(t.deps, "theirs-passed", "film.mp4"))).source).toMatchObject({ kind: "local", size: 18 });
-    t.close();
   });
 });
 
@@ -422,9 +419,7 @@ describe("what has a name", () => {
   it("names a factory's review settings only when somebody changed them there", async () => {
     const { input, look } = await twoControlPlanes();
     const differAfter = async (sql: string) => {
-      const theirs = new DatabaseSync(input.from);
-      theirs.exec(sql);
-      theirs.close();
+      change(input.from, sql);
       return (await look()).tables.flatMap(({ decision, differ }) => differ.map((key) => `${getTableName(decision.table)} ${key}`));
     };
     // As an older version wrote them by itself for every factory.
@@ -436,13 +431,9 @@ describe("what has a name", () => {
   it("adds what an arm counted there to ours, once", async () => {
     const both = await twoControlPlanes();
     const arm = () => rows(both.input.dbPath, "bandit_arms").map(({ trials, successes, reward_sum }) => ({ trials, successes, reward_sum }));
-    const theirs = new DatabaseSync(both.input.from);
     // Its runs name the arm, and drift has taken a fifth of what it had.
-    theirs.exec("UPDATE bandit_arms SET trials = 4, successes = 3, reward_sum = 2.5; UPDATE factory_runs SET arm_id = 'one' WHERE status = 'passed'");
-    theirs.close();
-    const ours = new DatabaseSync(both.input.dbPath);
-    ours.exec("UPDATE bandit_arms SET trials = 10, successes = 5, reward_sum = 4.5");
-    ours.close();
+    change(both.input.from, "UPDATE bandit_arms SET trials = 4, successes = 3, reward_sum = 2.5; UPDATE factory_runs SET arm_id = 'one' WHERE status = 'passed'");
+    change(both.input.dbPath, "UPDATE bandit_arms SET trials = 10, successes = 5, reward_sum = 4.5");
     expect(await run(both.bring())).toMatchObject({ evidence: [{ armId: "arm-1", evidence: { trials: 4, successes: 3, rewardSum: 2.5 } }] });
     expect(arm()).toEqual([{ trials: 14, successes: 8, reward_sum: 7 }]);
     expect(await run(both.bring())).toMatchObject({ evidence: [], done: false });
@@ -453,9 +444,7 @@ describe("what has a name", () => {
 describe("an arm that both have under two ids", () => {
   it("is one arm here, and what was run with the other's is credited to ours", async () => {
     const { input, bring, start } = await twoControlPlanes();
-    const theirs = new DatabaseSync(input.from);
-    theirs.exec("UPDATE bandit_arms SET id = 'arm-theirs', trials = 1, successes = 1, reward_sum = 1; UPDATE factory_runs SET arm_id = 'arm-theirs'");
-    theirs.close();
+    change(input.from, "UPDATE bandit_arms SET id = 'arm-theirs', trials = 1, successes = 1, reward_sum = 1; UPDATE factory_runs SET arm_id = 'arm-theirs'");
     const [ours] = rows(input.dbPath, "bandit_arms");
     expect(await run(bring())).toMatchObject({ done: true, evidence: [{ armId: "arm-1", evidence: { trials: 1 } }] });
     expect(rows(input.dbPath, "bandit_arms")).toHaveLength(1);
@@ -465,7 +454,6 @@ describe("an arm that both have under two ids", () => {
     await run(t.decide("theirs-waiting", "ok", "approved"));
     const waiting = await run(t.take("theirs-waiting"));
     await run(waiting.finish());
-    t.close();
     expect(rows(input.dbPath, "bandit_arms")[0]?.["trials"]).toBe(Number(ours?.["trials"]) + 2);
   });
 });
@@ -479,7 +467,6 @@ describe("the database of the other", () => {
     const killed = join(root, "killed.db");
     for (const ending of ["", "-wal"]) copyFileSync(`${dbPath}${ending}`, `${killed}${ending}`);
     expect(statSync(`${killed}-wal`).size).toBeGreaterThan(0);
-    t.close();
     const ours = join(root, "ours.db");
     await run(openTestDb(ours).pipe(Effect.flatMap((db) => db.close())));
     later(HOUR);
@@ -499,12 +486,8 @@ describe("the database of the other", () => {
     // What older versions made stays in a database, also in that of a control plane that was updated since.
     const leftBehind = `ALTER TABLE queues ADD COLUMN cooldown_until TEXT; ALTER TABLE webhook_deliveries ADD COLUMN body_sha256 TEXT;
       ALTER TABLE annotations ADD COLUMN criterion_overrides_json TEXT NOT NULL DEFAULT '{}'`;
-    const ours = new DatabaseSync(input.dbPath);
-    ours.exec(leftBehind);
-    ours.close();
-    const old = new DatabaseSync(input.from);
-    old.exec(`${leftBehind}; ALTER TABLE annotations DROP COLUMN comparison_id; DROP TABLE run_comparisons`);
-    old.close();
+    change(input.dbPath, leftBehind);
+    change(input.from, `${leftBehind}; ALTER TABLE annotations DROP COLUMN comparison_id; DROP TABLE run_comparisons`);
     const bytes = readFileSync(input.from);
     chmodSync(input.from, 0o400);
     expect(await run(bring())).toMatchObject({ problems: [], done: true });
@@ -521,9 +504,7 @@ describe("the database of the other", () => {
     };
     const changed = (sql: string) => (path: string) => {
       cpSync(input.from, path);
-      const raw = new DatabaseSync(path);
-      raw.exec(sql);
-      raw.close();
+      change(path, sql);
     };
     expect(await why("notes.txt", (path) => writeFileSync(path, "not a database at all, only some text"))).toMatch(/notes\.txt cannot be read: .*file is not a database/);
     expect(await why("empty.db", (path) => writeFileSync(path, ""))).toContain("empty.db is not the database of a control plane");
@@ -539,9 +520,7 @@ describe("the database of the other", () => {
 
   it("is not taken into a database that this version has yet to start on", async () => {
     const { input, bring } = await twoControlPlanes();
-    const ours = new DatabaseSync(input.dbPath);
-    ours.exec("ALTER TABLE annotations DROP COLUMN comparison_id");
-    ours.close();
+    change(input.dbPath, "ALTER TABLE annotations DROP COLUMN comparison_id");
     expect((await failureOf(bring())).message).toContain("it has no annotations.comparison_id. Start this control plane once");
     const none = join(tempDir(), "none.db");
     expect((await failureOf(bring({ dbPath: none }))).message).toContain("has no database yet");
@@ -553,8 +532,6 @@ it("keeps every other program out of a database once it is taken alone", async (
   const path = join(tempDir(), "one.db");
   const db = await run(openTestDb(path));
   await run(db.takeAlone());
-  const second = new DatabaseSync(path);
+  const second = closeWithTest(new DatabaseSync(path));
   expect(() => second.prepare("SELECT * FROM queues").all()).toThrow("locked");
-  second.close();
-  await run(db.close());
 });

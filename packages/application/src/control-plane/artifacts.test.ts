@@ -44,22 +44,21 @@ const setup = async (withR2 = false, bucket = "media") => {
         input: { enricherId: "core-media-probe", artifactSha256, itemsJson: JSON.stringify(filenames.map((filename) => ({ filename }))) },
       }),
     );
-  return { deps, root, artifactsRoot, addArtifact, probe, startAttempt, close: () => db.raw.close() };
+  return { deps, root, artifactsRoot, addArtifact, probe, startAttempt };
 };
 
 describe("locateRunArtifact", () => {
   it("serves a recorded local file inside the artifacts root", async () => {
-    const { deps, artifactsRoot, addArtifact, close } = await setup();
+    const { deps, artifactsRoot, addArtifact } = await setup();
     const path = join(artifactsRoot, "run1", "final.mp4");
     writeFileSync(path, "0123456789");
     await addArtifact({ filename: "final.mp4", uri: `file://${path}` });
     const located = await run(locateRunArtifact(deps, "run1", "final.mp4"));
     expect(located.source).toMatchObject({ kind: "local", size: 10 });
-    close();
   });
 
   it("refuses traversal in either segment and a local file outside the artifacts root", async () => {
-    const { deps, root, addArtifact, close } = await setup();
+    const { deps, root, addArtifact } = await setup();
     expect(await run(failureCode(locateRunArtifact(deps, "..", "final.mp4")))).toBe("bad_request");
     expect(await run(failureCode(locateRunArtifact(deps, "run1", "a\\b.mp4")))).toBe("bad_request");
     const outside = join(root, "secret.txt");
@@ -75,12 +74,11 @@ describe("locateRunArtifact", () => {
     await addArtifact({ filename: "gone.mp4", uri: `file://${join(root, "artifacts", "run1", "gone.mp4")}` });
     expect(await run(failureCode(locateRunArtifact(deps, "run1", "gone.mp4")))).toBe("not_found");
     expect(await run(failureCode(locateRunArtifact(deps, "run1", "never.mp4")))).toBe("not_found");
-    close();
   });
 
   // @spec INV-DUR-044
   it("finds a file by its place under its own artifacts root when the address names the folder of another machine", async () => {
-    const { deps, root, artifactsRoot, addArtifact, close } = await setup();
+    const { deps, root, artifactsRoot, addArtifact } = await setup();
     const there = join(root, "other-machine", "run1", "attempt-1");
     const address = `file://${join(there, "film.mp4")}`;
     await addArtifact({ filename: "film.mp4", uri: address });
@@ -91,11 +89,10 @@ describe("locateRunArtifact", () => {
     mkdirSync(there, { recursive: true });
     writeFileSync(join(there, "film.mp4"), "other");
     expect((await run(locatePublishedPath(deps, join(there, "film.mp4"))))).toMatchObject({ kind: "local", size: 10 });
-    close();
   });
 
   it("serves a file that no step returned only when core-media-probe recorded its name", async () => {
-    const { deps, artifactsRoot, probe, startAttempt, close } = await setup();
+    const { deps, artifactsRoot, probe, startAttempt } = await setup();
     const folder = join(artifactsRoot, "run1", "attempt-1");
     mkdirSync(folder);
     for (const name of ["thumb.png", "other.png"]) writeFileSync(join(folder, name), "png");
@@ -103,12 +100,11 @@ describe("locateRunArtifact", () => {
     await probe(["thumb.png"]);
     expect(await run(locateRunArtifact(deps, "run1", "thumb.png"))).toMatchObject({ mimeType: "image/png", source: { kind: "local", size: 3 } });
     expect(await run(failureCode(locateRunArtifact(deps, "run1", "other.png")))).toBe("not_found");
-    close();
   });
 
   // @spec INV-WF-043
   it("serves every file of a run that was measured, not only the last one", async () => {
-    const { deps, artifactsRoot, probe, startAttempt, close } = await setup();
+    const { deps, artifactsRoot, probe, startAttempt } = await setup();
     const folder = join(artifactsRoot, "run1", "attempt-1");
     mkdirSync(folder);
     startAttempt(1, new Date(Date.now() - 1000).toISOString());
@@ -119,24 +115,22 @@ describe("locateRunArtifact", () => {
     for (const name of ["slide-1.png", "slide-2.png"]) {
       expect((await run(locateRunArtifact(deps, "run1", name))).source).toMatchObject({ kind: "local", size: 11 });
     }
-    close();
   });
 
   // @spec INV-WF-043
   it.each(["take.mov", "voice.flac", `${"a".repeat(150)}-0123456789ab.png`])("serves %s, which was measured and not recorded", async (name) => {
-    const { deps, artifactsRoot, probe, startAttempt, close } = await setup();
+    const { deps, artifactsRoot, probe, startAttempt } = await setup();
     const folder = join(artifactsRoot, "run1", "attempt-1");
     mkdirSync(folder);
     writeFileSync(join(folder, name), "media");
     startAttempt(1, new Date(Date.now() - 1000).toISOString());
     await probe([name]);
     expect((await run(locateRunArtifact(deps, "run1", name))).source).toMatchObject({ kind: "local", size: 5 });
-    close();
   });
 
   // @spec INV-WF-043
   it.each([false, true])("looks for a file where its own attempt stored it, once a later attempt has stored others (R2: %s)", async (withR2) => {
-    const { deps, artifactsRoot, addArtifact, probe, startAttempt, close } = await setup(withR2);
+    const { deps, artifactsRoot, addArtifact, probe, startAttempt } = await setup(withR2);
     const started = Date.now();
     startAttempt(1, new Date(started - 60_000).toISOString());
     await probe(["slide.png"]);
@@ -151,14 +145,12 @@ describe("locateRunArtifact", () => {
     expect((await run(locateRunArtifact(deps, "run1", "slide.png"))).source).toMatchObject(
       withR2 ? { kind: "r2", key: "runs/run1/attempt-1/slide.png" } : { kind: "local", size: 3 },
     );
-    close();
   });
 
   it("returns a record it cannot serve as it is", async () => {
-    const { deps, addArtifact, close } = await setup(true);
+    const { deps, addArtifact } = await setup(true);
     const artifact = await addArtifact({ filename: "notes.md", backend: "external", uri: "https://example.com/notes.md" });
     expect((await run(locateRunArtifact(deps, "run1", "notes.md"))).source).toEqual({ kind: "record", artifact });
-    close();
   });
 });
 
@@ -169,21 +161,19 @@ describe("a file in R2 that this control plane cannot reach", () => {
     ["has no R2 settings", false, "media"],
     ["uses another bucket, films", true, "films"],
   ])("says where the file is when the control plane %s", async (why, withR2, bucket) => {
-    const { deps, artifactsRoot, addArtifact, close } = await setup(withR2, bucket);
+    const { deps, artifactsRoot, addArtifact } = await setup(withR2, bucket);
     await addArtifact({ filename: "post.md", backend: "cloudflare-r2", storage_key: "runs/run1/attempt-1/post.md", uri });
     const unreachable = { code: "external_error", message: `The file is in R2 at ${uri}, and this control plane ${why}` };
     expect(await failureOf(locateRunArtifact(deps, "run1", "post.md"))).toMatchObject(unreachable);
     // The address that the run's journal kept.
     expect(await failureOf(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md")))).toMatchObject(unreachable);
-    close();
   });
 
   it("names R2 when a published file is not on the disk and no record says where it is", async () => {
-    const { deps, artifactsRoot, close } = await setup();
+    const { deps, artifactsRoot } = await setup();
     const error = await failureOf(locatePublishedPath(deps, join(artifactsRoot, "run1", "attempt-1", "post.md")));
     expect(error.code).toBe("not_found");
     expect(error.message).toContain("no R2 settings");
-    close();
   });
 });
 
@@ -203,20 +193,18 @@ describe("storeRunText", () => {
   const text = { runId: "run1", attempt: 1, name: "article", text: "# Rivers", outputType: "text/markdown" };
 
   it("keeps the text in the attempt's folder", async () => {
-    const { deps, artifactsRoot, close } = await setup();
+    const { deps, artifactsRoot } = await setup();
     const path = join(artifactsRoot, "run1", "attempt-1", "article.md");
     expect(await run(storeRunText(deps, text))).toEqual({ uri: `file://${path}`, sha256: sha256Hex("# Rivers"), mimeType: "text/markdown", bytes: 8 });
     expect(readFileSync(path, "utf8")).toBe("# Rivers");
-    close();
   });
 
   it("refuses a run folder that links out of the artifacts root", async () => {
-    const { deps, root, artifactsRoot, close } = await setup();
+    const { deps, root, artifactsRoot } = await setup();
     const outside = join(root, "outside");
     mkdirSync(outside);
     symlinkSync(outside, join(artifactsRoot, "run2"));
     expect((await failureOf(storeRunText(deps, { ...text, runId: "run2" }))).code).toBe("bad_request");
     expect(existsSync(join(outside, "attempt-1", "article.md"))).toBe(false);
-    close();
   });
 });

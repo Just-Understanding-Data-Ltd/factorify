@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { git, must, parseJson, writeFiles } from "@factorify/testing/testing";
+import { closeWithTest, git, must, parseJson, writeFiles } from "@factorify/testing/testing";
 import { codeVersion } from "@factorify/config";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
@@ -143,9 +143,8 @@ describe("factorify update", { timeout: 30_000 }, () => {
       `That keeps the database as it is. The copy from before this update: ${copy}`,
       "",
     ]);
-    const copied = new DatabaseSync(copy, { readOnly: true });
+    const copied = closeWithTest(new DatabaseSync(copy, { readOnly: true }));
     expect(copied.prepare("SELECT id FROM factory_runs").all()).toEqual([{ id: "run_before" }]);
-    copied.close();
     expect(happened).toEqual(["install", "build", `restart ${PLANE}`, `restart ${WORKER}`]);
     expect([head(), page(), git(folder, "status", "--porcelain")]).toEqual([newest, `page of ${newest}`, ""]);
 

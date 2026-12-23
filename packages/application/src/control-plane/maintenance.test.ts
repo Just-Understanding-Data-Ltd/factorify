@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
 import { addFactories, openFactoryTestDeps, registerArticleWorker } from "./run-workflow/testing";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
+import { tempDir } from "@factorify/testing/testing";
 import type { SqliteDb } from "./db/sqlite";
 import { runScheduleTicker, sweepControlPlane, tickSchedules } from "./maintenance";
 import { claimRun } from "./use-cases/workers";
@@ -65,7 +64,6 @@ describe("control-plane maintenance", () => {
       yield* TestClock.adjust("5 seconds");
       const afterDue = runs();
       yield* Fiber.interrupt(ticker);
-      yield* db.close();
       return { beforeDue, afterDue };
     });
 
@@ -77,9 +75,9 @@ describe("control-plane maintenance", () => {
 
   // @spec INV-DISPATCH-042
   it("fires a slot once and leases its run once when two control planes have one database open", () => {
-    const folder = mkdtempSync(join(tmpdir(), "factorify-two-"));
-    const program = Effect.gen(function* () {
-      const open = openUseCaseTestDeps(undefined, { dbPath: join(folder, "control-plane.db") });
+    const dbPath = join(tempDir(), "control-plane.db");
+    return Effect.runPromise(Effect.gen(function* () {
+      const open = openUseCaseTestDeps(undefined, { dbPath });
       const first = yield* open;
       const servers = [first, yield* open];
       const { db, deps } = first;
@@ -97,9 +95,7 @@ describe("control-plane maintenance", () => {
       );
       expect(jobs.filter(({ job }) => job !== null)).toHaveLength(1);
       expect(db.raw.prepare(`SELECT status, attempts FROM factory_runs`).all()).toEqual([{ status: "running", attempts: 1 }]);
-      for (const server of servers) yield* server.db.close();
-    });
-    return Effect.runPromise(program).finally(() => rmSync(folder, { recursive: true, force: true }));
+    }));
   });
 
   // @spec INV-DISPATCH-024
@@ -135,7 +131,6 @@ describe("control-plane maintenance", () => {
       [1, 30],
       [1, 30],
     ]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-057
@@ -156,7 +151,6 @@ describe("control-plane maintenance", () => {
     expect(await sweep("2026-06-01T10:00:00.000Z")).toEqual(["closed-10d"]);
     // A clock that has been so for an hour is believed.
     expect(await sweep("2036-06-02T01:00:00.000Z")).toEqual([]);
-    await Effect.runPromise(db.close());
   });
 
   it("keeps the reaper's sweeps and expires sign-ins: stale workers reclaimed, clocks woken, old OAuth flows failed", async () => {
@@ -189,7 +183,6 @@ describe("control-plane maintenance", () => {
     expect(events.filter((e) => e.type === "run.status").map((e) => e.payload)).toContainEqual(
       expect.objectContaining({ runId: "run-asleep", status: "queued" }),
     );
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DUR-010
@@ -215,7 +208,6 @@ describe("control-plane maintenance", () => {
       "review-timeout-1d",
       "timeout-1d-old",
     ]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DUR-010
@@ -228,6 +220,5 @@ describe("control-plane maintenance", () => {
     expect(timedOut()).toBe(100);
     await Effect.runPromise(sweepControlPlane(deps, new Date("2027-06-02T12:00:30.000Z")));
     expect(timedOut()).toBe(101);
-    await Effect.runPromise(db.close());
   });
 });

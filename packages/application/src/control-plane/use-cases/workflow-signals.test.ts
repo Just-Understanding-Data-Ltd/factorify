@@ -40,13 +40,12 @@ describe("workflow signal use cases", () => {
     expect(signalEvents(testDeps)).toBe(1);
     expect(events.filter((event) => event.type === "workflow.signal")).toHaveLength(1);
     expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM workflow_signals WHERE run_id = 'run_root'`).get()?.["n"]).toBe(1);
-    db.raw.close();
   });
 
   // @spec INV-DUR-015
   it("refuses a payload over the configured 64 KiB with payload_too_large and stores nothing", async () => {
     const testDeps = await setup();
-    const { db, deps, auditFor } = testDeps;
+    const { deps, auditFor } = testDeps;
     const payloadOfBytes = (bytes: number) => JSON.stringify({ p: "x".repeat(bytes - 8) });
     expect(await run(failureCode(send(deps, { signalName: "big", payloadJson: payloadOfBytes(65_537) })))).toBe(
       "payload_too_large",
@@ -56,7 +55,6 @@ describe("workflow signal use cases", () => {
     expect(await run(failureCode(send(deps, { signalName: "big", payloadJson: payloadOfBytes(65_536) })))).toBe(
       "succeeded",
     );
-    db.raw.close();
   });
 
   // @spec INV-DUR-011
@@ -89,6 +87,5 @@ describe("workflow signal use cases", () => {
       ["go", "timed_out"],
       ["note", "delivered"],
     ]);
-    db.raw.close();
   });
 });

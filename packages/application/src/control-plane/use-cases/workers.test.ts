@@ -75,17 +75,15 @@ describe("worker calls name their attempt", () => {
       else expect(await run(failureCode(other)), id).toBe("conflict");
       expect(state(), id).toBe(before);
     }
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-001
   it("accepts the same calls once they name the claimed attempt", async () => {
     for (const last of GIVING_IT_UP) {
-      const { db, deps } = await setup();
+      const { deps } = await setup();
       for (const [id, raw] of [...ON_A_CLAIMED_RUN, last]) {
         expect(await run(failureCode(execute(deps, id, { ...raw, workerId: "w1", runId: "run_a", attempt: 1 }))), id).toBe("succeeded");
       }
-      db.raw.close();
     }
   });
 });
@@ -133,7 +131,6 @@ describe("the lease renewal answer", () => {
     );
     const after = await renew();
     expect(after.output).toMatchObject({ renewed: false, cancelRequested: false });
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-005
@@ -153,7 +150,6 @@ describe("the lease renewal answer", () => {
       status: "cancelled",
       leased_by_worker: null,
     });
-    db.raw.close();
   });
 });
 
@@ -164,7 +160,7 @@ describe("a file that a worker stored itself", () => {
 
   // @spec INV-WF-043
   it("is recorded once, however often it is told", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     for (let n = 0; n < 2; n += 1) expect((await run(execute(deps, "workers.recordFile", file))).output).toEqual({ ok: true });
     await run(execute(deps, "workers.recordFile", { ...file, uri: "r2://media/runs/run_a/attempt-1/film.mp4", mimeType: "video/mp4" }));
     const recorded = await run(deps.runArtifacts.listForRun("run_a"));
@@ -172,7 +168,6 @@ describe("a file that a worker stored itself", () => {
       ["cover-1.png", "image/png", sha, 3],
       ["film.mp4", "video/mp4", sha, 3],
     ]);
-    db.raw.close();
   });
 
   // @spec INV-WF-043, INV-WF-033
@@ -187,19 +182,17 @@ describe("a file that a worker stored itself", () => {
     ["no hash", { sha256: "" }, "bad_request"],
     ["a size below nothing", { bytes: -1 }, "bad_request"],
   ])("is refused for %s, and nothing is recorded", async (_, change, code) => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     expect(await run(failureCode(execute(deps, "workers.recordFile", { ...file, ...change })))).toBe(code);
     expect(await run(deps.runArtifacts.listForRun("run_a"))).toEqual([]);
-    db.raw.close();
   });
 
   // @spec INV-WF-033
   it("keeps the facts of the first when another has its address", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     await run(execute(deps, "workers.recordFile", file));
     expect(await run(failureCode(execute(deps, "workers.recordFile", { ...file, sha256: "b".repeat(64) })))).toBe("bad_request");
     expect((await run(deps.runArtifacts.listForRun("run_a"))).map(({ sha256 }) => sha256)).toEqual([sha]);
-    db.raw.close();
   });
 });
 
@@ -219,7 +212,6 @@ describe("spend limits on a claim", () => {
       );
       db.raw.prepare(`UPDATE factory_runs SET cost_millicents = 1200 WHERE id = 'run_a'`).run();
       const { output } = await run(execute(deps, "workers.claim", { workerId: "w1" }));
-      db.raw.close();
       return output;
     };
     expect(await claimWith(true)).toMatchObject({
@@ -236,12 +228,11 @@ it("says with a claimed run for how long it is leased, within the bounds of a le
     [120, 120],
     [5, 15],
   ] as const) {
-    const { db, deps } = await run(openQueuedRunTestDeps("run_a", fixedConfigStore({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, leaseReclaimTtlSec } })));
+    const { deps } = await run(openQueuedRunTestDeps("run_a", fixedConfigStore({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, leaseReclaimTtlSec } })));
     await run(registerArticleWorker(deps));
     const { output } = await run(execute(deps, "workers.claim", { workerId: "w1" }));
     expect(output).toMatchObject({ job: { id: "run_a" }, leaseTtlSec });
     expect((await run(execute(deps, "workers.claim", { workerId: "w1" }))).output).toEqual({ job: null });
-    db.raw.close();
   }
 });
 
@@ -259,7 +250,6 @@ describe("aborted attempt reports", () => {
       status: "queued",
       cost_millicents: 100,
     });
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-016
@@ -278,7 +268,6 @@ describe("aborted attempt reports", () => {
     const spent = 100 * stops;
     expect(db.raw.prepare(`SELECT status, cost_millicents FROM factory_runs WHERE id = 'run_a'`).get()).toEqual({ status: "running", cost_millicents: spent });
     expect(db.raw.prepare(`SELECT SUM(millicents) AS spent FROM spend_entries WHERE run_id = 'run_a'`).get()).toEqual({ spent });
-    db.raw.close();
   });
 });
 
@@ -318,7 +307,6 @@ describe("two processes under one worker name", () => {
     // The first one goes on, and may register again with what it offers.
     await call("heartbeat", { inFlight: 1, instanceId: "a" });
     await call("register", { ...worker, refresh: true, instanceId: "a" });
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-050
@@ -335,7 +323,6 @@ describe("two processes under one worker name", () => {
     db.raw.prepare(`UPDATE workers SET status = 'offline'`).run();
     await call("register", { ...worker, instanceId: "a" });
     expect(instance()).toBe("a");
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-050
@@ -343,14 +330,12 @@ describe("two processes under one worker name", () => {
     const operator = await taken();
     expect((await operator.call("deregister", {})).output).toMatchObject({ releasedRuns: 1 });
     expect(operator.instance()).toBeUndefined();
-    operator.db.raw.close();
 
-    const { db, call, instance } = await taken();
+    const { call, instance } = await taken();
     await call("register", worker);
     expect(instance()).toBeNull();
     await call("heartbeat", { inFlight: 0, instanceId: "b" });
     await call("register", { ...worker, instanceId: "b" });
     expect(instance()).toBe("b");
-    db.raw.close();
   });
 });

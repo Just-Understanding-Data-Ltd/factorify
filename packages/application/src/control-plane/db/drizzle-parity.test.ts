@@ -73,7 +73,6 @@ describe("control-plane Drizzle tables", () => {
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       expect(drizzleIndexes(table)).toEqual(indexes);
-      db.raw.close();
     },
   );
 
@@ -83,7 +82,6 @@ describe("control-plane Drizzle tables", () => {
     await db.orm.insert(controlPlaneSchema.workflowSchedules).values(row);
     const read = await Effect.runPromise(makeWorkflowSchedules(db.orm).getSchedule(row.id));
     expect(read).toMatchObject({ ...row, upcomingRuns: [] });
-    db.raw.close();
   });
 
   it("reports a duplicate schedule id as a conflict through Drizzle's query error", async () => {
@@ -94,6 +92,5 @@ describe("control-plane Drizzle tables", () => {
     const exit = await Effect.runPromiseExit(schedules.createSchedule(input));
     expect(JSON.stringify(exit)).toContain('"code":"conflict"');
     expect(JSON.stringify(exit)).toContain("Already exists (workflow_schedules.id)");
-    db.raw.close();
   });
 });

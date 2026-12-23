@@ -96,7 +96,6 @@ describe("closed-run history retention", () => {
     expect(
       (await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 2 }))).prunedRuns,
     ).toBe(0);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-024
@@ -111,7 +110,6 @@ describe("closed-run history retention", () => {
       pruneClosedRunHistory(db.orm, { now: new Date(NOW.getTime() + 1), retainDays: 90, batchSize: 10 }),
     );
     expect(runsWithRows(db, "workflow_journal")).toEqual([]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-025
@@ -134,6 +132,5 @@ describe("closed-run history retention", () => {
     expect(() => db.raw.exec(`UPDATE spend_entries SET millicents = 0`)).toThrow(/spend_entries is immutable/);
     expect(() => db.raw.exec(`DELETE FROM spend_entries`)).toThrow(/spend_entries is immutable/);
     expect(db.raw.prepare(`SELECT millicents FROM spend_entries`).all()).toEqual([{ millicents: 7 }]);
-    await Effect.runPromise(db.close());
   });
 });

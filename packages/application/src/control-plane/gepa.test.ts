@@ -4,13 +4,13 @@ import { pruneClosedRunHistory } from "@domains/factory-runs";
 import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@factorify/optimizer";
 import { Effect, Result, Schema } from "effect";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { run, tempDir } from "@factorify/testing/testing";
 import { runMigrations } from "./db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
 import { proposeUniqueTopics } from "./propose-topics";
-import { factory, failed, ok, openWorkflowTest, type WorkflowTest } from "./run-workflow/testing";
+import { factory, failed, ok, openWorkflowTest } from "./run-workflow/testing";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import { listBandits, setBanditArmStatus, triggerGepa } from "./use-cases/bandits";
 import { createAnnotation } from "./use-cases/annotations";
@@ -22,17 +22,11 @@ import { getRun, resumeRun, spawnChildRun } from "./use-cases/runs";
 
 const NOW = new Date();
 
-const open: Array<WorkflowTest> = [];
-afterEach(() => {
-  for (const test of open.splice(0)) test.close();
-});
-
 const agents = [{ name: "writer", instructions: "Write in Markdown." }, { name: "critic" }];
 
 /** The factory `news`, whose writer may be improved, with one active arm. */
 const news = async (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, over: Partial<VerticalFactorySpec> = {}, dbPath?: string) => {
   const test = await run(openWorkflowTest(mergeFactorifyConfig({ gepa, alerts: { andonConsecutiveFailures: 100 } }), dbPath));
-  open.push(test);
   const load = (more: Partial<VerticalFactorySpec> = over) =>
     run(
       registerVerticalPlugin(test.db, {

@@ -47,7 +47,6 @@ describe("run state machine", () => {
         expect(runState(raw, "r")).toEqual(before);
         expect(eventsOf(raw, "r")).toEqual([]);
       }
-      raw.close();
     }
   });
 
@@ -61,7 +60,6 @@ describe("run state machine", () => {
       const reset = transitionRun(db, { runId: "r", from: [from], to: "queued", kind: "reset", actor: "op", at: AT });
       expect(reset.ok, `reset ${from} -> queued`).toBe(from !== "running");
       expect(runState(raw, "r").status).toBe(from === "running" ? "running" : "queued");
-      raw.close();
     }
     for (const terminal of TERMINAL_RUN_STATUSES) {
       expect(isLegalRunTransition(terminal, "queued", "release")).toBe(false);
@@ -103,7 +101,6 @@ describe("run state machine", () => {
       ok: false,
       currentStatus: null,
     });
-    raw.close();
   });
 
   // @spec INV-DUR-002
@@ -123,7 +120,6 @@ describe("run state machine", () => {
       const conflict = { ok: false, currentStatus: terminal };
       expect([...verdicts, passed, held], terminal).toEqual([conflict, conflict, conflict, conflict]);
       expect(eventsOf(raw, "r")).toEqual([]);
-      raw.close();
     }
   });
 
@@ -133,7 +129,6 @@ describe("run state machine", () => {
     seedRun(raw, { id: "busy", status: "running" });
     expect(holdRunForReview(db, "busy", "review", AT).ok).toBe(true);
     expect(runState(raw, "busy")).toMatchObject({ status: "waiting-human-review", current_stage: "review", leased_by_worker: null });
-    raw.close();
   });
 
   // @spec INV-DUR-003
@@ -175,7 +170,6 @@ describe("run state machine", () => {
       { type: "run_claimed", actor: "actor:claim", fromStatus: "queued", toStatus: "running", kind: "claim", attempt: 2 },
       { type: "run_passed", actor: "actor:complete", fromStatus: "running", toStatus: "passed", kind: "complete", attempt: 2 },
     ]);
-    raw.close();
   });
 
   // @spec INV-DUR-003
@@ -201,6 +195,5 @@ describe("run state machine", () => {
     expect(raw.isTransaction).toBe(true);
     raw.exec("ROLLBACK");
     expect(runState(raw, "r").status).toBe("running");
-    raw.close();
   });
 });

@@ -80,7 +80,6 @@ describe("workflow schedules on the control-plane database", () => {
       total_runs: 0,
       skipped_runs: 0,
     });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-019
@@ -122,7 +121,6 @@ describe("workflow schedules on the control-plane database", () => {
       await Effect.runPromise(restarted.tickDueSchedules(new Date("2026-12-21T09:01:30.000Z"), CATCH_UP_WINDOW_SEC)),
     ).toEqual([]);
     expect(runCount(db, "sch_once")).toBe(1);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-020
@@ -152,7 +150,6 @@ describe("workflow schedules on the control-plane database", () => {
       total_runs: 0,
       skipped_runs: 1,
     });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-020
@@ -179,7 +176,6 @@ describe("workflow schedules on the control-plane database", () => {
       .map((row) => [row.actor, row.schedule_id, row.skipped]);
     expect(logged).toEqual([["system:scheduler", "sch_weekend", 3]]);
     expect(events.filter((e) => e.type === "schedule_missed")).toHaveLength(1);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-020
@@ -211,7 +207,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(await after("sch_minute", "* * * * *", "2026-12-14T07:00:00.000Z", "2026-12-21T07:30:20.000Z")).toMatchObject({
       slots: ["2026-12-21T07:30:00.000Z"], skipped_runs: 1000, next_run_at: "2026-12-21T07:31:00.000Z",
     });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-020
@@ -230,7 +225,6 @@ describe("workflow schedules on the control-plane database", () => {
     db.raw.exec(`DROP TRIGGER refuse_events`);
     expect((await tick()).map((o) => o.outcome)).toEqual(["missed"]);
     expect(logged()).toBe(1);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-040
@@ -291,7 +285,6 @@ describe("workflow schedules on the control-plane database", () => {
     db.raw.prepare(`UPDATE factory_runs SET status = 'passed' WHERE id = ?`).run(bufRun1);
     const b3 = await Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T10:05:00.000Z"), CATCH_UP_WINDOW_SEC));
     expect(b3.find((x) => x.scheduleId === sBuf.id)?.outcome).toBe("triggered");
-    await Effect.runPromise(db.close());
   });
 
   it("treats a batch as still running while any of its runs is active", async () => {
@@ -333,7 +326,6 @@ describe("workflow schedules on the control-plane database", () => {
         expect(statuses).toEqual(["cancelled", "cancelled"]);
       }
     }
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-021
@@ -406,7 +398,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(third).toMatchObject({ outcome: "triggered" });
     expect(must(third, "the third firing").createdRunIds).toHaveLength(3);
     expect(await Effect.runPromise(tickSchedules(deps, new Date("2026-12-21T09:11:10.000Z")))).toEqual([]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-021
@@ -426,7 +417,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(await Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T09:06:00.000Z"), CATCH_UP_WINDOW_SEC))).toEqual([]);
     expect(db.raw.prepare(`SELECT status FROM factory_runs WHERE id = ?`).get(earlier)).toEqual({ status: "queued" });
     expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_events WHERE event_type = 'run_cancelled'`).get()).toEqual({ n: 0 });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-040
@@ -447,7 +437,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(outcomes).toEqual([["triggered"], ["triggered"], ["triggered"], ["skipped"]]);
     expect(scheduleRow(db, "sch_allow")).toMatchObject({ total_runs: 2, skipped_runs: 0 });
     expect(scheduleRow(db, "sch_skip")).toMatchObject({ total_runs: 1, skipped_runs: 1 });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-041
@@ -469,7 +458,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(await tick(0)).toEqual([]);
     expect(scheduleRow(db, "sch_pause")).toMatchObject({ status: "active", total_runs: 1, skipped_runs: 0 });
     expect(await tick(1)).toEqual(["triggered"]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-019
@@ -489,7 +477,6 @@ describe("workflow schedules on the control-plane database", () => {
     makeDue(db, "sch_once", slot);
     await Effect.runPromise(repo.triggerScheduleNow("sch_once"));
     expect(scheduleRow(db, "sch_once")).toMatchObject({ next_run_at: slot, total_runs: 2 });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-019, INV-DISPATCH-040
@@ -509,7 +496,6 @@ describe("workflow schedules on the control-plane database", () => {
     endAll();
     expect(await tick("10:04")).toEqual([]);
     expect(runCount(db, "sch_buf")).toBe(2);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-028
@@ -542,7 +528,6 @@ describe("workflow schedules on the control-plane database", () => {
     db.raw.exec(`UPDATE factories SET workflow_name = NULL`);
     expect(await tick("14:01")).toEqual(["skipped"]);
     expect(state()).toEqual({ total_runs: 4, skipped_runs: 3, buffered_pending: 0 });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-028
@@ -562,7 +547,6 @@ describe("workflow schedules on the control-plane database", () => {
     db.raw.exec(`UPDATE factory_runs SET status = 'passed'`);
     expect(await tick("11:02")).toEqual([]);
     expect(db.raw.prepare(`SELECT total_runs, skipped_runs, buffered_pending FROM workflow_schedules`).get()).toEqual({ total_runs: 2, skipped_runs: 1, buffered_pending: 0 });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-028
@@ -577,7 +561,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(scheduleRow(db, "sch_late")).toMatchObject({ next_run_at: "2026-12-21T10:00:00.000Z", total_runs: 1 });
     await tick("2026-12-21T10:00:04.500Z");
     expect(scheduleRow(db, "sch_late")).toMatchObject({ next_run_at: "2026-12-21T11:00:00.000Z", total_runs: 2 });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-057
@@ -602,7 +585,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect([next("sch_open"), next("sch_paused")]).toEqual(["2026-12-21T10:00:00.000Z", "2036-01-01T01:00:00.000Z"]);
     expect(await tick("2026-12-21T10:00:01.000Z")).toEqual([["sch_open", "triggered"]]);
     expect(runCount(db, "sch_open")).toBe(runs + 1);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-057
@@ -623,7 +605,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(await tick("2026-12-21T10:00:01.000Z")).toEqual([]);
     expect(runCount(db, "sch")).toBe(before);
     expect(await tick("2026-12-21T11:00:01.000Z")).toHaveLength(1);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-057
@@ -644,7 +625,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(await tick("2026-12-21T09:59:50.000Z")).toEqual([]);
     expect(await tick("2026-12-21T10:00:01.000Z")).toEqual([]);
     expect(await tick("2026-12-21T11:00:01.000Z")).toHaveLength(2);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-028
@@ -660,7 +640,6 @@ describe("workflow schedules on the control-plane database", () => {
     expect(outcomes.map((o) => [o.scheduleId, o.outcome])).toEqual([["sch_a", "triggered"], ["sch_z", "triggered"]]);
     // It stays due, so the next tick tries it again.
     expect(scheduleRow(db, "sch_broken")).toMatchObject({ next_run_at: "2026-12-21T09:00:01.000Z", total_runs: 0 });
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-028
@@ -675,7 +654,6 @@ describe("workflow schedules on the control-plane database", () => {
     db.raw.exec(`CREATE TEMP TRIGGER refuse_most BEFORE INSERT ON factory_runs WHEN NEW.title LIKE 'broken-%' BEGIN SELECT RAISE(ABORT, 'refused'); END`);
     const outcomes = await Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T09:01:00.000Z"), CATCH_UP_WINDOW_SEC));
     expect(outcomes.map((o) => o.scheduleId)).toEqual(["good"]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-028
@@ -693,6 +671,5 @@ describe("workflow schedules on the control-plane database", () => {
       await Effect.runPromise(repo.updateSchedule("sch_saved", change));
       expect(slot()).not.toBe("2026-12-21T09:00:00.000Z");
     }
-    await Effect.runPromise(db.close());
   });
 });

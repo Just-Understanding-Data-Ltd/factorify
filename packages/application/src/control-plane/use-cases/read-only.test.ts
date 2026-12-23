@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
+import { closeWithTest, tempDir } from "@factorify/testing/testing";
 import { controlPlaneCatalog } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import type { ControlPlaneDeps } from "../use-case";
@@ -200,13 +199,12 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
 describe("GET use cases are read-only", () => {
   // @spec INV-DISPATCH-023
   it("changes no table when every GET runs against a freshly booted database", async () => {
-    const { db, deps } = await Effect.runPromise(openUseCaseTestDeps());
+    const { deps } = await Effect.runPromise(openUseCaseTestDeps());
     await boot(deps);
 
     const results = await runEveryGet(deps, BASE_IDS);
 
     expect(results.filter((r) => r.changed.length > 0)).toEqual([]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-023
@@ -222,25 +220,21 @@ describe("GET use cases are read-only", () => {
     expect(results.filter((r) => r.changed.length > 0)).toEqual([]);
     expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
     expect(results).toHaveLength(getEntries.length);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-023
   it("answers every GET while another connection is writing", async () => {
-    const folder = mkdtempSync(join(tmpdir(), "factorify-read-only-"));
+    const folder = tempDir();
     const dbPath = join(folder, "factorify.sqlite");
     const { db, deps } = await Effect.runPromise(openUseCaseTestDeps(undefined, { dbPath }));
     await boot(deps);
     const ids = await seedDatabase(deps, db);
     db.raw.exec("PRAGMA busy_timeout = 0");
-    const writer = new DatabaseSync(dbPath);
+    const writer = closeWithTest(new DatabaseSync(dbPath));
     writer.exec("BEGIN IMMEDIATE");
 
     const results = await runEveryGet(deps, ids);
 
     expect(results.filter((r) => r.outcome !== "ok").map((r) => `${r.id}: ${r.outcome}`)).toEqual([]);
-    writer.close();
-    await Effect.runPromise(db.close());
-    rmSync(folder, { recursive: true });
   });
 });

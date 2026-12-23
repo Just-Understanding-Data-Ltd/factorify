@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { ensureIntakeQueue } from "@domains/queues";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { attempt } from "@factorify/runtime";
+import { closeWithTest } from "@factorify/testing/testing";
 import { makeEventBus } from "../adapters";
 import type { ConfigStore } from "../config-store";
 import { runMigrations } from "../db/migrations";
@@ -19,8 +20,12 @@ import { controlPlaneUseCases } from "./index";
 export const failureCode = <A>(effect: Effect.Effect<A, ControlPlaneError>): Effect.Effect<string> =>
   effect.pipe(Effect.match({ onFailure: (error) => error.code, onSuccess: () => "succeeded" }));
 
-/** A database with the control plane's tables, in memory unless it is given a path. */
-export const openTestDb = (dbPath = ":memory:") => openSqliteDb(dbPath).pipe(Effect.tap(runMigrations));
+/** A database with the control plane's tables, in memory unless it is given a path. It closes with the test. */
+export const openTestDb = (dbPath = ":memory:") =>
+  openSqliteDb(dbPath).pipe(
+    Effect.tap(({ raw }) => Effect.sync(() => closeWithTest(raw))),
+    Effect.tap(runMigrations),
+  );
 
 export const openUseCaseTestDb = Effect.fnUntraced(function* (dbPath?: string) {
   const db = yield* openTestDb(dbPath);

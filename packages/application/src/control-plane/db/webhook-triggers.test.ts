@@ -80,7 +80,6 @@ describe("webhook triggers service", () => {
     expect(await deliver(published)).toMatchObject({ status: "duplicate", runId });
     const [view] = await Effect.runPromise(webhooks.listTriggers());
     expect(view).toMatchObject({ factoryId: "hook-fac", totalDeliveries: 1, matchedDeliveries: 1 });
-    db.raw.close();
   });
 
   it("logs a filtered delivery without a run and without counting it as matched", async () => {
@@ -92,7 +91,6 @@ describe("webhook triggers service", () => {
     const [view] = await Effect.runPromise(webhooks.listTriggers());
     expect(view).toMatchObject({ totalDeliveries: 1, matchedDeliveries: 0 });
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM factory_runs").get()).toEqual({ n: 0 });
-    db.raw.close();
   });
 
   it("refuses a delivery once the factory row is gone, records none of it, and takes it when the factory is back", async () => {
@@ -107,12 +105,11 @@ describe("webhook triggers service", () => {
 
     db.raw.prepare("UPDATE factories SET id = 'hook-fac' WHERE id = 'moved'").run();
     expect(await deliver(published)).toMatchObject({ status: "enqueued" });
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-029
   it("takes a signed body once, whatever delivery id an unsigned header claims", async () => {
-    const { db, webhooks, trigger, deliver } = await setup();
+    const { webhooks, trigger, deliver } = await setup();
     const first = await deliver(published, { "x-delivery-id": "d-1" });
     expect(first.status).toBe("enqueued");
     expect(await deliver(published, { "x-delivery-id": "d-2" })).toMatchObject({ status: "duplicate", runId: first.runId });
@@ -123,12 +120,11 @@ describe("webhook triggers service", () => {
     const headers = { "x-factorify-signature": signWebhookPayload(rawBody, other.signingSecretOnce), "x-delivery-id": "d-1" };
     expect(await Effect.runPromise(webhooks.ingestDelivery({ triggerId: other.trigger.id, rawBody, headers }))).toMatchObject({ status: "enqueued" });
     expect((await Effect.runPromise(webhooks.listDeliveries(trigger.id))).map((d) => d.delivery_key)).toEqual(["d-1"]);
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-029
   it("takes one body again for each delivery id that the signature covers", async () => {
-    const { db, sign, deliver } = await setup();
+    const { sign, deliver } = await setup();
     const signed = (id: string, as = id) => deliver(published, { ...sign(`${id}.${JSON.stringify(published)}`), "x-delivery-id": as });
     const first = await signed("d-1");
     const second = await signed("d-2");
@@ -136,7 +132,6 @@ describe("webhook triggers service", () => {
     expect(second.runId).not.toBe(first.runId);
     expect(await signed("d-1")).toMatchObject({ status: "duplicate", runId: first.runId });
     expect((await signed("d-1", "d-3")).status).toBe("unauthorized");
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-029
@@ -149,12 +144,11 @@ describe("webhook triggers service", () => {
     expect(db.raw.prepare("SELECT COUNT(*) AS n FROM factory_runs").get()).toEqual({ n: 1 });
     // Nothing was recorded of that body, so it is a new delivery under an id of its own.
     expect((await deliver(again, { "x-delivery-id": "evt_2" })).status).toBe("enqueued");
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-029
   it("does not take a captured signature again by moving where the delivery id ends", async () => {
-    const { db, webhooks, trigger, sign, deliver } = await setup();
+    const { webhooks, trigger, sign, deliver } = await setup();
     const send = (rawBody: string, headers: Readonly<Record<string, string>>) =>
       Effect.runPromise(webhooks.ingestDelivery({ triggerId: trigger.id, rawBody, headers }));
     const withDot = { ...published, version: 1.5 };
@@ -166,17 +160,15 @@ describe("webhook triggers service", () => {
     const second = await deliver(published, { ...sign(signedText), "x-delivery-id": "d-1" });
     expect(second.status).toBe("enqueued");
     expect(await send(signedText, sign(signedText))).toMatchObject({ status: "duplicate", runId: second.runId });
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-029
   it("sends a test as often as asked, and does not take the real delivery of that body for a duplicate", async () => {
-    const { db, webhooks, trigger, deliver } = await setup();
+    const { webhooks, trigger, deliver } = await setup();
     const rawBody = JSON.stringify(published);
     const test = (testKey: string) => Effect.runPromise(webhooks.ingestDelivery({ triggerId: trigger.id, rawBody, headers: {}, testKey }));
     expect((await test("test_1")).status).toBe("enqueued");
     expect((await test("test_2")).status).toBe("enqueued");
     expect((await deliver(published, { "x-delivery-id": "d-1" })).status).toBe("enqueued");
-    db.raw.close();
   });
 });

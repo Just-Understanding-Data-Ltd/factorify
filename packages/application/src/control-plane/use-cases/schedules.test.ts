@@ -9,7 +9,7 @@ const setup = () => run(openUseCaseTestDeps());
 
 describe("schedule use cases", () => {
   it("creates, reads, pauses and deletes a schedule, auditing each change", async () => {
-    const { db, deps, events, auditFor } = await setup();
+    const { deps, events, auditFor } = await setup();
     const created = await run(
       createSchedule.run(deps, { name: "Nightly", factoryId: "example-editorial", cronExpr: "0 3 * * *" }),
     );
@@ -32,13 +32,11 @@ describe("schedule use cases", () => {
       "updated",
       "deleted",
     ]);
-    db.raw.close();
   });
 
   it("answers not_found for a schedule that does not exist", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     expect((await failureOf(deleteSchedule.run(deps, { scheduleId: "missing" }))).code).toBe("not_found");
-    db.raw.close();
   });
 
   it("rejects input that does not match the use case's schema before running it", async () => {

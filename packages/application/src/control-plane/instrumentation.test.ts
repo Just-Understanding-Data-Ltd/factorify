@@ -15,7 +15,7 @@ const setup = async () => {
 
 describe("instrumentation", () => {
   it("announces an event on the bus only when the log did not already hold it", async () => {
-    const { db, announced, instrumentation } = await setup();
+    const { announced, instrumentation } = await setup();
     const saved = await Effect.runPromise(
       instrumentation.emit({ eventType: "run_created", actor: "operator", runId: "r1", queueId: "q1", payload: { armId: "a1" } }),
     );
@@ -25,11 +25,10 @@ describe("instrumentation", () => {
       type: "run_created",
       payload: { eventId: saved.eventId, actor: "operator", runId: "r1", factoryId: null, queueId: "q1", armId: "a1" },
     });
-    db.raw.close();
   });
 
   it("pages the log with an opaque cursor and refuses a malformed one", async () => {
-    const { db, instrumentation } = await setup();
+    const { instrumentation } = await setup();
     for (const occurredAt of ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "2026-01-03T00:00:00.000Z"]) {
       const evt = await Effect.runPromise(instrumentation.emit({ eventType: "run_created", actor: "operator" }));
       await Effect.runPromise(instrumentation.ingest({ ...evt, eventId: `${evt.eventId}_x`, occurredAt }));
@@ -48,6 +47,5 @@ describe("instrumentation", () => {
 
     const bad = await Effect.runPromiseExit(instrumentation.listEventsKeyset({ cursor: "not-a-cursor" }));
     expect(JSON.stringify(bad)).toContain('"code":"bad_request"');
-    db.raw.close();
   });
 });

@@ -14,7 +14,7 @@ const arm = (factoryId: string, slug: string, configJson = "{}") => ({ factoryId
 
 describe("bandit use cases", () => {
   it("stamps a new arm with a config hash that ignores key order", async () => {
-    const { db, deps, events } = await setup();
+    const { deps, events } = await setup();
     const first = await run(createBanditArm.run(deps, arm("f1", "a", '{"tone":"warm","length":30}')));
     const second = await run(createBanditArm.run(deps, arm("f1", "b", '{"length":30,"tone":"warm"}')));
     expect(first.configHash).toBe(second.configHash);
@@ -26,11 +26,10 @@ describe("bandit use cases", () => {
       createdBy: "operator",
     });
     expect(events.filter((e) => e.type === "bandit.updated")).toHaveLength(2);
-    db.raw.close();
   });
 
   it("refuses an arm whose config is not a JSON object, or without a slug", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     expect((await failureOf(createBanditArm.run(deps, arm("f1", "a", "not json")))).message).toContain(
       "configJson must be valid JSON object",
     );
@@ -40,7 +39,6 @@ describe("bandit use cases", () => {
       );
     }
     expect((await failureOf(createBanditArm.run(deps, arm("f1", "  ")))).message).toContain("factoryId and slug are required");
-    db.raw.close();
   });
 
   it("refuses an arm its factory's agents cannot run with, and says why", async () => {
@@ -86,11 +84,10 @@ describe("bandit use cases", () => {
 
     const { factories } = await run(listFactories.run(deps, {}));
     expect(factories.map(({ id, agents }) => ({ id, agents }))).toEqual([{ id: "articles", agents: [{ name: "writer", model: "opus" }] }, { id: "old", agents: [] }]);
-    db.raw.close();
   });
 
   it("judges kill-and-spawn per factory, so arms of different factories never compete", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     for (const [factoryId, slug] of [["f1", "a"], ["f1", "b"], ["f2", "c"]] as const) {
       await run(createBanditArm.run(deps, arm(factoryId, slug)));
     }
@@ -103,11 +100,10 @@ describe("bandit use cases", () => {
     const one = await run(listBandits.run(deps, { factoryId: "f1" }));
     expect(one.arms.map((a) => a.slug).sort()).toEqual(["a", "b"]);
     expect("leaderArmId" in one.killAndSpawn).toBe(true);
-    db.raw.close();
   });
 
   it("selects only active arms and reports not_found when there are none", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     const created = await run(createBanditArm.run(deps, arm("f1", "only")));
     const selected = await run(selectBanditArm.run(deps, { factoryId: "f1", seed: 7 }));
     expect(selected.selected.arm.id).toBe(created.arm.id);
@@ -118,6 +114,5 @@ describe("bandit use cases", () => {
       "No active bandit arms",
     );
     expect((await failureOf(setBanditArmStatus.run(deps, { armId: "missing", status: "active" }))).code).toBe("not_found");
-    db.raw.close();
   });
 });

@@ -25,7 +25,6 @@ it("counts spend that was once recorded as 'cash' as billed", async () => {
     .run(now);
   await Effect.runPromise(runMigrations(db));
   expect(db.raw.prepare(`SELECT cost_kind FROM spend_entries WHERE id = 'spd_old'`).get()).toEqual({ cost_kind: "billed" });
-  db.raw.close();
 });
 
 describe("a database from before the Agent Client Protocol providers", () => {
@@ -60,7 +59,6 @@ describe("a database from before the Agent Client Protocol providers", () => {
 
     await Effect.runPromise(runMigrations(db));
     expect(read()).toEqual(migrated);
-    db.raw.close();
   });
 });
 
@@ -74,7 +72,6 @@ it("has another SCHEMA_VERSION when the tables have other columns", async () => 
     .all()
     .map((row) => String(row["col"]));
   expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([1, "572085c708ff"]);
-  await Effect.runPromise(db.close());
 });
 
 // @spec INV-WF-041
@@ -96,7 +93,6 @@ it("gives a run that passed before its arm's reward was kept with it what it had
   expect(rewards()).toEqual(earned);
   yield* runMigrations(t.db);
   expect(rewards()).toEqual(earned);
-  t.close();
 })));
 
 /** Put a database back to how it was when factories were lists of stages. */
@@ -226,7 +222,6 @@ describe("a database with factories and runs made of stages", () => {
       state: "ready",
       outcome: { ok: false, error: { signature: "stages_removed" } },
     });
-    t.close();
   })));
 
   it("ends no run when it never had stages", () => Effect.runPromise(Effect.gen(function* () {
@@ -236,6 +231,5 @@ describe("a database with factories and runs made of stages", () => {
     const before = everything(t.db);
     yield* runMigrations(t.db);
     expect(everything(t.db)).toEqual(before);
-    t.close();
   })));
 });

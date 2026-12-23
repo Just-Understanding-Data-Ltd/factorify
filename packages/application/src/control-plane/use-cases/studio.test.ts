@@ -9,7 +9,7 @@ import { createSpendEntriesFactory } from "@domains/spend/testing";
 import { execute, openUseCaseTestDeps } from "./testing";
 
 it("says nothing and zeros on the dashboard before there is a run", () => Effect.runPromise(Effect.gen(function* () {
-  const { db, deps } = yield* openUseCaseTestDeps();
+  const { deps } = yield* openUseCaseTestDeps();
   const { output } = yield* execute(deps, "analytics.get", {});
   expect(output).toMatchObject({
     statusCounts: [],
@@ -18,7 +18,6 @@ it("says nothing and zeros on the dashboard before there is a run", () => Effect
     scoreBuckets: [],
     hourlyThroughput: [],
   });
-  yield* db.close();
 })));
 
 it("counts only billed calls in the spend totals, and every kind by provider, the most first", () => Effect.runPromise(Effect.gen(function* () {
@@ -44,7 +43,6 @@ it("counts only billed calls in the spend totals, and every kind by provider, th
       ],
     },
   });
-  yield* db.close();
 })));
 
 it("gives at most 200 runs or audit entries at a time, however many are asked for", () => Effect.runPromise(Effect.gen(function* () {
@@ -57,5 +55,4 @@ it("gives at most 200 runs or audit entries at a time, however many are asked fo
   expect(runs.output).toMatchObject({ runs: { length: 200 }, hasMore: true, totalCount: 201 });
   const entries = yield* execute(deps, "audit.list", { limit: 500 });
   expect(entries.output).toMatchObject({ items: { length: 200 }, hasMore: true });
-  yield* db.close();
 })));

@@ -125,7 +125,6 @@ describe("resume from a step", () => {
         consecutive_failures: 3,
       });
     }
-    db.raw.close();
   });
 
   // @spec INV-DUR-005
@@ -139,7 +138,6 @@ describe("resume from a step", () => {
     );
     expect(refused).toBe("bad_request");
     expect(snapshot(db)).toEqual(before);
-    db.raw.close();
   });
 
   it("starts a forked session with the provider of the session before it, when the request names none or an empty one", async () => {
@@ -161,7 +159,6 @@ describe("resume from a step", () => {
       resumeRun.run(deps, { runId: "run_a", fromStage: "draft", mode: "fork", prompt: "again", note: "", providerId: "", sessionId: "ses_1" }),
     );
     expect(findRunSession(db.orm, "run_a", forked.sessionId ?? "")).toMatchObject({ provider_id: "codex", parent_session_id: "ses_1" });
-    db.raw.close();
   });
 
   // @spec INV-DUR-005
@@ -196,7 +193,6 @@ describe("resume from a step", () => {
     expect(runLifecycleEvents(db, "run_a")).toEqual(["run_reset"]);
     // The committed event is announced to live subscribers too.
     expect(events.filter((event) => event.type === "run_reset")).toHaveLength(1);
-    db.raw.close();
   });
 
   // @spec INV-DUR-005
@@ -207,7 +203,6 @@ describe("resume from a step", () => {
     await Effect.runPromise(resumeRun.run(deps, { runId: "run_a", fromStage: "render", invalidateDownstream: false }));
     expect(journalKeys(db, "run_a")).toEqual(["step:run_a:publish"]);
     expect(resetEvents(db, "run_a").map((event) => event.payload_json.invalidatedJournalKeys)).toEqual([["step:run_a:render"]]);
-    db.raw.close();
   });
 
   // @spec INV-DUR-005
@@ -221,7 +216,6 @@ describe("resume from a step", () => {
     const before = snapshot(db);
     expect(await Effect.runPromise(failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "render", prompt: "Shorter" })))).toBe("db_error");
     expect(snapshot(db)).toEqual(before);
-    db.raw.close();
   });
 
   // @spec INV-DUR-005
@@ -231,7 +225,6 @@ describe("resume from a step", () => {
     const before = snapshot(db);
     expect(await Effect.runPromise(failureCode(resumeRun.run(deps, { runId: "run_a", fromStage: "draft" })))).toBe("conflict");
     expect(snapshot(db)).toEqual(before);
-    db.raw.close();
   });
 });
 
@@ -294,6 +287,5 @@ describe("run creation pins the factory definition", () => {
       expect(await Effect.runPromise(failureCode(resumeRun.run(deps, { runId, fromStage: "render" }))), runId).toBe("succeeded");
       expect(pinOf(runId), runId).toMatchObject(pin);
     }
-    db.raw.close();
   });
 });

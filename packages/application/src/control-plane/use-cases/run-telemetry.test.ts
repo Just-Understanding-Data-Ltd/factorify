@@ -40,7 +40,6 @@ describe("a run's pass mark", () => {
       )
       .run();
     expect(await markOf()).toBe(72);
-    db.raw.close();
   });
 });
 
@@ -83,7 +82,6 @@ describe("run telemetry use cases", () => {
     expect((await listed("human-approval")).sort()).toEqual(["half-waiting", "waiting-human-review"]);
     expect(await listed("unjudged")).toEqual(["passed"]);
     expect((await run(deps.runList.analytics())).bucketCounts).toMatchObject({ "human-approval": 2, unjudged: 1 });
-    db.raw.close();
   });
 
   it("lists every run that stopped short of passing in the paused bucket", async () => {
@@ -96,7 +94,6 @@ describe("run telemetry use cases", () => {
     expect(page.runs.map((r) => r.status).sort()).toEqual(["cancelled", "failed", "paused", "rejected", "terminated", "timed_out"]);
     // The count beside the bucket comes from the same definition as its list.
     expect((await run(deps.runList.analytics())).bucketCounts).toMatchObject({ paused: 6, "in-flight": 1, passed: 1 });
-    db.raw.close();
   });
 
   it("pages through the runs of a search, which finds its text as it stands, and counts those of every page", async () => {
@@ -111,7 +108,6 @@ describe("run telemetry use cases", () => {
       [["100%_a"], false, 3],
     ]);
     expect((await search("\\")).runs.map(({ id }) => id)).toEqual(["back\\slash"]);
-    db.raw.close();
   });
 
   it("lists the runs whose reviewer and judge disagree by the pass mark of their factory's rubric", async () => {
@@ -123,22 +119,20 @@ describe("run telemetry use cases", () => {
     }
     const { runs } = await run(listRuns.run(deps, { rootsOnly: false, unannotatedOnly: false, onlyDisagreements: true, limit: 50 }));
     expect(runs.map(({ id }) => id)).toEqual(["low-pass", "high-fail"]);
-    db.raw.close();
   });
 
   it("refuses a bucket that it does not know before a cursor that it cannot read", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     const refused = (bucket: string) => failureOf(listRuns.run(deps, { bucket, cursor: "?", rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 5 }));
     expect(await refused("bad")).toMatchObject({
       code: "bad_request",
       message: 'Unknown queue bucket "bad" (allowed: all, human-approval, unjudged, in-flight, queued, paused, passed)',
     });
     expect(await refused("passed")).toMatchObject({ code: "bad_request", message: "Invalid keyset cursor on /v1/runs" });
-    db.raw.close();
   });
 
   it("lists runs and records a metric against an existing run only", async () => {
-    const { db, deps, runId } = await setup();
+    const { deps, runId } = await setup();
     const page = await run(listRuns.run(deps, { rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 50 }));
     expect(page.runs.map((r) => r.id)).toEqual([runId]);
 
@@ -146,11 +140,10 @@ describe("run telemetry use cases", () => {
     const recorded = await run(recordRunMetric.run(deps, { runId, ...metric }));
     expect(recorded.ok).toBe(true);
     expect((await failureOf(recordRunMetric.run(deps, { runId: "missing", ...metric }))).code).toBe("not_found");
-    db.raw.close();
   });
 
   it("refuses a number that JSON cannot hold, which would keep the run's page from opening", async () => {
-    const { db, deps, runId } = await setup();
+    const { deps, runId } = await setup();
     const metric = { runId, metricKey: "views", value: 120, unit: "count", source: "manual" };
     const item = { runId, sessionId: "s1", stageId: "write", itemType: "reasoning" };
     for (const [id, input] of [
@@ -162,7 +155,6 @@ describe("run telemetry use cases", () => {
       expect((await failureOf(execute(deps, id, input))).code).toBe("bad_request");
     }
     expect((await run(execute(deps, "runs.get", { runId }))).output).toMatchObject({ metrics: [] });
-    db.raw.close();
   });
 
   // @spec INV-WF-037
@@ -187,7 +179,6 @@ describe("run telemetry use cases", () => {
 
     expect((await failureOf(score(140))).message).toContain("0 to 100");
     expect(state()).toEqual({ status: "passed", rubric_score: 90 });
-    db.raw.close();
   });
 
   it("keeps a score out of the arm's reward while the run has not passed", async () => {
@@ -200,23 +191,21 @@ describe("run telemetry use cases", () => {
     await run(recordRunMetric.run(deps, { runId, metricKey: "score", value: 80, unit: "score", source: "manual" }));
     expect(db.raw.prepare(`SELECT status, rubric_score FROM factory_runs WHERE id = ?`).get(runId)).toEqual({ status: "failed", rubric_score: 80 });
     expect(db.raw.prepare(`SELECT reward_sum FROM bandit_arms WHERE id = 'late'`).get()).toEqual({ reward_sum: 0 });
-    db.raw.close();
   });
 
   it("returns spans as an OTLP export only when asked", async () => {
-    const { db, deps, runId } = await setup();
+    const { deps, runId } = await setup();
     const plain = await run(listRunSpans.run(deps, { runId }));
     expect(plain).toEqual({ runId, spans: [] });
     await run(deps.runSpans.record({ runId, stageId: "write", stageKind: "step", status: "ok", parentSpanId: "0a1b2c3d4e5f6071", workerId: "w1", durationMs: 5 }));
     const { output } = await run(execute(deps, "runs.listSpans", { runId, format: "otlp" }));
     expect(output).toEqual(toOtlpExport(runId, await run(deps.runSpans.listForRun(runId))));
-    db.raw.close();
   });
 });
 
 describe("enrichment use cases", () => {
   it("refuses malformed enrichments before storing them", async () => {
-    const { db, deps, runId } = await setup();
+    const { deps, runId } = await setup();
     const enrich = (fields: object) => upsertRunEnrichment.run(deps, { runId, enricherId: "e1", ...fields });
     expect((await failureOf(enrich({ itemsJson: '{"not":"an array"}' }))).message).toContain("itemsJson must be a valid JSON array");
     expect((await failureOf(enrich({ featuresJson: "[1]" }))).message).toContain("featuresJson must be a valid JSON object");
@@ -225,6 +214,5 @@ describe("enrichment use cases", () => {
 
     const stored = await run(enrich({ itemsJson: "[]", featuresJson: '{"a":1}' }));
     expect(stored.ok).toBe(true);
-    db.raw.close();
   });
 });

@@ -77,7 +77,6 @@ it("builds every control-plane dependency from the host's resources", async () =
   expect(deps.bus).toBe(base.bus);
   expect(deps.artifactsRoot).toBe(base.artifactsRoot);
   expect(deps.r2Config).toBe(r2Config);
-  await Effect.runPromise(base.db.close());
 });
 
 it("leaves R2 out when it is not configured", async () => {
@@ -85,5 +84,4 @@ it("leaves R2 out when it is not configured", async () => {
   const deps = makeControlPlaneDeps(base);
 
   expect(Object.keys(deps).sort()).toEqual(Object.keys(everyDep).filter((key) => key !== "r2Config").sort());
-  await Effect.runPromise(base.db.close());
 });

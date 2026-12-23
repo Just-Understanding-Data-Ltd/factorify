@@ -67,7 +67,6 @@ describe("agent transcript service", () => {
       });
     }
     expect(await run(transcripts.listMessages("run_a"))).toHaveLength(2);
-    db.raw.close();
   });
 
   it("reads a forked session through its parent's turns up to the fork point", async () => {
@@ -82,7 +81,6 @@ describe("agent transcript service", () => {
 
     const thread = await run(transcripts.listMessages("run_a", { sessionId: "child" }));
     expect(thread.map((m) => m.content_text)).toEqual(["p0", "p1", "c0"]);
-    db.raw.close();
   });
 
   it("refuses a stream item id another run already uses", async () => {
@@ -94,6 +92,5 @@ describe("agent transcript service", () => {
       code: "conflict",
       message: 'Stream item "itm_1" belongs to another run',
     });
-    db.raw.close();
   });
 });
