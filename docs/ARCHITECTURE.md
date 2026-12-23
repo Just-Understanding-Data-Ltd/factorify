@@ -158,7 +158,7 @@ If it went wrong, stop the control plane, put the copy from `backups/` in the pl
 
 `factorify update --to <commit>` takes the code back, and keeps the database as it is. That is enough unless the newer version has changed the tables. The older version then refuses to open the database, so the command says so and changes nothing.
 
-Before each restart, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. To go back with that copy:
+Before it restarts a control plane, `factorify update` copies the database and prints where the copy is: in `backups/` beside the database, or under `backups/sqlite/` in your bucket when R2 is set up. On the disk the newest 24 copies are kept. In the bucket later copies take its place within a day or so, so download it before that if you may need it. To go back with that copy:
 
 1. Stop the control plane and its workers: `systemctl --user stop factorify-control-plane.service factorify-worker.service`, or on a Mac `launchctl bootout gui/$(id -u)/com.factorify.control-plane`, and the same for `com.factorify.worker`.
 2. Put the copy in the place of the database, which is here unless your settings say otherwise, and remove the two files that belong to the old one. Whatever was done since the update is lost, so keep the old database until you are sure:

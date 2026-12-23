@@ -254,7 +254,7 @@ invariants:
     subsystem: import
     test_ref: packages/application/src/control-plane/import/import.test.ts
   - id: INV-DUR-054
-    rule: "Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given."
+    rule: "Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables and a running control plane would be restarted with it, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given."
     enforcement: integration_test
     subsystem: storage
     test_ref: apps/cli/src/commands/update.test.ts
