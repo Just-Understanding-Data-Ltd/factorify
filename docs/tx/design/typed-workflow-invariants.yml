@@ -407,7 +407,7 @@ invariants:
     subsystem: engine
     test_ref: packages/sdk/src/diverged.test.ts
   - id: INV-WF-083
-    rule: "When a workflow has no step under way or waiting for room and waits for no review, signal, timer or child run, the engine shall end its run as failed with workflow_stuck, which is not tried again and names the last finished entry it came to: after a minute when all of its code is blocked, and after an hour when a call or a clock of its own is out. That time shall start again after each step, and in a replay after each saved answer. Its compensations shall run."
+    rule: "When a workflow has no step under way or waiting for room, the engine shall end its run as failed with workflow_stuck, which is not tried again and names the last finished entry it came to: after a minute when all of its code is blocked and it waits for no review, signal, timer or child run, and after an hour when a call or a clock of its own is out, whatever else it waits for. That time shall start again after each step, and in a replay after each saved answer. Its compensations shall run."
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/limits.test.ts
@@ -459,7 +459,7 @@ invariants:
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
-  - "A workflow waits between its steps for something that never comes: it would hold its worker for ever, so its run is ended (INV-WF-083). While another branch waits for a review, a signal, a timer or a child run, a call of its own that never answers still holds the worker."
+  - "A workflow waits between its steps for something that never comes: it would hold its worker for ever, so its run is ended (INV-WF-083). That is so while another branch waits for a review, a signal, a timer or a child run as well: nobody is asked for that review before the attempt has ended."
   - "A run that is cancelled still ends the step under way. When that step fails, the workflow has failed, so the code of its compensations begins, but no step of them is carried out (INV-WF-093). What undoes something therefore belongs in a step."
   - "A run has 5,000 entries and asks for another: it fails, and a compensation can start no step either (INV-WF-084)."
   - "The worker dies during a step: the lease expires, the run is queued again, and only the steps under way are repeated (INV-WF-003). A paid call may then be made twice, which is why each step has an idempotency key and is told that it was started before (INV-WF-085)."

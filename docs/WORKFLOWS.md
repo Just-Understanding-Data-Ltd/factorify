@@ -308,7 +308,7 @@ A value that does not fit the schema is refused, and the run waits on. One that 
 
 A name is answered once, so number the names to hear several: `reply-1`, `reply-2`. When a run is sent back past a signal or a timer, the signal must be sent again and the timer starts over.
 
-Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`.
+Wait for anything outside with a signal, or in a step. A workflow that waits between its steps for something else holds its worker, so it fails with `workflow_stuck`: after a minute when nothing but its own code could end the wait, as with a `Deferred`, and after an hour of a promise, a call or an `Effect.sleep`. That holds beside a review, a signal or a timer too, as in a race: nobody is asked for the review while the workflow is busy with something else. So race a review with `sleep`, never with `Effect.sleep`.
 
 ## Running on a schedule
 
