@@ -210,6 +210,30 @@ describe("branches that cannot go on", () => {
     ));
 });
 
+describe("the room a step takes", () => {
+  // @spec INV-WF-030
+  it.each(["saved", "lost"])("is held until its result is %s", (end) =>
+    run(
+      Effect.gen(function* () {
+        const seen: Array<string> = [];
+        const host = testHost({ takeRoom: () => Effect.as(Effect.addFinalizer(() => Effect.sync(() => seen.push("room is free"))), "taken") });
+        const flow = workflow("w", options, () => step("render", { needs: ["gpu"] }, Effect.sync(() => (seen.push("rendered"), "clip"))));
+        const journal = makeRun(flow).claim();
+        const slow: RunJournal = {
+          ...journal,
+          finishStep: (done) =>
+            Effect.gen(function* () {
+              yield* Effect.sleep(20);
+              seen.push(end);
+              return yield* end === "saved" ? journal.finishStep(done) : new JournalError({ reason: "unavailable", message: "It does not answer" });
+            }),
+        };
+        yield* Effect.exit(runWorkflow(flow, { journal: slow, host }));
+        expect(seen).toEqual(["rendered", end, "room is free"]);
+      }),
+    ));
+});
+
 describe("a race between waits", () => {
   const { work } = makeLog();
   const flow = workflow("w", options, () =>

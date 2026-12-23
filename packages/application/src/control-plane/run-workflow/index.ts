@@ -351,11 +351,6 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       case "child": {
         // A child of its own for each start, so a step that is done again does not get the old child back.
         const childRunId = newHexId("run");
-        const row = startEntry(orm, { ...entry, childRunId });
-        const refused = (message: string) => {
-          finishEntry(orm, row, { outcome: { ok: false, error: { signature: "child_refused", message } }, at });
-          return {};
-        };
         const spawned = spawnChildRun(
           orm,
           {
@@ -370,7 +365,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           },
           childSpawnContext(orm, deps.getConfig().runs, at),
         );
-        return spawned.ok ? { child: spawned.child } : refused(spawned.message);
+        if (spawned.ok) {
+          startEntry(orm, { ...entry, childRunId });
+          return { child: spawned.child };
+        }
+        finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature: "child_refused", message: spawned.message } }, at });
+        return {};
       }
     }
   };

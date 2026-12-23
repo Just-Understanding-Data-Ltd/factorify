@@ -124,6 +124,7 @@ describe("a run that pays for a job", () => {
   const makeRun = () => memoryRun({ workflow: flow, input: null });
   const spent = (memory: ReturnType<typeof makeRun>) => [...memory.entries(), ...memory.forgotten()].reduce((sum, { costMillicents }) => sum + costMillicents, 0);
 
+  // @spec INV-WF-089
   it("collects it after a crash instead of starting another", () =>
     run(
       Effect.gen(function* () {
@@ -145,6 +146,7 @@ describe("a run that pays for a job", () => {
       }),
     ));
 
+  // @spec INV-WF-089
   it("collects it also when the attempt ends while the provider is still taking the job", () =>
     run(
       Effect.gen(function* () {

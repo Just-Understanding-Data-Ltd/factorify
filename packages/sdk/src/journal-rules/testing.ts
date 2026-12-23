@@ -473,6 +473,34 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "what a step noted is there for its later attempts: after a crash, a retry, a rerun and a send-back to it",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const note = noteName("film", "job");
+      const first = yield* trial.claim;
+      yield* start(first, "film");
+      yield* done(first, note);
+      // Never saved, so it is no note.
+      yield* start(first, noteName("film", "lost"));
+
+      const second = yield* trial.claim;
+      same(namesIn(yield* second.open), [note], "after a crash");
+      same(yield* failForNow(second, "film"), "retry");
+      const third = yield* trial.claim;
+      same(namesIn(yield* third.open), [note], "after a retry");
+      yield* start(third, "film");
+      yield* finish(third, "film", failed("refused"));
+      yield* third.finish({ outcome: failed("refused") });
+      yield* trial.rerun;
+      const fourth = yield* trial.claim;
+      same(namesIn(yield* fourth.open), [note], "after a rerun");
+      yield* done(fourth, "film");
+      yield* putDown(fourth, "ok");
+      yield* trial.sendBack("ok", "film", "Slower");
+      same(namesIn(yield* (yield* trial.claim).open), [note], "after a send-back");
+    }),
+  },
+  {
     rule: "a failed run that is run again keeps what finished, and starts the rest anew",
     check: Effect.fnUntraced(function* (open, same) {
       const trial = yield* open();

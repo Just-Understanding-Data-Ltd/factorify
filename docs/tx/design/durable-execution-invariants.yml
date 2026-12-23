@@ -160,7 +160,7 @@ invariants:
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts
   - id: INV-DUR-020
-    rule: "When entries are forgotten (resume or rewind), the control plane shall mark their journal rows invalidated and keep them, re-keyed so the original idempotency key is free, and a replay shall ignore invalidated rows; no code path other than retention shall DELETE from workflow_journal."
+    rule: "When entries are forgotten (by a resume, a rewind, or as the unfinished entries of a run that ends), the control plane shall mark their journal rows invalidated and keep them, re-keyed so the original idempotency key is free, and a replay shall ignore invalidated rows; no code path other than retention shall DELETE from workflow_journal."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/domains/factory-runs/src/durable-journal.test.ts

@@ -128,6 +128,33 @@ describe("steps", () => {
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 71, blocker_count: 2, cost_millicents: 120 });
   })));
 
+  // @spec INV-WF-005
+  it("saves all of a finished step or nothing of it", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    const refuse = (what: string) => t.db.raw.exec(`CREATE TRIGGER refuse BEFORE ${what} BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    const artifact = { uri: "/v1/artifacts/r1/a.md", sha256: "ab", mimeType: "text/markdown", bytes: 9 };
+    const write = run.finishStep("write", ok("a"), { costMillicents: 40, artifact });
+    const judge = run.finishStep("judge", ok({ score: 90 }), { kind: "eval", costMillicents: 2, score: 90 });
+    const files = () => t.deps.runArtifacts.listForRun("r1").pipe(Effect.map((all) => all.map(({ uri }) => uri)));
+
+    yield* run.startStep("write");
+    refuse("INSERT ON artifacts");
+    expect(yield* Effect.isFailure(write)).toBe(true);
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").cost_millicents]).toEqual([["write:running"], 0, 0]);
+    t.db.raw.exec("DROP TRIGGER refuse");
+    yield* write;
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").cost_millicents, yield* files()]).toEqual([["write:completed"], 40, 40, [artifact.uri]]);
+
+    yield* run.startStep("judge", "eval");
+    refuse("UPDATE OF rubric_score ON factory_runs");
+    expect(yield* Effect.isFailure(judge)).toBe(true);
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").rubric_score]).toEqual([["write:completed", "judge:running"], 40, null]);
+    t.db.raw.exec("DROP TRIGGER refuse");
+    yield* judge;
+    expect([yield* t.journal("r1"), t.spendOf("r1"), t.runRow("r1").rubric_score]).toEqual([["write:completed", "judge:completed"], 42, 90]);
+  })));
+
   // @spec INV-WF-087
   it("keeps no input, prompt or answer in a step's events and spans", () => Effect.runPromise(Effect.gen(function* () {
     const secret = "the moon is cheese";
@@ -266,6 +293,31 @@ describe("a lease that moved on", () => {
     expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
     expect(yield* t.code(complete("r2", "write"))).toBe("conflict");
     expect([t.spendOf("r2"), t.runRow("r2").cost_millicents, armCost()]).toEqual([40, 40, 80]);
+  })));
+
+  // @spec INV-WF-006, INV-WF-007
+  it("refuses every call once the lease has run out, also before anything has noticed that, and counts only the money", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("write");
+    const kept = () => t.db.raw.prepare(`SELECT * FROM workflow_journal WHERE run_id = 'r1'`).all();
+    const before = [t.runRow("r1"), kept()];
+    later(3_600_000);
+    const answers = yield* Effect.all([
+      t.code(run.open()),
+      t.code(run.startStep("write")),
+      t.code(run.startStep("next")),
+      t.code(run.finishStep("write", ok())),
+      t.code(run.stopStep("write", 0)),
+      t.code(run.ask({ kind: "timer", name: "nap", durationMs: 0 })),
+      t.code(run.elsewhere("write", [])),
+      t.code(run.finish()),
+    ]);
+    expect(new Set(answers)).toEqual(new Set(["conflict"]));
+    expect([t.runRow("r1"), kept()]).toEqual(before);
+    for (const _ of [1, 2]) expect(yield* t.code(run.finishStep("write", ok(), { costMillicents: 30 }))).toBe("conflict");
+    expect(t.spendOf("r1")).toBe(30);
+    expect(kept()).toEqual(before[1]);
   })));
 
   // @spec INV-WF-006, INV-WF-007
