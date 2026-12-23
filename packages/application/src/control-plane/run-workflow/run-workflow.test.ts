@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
@@ -125,6 +125,38 @@ describe("steps", () => {
       { stage_id: "judge", stage_kind: "eval", status: "ok" },
     ]);
     expect(t.runRow("r1")).toMatchObject({ rubric_score: 71, blocker_count: 2, cost_millicents: 120 });
+  })));
+
+  // @spec INV-WF-087
+  it("keeps no input, prompt or answer in a step's events and spans", () => Effect.runPromise(Effect.gen(function* () {
+    const secret = "the moon is cheese";
+    yield* t.push("r1", "fac", { topic: secret });
+    const run = yield* t.take("r1");
+    yield* run.step("write", secret);
+    yield* run.startStep("send");
+    yield* run.finishStep("send", failed("refused", secret), { sessionId: "s1", costMillicents: 3 });
+    const told = t.db.raw.prepare(`SELECT * FROM factory_events WHERE event_type LIKE 'run_stage_%'`).all();
+    const spans = t.db.raw.prepare(`SELECT * FROM run_spans`).all();
+    expect([told.length, spans.length]).toEqual([4, 2]);
+    expect(JSON.stringify([told, spans])).toContain("refused");
+    expect(JSON.stringify([told, spans])).not.toContain(secret);
+  })));
+
+  // @spec INV-WF-087
+  it("starts a step and keeps its outcome when its events and span cannot be written, and logs that", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    for (const table of ["factory_events", "run_spans"]) t.db.raw.exec(`CREATE TRIGGER no_${table} BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    const logged: Array<string> = [];
+    const logging = Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(String(message)))]));
+    expect(yield* run.startStep("write").pipe(logging)).toMatchObject({ next: "run" });
+    expect(yield* run.finishStep("write", ok("a")).pipe(logging)).toEqual({ next: "continue", outcome: ok("a") });
+    expect(logged).toEqual(Array(3).fill(expect.stringMatching(/Could not record a step's event or span[^]*full/)));
+    // The span is still tried when the event cannot be written.
+    t.db.raw.exec("DROP TRIGGER no_run_spans");
+    yield* run.step("title");
+    expect(yield* t.journal("r1")).toEqual(["write:completed", "title:completed"]);
+    expect(t.db.raw.prepare(`SELECT stage_id FROM run_spans`).all().map((span) => span["stage_id"])).toEqual(["title"]);
   })));
 
   // @spec INV-WF-007

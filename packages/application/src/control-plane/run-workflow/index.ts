@@ -4,7 +4,7 @@
  * asks for whatever it waits on, and lets go of the run or finishes it. Every call is one
  * transaction that first checks the lease, so an attempt that lost it can change nothing.
  */
-import { Effect, Option, Schema } from "effect";
+import { Cause, Effect, Option, Schema } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
 import { evaluateApprovalGate } from "@domains/factories";
 import {
@@ -93,6 +93,10 @@ const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | unde
     ? refuse("payload_too_large", `The value of ${what} is ${size} characters; the most is ${MAX_ENTRY_VALUE_CHARS}. Publish a file instead`)
     : undefined;
 };
+
+/** The journal has the step by now, so failing to tell of it must not fail the worker's call. */
+const orLog = <A, E>(telling: Effect.Effect<A, E>): Effect.Effect<void> =>
+  Effect.asVoid(telling).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not record a step's event or span", Cause.pretty(cause))));
 
 type LeasedRun = WorkflowRun & { readonly runId: string; readonly attempt: number; readonly workflow: WorkflowRef };
 
@@ -202,7 +206,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           stageId: name,
           workerId,
           payload: { kind, attempt },
-        });
+        }).pipe(orLog);
       }
       return reply;
     });
@@ -262,7 +266,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     );
 
   /** Announce a step that was carried out, and keep its span. */
-  const reportStep = (workerId: string, input: FinishStepInput, run: LeasedRun): Effect.Effect<void, ControlPlaneError> =>
+  const reportStep = (workerId: string, input: FinishStepInput, run: LeasedRun): Effect.Effect<void> =>
     Effect.gen(function* () {
       const { runId, name, kind, outcome, sessionId, durationMs, costMillicents, providerId, artifact, score, blockers } = input;
       yield* deps.instrumentation.emit({
@@ -283,7 +287,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           ...(artifact ? { artifactUri: artifact.uri, artifactSha256: artifact.sha256 } : {}),
           ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
         },
-      });
+      }).pipe(orLog);
       yield* deps.runSpans.record({
         runId,
         stageId: name,
@@ -298,7 +302,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           ...(score === undefined ? {} : { rubricScore0to100: score }),
           ...(outcome.ok ? {} : { errorSignature: outcome.error.signature }),
         },
-      });
+      }).pipe(orLog);
     });
 
   /** Let the factory's rule judge a review. The reason it gives is what a reviewer reads when it does not pass. */
