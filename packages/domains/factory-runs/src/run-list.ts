@@ -1,15 +1,25 @@
 /** Runs as the pages show them: one run, the filtered list, and the counts behind the dashboard. */
-import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, max, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, max, ne, not, notLike, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
+import { NOTE_MARK } from "@factorify/sdk/protocol";
 import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
-import { factoryRuns } from "./schema";
+import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
+import { factoryRuns, runActivities, workflowJournal } from "./schema";
 
 export type FactoryRunRow = typeof factoryRuns.$inferSelect;
 
-/** A run and how many runs it started. */
-type ListedRun = FactoryRunRow & { readonly child_count: number };
+/** A run, how many runs it started and how far it has come. */
+type ListedRun = FactoryRunRow & {
+  readonly child_count: number;
+  /** When a worker first took it up; null when none has, or its history was cleaned up. */
+  readonly started_at: string | null;
+  /** The steps it has begun, less those that were taken back. */
+  readonly step_count: number;
+  /** The steps that the last run of its factory took that passed; null when none has, or nobody knows any more. */
+  readonly usual_step_count: number | null;
+};
 
 export const findRunRow = (db: ControlPlaneSqlite, id: string): FactoryRunRow | undefined =>
   db.select().from(factoryRuns).where(eq(factoryRuns.id, id)).get();
@@ -66,6 +76,20 @@ const countIf = (condition: SQL | undefined): SQL<number> => sql`COUNT(*) FILTER
 /** Proposals are runs that nobody reviews, and they say nothing of how the others do. */
 const notAProposal = ne(factoryRuns.factory_id, PROPOSAL_FACTORY_ID);
 
+/** The id of the run that is listed. It is text: in a select list Drizzle prints a column without its table, and would name another's. */
+const LISTED = sql`factory_runs.id`;
+
+/** How many steps a run has begun, waits and reviews among them. What a step only noted down is none. */
+const stepsOf = (runId: SQL): SQL =>
+  sql`(SELECT COUNT(*) FROM ${workflowJournal} WHERE ${workflowJournal.run_id} = ${runId} AND ${isNotNull(workflowJournal.kind)} AND ${ne(workflowJournal.status, "invalidated")} AND ${notLike(workflowJournal.activity_name, `%${NOTE_MARK}%`)})`;
+
+/** The last run that passed of the factory whose run is listed. */
+const LAST_PASSED = sql`(SELECT p.id FROM factory_runs p WHERE p.factory_id = factory_runs.factory_id AND p.status = 'passed' AND p.history_pruned_at IS NULL ORDER BY p.created_at DESC, p.id DESC LIMIT 1)`;
+
+/** When the first attempt at the listed run began. */
+const FIRST_TAKEN_UP =
+  sql`(SELECT MIN(${runActivities.started_at}) FROM ${runActivities} WHERE ${runActivities.run_id} = ${LISTED} AND ${eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND)})`.mapWith(String);
+
 /** The run list and its counts. */
 export const makeRunList = (db: ControlPlaneSqlite) => {
   const filtered = (filter: RunListFilter): SQL | undefined => {
@@ -87,8 +111,9 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
 
   return {
     /**
-     * The runs of a filter, newest first, from the one after `after`, and how many the filter finds on all pages. It
-     * reads one run more than `limit`, which says whether there is another page.
+     * The runs of a filter, newest first, from the one after `after`, and how many the filter finds on all pages: of
+     * the status it names, and of every status. It reads one run more than `limit`, which says whether there is another
+     * page.
      */
     page: ({
       after,
@@ -97,23 +122,37 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
     }: RunListFilter & {
       readonly after?: { readonly createdAt: string; readonly id: string } | undefined;
       readonly limit: number;
-    }): Effect.Effect<{ readonly runs: ReadonlyArray<ListedRun>; readonly totalCount: number }, ControlPlaneError> =>
+    }): Effect.Effect<
+      { readonly runs: ReadonlyArray<ListedRun>; readonly totalCount: number; readonly statusCounts: { readonly [status: string]: number } },
+      ControlPlaneError
+    > =>
       attempt("all", () => {
         const where = filtered(filter);
+        const byStatus = db
+          .select({ status: factoryRuns.status, n: count() })
+          .from(factoryRuns)
+          .where(filtered({ ...filter, status: undefined }))
+          .groupBy(factoryRuns.status)
+          .all();
         return {
           runs: db
             .select({
               ...getColumns(factoryRuns),
               manifest_json: sql.raw(RUN_MANIFEST_IN_LIST_SQL).mapWith(String),
-              // The outer run's id is text: in a select list Drizzle prints a column without its table, and would name the child's.
-              child_count: sql`(SELECT COUNT(*) FROM factory_runs c WHERE c.parent_run_id = factory_runs.id)`.mapWith(Number),
+              child_count: sql`(SELECT COUNT(*) FROM factory_runs c WHERE c.parent_run_id = ${LISTED})`.mapWith(Number),
+              started_at: FIRST_TAKEN_UP,
+              step_count: stepsOf(LISTED).mapWith(Number),
+              usual_step_count: stepsOf(LAST_PASSED).mapWith(Number),
             })
             .from(factoryRuns)
             .where(and(where, after && sql`(${factoryRuns.created_at}, ${factoryRuns.id}) < (${after.createdAt}, ${after.id})`))
             .orderBy(desc(factoryRuns.created_at), desc(factoryRuns.id))
             .limit(limit + 1)
-            .all(),
+            .all()
+            // There may have been no attempt, and no run that passed.
+            .map((run) => ({ ...run, started_at: run.started_at || null, usual_step_count: run.usual_step_count || null })),
           totalCount: db.select({ n: count() }).from(factoryRuns).where(where).get()?.n ?? 0,
+          statusCounts: Object.fromEntries(byStatus.map(({ status, n }) => [status, n])),
         };
       }),
 

@@ -33,9 +33,9 @@ export const listRuns = useCase({
       const bucket = input.bucket || undefined;
       if (bucket !== undefined && !isRunBucket(bucket)) return yield* refuse("bad_request", `Unknown queue bucket "${bucket}" (allowed: ${RUN_BUCKETS.join(", ")})`);
       const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/runs");
-      const { runs: found, totalCount } = yield* deps.runList.page({ ...input, bucket, after, limit });
+      const { runs: found, ...counts } = yield* deps.runList.page({ ...input, bucket, after, limit });
       const { items: runs, ...page } = keysetPage(found, limit);
-      return { runs, ...page, totalCount };
+      return { runs, ...page, ...counts };
     }),
 });
 

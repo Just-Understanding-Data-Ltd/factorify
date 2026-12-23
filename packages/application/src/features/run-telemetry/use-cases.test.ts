@@ -109,6 +109,7 @@ describe("run telemetry use cases", () => {
       [["100%_c", "100%_b"], true, 3],
       [["100%_a"], false, 3],
     ]);
+    expect(second.statusCounts).toEqual({ passed: 3 });
     expect((await search("\\")).runs.map(({ id }) => id)).toEqual(["back\\slash"]);
   });
 

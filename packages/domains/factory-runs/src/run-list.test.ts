@@ -4,8 +4,11 @@ import { failureOf, run } from "@factorify/testing/testing";
 import { runAiPassed } from "./control-plane-runs";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
 import { RUN_STATUSES } from "./run-status";
-import { approvalGates } from "./schema";
-import { insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
+import { noteName } from "@factorify/sdk/protocol";
+import { openAttempt } from "./run-attempts";
+import { startEntry } from "./run-entries";
+import { approvalGates, workflowJournal } from "./schema";
+import { createWorkflowJournalFactory, insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
 
 const setup = (...rows: ReadonlyArray<RunRow>) => {
   const { db, raw } = openDurableWorkflowDb();
@@ -75,6 +78,45 @@ describe("a page of runs", () => {
     const { list } = setup({ id: "parent" }, { id: "one", parent_run_id: "parent" }, { id: "two", parent_run_id: "parent" }, { id: "below", parent_run_id: "one" });
     const { runs } = await run(list.page({ limit: 50 }));
     expect(Object.fromEntries(runs.map(({ id, child_count }) => [id, child_count]))).toEqual({ parent: 2, one: 1, two: 0, below: 0 });
+  });
+
+  it("counts the runs of every status that the other filters find, whichever status is asked for", async () => {
+    const { list } = setup({ id: "a", status: "failed" }, { id: "b", status: "failed" }, { id: "c", status: "passed" }, { id: "d", status: "running", factory_id: "f2" });
+    const { statusCounts, totalCount } = await run(list.page({ factoryId: "f1", status: "failed", limit: 1 }));
+    expect([statusCounts, totalCount]).toEqual([{ failed: 2, passed: 1 }, 2]);
+    expect((await run(list.page({ search: "nothing", limit: 1 }))).statusCounts).toEqual({});
+  });
+
+  it("says when a worker first took up each run and how many steps it has begun, beside how many the last good run of its factory took", async () => {
+    const { db, list } = setup(
+      { id: "older", status: "passed", created_at: "2026-01-01" },
+      { id: "good", status: "passed", created_at: "2026-01-02" },
+      // Its history was cleaned up, so nobody knows how many steps it took.
+      { id: "cleaned", status: "passed", created_at: "2026-01-03", history_pruned_at: "2026-02-01" },
+      { id: "busy", status: "running", created_at: "2026-01-04" },
+      { id: "queued", created_at: "2026-01-05" },
+      { id: "first", status: "running", created_at: "2026-01-06", factory_id: "f2" },
+    );
+    const begin = (runId: string, ...names: ReadonlyArray<string>) => {
+      for (const name of names) startEntry(db, { runId, name, kind: "step", attempt: 1, workerId: "w1", at: "then" });
+    };
+    begin("older", "facts");
+    // What a step only notes down is no step.
+    begin("good", "facts", "draft", noteName("draft", "job"), "approve");
+    begin("busy", "facts", "draft");
+    db.insert(workflowJournal).values(createWorkflowJournalFactory({ run_id: "busy", activity_name: "draft", kind: "step", status: "invalidated" })).run();
+    begin("first", "facts");
+    for (const [attempt, at] of [[1, "2026-01-04T01:00"], [2, "2026-01-04T02:00"]] as const) openAttempt(db, { runId: "busy", stageId: "facts", attempt, workerId: "w1", at });
+
+    const { runs } = await run(list.page({ limit: 50 }));
+    expect(runs.map(({ id, started_at, step_count, usual_step_count }) => [id, started_at, step_count, usual_step_count])).toEqual([
+      ["first", null, 1, null],
+      ["queued", null, 0, 3],
+      ["busy", "2026-01-04T01:00", 2, 3],
+      ["cleaned", null, 0, 3],
+      ["good", null, 3, 3],
+      ["older", null, 1, 3],
+    ]);
   });
 
   it("looks for the text of a search as it stands", async () => {

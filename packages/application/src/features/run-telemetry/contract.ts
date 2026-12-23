@@ -25,8 +25,24 @@ export const listRuns = contract({
     limit: QueryPageSize(50),
   }),
   output: Schema.Struct({
-    runs: Schema.Array(Schema.Struct({ ...RunFields, child_count: Schema.Finite })),
+    /** An older control plane says neither how far a run has come nor how many there are of each status. */
+    runs: Schema.Array(
+      Schema.Struct({
+        ...RunFields,
+        child_count: Schema.Finite,
+        started_at: Schema.optionalKey(
+          Schema.NullOr(Schema.String).annotate({ description: "When a worker first took the run up. Null when none has, or once its history was cleaned up." }),
+        ),
+        step_count: Schema.optionalKey(Schema.Finite.annotate({ description: "How many steps, waits and reviews it has begun, less those that were taken back." })),
+        usual_step_count: Schema.optionalKey(
+          Schema.NullOr(Schema.Finite).annotate({ description: "How many the last run of its factory took that passed. Null when nobody knows." }),
+        ),
+      }),
+    ),
     totalCount: Schema.Finite,
+    statusCounts: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Finite).annotate({ description: "How many runs of each status the other filters find, whichever status was asked for." }),
+    ),
     ...PageEndFields,
   }),
 });
