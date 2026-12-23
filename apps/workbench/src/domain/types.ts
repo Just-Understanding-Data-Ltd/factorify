@@ -477,16 +477,7 @@ export const ScheduleTriggerResponseSchema = Schema.Struct({
   outcome: Schema.optionalKey(Schema.Literals(["triggered", "skipped", "buffered", "duplicate"])),
   createdRunIds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
-export const ApiAckResponseSchema = Schema.Struct({
-  ok: Schema.optionalKey(Schema.Boolean),
-  error: Schema.optionalKey(Schema.String),
-  selected: Schema.optionalKey(
-    Schema.Struct({
-      arm: Schema.optionalKey(Schema.Struct({ slug: Schema.optionalKey(Schema.String) })),
-      reason: Schema.optionalKey(Schema.String),
-    }),
-  ),
-});
+export const ApiAckResponseSchema = Schema.Struct({ ok: Schema.optionalKey(Schema.Boolean) });
 const CronPresetSchema = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
@@ -679,7 +670,3 @@ export const BenchmarkPromoteResultSchema = Schema.Struct({
   promoted: Schema.Boolean,
   armId: Schema.String,
 });
-export interface AttachmentUploaded {
-  readonly ok: true;
-  readonly attachment: AttachmentRef;
-}

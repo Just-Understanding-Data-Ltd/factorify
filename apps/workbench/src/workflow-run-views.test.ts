@@ -6,9 +6,9 @@ import { Effect, Schema } from "effect";
 import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
 import type { FactoryRow, WorkflowHierarchyData } from "./domain/types";
-import { Answered, anyAnswer, button } from "./testing";
+import { Answered, anyAnswer, button, inWorkbench } from "./testing";
 import { entry, factoryRow, olderRunData, runRow, worker, workflowRunData } from "./testing/fixtures";
-import { ControlPlaneClient, ControlPlaneClientLive } from "./lib/api-client";
+import { getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./lib/api-client";
 import { FactoriesCard, FactoryShape } from "./components/shared/factories-card";
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
@@ -428,15 +428,13 @@ describe("the control plane client", () => {
     });
     return asked;
   };
-  const read = <A, E>(use: (api: import("./lib/api-client").ControlPlaneClientShape) => Effect.Effect<A, E>) =>
-    Effect.runPromise(ControlPlaneClient.use(use).pipe(Effect.provide(ControlPlaneClientLive)));
 
   it("reads a run's entries, and the workers that could run it, with the run", async () => {
     const asked = serve(waiting);
-    const data = await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }));
+    const data = await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
     expect(data.workflowRun).toEqual(waiting.workflowRun);
     expect([...asked].sort()).toEqual(["/v1/runs/run_1/entries", "/v1/runs/run_1/hierarchy", "/v1/workers"]);
-    const { latest } = await read((api) => api.getLatestWorkflowRun("articles"));
+    const { latest } = await Effect.runPromise(getLatestWorkflowRun("articles"));
     expect(latest?.entries).toEqual(article);
   });
 
@@ -445,28 +443,43 @@ describe("the control plane client", () => {
     const factory = { id: "clips", name: "Clips", version: "1", output_type: "video/mp4", workflow_name: null, workflow_version: null };
     for (const [hierarchy, row] of [[run, { ...factory, stages_json: "[]" }], [olderRunData(), factory]] as const) {
       vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row] } : hierarchy)));
-      expect(await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
-      expect(await read((api) => api.listFactories())).toEqual([factory]);
+      expect(await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
+      expect(await Effect.runPromise(listFactories())).toEqual([factory]);
     }
   });
 
   // A header takes only Latin-1, so a file with another name could not be uploaded.
-  it("uploads a file whatever its name is", async () => {
-    const asked: Array<URL> = [];
-    const attachment = { artifactId: "a1", mimeType: "image/png", filename: "f.png", mediaUrl: "/f.png", bytes: 1, sha256: "ab" };
+  it("uploads files one after the other, whatever their names are, and stops at the first that is refused", () => {
+    serve(waiting);
+    const others = fetch;
+    const uploaded: Array<string> = [];
     vi.stubGlobal("fetch", (url: string) => {
-      asked.push(new URL(url, "http://workbench"));
-      return Promise.resolve(Response.json({ attachment }));
+      const { pathname, searchParams } = new URL(url, "http://workbench");
+      if (pathname !== "/v1/runs/run_1/attachments") return others(url);
+      const filename = searchParams.get("filename") ?? "";
+      uploaded.push(filename);
+      const attachment = { artifactId: `a${uploaded.length}`, mimeType: "image/png", filename, mediaUrl: "/f.png", bytes: 1, sha256: "ab" };
+      return Promise.resolve(filename === "bad.png" ? Response.json({ error: "Too large" }, { status: 413 }) : Response.json({ attachment }));
     });
-    await read((api) => api.uploadAttachment("run_1", new File(["x"], "\u622a\u56fe.png", { type: "image/png" })));
-    expect(asked.map(({ pathname, searchParams }) => [pathname, searchParams.get("filename")])).toEqual([["/v1/runs/run_1/attachments", "\u622a\u56fe.png"]]);
+    const pick = (...names: ReadonlyArray<string>) => ({ files: names.map((name) => new File(["x"], name, { type: "image/png" })) });
+    const attached = (nth: number) => Locator.make(`attachment ${nth}`, (root) => Locator.all(root, HtmlLocator.role("button", { name: /^Remove / })).slice(nth - 1, nth));
+    return inWorkbench("/workflows/run_1?stage=draft-1&session=none", (play) =>
+      Effect.gen(function* () {
+        yield* play.change(attr("type", "file"), pick("\u622a\u56fe.png", "b.png"));
+        yield* play.expect(attached(1)).toHaveAttribute("aria-label", "Remove \u622a\u56fe.png");
+        yield* play.expect(attached(2)).toHaveAttribute("aria-label", "Remove b.png");
+        yield* play.change(attr("type", "file"), pick("bad.png", "c.png"));
+        yield* play.expect(text("Too large")).toExist();
+        expect(uploaded).toEqual(["\u622a\u56fe.png", "b.png", "bad.png"]);
+      }),
+    );
   });
 
   it("asks for no entries of a run from before workflows were code", async () => {
     const asked = serve(olderRunData());
-    const data = await read((api) => api.getWorkflowHierarchy({ runId: "run_1" }));
+    const data = await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }));
     expect(data.workflowRun).toBeUndefined();
     expect(asked).toEqual(["/v1/runs/run_1/hierarchy"]);
-    expect(await read((api) => api.getLatestWorkflowRun("clips"))).toEqual({ latest: null });
+    expect(await Effect.runPromise(getLatestWorkflowRun("clips"))).toEqual({ latest: null });
   });
 });
