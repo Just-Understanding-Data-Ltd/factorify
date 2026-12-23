@@ -5,9 +5,6 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 /** @type {Map<string, string>} */
 const repoRootCache = new Map();
 
-/** @type {Map<string, readonly string[]>} */
-const domainNamesCache = new Map();
-
 /** @type {Map<string, ReadonlySet<string>>} */
 const domainPackagesCache = new Map();
 
@@ -38,21 +35,6 @@ export function fileContext(context) {
   return { root, path, owner: /^packages\/domains\/([^/]+)\//.exec(path)?.[1] };
 }
 
-/** @param {string} root */
-function domainNames(root) {
-  const key = resolve(root);
-  const cached = domainNamesCache.get(key);
-  if (cached !== undefined) return cached;
-  const domainsDir = join(key, "packages/domains");
-  const names = existsSync(domainsDir)
-    ? readdirSync(domainsDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-    : [];
-  domainNamesCache.set(key, names);
-  return names;
-}
-
 /**
  * The package names whose source lives in packages/domains/*, read from each domain's package.json.
  * @param {string} root
@@ -61,9 +43,10 @@ export function domainPackageNames(root) {
   const key = resolve(root);
   const cached = domainPackagesCache.get(key);
   if (cached !== undefined) return cached;
+  const domains = join(key, "packages/domains");
   const names = new Set(
-    domainNames(key).flatMap((directory) => {
-      const manifest = join(key, "packages/domains", directory, "package.json");
+    (existsSync(domains) ? readdirSync(domains) : []).flatMap((directory) => {
+      const manifest = join(domains, directory, "package.json");
       if (!existsSync(manifest)) return [];
       const name = /"name"\s*:\s*"([^"]+)"/.exec(readFileSync(manifest, "utf8"))?.[1];
       return name === undefined ? [] : [name];
