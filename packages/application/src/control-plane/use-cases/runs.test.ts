@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { failureOf, run } from "@factorify/testing/testing";
-import { type ControlPlaneDeps, decodeUseCaseInput, positiveWholeNumber } from "../use-case";
+import { type ControlPlaneDeps, decodeUseCaseInput } from "../use-case";
 import { listRunMessages, listRunStreamItems, recordRunMessage, recordRunStreamItem } from "./run-transcripts";
 import {
   getRun,
@@ -66,7 +66,7 @@ describe("run use cases", () => {
     );
     expect(child.depth).toBe(1);
 
-    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit: "abc" }));
+    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit: 500 }));
     expect(hierarchy.childrenTree.map((node) => node.id)).toEqual(["run_child"]);
     // Spawning the child recorded a child_workflow activity on the same stage.
     expect(hierarchy.activitiesByStage["generate"]?.map((a) => a.activity_kind).sort()).toEqual(["agent", "child_workflow"]);
@@ -75,14 +75,6 @@ describe("run use cases", () => {
     const detail = await run(getRun.run(deps, { runId: "run_child" }));
     expect(detail.run.id).toBe("run_child");
     db.raw.close();
-  });
-
-  it("reads a whole-number query value leniently, as ?limit= always has been", () => {
-    expect(positiveWholeNumber(undefined, 500)).toBe(500);
-    expect(positiveWholeNumber("abc", 500)).toBe(500);
-    expect(positiveWholeNumber("-5", 500)).toBe(500);
-    expect(positiveWholeNumber("2.9", 500)).toBe(2);
-    expect(positiveWholeNumber(40, 500)).toBe(40);
   });
 
   it("narrows the transcript to one session, from any surface", async () => {
@@ -98,7 +90,7 @@ describe("run use cases", () => {
     const all = await run(listRunMessages.run(deps, { runId: "run_root", sessionId: "" }));
     expect(all.messages).toHaveLength(2);
     expect(events.filter((e) => e.type === "run.message")).toHaveLength(2);
-    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", sessionId: "s2" }));
+    const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", sessionId: "s2", eventLimit: 500 }));
     expect(hierarchy.agentThread.map((m) => m.content_text)).toEqual(["s2"]);
     db.raw.close();
   });

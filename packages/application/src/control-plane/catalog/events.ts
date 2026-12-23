@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { FactoryEventEnvelopeSchema } from "@domains/factory-runs/api";
-import { contract } from "./contract";
+import { contract, QueryWholeNumber } from "./contract";
 
 export const eventSchema = contract({
   id: "events.schema",
@@ -21,7 +21,7 @@ export const eventLog = contract({
     factoryId: Schema.optional(Schema.String),
     workerId: Schema.optional(Schema.String),
     cursor: Schema.optional(Schema.String),
-    limit: Schema.optional(Schema.Union([Schema.Number, Schema.String])),
+    limit: QueryWholeNumber(50),
   }),
 });
 

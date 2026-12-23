@@ -83,13 +83,14 @@ export const useCaseEffects = (spec: Pick<UseCaseContract, "http" | "effects">):
 };
 
 /**
- * A whole-number query field such as `?limit=`. SQLite refuses a fractional LIMIT, so the value is
- * rounded down; an absent, non-numeric or non-positive value gives the fallback rather than an error.
+ * A whole-number query field such as `?limit=`: text over HTTP, a number from MCP. SQLite refuses a
+ * fractional LIMIT, so the value is rounded down; anything absent, not a number or not positive
+ * gives the fallback rather than an error.
  */
 export const QueryWholeNumber = (fallback: number) =>
-  Schema.optionalKey(Schema.String).pipe(
+  Schema.optional(Schema.Union([Schema.String, Schema.Finite])).pipe(
     Schema.decodeTo(Schema.Number, {
-      decode: SchemaGetter.transformOptional((raw: Option.Option<string>) => {
+      decode: SchemaGetter.transformOptional((raw: Option.Option<string | number | undefined>) => {
         const n = Math.floor(Number(Option.getOrUndefined(raw)));
         return Option.some(Number.isFinite(n) && n > 0 ? n : fallback);
       }),
@@ -97,10 +98,12 @@ export const QueryWholeNumber = (fallback: number) =>
     }),
   );
 
-/** A query flag such as `?rootsOnly=true`: true only for the exact text "true". */
-export const QueryFlag = Schema.optionalKey(Schema.String).pipe(
+/** A query flag such as `?rootsOnly=true`: set for true, and for the exact text "true". */
+export const QueryFlag = Schema.optional(Schema.Union([Schema.String, Schema.Boolean])).pipe(
   Schema.decodeTo(Schema.Boolean, {
-    decode: SchemaGetter.transformOptional((raw: Option.Option<string>) => Option.some(Option.getOrUndefined(raw) === "true")),
+    decode: SchemaGetter.transformOptional((raw: Option.Option<string | boolean | undefined>) =>
+      Option.some(String(Option.getOrUndefined(raw)) === "true"),
+    ),
     encode: SchemaGetter.String(),
   }),
 );

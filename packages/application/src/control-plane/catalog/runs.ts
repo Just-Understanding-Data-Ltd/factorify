@@ -5,7 +5,7 @@ import {
   RunControlInputSchema,
   RunResumeInputSchema,
 } from "../schemas-execution";
-import { contract } from "./contract";
+import { contract, QueryWholeNumber } from "./contract";
 
 export const RunIdInput = Schema.Struct({ runId: Schema.String });
 
@@ -26,7 +26,7 @@ export const getRunHierarchy = contract({
   input: Schema.Struct({
     runId: Schema.String,
     /** Events to include, clamped to 10..1000 (default 500). */
-    eventLimit: Schema.optional(Schema.Union([Schema.Number, Schema.String])),
+    eventLimit: QueryWholeNumber(500),
     /** Narrow the transcript and stream items to one session. */
     sessionId: Schema.optional(Schema.String),
   }),

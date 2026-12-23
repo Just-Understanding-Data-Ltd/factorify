@@ -11,7 +11,7 @@ import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
 import { RunActivityUpsertInputSchema } from "../schemas-execution";
 import type { ControlPlaneError } from "../schemas";
-import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, positiveWholeNumber, refuse, useCase } from "../use-case";
+import { type ControlPlaneDeps, decodeUseCaseInput, fromDomainError, refuse, useCase } from "../use-case";
 import * as contract from "../catalog/runs";
 import { RunIdInput } from "../catalog/runs";
 
@@ -99,7 +99,7 @@ export const getRunHierarchy = useCase({
   run: (deps, { runId, eventLimit, sessionId }) =>
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);
-      const limit = Math.max(10, Math.min(1000, positiveWholeNumber(eventLimit, 500)));
+      const limit = Math.max(10, Math.min(1000, eventLimit));
       const filter = transcriptFilter({ sessionId });
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId).pipe(Effect.mapError(fromDomainError));
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId).pipe(Effect.mapError(fromDomainError));
