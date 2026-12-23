@@ -1,28 +1,24 @@
 /** What keeps a queued run from being claimed, by the rules that the claim itself follows. */
 import { Effect, Option } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
-import { attemptsUsed, endedAttempts } from "@domains/factory-runs";
+import { attemptsUsed, endedAttempts, type FactoryRunRow } from "@domains/factory-runs";
 import type { Worker, WorkerLoad } from "@domains/hosts";
-import { decodeStrings, sqliteAttempt } from "@factorify/runtime";
+import { attempt, decodeStrings } from "@factorify/runtime";
 import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";
 import type { ClaimExplanation } from "../db/execution-repo";
-import type { RunRow } from "../db/rows";
 import { queueRules } from "../queue-limit";
-import { ControlPlaneError } from "../schemas";
 import type { Finding } from "../schemas-diagnosis";
 import type { ControlPlaneDeps } from "../use-case";
 import { counted, duration, errorText, listed, loweredBy, sentence } from "../words";
 import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed } from "./parts";
-
-const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
 
 /** The worker queue that a step with this need takes a slot of; a queue for agents takes those of every kind. */
 const queueFor = (load: WorkerLoad | null, need: string) =>
   load?.queues.find(({ name }) => name === need) ??
   (need.startsWith(agentCapability("")) ? load?.queues.find(({ name }) => name === "agent" || name === "agent-bridge") : undefined);
 
-const retry = (deps: Pick<ControlPlaneDeps, "db">, run: RunRow, retryAt: string, config: FactorifyConfig, now: number) =>
+const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
     const last = endedAttempts(deps.db.orm, run.id).at(-1);
     const ended =
@@ -65,7 +61,7 @@ const queue = Effect.fnUntraced(function* (
 });
 
 /** What keeps the workers from it, or nothing when one of them could take it. */
-const workers = (run: RunRow, why: ClaimExplanation, workflow: string, registered: ReadonlyArray<Worker>, now: number): ReadonlyArray<Finding> => {
+const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, registered: ReadonlyArray<Worker>, now: number): ReadonlyArray<Finding> => {
   const each = why.workers.flatMap(({ workerId, stop, lack }) => {
     const worker = registered.find(({ worker_id }) => worker_id === workerId);
     return worker ? [{ worker, name: nameOf(worker), stop, lack }] : [];
@@ -112,7 +108,7 @@ const workers = (run: RunRow, why: ClaimExplanation, workflow: string, registere
 /** Everything that keeps a queued run from being claimed now. */
 export const queuedRun = Effect.fnUntraced(function* (
   deps: Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo">,
-  run: RunRow,
+  run: FactoryRunRow,
   registered: ReadonlyArray<Worker>,
   now: number,
 ) {

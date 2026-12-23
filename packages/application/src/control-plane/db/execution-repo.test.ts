@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { holdsRunLease, requestRunCancel, retryDelaySec } from "@domains/factory-runs";
 import { must, run } from "@factorify/testing/testing";
-import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
+import { addQueue, openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { queueRules } from "../queue-limit";
 import { claimRun } from "../use-cases/workers";
 
@@ -37,7 +37,7 @@ const AttemptEvent = Schema.Struct({ worker_id: Schema.NullOr(Schema.String), pa
 const setup = async () => {
   const testDeps = await run(openUseCaseTestDeps());
   const { db, deps } = testDeps;
-  await run(deps.execRepo.ensureQueue("default", 64));
+  await run(addQueue(deps, "default", 64));
   db.raw
     .prepare(
       `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
@@ -151,7 +151,7 @@ describe("claim order", () => {
   it("takes high priority first, then normal, then any other, and the oldest of each, whatever queue they are on", async () => {
     const t = await setup();
     await register(t, "w1", [], 6);
-    await run(t.deps.execRepo.ensureQueue("other", 64));
+    await run(addQueue(t.deps, "other", 64));
     addRun(t, "low_old", { priority: "low", createdAt: "2026-12-21T01:00:00.000Z" });
     addRun(t, "odd", { priority: "someday", queue: "other", createdAt: "2026-12-21T02:00:00.000Z" });
     addRun(t, "normal_new", { createdAt: "2026-12-21T05:00:00.000Z" });
@@ -274,8 +274,8 @@ describe("claim filters", () => {
   it("skips a queue already running max_concurrency runs and leases from the next eligible queue", async () => {
     const t = await setup();
     await register(t, "w1");
-    await run(t.deps.execRepo.ensureQueue("q-one", 1));
-    await run(t.deps.execRepo.ensureQueue("q-two", 2));
+    await run(addQueue(t.deps, "q-one", 1));
+    await run(addQueue(t.deps, "q-two", 2));
     addRun(t, "run_one_a", { queue: "q-one", createdAt: "2026-12-21T06:00:00.000Z" });
     addRun(t, "run_one_b", { queue: "q-one", createdAt: "2026-12-21T07:00:00.000Z" });
     addRun(t, "run_two_a", { queue: "q-two", createdAt: "2026-12-21T08:00:00.000Z" });

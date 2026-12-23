@@ -7,7 +7,7 @@ import { failureOf, parseJson, run } from "@factorify/testing/testing";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";
 import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";
-import { fixedConfigStore } from "./use-cases/testing";
+import { addQueue, fixedConfigStore } from "./use-cases/testing";
 import { listQueues } from "./use-cases/queues";
 import { claimRun } from "./use-cases/workers";
 
@@ -60,7 +60,7 @@ const setup = async (config = defaultFactorifyConfig) => {
   vi.setSystemTime(T0);
   const testDb = await run(openFactoryTestDeps(fixedConfigStore(config)));
   const { deps, db } = testDb;
-  await run(deps.execRepo.ensureQueue("default", 4));
+  await run(addQueue(deps, "default", 4));
   await run(registerArticleWorker(deps));
 
   const push = (runId: string) => run(pushRun(deps, runId));
@@ -430,6 +430,7 @@ describe("the queue of a push or a topic proposal", () => {
     for (const queueId of ["pushed", "proposed"]) {
       expect(await run(deps.execRepo.getQueue(queueId))).toMatchObject({ kind: "intake", status: "active", cwnd: 1, spend_cap_millicents: null });
     }
+    expect(await run(deps.execRepo.getQueue("pushed"))).toMatchObject({ max_concurrency: 3 });
   });
 
   it("is not made by a push that is refused, for its factory or for a run id that is taken", async () => {

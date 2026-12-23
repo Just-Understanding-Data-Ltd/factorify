@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { addQueue } from "../use-cases/testing";
 import { ok, openWorkflowTest } from "./testing";
 
 const spend = (over: Partial<typeof defaultFactorifyConfig.spend>) =>
@@ -31,7 +32,7 @@ it("counts what the runs under way may still spend against the daily cap, so run
 it("counts it against a queue's own cap too, and leaves other queues alone", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest(spend({}));
   t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = 100 WHERE id = 'default'`).run();
-  yield* t.deps.execRepo.ensureQueue("other", 8);
+  yield* addQueue(t.deps, "other", 8);
   for (const id of ["r1", "r2"]) yield* t.push(id);
   yield* t.deps.queueAndon.pushBatch("other", { factoryId: "fac", items: [{ runId: "r3", title: "r3", payloadJson: "{}" }] });
   expect((yield* t.claim())?.id).toBe("r1");
@@ -45,7 +46,7 @@ it("does not let a run that spent too much, another queue or another day make ro
   for (const capped of ["day", "queue"] as const) {
     const t = yield* openWorkflowTest(spend(capped === "day" ? { dailyUtcMaxMillicents: 400 } : {}));
     if (capped === "queue") t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = 400 WHERE id = 'default'`).run();
-    yield* t.deps.execRepo.ensureQueue("other", 8);
+    yield* addQueue(t.deps, "other", 8);
     for (const id of ["r1", "r2", "r3"]) yield* t.push(id);
     const first = yield* t.take("r1");
     // 300 is gone and the run may spend nothing more: 100 is left, whatever it was meant to stay under.
@@ -58,7 +59,7 @@ it("does not let a run that spent too much, another queue or another day make ro
 
   const t = yield* openWorkflowTest(spend({ dailyUtcMaxMillicents: 1000 }));
   t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = 100 WHERE id = 'default'`).run();
-  yield* t.deps.execRepo.ensureQueue("other", 8);
+  yield* addQueue(t.deps, "other", 8);
   t.db.raw.exec(`INSERT INTO spend_entries (id, run_id, queue_id, factory_id, provider_id, cost_kind, millicents, created_at)
     VALUES ('old', 'r0', 'default', 'fac', 'p', 'billed', 5000, '2020-01-01T00:00:00.000Z')`);
   yield* t.deps.queueAndon.pushBatch("other", { factoryId: "fac", items: [{ runId: "r1", title: "r1", payloadJson: "{}" }] });

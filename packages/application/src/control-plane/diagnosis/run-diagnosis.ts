@@ -6,6 +6,7 @@ import {
   CLOSING_EVENTS,
   endedAttempts,
   entryBefore,
+  type FactoryRunRow,
   finishedEntries,
   liveEntries,
   pendingCancelRequest,
@@ -13,10 +14,8 @@ import {
   usualStepMs,
 } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
-import { sqliteAttempt } from "@factorify/runtime";
+import { attempt } from "@factorify/runtime";
 import { isNote, workflowKey } from "@factorify/sdk/protocol";
-import type { RunRow } from "../db/rows";
-import { ControlPlaneError } from "../schemas";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
 import { type ControlPlaneDeps, fromDomainError } from "../use-case";
 import { ago, counted, duration, endedBy, errorText, listed, sentence } from "../words";
@@ -25,9 +24,7 @@ import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
 
 type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo" | "workerRegistry" | "instrumentation">;
-type Run = RunRow & { readonly pass_threshold: number };
-
-const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
+type Run = FactoryRunRow & { readonly pass_threshold: number };
 
 /** A worker that has missed this many heartbeats is not just late. */
 const MISSED_HEARTBEATS = 3;

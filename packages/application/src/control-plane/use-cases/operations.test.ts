@@ -23,14 +23,14 @@ import {
 import { addFactories, openFactoryTestDeps } from "../run-workflow/testing";
 import { sendRunSignal } from "./workflow-signals";
 import type { ControlPlaneDeps } from "../use-case";
-import { failureCode } from "./testing";
+import { addQueue, failureCode } from "./testing";
 
 const setup = async (configToml?: string) => {
   const dir = tempDir();
   if (configToml !== undefined) writeFileSync(join(dir, "config.toml"), configToml);
   const configStore = await Effect.runPromise(createConfigStore(join(dir, "config.toml")));
   const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps(configStore));
-  await Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
+  await Effect.runPromise(addQueue(deps, "default", 4));
   return { deps, events, close: () => db.raw.close() };
 };
 

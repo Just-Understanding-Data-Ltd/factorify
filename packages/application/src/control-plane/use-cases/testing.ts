@@ -2,12 +2,14 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
+import { ensureIntakeQueue } from "@domains/queues";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { attempt } from "@factorify/runtime";
 import { makeEventBus } from "../adapters";
 import type { ConfigStore } from "../config-store";
 import { runMigrations } from "../db/migrations";
 import { createSecretsCipher } from "../db/secrets-crypto";
-import { openSqliteDb } from "../db/sqlite";
+import { openSqliteDb, type SqliteDb } from "../db/sqlite";
 import { makeControlPlaneDeps } from "../deps";
 import type { ControlPlaneError, SseEvent } from "../schemas";
 import type { ControlPlaneBuild, ControlPlaneDeps } from "../use-case";
@@ -35,6 +37,10 @@ export const openUseCaseTestDb = Effect.fnUntraced(function* (dbPath?: string) {
       .map((row) => String(row["action"]));
   return { db, bus, events, auditFor };
 });
+
+/** Make a queue that runs up to `maxConcurrency` runs at once, unless it is there. */
+export const addQueue = ({ db }: { readonly db: SqliteDb }, id: string, maxConcurrency: number) =>
+  attempt("run", () => ensureIntakeQueue(db.orm, { id, maxConcurrency, updatedAt: new Date().toISOString() }));
 
 /** A config store over fixed settings, for tests that never write config.toml. */
 export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfig): ConfigStore => ({

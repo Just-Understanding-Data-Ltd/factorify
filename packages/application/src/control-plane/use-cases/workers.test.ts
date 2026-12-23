@@ -6,7 +6,7 @@ import { run } from "@factorify/testing/testing";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
 import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps } from "../run-workflow/testing";
-import { execute, failureCode, fixedConfigStore } from "./testing";
+import { addQueue, execute, failureCode, fixedConfigStore } from "./testing";
 import { registerWorker, renewWorkerLease } from "./workers";
 
 // Worker calls on a claimed run, run through each use case's full pipeline (precondition, input
@@ -134,7 +134,7 @@ describe("spend limits on a claim", () => {
         spend: { enforced, perRunMaxMillicents: 5_000, allowedBilledProviders: ["elevenlabs"] },
       });
       const { db, deps } = await run(openFactoryTestDeps(fixedConfigStore(config)));
-      await run(deps.execRepo.ensureQueue("default", 4));
+      await run(addQueue(deps, "default", 4));
       await run(
         registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }),
       );

@@ -27,7 +27,7 @@ Checks live in domain services under packages/domains/* and in use cases under
 packages/application/src/control-plane. apps/control-plane and packages/worker are thin adapters.
 
 In packages/application/src/control-plane:
-- db/execution-repo.ts: claims a run, renews its lease and releases it, each in one transaction
+- db/execution-repo.ts: the transactions that claim a run, renew its lease and release it
   (INV-DISPATCH-002 to 009).
 - claim-rules.ts: what a claim asks of a worker, which the diagnosis of a run gives as its reasons
   (INV-DISPATCH-006, 007).
@@ -41,11 +41,13 @@ In packages/application/src/control-plane:
 - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
 In packages/domains:
+- queues/src/queued-runs.ts: the queued runs in the order they are claimed.
 - queues/src/control-plane-queues.ts: whether a queue admits another run, and its adaptive limit, which
   moves by the rules in adaptive.ts (INV-DISPATCH-008, 031 to 035).
 - hosts/src/worker-registry.ts: what a worker registered and how many runs it holds (INV-DISPATCH-006, 007).
-- factory-runs/src: run-attempts.ts (one record for each attempt), retry-policy.ts (the backoff) and
-  run-retention.ts (INV-DISPATCH-003, 009, 010, 024, 025).
+- factory-runs/src: run-leases.ts (renewing and releasing a lease, and who may complete a run),
+  run-inputs.ts (whether an input has run already), run-attempts.ts (one record for each attempt),
+  retry-policy.ts (the backoff) and run-retention.ts (INV-DISPATCH-002 to 004, 009 to 011, 022, 024 to 026).
 - factories/src/workflow-schedules.ts and schedule.ts (INV-DISPATCH-019 to 021, 028, 038 to 041).
 
 The settings are in the [retry], [schedules] and [retention] sections of config.toml.
