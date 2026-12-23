@@ -3,13 +3,13 @@
  * count against the retry limit, the step it is at and its latest score. Every function joins the
  * caller's transaction.
  */
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notExists, notLike, or, sql } from "drizzle-orm";
-import { Schema } from "effect";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notExists, notLike, or, sql } from "drizzle-orm";
+import { Option, Schema } from "effect";
 import { filledIn, readRemarks } from "@domains/annotations";
 import { annotations } from "@domains/annotations/schema";
 import { type ControlPlaneSqlite, newId } from "@factorify/runtime";
-import { type Feedback, NOTE_MARK } from "@factorify/sdk/protocol";
-import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
+import { type Feedback, NOTE_MARK, triesUsed } from "@factorify/sdk/protocol";
+import { ATTEMPT_ACTIVITY_KIND, decodeFailure } from "./run-attempts";
 import { approvalGates, factoryEvents, runActivities, workflowJournal } from "./schema";
 
 interface DecidedGate {
@@ -85,11 +85,18 @@ export const lastSentBack = (db: ControlPlaneSqlite, runId: string, step?: strin
 };
 
 /**
- * How many attempts count against the retry limit. A run gets the full number at each step, and again
- * when an operator resumes it. An attempt that ended at a wait, handed the run on or was released by a
- * worker that stopped is no failure, so a run a reviewer sends back many times does not use up its retries.
+ * How many attempts count against the retry limit, the one under way included. A run gets the full number at each
+ * step, and again when an operator resumes it. An attempt that ended at a wait, handed the run on or was released by
+ * a worker that stopped is no failure, so a run a reviewer sends back many times does not use up its retries.
+ * One that found no room at a provider does not count for a day (`noRoomSince`), but the pause before the next
+ * grows with every one that was `made`.
  */
-export const attemptsUsed = (db: ControlPlaneSqlite, runId: string): number => {
+export const attemptsUsed = (
+  db: ControlPlaneSqlite,
+  runId: string,
+  /** The time, and what the attempt under way has failed with. */
+  { at, signature }: { readonly at: string; readonly signature?: string | undefined },
+): { readonly used: number; readonly made: number; readonly noRoomSince?: number } => {
   const lastDone = db
     .select({ at: max(sql`COALESCE(${workflowJournal.finished_at}, ${workflowJournal.created_at})`.mapWith(String)) })
     .from(workflowJournal)
@@ -108,8 +115,8 @@ export const attemptsUsed = (db: ControlPlaneSqlite, runId: string): number => {
     .from(factoryEvents)
     .where(and(eq(factoryEvents.run_id, runId), eq(factoryEvents.event_type, "run_reset")))
     .get()?.at;
-  return db
-    .select({ id: runActivities.id })
+  const failed = db
+    .select({ endedAt: runActivities.completed_at, failure: runActivities.failure_json })
     .from(runActivities)
     .where(
       and(
@@ -121,7 +128,12 @@ export const attemptsUsed = (db: ControlPlaneSqlite, runId: string): number => {
         lastReset ? or(isNull(runActivities.completed_at), gt(runActivities.completed_at, lastReset)) : undefined,
       ),
     )
-    .all().length;
+    .orderBy(asc(runActivities.attempt))
+    .all()
+    .map(({ endedAt, failure }) =>
+      endedAt === null ? { at: Date.parse(at), signature } : { at: Date.parse(endedAt), signature: Option.getOrUndefined(decodeFailure(failure))?.errorSignature },
+    );
+  return { ...triesUsed(failed, Date.parse(at)), made: failed.length };
 };
 
 const WorkflowRunRows = Schema.Array(

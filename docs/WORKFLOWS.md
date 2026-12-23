@@ -362,6 +362,7 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 ## When a step fails
 
 - **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. An agent fails for now when its service is away or has no room, when its program crashed, and when it ran out of time. When a key pays for the agent, only a service that is away or has no room is tried again, and not one that ran out of time or stopped in the middle of its answer: the key would pay twice. An answer that cannot be stored, because the control plane is away for over a minute, is asked for again too. The step is tried again later, 5 times by default.
+- **No room:** when an agent or a media provider says that you have reached its limit, such as the usage limit of a subscription, the run waits and asks again every 10 minutes or so. That uses up no tries for 24 hours. A step of your own does the same when its `signature` starts with `provider_rate_limit_`, followed by a name.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
 
 A step whose worker is killed or goes away under it is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update uses up no try.

@@ -103,7 +103,7 @@ export const releaseRuns = (
   for (const { id: runId, holder, ...run } of running) {
     const workerId = holder ?? "unknown";
     const cancelRequest = pendingCancelRequest(db, runId);
-    const used = attemptsUsed(db, runId);
+    const { used, made } = attemptsUsed(db, runId, { at });
     const isLastLost = cancelRequest === undefined && kind === "reclaim" && used >= retry.maxAttempts;
     const failing = isLastLost ? stepsUnderWay(db, { runId, attempt: run.attempt }) : [];
     const message = `Its worker, ${workerId}, went away, and no attempt was left after ${used}`;
@@ -124,7 +124,7 @@ export const releaseRuns = (
         ? { to: "cancelled", kind, reason: "cancel_requested", set: CLEAR_RUN_LEASE }
         : outcome === "dead_lettered"
           ? { to: "failed", kind: "dead_letter", set: { ...CLEAR_RUN_LEASE, last_error: "max_attempts_exceeded" } }
-          : { to: "queued", kind, set: { ...CLEAR_RUN_LEASE, not_before: outcome === "released" ? null : nextNotBefore(failing.length > 0 ? 1 : used, retry, now) } }),
+          : { to: "queued", kind, set: { ...CLEAR_RUN_LEASE, not_before: outcome === "released" ? null : nextNotBefore(failing.length > 0 ? 1 : made, retry, now) } }),
     });
     if (!result.ok) continue;
     counts[outcome] += 1;

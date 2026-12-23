@@ -64,7 +64,7 @@ const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now
       const when = `in ${duration(until - now)}`;
       const then = cancel
         ? `ends cancelled ${when}.`
-        : attemptsUsed(orm, run.id) >= retry.maxAttempts
+        : attemptsUsed(orm, run.id, { at: new Date(now).toISOString() }).used >= retry.maxAttempts
           ? `fails ${when}: this was its last attempt.`
           : `goes back on its queue ${when}.`;
       const gone = worker ? `${lastHeardFrom(worker, now)}. If that worker stays away, the run` : "is not registered any more. The run";

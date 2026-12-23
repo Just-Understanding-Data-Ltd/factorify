@@ -4,6 +4,7 @@ import type { FactorifyConfig } from "@factorify/config";
 import { attemptsUsed, endedAttempts, type FactoryRunRow } from "@domains/factory-runs";
 import type { Worker, WorkerLoad } from "@domains/hosts";
 import { attempt } from "@factorify/runtime";
+import { NO_ROOM } from "@factorify/sdk/protocol";
 import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";
 import type { ClaimExplanation } from "../db/execution-repo";
@@ -21,12 +22,20 @@ const queueFor = (load: WorkerLoad | null, need: string) =>
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
     const last = endedAttempts(deps.db.orm, run.id).at(-1);
+    const { used, noRoomSince } = attemptsUsed(deps.db.orm, run.id, { at: new Date(now).toISOString() });
+    const signature = last?.failure?.errorSignature;
+    if (noRoomSince !== undefined && signature?.startsWith(NO_ROOM)) {
+      const since = new Date(noRoomSince).toISOString();
+      const said = errorText(last?.failure?.errorMessage, signature);
+      const text = `It waits for ${signature.slice(NO_ROOM.length)} to have room again. It has had none for ${duration(now - noRoomSince)}. The run asks again in ${duration(Date.parse(retryAt) - now)}. For a day, that uses up none of its tries. The last answer: ${sentence(said)}`;
+      return { code: "provider_full", text, since, until: retryAt };
+    }
     const ended =
       last?.outcome === "requeued"
         ? `ended when its worker, ${last.workerId ?? "unknown"}, went away`
-        : `failed: ${errorText(last?.failure?.errorMessage ?? run.last_error ?? undefined, last?.failure?.errorSignature)}`;
+        : `failed: ${errorText(last?.failure?.errorMessage ?? run.last_error ?? undefined, signature)}`;
     const step = run.current_stage === "" ? "" : ` at "${run.current_stage}"`;
-    const number = `attempt ${attemptsUsed(deps.db.orm, run.id) + 1} of ${config.retry.maxAttempts}${step}`;
+    const number = `attempt ${used + 1} of ${config.retry.maxAttempts}${step}`;
     const wait = duration(Date.parse(retryAt) - now);
     return { code: "retry_waits", text: `It tries again in ${wait}: ${number}. ${sentence(`The last one ${ended}`)}`, until: retryAt };
   });

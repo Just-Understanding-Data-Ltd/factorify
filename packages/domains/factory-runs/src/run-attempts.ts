@@ -84,7 +84,8 @@ const FailureSchema = Schema.Struct({
 });
 type AttemptFailure = typeof FailureSchema.Type;
 
-const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));
+/** The failure that an attempt recorded, if any. */
+export const decodeFailure = Schema.decodeUnknownOption(Schema.fromJsonString(FailureSchema));
 const decodeOutcome = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ outcome: Schema.String })));
 
 /** An attempt that is over, as its record says. */

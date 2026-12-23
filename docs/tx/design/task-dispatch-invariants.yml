@@ -113,7 +113,7 @@ invariants:
     subsystem: workers
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
   - id: INV-DISPATCH-009
-    rule: "When a lease is lost (it expired, or its worker sent no heartbeat) and the run is requeued, the control plane shall set not_before to now plus min(max_interval, initial_interval x coefficient^(used - 1)), where used is how many of its attempts count (INV-WF-010), this one included, and claim shall not lease a queued run whose not_before is later than now. When a worker that is stopped hands a run back, by deregistering or by a completion that says worker_shutdown, the control plane shall queue the run with no wait, however many tries it has used."
+    rule: "When a lease is lost (it expired, or its worker sent no heartbeat) and the run is requeued, the control plane shall set not_before to now plus min(max_interval, initial_interval x coefficient^(made - 1)), where made is how many of its attempts count (INV-WF-010), this one and those that found no room at a provider (INV-DISPATCH-086) included, and claim shall not lease a queued run whose not_before is later than now. When a worker that is stopped hands a run back, by deregistering or by a completion that says worker_shutdown, the control plane shall queue the run with no wait, however many tries it has used."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
@@ -372,6 +372,11 @@ invariants:
     enforcement: integration_test
     subsystem: queues
     test_ref: packages/domains/queues/src/queued-runs.test.ts
+  - id: INV-DISPATCH-086
+    rule: "When an attempt fails because a provider has no room, with a signature that starts with provider_rate_limit_, it shall not count against the retry limit while less than 24 hours have passed since the first such failure after the run last finished a step or an eval, or was last resumed by an operator. The control plane shall queue the run again after the retry backoff, which grows with every such attempt up to max_interval, and the run's diagnosis shall name the provider and say since when it has had no room and when it is asked again. After the 24 hours all of those attempts shall count."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."

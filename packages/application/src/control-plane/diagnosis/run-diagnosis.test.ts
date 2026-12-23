@@ -93,6 +93,27 @@ describe("a queued run", () => {
     ]);
   }));
 
+  // @spec INV-DISPATCH-086
+  test("waits for a provider to have room, and says since when and when it asks again", () => Effect.gen(function* () {
+    yield* t.push("r1");
+    for (const wait of [30, 60, 120, 240]) {
+      const attempt = yield* t.take("r1");
+      yield* attempt.startStep("draw");
+      yield* attempt.retry("draw", { signature: "provider_rate_limit_claude", message: "The usage limit is reached" });
+      if (wait < 240) later(wait * SECOND);
+      yield* t.register("w1");
+    }
+    later(60 * SECOND);
+    expect(yield* findings("r1")).toEqual([
+      {
+        code: "provider_full",
+        text: "It waits for claude to have room again. It has had none for 5 minutes. The run asks again in 3 minutes. For a day, that uses up none of its tries. The last answer: The usage limit is reached (provider_rate_limit_claude).",
+        since: at(0),
+        until: at((30 + 60 + 120 + 240) * SECOND),
+      },
+    ]);
+  }));
+
   test("waits to try again after its worker went away", () => Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).startStep("write");

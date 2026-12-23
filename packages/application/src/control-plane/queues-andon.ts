@@ -322,8 +322,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // A worker that was stopped, and could not deregister, hands the run back like one that did.
           const mayRetry = cancelRequest === undefined && !input.ok && input.retryable === true;
           const isReleased = mayRetry && input.errorSignature === SHUTDOWN_SIGNATURE;
-          const used = attemptsUsed(deps.db.orm, input.runId);
-          const retryAt = mayRetry && !isReleased && used < retry.maxAttempts ? nextNotBefore(used, retry, new Date(ts)) : null;
+          const { used, made } = attemptsUsed(deps.db.orm, input.runId, { at: ts, signature: input.errorSignature });
+          const retryAt = mayRetry && !isReleased && used < retry.maxAttempts ? nextNotBefore(made, retry, new Date(ts)) : null;
           const nextStatus =
             cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : isReleased || retryAt !== null ? "queued" : "failed";
           // Only a run that passed or failed is a trial of its arm. A requeued run has not finished,
