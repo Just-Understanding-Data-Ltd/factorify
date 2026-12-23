@@ -46,6 +46,7 @@ export {
   nextRenewDelayMs,
   paidCallRefusal,
   pendingOperatorTurn,
+  SHUTDOWN_SIGNATURE,
   shutdownBudget,
   runFolderPath,
   runFoldersOf,

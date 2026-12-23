@@ -52,7 +52,8 @@ export const makeOwedSpendStore = (controlPlaneUrl: string, workerId: string) =>
       ({ runId, attempt, owed }) =>
         Effect.filter(owed, ({ step, ...spend }) =>
           patiently(client.stopStep({ runId, attempt, name: step, ...spend })).pipe(
-            Effect.match({ onSuccess: () => false, onFailure: isTransient }),
+            // The control plane has heard it, also when this worker cannot read what it answered.
+            Effect.match({ onSuccess: () => false, onFailure: (error) => error.answer === undefined && isTransient(error) }),
           ),
         ).pipe(Effect.map((untold) => keep({ runId, attempt, owed: untold }))),
       { discard: true },

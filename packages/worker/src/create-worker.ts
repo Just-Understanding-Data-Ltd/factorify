@@ -15,9 +15,9 @@ import { mediaCapabilities } from "./media";
 import { thisHost } from "./oauth-driver";
 import { startWorker } from "./worker-loop";
 
-/** Why a worker could not start; `message` says what to do about it. */
+/** Why a worker could not start, or ended by itself (`outdated`); `message` says what to do about it. */
 export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("WorkerStartError", {
-  reason: Schema.Literals(["unreachable", "token_refused", "refused", "duplicate_workflow", "invalid_queues"]),
+  reason: Schema.Literals(["unreachable", "token_refused", "refused", "duplicate_workflow", "invalid_queues", "outdated"]),
   message: Schema.String,
 }) {}
 
@@ -74,7 +74,10 @@ export interface StartedWorker {
 }
 
 export interface Worker {
-  /** Works until interrupted, then finishes or hands back what it holds before the interruption ends. */
+  /**
+   * Works until interrupted, then finishes or hands back what it holds before the interruption ends. It ends by itself,
+   * with the runs it holds done, when the control plane is newer than it and gives answers it cannot read.
+   */
   readonly run: () => Effect.Effect<never, WorkerStartError>;
 }
 
@@ -138,7 +141,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
       yield* offer.look;
       return yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* Effect.acquireRelease(
+          const { over } = yield* Effect.acquireRelease(
             startWorker({
               client,
               register: Effect.suspend(() => register(offer.registered())),
@@ -165,7 +168,7 @@ export const makeWorker = (options: WorkerOptions, engine: typeof runWorkflow): 
           const own = [...new Set(workflows.map(workflowKey))];
           if (options.onStarted) options.onStarted({ workerId, workflows: own, queues: queues.map(workerQueueText), capabilities: [...offer.capabilities] });
           else yield* Effect.log(`Worker ${workerId} takes ${own.join(", ")} from ${url}`);
-          return yield* Effect.never;
+          return yield* new WorkerStartError({ reason: "outdated", message: yield* over });
         }),
       );
     }),

@@ -133,7 +133,7 @@ const start = Effect.fnUntraced(function* (flags: ReadonlyMap<string, string>, {
       print(`Worker ${worker.workerId} takes ${worker.workflows.join(", ")} from ${url} (queues: ${worker.queues.join(", ")}; agents: ${agents.join(", ") || "none"}). Ctrl-C stops it.`),
   })
     .run()
-    .pipe(Effect.mapError((error) => refusal(error, url, token)));
+    .pipe(Effect.mapError((error) => (error.reason === "outdated" ? refuse(`Worker stopped: ${error.message}`) : refusal(error, url, token))));
 });
 
 export const worker: Command = {
@@ -144,6 +144,6 @@ export const worker: Command = {
   run: ({ words: [word], values }, context) => {
     if (word === "help" || (word === undefined && values.size === 0)) return Effect.succeed(printed(usage.join("\n")));
     if (word !== "start") return Effect.fail(misuse(word === undefined ? "To start a worker: factorify worker start" : `Unknown worker command: ${word}`));
-    return Effect.mapError(start(values, context), (message) => refuse(`Worker not started: ${message}`));
+    return Effect.mapError(start(values, context), (why) => (typeof why === "string" ? refuse(`Worker not started: ${why}`) : why));
   },
 };

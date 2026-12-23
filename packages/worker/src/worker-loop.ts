@@ -1,5 +1,5 @@
 /** The worker itself: it registers, claims runs, keeps their leases, and reports how they went. */
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Option, Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 import {
   abortedAttemptReport,
@@ -7,6 +7,7 @@ import {
   leaseRenewalAbort,
   nextRenewDelayMs,
   runFoldersOf,
+  SHUTDOWN_SIGNATURE,
   shutdownBudget,
   type WorkerQueue,
   workerQueueText,
@@ -25,6 +26,11 @@ import { runWorkflowAttempt } from "./workflow-run";
 
 /** How long a run may keep the next claim waiting for its first step to take room. */
 const PLACING_TIMEOUT_MS = 1_000;
+
+/** What it takes to give back a run, from a claim's answer that cannot be read as a whole. */
+const decodeGiven = Schema.decodeUnknownOption(
+  Schema.Struct({ job: Schema.Struct({ id: Schema.String, attempts: Schema.Number, current_stage: Schema.String }) }),
+);
 
 export interface WorkerLoopOptions {
   readonly client: ControlPlaneClient;
@@ -105,7 +111,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     yield* patiently(
       takeName(opts).pipe(
         Effect.tapError((error) => {
-          if (toldUnreachable || !isTransient(error)) return Effect.void;
+          if (toldUnreachable || error.undecodable || !isTransient(error)) return Effect.void;
           toldUnreachable = true;
           return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${error.message}); trying for about two minutes`);
         }),
@@ -184,6 +190,36 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         Effect.match({ onSuccess: () => true, onFailure: (error) => !isTransient(error) }),
       );
 
+    const outdated = yield* Deferred.make<string>();
+    /** The control plane gave an answer that this worker cannot read, so it takes no more runs. It is told once. */
+    const retire = ({ message }: WorkerClientError) =>
+      Effect.suspend(() => {
+        if (draining) return Effect.void;
+        draining = true;
+        queues.takeNoRuns();
+        const why = `The control plane at ${opts.controlPlaneUrl} is newer than this worker, which cannot read its answers`;
+        return Effect.logWarning(`${why}. It takes no more runs, and ends when those it has are done. Update this worker. (${message})`).pipe(
+          Effect.andThen(client.drain(shutdownBudget(opts.shutdownGraceMs).drainTimeoutMs).pipe(Effect.ignore)),
+          Effect.andThen(Deferred.succeed(outdated, `${why}. Update this worker`)),
+        );
+      });
+    /** Give back at once the run that such an answer to a claim hands out, without using up one of its tries. */
+    const giveBack = ({ answer }: WorkerClientError) =>
+      Option.match(decodeGiven(answer), {
+        onNone: () => Effect.void,
+        onSome: ({ job }) =>
+          completeWithRetry({
+            runId: job.id,
+            attempt: job.attempts,
+            stageId: job.current_stage,
+            ok: false,
+            retryable: true,
+            durationMs: 0,
+            errorSignature: SHUTDOWN_SIGNATURE,
+            errorMessage: "This worker could not read what the claim gave it",
+          }),
+      });
+
     const pollOnce = (): Effect.Effect<void> => {
       // One claim at a time: the next one asks with the room this one leaves.
       if (draining || claiming) return Effect.void;
@@ -214,8 +250,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         let askedAt = 0;
         const claimed = yield* queues.claimWithRoom((available, noRoomFor) => {
           askedAt = Date.now();
-          return client.claim({ available, ...(noRoomFor.length > 0 ? { noRoomFor } : {}) }).pipe(Effect.catch(() => Effect.succeed({ job: null })));
+          return client.claim({ available, ...(noRoomFor.length > 0 ? { noRoomFor } : {}) }).pipe(Effect.catch((error) => Effect.succeed({ job: null, error })));
         });
+        if ("error" in claimed && claimed.error.answer !== undefined) {
+          yield* retire(claimed.error);
+          yield* giveBack(claimed.error);
+        }
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
         gotWork = true;
@@ -270,7 +310,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           void runPromise(pollOnce());
         };
         placingTimer = setTimeout(onPlaced, PLACING_TIMEOUT_MS);
-        const { outcome, owed, ended } = yield* runWorkflowAttempt({
+        const { outcome, owed, ended, unreadable } = yield* runWorkflowAttempt({
           run: job,
           registry: opts.workflows,
           runWorkflow: opts.runWorkflow,
@@ -291,6 +331,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         );
 
         aborted.reason ??= ended;
+        if (unreadable) yield* retire(unreadable);
 
         // What each part of the attempt still owes, by why the attempt is over.
         const attempt = { runId: job.id, attempt: job.attempts };
@@ -372,6 +413,14 @@ export const startWorker = (opts: WorkerLoopOptions) =>
 
     return {
       pollOnce,
+      /** Answers why, once this worker has to end by itself and all its runs are done. */
+      over: Effect.gen(function* () {
+        const why = yield* Deferred.await(outdated);
+        yield* untilAtMost(() => 0, Number.POSITIVE_INFINITY);
+        // A service manager that starts it again at once would else have it claim run after run.
+        yield* Effect.sleep(opts.heartbeatIntervalMs);
+        return why;
+      }),
       stop: () =>
         Effect.gen(function* () {
           draining = true;

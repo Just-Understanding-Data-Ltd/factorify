@@ -39,18 +39,21 @@ export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
   /** Absent when no answer came. */
   readonly status?: number;
   readonly message: string;
-  /** The worker cannot read the answer, or the control plane could not read the question: another try changes nothing. */
-  readonly undecodable?: true;
+  /** The control plane could not read the question, so it was not sent, or this worker cannot read the answer. The same worker need not try again. */
+  readonly undecodable?: "question" | "answer";
+  /** The answer that this worker cannot read. Absent when it is not JSON, so not from a control plane. */
+  readonly answer?: Schema.Json;
 }> {}
 
-/** Whether the same call may succeed later. */
-export const isTransient = ({ status, undecodable }: WorkerClientError): boolean => !undecodable && isRetryableStatus(status);
+/** Whether the same call may succeed later: a newer worker may be able to read the answer that this one cannot. */
+export const isTransient = ({ status, undecodable }: WorkerClientError): boolean =>
+  undecodable === undefined ? isRetryableStatus(status) : undecodable === "answer";
 
 /** Repeat a call that is safe to repeat through a short outage of the control plane. The first wait is `baseMs`, and each one after it is twice as long. */
 export const patiently = <A>(
   call: Effect.Effect<A, WorkerClientError>,
   { baseMs = 500, times = 4 }: { readonly baseMs?: number; readonly times?: number } = {},
-): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: isTransient });
+): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: (error) => !error.undecodable && isTransient(error) });
 
 /** How the outcome of paid work is repeated: about a minute at the 1 s default, so a short outage costs nothing. */
 export const outcomeRetries = (baseMs = 1000) => ({ baseMs, times: 6 });
@@ -95,9 +98,10 @@ const refused = (endpoint: string, status: number, body: string): WorkerClientEr
   return new WorkerClientError({ endpoint, status, message: `HTTP ${status}${reason}` });
 };
 
-const asWorkerError = ({ reason, useCaseId: endpoint, status, text, message }: ControlPlaneClientError): WorkerClientError => {
+const asWorkerError = ({ reason, useCaseId: endpoint, status, text, body, message }: ControlPlaneClientError): WorkerClientError => {
   if (reason === "status") return refused(endpoint, status, text);
-  return new WorkerClientError({ endpoint, message, ...(reason === "transport" ? {} : { undecodable: true }) });
+  if (reason === "decode") return new WorkerClientError({ endpoint, message, undecodable: "answer", ...(body === undefined ? {} : { answer: body }) });
+  return new WorkerClientError({ endpoint, message, ...(reason === "input" ? { undecodable: "question" } : {}) });
 };
 
 /** The answer's body: the boundary for everything the worker reads. */
@@ -105,7 +109,7 @@ const decoded =
   <A>(schema: Schema.Decoder<A>, endpoint: string) =>
   (body: Schema.Json): Effect.Effect<A, WorkerClientError> =>
     Schema.decodeUnknownEffect(schema)(body).pipe(
-      Effect.mapError((error) => new WorkerClientError({ endpoint, message: `Invalid response: ${error.message}`, undecodable: true })),
+      Effect.mapError((error) => new WorkerClientError({ endpoint, message: `Invalid response: ${error.message}`, undecodable: "answer" })),
     );
 
 /** What a call takes besides what the client fills in. */
@@ -145,7 +149,7 @@ export const makeControlPlaneClient = (cfg: {
     answer: (response: Response) => Promise<A>,
   ): Effect.Effect<A, WorkerClientError> => {
     const parts = ["v1", "workers", workerId, "runs", ...place].map(pathSegment);
-    if (parts.includes(undefined)) return Effect.fail(new WorkerClientError({ endpoint, message: `Not a path: ${place.join("/")}`, undecodable: true }));
+    if (parts.includes(undefined)) return Effect.fail(new WorkerClientError({ endpoint, message: `Not a path: ${place.join("/")}`, undecodable: "question" }));
     const url = `${cfg.baseUrl.replace(/\/+$/, "")}/${parts.join("/")}?${new URLSearchParams(query)}`;
     const heard = (response: Response): Promise<Effect.Effect<A, WorkerClientError>> =>
       response.ok ? answer(response).then((body) => Effect.succeed(body)) : response.text().then((text) => Effect.fail(refused(endpoint, response.status, text)));

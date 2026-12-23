@@ -229,6 +229,19 @@ describe("createWorker", () => {
     expect(message).toBe("The control plane at http://cp.test did not register this worker: workers.register: the answer is not JSON");
   });
 
+  // @spec INV-DISPATCH-075
+  it("ends by itself, as one that is stopped, when its control plane is newer than it can read", async () => {
+    const { cp, worker } = await shift({
+      options: { heartbeatIntervalMs: 100 },
+      answers: (operation) => (operation === "claim" ? { body: { job: { ...claimedRun("run_a"), title: { en: "Tea" } } } } : undefined),
+    });
+    const { reason, message } = await failureOf(Fiber.join(worker));
+    expect(reason).toBe("outdated");
+    expect(message).toContain(cp.url);
+    expect(cp.sent("claim")).toHaveLength(1);
+    expect(cp.sent("deregister")).toHaveLength(1);
+  });
+
   it("can be stopped while it is still looking for its control plane", async () => {
     const cp = await fake(() => ({ status: 503 }));
     const worker = Effect.runFork(createWorker({ url: cp.url, workflows: [tea] }).run());

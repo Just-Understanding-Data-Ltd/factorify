@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
 import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
-import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { tempDir } from "@factorify/testing/testing";
-import { Effect, type Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Effect, Logger, type Schema } from "effect";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
@@ -54,6 +54,7 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
     return undefined;
   });
   const client = makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "w1" });
+  const told: Array<string> = [];
   const worker = await Effect.runPromise(
     startWorker({
       client,
@@ -70,12 +71,14 @@ const shift = async ({ jobs, engine, answers, options }: Shift) => {
       shutdownGraceMs: 200,
       runtime: {},
       ...options,
-    }),
+    }).pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => void told.push(String(message)))]))),
   );
+  let over: string | undefined;
+  Effect.runFork(Effect.map(worker.over, (why) => (over = why)));
   let stopped: Promise<void> | undefined;
   const stop = () => (stopped ??= Effect.runPromise(worker.stop()));
   stopping.push(stop);
-  return { cp, stop, operations: () => cp.calls.map(({ path }) => path.split("/").at(-1)) };
+  return { cp, stop, told, over: () => over, operations: () => cp.calls.map(({ path }) => path.split("/").at(-1)) };
 };
 
 const until = (check: () => void) => vi.waitFor(check, { timeout: 10_000, interval: 20 });
@@ -381,6 +384,72 @@ describe("what a stopped step had cost", () => {
     expect(store.kept()).toEqual([{ runId: "run_a", attempt: 2, owed: [{ step: "tea", costMillicents: 40 }] }]);
     store.keep({ runId: "run_a", attempt: 2, owed: [] });
   });
+});
+
+describe("an answer that the worker cannot read", () => {
+  const opened = { workflow: { name: tea.name, version: tea.version }, title: "Tea", input: {}, arm: {}, passMark: 80 };
+  const givenBack = { attempt: 2, stageId: "tea", ok: false, retryable: true, errorSignature: "worker_shutdown" };
+
+  // @spec INV-DISPATCH-075
+  it("to a claim ends its claims, is told once, and gives the run back at once while the others go on", async () => {
+    const jobs = [claimedRun("run_a"), { ...claimedRun("run_b"), priority: { level: 3 } }];
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => (end = resolve));
+    const { cp, told, over } = await shift({
+      jobs: [],
+      engine: (flow, machine) =>
+        Effect.scoped(Effect.andThen(machine.host.takeRoom(["agent"], { wait: false }), Effect.promise(() => ended))).pipe(Effect.andThen(finished(flow, machine))),
+      answers: (operation) => (operation === "claim" ? { body: { job: jobs.shift() ?? null } } : undefined),
+      options: { queues: [workerQueue("agent", 3)], pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(cp.sent("complete")).toMatchObject([{ runId: "run_b", ...givenBack }]));
+    await until(() => expect(cp.sent("drain")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(cp.sent("claim")).toHaveLength(2);
+    expect(told).toEqual([expect.stringMatching(/newer than this worker.*Update this worker/)]);
+    expect(over()).toBeUndefined();
+    end();
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("finish-run")).toMatchObject([{ runId: "run_a" }]);
+  }, 30_000);
+
+  // @spec INV-DISPATCH-075
+  it("to a claim ends its claims, also when it does not say which run it gives", async () => {
+    const { cp, over } = await shift({
+      jobs: [],
+      engine: finished,
+      answers: (operation) => (operation === "claim" ? { body: { job: { ...claimedRun("run_a"), attempts: "two" } } } : undefined),
+      options: { pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("claim")).toHaveLength(1);
+    expect(cp.sent("complete")).toEqual([]);
+  }, 30_000);
+
+  it("to a claim and that is not from a control plane at all changes nothing", async () => {
+    const { cp, over } = await shift({ jobs: [], engine: finished, options: { pollIntervalMs: 10 } });
+    const elsewhere = globalThis.fetch;
+    let pages = 0;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => (input.endsWith("/claim") && (pages += 1) <= 3 ? Promise.resolve(new Response("<html>")) : elsewhere(input, init)));
+    onTestFinished(() => void vi.unstubAllGlobals());
+    await until(() => expect(pages).toBeGreaterThan(3));
+    const claims = cp.sent("claim").length;
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(claims));
+    expect(over()).toBeUndefined();
+  }, 30_000);
+
+  // @spec INV-DISPATCH-076
+  it("about a run fails no run, uses up no try and ends the worker's claims", async () => {
+    const { cp, over } = await shift({
+      jobs: [claimedRun("run_a"), claimedRun("run_b")],
+      engine: runWorkflow,
+      answers: (operation) => (operation === "open-run" ? { body: { ...opened, finished: [{ name: "x", kind: "a-newer-kind", outcome: { ok: true, value: 1 } }] } } : undefined),
+      options: { pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", ...givenBack }]);
+    expect(cp.sent("claim")).toHaveLength(1);
+  }, 30_000);
 });
 
 describe("the machine of a worker", () => {
