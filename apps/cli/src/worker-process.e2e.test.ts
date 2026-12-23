@@ -92,7 +92,8 @@ describe("factorify worker start, as a process", () => {
     const worker = await startWorker(lab.base, verticals, "first");
     await vi.waitFor(() => expect(linesOf(did)).toHaveLength(3), { timeout: 20_000 });
     const programs = () => spawnSync("pgrep", ["-f", did], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
-    expect(programs()).toHaveLength(2);
+    // For a moment there is one more: the step that is just ending, or a shell that is about to become its `sleep`.
+    await vi.waitFor(() => expect(programs()).toHaveLength(2), { timeout: 10_000 });
     await worker.kill("SIGKILL");
     await vi.waitFor(() => expect(programs()).toEqual([]), { timeout: 10_000 });
   }, 90_000);
