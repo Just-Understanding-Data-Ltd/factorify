@@ -59,7 +59,7 @@ export const fakeControlPlanes = () => {
   /** `answers` is asked first, by the last part of the path; what it leaves out gets a plain yes. An answer may take its time, or never come. */
   return async (answers: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer> = () => undefined) => {
     const calls: Array<FakeCall> = [];
-    const usual: Readonly<Record<string, Schema.Json>> = { claim: { job: null }, "renew-lease": { renewed: true, leaseTtlSec: 60 } };
+    const usual: Readonly<Record<string, Schema.Json>> = { claim: { job: null }, "renew-lease": { renewed: true, leaseTtlSec: 60 }, resolve: { providerId: "claude", authMode: "oauth" } };
     const server = createServer((req, res) => {
       const chunks: Array<Buffer> = [];
       req.on("data", (chunk: Buffer) => chunks.push(chunk));

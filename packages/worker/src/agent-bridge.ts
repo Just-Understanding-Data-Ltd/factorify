@@ -7,7 +7,7 @@ import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnT
 import { providerForProtocol } from "@factorify/provider-registry";
 import { Duration, Effect } from "effect";
 import { placeOf, saidUpTo, withConversation } from "./agent-threads";
-import { type AgentSession, type AgentThread, type ClaimedRun, type ControlPlaneClient, patiently, type ProviderCredential, type RunHierarchy } from "./client";
+import { type AgentSession, type AgentThread, type ClaimedRun, type ControlPlaneClient, isTransient, patiently, type RunHierarchy } from "./client";
 import type { ExecutionOutcome } from "./runtime-config";
 import { setupOf } from "./instance-models";
 import { programEnvironment } from "./machine-share";
@@ -96,9 +96,9 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
     const turnId = `turn_${randomUUID().slice(0, 8)}`;
     mkdirSync(workspacePath, { recursive: true });
 
-    const resolved = yield* client.resolveProviderCredential(providerId).pipe(Effect.result);
-    if (resolved._tag === "Failure" && providerId !== provider.info.id) {
-      // It has a sign-in, home or address of its own. Run without them, it would be another account.
+    const resolved = yield* patiently(client.resolveProviderCredential(providerId)).pipe(Effect.result);
+    if (resolved._tag === "Failure") {
+      // It may have a key, a home or an address of its own. Run without them, it would be another account.
       return {
         ok: false,
         stageId,
@@ -106,9 +106,10 @@ const answerTurn = (turn: AgentTurn, onBilled: (spend: Pick<ExecutionOutcome, "c
         providerId,
         errorSignature: "agent_not_configured",
         errorMessage: `Could not read the settings of provider "${providerId}": ${resolved.failure.message}`,
+        ...(isTransient(resolved.failure) ? { retryable: true } : {}),
       };
     }
-    const cred: ProviderCredential = resolved._tag === "Success" ? resolved.success : { providerId, authMode: "oauth" };
+    const cred = resolved.success;
     const authMode = cred.authMode === "api_key" && cred.apiKey ? "api_key" : "oauth";
 
     const timeoutMs = turn.stage?.timeoutMs ?? TURN_TIMEOUT_MS;

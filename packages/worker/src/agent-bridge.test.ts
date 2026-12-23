@@ -64,6 +64,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
     const { pathname: path } = new URL(requestUrl(input));
     if (path.endsWith("/hierarchy")) return Promise.resolve(Response.json({ sessions, agentThread }));
+    if (path.endsWith("/credentials/resolve")) return Promise.resolve(Response.json({ providerId: "claude", authMode: "oauth" }));
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {
       posted.push({ path, body });
@@ -122,6 +123,25 @@ describe("an agent's turn", () => {
     );
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 0 });
     credential = { providerId: "claude", authMode: "api_key", apiKey: "a-test-key" };
+    expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
+  });
+
+  // On the machine's own sign-in it would be another account, address or model than the operator chose.
+  it("starts no agent whose settings it cannot read, and asks for them again through a short outage", async () => {
+    const marker = join(tempDir(), "ran");
+    const { answer } = fakeClaudeTurn(["cat > /dev/null", `touch '${marker}'`, `echo '{"type":"result","result":"Done","total_cost_usd":0.02}'`]);
+    const controlPlane = globalThis.fetch;
+    const answers: Array<() => Response> = [() => new Response("", { status: 403 })];
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const next = requestUrl(input).endsWith("/credentials/resolve") ? answers.shift() : undefined;
+      return next ? Promise.resolve(next()) : controlPlane(input, init);
+    });
+    const refused = await answer();
+    expect(refused).toMatchObject({ ok: false, errorSignature: "agent_not_configured" });
+    expect(refused.retryable).toBeUndefined();
+    expect(existsSync(marker)).toBe(false);
+
+    answers.push(() => new Response("", { status: 503 }), () => Response.json({ providerId: "claude", authMode: "api_key", apiKey: "a-test-key" }));
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
 
