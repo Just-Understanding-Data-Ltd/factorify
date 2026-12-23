@@ -171,6 +171,14 @@ export const providerView = (providerId: string, over: Partial<ProviderCredentia
   ...over,
 });
 
+type Remaining = NonNullable<ProviderCredentialView["remaining"]>;
+
+/** A limit of a week of which half is left. */
+export const WEEKLY = { name: "Weekly", periodMinutes: 7 * 24 * 60, remainingPct: 50 };
+
+/** What a worker told of an agent's limits, at noon on a Wednesday. */
+export const limitsLeft = (limits: Remaining["limits"], over: Partial<Remaining> = {}): Remaining => ({ limits, reportedAt: "2026-12-23T12:00:00Z", isCurrent: true, ...over });
+
 /** A run of the articles factory, added to a suite of its own. */
 export const frozenRun: AnswerOf<typeof cp.benchmarks.addBenchmarkCase> = {
   ok: true,

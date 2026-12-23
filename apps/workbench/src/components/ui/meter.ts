@@ -2,12 +2,13 @@ import type { Html } from "effect/ui/html";
 import { Meter as MeterPrimitive } from "effect/ui/kit";
 import { cn, type ClassOption } from "@wb/lib/utils";
 
-/** How much of something there is, as a bar. `label` and `text` say it in words, for a screen reader. */
+/** How much of something there is, as a bar. `label` and `text` say it in words, for a screen reader. No two on a page have the same label. */
 export const Meter = <Msg>(
   h: Html.H<Msg>,
   opts: ClassOption & { readonly label: string; readonly percent: number; readonly text?: string; /** The colour of the bar. */ readonly tone?: string },
 ) =>
   MeterPrimitive(h, {
+    key: opts.label,
     props: { value: opts.percent, valueText: opts.text },
     view: (meter) =>
       meter
