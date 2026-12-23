@@ -47,4 +47,4 @@ export const recordRunMetric = contract({
   input: Schema.Struct({ ...MetricIngestInputSchema.fields, ...RunIdInput.fields }),
 });
 
-export const runTelemetryContracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;
+export const contracts = [listRuns, listRunSpans, listRunMetrics, recordRunMetric] as const;

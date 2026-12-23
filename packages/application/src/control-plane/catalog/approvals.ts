@@ -18,4 +18,4 @@ export const resolveApproval = contract({
   input: Schema.Struct({ ...ApprovalResolveInputSchema.fields, approvalId: Schema.String }),
 });
 
-export const approvalContracts = [listApprovals, resolveApproval] as const;
+export const contracts = [listApprovals, resolveApproval] as const;

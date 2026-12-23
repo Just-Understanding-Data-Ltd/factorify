@@ -34,4 +34,4 @@ export const ingestEvent = contract({
   input: FactoryEventEnvelopeSchema,
 });
 
-export const eventContracts = [eventSchema, eventLog, ingestEvent] as const;
+export const contracts = [eventSchema, eventLog, ingestEvent] as const;

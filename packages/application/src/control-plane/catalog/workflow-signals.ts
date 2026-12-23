@@ -27,4 +27,4 @@ export const awaitRunSignal = contract({
   input: Schema.Struct({ ...AwaitWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
 });
 
-export const workflowSignalContracts = [listRunSignals, sendRunSignal, awaitRunSignal] as const;
+export const contracts = [listRunSignals, sendRunSignal, awaitRunSignal] as const;

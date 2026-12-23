@@ -54,4 +54,4 @@ export const deleteSchedule = contract({
   input: ScheduleIdInput,
 });
 
-export const scheduleContracts = [listSchedules, createSchedule, triggerSchedule, getSchedule, updateSchedule, deleteSchedule] as const;
+export const contracts = [listSchedules, createSchedule, triggerSchedule, getSchedule, updateSchedule, deleteSchedule] as const;

@@ -27,4 +27,4 @@ export const getSession = contract({
   input: Schema.Struct({ sessionId: Schema.String }),
 });
 
-export const sessionContracts = [listSessions, upsertSession, getSession] as const;
+export const contracts = [listSessions, upsertSession, getSession] as const;

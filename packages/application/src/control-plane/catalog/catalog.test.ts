@@ -4,7 +4,7 @@ import { Schema, SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
 import { CallerSchema } from "../use-case";
 import { controlPlaneUseCases } from "../use-cases";
-import { controlPlaneCatalog, findCatalogEntry } from "./catalog";
+import { controlPlaneCatalog, controlPlaneContracts, findCatalogEntry } from "./catalog";
 
 /** A struct input's fields by name, each as its schema AST. */
 const fieldsOf = (schema: Schema.Top): ReadonlyMap<string, SchemaAST.AST> => {
@@ -54,6 +54,19 @@ describe("control-plane catalog", () => {
     const routes = controlPlaneCatalog.map((entry) => `${entry.http.method} ${entry.http.path}`);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(routes).size).toBe(routes.length);
+  });
+
+  it("holds every contract an area file has, so none is offered to clients without being served", () => {
+    const isContract = Schema.is(Schema.Struct({ id: Schema.String, http: Schema.Struct({ path: Schema.String }) }));
+    const written = Object.values(controlPlaneContracts).flatMap((area) => Object.values<object>(area).filter(isContract));
+    expect(written.map(({ id }) => id).sort()).toEqual(controlPlaneCatalog.map((entry) => entry.id).sort());
+  });
+
+  it("takes every parameter in a route's path as an input", () => {
+    for (const { id, http, input } of controlPlaneCatalog) {
+      const parameters = Array.from(http.path.matchAll(/:([A-Za-z]+)/g), (match) => match[1]);
+      expect([...fieldsOf(input).keys()], id).toEqual(expect.arrayContaining(parameters));
+    }
   });
 
   // A CLI or browser that imports the catalog must not pull in the SQLite store, repositories or Node.

@@ -49,4 +49,4 @@ export const compactRunSession = contract({
   input: Schema.Struct({ ...SessionCompactInputSchema.fields, ...RunIdInput.fields }),
 });
 
-export const runTranscriptContracts = [listRunMessages, recordRunMessage, listRunStreamItems, recordRunStreamItem, compactRunSession] as const;
+export const contracts = [listRunMessages, recordRunMessage, listRunStreamItems, recordRunStreamItem, compactRunSession] as const;

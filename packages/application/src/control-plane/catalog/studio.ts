@@ -58,4 +58,4 @@ export const acknowledgeAlert = contract({
   effects: { idempotent: true },
 });
 
-export const studioContracts = [getConfig, getRuntimeMetrics, getAnalytics, listAudit, getSpend, listAlerts, acknowledgeAlert] as const;
+export const contracts = [getConfig, getRuntimeMetrics, getAnalytics, listAudit, getSpend, listAlerts, acknowledgeAlert] as const;

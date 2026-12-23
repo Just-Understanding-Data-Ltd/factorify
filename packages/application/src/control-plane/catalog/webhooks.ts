@@ -98,4 +98,4 @@ export const deleteWebhook = contract({
   input: TriggerIdInput,
 });
 
-export const webhookContracts = [listWebhooks, createWebhook, ingestWebhook, testWebhook, listWebhookDeliveries, updateWebhook, deleteWebhook] as const;
+export const contracts = [listWebhooks, createWebhook, ingestWebhook, testWebhook, listWebhookDeliveries, updateWebhook, deleteWebhook] as const;

@@ -63,7 +63,7 @@ export const resetReviewSettings = contract({
   effects: { idempotent: true },
 });
 
-export const factoryContracts = [
+export const contracts = [
   listFactories,
   getWorkflowView,
   saveWorkflowView,

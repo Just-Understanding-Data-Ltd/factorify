@@ -156,4 +156,4 @@ export const deleteProvider = contract({
   input: ProviderIdInput,
 });
 
-export const providerContracts = [resolveWorkerCredentials, pollOAuthFlows, reportOAuthProgress, listProviders, createProvider, startProviderOAuth, getProviderOAuthFlow, submitProviderOAuthCode, cancelProviderOAuth, clearProviderApiKey, updateProvider, deleteProvider] as const;
+export const contracts = [resolveWorkerCredentials, pollOAuthFlows, reportOAuthProgress, listProviders, createProvider, startProviderOAuth, getProviderOAuthFlow, submitProviderOAuthCode, cancelProviderOAuth, clearProviderApiKey, updateProvider, deleteProvider] as const;

@@ -43,4 +43,4 @@ export const tallyComparisons = contract({
   input: Schema.Struct({ factoryId: Schema.optional(Schema.String) }),
 });
 
-export const comparisonContracts = [openComparison, getComparison, answerComparison, tallyComparisons] as const;
+export const contracts = [openComparison, getComparison, answerComparison, tallyComparisons] as const;

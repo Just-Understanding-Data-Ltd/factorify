@@ -29,4 +29,4 @@ export const findSimilarRuns = contract({
   effects: { readOnly: true, idempotent: true },
 });
 
-export const enrichmentContracts = [listRunEnrichments, upsertRunEnrichment, findSimilarRuns] as const;
+export const contracts = [listRunEnrichments, upsertRunEnrichment, findSimilarRuns] as const;

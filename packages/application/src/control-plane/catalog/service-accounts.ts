@@ -25,4 +25,4 @@ export const revokeServiceAccount = contract({
   input: Schema.Struct({ accountId: Schema.String }),
 });
 
-export const serviceAccountContracts = [listServiceAccounts, createServiceAccount, revokeServiceAccount] as const;
+export const contracts = [listServiceAccounts, createServiceAccount, revokeServiceAccount] as const;

@@ -73,4 +73,4 @@ export const drainQueue = contract({
   input: QueueIdInput,
 });
 
-export const queueContracts = [listQueues, createQueue, pushToQueue, pushCsvToQueue, proposeTopics, pauseQueue, resumeQueue, drainQueue] as const;
+export const contracts = [listQueues, createQueue, pushToQueue, pushCsvToQueue, proposeTopics, pauseQueue, resumeQueue, drainQueue] as const;

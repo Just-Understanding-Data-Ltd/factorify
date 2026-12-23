@@ -31,4 +31,4 @@ export const createAnnotation = contract({
   input: AnnotationCreateInputSchema,
 });
 
-export const annotationContracts = [listAnnotations, createAnnotation] as const;
+export const contracts = [listAnnotations, createAnnotation] as const;

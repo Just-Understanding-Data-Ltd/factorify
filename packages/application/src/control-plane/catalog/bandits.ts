@@ -77,4 +77,4 @@ export const triggerGepa = contract({
   input: GepaTriggerInputSchema,
 });
 
-export const banditContracts = [listBandits, listFunnelTemplates, evaluateFunnel, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, triggerGepa] as const;
+export const contracts = [listBandits, listFunnelTemplates, evaluateFunnel, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, triggerGepa] as const;

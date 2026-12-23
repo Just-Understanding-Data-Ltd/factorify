@@ -84,4 +84,4 @@ export const deleteBenchmark = contract({
   input: SuiteIdInput,
 });
 
-export const benchmarkContracts = [listBenchmarks, createBenchmark, removeBenchmarkCase, addBenchmarkCase, replayBenchmark, promoteBenchmarkArm, getBenchmark, deleteBenchmark] as const;
+export const contracts = [listBenchmarks, createBenchmark, removeBenchmarkCase, addBenchmarkCase, replayBenchmark, promoteBenchmarkArm, getBenchmark, deleteBenchmark] as const;

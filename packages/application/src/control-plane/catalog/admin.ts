@@ -27,4 +27,4 @@ export const backupDatabase = contract({
   input: Schema.Struct({}),
 });
 
-export const adminContracts = [checkHealth, diagnoseSystem, backupDatabase] as const;
+export const contracts = [checkHealth, diagnoseSystem, backupDatabase] as const;

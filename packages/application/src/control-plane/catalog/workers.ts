@@ -145,4 +145,4 @@ export const finishRun = contract({
   input: Schema.Struct({ ...FinishRunInputSchema.fields, ...WorkerIdInput.fields }),
 });
 
-export const workerContracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, askWait, leaveRun, finishRun] as const;
+export const contracts = [listWorkers, registerWorker, heartbeatWorker, renewWorkerLease, drainWorker, resumeWorker, deregisterWorker, claimRun, completeStage, openRun, startStep, finishStep, stopStep, askWait, leaveRun, finishRun] as const;

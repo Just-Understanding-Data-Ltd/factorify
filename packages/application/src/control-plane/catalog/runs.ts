@@ -127,7 +127,7 @@ export const terminateRun = contract({
   effects: { destructive: true },
 });
 
-export const runContracts = [
+export const contracts = [
   getRun,
   getRunHierarchy,
   listRunEntries,

@@ -27,56 +27,33 @@ import * as workers from "./workers";
 import * as workflowSignals from "./workflow-signals";
 import { type UseCaseContract, type UseCaseEffects, useCaseArea, useCaseEffects } from "./contract";
 
-/** Every contract by area, for a typed call: `controlPlaneContracts.queues.listQueues`. */
+/** Every contract by area, for a typed call: `controlPlaneContracts.queues.listQueues`. The routes and the reference keep this order. */
 export const controlPlaneContracts = {
-  admin,
-  annotations,
-  approvals,
-  bandits,
-  benchmarks,
-  comparisons,
-  enrichments,
-  events,
+  schedules,
+  runs,
+  runTranscripts,
+  workflowSignals,
+  studio,
   factories,
-  providers,
-  queues,
+  annotations,
+  comparisons,
+  bandits,
   quotas,
   serviceAccounts,
+  enrichments,
   runTelemetry,
-  runTranscripts,
-  runs,
-  schedules,
   sessions,
-  studio,
-  webhooks,
+  admin,
+  events,
   workers,
-  workflowSignals,
+  queues,
+  approvals,
+  providers,
+  webhooks,
+  benchmarks,
 };
 
-const contracts: ReadonlyArray<UseCaseContract> = [
-  ...schedules.scheduleContracts,
-  ...runs.runContracts,
-  ...runTranscripts.runTranscriptContracts,
-  ...workflowSignals.workflowSignalContracts,
-  ...studio.studioContracts,
-  ...factories.factoryContracts,
-  ...annotations.annotationContracts,
-  ...comparisons.comparisonContracts,
-  ...bandits.banditContracts,
-  ...quotas.quotaContracts,
-  ...serviceAccounts.serviceAccountContracts,
-  ...enrichments.enrichmentContracts,
-  ...runTelemetry.runTelemetryContracts,
-  ...sessions.sessionContracts,
-  ...admin.adminContracts,
-  ...events.eventContracts,
-  ...workers.workerContracts,
-  ...queues.queueContracts,
-  ...approvals.approvalContracts,
-  ...providers.providerContracts,
-  ...webhooks.webhookContracts,
-  ...benchmarks.benchmarkContracts,
-];
+const contracts = Object.values(controlPlaneContracts).flatMap((area): ReadonlyArray<UseCaseContract> => area.contracts);
 
 /** A contract with its area and resolved effects, as every surface sees it. */
 export interface ControlPlaneCatalogEntry extends UseCaseContract {

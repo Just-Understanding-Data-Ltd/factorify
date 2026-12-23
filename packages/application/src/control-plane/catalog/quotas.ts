@@ -19,4 +19,4 @@ export const upsertProviderQuota = contract({
   effects: { idempotent: true },
 });
 
-export const quotaContracts = [listProviderQuotas, upsertProviderQuota] as const;
+export const contracts = [listProviderQuotas, upsertProviderQuota] as const;
