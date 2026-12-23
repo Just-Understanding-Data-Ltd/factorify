@@ -1,16 +1,19 @@
 /** Ends a program when whoever started it is gone. It imports nothing of ours, since plain Node loads it for `pnpm dev`. */
 import { type ChildProcess, spawn } from "node:child_process";
 
-/** Waits until its input closes, however the process at the other end is ended. Then it ends the group $1, with force after $2 tries. */
+/**
+ * Waits until its input closes, however the process at the other end is ended. Then it ends the group $1, with force after $2 tries.
+ * It names each signal with -s: the /bin/sh of Debian and Ubuntu refuses `kill -TERM -- -123`, and would end nothing.
+ */
 const GUARD = `read -r _
-kill -TERM -- "-$1"
+kill -s TERM -- "-$1"
 tries=0
 while [ $tries -lt "$2" ]; do
   sleep 0.2
-  kill -0 -- "-$1" || exit 0
+  kill -s 0 -- "-$1" || exit 0
   tries=$((tries + 1))
 done
-kill -KILL -- "-$1"`;
+kill -s KILL -- "-$1"`;
 
 /**
  * Starts a guard for the process group of `child`, which has `patience` milliseconds to end once it is asked to.
