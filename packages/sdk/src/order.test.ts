@@ -475,4 +475,33 @@ describe.concurrent("a step under way beside a wait", { timeout: 30_000 }, () =>
         expect(memory.entries().map(({ name, outcome }) => [name, outcome?.ok])).toEqual([["limit", undefined], ["film", true]]);
       }),
     ));
+
+  // @spec INV-WF-098
+  it("does not begin a wait before the workflow is back where it was", () =>
+    run(
+      Effect.gen(function* () {
+        let isBack = false;
+        const asked: Array<boolean> = [];
+        const slowly = (name: string, seconds: number) => step(name, Effect.as(Effect.sleep(seconds * 1000), name));
+        const flow = workflow("w", options, () =>
+          Effect.all(
+            [
+              slowly("film", 9),
+              Effect.andThen(slowly("a", 0.1), Effect.andThen(Effect.sleep("7 seconds"), Effect.andThen(Effect.sync(() => (isBack = true)), step("kept", Effect.die("It is in the journal"))))),
+              Effect.andThen(slowly("b", 0.2), signalled),
+            ],
+            { concurrency: "unbounded", discard: true },
+          ),
+        );
+        const memory = makeRun(flow);
+        const before = memory.claim();
+        yield* before.startStep({ name: "kept", kind: "step" });
+        yield* before.finishStep({ name: "kept", kind: "step", outcome: { ok: true, value: "kept" }, durationMs: 0 });
+        yield* before.leave({ reason: "elsewhere", step: "z", needs: [] });
+        const journal = memory.claim();
+        yield* attemptOf(flow, memory, { ...journal, askWait: (...wait) => (asked.push(isBack), journal.askWait(...wait)) });
+        expect(asked[0]).toBe(true);
+        expect(memory.waitingFor()).toEqual(["limit"]);
+      }),
+    ));
 });
