@@ -1,11 +1,11 @@
 /** `factorify with-gpu`: a command of your own takes its turn on this machine's GPU, among the steps of all its workers. */
-import { constants } from "node:os";
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { programEnvironment, readWorkerQueues, takeGpu } from "@factorify/worker";
 import { Effect, Layer, Queue, type Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import type { CommandResult } from "./commands/command";
 import { readCommandLine } from "./flags";
+import { signalled } from "./machine/machine";
 
 /** How long what the command started may take to end once it is told to. */
 const GRACE_MS = 10_000;
@@ -50,10 +50,6 @@ interface WithGpuContext {
   readonly signals: Effect.Effect<Queue.Dequeue<NodeJS.Signals>, never, Scope.Scope>;
   readonly graceMs: number;
 }
-
-const SIGNAL_NUMBERS: Readonly<Record<string, number | undefined>> = constants.signals;
-/** The exit code of what a signal ended, as a shell says it. */
-const signalled = (signal: string): number => 128 + (SIGNAL_NUMBERS[signal] ?? 0);
 
 /** What it takes of the GPU. */
 interface Taken {

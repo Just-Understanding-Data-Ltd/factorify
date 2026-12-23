@@ -3,7 +3,7 @@
  * git, pnpm, launchctl or ssh, is run through `run`, so a test that puts another machine in its place
  * touches nothing of the real one.
  */
-import { homedir, hostname } from "node:os";
+import { constants, homedir, hostname } from "node:os";
 import { resolve } from "node:path";
 import { type Duration, Effect, type PlatformError, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -41,7 +41,9 @@ export interface Machine {
   readonly run: (program: string, args: ReadonlyArray<string>, options?: RunOptions) => Running<Ran>;
 }
 
-const SIGNALS: Readonly<Record<string, number>> = { SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 };
+const SIGNAL_NUMBERS: Readonly<Record<string, number | undefined>> = constants.signals;
+/** The exit code of what a signal ended, as a shell says it. */
+export const signalled = (signal: string): number => 128 + (SIGNAL_NUMBERS[signal] ?? 0);
 
 const linesOf = (output: Stream.Stream<Uint8Array, PlatformError.PlatformError>, onLine: RunOptions["onLine"]) =>
   output.pipe(
@@ -59,7 +61,7 @@ export const runProgram: Machine["run"] = (program, args, { cwd, env, onLine } =
       ChildProcess.make(program, [...args], { stdin: "ignore", extendEnv: true, ...(cwd === undefined ? {} : { cwd }), ...(env === undefined ? {} : { env }) }),
     );
     const [stdout, stderr, status] = yield* Effect.all([linesOf(child.stdout, onLine), linesOf(child.stderr, onLine), child.exitStatus], { concurrency: "unbounded" });
-    return { exitCode: status._tag === "Exited" ? Number(status.code) : 128 + (SIGNALS[status.signal] ?? 0), stdout, stderr };
+    return { exitCode: status._tag === "Exited" ? Number(status.code) : signalled(status.signal), stdout, stderr };
   }).pipe(
     Effect.scoped,
     Effect.catch(({ reason, message }) =>
