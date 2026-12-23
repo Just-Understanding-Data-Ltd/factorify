@@ -1,0 +1,27 @@
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import { Field as FieldPrimitive } from "effect/ui/kit";
+import { type ClassOption, cn } from "@wb/lib/utils";
+
+/** The name over something to fill in. */
+export const fieldLabelClass = "block text-sm font-medium text-foreground";
+/** What is said under it. */
+export const fieldHintClass = "text-xs leading-relaxed text-muted-foreground";
+
+/** One thing to fill in: its name over the control, and under the control what it is for and what is wrong with it. */
+export const LabelledField = <Msg, B extends View.PartTarget<"button" | "input" | "select" | "textarea">>(
+  h: Html.H<Msg>,
+  opts: ClassOption & { readonly label: string; readonly hint?: View.Input<Msg>; readonly wrong?: string | undefined },
+  control: B,
+) =>
+  FieldPrimitive(h, {
+    key: opts.label,
+    props: { described: Boolean(opts.hint), invalid: opts.wrong !== undefined },
+    view: (field) =>
+      field.root(h.div.class(cn("min-w-0 space-y-1.5", opts.class))).children(
+        field.label(h.label.class(fieldLabelClass)).children(opts.label),
+        field.control(control),
+        opts.hint ? field.description(h.p.class(fieldHintClass)).children(opts.hint) : null,
+        field.error(h.p.class("text-xs leading-relaxed text-red-300"))?.children(opts.wrong),
+      ),
+  });
