@@ -7731,6 +7731,409 @@
         ],
         "additionalProperties": true
       },
+      "ArmsVerdict": {
+        "type": "object",
+        "properties": {
+          "leaderArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retireArmIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "readyForInnerUpgradeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "intervals": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "mean": {
+                  "type": "number"
+                },
+                "ciLow": {
+                  "type": "number"
+                },
+                "ciHigh": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mean",
+                "ciLow",
+                "ciHigh"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "leaderArmId",
+          "retireArmIds",
+          "readyForInnerUpgradeIds",
+          "intervals"
+        ],
+        "additionalProperties": true
+      },
+      "RunMetric": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "factory_id": {
+            "type": "string"
+          },
+          "arm_id": {
+            "type": "string"
+          },
+          "metric_key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "observed_at": {
+            "type": "string"
+          },
+          "lag_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags_json": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "factory_id",
+          "arm_id",
+          "metric_key",
+          "value",
+          "unit",
+          "source",
+          "observed_at",
+          "lag_hours",
+          "tags_json"
+        ],
+        "additionalProperties": true
+      },
+      "BanditsListOutput": {
+        "type": "object",
+        "properties": {
+          "arms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "factory_id": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "parent_arm_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "optimizer": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "config_json": {
+                  "type": "string"
+                },
+                "trials": {
+                  "type": "number"
+                },
+                "successes": {
+                  "type": "number"
+                },
+                "reward_sum": {
+                  "type": "number"
+                },
+                "total_cost_millicents": {
+                  "type": "number"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "proposal_json": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "baseline",
+                    "mipro",
+                    "gepa",
+                    "explore"
+                  ]
+                },
+                "ci95": {
+                  "type": "object",
+                  "properties": {
+                    "mean": {
+                      "type": "number"
+                    },
+                    "ciLow": {
+                      "type": "number"
+                    },
+                    "ciHigh": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "mean",
+                    "ciLow",
+                    "ciHigh"
+                  ],
+                  "additionalProperties": true
+                },
+                "freezeWindowPosts": {
+                  "type": "number"
+                },
+                "isLeader": {
+                  "type": "boolean"
+                },
+                "recommendedRetire": {
+                  "type": "boolean"
+                },
+                "onFrontier": {
+                  "type": "boolean"
+                },
+                "proposal": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "agent": {
+                          "type": "string"
+                        },
+                        "diagnosis": {
+                          "type": "string"
+                        },
+                        "before": {
+                          "type": "string"
+                        },
+                        "after": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "agent",
+                        "diagnosis",
+                        "before",
+                        "after"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "factory_id",
+                "slug",
+                "status",
+                "parent_arm_id",
+                "optimizer",
+                "config_json",
+                "trials",
+                "successes",
+                "reward_sum",
+                "total_cost_millicents",
+                "updated_at",
+                "proposal_json",
+                "role",
+                "ci95",
+                "freezeWindowPosts",
+                "isLeader",
+                "recommendedRetire",
+                "onFrontier",
+                "proposal"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "killAndSpawn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArmsVerdict"
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ArmsVerdict"
+                }
+              }
+            ]
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunMetric"
+            }
+          },
+          "gepa": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "howToEnable": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "factories": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "factoryId": {
+                      "type": "string"
+                    },
+                    "agents": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "proposal": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "runId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "instanceId": {
+                              "type": "string"
+                            },
+                            "underWay": {
+                              "type": "boolean"
+                            },
+                            "notice": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "runId",
+                            "status",
+                            "instanceId",
+                            "underWay",
+                            "notice"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "factoryId",
+                    "agents",
+                    "proposal"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "howToEnable",
+              "factories"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "arms",
+          "killAndSpawn",
+          "metrics",
+          "gepa"
+        ],
+        "additionalProperties": true
+      },
       "BanditsCreateArmInput": {
         "type": "object",
         "properties": {
@@ -7745,10 +8148,10 @@
               {
                 "type": "string",
                 "enum": [
+                  "explore",
                   "baseline",
                   "gepa",
                   "mipro",
-                  "explore",
                   "custom"
                 ]
               },
@@ -7801,6 +8204,110 @@
           "configJson"
         ]
       },
+      "BanditArm": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "factory_id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "parent_arm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "optimizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "config_json": {
+            "type": "string"
+          },
+          "trials": {
+            "type": "number"
+          },
+          "successes": {
+            "type": "number"
+          },
+          "reward_sum": {
+            "type": "number"
+          },
+          "total_cost_millicents": {
+            "type": "number"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "proposal_json": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "factory_id",
+          "slug",
+          "status",
+          "parent_arm_id",
+          "optimizer",
+          "config_json",
+          "trials",
+          "successes",
+          "reward_sum",
+          "total_cost_millicents",
+          "updated_at",
+          "proposal_json"
+        ],
+        "additionalProperties": true
+      },
+      "BanditsCreateArmOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "arm": {
+            "$ref": "#/components/schemas/BanditArm"
+          },
+          "configHash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "arm",
+          "configHash"
+        ],
+        "additionalProperties": true
+      },
       "BanditsSelectInput": {
         "type": "object",
         "properties": {
@@ -7848,6 +8355,94 @@
           "factoryId"
         ]
       },
+      "BanditsSelectOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "selected": {
+            "type": "object",
+            "properties": {
+              "arm": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "baseline",
+                      "mipro",
+                      "gepa",
+                      "explore"
+                    ]
+                  },
+                  "version": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "candidate",
+                      "retired"
+                    ]
+                  },
+                  "alpha": {
+                    "type": "number"
+                  },
+                  "beta": {
+                    "type": "number"
+                  },
+                  "windowPosts": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "slug",
+                  "role",
+                  "version",
+                  "status",
+                  "alpha",
+                  "beta",
+                  "windowPosts"
+                ],
+                "additionalProperties": true
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "floor",
+                  "thompson"
+                ]
+              },
+              "draw": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "arm",
+              "reason",
+              "draw"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "ok",
+          "selected"
+        ],
+        "additionalProperties": true
+      },
       "BanditsDecayInput": {
         "type": "object",
         "properties": {
@@ -7882,6 +8477,29 @@
         },
         "required": []
       },
+      "BanditsDecayOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "updatedArms": {
+            "type": "number"
+          },
+          "decayFactor": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "updatedArms",
+          "decayFactor"
+        ],
+        "additionalProperties": true
+      },
       "BanditsSetArmStatusInput": {
         "type": "object",
         "properties": {
@@ -7897,6 +8515,34 @@
         "required": [
           "status"
         ]
+      },
+      "BanditsSetArmStatusOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "armId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "candidate",
+              "retired"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "armId",
+          "status"
+        ],
+        "additionalProperties": true
       },
       "BanditsTriggerGepaInput": {
         "type": "object",
@@ -7928,6 +8574,52 @@
         "required": [
           "factoryId"
         ]
+      },
+      "BanditsTriggerGepaOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "parentArmId": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "learntFromRuns": {
+            "type": "number"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "runId",
+          "factoryId",
+          "parentArmId",
+          "agent",
+          "learntFromRuns",
+          "notice"
+        ],
+        "additionalProperties": true
       },
       "ServiceAccount": {
         "type": "object",
@@ -13831,7 +14523,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -13873,7 +14572,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsCreateArmOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -13915,7 +14621,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsSelectOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -13957,7 +14670,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsDecayOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -14009,7 +14729,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsSetArmStatusOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -14051,7 +14778,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanditsTriggerGepaOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"

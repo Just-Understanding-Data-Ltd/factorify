@@ -2,7 +2,7 @@
 import { Schema } from "effect";
 import type { AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { type RunEntry, RunEntrySchema } from "@factorify/sdk/protocol";
-import type { BanditArmRow, FactoryRow, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
+import type { BanditArmRow, BanditsPageData, FactoryRow, GepaState, ProviderCredentialView, RunRow, WorkerRow, WorkflowHierarchyData } from "../domain/types";
 
 type EntryJson = typeof RunEntrySchema.Encoded;
 const decodeEntry = Schema.decodeSync(RunEntrySchema);
@@ -119,12 +119,30 @@ export const armRow = (over: Partial<BanditArmRow> = {}): BanditArmRow => ({
   factory_id: "articles",
   slug: "dry",
   status: "active",
+  parent_arm_id: null,
   optimizer: null,
   config_json: "{}",
   trials: 3,
   successes: 1,
   reward_sum: 1,
+  total_cost_millicents: 0,
+  updated_at: "2026-12-21T07:00:00Z",
+  proposal_json: null,
+  role: "baseline",
+  ci95: { mean: 0.4, ciLow: 0, ciHigh: 1 },
+  freezeWindowPosts: 20,
+  isLeader: false,
+  recommendedRetire: false,
+  onFrontier: false,
+  proposal: null,
   ...over,
+});
+
+export const banditsData = (arms: ReadonlyArray<BanditArmRow>, gepa: Partial<GepaState> = {}): BanditsPageData => ({
+  arms,
+  killAndSpawn: {},
+  metrics: [],
+  gepa: { enabled: false, howToEnable: null, factories: [], ...gepa },
 });
 
 export const providerView = (providerId: string, over: Partial<ProviderCredentialView> = {}): ProviderCredentialView => ({

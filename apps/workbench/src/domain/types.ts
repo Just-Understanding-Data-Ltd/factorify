@@ -257,35 +257,10 @@ const AuditRowSchema = Schema.Struct({
 });
 export type AuditRow = typeof AuditRowSchema.Type;
 
-export const BanditArmRowSchema = Schema.Struct({
-  id: Schema.String,
-  factory_id: Schema.String,
-  slug: Schema.String,
-  status: Schema.String,
-  optimizer: NullableString,
-  config_json: Schema.String,
-  trials: Schema.Number,
-  successes: Schema.Number,
-  reward_sum: Schema.Number,
-  total_cost_millicents: Schema.optionalKey(Schema.Number),
-  role: Schema.optionalKey(Schema.String),
-  ci95: Schema.optionalKey(Schema.Struct({ mean: Schema.Number, ciLow: Schema.Number, ciHigh: Schema.Number })),
-  isLeader: Schema.optionalKey(Schema.Boolean),
-  recommendedRetire: Schema.optionalKey(Schema.Boolean),
-  onFrontier: Schema.optionalKey(Schema.Boolean),
-  /** What a GEPA candidate changes, and why. */
-  proposal: Schema.optionalKey(
-    Schema.NullOr(Schema.Struct({ runId: Schema.String, agent: Schema.String, diagnosis: Schema.String, before: Schema.String, after: Schema.String })),
-  ),
-  updated_at: Schema.optionalKey(Schema.String),
-});
-export type BanditArmRow = typeof BanditArmRowSchema.Type;
-
-export const CreateBanditArmResponseSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  arm: BanditArmRowSchema,
-  configHash: Schema.String,
-});
+export type BanditsPageData = AnswerOf<typeof cp.bandits.listBandits>;
+export type BanditArmRow = BanditsPageData["arms"][number];
+/** Whether GEPA is on, how to switch it on when it is not, and the factories that opted in. */
+export type GepaState = BanditsPageData["gepa"];
 
 export const DashboardAnalyticsSchema = Schema.Struct({
   scoreBuckets: Schema.Array(
@@ -406,30 +381,6 @@ export const WorkflowHierarchyDataSchema = Schema.Struct({
   workflowRun: Schema.optionalKey(WorkflowRunSchema),
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;
-
-/** Whether GEPA is on, how to switch it on when it is not, and the factories that opted in. */
-export const GepaStateSchema = Schema.Struct({
-  enabled: Schema.Boolean,
-  howToEnable: NullableString,
-  factories: Schema.Array(
-    Schema.Struct({
-      factoryId: Schema.String,
-      agents: Schema.Array(Schema.String),
-      /** The last one that was asked for, and why it waits when no worker can carry it out. */
-      proposal: Schema.NullOr(Schema.Struct({ runId: Schema.String, status: Schema.String, notice: NullableString })),
-    }),
-  ),
-});
-export type GepaState = typeof GepaStateSchema.Type;
-
-/** POST /v1/bandits/gepa/trigger: the run that makes the proposal. */
-export const GepaAskedSchema = Schema.Struct({ runId: Schema.String, factoryId: Schema.String, agent: Schema.String, notice: NullableString });
-
-export const BanditsPageDataSchema = Schema.Struct({
-  gepa: GepaStateSchema,
-  arms: Schema.Array(BanditArmRowSchema),
-});
-export type BanditsPageData = typeof BanditsPageDataSchema.Type;
 
 /** POST /v1/schedules/:id/trigger: only "triggered" with runs enqueued anything. */
 export const ScheduleTriggerResponseSchema = Schema.Struct({

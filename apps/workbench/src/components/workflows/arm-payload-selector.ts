@@ -1,4 +1,4 @@
-import { ARM_MARK_KEYS } from "@factorify/application/control-plane/schemas";
+import { ARM_MARK_KEYS, NewArmRoleSchema, NewArmStatusSchema } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -6,7 +6,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
-import { ARM_ROLES, armBelief } from "@wb/domain/arm-agents";
+import { armBelief } from "@wb/domain/arm-agents";
 import { initialDraftValue } from "@wb/domain/typed-draft";
 import type { BanditArmRow, FactoryPayloadField } from "@wb/domain/types";
 import { parseJsonSafe } from "@wb/lib/format";
@@ -21,17 +21,15 @@ const parseArmConfigEntries = (configJson: string): ReadonlyArray<readonly [stri
 const formatArmOptionLabel = (arm: BanditArmRow): string => {
   const entries = parseArmConfigEntries(arm.config_json).slice(0, 3);
   const cfgSummary = entries.map(([k, v]) => `${k}=${v}`).join(", ");
-  const hitRate = (arm.trials ?? 0) > 0 ? `${Math.round(armBelief(arm).mean * 100)}% hit (${arm.trials})` : "new";
+  const hitRate = arm.trials > 0 ? `${Math.round(armBelief(arm).mean * 100)}% hit (${arm.trials})` : "new";
   return cfgSummary ? `${arm.slug} · ${cfgSummary} [${hitRate}]` : `${arm.slug} [${hitRate}]`;
 };
-
-const ARM_STATUSES = ["active", "candidate"] as const;
 
 export const ArmBuilderStateSchema = Schema.Struct({
   open: Schema.Boolean,
   slug: Schema.String,
-  role: Schema.Literals(ARM_ROLES),
-  status: Schema.Literals(ARM_STATUSES),
+  role: NewArmRoleSchema,
+  status: NewArmStatusSchema,
   values: Schema.Record(Schema.String, Schema.String),
   creating: Schema.Boolean,
 });
@@ -141,8 +139,8 @@ export const ArmPayloadSelector = <Msg>(
                 size: "sm",
                 class: "h-7 w-full text-xs font-mono bg-zinc-950",
                 value: builder.role,
-                onChange: ({ value }) => change({ role: ARM_ROLES.find((role) => role === value) ?? "explore" }),
-              }).children(nativeSelectOptions(h, ["explore", "baseline", "gepa", "mipro", "custom"])),
+                onChange: ({ value }) => change({ role: NewArmRoleSchema.literals.find((role) => role === value) ?? "explore" }),
+              }).children(nativeSelectOptions(h, NewArmRoleSchema.literals)),
             ),
             about(
               "Initial Status",
@@ -150,7 +148,7 @@ export const ArmPayloadSelector = <Msg>(
                 size: "sm",
                 class: "h-7 w-full text-xs font-mono bg-zinc-950",
                 value: builder.status,
-                onChange: ({ value }) => change({ status: ARM_STATUSES.find((status) => status === value) ?? "active" }),
+                onChange: ({ value }) => change({ status: NewArmStatusSchema.literals.find((status) => status === value) ?? "active" }),
               }).children(
                 nativeSelectOptions(h, [
                   { value: "active", label: "active (live in bandit)" },

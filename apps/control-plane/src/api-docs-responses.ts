@@ -31,13 +31,6 @@ export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
     '{"summary":{"dailyUtcMillicents":1100,"totalMillicents":52300,"byProvider":[{"provider_id":"elevenlabs","cost_kind":"billed","total_millicents":52300}]},"caps":{"enforced":true,"perRunMaxMillicents":25000}}',
   "alerts.list": '{"alerts":[]}',
   "alerts.acknowledge": '{"ok":true,"id":"alrt_123"}',
-  "bandits.list": '{"arms":[],"killAndSpawn":{"leaderArmId":null,"retireArmIds":[]},"metrics":[]}',
-  "bandits.createArm": '{"ok":true,"arm":{"id":"arm_123","slug":"claude-high","status":"active"},"configHash":"a1b2c3d4e5f60708"}',
-  "bandits.select": '{"ok":true,"selected":{"reason":"floor","draw":0.5}}',
-  "bandits.decay": '{"ok":true,"updatedArms":4,"decayFactor":0.95}',
-  "bandits.setArmStatus": '{"ok":true,"armId":"arm_123","status":"retired"}',
-  "bandits.triggerGepa":
-    '{"ok":true,"runId":"run_gepa_4f0c1d2e3a4b","factoryId":"example-editorial","parentArmId":"arm-example-baseline","agent":"writer","learntFromRuns":3,"notice":null}',
   "enrichments.list": '{"runId":"run_123","enrichments":[{"enricher_id":"core-media-probe","tags_json":"[]"}]}',
   "enrichments.upsert": '{"ok":true,"id":"enr_abc123","cached":false}',
   "runs.list": '{"runs":[],"nextCursor":null,"hasMore":false,"totalCount":0}',

@@ -2,7 +2,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId } from "@factorify/runtime";
-import type { TwoLevelArmState } from "./evaluation-design";
+import type { TwoLevelArmState } from "./arm-schema";
 import { setArmStatus } from "./run-arm";
 import { banditArms } from "./schema";
 

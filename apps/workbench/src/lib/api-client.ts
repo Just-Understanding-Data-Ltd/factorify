@@ -16,12 +16,9 @@ import {
   ApprovalRowSchema,
   AttachmentRefSchema,
   AuditPageSchema,
-  BanditsPageDataSchema,
   ConfigResponseSchema,
-  CreateBanditArmResponseSchema,
   DashboardAnalyticsSchema,
   EventsPageSchema,
-  GepaAskedSchema,
   QueueRowSchema,
   ResumeRunResponseSchema,
   RunHierarchyResponseSchema,
@@ -253,13 +250,6 @@ export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limi
 export const listSessions = (runId?: string) =>
   call(Schema.Struct({ sessions: Schema.Array(SessionRowSchema) }), cp.sessions.listSessions, { runId }).pipe(Effect.map((r) => r.sessions));
 export const listAudit = (cursor?: string) => call(AuditPageSchema, cp.studio.listAudit, { cursor, limit: "30" });
-
-export const loadBandits = (factoryId?: string) => call(BanditsPageDataSchema, cp.bandits.listBandits, { factoryId });
-export const sampleBanditArm = (p: Input<typeof cp.bandits.selectBanditArm>) => call(ApiAckResponseSchema, cp.bandits.selectBanditArm, p);
-export const decayBandits = (factoryId?: string) => call(ApiAckResponseSchema, cp.bandits.decayBandits, { factoryId: factoryId || undefined });
-export const createBanditArm = (p: Input<typeof cp.bandits.createBanditArm>) => call(CreateBanditArmResponseSchema, cp.bandits.createBanditArm, p);
-export const setBanditArmStatus = (p: Input<typeof cp.bandits.setBanditArmStatus>) => call(ApiAckResponseSchema, cp.bandits.setBanditArmStatus, p);
-export const triggerGepa = (factoryId: string) => call(GepaAskedSchema, cp.bandits.triggerGepa, { factoryId });
 
 export const listWebhooks = () =>
   call(Schema.Struct({ triggers: Schema.Array(WebhookTriggerViewSchema) }), cp.webhooks.listWebhooks, {}).pipe(Effect.map((r) => r.triggers));

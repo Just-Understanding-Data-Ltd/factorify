@@ -1,24 +1,5 @@
+import type { ArmsVerdict, BetaCredibleInterval, TwoLevelArmState } from "./arm-schema";
 import { argMax, makePrng, round3, sampleBeta } from "./sampling";
-
-export type ArmRole = "baseline" | "mipro" | "gepa" | "explore";
-
-export interface TwoLevelArmState {
-  readonly id: string;
-  readonly slug: string;
-  readonly role: ArmRole;
-  readonly version: number;
-  readonly status: "active" | "candidate" | "retired";
-  /** Effective Beta parameters: alpha = 1 + hits, beta = 1 + misses (subject to weekly 0.95 decay). */
-  readonly alpha: number;
-  readonly beta: number;
-  readonly windowPosts: number;
-}
-
-export interface BetaCredibleInterval {
-  readonly mean: number;
-  readonly ciLow: number;
-  readonly ciHigh: number;
-}
 
 /** 95% credible interval for Beta(alpha, beta). */
 export const computeBetaCredibleInterval95 = (alpha: number, beta: number): BetaCredibleInterval => {
@@ -75,12 +56,7 @@ export const selectOuterLoopArm = (params: {
 export const evaluateKillAndSpawn = (params: {
   readonly arms: ReadonlyArray<TwoLevelArmState>;
   readonly freezeWindowPosts?: number;
-}): {
-  readonly leaderArmId: string | null;
-  readonly retireArmIds: ReadonlyArray<string>;
-  readonly readyForInnerUpgradeIds: ReadonlyArray<string>;
-  readonly intervals: Readonly<Record<string, BetaCredibleInterval>>;
-} => {
+}): ArmsVerdict => {
   const freezeWindow = params.freezeWindowPosts ?? 20;
   const active = params.arms.filter((a) => a.status === "active");
   const intervals: Record<string, BetaCredibleInterval> = {};

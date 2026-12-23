@@ -7,7 +7,7 @@ import type { BenchmarkComparisonMatrix } from "@factorify/application/control-p
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
 import type { WorkerLoad } from "./domain/rows";
-import type { BanditsPageData, DashboardSnapshotData, WebhookTriggerView, WorkerRow, WorkflowScheduleRow } from "./domain/types";
+import type { DashboardSnapshotData, WebhookTriggerView, WorkerRow, WorkflowScheduleRow } from "./domain/types";
 import { BenchmarksPage } from "./pages/benchmarks-page";
 import { DashboardPage } from "./pages/dashboard-page";
 import { SchedulesPage } from "./pages/schedules-page";
@@ -35,7 +35,7 @@ import {
 } from "./queries";
 import { navigatePush, openRun, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
-import { armRow, factoryRow, frozenRun, runRow, worker } from "./testing/fixtures";
+import { armRow, banditsData, factoryRow, frozenRun, runRow, worker } from "./testing/fixtures";
 
 const { text } = Locator;
 const { placeholder, role } = HtmlLocator;
@@ -51,10 +51,7 @@ const under = (label: string) =>
   Locator.make(`the select under ${label}`, (root) =>
     Locator.all(root, Locator.tag("div")).filter((div) => Locator.textOf(div).startsWith(label)).slice(-1).flatMap((div) => Locator.all(div, Locator.tag("select"))),
   );
-const bandits: BanditsPageData = {
-  arms: [armRow(), armRow({ id: "arm-2", slug: "warm" })],
-  gepa: { enabled: false, howToEnable: null, factories: [] },
-};
+const bandits = banditsData([armRow(), armRow({ id: "arm-2", slug: "warm" })]);
 
 describe("the schedules", () => {
   const schedule: WorkflowScheduleRow = {

@@ -159,11 +159,15 @@ export const ScheduleUpdateInputSchema = Schema.Struct({
   ...ScheduleOptions,
 });
 
+export const NewArmRoleSchema = Schema.Literals(["explore", "baseline", "gepa", "mipro", "custom"]);
+export const NewArmStatusSchema = Schema.Literals(["active", "candidate"]);
+
 export const BanditArmCreateInputSchema = Schema.Struct({
   factoryId: Schema.String,
   slug: Schema.String,
-  role: Schema.optional(Schema.Literals(["baseline", "gepa", "mipro", "explore", "custom"])),
-  status: Schema.optional(Schema.Literals(["active", "candidate"])),
+  role: Schema.optional(NewArmRoleSchema),
+  status: Schema.optional(NewArmStatusSchema),
+  /** The arm it was made from. */
   parentArmId: Schema.optional(Schema.String),
   optimizer: Schema.optional(Schema.String),
   configJson: Schema.String,

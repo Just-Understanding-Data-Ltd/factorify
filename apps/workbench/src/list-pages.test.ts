@@ -5,7 +5,7 @@ import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { WorkbenchApiError } from "./domain/errors";
-import type { AuditRow, BanditsPageData, FactoryEventRow, SessionRow } from "./domain/types";
+import type { AuditRow, FactoryEventRow, SessionRow } from "./domain/types";
 import { AnnotationsPage } from "./pages/annotations-page";
 import { BanditsPage } from "./pages/bandits-page";
 import { AuditPage, EventsPage, SessionsPage } from "./pages/ops-pages";
@@ -14,7 +14,7 @@ import { WorkflowsPage } from "./pages/workflows-page";
 import { PushCsvCommand, RefreshTagsCommand, SampleBanditCommand } from "./queries";
 import { navigatePush, navigateReplace, openComparisonPage, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
-import { armRow, factoryRow, nobodySaidAnything, runRow } from "./testing/fixtures";
+import { armRow, banditsData, factoryRow, nobodySaidAnything, runRow } from "./testing/fixtures";
 
 const { inside, tag, text } = Locator;
 const { placeholder } = HtmlLocator;
@@ -260,10 +260,7 @@ describe("the agent sessions", () => {
 });
 
 describe("the arms", () => {
-  const data: BanditsPageData = {
-    arms: [armRow(), armRow({ id: "arm-2", slug: "warm", role: "explore", reward_sum: 3 })],
-    gepa: { enabled: false, howToEnable: null, factories: [] },
-  };
+  const data = banditsData([armRow(), armRow({ id: "arm-2", slug: "warm", role: "explore", reward_sum: 3 })]);
   const said = { ...nobodySaidAnything, total: 8, alignment: { ...nobodySaidAnything.alignment, cohensKappa: 0.61, totalPairs: 8, agreementRate: 0.75 } };
   const open = (props: { readonly factory?: string | undefined; readonly q?: string; readonly page?: string } = {}) =>
     HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("factories", factories).loaded("annotations", said).loaded("providers", []);

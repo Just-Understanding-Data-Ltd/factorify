@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { OPEN_RUN_STATUSES } from "@domains/factory-runs";
 import { type ControlPlaneSqlite, countOf, isJsonObject } from "@factorify/runtime";
+import type { ArmProposal, ProposalRun } from "./arm-schema";
 
 const target = sql`json_extract(r.manifest_json, '$.payload.targetFactoryId')`;
 
@@ -24,15 +25,6 @@ const ENDED = sql`('run_passed', 'run_failed', 'run_rejected')`;
 export const endedAt = sql`(SELECT MAX(e.occurred_at) FROM factory_events e WHERE e.run_id = r.id AND e.event_type IN ${ENDED})`;
 
 const ProposalRows = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String, instance_id: Schema.String, settled: Schema.Number }));
-
-export interface ProposalRun {
-  readonly runId: string;
-  readonly status: string;
-  /** The provider instance that proposes. */
-  readonly instanceId: string;
-  /** Not finished yet, or its answer has not been looked at. */
-  readonly underWay: boolean;
-}
 
 /** The last proposal for this factory. There is one at a time, so no other can be under way. */
 export const latestProposal = (db: ControlPlaneSqlite, proposalFactoryId: string, factoryId: string): ProposalRun | undefined => {
@@ -108,16 +100,6 @@ export const withInstructions = (parent: Schema.JsonObject, agent: string, instr
   const before = isJsonObject(agents[agent]) ? agents[agent] : {};
   return { ...settings, agents: { ...agents, [agent]: { ...before, instructions } } };
 };
-
-/** What a proposed arm says about where it came from, for whoever decides on it. */
-export const ArmProposalSchema = Schema.Struct({
-  runId: Schema.String,
-  agent: Schema.String,
-  diagnosis: Schema.String,
-  /** The instructions the parent arm gives. The new ones are in the arm's own settings. */
-  before: Schema.String,
-});
-export type ArmProposal = typeof ArmProposalSchema.Type;
 
 export interface ProposedArm {
   readonly factoryId: string;
