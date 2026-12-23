@@ -52,4 +52,10 @@ describe("what a run did", () => {
     const bars = buildTimelineBars(entryTimelineItems([entry("draft-1", 1, 3), entry("draft-1", 0, 1, { status: "forgotten" }), entry("judge-1", 4, 5)]), false);
     expect(bars.map(({ label }) => label)).toEqual(["draft-1", "judge-1"]);
   });
+
+  // A review that a run had waited for all day once looked as if it had been over at once.
+  it("draws what is not over up to the end", () => {
+    const bars = buildTimelineBars(entryTimelineItems([entry("draft", 0, 5), entry("approve", 5, null, { kind: "review", status: "waiting" }), entry("cover", 6, 10)]), false);
+    expect(bars.map(({ leftPct, widthPct }) => [leftPct, widthPct])).toEqual([[0, 50], [50, 50], [60, 40]]);
+  });
 });

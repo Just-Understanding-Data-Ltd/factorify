@@ -189,7 +189,8 @@ export const buildTimelineBars = (items: ReadonlyArray<TimelineItem>, collapseId
   const totalSpan = Math.max(1000, Math.max(...spans.map((s) => s.end)) - minT);
   return spans.map(({ item, start, end }) => {
     const leftPct = Math.max(0, Math.min(96, ((start - minT) / totalSpan) * 100));
-    return barOf(item, leftPct, Math.max(3, Math.min(100 - leftPct, ((end - start) / totalSpan) * 100)));
+    const width = item.completedAt === null ? 100 : ((end - start) / totalSpan) * 100;
+    return barOf(item, leftPct, Math.max(3, Math.min(100 - leftPct, width)));
   });
 };
 
