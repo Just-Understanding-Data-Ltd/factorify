@@ -19,7 +19,7 @@ export interface StepOptions {
    * How long the handler may take, not counting the wait for room: 24 hours by default. After that it is stopped, and
    * tried again. Each agent, command and media job in it may take what is left of that time, or its own `timeoutSec`
    * when that is shorter. How an agent, a media job or a command that `spends` ends when its time is up decides whether
-   * the step is tried again, so that nothing is paid for twice.
+   * the step is tried again, so that this call is not paid for twice.
    * Without a timeout a command and a media job may take 1 hour and an agent 15 minutes, unless they have a
    * `timeoutSec`. Give a step that calls a service a short timeout.
    */

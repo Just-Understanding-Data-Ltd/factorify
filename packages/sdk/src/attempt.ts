@@ -35,8 +35,9 @@ const STEP_TIMEOUT = Duration.hours(24);
 /**
  * How much longer a step may take that waits for an agent, a media job or a command that pays somebody when its time
  * is up. That has the same limit, and knows whether it may be tried again: an agent that a key pays for may not.
+ * It covers the minutes for which an answer is kept while the control plane is away, or it would be paid for again.
  */
-const CALL_GRACE = Duration.seconds(30);
+const CALL_GRACE = Duration.minutes(5);
 /** 23 days. A timer that is set for longer than 2^31 ms rings at once. */
 const LONGEST_CALL_SEC = 2_000_000;
 
@@ -397,13 +398,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
       Effect.raceFirst(perform),
     );
   /** How long a call may take: what is left of its step's timeout and `more`, or its own limit when that is shorter. */
-  const limitOf = ({ timeout }: NamedStep, startedAt: number, timeoutSec: number | undefined, more = Duration.zero): Effect.Effect<{ readonly timeoutSec?: number }, StepError> =>
-    timeout === undefined
-      ? Effect.succeed(timeoutSec === undefined ? {} : { timeoutSec })
-      : Effect.flatMap(Clock.currentTimeMillis, (now) => {
-          const left = Math.ceil((startedAt + Duration.toMillis(Duration.fromInputUnsafe(timeout)) - now) / 1000);
-          return left > 0 ? Effect.succeed({ timeoutSec: Math.min(left + Duration.toSeconds(more), timeoutSec ?? LONGEST_CALL_SEC, LONGEST_CALL_SEC) }) : tookTooLong(timeout);
-        });
+  const limitOf = (step: NamedStep, startedAt: number, timeoutSec: number | undefined, more = Duration.zero): Effect.Effect<{ readonly timeoutSec?: number }, StepError> => {
+    if (step.timeout === undefined && timeoutSec === undefined) return Effect.succeed({});
+    const { timeout = STEP_TIMEOUT } = step;
+    return Effect.flatMap(Clock.currentTimeMillis, (now) => {
+      const left = Math.ceil((startedAt + Duration.toMillis(Duration.fromInputUnsafe(timeout)) - now) / 1000);
+      return left > 0 ? Effect.succeed({ timeoutSec: Math.min(left + Duration.toSeconds(more), timeoutSec ?? LONGEST_CALL_SEC, LONGEST_CALL_SEC) }) : tookTooLong(timeout);
+    });
+  };
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
   const perform = (step: NamedStep, { runSpentMillicents, spendLimit, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>

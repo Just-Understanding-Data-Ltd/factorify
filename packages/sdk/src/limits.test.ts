@@ -97,18 +97,20 @@ describe("a step that does not end", () => {
         const timeout = "1 minute";
         let begun = 0;
         const hangs = Effect.andThen(Effect.sync(() => (begun += 1)), Effect.never);
-        for (const [index, endless] of [
-          Effect.asVoid(agent("ask", { timeout, model: "sonnet", prompt: "Tides" })),
-          Effect.asVoid(judge("judge", { timeout, handler: hangs })),
-          Effect.asVoid(generate("speech", { timeout, kind: "audio", model: "elevenlabs/any", prompt: "Tides" })),
+        for (const [index, { endless, grace }] of [
+          // What is asked has the same limit and says how that ends, so it gets a little longer.
+          { endless: Effect.asVoid(agent("ask", { timeout, model: "sonnet", prompt: "Tides" })), grace: 300 },
+          { endless: Effect.asVoid(judge("judge", { timeout, handler: hangs })), grace: 0 },
+          { endless: Effect.asVoid(generate("speech", { timeout, kind: "audio", model: "elevenlabs/any", prompt: "Tides" })), grace: 300 },
         ].entries()) {
           const flow = workflow("w", options, () => Effect.as(endless, 1));
           const memory = makeRun(flow, { maxAttempts: 1 });
           const running = yield* Effect.forkChild(attemptOf(flow, memory, testHost({ agent: () => hangs, media: () => hangs })));
           yield* until(() => begun === index + 1);
-          yield* TestClock.adjust(timeout);
-          // What is asked has the same limit and says how that ends, so it gets a little longer.
-          yield* TestClock.adjust("30 seconds");
+          yield* TestClock.adjust(Duration.seconds(59 + grace));
+          yield* settle;
+          expect(running.pollUnsafe()).toBeUndefined();
+          yield* TestClock.adjust("1 second");
           yield* Fiber.join(running);
           expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "step_timeout" } });
         }
@@ -131,7 +133,23 @@ describe("a step that says how long it may take", () => {
         );
         yield* attemptOf(flow, makeRun(flow), host);
         // The command is stopped with its step, so its own limit comes after that.
-        expect(limits).toEqual([7_200, 21_630]);
+        expect(limits).toEqual([7_200, 21_900]);
+      }),
+    ));
+
+  // @spec INV-WF-080
+  it("keeps an answer that is there in time, however long the control plane takes to store it", () =>
+    timed(
+      Effect.gen(function* () {
+        let begun = false;
+        const host = testHost({ agent: () => Effect.andThen(Effect.sync(() => (begun = true)), Effect.as(Effect.sleep("4 minutes"), "facts")) });
+        const flow = workflow("w", options, () => agent("research", { timeout: "1 minute", model: "sonnet", prompt: "Tides" }));
+        const memory = makeRun(flow);
+        const running = yield* Effect.forkChild(attemptOf(flow, memory, host));
+        yield* until(() => begun);
+        yield* TestClock.adjust("4 minutes");
+        yield* Fiber.join(running);
+        expect(memory.outcome()).toMatchObject({ ok: true });
       }),
     ));
 
@@ -191,7 +209,7 @@ describe("a step that says how long it may take", () => {
     ));
 
   // @spec INV-WF-080
-  it("leaves a call its own limit when the step names no timeout, and names none that a timer cannot hold", () =>
+  it("leaves a call its own limit when the step names no timeout, up to the 24 hours that the step may take, and names none that a timer cannot hold", () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const limits: Array<number | undefined> = [];
@@ -200,11 +218,12 @@ describe("a step that says how long it may take", () => {
           Effect.gen(function* () {
             yield* step("plain", command(["./a"]));
             yield* step("own", command(["./b"], { timeoutSec: 5 }));
+            yield* step("longer", command(["./buy"], { spends: "voice-shop", timeoutSec: 30 * 3600 }));
             return yield* step("month", { timeout: "30 days" }, command(["./c"]));
           }),
         );
         yield* attemptOf(flow, makeRun(flow), host);
-        expect(limits).toEqual([undefined, 5, 2_000_000]);
+        expect(limits).toEqual([undefined, 5, 86_400, 2_000_000]);
       }),
     ));
 });
