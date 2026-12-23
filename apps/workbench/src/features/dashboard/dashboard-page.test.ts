@@ -83,7 +83,7 @@ describe("the dashboard", () => {
 
   it("says why a queue runs one at a time, until an operator pauses it", () => {
     const failing = { ...queue, consecutive_failures: 3, last_failure_sig: "render_timeout", limit: 1 };
-    const why = text("Slowed to one run at a time: 3 identical failures in a row (render_timeout)");
+    const why = text("Slowed to one run at a time: 3 runs in a row failed the same way (render_timeout)");
     const show = (row: typeof queue | typeof failing) => HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, queues: [row] });
     show(failing).expect(why).toExist().expect(text("active")).toExist();
     show({ ...failing, status: "paused" }).expect(why).toBeAbsent().expect(text("paused")).toExist();

@@ -1,5 +1,5 @@
 /** How full a queue is, in words. */
-import { loweredBy } from "@factorify/application/control-plane/schemas";
+import { loweredBy, whySlowed } from "@factorify/application/control-plane/schemas";
 import type { QueueRow } from "../../lib/types";
 
 export const queueRoomText = ({
@@ -15,15 +15,8 @@ export const queueRoomText = ({
   return `${room} · limit adapts, up to ${max_concurrency}${lowered}`;
 };
 
-/**
- * Why a queue that works runs one at a time, or null when it does not. `repeatedFailures` is the operator's
- * setting for how many identical failures in a row slow a queue; the control plane reads one below 1 as 1.
- */
-export const slowedText = (
-  { status, max_concurrency, consecutive_failures, last_failure_sig }: Pick<QueueRow, "status" | "max_concurrency" | "consecutive_failures" | "last_failure_sig">,
-  repeatedFailures: number,
-): string | null => {
-  if (status !== "active" || max_concurrency <= 1 || consecutive_failures < Math.max(1, repeatedFailures)) return null;
-  const failures = consecutive_failures === 1 ? "1 failure" : `${consecutive_failures} identical failures in a row`;
-  return `Slowed to one run at a time: ${failures}${last_failure_sig ? ` (${last_failure_sig})` : ""}. It speeds up again when a run passes.`;
+/** Why a queue that works runs one at a time, or null when it does not. `repeatedFailures` is the operator's setting. */
+export const slowedText = (queue: Pick<QueueRow, "status" | "max_concurrency" | "consecutive_failures" | "last_failure_sig">, repeatedFailures: number): string | null => {
+  const why = queue.status === "active" ? whySlowed(queue, repeatedFailures) : undefined;
+  return why === undefined ? null : `Slowed to one run at a time: ${why}`;
 };

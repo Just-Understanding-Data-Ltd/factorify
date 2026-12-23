@@ -5,6 +5,7 @@
 import { and, eq, getTableColumns, isNotNull, sql } from "drizzle-orm";
 import { type ControlPlaneSqlite, countOf } from "@factorify/runtime";
 import { type AdaptiveSettings, applyCompletion, applyCongestion, type CongestionSignal, currentLimit, type LimitState } from "./adaptive";
+import { isSlowed } from "./api";
 import { runsWith } from "./queue-rows";
 import { queues } from "./schema";
 
@@ -24,7 +25,7 @@ export const queueLimit = (
   queue: { readonly min_concurrency: number; readonly max_concurrency: number; readonly cwnd: number; readonly consecutive_failures: number },
   { adaptive, repeatedFailures }: QueueRules,
 ): number => {
-  if (queue.consecutive_failures >= Math.max(1, repeatedFailures)) return Math.min(1, queue.max_concurrency);
+  if (isSlowed(queue, repeatedFailures)) return Math.min(1, queue.max_concurrency);
   return adaptive
     ? currentLimit({ minConcurrency: queue.min_concurrency, maxConcurrency: queue.max_concurrency, cwnd: queue.cwnd })
     : queue.max_concurrency;

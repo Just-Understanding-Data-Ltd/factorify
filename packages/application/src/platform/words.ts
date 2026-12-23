@@ -1,4 +1,5 @@
 /** How a time, a sum or a number of things is said to a person. A diagnosis, the CLI and the workbench say it alike. */
+import { isSlowed } from "@domains/queues/api";
 
 const UNITS = [
   ["day", 86_400_000],
@@ -77,3 +78,17 @@ const LOWERED_BY: Readonly<Record<string, string>> = {
   slow: "steps slower than usual",
 };
 export const loweredBy = (signal: string): string => LOWERED_BY[signal] ?? signal;
+
+/** Why a queue takes one run at a time, or undefined when it does not, or never took more. */
+export const whySlowed = (
+  {
+    max_concurrency,
+    consecutive_failures,
+    last_failure_sig,
+  }: { readonly max_concurrency: number; readonly consecutive_failures: number; readonly last_failure_sig: string | null },
+  repeatedFailures: number,
+): string | undefined => {
+  if (max_concurrency <= 1 || !isSlowed({ consecutive_failures }, repeatedFailures)) return undefined;
+  const failures = consecutive_failures === 1 ? "a run failed" : `${consecutive_failures} runs in a row failed the same way`;
+  return `${failures}${last_failure_sig ? ` (${last_failure_sig})` : ""}. It speeds up again when a run passes.`;
+};

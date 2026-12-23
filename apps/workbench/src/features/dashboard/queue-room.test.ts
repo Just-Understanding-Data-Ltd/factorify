@@ -16,11 +16,12 @@ it("says that a limit adapts, how far, and what last lowered it", () => {
 
 it("says why a queue was slowed, once enough identical failures came in a row", () => {
   const failing = { status: "active", max_concurrency: 4, consecutive_failures: 3, last_failure_sig: "render_timeout" };
-  expect(slowedText(failing, 3)).toBe("Slowed to one run at a time: 3 identical failures in a row (render_timeout). It speeds up again when a run passes.");
-  expect(slowedText({ ...failing, last_failure_sig: null }, 3)).toContain("3 identical failures in a row. It speeds up");
+  expect(slowedText(failing, 3)).toBe("Slowed to one run at a time: 3 runs in a row failed the same way (render_timeout). It speeds up again when a run passes.");
+  expect(slowedText({ ...failing, last_failure_sig: null }, 3)).toContain("failed the same way. It speeds up");
   expect(slowedText(failing, 4)).toBeNull();
   // The control plane reads a threshold below one as one.
   expect(slowedText({ ...failing, consecutive_failures: 0 }, 0)).toBeNull();
+  expect(slowedText({ ...failing, consecutive_failures: 1 }, 0)).toContain(": a run failed (render_timeout).");
   expect(slowedText({ ...failing, status: "paused" }, 3)).toBeNull();
   // It runs one at a time whether anything fails or not.
   expect(slowedText({ ...failing, max_concurrency: 1 }, 3)).toBeNull();

@@ -61,17 +61,3 @@ export const spentQueue = (
     until,
   };
 };
-
-/** Why a queue takes one run at a time, or undefined when it does not, or never took more. */
-export const whySlowed = (
-  {
-    max_concurrency,
-    consecutive_failures,
-    last_failure_sig,
-  }: { readonly max_concurrency: number; readonly consecutive_failures: number; readonly last_failure_sig: string | null },
-  repeatedFailures: number,
-): string | undefined => {
-  if (max_concurrency <= 1 || consecutive_failures < Math.max(1, repeatedFailures)) return undefined;
-  const failures = consecutive_failures === 1 ? "a run failed" : `${consecutive_failures} runs in a row failed the same way`;
-  return `${failures}${last_failure_sig ? ` (${last_failure_sig})` : ""}. It speeds up again when a run passes.`;
-};
