@@ -63,7 +63,7 @@ const renderHourlyBars = <Msg>(
   series: DashboardSnapshotData["analytics"]["hourlyThroughput"],
 ) => {
   const maxVal = Math.max(1, ...series.map((s) => s.total));
-  return h.div.class("flex items-end gap-1.5 h-28 pt-2").children(
+  return h.div.class("flex items-end gap-0.5 h-28 pt-2").children(
     series.length === 0
       ? h.div.class("text-xs text-muted-foreground m-auto").children("No hourly run series yet")
       : series.map((pt) => {
