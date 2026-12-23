@@ -53,7 +53,7 @@ it("approves a run by the beginning of its id, with a note", async () => {
   const again = await cp.cli("approve", "run_rivers");
   expect(again).toMatchObject({ exitCode: 1, stdout: "" });
   expect(again.stderr).toBe(
-    'run_rivers "Rivers of Europe" does not wait for a person. It is queued, at "approve". Nothing is in its way: the next worker that asks for work takes it.\n',
+    '"Rivers of Europe" (run_rivers) does not wait for a person. It is queued, at "approve". Nothing is in its way: the next worker that asks for work takes it.\n',
   );
 });
 
@@ -65,7 +65,7 @@ it("rejects a run, and answers a script with what the control plane said", async
   expect(parseJson(rejected.stdout)).toMatchObject({ ok: true, runId: "run_rivers", nextStatus: "rejected" });
   const over = await cp.cli("reject", "run_rivers");
   expect(over.exitCode).toBe(1);
-  expect(over.stderr).toBe('run_rivers "Rivers of Europe" does not wait for a person. operator rejected it at "approve" a moment ago: Not this subject.\n');
+  expect(over.stderr).toBe('"Rivers of Europe" (run_rivers) does not wait for a person. operator rejected it at "approve" a moment ago: Not this subject.\n');
 });
 
 it("sends a run back with what to change, to the step before the review or a named one", async () => {
@@ -129,7 +129,7 @@ it("cancels a run at once, or once its step has stopped", async () => {
   await cp.push("run_a", "One");
   expect(await cp.cli("cancel", "run_a", "--note", "A mistake.")).toMatchObject({ exitCode: 0, stdout: 'Cancelled "One" (run_a).\n' });
   const over = await cp.cli("cancel", "run_a");
-  expect(over).toMatchObject({ exitCode: 1, stderr: 'run_a "One" is over already. operator cancelled it a moment ago: A mistake.\n' });
+  expect(over).toMatchObject({ exitCode: 1, stderr: '"One" (run_a) is over already. operator cancelled it a moment ago: A mistake.\n' });
   await cp.push("run_b", "Two");
   await (await cp.worker()).take();
   expect(await cp.cli("cancel", "run_b")).toMatchObject({ exitCode: 0, stdout: 'Asked to cancel "Two" (run_b). It ends once its step has stopped.\n' });

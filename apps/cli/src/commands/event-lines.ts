@@ -1,7 +1,8 @@
 /** What an event is to a person who follows runs, in a line. */
 import { counted, dollars, duration, endedBy, errorText, loweredBy, oneLine } from "@factorify/application/control-plane/schemas";
-import { Option, Schema } from "effect";
+import { Option } from "effect";
 import type { PlaneEvent } from "./event-feed";
+import { decodeNames } from "./json-text";
 
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 /** Swedish writes a date as 2026-12-31. */
@@ -19,8 +20,6 @@ const numberIn = ({ payload }: PlaneEvent, field: string): number => {
   const value = payload[field];
   return typeof value === "number" ? value : 0;
 };
-
-const decodeNames = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const because = (why: string | undefined): string => (why === undefined ? "" : `: ${oneLine(why)}`);
 

@@ -9,6 +9,7 @@ import {
 import { listed } from "@factorify/application/control-plane/schemas";
 import { Effect, Option, Result, Schema, SchemaAST, SchemaIssue } from "effect";
 import { type Command, type CommandResult, misuse, printed } from "./command";
+import { decodeJson } from "./json-text";
 
 /** What the control plane answers, as it sent it. */
 export const relay = (call: Effect.Effect<ControlPlaneReply, ControlPlaneClientError>): Effect.Effect<CommandResult> =>
@@ -45,7 +46,6 @@ export const cpList: Command = {
   },
 };
 
-const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
 const decodeJsonObject = Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject));
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
 

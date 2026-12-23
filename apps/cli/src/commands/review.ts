@@ -87,7 +87,7 @@ const decision = (verb: "approve" | "reject" | "send-back", does: string, more: 
       ...(to === undefined ? {} : { rewindToStage: to }),
     });
     if (switches.has("json")) return printed(text);
-    const name = `"${run.title}" (${run.id})`;
+    const name = nameOf(run);
     if (verb === "reject") return printed(`Rejected ${name}. It is over.`);
     return printed(verb === "approve" ? `Approved ${name}. ${GOES_ON}` : `Sent ${name} back to "${target}". ${GOES_ON}`);
   }),

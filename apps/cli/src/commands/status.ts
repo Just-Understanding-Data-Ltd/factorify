@@ -1,12 +1,11 @@
 /** `factorify status`: the control plane, each machine with its version, and the queues. */
 import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { ago, BUILD_PAGE, listed, workerName } from "@factorify/application/control-plane/schemas";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { type Command, printed } from "./command";
+import { decodeNames } from "./json-text";
 import { table } from "./table";
-
-const decodeNames = Schema.decodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const workerRow = (worker: AnswerOf<typeof cp.workers.listWorkers>["workers"][number], version: string | undefined, now: number): ReadonlyArray<string> => {
   const theirs = worker.version ?? "unknown version";
