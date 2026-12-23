@@ -59,6 +59,9 @@ export const WorkerCompleteInputSchema = Schema.Struct({
 });
 export type WorkerCompleteInput = typeof WorkerCompleteInputSchema.Type;
 
+/** How many runs may be asked for at once. */
+export const MAX_BATCH_ITEMS = 500;
+
 export const QueuePushBodySchema = Schema.Struct({
   factoryId: Schema.String,
   armId: Schema.optional(Schema.String),
