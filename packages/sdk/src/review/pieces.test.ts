@@ -90,6 +90,20 @@ type NoMessage = typeof NoMessage.Type;
 const drawn = (view: (h: Html.H<NoMessage>) => View.Input<NoMessage>) =>
   HtmlScene.start(Html.component({ name: "Drawn", model: Schema.Struct({}), message: NoMessage }).make({ init: () => ({}), update: ($) => $.model, view: (h) => h.div(view(h)) }), {}).root;
 
+describe("a preview of a run's media", () => {
+  it("loads no more of a film than it takes to show what it is, and says of a file only what cannot be seen", () => {
+    const preview = drawn((h) => Media(h, { files: [film, file("voice.mp3", "audio/mpeg"), file("notes.pdf", "application/pdf")], preview: true }));
+    for (const kind of ["video", "audio"]) expect(Locator.get(preview, Locator.tag(kind)).attrs).toMatchObject({ controls: "", preload: "metadata" });
+    expect(Locator.textOf(preview)).toBe("notes.pdf 2.5 MB");
+  });
+
+  it("has the shape of the film before that is there, also where it is too wide for the page", () => {
+    const shape = (width: number | null, height: number | null) => Locator.get(drawn((h) => Media(h, { files: [{ ...film, width, height }], preview: true })), Locator.tag("video")).attrs?.["style"];
+    expect(shape(1600, 900)).toMatch(/aspect-ratio: ?1600 \/ 900.*width: ?24\.8\d+rem/);
+    expect(shape(null, null)).toMatch(/^height: ?14rem;?$/);
+  });
+});
+
 describe("a value to read", () => {
   const show = (value: Schema.Json, files: ReadonlyArray<ReviewFile> = []) => drawn((h) => Value(h, value, files));
 

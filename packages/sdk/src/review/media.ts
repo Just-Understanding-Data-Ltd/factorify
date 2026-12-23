@@ -54,20 +54,48 @@ export const FileLink = <M>(h: Html.H<M>, file: Shown) =>
     ` ${factsOf(file)}`,
   );
 
-const FRAME = "max-h-[70vh] w-full rounded-xl bg-black object-contain";
+/** How a file is drawn: a film or picture in its frame, and a sound. */
+interface Drawn {
+  readonly frame: string;
+  readonly shape?: Record<string, string>;
+  readonly sound: string;
+  readonly preload: string;
+}
+const PAGE: Drawn = { frame: "max-h-[70vh] w-full rounded-xl bg-black object-contain", sound: "w-full", preload: "auto" };
 
-const Player = <M>(h: Html.H<M>, { mimeType, name, url }: Shown, autoPlay: boolean) => {
-  const plays = { src: url, controls: "", preload: "auto", ...(autoPlay ? { autoplay: "" } : {}) };
-  if (mimeType.startsWith("video/")) return h.video.ref(Film.at(name)).attrs({ ...plays, playsinline: "" }).class(FRAME);
-  if (mimeType.startsWith("audio/")) return h.audio.ref(Sound.at(name)).attrs(plays).class("w-full");
-  if (mimeType.startsWith("image/")) return h.img.attrs({ src: url, alt: name }).class(FRAME);
+/** A few lines high, and as wide as that makes it. One that was measured has its shape before it is there. */
+const previewOf = ({ width, height }: Shown): Drawn => ({
+  frame: "max-w-full rounded-lg bg-black object-contain",
+  shape: width && height ? { "aspect-ratio": `${width} / ${height}`, width: `${(14 * width) / height}rem` } : { height: "14rem" },
+  sound: "w-72 max-w-full",
+  preload: "metadata",
+});
+
+const Player = <M>(h: Html.H<M>, { mimeType, name, url }: Shown, { frame, shape = {}, sound, preload }: Drawn, autoPlay = false) => {
+  const plays = { src: url, controls: "", preload, ...(autoPlay ? { autoplay: "" } : {}) };
+  if (mimeType.startsWith("video/")) return h.video.ref(Film.at(name)).attrs({ ...plays, playsinline: "" }).class(frame).style(shape);
+  if (mimeType.startsWith("audio/")) return h.audio.ref(Sound.at(name)).attrs(plays).class(sound);
+  if (mimeType.startsWith("image/")) return h.img.attrs({ src: url, alt: name }).class(frame).style(shape);
   return null;
 };
 
-/** Films, sounds and pictures to look at: one fills the page's width, several can be scrolled through. Only the first plays by itself. */
-export const Media = <M>(h: Html.H<M>, { files, autoPlay = false }: { readonly files: ReadonlyArray<Shown>; readonly autoPlay?: boolean }) =>
-  h.div.class("flex snap-x snap-mandatory items-start gap-3 overflow-x-auto").children(
-    files.map((file, index) =>
-      h.figure.key(file.url).class(files.length > 1 ? "w-5/6 shrink-0 snap-center space-y-1" : "w-full space-y-1").children(Player(h, file, autoPlay && index === 0), h.figcaption.children(FileLink(h, file))),
-    ),
-  );
+/**
+ * Films, sounds and pictures to look at: one fills the page's width, several can be scrolled through. Only the
+ * first plays by itself. A `preview` has them small, for a page that is about something else.
+ */
+export const Media = <M>(
+  h: Html.H<M>,
+  { files, autoPlay = false, preview = false }: { readonly files: ReadonlyArray<Shown>; readonly autoPlay?: boolean; readonly preview?: boolean },
+) =>
+  preview
+    ? h.div.class("flex max-w-full items-start gap-3 overflow-x-auto").children(
+        files.map((file) => h.figure.key(file.url).class("max-w-full shrink-0").children(Player(h, file, previewOf(file)) ?? FileLink(h, file))),
+      )
+    : h.div.class("flex snap-x snap-mandatory items-start gap-3 overflow-x-auto").children(
+        files.map((file, index) =>
+          h.figure
+            .key(file.url)
+            .class(files.length > 1 ? "w-5/6 shrink-0 snap-center space-y-1" : "w-full space-y-1")
+            .children(Player(h, file, PAGE, autoPlay && index === 0), h.figcaption.children(FileLink(h, file))),
+        ),
+      );
