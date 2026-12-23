@@ -1,6 +1,6 @@
 /**
  * The rows of the tables these repositories read whole. SQLite checks no types when it answers, so a row
- * is decoded with its schema; rows.test.ts holds each one to the table's columns, because decoding
+ * is decoded with its schema; rows.test.ts holds each one to the columns that are read, because decoding
  * drops a column the schema does not name.
  */
 import { Schema } from "effect";
