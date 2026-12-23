@@ -50,6 +50,7 @@ export interface RunJournal {
   readonly finish: (result: {
     readonly outcome: EntryOutcome;
     readonly artifact?: Artifact | undefined;
+    readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
   }) => Effect.Effect<FinishRunReply, JournalError>;
 }
 

@@ -1892,6 +1892,7 @@
               "run_transitioned",
               "run_reset",
               "run_cancel_requested",
+              "signals_unused",
               "run_cancelled",
               "run_terminated",
               "run_timed_out",
@@ -3644,6 +3645,19 @@
                   "bytes"
                 ],
                 "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signalsGivenUp": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               {
                 "type": "null"

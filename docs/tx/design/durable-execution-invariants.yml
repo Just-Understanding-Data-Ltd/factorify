@@ -134,6 +134,11 @@ invariants:
     enforcement: integration_test
     subsystem: signals
     test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
+  - id: INV-DUR-051
+    rule: "When a run ends, the control plane shall record with its end one signals_unused event that names the signals its workflow never used: those that nobody waited for and, when the workflow ended by itself, those that answered a wait it had given up. When the run used them all, it shall record none. The signals themselves shall stay as they are."
+    enforcement: integration_test
+    subsystem: signals
+    test_ref: packages/domains/factory-runs/src/durable-signals.test.ts
   - id: INV-DUR-015
     rule: "If a signal's payload exceeds the configured maximum size, or the run already holds the configured maximum of open (waiting or delivered) signals, then the control plane shall refuse the signal with payload_too_large and store nothing."
     enforcement: integration_test

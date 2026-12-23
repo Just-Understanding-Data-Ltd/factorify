@@ -76,6 +76,8 @@ export interface MemoryRun {
   /** Queue a failed run again, without what failed. */
   readonly rerun: () => void;
   readonly requestCancel: () => void;
+  /** The signals that a run which has ended never used: nobody waited for them, or not any more. */
+  readonly unusedSignals: () => ReadonlyArray<string>;
 }
 
 /** What crosses a wire comes back as a copy, so a test cannot pass by sharing an object. */
@@ -98,6 +100,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   let ended: EntryOutcome | undefined;
   /** What each step was sent back with that has not finished well since, the latest one last. */
   const sentBack = new Map<string, Omit<Feedback, "previous">>();
+  /** The signals the workflow had stopped waiting for when it ended. */
+  let givenUp: ReadonlyArray<string> = [];
   let cancelling = false;
   let attempt = 0;
   /** Attempts that failed since the last step or verdict finished. */
@@ -118,9 +122,10 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   const wake = () => {
     if (status === "waiting" && waitingFor.some((name) => entries.get(name)?.outcome)) status = "queued";
   };
+  const hasEnded = () => status === "completed" || status === "failed" || status === "cancelled";
   const ringTimers = () => {
     // The timers of an ended run went with it.
-    if (status === "completed" || status === "failed" || status === "cancelled") return;
+    if (hasEnded()) return;
     const due = [...entries.values()].filter((entry) => !entry.outcome && entry.wakeAt !== undefined && entry.wakeAt <= now);
     for (const entry of due.sort((a, b) => (a.wakeAt ?? 0) - (b.wakeAt ?? 0))) finish(entry, { ok: true, value: null });
     wake();
@@ -137,6 +142,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       entries.delete(name);
     }
     ended = undefined;
+    givenUp = [];
     if (!underReview) failures = 0;
     cancelling = false;
     status = "queued";
@@ -291,11 +297,12 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           }
           return { status };
         }),
-      finish: ({ outcome }) =>
+      finish: ({ outcome, signalsGivenUp = [] }) =>
         leased(() => {
           if (isTooLarge(outcome)) return refuse("The value of the run is too large");
           const verdict = lastVerdict();
           const down = outcome.ok && verdict && !verdict.approvedSince ? turnedDown(verdict, passMark) : undefined;
+          givenUp = signalsGivenUp;
           ended = down ? { ok: false, error: down } : copy(outcome);
           status = cancelling ? "cancelled" : ended.ok ? "completed" : "failed";
           return { status };
@@ -335,6 +342,11 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     requestCancel: () => {
       if (status === "running") cancelling = true;
       else if (status === "queued" || status === "waiting") status = "cancelled";
+    },
+    unusedSignals: () => {
+      if (!hasEnded()) return [];
+      const nobodys = [...sent].flatMap(([name, outcomes]) => (outcomes.length > 0 ? [name] : []));
+      return [...new Set([...nobodys, ...givenUp.filter((name) => entries.get(name)?.outcome)])];
     },
   };
 };

@@ -7,7 +7,7 @@
  * use them (it settles a child's parent activity and closes children by their parent-close policy)
  * without importing anything that transitions runs. Every function joins the caller's transaction.
  */
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { type ControlPlaneSqlite, decodeJson, newId } from "@factorify/runtime";
 import { type EntryOutcome, EntryErrorSchema } from "@factorify/sdk/protocol";
@@ -17,6 +17,7 @@ import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { TerminalRunStatus } from "./run-status";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
+import { findEntry } from "./run-entries";
 import { runActivities, workflowSignals } from "./schema";
 import { supersedePendingApprovals } from "./stale-run-work";
 
@@ -45,6 +46,36 @@ export const timeOutWaitingSignals = (db: ControlPlaneSqlite, runId: string): vo
     .set({ status: "timed_out" })
     .where(and(eq(workflowSignals.run_id, runId), eq(workflowSignals.status, "waiting")))
     .run();
+};
+
+/**
+ * Record which signals a run that has just ended never used, if there are any (INV-DUR-051): those that nobody
+ * waited for, and those that answered a wait its workflow had `givenUp`. They stay as they are, for a run that is resumed.
+ */
+export const recordUnusedSignals = (
+  db: ControlPlaneSqlite,
+  run: { readonly runId: string; readonly factoryId: string; readonly queueId: string; readonly actor: string; readonly at: string },
+  givenUp: ReadonlyArray<string> = [],
+): FactoryEventEnvelope | undefined => {
+  const { runId, at, ...about } = run;
+  const nobodys = db
+    .select({ name: workflowSignals.signal_name })
+    .from(workflowSignals)
+    .where(and(eq(workflowSignals.run_id, runId), eq(workflowSignals.status, "delivered"), isNull(workflowSignals.approval_id)))
+    .orderBy(asc(workflowSignals.created_at), asc(sql`rowid`))
+    .all()
+    // The control plane's own begin like this.
+    .filter(({ name }) => !name.startsWith("__"));
+  const tooLate = givenUp.filter((name) => {
+    const entry = findEntry(db, runId, name);
+    return entry?.kind === "signal" && entry.finished_seq !== null;
+  });
+  const signals = [...new Set([...nobodys.map(({ name }) => name), ...tooLate])];
+  if (signals.length === 0) return undefined;
+  return appendFactoryEvent(
+    db,
+    makeFactoryEventEnvelope({ ...about, eventType: "signals_unused", runId, occurredAt: at, payload: { signals: JSON.stringify(signals) } }),
+  ).event;
 };
 
 /** The first signal sent to a run, of those whose name matches and that stand at `status`. */

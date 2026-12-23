@@ -12,6 +12,7 @@ import { TERMINAL_RUN_STATUSES } from "./run-status";
 import { timeOutExpiredRuns } from "./run-timeouts";
 import { registerSignalWaiter, takeBufferedSignal } from "./run-waits";
 import {
+  eventsOf,
   failureCode,
   holdAtReview,
   openDurableWorkflowDb,
@@ -165,7 +166,7 @@ const signalsOf = (raw: DatabaseSync) =>
   );
 
 /** A signal row as a workflow's earlier wait (waiting) or an operator's earlier send (delivered) left it. */
-const seedSignal = (raw: DatabaseSync, runId: string, signalName: string, status: "waiting" | "delivered") => {
+const seedSignal = (raw: DatabaseSync, runId: string, signalName: string, status: "waiting" | "delivered" | "consumed") => {
   raw
     .prepare(
       `INSERT INTO workflow_signals (id, run_id, signal_name, deferred_token, status, payload_json, sender, created_at)
@@ -281,6 +282,33 @@ describe("signals on a finished run", () => {
         { run_id: "r2", signal_name: "go", status: "waiting" },
       ]);
     }
+  });
+
+  // @spec INV-DUR-051
+  it("names the signals a run never used in one event with its end, on every terminal path", async () => {
+    for (const { path, from, end } of TERMINAL_PATHS) {
+      const { raw, db } = openDurableWorkflowDb();
+      const named = () => eventsOf(raw, "r1").filter(({ type }) => type === "signals_unused");
+      seedRun(raw, { id: "r1", status: from });
+      seedRun(raw, { id: "r2", status: from });
+      raw.exec(`UPDATE factory_runs SET created_at = '${AT}', updated_at = '${AT}'`);
+      for (const [name, status] of [["note", "delivered"], ["go", "waiting"], ["title", "delivered"], ["used", "consumed"], ["__cancel", "delivered"]] as const) seedSignal(raw, "r1", name, status);
+
+      await end(db, "r1");
+      expect(named(), path).toMatchObject([{ signals: '["note","title"]' }]);
+      await end(db, "r2");
+      expect(eventsOf(raw, "r2").map(({ type }) => type), path).not.toContain("signals_unused");
+    }
+  });
+
+  // @spec INV-DUR-051
+  it("does not end a run without saying which signals it never used", () => {
+    const { raw, db } = openDurableWorkflowDb();
+    seedRun(raw, { id: "r1", status: "running" });
+    seedSignal(raw, "r1", "note", "delivered");
+    raw.exec(`CREATE TRIGGER refuse BEFORE INSERT ON factory_events WHEN NEW.event_type = 'signals_unused' BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    expect(() => transitionRun(db, { runId: "r1", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT })).toThrow();
+    expect(runState(raw, "r1").status).toBe("running");
   });
 
   // @spec INV-DUR-011

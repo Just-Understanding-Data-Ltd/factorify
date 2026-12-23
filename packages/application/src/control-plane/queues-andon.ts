@@ -310,8 +310,11 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     completeWorkerRun: (
       workerId: string,
       input: WorkerCompleteInput,
-      /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
-      options?: { readonly value?: Schema.Json | undefined },
+      options?: {
+        /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
+        readonly value?: Schema.Json | undefined;
+        readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
+      },
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
         // Read per completion, so the operator's config.toml (not the built-in defaults) applies.
@@ -378,6 +381,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             // and the expiry instant belongs to expiry), and only for the claim's attempt.
             where: sql`leased_by_worker = ${workerId} AND lease_expires_at > ${ts} AND attempts = ${input.attempt}`,
             at: ts,
+            signalsGivenUp: options?.signalsGivenUp,
             // For a child run, what its parent's child_workflow activity records once the run ends.
             childResult: {
               value: options?.value,

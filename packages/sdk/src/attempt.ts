@@ -57,6 +57,8 @@ export interface Attempt {
   readonly claim: (name: string) => Effect.Effect<void>;
   readonly step: (step: NamedStep) => Effect.Effect<EntryOutcome>;
   readonly wait: (wait: Wait) => Effect.Effect<EntryOutcome>;
+  /** The signals whose wait was stopped before it had its answer. */
+  readonly signalsGivenUp: () => ReadonlyArray<string>;
   /** Keep an outcome the workflow's code came to by itself, unless one is kept already. */
   readonly record: (name: string, outcome: EntryOutcome) => Effect.Effect<void>;
   /** The outcome kept first under any of these names, by this attempt or an earlier one. */
@@ -437,6 +439,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
       ),
     );
 
+  /** The signals the workflow asked for, and whether it was given each. */
+  const signals = new Map<string, boolean>();
   const wait: Attempt["wait"] = (asked) =>
     Effect.suspend(() => {
       const { name } = asked;
@@ -451,9 +455,11 @@ export const makeAttempt = Effect.fnUntraced(function* (
         unanswered.add(mine);
         return { blocked: { reason: "waiting", name } } satisfies Next;
       });
-      return Effect.ensuring(
-        answer(name, saving.withPermit(ask), Deferred.await(mine.told)),
-        Effect.sync(() => unanswered.delete(mine)),
+      return Effect.onExit(answer(name, saving.withPermit(ask), Deferred.await(mine.told)), (exit) =>
+        Effect.sync(() => {
+          unanswered.delete(mine);
+          if (asked.kind === "signal") signals.set(name, signals.get(name) === true || Exit.isSuccess(exit));
+        }),
       );
     });
 
@@ -495,5 +501,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     }
   });
 
-  return { claim, step, wait, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
+  const signalsGivenUp = () => [...signals].flatMap(([name, used]) => (used ? [] : [name]));
+
+  return { claim, step, wait, signalsGivenUp, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
 });

@@ -68,6 +68,30 @@ const raceOf = (one: Racer, other: Racer, journalOf: (journal: RunJournal, memor
     return taken;
   });
 
+// @spec INV-DUR-051
+it("says at the end which signals the workflow gave up waiting for, and not those it got", () =>
+  run(
+    Effect.gen(function* () {
+      const told: Array<ReadonlyArray<string> | undefined> = [];
+      const flow = workflow("w", options, () =>
+        Effect.gen(function* () {
+          yield* waitForSignal("go", Schema.String);
+          yield* Effect.raceFirst(waitForSignal("stop", Schema.String), step("publish", Effect.succeed("published")));
+          return (yield* humanReview("approve")).by;
+        }),
+      );
+      const memory = makeRun(flow);
+      memory.signal("go", "now");
+      yield* attemptOf(flow, memory);
+      memory.signal("stop", "too late");
+      memory.answer("approve", approved);
+      const journal = memory.claim();
+      yield* attemptOf(flow, memory, { ...journal, finish: (result) => (told.push(result.signalsGivenUp), journal.finish(result)) });
+      expect(told).toEqual([["stop"]]);
+      expect(memory.unusedSignals()).toEqual(["stop"]);
+    }),
+  ));
+
 it("a step beats an answer that came after it, though both are there when the journal is read", () =>
   run(
     Effect.gen(function* () {

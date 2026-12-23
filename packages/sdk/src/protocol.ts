@@ -345,6 +345,8 @@ export const FinishRunInputSchema = Schema.Struct({
   outcome: EntryOutcomeSchema,
   /** The run's result when it is a file; otherwise the control plane keeps the value as text or JSON. */
   artifact: Schema.optional(ArtifactSchema),
+  /** Signals the workflow asked for and stopped waiting for, such as one that lost a race. The run then says which of them came all the same. */
+  signalsGivenUp: Schema.optional(Schema.Array(EntryNameSchema)),
 });
 export type FinishRunInput = typeof FinishRunInputSchema.Type;
 

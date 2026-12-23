@@ -28,6 +28,8 @@ export interface JournalTrial {
   /** Run an ended run again, naming no step. */
   readonly rerun: Effect.Effect<void>;
   readonly requestCancel: Effect.Effect<void>;
+  /** The signals that the run ended without having used. */
+  readonly unusedSignals: Effect.Effect<ReadonlyArray<string>>;
 }
 
 /** What the run of every trial is made with. */
@@ -52,6 +54,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
       rerun: Effect.sync(memory.rerun),
       requestCancel: Effect.sync(memory.requestCancel),
+      unusedSignals: Effect.sync(memory.unusedSignals),
     };
   });
 
@@ -347,6 +350,26 @@ export const journalRules: ReadonlyArray<JournalRule> = [
         yield* done(run, "write");
       }
       same(yield* run.askWait(signal("go")), { state: "waiting" });
+    }),
+  },
+  {
+    rule: "a run that ends names the signals it never used",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      for (const name of ["stop", "never-sent"]) yield* run.askWait(signal(name));
+      for (const name of ["note", "used", "note", "stop"]) yield* trial.signal(name, "x");
+      same(yield* run.askWait(signal("used")), { state: "ready", outcome: ok("x") });
+      same(yield* trial.unusedSignals, [], "while it goes on");
+      yield* run.finish({ outcome: ok(), signalsGivenUp: ["stop", "never-sent"] });
+      same(yield* trial.unusedSignals, ["note", "stop"]);
+
+      const fine = yield* open();
+      yield* fine.signal("go", "x");
+      const other = yield* fine.claim;
+      yield* other.askWait(signal("go"));
+      yield* other.finish({ outcome: ok() });
+      same(yield* fine.unusedSignals, [], "when it used them all");
     }),
   },
   {

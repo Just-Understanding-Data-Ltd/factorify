@@ -39,6 +39,7 @@ it.each<[string, Partial<PlaneEvent>, string | undefined]>([
   ["child_workflow_failed", { payload: { childRunId: "run_2", childStatus: "cancelled" } }, "its child run run_2 was cancelled"],
   ["workflow_signal_sent", { actor: "alice", payload: { signalName: "go", matchedWaiter: false, nextRunStatus: "queued" } }, 'alice sent it the signal "go"'],
   ["workflow_signal_sent", { actor: "alice", payload: { signalName: "go", matchedWaiter: true, nextRunStatus: "queued" } }, undefined],
+  ["signals_unused", { payload: { signals: '["stop","note"]' } }, "never used the signals stop, note"],
   ["run_cancel_requested", { actor: "alice", payload: { reason: "Too\nlate" } }, "alice asked to cancel it: Too late"],
   ["run_passed", {}, "passed"],
   ["run_failed", { payload: { errorMessage: "Log in again.", errorSignature: "provider_auth" } }, "failed: Log in again (provider_auth)"],
