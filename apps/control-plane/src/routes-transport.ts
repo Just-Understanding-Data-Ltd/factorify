@@ -26,8 +26,8 @@ import { BASE_SECURITY_HEADERS, safeArtifactHeaders, safeDecodePathSegment, send
 interface TransportDeps
   extends Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "runComparisons" | "enrichmentRepo" | "runHierarchy" | "artifactsRoot" | "r2Config"> {
   readonly bus: EventBus;
-  /** Whether the token of a request that was let in still admits an operator. */
-  readonly stillAdmitted: (authHeader: string | undefined) => boolean;
+  /** Whether a token admits an operator at this moment. */
+  readonly admitsOperator: (authHeader: string | undefined) => boolean;
   /** Open event streams, ended on shutdown. */
   readonly activeSseResponses: Set<ServerResponse>;
 }
@@ -70,7 +70,7 @@ const streamEvents = (ctx: HttpCtx, deps: TransportDeps): void => {
 
   const safeWrite = (chunk: string) => {
     // A token may be revoked while its stream is open.
-    if (!cleaned && !deps.stillAdmitted(ctx.authHeader)) {
+    if (!cleaned && !deps.admitsOperator(ctx.authHeader)) {
       cleanup();
       ctx.res.end();
       return;

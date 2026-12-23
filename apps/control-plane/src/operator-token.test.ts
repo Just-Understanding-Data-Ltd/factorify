@@ -95,6 +95,18 @@ describe("the operator token", () => {
     expect(await status("GET", "/health")).toBe(200);
   });
 
+  // @spec INV-DISPATCH-078
+  it("does not ask a browser to sign in again when it is another page that is refused, so that it shows the reason", async () => {
+    const { base } = await secured();
+    const change = (headers: Record<string, string>) =>
+      fetch(`${base}/v1/queues/default/pause`, { method: "POST", headers: { Origin: "http://factory.example", ...headers } });
+    const refused = await change(basic("me", OPERATOR));
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get("WWW-Authenticate")).toBeNull();
+    expect((await readJson(refused, Refused)).error).toContain("FACTORIFY_ALLOWED_HOSTS");
+    expect((await change(basic("me", "wrong"))).headers.get("WWW-Authenticate")).toMatch(/^Basic /);
+  });
+
   it("applies to MCP tools as it does to their routes", async () => {
     const { base } = await secured();
     const callTool = async (headers: Record<string, string>) => {

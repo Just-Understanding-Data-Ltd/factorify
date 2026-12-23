@@ -172,14 +172,14 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt },
     });
     const services = yield* Effect.context<never>();
-    const runPromise = Effect.runPromiseWith(services);
     const runSync = Effect.runSyncWith(services);
+    const runPromise = Effect.runPromiseWith(services);
     const tokens: ControlPlaneTokens = {
       worker: opts.workerBearerToken,
       operator: opts.operatorToken,
       accountRole: (token) => Effect.map(useCaseDeps.serviceAccounts.authenticate(token), (account) => account?.role),
     };
-    const stillAdmitted = (authHeader: string | undefined) => runSync(Effect.isSuccess(verifyOperator(authHeader, tokens)));
+    const admitsOperator = (authHeader: string | undefined) => runSync(Effect.isSuccess(verifyOperator(authHeader, tokens)));
     const { runtimeMetrics, backup: runBackup } = useCaseDeps;
     // Seeds the built-in providers.
     const providers = yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
@@ -253,7 +253,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         // Everything else is for operators: docs, live events, media, uploads and the workbench itself.
         yield* verifyOperator(ctx.authHeader, tokens);
 
-        if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses, stillAdmitted })) return;
+        if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses, admitsOperator })) return;
 
         if (yield* handleRunAttachmentUpload(ctx, useCaseDeps)) return;
 
@@ -265,8 +265,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           Effect.sync(() => {
             if (!res.headersSent) {
               const { status, body } = errorResponse(err);
-              // Makes a browser ask for the operator token.
-              if (status === 401 && tokens.operator !== undefined) res.setHeader("WWW-Authenticate", 'Basic realm="Factorify", charset="UTF-8"');
+              // Makes a browser ask for the operator token. One that sent it was refused for something else, and would ask
+              // for it again and again in place of showing what that is.
+              if (status === 401 && !admitsOperator(req.headers.authorization)) res.setHeader("WWW-Authenticate", 'Basic realm="Factorify", charset="UTF-8"');
               sendJson(res, status, body);
             }
           }),

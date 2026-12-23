@@ -375,7 +375,7 @@ invariants:
     subsystem: queues
     test_ref: packages/domains/queues/src/queued-runs.test.ts
   - id: INV-DISPATCH-078
-    rule: "When a request that is not a GET or HEAD says that a page from elsewhere asked for it, the control plane shall refuse it with unauthorized before any handler runs: when Sec-Fetch-Site is there and is neither same-origin nor none, or when it does not say same-origin and there is an Origin that is neither the address in Host nor one of FACTORIFY_ALLOWED_HOSTS. A signed webhook delivery, which its signature vouches for, and a request with neither header shall not be refused for this."
+    rule: "When a request that is not a GET or HEAD says that a page from elsewhere asked for it, the control plane shall refuse it with unauthorized before any handler runs: when Sec-Fetch-Site is there and is neither same-origin nor none, or when it does not say same-origin and there is an Origin that is neither the address in Host nor one of FACTORIFY_ALLOWED_HOSTS. A signed webhook delivery, which its signature vouches for, and a request with neither header shall not be refused for this. The refusal shall not ask a browser that has signed in to do that again, which would hide the reason."
     enforcement: integration_test
     subsystem: access
     test_ref: apps/control-plane/src/request-pipeline.test.ts
