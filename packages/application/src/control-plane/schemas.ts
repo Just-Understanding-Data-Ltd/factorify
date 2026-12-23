@@ -43,7 +43,6 @@ export const WorkerRegisterInputSchema = Schema.Struct({
   /** True from a worker that was already running and only changed what it offers: if it was drained, it stays drained. */
   refresh: Schema.optional(Schema.Boolean),
 });
-export type WorkerRegisterInput = typeof WorkerRegisterInputSchema.Type;
 
 export const WorkerHeartbeatInputSchema = Schema.Struct({
   inFlight: Schema.Number,
@@ -55,7 +54,6 @@ export const WorkerHeartbeatInputSchema = Schema.Struct({
   /** Its worker queues, and how busy its processor and GPU are; absent from an older worker. */
   load: Schema.optional(WorkerLoadSchema),
 });
-export type WorkerHeartbeatInput = typeof WorkerHeartbeatInputSchema.Type;
 
 /** Which of the worker's registered capabilities it has room for now; all of them when absent. It can only narrow them. */
 const AvailableCapabilities = Schema.optional(Schema.Array(Schema.String));
@@ -135,7 +133,6 @@ export const MetricIngestInputSchema = Schema.Struct({
   lagHours: Schema.optional(Schema.Number),
   tagsJson: Schema.optional(Schema.String),
 });
-export type MetricIngestInput = typeof MetricIngestInputSchema.Type;
 
 export const SessionUpsertInputSchema = Schema.Struct({
   sessionId: Schema.String,
@@ -166,7 +163,6 @@ export const WorkerRenewLeaseInputSchema = Schema.Struct({
   attempt: Schema.Number,
   leaseTtlSec: Schema.optional(Schema.Number),
 });
-export type WorkerRenewLeaseInput = typeof WorkerRenewLeaseInputSchema.Type;
 
 export const TopicProposalInputSchema = Schema.Struct({
   factoryId: Schema.String,
@@ -189,7 +185,6 @@ export const GepaTriggerInputSchema = Schema.Struct({
   /** One of the factory's `improve.agents`; by default they take turns. */
   agent: Schema.optional(Schema.String),
 });
-export type GepaTriggerInput = typeof GepaTriggerInputSchema.Type;
 
 export const BanditSelectInputSchema = Schema.Struct({
   factoryId: Schema.String,
@@ -197,18 +192,15 @@ export const BanditSelectInputSchema = Schema.Struct({
   seed: Schema.optional(Schema.Number),
   pacingEnabled: Schema.optional(Schema.Boolean),
 });
-export type BanditSelectInput = typeof BanditSelectInputSchema.Type;
 
 export const BanditDecayInputSchema = Schema.Struct({
   factoryId: Schema.optional(Schema.String),
   decayFactor: Schema.optional(Schema.Number),
 });
-export type BanditDecayInput = typeof BanditDecayInputSchema.Type;
 
 export const BanditArmStatusInputSchema = Schema.Struct({
   status: Schema.Literals(["active", "candidate", "retired"]),
 });
-export type BanditArmStatusInput = typeof BanditArmStatusInputSchema.Type;
 
 const FunnelStepDefinitionSchema = Schema.Struct({
   stageId: Schema.String,
@@ -238,7 +230,6 @@ export const EnrichmentUpsertInputSchema = Schema.Struct({
   embeddingModel: Schema.optional(Schema.String),
   embeddingVector: Schema.optional(Schema.Array(Schema.Number)),
 });
-export type EnrichmentUpsertInput = typeof EnrichmentUpsertInputSchema.Type;
 
 export const SimilarityQueryInputSchema = Schema.Struct({
   embeddingVector: Schema.Array(Schema.Number),

@@ -30,7 +30,6 @@ export const QueueCreateInputSchema = Schema.Struct({
   priorityPolicy: Schema.optional(Schema.Literals(["fifo", "priority", "deadline"])),
   spendCapMillicents: Schema.optional(Schema.NullOr(Schema.Number)),
 });
-export type QueueCreateInput = typeof QueueCreateInputSchema.Type;
 
 export const ChildWorkflowSpawnInputSchema = Schema.Struct({
   parentStageId: Schema.String,
@@ -111,7 +110,6 @@ export const RunControlInputSchema = Schema.Struct({
   actor: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
 });
-export type RunControlInput = typeof RunControlInputSchema.Type;
 
 export const ProviderQuotaUpsertInputSchema = Schema.Struct({
   providerId: Schema.String,
