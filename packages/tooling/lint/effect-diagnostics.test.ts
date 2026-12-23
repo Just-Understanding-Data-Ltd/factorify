@@ -50,8 +50,7 @@ let fixture: string;
 let input: string;
 let config: string;
 beforeAll(async () => {
-  await mkdir(join(root, "state"), { recursive: true });
-  fixture = await mkdtemp(join(root, "state/effect-diagnostics-"));
+  fixture = await mkdtemp(join(root, "node_modules/.effect-diagnostics-"));
   input = join(fixture, "input.ts");
   config = join(fixture, "tsconfig.json");
   await writeFile(
@@ -60,6 +59,8 @@ beforeAll(async () => {
       extends: join(root, "tsconfig.json"),
       compilerOptions: { types: [] },
       include: ["input.ts"],
+      // The root's would leave out everything under node_modules.
+      exclude: [],
     }),
   );
   await writeFile(
@@ -156,7 +157,7 @@ it("fails CI for a floating Effect that ordinary TypeScript accepts, and accepts
   await mkdir(corrected);
   await writeFile(
     join(corrected, "tsconfig.json"),
-    JSON.stringify({ extends: config, include: ["input.ts"] }),
+    JSON.stringify({ extends: config, include: ["input.ts"], exclude: [] }),
   );
   await writeFile(
     join(corrected, "input.ts"),
