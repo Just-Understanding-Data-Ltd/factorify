@@ -27,11 +27,8 @@ import {
 import { webhookDeliveries, webhookTriggers } from "./schema";
 import type { CreateWebhookTriggerInput, UpdateWebhookTriggerInput } from "./trigger-inputs";
 import { targetAfter } from "./trigger-target";
-import {
-  mapWebhookToFactoryPayload,
-  matchesWebhookFilters,
-  verifyWebhookHmacSha256,
-} from "./webhook-trigger";
+import { matchesWebhookFilters } from "./webhook-filter";
+import { mapWebhookToFactoryPayload, verifyWebhookHmacSha256 } from "./webhook-trigger";
 import {
   type WebhookDeliveryOutcome,
   type WebhookFilterRule,

@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Schema } from "effect";
 import { readJsonPath } from "./json-path";
-import {
-  mapWebhookToFactoryPayload,
-  matchesWebhookFilters,
-  signWebhookPayload,
-  verifyWebhookHmacSha256,
-} from "./webhook-trigger";
+import { matchesWebhookFilters } from "./webhook-filter";
+import { mapWebhookToFactoryPayload, signWebhookPayload, verifyWebhookHmacSha256 } from "./webhook-trigger";
 import type { WebhookFilterRule } from "./webhook-trigger-schema";
 
 describe("Signed Webhook Triggers", () => {

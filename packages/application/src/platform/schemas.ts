@@ -13,6 +13,7 @@ export {
   computeNextFire,
   computeUpcomingFireIsos,
   defaultWorkflowDetailViewConfig,
+  matchesWebhookFilters,
   MAX_BATCH_SIZE,
   parseCronExpression,
   readJsonPath,
