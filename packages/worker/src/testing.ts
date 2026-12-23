@@ -125,7 +125,8 @@ export const fakeCredential = (credential: () => object): void =>
 
 /** A command that runs this JavaScript. */
 export const node = (body: string, ...args: ReadonlyArray<string>) => [process.execPath, "-e", `const fs=require("node:fs");${body}`, ...args] as const;
-export const linesOf = (file: string): ReadonlyArray<string> => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : []);
+/** The lines of a file, none when it is not there yet or a program has only just opened it. */
+export const linesOf = (file: string): ReadonlyArray<string> => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line !== "") : []);
 
 const RunView = Schema.Struct({
   run: Schema.Struct({

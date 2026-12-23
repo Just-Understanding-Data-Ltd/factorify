@@ -145,7 +145,7 @@ describe("a file that cannot be saved", () => {
     const made = await run(attempt()(picture));
     expect(readFileSync(join(folder, made.path), "utf8")).toBe("the picture");
     expect(paid).toHaveLength(1);
-  }, 10_000);
+  });
 
   it("counts for what the provider says it cost", async () => {
     const { provider } = linking(await serve((_, res) => res.writeHead(404).end()));

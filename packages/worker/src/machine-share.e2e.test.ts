@@ -1,11 +1,12 @@
 /** The workers of one machine as processes of their own, which share nothing but a folder. */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GpuWorkerSettings } from "./test-gpu-worker";
+import { linesOf } from "./testing";
 
 const PROGRAM = fileURLToPath(new URL("./test-gpu-worker.ts", import.meta.url));
 
@@ -18,7 +19,7 @@ const machine = () => {
   const dir = tempDir();
   const [folder, log, go] = [join(dir, "machine"), join(dir, "log"), join(dir, "go")];
   /** What the workers wrote down, in the order they did it. */
-  const lines = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  const lines = () => linesOf(log);
   /** Who did this, in that order. */
   const whose = (deed: string) => lines().flatMap((line) => (line.endsWith(` ${deed}`) ? [line.slice(0, -deed.length - 1)] : []));
   const until = (check: () => void) => vi.waitFor(check, { timeout: 20_000, interval: 10 });

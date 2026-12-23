@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
-import { type Answers, claimedRun, type FakeAnswer, fakeControlPlaneWith, fakeProgram, tea } from "./testing";
+import { type Answers, claimedRun, type FakeAnswer, fakeControlPlaneWith, fakeProgram, linesOf, tea } from "./testing";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
 const stopping: Array<() => Promise<void>> = [];
@@ -386,7 +386,7 @@ describe("the machine of a worker", () => {
     const log = join(dir, "log");
     for (const name of ["caffeinate", "systemd-inhibit"]) fakeProgram(dir, name, [`echo $$ >> '${log}'`, "exec sleep 60"]);
     vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
-    const pids = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(Number) : []);
+    const pids = () => linesOf(log).map(Number);
     const ends = new Map<string, () => void>();
     const jobs = [claimedRun("run_a"), claimedRun("run_b")];
     let mayClaim = false;
