@@ -78,6 +78,21 @@ describe("locateRunArtifact", () => {
     close();
   });
 
+  it("finds a file by its place under its own artifacts root when the address names the folder of another machine", async () => {
+    const { deps, root, artifactsRoot, addArtifact, close } = await setup();
+    const there = join(root, "other-machine", "run1", "attempt-1");
+    const address = `file://${join(there, "film.mp4")}`;
+    await addArtifact({ filename: "film.mp4", uri: address });
+    mkdirSync(join(artifactsRoot, "run1", "attempt-1"));
+    writeFileSync(join(artifactsRoot, "run1", "attempt-1", "film.mp4"), "0123456789");
+    expect((await run(locateRunArtifact(deps, "run1", "film.mp4"))).source).toMatchObject({ kind: "local", size: 10 });
+    // Also when the other folder can be reached from here.
+    mkdirSync(there, { recursive: true });
+    writeFileSync(join(there, "film.mp4"), "other");
+    expect((await run(locatePublishedPath(deps, join(there, "film.mp4"))))).toMatchObject({ kind: "local", size: 10 });
+    close();
+  });
+
   it("serves a file that no step returned only when core-media-probe recorded its name", async () => {
     const { deps, artifactsRoot, probe, startAttempt, close } = await setup();
     const folder = join(artifactsRoot, "run1", "attempt-1");
