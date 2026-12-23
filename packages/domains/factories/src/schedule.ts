@@ -52,6 +52,33 @@ export const computeNextFireIso = (
   }
 };
 
+/** After a long outage the slots of a busy schedule are counted up to here, so that one firing stays short. */
+const MAX_COUNTED_SLOTS = 1_000;
+
+/**
+ * The slots that fell due from `firstDue`, which has passed, up to and including `now`: the latest, and
+ * how many came before it.
+ */
+export const computeDueSlots = (
+  expr: string,
+  timezone: string,
+  firstDue: string,
+  now: Date,
+): { readonly latest: string; readonly earlier: number } => {
+  const parsed = parseCronExpression(expr, timezone);
+  if (!parsed.ok) return { latest: firstDue, earlier: 0 };
+  try {
+    // `prev` leaves out the moment it is given, and a slot at `now` is due.
+    const latest = Cron.prev(parsed.cron, new Date(now.getTime() + 1));
+    let slot = new Date(firstDue);
+    let earlier = 0;
+    for (; slot < latest && earlier < MAX_COUNTED_SLOTS; earlier += 1) slot = Cron.next(parsed.cron, slot);
+    return { latest: earlier === 0 ? firstDue : latest.toISOString(), earlier };
+  } catch {
+    return { latest: firstDue, earlier: 0 };
+  }
+};
+
 export const computeUpcomingFireIsos = (
   expr: string,
   timezone?: string,

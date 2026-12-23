@@ -131,7 +131,7 @@ describe("workflow schedules on the control-plane database", () => {
     const repo = makeWorkflowSchedules(db.orm);
     for (const id of ["sch_stale", "sch_edge"]) {
       await Effect.runPromise(
-        repo.createSchedule({ id, name: id, factoryId: "example-editorial", cronExpr: "*/5 * * * *" }),
+        repo.createSchedule({ id, name: id, factoryId: "example-editorial", cronExpr: "0 7 * * *" }),
       );
     }
     // After an outage: the stale slot is one second past the window, the edge slot exactly at it.
@@ -148,7 +148,7 @@ describe("workflow schedules on the control-plane database", () => {
     ]);
     expect(runCount(db, "sch_stale")).toBe(0);
     expect(scheduleRow(db, "sch_stale")).toMatchObject({
-      next_run_at: "2026-12-21T10:05:00.000Z",
+      next_run_at: "2026-12-22T07:00:00.000Z",
       total_runs: 0,
       skipped_runs: 1,
     });
@@ -161,23 +161,75 @@ describe("workflow schedules on the control-plane database", () => {
     await Effect.runPromise(
       deps.schedules.createSchedule({ id: "sch_weekend", name: "Weekend", factoryId: "example-editorial", cronExpr: "0 9 * * *" }),
     );
-    // A Friday slot seen on Monday morning, with the default 1 h window.
+    // The slots of Friday, Saturday and Sunday, seen on Monday morning with the default 1 h window.
     makeDue(db, "sch_weekend", "2026-12-18T09:00:00.000Z");
 
     const outcomes = await Effect.runPromise(tickSchedules(deps, new Date("2026-12-21T08:30:00.000Z")));
 
     expect(outcomes.map((o) => o.outcome)).toEqual(["missed"]);
     expect(runCount(db, "sch_weekend")).toBe(0);
-    expect(scheduleRow(db, "sch_weekend")).toMatchObject({ next_run_at: "2026-12-21T09:00:00.000Z", skipped_runs: 1 });
+    expect(scheduleRow(db, "sch_weekend")).toMatchObject({ next_run_at: "2026-12-21T09:00:00.000Z", skipped_runs: 3 });
     const logged = db.raw
       .prepare(
-        `SELECT actor, json_extract(payload_json, '$.scheduleId') AS schedule_id FROM factory_events
+        `SELECT actor, json_extract(payload_json, '$.scheduleId') AS schedule_id, json_extract(payload_json, '$.skippedSlots') AS skipped
+         FROM factory_events
          WHERE event_type = 'schedule_missed'`,
       )
       .all()
-      .map((row) => [row.actor, row.schedule_id]);
-    expect(logged).toEqual([["system:scheduler", "sch_weekend"]]);
+      .map((row) => [row.actor, row.schedule_id, row.skipped]);
+    expect(logged).toEqual([["system:scheduler", "sch_weekend", 3]]);
     expect(events.filter((e) => e.type === "schedule_missed")).toHaveLength(1);
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-020
+  it("fires the latest slot after an outage and counts the earlier ones, whatever their age", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    const after = async (id: string, cronExpr: string, dueSince: string, at: string) => {
+      await Effect.runPromise(repo.createSchedule({ id, name: id, factoryId: "example-editorial", cronExpr, overlapPolicy: "allow" }));
+      makeDue(db, id, dueSince);
+      await Effect.runPromise(repo.tickDueSchedules(new Date(at), CATCH_UP_WINDOW_SEC));
+      const slots = db.raw
+        .prepare(`SELECT json_extract(manifest_json, '$.scheduledFor') AS slot FROM factory_runs WHERE title = ?`)
+        .all(id)
+        .map((run) => run["slot"]);
+      return { ...scheduleRow(db, id), slots };
+    };
+    // Friday's slot is too old on Monday, and Monday's is half an hour old.
+    expect(await after("sch_daily", "0 7 * * *", "2026-12-18T07:00:00.000Z", "2026-12-21T07:30:00.000Z")).toMatchObject({
+      slots: ["2026-12-21T07:00:00.000Z"], skipped_runs: 3, next_run_at: "2026-12-22T07:00:00.000Z",
+    });
+    // All of them within the window: one run says as much as eleven.
+    expect(await after("sch_often", "*/5 * * * *", "2026-12-21T06:40:00.000Z", "2026-12-21T07:30:00.000Z")).toMatchObject({
+      slots: ["2026-12-21T07:30:00.000Z"], skipped_runs: 10, next_run_at: "2026-12-21T07:35:00.000Z",
+    });
+    expect(await after("sch_stale", "0 7 * * *", "2026-12-18T07:00:00.000Z", "2026-12-21T12:00:00.000Z")).toMatchObject({
+      slots: [], skipped_runs: 4, next_run_at: "2026-12-22T07:00:00.000Z",
+    });
+    // Counting stops at 1,000, and the slot that is fired is still the latest.
+    expect(await after("sch_minute", "* * * * *", "2026-12-14T07:00:00.000Z", "2026-12-21T07:30:20.000Z")).toMatchObject({
+      slots: ["2026-12-21T07:30:00.000Z"], skipped_runs: 1000, next_run_at: "2026-12-21T07:31:00.000Z",
+    });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-020
+  it("records what a tick did in the transaction that moves the clock, or does neither", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    await Effect.runPromise(repo.createSchedule({ id: "sch_log", name: "Log", factoryId: "example-editorial", cronExpr: "0 7 * * *" }));
+    makeDue(db, "sch_log", "2026-12-20T07:00:00.000Z");
+    const tick = () => Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T06:00:00.000Z"), CATCH_UP_WINDOW_SEC));
+    const logged = () => db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_events WHERE event_type = 'schedule_missed'`).get()?.["n"];
+
+    db.raw.exec(`CREATE TEMP TRIGGER refuse_events BEFORE INSERT ON factory_events BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    expect(await tick()).toEqual([]);
+    expect(scheduleRow(db, "sch_log")).toMatchObject({ skipped_runs: 0, next_run_at: "2026-12-20T07:00:00.000Z" });
+
+    db.raw.exec(`DROP TRIGGER refuse_events`);
+    expect((await tick()).map((o) => o.outcome)).toEqual(["missed"]);
+    expect(logged()).toBe(1);
     await Effect.runPromise(db.close());
   });
 
@@ -411,6 +463,39 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   // @spec INV-DISPATCH-028
+  it("holds one buffered slot, counts a further one, and drops the one it holds for no other", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    await Effect.runPromise(repo.createSchedule({ id: "sch_buf", name: "Buffer", factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy: "buffer_one" }));
+    makeDue(db, "sch_buf", "2026-12-21T09:00:00.000Z");
+    const tick = async (time: string) =>
+      (await Effect.runPromise(repo.tickDueSchedules(new Date(`2026-12-21T${time}:00.000Z`), CATCH_UP_WINDOW_SEC))).map((o) => o.outcome);
+    const endAll = () => db.raw.exec(`UPDATE factory_runs SET status = 'passed'`);
+    const state = () => db.raw.prepare(`SELECT total_runs, skipped_runs, buffered_pending FROM workflow_schedules WHERE id = 'sch_buf'`).get();
+
+    expect([await tick("09:01"), await tick("10:01"), await tick("11:01")]).toEqual([["triggered"], ["buffered"], ["buffered"]]);
+    expect(state()).toEqual({ total_runs: 1, skipped_runs: 1, buffered_pending: 1 });
+
+    await Effect.runPromise(repo.triggerScheduleNow("sch_buf"));
+    expect(state()).toEqual({ total_runs: 2, skipped_runs: 1, buffered_pending: 1 });
+
+    // The earlier runs end and the next slot falls due before the buffered one has been fired.
+    endAll();
+    expect(await tick("12:01")).toEqual(["triggered"]);
+    expect(state()).toEqual({ total_runs: 3, skipped_runs: 1, buffered_pending: 1 });
+    endAll();
+    expect(await tick("12:02")).toEqual(["triggered"]);
+    expect(state()).toEqual({ total_runs: 4, skipped_runs: 1, buffered_pending: 0 });
+
+    // A factory that cannot run takes the buffered slot with the due one.
+    expect(await tick("13:01")).toEqual(["buffered"]);
+    db.raw.exec(`UPDATE factories SET workflow_name = NULL`);
+    expect(await tick("14:01")).toEqual(["skipped"]);
+    expect(state()).toEqual({ total_runs: 4, skipped_runs: 3, buffered_pending: 0 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-028
   it("keeps the slot that comes within a second of a late fire", async () => {
     const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);
@@ -438,6 +523,21 @@ describe("workflow schedules on the control-plane database", () => {
     expect(outcomes.map((o) => [o.scheduleId, o.outcome])).toEqual([["sch_a", "triggered"], ["sch_z", "triggered"]]);
     // It stays due, so the next tick tries it again.
     expect(scheduleRow(db, "sch_broken")).toMatchObject({ next_run_at: "2026-12-21T09:00:01.000Z", total_runs: 0 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-028
+  it("fires a due schedule behind any number that cannot be fired", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    const broken = Array.from({ length: 50 }, (_, i) => `broken-${i}`);
+    for (const id of [...broken, "good"]) {
+      await Effect.runPromise(repo.createSchedule({ id, name: id, factoryId: "example-editorial", cronExpr: "0 * * * *" }));
+      makeDue(db, id, id === "good" ? "2026-12-21T09:00:01.000Z" : "2026-12-21T09:00:00.000Z");
+    }
+    db.raw.exec(`CREATE TEMP TRIGGER refuse_most BEFORE INSERT ON factory_runs WHEN NEW.title LIKE 'broken-%' BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    const outcomes = await Effect.runPromise(repo.tickDueSchedules(new Date("2026-12-21T09:01:00.000Z"), CATCH_UP_WINDOW_SEC));
+    expect(outcomes.map((o) => o.scheduleId)).toEqual(["good"]);
     await Effect.runPromise(db.close());
   });
 

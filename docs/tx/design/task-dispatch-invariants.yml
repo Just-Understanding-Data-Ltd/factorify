@@ -17,7 +17,7 @@ goals:
   - The control plane, not the worker's goodwill, enforces fencing, lease expiry, capabilities, worker and queue concurrency and queue spend caps at claim, renew and complete.
   - Every attempt is recorded with its worker and outcome, lease loss requeues with backoff, and retryable and non-retryable failures are told apart.
   - The worker follows one tested runtime policy for retries, lease renewal, aborts, spend reporting, workspaces and shutdown.
-  - Schedules fire once per live slot within a catch-up window, pushes are idempotent, reads never write, and closed history is pruned while immutable logs are kept.
+  - Schedules fire each slot at most once, and after an outage the latest one if it is within the catch-up window, pushes are idempotent, reads never write, and closed history is pruned while immutable logs are kept.
 
 architecture: |
   Checks live in domain services under packages/domains/* and in use cases under
@@ -161,7 +161,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
   - id: INV-DISPATCH-020
-    rule: "If a schedule's due slot is older than the catch-up window when the scheduler sees it, then the control plane shall skip that slot (count it in skipped_runs and record a schedule_missed event) and advance next_run_at from now, creating no runs for it."
+    rule: "When slots of an active schedule are due, the control plane shall take the latest and skip it only if that slot itself is older than the catch-up window, and shall count every earlier one in skipped_runs (at most 1,000 at a time). It shall record what it did (as schedule_missed when the latest was too old) in the transaction that sets next_run_at to the first slot after now."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
@@ -201,7 +201,7 @@ invariants:
     subsystem: workers
     test_ref: packages/application/src/control-plane/workflow-engine.test.ts
   - id: INV-DISPATCH-028
-    rule: "Every slot of an active schedule shall be fired or accounted for: the next slot after a fire shall be the first one after that moment, however close it is; saving a schedule with the timing it already has shall keep its due slot; and a schedule that cannot be fired shall stay due without holding back the others."
+    rule: "Every slot of an active schedule shall be fired, buffered or counted in skipped_runs. A schedule shall hold one buffered slot at most, count a further one, and drop the one it holds neither for a run started by hand nor for a slot that falls due; saving it with the timing it already has shall keep its due slot; and one that cannot be fired shall stay due without holding back the others."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts
@@ -271,7 +271,7 @@ failure_modes:
   - "Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013."
   - "launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014."
   - "A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019."
-  - "After a weekend outage a schedule fires a stale Friday slot on Monday. Prevented by INV-DISPATCH-020."
+  - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
 
 edge_cases:

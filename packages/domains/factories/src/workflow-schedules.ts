@@ -5,21 +5,23 @@
  * same BEGIN IMMEDIATE transaction.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lte, or } from "drizzle-orm";
 import { Data, Effect, Option } from "effect";
 import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import {
   activeScheduleRunIds,
+  appendFactoryEvent,
   cancelRunInTransaction,
   type FactoryEventEnvelope,
   factoryRefusal,
   insertQueuedRootRun,
+  makeFactoryEventEnvelope,
   RunCancellationError,
   runExistsForInput,
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import { type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
-import { computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
+import { computeDueSlots, computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import { workflowSchedules } from "./schema";
 
 export type WorkflowSchedule = typeof workflowSchedules.$inferSelect;
@@ -54,11 +56,11 @@ export interface ScheduleTriggerOutcome {
   readonly scheduleName: string;
   readonly factoryId: string;
   readonly queueId: string;
-  /** `missed`: a tick found the slot older than the catch-up window and skipped it. */
+  /** `missed`: a tick found every due slot older than the catch-up window and skipped them. */
   readonly outcome: "triggered" | "skipped" | "missed" | "buffered" | "duplicate";
   readonly createdRunIds: ReadonlyArray<string>;
   readonly nextRunAt: string;
-  /** What cancelling earlier runs under cancel_other recorded, for the caller to announce after commit. */
+  /** What a tick recorded (the runs it cancelled under cancel_other, then its own outcome), for the caller to announce after commit. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;
 }
 
@@ -67,7 +69,7 @@ export class WorkflowScheduleError extends Data.TaggedError("WorkflowScheduleErr
   readonly message: string;
 }> {}
 
-/** Who cancels a schedule's earlier runs under cancel_other, and why (INV-DISPATCH-021). */
+/** Who fires a schedule on a tick, and why it cancels earlier runs under cancel_other (INV-DISPATCH-021). */
 const SCHEDULER_ACTOR = "system:scheduler";
 const SCHEDULE_OVERLAP = "schedule_overlap";
 
@@ -89,7 +91,6 @@ const cancelEarlierRuns = (
 /** Schedule-created intake queues start with these AIMD bounds. */
 const SCHEDULE_QUEUE = { maxConcurrency: 4, cwnd: 2, ssthresh: 4 } as const;
 const MAX_BATCH = 50;
-const DUE_SWEEP_LIMIT = 50;
 
 const clampBatch = (size: number): number => Math.max(1, Math.min(MAX_BATCH, Math.floor(size)));
 
@@ -122,6 +123,9 @@ const selectSchedule = (db: ControlPlaneSqlite, id: string): WorkflowSchedule | 
 const viewOrNotFound = (id: string, now: Date) => (row: WorkflowSchedule | undefined) =>
   row ? Effect.succeed(toView(row, now)) : Effect.fail(notFound(id));
 
+const tickEventType = (outcome: ScheduleTriggerOutcome["outcome"]) =>
+  outcome === "missed" ? "schedule_missed" : outcome === "skipped" ? "schedule_skipped" : "schedule_triggered";
+
 /**
  * How a schedule is fired: by an operator, at once and whatever its state, or by the ticker, which
  * fires only a live due slot (INV-DISPATCH-019, 020).
@@ -151,63 +155,83 @@ const triggerInTx = (
     if (row.status !== "active" || (!slotDue && !bufferedFireReady)) return undefined;
   }
 
-  const nextFire =
-    computeNextFireIso(row.cron_expr, row.timezone, now) ??
-    new Date(now.getTime() + 60_000).toISOString();
-  const outcome = (
+  const nextRunAt = manual
+    ? row.next_run_at
+    : (computeNextFireIso(row.cron_expr, row.timezone, now) ?? new Date(now.getTime() + 60_000).toISOString());
+  // Of the slots that passed since the last tick the latest is decided on, and each earlier one is counted as skipped.
+  const due = !manual && slotDue ? computeDueSlots(row.cron_expr, row.timezone, row.next_run_at, now) : undefined;
+
+  /**
+   * Leave the schedule as this firing changed it, and record what a tick did in the same transaction,
+   * for once next_run_at has moved on nothing can. An operator's trigger is recorded by its use case.
+   */
+  const settle = (
     kind: ScheduleTriggerOutcome["outcome"],
-    createdRunIds: ReadonlyArray<string>,
-    nextRunAt: string,
+    skippedSlots: number,
+    change: Partial<Pick<WorkflowSchedule, "buffered_pending" | "last_error" | "last_run_at" | "last_run_id">>,
+    createdRunIds: ReadonlyArray<string> = [],
     events: ReadonlyArray<FactoryEventEnvelope> = [],
-  ): ScheduleTriggerOutcome => ({
-    scheduleId: row.id,
-    scheduleName: row.name,
-    factoryId: row.factory_id,
-    queueId: row.queue_id,
-    outcome: kind,
-    createdRunIds,
-    nextRunAt,
-    events,
-  });
-  const countSkip = (kind: "skipped" | "missed", why?: string): ScheduleTriggerOutcome => {
+  ): ScheduleTriggerOutcome => {
     tx.update(workflowSchedules)
       .set({
-        skipped_runs: sql`${workflowSchedules.skipped_runs} + 1`,
-        next_run_at: nextFire,
+        ...change,
+        total_runs: row.total_runs + createdRunIds.length,
+        skipped_runs: row.skipped_runs + skippedSlots,
+        next_run_at: nextRunAt,
         updated_at: ts,
-        ...(why === undefined ? {} : { last_error: why, buffered_pending: 0 }),
       })
       .where(eq(workflowSchedules.id, row.id))
       .run();
-    return outcome(kind, [], nextFire);
+    return {
+      scheduleId: row.id,
+      scheduleName: row.name,
+      factoryId: row.factory_id,
+      queueId: row.queue_id,
+      outcome: kind,
+      createdRunIds,
+      nextRunAt,
+      events: manual
+        ? events
+        : [
+            ...events,
+            appendFactoryEvent(
+              tx,
+              makeFactoryEventEnvelope({
+                eventType: tickEventType(kind),
+                actor: SCHEDULER_ACTOR,
+                factoryId: row.factory_id,
+                payload: { scheduleId: row.id, outcome: kind, createdCount: createdRunIds.length, skippedSlots },
+              }),
+            ).event,
+          ],
+    };
   };
+  const earlier = due?.earlier ?? 0;
 
   // A schedule outlives its factory's workflow: an operator is told at once, a tick says so on the schedule.
   const refusal = factoryRefusal(tx, row.factory_id);
-  if (refusal !== undefined) return manual ? badRequest(refusal) : countSkip("skipped", refusal);
+  if (refusal !== undefined) {
+    if (manual) return badRequest(refusal);
+    return settle("skipped", earlier + (due ? 1 : 0) + row.buffered_pending, { last_error: refusal, buffered_pending: 0 });
+  }
 
   // A slot older than the catch-up window (after downtime) is skipped, not fired late.
-  if (mode.kind === "tick" && slotDue && Date.parse(row.next_run_at) < now.getTime() - mode.catchUpWindowSec * 1000) {
-    return countSkip("missed");
+  if (mode.kind === "tick" && due && Date.parse(due.latest) < now.getTime() - mode.catchUpWindowSec * 1000) {
+    return settle("missed", earlier + 1, {});
   }
 
   // Automatic ticks honour the overlap policy against every earlier run still in flight.
   let cancelEvents: ReadonlyArray<FactoryEventEnvelope> = [];
   if (!manual && activeRunIds.length > 0) {
-    if (row.overlap_policy === "skip") return countSkip("skipped");
-    if (row.overlap_policy === "buffer_one") {
-      tx.update(workflowSchedules)
-        .set({ buffered_pending: 1, next_run_at: nextFire, updated_at: ts })
-        .where(eq(workflowSchedules.id, row.id))
-        .run();
-      return outcome("buffered", [], nextFire);
-    }
+    if (row.overlap_policy === "skip") return settle("skipped", earlier + 1, {});
+    // One slot waits at most: a further one is counted.
+    if (row.overlap_policy === "buffer_one") return settle("buffered", earlier + row.buffered_pending, { buffered_pending: 1 });
     if (row.overlap_policy === "cancel_other") cancelEvents = cancelEarlierRuns(tx, activeRunIds, ts);
   }
 
   ensureIntakeQueue(tx, { id: row.queue_id, ...SCHEDULE_QUEUE, updatedAt: ts });
 
-  const scheduledKey = manual ? ts : slotDue ? row.next_run_at : `buffered:${ts}`;
+  const scheduledKey = manual ? ts : (due?.latest ?? `buffered:${ts}`);
   const count = clampBatch(row.batch_size);
   const schedulePayload = parseJsonObject(row.payload_json);
   const createdRunIds: Array<string> = [];
@@ -247,24 +271,17 @@ const triggerInTx = (
     createdRunIds.push(runId);
   }
 
-  // A manual trigger does not move the cron clock.
-  tx.update(workflowSchedules)
-    .set({
+  return settle(
+    createdRunIds.length > 0 ? "triggered" : "duplicate",
+    earlier,
+    {
       last_run_at: ts,
       last_run_id: createdRunIds[createdRunIds.length - 1] ?? row.last_run_id,
-      total_runs: sql`${workflowSchedules.total_runs} + ${createdRunIds.length}`,
-      buffered_pending: 0,
       last_error: null,
-      next_run_at: manual ? row.next_run_at : nextFire,
-      updated_at: ts,
-    })
-    .where(eq(workflowSchedules.id, row.id))
-    .run();
-
-  return outcome(
-    createdRunIds.length > 0 ? "triggered" : "duplicate",
+      // Only the buffered slot's own firing uses it up.
+      buffered_pending: manual || due ? row.buffered_pending : 0,
+    },
     createdRunIds,
-    manual ? row.next_run_at : nextFire,
     cancelEvents,
   );
 };
@@ -402,7 +419,6 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
               ),
             )
             .orderBy(asc(workflowSchedules.next_run_at))
-            .limit(DUE_SWEEP_LIMIT)
             .all(),
         );
         const outcomes: Array<ScheduleTriggerOutcome> = [];
