@@ -14,7 +14,7 @@ describe("Two-level bandit endpoints and runtime telemetry", () => {
         factoryId: "example-editorial",
         slug: "live-v2",
         status: "candidate",
-        configJson: "{}",
+        configJson: '{"tone":"dry"}',
       }),
       Schema.Struct({ arm: Schema.Struct({ id: Schema.String }) }),
     );
