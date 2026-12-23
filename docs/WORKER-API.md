@@ -174,7 +174,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `POST /v1/webhooks/{triggerId}/ingest` | signature | Accept a signed delivery: verify its signature, skip duplicates and filtered events, enqueue a run |
 | `POST /v1/webhooks/{triggerId}/test` | operator | Send a trigger a delivery of your own, to check its filters and mapping |
 | `GET /v1/webhooks/{triggerId}/deliveries` | operator | List a trigger's recent deliveries and what became of each |
-| `PUT /v1/webhooks/{triggerId}` | operator | Rename a trigger, pause or resume it, or change its queue, arm or filters |
+| `PUT /v1/webhooks/{triggerId}` | operator | Rename a trigger, pause or resume it, or change its factory, queue, arm or filters |
 | `DELETE /v1/webhooks/{triggerId}` | operator | Delete a webhook trigger and its delivery log. Runs it already created are kept |
 
 ### Benchmarks
