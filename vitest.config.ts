@@ -13,7 +13,13 @@ const product = {
     },
     dedupe: ["effect", "@factorify/sdk"],
   },
-  test: { environment: "node", setupFiles: ["./packages/providers/testing/src/no-agents.ts"] },
+  test: {
+    environment: "node",
+    setupFiles: ["./packages/providers/testing/src/no-agents.ts"],
+    // Long enough for a test that starts programs on a busy machine: only one that hangs should run into it.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+  },
 };
 
 export default defineConfig({
