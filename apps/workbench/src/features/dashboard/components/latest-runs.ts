@@ -20,12 +20,22 @@ export const LatestRuns = <Msg>(
 ) => {
   const { factories, now, onGo, recentRuns: runs, total } = opts;
   const { rubric, standing, title } = runColumns(h, factories);
-  const started: DataTableColumn<RunRow, Msg> = {
-    id: "started",
-    header: "Started",
-    cellClass: "text-muted-foreground",
-    render: ({ created_at: queued, started_at: began = null }) => (began === null ? h.span.children("Queued ", FromNow(h, queued, now)) : FromNow(h, began, now)),
-  };
+  const columns: ReadonlyArray<DataTableColumn<RunRow, Msg>> = [
+    // No row is lower than a status with its step under it, so that a run that goes on or ends moves nothing below it.
+    { ...title, render: (run) => h.div.class("@min-[44rem]/table:min-h-11").children(title.render(run)) },
+    standing(),
+    rubric,
+    {
+      id: "started",
+      header: "Started",
+      cellClass: "text-muted-foreground",
+      render: ({ attempts, created_at: made, started_at: began = null }) => {
+        // One whose history was cleaned up says only when it was made.
+        const since = began ?? (attempts > 0 ? made : null);
+        return since === null ? h.span.children("Queued ", FromNow(h, made, now)) : FromNow(h, since, now);
+      },
+    },
+  ];
   const all = PageLink(h, WorkbenchRoute.Workflows({ search: {} }), onGo).class("text-xs text-muted-foreground");
   return Section(
     h,
@@ -39,7 +49,7 @@ export const LatestRuns = <Msg>(
           rows: runs,
           rowKey: ({ id }) => id,
           onRowClick: ({ id }) => onGo(WorkbenchRoute.WorkflowDetail({ params: { runId: id }, search: {} })),
-          columns: [title, standing(), rubric, started],
+          columns,
         }),
   );
 };

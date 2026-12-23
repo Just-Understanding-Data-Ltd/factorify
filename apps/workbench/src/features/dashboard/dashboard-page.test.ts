@@ -152,7 +152,10 @@ describe("the latest runs", () => {
   it("are listed with whose they are and since when, and open on a click", () => {
     const run = Locator.tag("tr").pipe(Locator.inside(Locator.tag("tbody")));
     open().expect(run).toHaveText(/Tides\s*Articles.*passed.*91.*20 minutes ago/).click(run).expectHas(openRun("run_1"));
-    open({ recentRuns: [runRow({ status: "queued", started_at: null, created_at: "2026-12-23T03:15:00Z" })] }).expect(run).toHaveText(/Queued 5 minutes ago$/);
+    const madeAt = (attempts: number, status: string) => open({ recentRuns: [runRow({ status, attempts, started_at: null, created_at: "2026-12-23T03:15:00Z" })] }).expect(run);
+    madeAt(0, "queued").toHaveText(/Queued 5 minutes ago$/);
+    // The events that say when it began are cleaned up after a while.
+    madeAt(1, "passed").toHaveText(/^(?!.*Queued).*5 minutes ago$/s);
     open().click(role("link", { name: "All 1,042 runs" })).expectHas(navigatePush(WorkbenchRoute.Workflows({ search: {} })));
   });
 
