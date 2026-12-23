@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,6 +75,27 @@ describe("a program that is killed", () => {
     expect(await killedBy("SIGKILL")).toMatchObject({ exitCode: 137, timedOut: false });
     expect(await killedBy("SIGTERM")).toMatchObject({ exitCode: 143, timedOut: false });
   });
+});
+
+describe("the guard of a program", () => {
+  /** What guards the group with this number. */
+  const guardsOf = (group: string) => spawnSync("pgrep", ["-f", ` sh ${group.trim()} [0-9]+$`], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+
+  // Left behind, it would end whatever program gets that number later.
+  // @spec INV-DISPATCH-084
+  it.each([
+    ["ends", "setTimeout(()=>{},1500)", 0],
+    ["is stopped and holds on", `process.on("SIGTERM",()=>{});setInterval(()=>{},1000)`, 137],
+  ])("is there while it runs, and not once it %s", async (_, program, exitCode) => {
+    let stdout = "";
+    const running = Effect.runPromise(
+      runProcess({ process: { bin: process.execPath, args: ["-e", `console.log(process.pid);${program}`], env: {} }, cwd: tmpdir(), timeoutMs: 5_000, onStdout: (text) => (stdout += text) }),
+    );
+    await vi.waitFor(() => expect(stdout).toMatch(/^\d+\n$/), { timeout: 4_000, interval: 10 });
+    expect(guardsOf(stdout)).toHaveLength(1);
+    expect(await running).toMatchObject({ exitCode });
+    await vi.waitFor(() => expect(guardsOf(stdout)).toEqual([]));
+  }, 15_000);
 });
 
 describe("a program that leaves a helper behind", () => {

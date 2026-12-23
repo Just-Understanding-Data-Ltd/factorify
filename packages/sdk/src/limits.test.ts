@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { agent, type AnyWorkflow, generate, humanReview, judge, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
+import { agent, type AnyWorkflow, generate, humanReview, judge, sleep, step, StepContext, type StepFailed, type StepHost, workflow, type WorkflowServices } from "./index";
 import { MAX_LIVE_ENTRIES } from "./protocol";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, testHost } from "./testing";
 
@@ -240,16 +240,23 @@ describe("a workflow that waits for something that never comes", { timeout: 30_0
       }),
     ));
 
+  // Nobody is asked for the review, nor hears of the timer, before the attempt has ended.
   // @spec INV-WF-083
-  it("is left alone while it waits for a review beside a call of its own", () =>
+  it.each<[string, Code]>([
+    ["a review", Effect.asVoid(humanReview("approve"))],
+    ["a timer", sleep("nap", "10 minutes")],
+  ])("fails after an hour as well when it waits for %s beside a call of its own", (_, wait) =>
     timed(
       Effect.gen(function* () {
-        const { memory, running } = yield* begin(Effect.asVoid(Effect.raceFirst(humanReview("approve"), Effect.promise(() => new Promise<void>(() => undefined)))));
+        const { memory, running } = yield* begin(Effect.raceFirst(wait, Effect.promise(() => new Promise<void>(() => undefined))));
         yield* until(() => memory.entries().length === 2);
         yield* settle;
-        yield* TestClock.adjust("3 hours");
+        yield* TestClock.adjust("59 minutes");
         yield* looked;
         expect(running.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust("1 minute");
+        yield* looked;
+        expect(memory.outcome()).toMatchObject({ ok: false, error: { signature: "workflow_stuck" } });
         yield* Fiber.interrupt(running);
       }),
     ));

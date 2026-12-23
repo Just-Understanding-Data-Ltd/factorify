@@ -38,6 +38,8 @@ const PUBLIC_ENTRIES = new Set([
   // What every agent provider is, and the names of the built-in ones. Neither starts anything.
   "@factorify/provider-core",
   "@factorify/provider-core/model",
+  // Ends a program when whoever started it is gone.
+  "@factorify/provider-core/guard",
   "@factorify/provider-registry/catalog",
 ]);
 /** What runs agents on this machine. Only a worker does. */

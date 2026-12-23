@@ -6,7 +6,7 @@ import { type CommandFailure, refuse } from "../commands/command";
 import { makeFolder, removeFile, writeFile } from "./files";
 import { answerOf, type Machine, mustRun } from "./machine";
 import { type Code, codeOf, readSettings, type Role } from "./processes";
-import { type InstalledService, launchdFile, readServiceFile, systemdFile } from "./service-files";
+import { type InstalledService, launchdFile, readServiceFile, renewedUnit, systemdFile } from "./service-files";
 
 type Asking<A> = Effect.Effect<A, CommandFailure, NodeServices.NodeServices>;
 
@@ -107,7 +107,12 @@ const systemd = (machine: Machine): ServiceManager => {
       });
       return services.sort((a, b) => a.id.localeCompare(b.id));
     }),
-    restart: (id) => Effect.asVoid(systemctl(`Restarting ${id}`, "restart", id)),
+    restart: Effect.fnUntraced(function* (id: string) {
+      const fs = yield* FileSystem.FileSystem;
+      const renewed = renewedUnit(yield* fs.readFileString(fileOf(id)).pipe(Effect.orElseSucceed(() => "")));
+      if (renewed !== undefined) yield* Effect.andThen(writeFile(fileOf(id), renewed), readFiles);
+      yield* systemctl(`Restarting ${id}`, "restart", id);
+    }),
     restartCommand: (id) => `systemctl --user restart ${id}`,
     add: Effect.fnUntraced(function* (id: string, service: InstalledService) {
       yield* writeFile(fileOf(id), systemdFile(service));

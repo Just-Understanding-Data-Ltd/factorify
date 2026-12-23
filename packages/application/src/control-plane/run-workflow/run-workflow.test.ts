@@ -1,5 +1,5 @@
 import { Effect, Logger } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
@@ -8,7 +8,7 @@ import { factory, failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } f
 import type { ControlPlaneError } from "../schemas";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
-import { claimRun, completeStage, listWorkers } from "../use-cases/workers";
+import { claimRun, completeStage, deregisterWorker, listWorkers } from "../use-cases/workers";
 
 useWorkflowTest();
 
@@ -415,6 +415,25 @@ describe("retries", () => {
   });
   const { maxAttempts } = defaultFactorifyConfig.retry;
 
+  // @spec INV-DISPATCH-009
+  it("leaves a step under way open when its worker is stopped during the last attempt", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    for (let n = 1; n < maxAttempts; n += 1) {
+      const run = yield* t.take("r1");
+      yield* run.startStep("train");
+      yield* loseLease();
+    }
+    const last = yield* t.take("r1");
+    yield* last.startStep("train");
+    yield* deregisterWorker.run(t.deps, { workerId: "w1" });
+    expect(t.runRow("r1").status).toBe("queued");
+    yield* t.register("w1");
+    const again = yield* t.take("r1");
+    expect((yield* again.open()).finished).toEqual([]);
+    yield* again.startStep("train");
+    expect(yield* again.finishStep("train", { ok: true, value: "trained" })).toMatchObject({ next: "continue", outcome: { ok: true } });
+  })));
+
   // @spec INV-DISPATCH-051
   it("gives the workflow the failure worker_lost of the steps whose last attempt went with its worker", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
@@ -451,6 +470,30 @@ describe("retries", () => {
     // Resumed, it does those steps again.
     yield* t.resume("r1");
     expect(yield* (yield* t.take("r1")).startStep("train")).toMatchObject({ next: "run" });
+  })));
+
+  // The times of what came before are all later than those of the tries that follow, so times cannot tell their order.
+  // @spec INV-DISPATCH-085
+  it.each([
+    ["finished a step", (run: Effect.Success<ReturnType<typeof t.take>>) => Effect.andThen(run.step("write"), run.elsewhere("next", []))],
+    ["was resumed", (run: Effect.Success<ReturnType<typeof t.take>>) => Effect.andThen(run.finish(failed("bad_input")), t.resume("r1"))],
+  ])("counts each try of a run that %s while the clock was years ahead", (_, before) => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const now = Date.now();
+    vi.setSystemTime(new Date("2036-01-01T00:00:00.000Z"));
+    yield* t.register("w1");
+    // This one is over, and is not among the tries of what comes next.
+    yield* t.take("r1");
+    yield* loseLease();
+    yield* before(yield* t.take("r1"));
+    vi.setSystemTime(now);
+    yield* t.register("w1");
+    for (let n = 1; n <= maxAttempts; n += 1) {
+      expect(t.runRow("r1").status).toBe("queued");
+      yield* t.take("r1");
+      yield* loseLease();
+    }
+    expect(t.runRow("r1")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
   })));
 
   // @spec INV-DISPATCH-051

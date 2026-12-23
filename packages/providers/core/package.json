@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./guard": "./src/guard.ts",
     "./model": "./src/model.ts",
     "./node": "./src/node.ts"
   },

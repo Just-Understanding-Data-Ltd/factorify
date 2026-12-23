@@ -22,7 +22,7 @@ const MARK = "Written by factorify install";
 const encodeMarker = Schema.encodeSync(Schema.fromJsonString(Marker));
 const decodeMarker = Schema.decodeUnknownOption(Schema.fromJsonString(Marker));
 
-const markerOf = ({ role, checkout, envFile }: InstalledService): string =>
+const markerOf = ({ role, checkout, envFile }: typeof Marker.Type): string =>
   // An XML comment may not hold two dashes in a row.
   `${MARK} ${encodeMarker({ role, checkout, envFile }).replaceAll("--", "-\\u002d")}`;
 
@@ -35,7 +35,7 @@ const SCRIPT: Readonly<Record<Role, ReadonlyArray<string>>> = {
   worker: ["apps/cli/src/factorify-cli.ts", "worker", "start"],
 };
 
-const commandOf = ({ node, envFile, role }: InstalledService): ReadonlyArray<string> => [node, `--env-file=${envFile}`, "--import", "tsx", ...SCRIPT[role]];
+const argsOf = ({ envFile, role }: typeof Marker.Type): ReadonlyArray<string> => [`--env-file=${envFile}`, "--import", "tsx", ...SCRIPT[role]];
 
 const xml = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
@@ -53,7 +53,7 @@ export const launchdFile = (id: string, service: InstalledService, log: string):
   <string>${xml(id)}</string>
   <key>ProgramArguments</key>
   <array>
-${commandOf(service).map((part) => `    <string>${xml(part)}</string>`).join("\n")}
+${[service.node, ...argsOf(service)].map((part) => `    <string>${xml(part)}</string>`).join("\n")}
   </array>
   <key>WorkingDirectory</key>
   <string>${xml(service.checkout)}</string>
@@ -84,18 +84,34 @@ const word = (text: string): string => {
   return /^[\w@%+=:,./-]+$/.test(plain) ? plain : `"${plain.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 };
 
-export const systemdFile = (service: InstalledService): string =>
-  `# ${markerOf(service)}
+/** One word of a command, where a dollar sign would stand for a variable as well. */
+const argument = (text: string): string => word(text.replaceAll("$", "$$$$"));
+
+/** `path` and `node` are words of a systemd setting already. KillMode: otherwise systemd stops the agents with the worker, and their steps fail. */
+const unitOf = (ours: typeof Marker.Type, path: string, node: string): string =>
+  `# ${markerOf(ours)}
 [Unit]
-Description=Factorify ${service.role}
+Description=Factorify ${ours.role}
 
 [Service]
-WorkingDirectory=${service.checkout.replaceAll("%", "%%")}
-Environment=${word(`PATH=${service.path}`)}
-ExecStart=${commandOf(service).map((part) => word(part.replaceAll("$", "$$$$"))).join(" ")}
+WorkingDirectory=${ours.checkout.replaceAll("%", "%%")}
+Environment=${path}
+ExecStart=${[node, ...argsOf(ours).map(argument)].join(" ")}
 Restart=always
 RestartSec=10
+KillMode=mixed
 
 [Install]
 WantedBy=default.target
 `;
+
+export const systemdFile = (service: InstalledService): string => unitOf(service, word(`PATH=${service.path}`), argument(service.node));
+
+/** What to write in place of a unit from before KillMode was in it. Undefined when there is nothing to renew, or somebody changed it. */
+export const renewedUnit = (text: string): string | undefined => {
+  const ours = readServiceFile(text);
+  const [, path, node] = /^Environment=(.*)\nExecStart=("(?:[^"\\]|\\.)*"|\S+) /m.exec(text) ?? [];
+  if (ours === undefined || path === undefined || node === undefined) return undefined;
+  const unit = unitOf(ours, path, node);
+  return text === unit.replace("KillMode=mixed\n", "") ? unit : undefined;
+};

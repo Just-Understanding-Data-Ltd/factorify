@@ -524,7 +524,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     return waits.size > 0 ? Effect.succeed({ stop: "leave", because: { reason: "waiting", names: [...waits] } }) : undefined;
   };
 
-  /** Since when the workflow has waited for nothing the engine knows of, and since when all of its code was blocked as well. */
+  /** Since when the workflow has waited for something the engine does not know of, and since when all of its code was blocked as well. */
   let quietSince: { readonly at: number; blockedAt: number | undefined } | undefined;
   const endWhenStuck = (idle: boolean): Effect.Effect<void> =>
     Effect.gen(function* () {
@@ -562,7 +562,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       }
       const stop = idle && underWay === 0 ? reasonToStop() : undefined;
       if (stop) return yield* stop;
-      if (started > 0 && running === 0 && underWay === 0 && blocked.size === 0 && held.size === 0) yield* endWhenStuck(idle);
+      if (started > 0 && running === 0 && underWay === 0 && held.size === 0) yield* endWhenStuck(idle);
       yield* Effect.raceFirst(stirred.await, pause(idle ? 1000 : 10));
     }
   });

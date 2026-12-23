@@ -5,6 +5,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { basename } from "node:path";
+import { startGuard } from "@factorify/provider-core/guard";
 import { ancestry, listProcesses } from "./servers.ts";
 
 export interface Command {
@@ -13,17 +14,6 @@ export interface Command {
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>>;
 }
-
-/** Waits until its input closes, however the process at the other end is ended. Then it ends the group $1, with force after $2 tries. */
-const GUARD = `read -r _
-kill -TERM -- "-$1"
-tries=0
-while [ $tries -lt "$2" ]; do
-  sleep 0.2
-  kill -0 -- "-$1" || exit 0
-  tries=$((tries + 1))
-done
-kill -KILL -- "-$1"`;
 
 const runsPnpm = (command: string): boolean => command.split(/\s+/, 2).some((word) => /^pnpm(\.[cm]?js)?$/.test(basename(word)));
 
@@ -56,7 +46,7 @@ export const runTogether = async (commands: ReadonlyArray<Command>, patience = 8
   const running = commands.map(({ name, run: [program, ...args], cwd, env }) => {
     // A group of its own, so that what it starts can be ended with it.
     const child = spawn(program, args, { cwd, env: { ...process.env, ...env }, detached: true, stdio: ["ignore", "inherit", "inherit"] });
-    const guard = spawn("/bin/sh", ["-c", GUARD, "sh", String(child.pid), String(patience / 200)], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+    const guard = startGuard(child, patience);
     return { guard, done: Promise.all([ended(child).then(() => stop(name)), ended(guard)]) };
   });
   const stop = (name?: string): void => {

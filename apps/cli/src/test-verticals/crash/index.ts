@@ -2,7 +2,7 @@
 import { command, definePlugin, step, workflow } from "@factorify/sdk";
 import { Effect, Schema } from "effect";
 
-/** Writes its name in `did`, then ends once the file `go` exists, or at once without one. It outlives a killed worker, but not the test. */
+/** Writes its name in `did`, then ends once the file `go` exists, or at once without one. It does not outlive the test. */
 const noted = (name: string, did: string, go = "/") =>
   step(name, command(["/bin/sh", "-c", 'echo "$1" >> "$2"; while [ ! -e "$3" ] && [ -e "$2" ]; do sleep 0.05; done; echo "$1"', "sh", name, did, go]));
 

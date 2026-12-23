@@ -3,7 +3,7 @@
  * count against the retry limit, the step it is at and its latest score. Every function joins the
  * caller's transaction.
  */
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, max, notExists, notLike, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, max, notExists, notLike, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { filledIn, readRemarks } from "@domains/annotations";
 import { annotations } from "@domains/annotations/schema";
@@ -89,10 +89,11 @@ export const lastSentBack = (db: ControlPlaneSqlite, runId: string, step?: strin
  * How many attempts count against the retry limit. A run gets the full number at each step, and again
  * when an operator resumes it. An attempt that ended at a wait, handed the run on or was released by a
  * worker that stopped is no failure, so a run a reviewer sends back many times does not use up its retries.
+ * Attempts are told apart by their numbers and not by times, as the clock may have been put back meanwhile.
  */
 export const attemptsUsed = (db: ControlPlaneSqlite, runId: string): number => {
   const lastDone = db
-    .select({ at: max(sql`COALESCE(${workflowJournal.finished_at}, ${workflowJournal.created_at})`.mapWith(String)) })
+    .select({ attempt: max(workflowJournal.attempt) })
     .from(workflowJournal)
     .where(
       and(
@@ -103,12 +104,12 @@ export const attemptsUsed = (db: ControlPlaneSqlite, runId: string): number => {
         notLike(workflowJournal.activity_name, `%${NOTE_MARK}%`),
       ),
     )
-    .get()?.at;
+    .get()?.attempt;
   const lastReset = db
-    .select({ at: max(factoryEvents.occurred_at) })
+    .select({ attempt: sql`MAX(json_extract(${factoryEvents.payload_json}, '$.attempt'))`.mapWith(Number) })
     .from(factoryEvents)
     .where(and(eq(factoryEvents.run_id, runId), eq(factoryEvents.event_type, "run_reset")))
-    .get()?.at;
+    .get()?.attempt;
   return db
     .select({ id: runActivities.id })
     .from(runActivities)
@@ -117,9 +118,9 @@ export const attemptsUsed = (db: ControlPlaneSqlite, runId: string): number => {
         eq(runActivities.run_id, runId),
         eq(runActivities.activity_kind, ATTEMPT_ACTIVITY_KIND),
         inArray(runActivities.status, ["running", "failed", "timed_out"]),
-        // An attempt closes no earlier than the last thing it finished, so a tie counts.
-        lastDone ? or(isNull(runActivities.completed_at), gte(runActivities.completed_at, lastDone)) : undefined,
-        lastReset ? or(isNull(runActivities.completed_at), gt(runActivities.completed_at, lastReset)) : undefined,
+        // The one that finished a step may have failed after that.
+        gte(runActivities.attempt, lastDone ?? 0),
+        gt(runActivities.attempt, lastReset ?? 0),
       ),
     )
     .all().length;
