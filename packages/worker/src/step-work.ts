@@ -3,7 +3,6 @@ import { copyFileSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
   type ClaimSpendLimits,
-  isRetryableStatus,
   pendingOperatorTurn,
   putR2File,
   sha256OfFile,
@@ -112,7 +111,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
       const armProvider = nonBlank(arm["provider"]);
       const providerId = question.provider ?? armProvider ?? "claude";
       const unavailable = (doing: string) => (err: WorkerClientError) =>
-        failed({ retryable: isRetryableStatus(err.status), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
+        failed({ retryable: isTransient(err), errorSignature: "agent_session_unavailable", errorMessage: `Could not ${doing}: ${err.message}` });
       const builtIn = providerById(providerId);
       const instance = builtIn ? undefined : yield* patiently(client.resolveProviderCredential(providerId)).pipe(Effect.result);
       if (instance?._tag === "Failure") return unavailable(`look up the agent "${providerId}"`)(instance.failure);

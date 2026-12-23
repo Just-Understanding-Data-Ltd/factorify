@@ -1,7 +1,7 @@
 /** One claimed attempt's journal, kept by the control plane over HTTP. */
 import { JournalError, type RunJournal } from "@factorify/sdk";
-import { Effect, Schedule } from "effect";
-import { type ControlPlaneClient, isTransient, type WorkerClientError } from "./client";
+import { Effect } from "effect";
+import { type ControlPlaneClient, isTransient, patiently, type WorkerClientError } from "./client";
 
 /** About a minute of retries at the 1 s default: every operation is safe to repeat, so a short outage costs nothing. */
 export const makeRunJournal = (
@@ -21,7 +21,7 @@ export const makeRunJournal = (
       ),
     );
   const ask = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, JournalError> =>
-    once(Effect.retry(call, { schedule: Schedule.exponential(`${retryBaseMs} millis`), times: 6, while: isTransient }));
+    once(patiently(call, { baseMs: retryBaseMs, times: 6 }));
   return {
     ...lease,
     open: ask(client.openRun(lease)),

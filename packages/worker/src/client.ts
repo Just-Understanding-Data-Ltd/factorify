@@ -49,11 +49,11 @@ export class WorkerClientError extends Data.TaggedError("WorkerClientError")<{
 /** Whether the same call may succeed later. */
 export const isTransient = ({ status, undecodable }: WorkerClientError): boolean => !undecodable && isRetryableStatus(status);
 
-/** Repeat a call that is safe to repeat through a short outage of the control plane. */
-export const patiently = <A>(call: Effect.Effect<A, WorkerClientError>): Effect.Effect<A, WorkerClientError> =>
-  call.pipe(
-    Effect.retry({ schedule: Schedule.exponential("500 millis"), times: 4, while: isTransient }),
-  );
+/** Repeat a call that is safe to repeat through a short outage of the control plane. The first wait is `baseMs`, and each one after it is twice as long. */
+export const patiently = <A>(
+  call: Effect.Effect<A, WorkerClientError>,
+  { baseMs = 500, times = 4 }: { readonly baseMs?: number; readonly times?: number } = {},
+): Effect.Effect<A, WorkerClientError> => Effect.retry(call, { schedule: Schedule.exponential(baseMs), times, while: isTransient });
 
 const ClaimedRunSchema = Schema.Struct({
   id: Schema.String,

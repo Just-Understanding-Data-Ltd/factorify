@@ -1,10 +1,9 @@
 /** The worker itself: it registers, claims runs, keeps their leases, and reports how they went. */
-import { Deferred, Effect, Schedule } from "effect";
-import { type ControlPlaneClient, makeControlPlaneClient } from "./client";
+import { Deferred, Effect } from "effect";
+import { type ControlPlaneClient, isTransient, makeControlPlaneClient, patiently } from "./client";
 import {
   abortedAttemptReport,
   type AttemptAbortReason,
-  isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,
   shutdownBudget,
@@ -94,13 +93,15 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       });
 
     let toldUnreachable = false;
-    yield* registerOnce().pipe(
-      Effect.tapError(({ status, message }) => {
-        if (toldUnreachable || !isRetryableStatus(status)) return Effect.void;
-        toldUnreachable = true;
-        return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${message}); trying for about two minutes`);
-      }),
-      Effect.retry({ schedule: Schedule.exponential("500 millis"), times: 8, while: (err) => isRetryableStatus(err.status) }),
+    yield* patiently(
+      registerOnce().pipe(
+        Effect.tapError((error) => {
+          if (toldUnreachable || !isTransient(error)) return Effect.void;
+          toldUnreachable = true;
+          return Effect.logWarning(`${opts.controlPlaneUrl} does not answer yet (${error.message}); trying for about two minutes`);
+        }),
+      ),
+      { times: 8 },
     );
     yield* client
       .emitEvent({
@@ -159,14 +160,9 @@ export const startWorker = (opts: WorkerLoopOptions) =>
     // Retry complete() with bounded exponential backoff, only while the failure is retryable.
     // Answers whether the control plane has heard it.
     const completeWithRetry = (payload: Parameters<ControlPlaneClient["complete"]>[0]) =>
-      client.complete(payload).pipe(
-        Effect.retry({
-          schedule: Schedule.exponential(`${opts.completeRetryBaseMs ?? 1000} millis`),
-          times: 6,
-          while: (err) => isRetryableStatus(err.status),
-        }),
+      patiently(client.complete(payload), { baseMs: opts.completeRetryBaseMs ?? 1000, times: 6 }).pipe(
         // Refused for good, or out of reach for too long: the lease runs out and the control plane decides.
-        Effect.match({ onSuccess: () => true, onFailure: ({ status }) => !isRetryableStatus(status) }),
+        Effect.match({ onSuccess: () => true, onFailure: (error) => !isTransient(error) }),
       );
 
     const pollOnce = (): Effect.Effect<void> => {
