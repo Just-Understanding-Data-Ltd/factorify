@@ -4,7 +4,7 @@ import type { ClaimSpendLimits } from "./api";
 export interface PaidCallLimits extends ClaimSpendLimits {
   /** The cap that left the run the least when it last started a step, and what the run may have cost in all to stay within it. */
   readonly spendLimit?: { readonly cap: "per-run" | "daily" | "queue"; readonly millicents: number } | undefined;
-  /** The providers that were paid in this attempt and named no price. */
+  /** The providers that a key has paid, in this attempt or in what a cap counts besides, and that named no price. */
   readonly unpriced?: ReadonlySet<string> | undefined;
 }
 

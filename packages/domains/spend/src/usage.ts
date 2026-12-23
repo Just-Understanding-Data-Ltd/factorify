@@ -1,5 +1,6 @@
 /** What the steps of runs used, whoever paid for it. The ledger beside it holds only what was paid. */
 import type { ControlPlaneSqlite } from "@factorify/runtime";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { stepUsage } from "./schema";
 
 /** The table of `stepUsage`, for the database to be made with. */
@@ -69,4 +70,26 @@ export const recordStepUsage = (
     created_at: at,
   }));
   db.insert(stepUsage).values(rows).onConflictDoNothing().run();
+};
+
+/** What a cap counts: one run, or everything since then, in one queue when it is that queue's. */
+export type Counted = { readonly runId: string } | { readonly since: string; readonly queueId?: string };
+
+/**
+ * The providers that a key has paid for an answer, and that named no price for any. An answer that was cut short says
+ * nothing about its provider, for most name the price at the end.
+ */
+export const unpricedProviders = (db: ControlPlaneSqlite, counted: Counted): ReadonlyArray<string> => {
+  const within =
+    "runId" in counted
+      ? eq(stepUsage.run_id, counted.runId)
+      : and(gte(stepUsage.created_at, counted.since), counted.queueId === undefined ? undefined : eq(stepUsage.queue_id, counted.queueId));
+  return db
+    .select({ providerId: stepUsage.provider_id })
+    .from(stepUsage)
+    .where(and(eq(stepUsage.auth_mode, "api_key"), within))
+    .groupBy(stepUsage.provider_id)
+    .having(sql`COUNT(${stepUsage.list_price_millicents}) = 0 AND MAX(${stepUsage.ok}) = 1`)
+    .all()
+    .map(({ providerId }) => providerId);
 };

@@ -95,7 +95,7 @@ import {
 } from "@factorify/sdk/protocol";
 import type { EventBus } from "../../platform/adapters";
 import { storeRunText } from "../artifacts";
-import { runSpendLimit } from "../claim-rules";
+import { runSpendCaps } from "../claim-rules";
 import { announceExternalRef } from "../announce-external-ref";
 import { approveByRule, judgeReview, ruleOf } from "../review-rule";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
@@ -214,11 +214,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const feedback = feedbackFor(runId, name);
           // By its times too, for a worker that asks again because it never got the answer.
           const wasLeft = row !== undefined && (row.attempt !== attempt || row.started_at !== row.created_at);
-          const spendLimit = runSpendLimit(orm, run, deps.getConfig(), at);
+          const { spendLimit, unpriced } = runSpendCaps(orm, run, deps.getConfig(), at);
           const reply: StartStepReply = {
             next: "run",
             runSpentMillicents: run.cost_millicents,
             ...(spendLimit ? { spendLimit } : {}),
+            ...(unpriced.length > 0 ? { unpriced } : {}),
             ...(wasLeft || wasCutOff(orm, runId, name) ? { startedBefore: true } : {}),
             ...(feedback ? { feedback } : {}),
           };
@@ -539,7 +540,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         if (because.reason === "retry") {
           // The claim holds the run while the cap is spent, and lets it go on when a person raises it. When a
           // little is left, too little for this call, only the day after the one it was refused on helps.
-          const left = runSpendLimit(orm, run, deps.getConfig(), at);
+          const { spendLimit: left } = runSpendCaps(orm, run, deps.getConfig(), at);
           const isSpent = left !== undefined && left.millicents <= run.cost_millicents;
           const refusedOn = utcDayStart(new Date(findEntry(orm, runId, stageId)?.started_at ?? at));
           const nextDay = new Date(Date.parse(refusedOn) + DAY_MS).toISOString();

@@ -272,6 +272,11 @@ export const StartStepReplySchema = Schema.Union([
     runSpentMillicents: Schema.Finite,
     /** Absent while no cap is set. */
     spendLimit: Schema.optionalKey(RunSpendLimitSchema),
+    /**
+     * The providers that a key has paid within what those caps count, and that never named a price. Absent when there
+     * are none, and from an older control plane.
+     */
+    unpriced: Schema.optionalKey(Schema.Array(Schema.String)),
     /** An earlier attempt started this step and did not finish it. */
     startedBefore: Schema.optional(Schema.Boolean),
     /** What the step was sent back with, until it finishes well. */

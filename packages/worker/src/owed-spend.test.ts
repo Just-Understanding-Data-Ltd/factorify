@@ -101,6 +101,18 @@ describe("spend that is owed", () => {
   });
 });
 
+// @spec INV-DUR-072
+it("goes by whom the control plane names as each step starts, and by whom this attempt has paid itself for as long as it goes on", () => {
+  const ledger = makeSpendLedger();
+  const unpriced = () => [...(ledger.limits({ perRunMaxMillicents: 100, allowedBilledProviders: [], runSpentMillicents: 0 })?.unpriced ?? [])];
+  ledger.known(0, undefined, ["codex"]);
+  ledger.namedNoPrice("openai-compat");
+  expect(unpriced()).toEqual(["openai-compat", "codex"]);
+  // The next day, or from an older control plane.
+  ledger.known(0);
+  expect(unpriced()).toEqual(["openai-compat"]);
+});
+
 describe("the ledger's total", () => {
   it("does not go down when the control plane's own total is an older one", () => {
     const ledger = makeSpendLedger();

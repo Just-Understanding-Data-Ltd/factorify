@@ -153,6 +153,8 @@ export interface StepHost {
     readonly run: OpenRun;
     readonly runSpentMillicents: number;
     readonly spendLimit?: RunSpendLimit | undefined;
+    /** The providers that a cap cannot be kept with: a key has paid them, and they never named a price. */
+    readonly unpriced?: ReadonlyArray<string> | undefined;
     readonly feedback: Feedback | undefined;
     readonly report: StepReport;
     readonly notes: StepNotes;

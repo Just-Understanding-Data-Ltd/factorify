@@ -311,8 +311,14 @@ invariants:
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/workflows/run-workflow/step-usage.test.ts
+  - id: INV-DUR-072
+    rule: "While a cap on spend is on, the control plane shall say with each step that starts which providers a key has paid within what that cap counts (the run, the day, or the day of the run's queue) without a price in any of their answers. The worker shall refuse a paid call to them for good, as it does when its own attempt has paid them (INV-DISPATCH-073)."
+    enforcement: integration_test
+    subsystem: spend
+    test_ref: packages/worker/src/step-usage.test.ts
 
 failure_modes:
+  - "A key pays a provider that names no price. Every new attempt, every other worker and every other run of the day has not heard of that and pays it once more, while the books say 0 and no cap is ever reached. Prevented by INV-DUR-072."
   - "A subscription answers for a year, and nobody can say what the same work would cost by use, for each price was thrown away as it came. Prevented by INV-DUR-071."
   - "Each step of a run carries the same conversation on, and its key is billed in the books for all the steps before it as well: ten equal steps come to 55 times the price of one, and the run stops at a cap it never reached. Prevented by INV-DUR-070."
   - "A run that failed at its last step is resumed months later, when its history is gone, and pays for every step again. Prevented by INV-DUR-050."

@@ -5,6 +5,7 @@
 import type { FactorifyConfig } from "@factorify/config";
 import type { WorkerClaimProfile } from "@domains/hosts";
 import { type QueueRules, queueSpendLeft, spentToday } from "@domains/queues";
+import { type Counted, unpricedProviders } from "@domains/spend";
 import { type ControlPlaneSqlite, utcDayStart } from "@factorify/runtime";
 import type { RunSpendLimit } from "@factorify/sdk/protocol";
 import { queueRules } from "./queue-limit";
@@ -24,25 +25,30 @@ export const claimLimits = (config: FactorifyConfig): ClaimLimits => ({
 });
 
 /**
- * The cap that leaves a run the least at `at`: its own, the day's or its queue's. What other runs are buying
- * at the moment is not counted yet, so runs that go on together can still pass a cap of the day by that much.
+ * What the caps that are on mean for a run at `at`: its own, the day's and its queue's. What other runs are buying at the
+ * moment is not counted yet, so runs that go on together can still pass a cap of the day by that much.
  */
-export const runSpendLimit = (
+export const runSpendCaps = (
   db: ControlPlaneSqlite,
-  { queue_id, cost_millicents: spent }: { readonly queue_id: string; readonly cost_millicents: number },
+  { runId, queue_id: queueId, cost_millicents: spent }: { readonly runId: string; readonly queue_id: string; readonly cost_millicents: number },
   config: FactorifyConfig,
   at: string,
-): RunSpendLimit | undefined => {
+) => {
   const { dailySpendCapMillicents: daily, perRunCapMillicents: perRun = null } = claimLimits(config);
-  const dayStartIso = utcDayStart(new Date(at));
-  const ofQueue = queueSpendLeft(db, queue_id, dayStartIso);
+  const since = utcDayStart(new Date(at));
+  const ofQueue = queueSpendLeft(db, queueId, since);
   const today = (cap: "daily" | "queue", left: number): RunSpendLimit => ({ cap, millicents: spent + Math.max(0, left) });
-  const limits: ReadonlyArray<RunSpendLimit> = [
-    ...(perRun === null ? [] : [{ cap: "per-run" as const, millicents: perRun }]),
-    ...(daily === null ? [] : [today("daily", daily - spentToday(db, { dayStartIso, perRunCapMillicents: null }))]),
-    ...(ofQueue === undefined ? [] : [today("queue", ofQueue)]),
+  const caps: ReadonlyArray<{ readonly limit: RunSpendLimit; readonly counts: Counted }> = [
+    ...(perRun === null ? [] : [{ limit: { cap: "per-run" as const, millicents: perRun }, counts: { runId } }]),
+    ...(daily === null ? [] : [{ limit: today("daily", daily - spentToday(db, { dayStartIso: since, perRunCapMillicents: null })), counts: { since } }]),
+    ...(ofQueue === undefined ? [] : [{ limit: today("queue", ofQueue), counts: { since, queueId } }]),
   ];
-  return limits.reduce<RunSpendLimit | undefined>((least, limit) => (least === undefined || limit.millicents < least.millicents ? limit : least), undefined);
+  return {
+    /** The one that leaves the run the least. */
+    spendLimit: caps.reduce<RunSpendLimit | undefined>((least, { limit }) => (least === undefined || limit.millicents < least.millicents ? limit : least), undefined),
+    /** Whom a key has paid within what one of them counts, without hearing how much. It cannot be kept with them. */
+    unpriced: [...new Set(caps.flatMap(({ counts }) => unpricedProviders(db, counts)))],
+  };
 };
 
 /** A queued run, as far as a claim looks at it. */

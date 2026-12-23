@@ -137,7 +137,7 @@ export const makeStepHost = (job: {
       ),
     tools: (step) =>
       Effect.suspend(() => {
-        ledger.known(step.runSpentMillicents, step.spendLimit);
+        ledger.known(step.runSpentMillicents, step.spendLimit, step.unpriced);
         const folder = runFolderPath(DEFAULT_AGENT_WORKSPACE_ROOT, { controlPlaneUrl: client.baseUrl, runId: run.id });
         if (folder === undefined) return new StepError({ signature: "invalid_run_id", message: "Rejected unsafe run id on worker" });
         return Effect.try({

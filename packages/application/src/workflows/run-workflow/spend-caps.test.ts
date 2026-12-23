@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import type { StepUsage } from "@factorify/sdk/protocol";
 import { addQueue } from "../../platform/testing";
 import { failed, later, ok, openWorkflowTest, T0 } from "./testing";
 
@@ -178,3 +179,68 @@ it("lets it go on at once when the cap that was spent is raised the same day", (
   setCap(200);
   yield* t.take("r1");
 })));
+
+const byKey = { providerId: "codex", authMode: "api_key", ok: true, durationMs: 9 } as const;
+const NO_CAP = { perRunMaxMillicents: null, dailyUtcMaxMillicents: null };
+
+// @spec INV-DUR-072
+it("names with each step whom a key has paid within what the caps count, and who never said how much", () => Effect.runPromise(Effect.gen(function* () {
+  interface Before {
+    /** What the run's own first step used, and what another run used. */
+    readonly own?: ReadonlyArray<StepUsage>;
+    readonly others?: ReadonlyArray<StepUsage>;
+    readonly onAnotherQueue?: boolean;
+    readonly queueCap?: number;
+  }
+  const namedAfter = Effect.fnUntraced(function* (config: ReturnType<typeof spend>, { own = [], others = [], onAnotherQueue = false, queueCap }: Before) {
+    const t = yield* openWorkflowTest(config);
+    yield* addQueue(t.deps, "other", 8);
+    t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = ? WHERE id = 'default'`).run(queueCap ?? null);
+    yield* t.deps.queueAndon.pushBatch(onAnotherQueue ? "other" : "default", { factoryId: "fac", items: [{ runId: "r1", title: "r1", payloadJson: "{}" }] });
+    const other = yield* t.take("r1");
+    yield* other.startStep("write");
+    yield* other.finishStep("write", ok(), { usage: others });
+    yield* other.finish();
+    yield* t.push("r2");
+    const run = yield* t.take("r2");
+    yield* run.startStep("write");
+    yield* run.finishStep("write", ok(), { usage: own });
+    const reply = yield* run.startStep("next");
+    return reply.next === "run" ? reply.unpriced : reply;
+  });
+  const perRun = spend({ ...NO_CAP, perRunMaxMillicents: 300 });
+  const daily = spend({ ...NO_CAP, dailyUtcMaxMillicents: 300 });
+  expect(yield* namedAfter(spend(NO_CAP), { own: [byKey], others: [byKey] })).toBeUndefined();
+  expect(yield* namedAfter(perRun, { own: [byKey] })).toEqual(["codex"]);
+  expect(yield* namedAfter(perRun, { others: [byKey] })).toBeUndefined();
+  expect(yield* namedAfter(daily, { others: [byKey], onAnotherQueue: true })).toEqual(["codex"]);
+  expect(yield* namedAfter(spend(NO_CAP), { queueCap: 300, others: [byKey] })).toEqual(["codex"]);
+  expect(yield* namedAfter(spend(NO_CAP), { queueCap: 300, others: [byKey], onAnotherQueue: true })).toBeUndefined();
+  // Nobody is billed for these, or nobody can say yet that no price comes.
+  for (const other of [{ authMode: "oauth" }, { authMode: "none" }, { authMode: "unknown" }, { ok: false }] as const) {
+    expect(yield* namedAfter(daily, { own: [{ ...byKey, ...other }] }), JSON.stringify(other)).toBeUndefined();
+  }
+  // It does name prices, and left one out.
+  expect(yield* namedAfter(daily, { own: [byKey], others: [{ ...byKey, listPriceMillicents: 5 }] })).toBeUndefined();
+})));
+
+// @spec INV-DUR-072
+it("forgets them for a cap of the day when that is over, and not for the run's own", () => Effect.runPromise(Effect.gen(function* () {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const namedTheNextDay = Effect.fnUntraced(function* (over: Parameters<typeof spend>[0]) {
+    vi.setSystemTime(T0);
+    const t = yield* openWorkflowTest(spend({ ...NO_CAP, ...over }));
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("write");
+    yield* run.finishStep("write", ok(), { usage: [byKey] });
+    expect(yield* run.startStep("next")).toMatchObject({ unpriced: ["codex"] });
+    yield* run.finishStep("next", failed("busy"), { retryable: true });
+    yield* run.retry("next", { signature: "busy", message: "busy" });
+    later(24 * 3_600_000);
+    const reply = yield* (yield* t.take("r1")).startStep("next");
+    return reply.next === "run" ? reply.unpriced : reply;
+  });
+  expect(yield* namedTheNextDay({ dailyUtcMaxMillicents: 300 })).toBeUndefined();
+  expect(yield* namedTheNextDay({ perRunMaxMillicents: 300 })).toEqual(["codex"]);
+}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))));
