@@ -572,7 +572,7 @@ describe("control of a run", () => {
 });
 
 describe("resuming", () => {
-  // @spec INV-WF-020
+  // @spec INV-WF-020, INV-DUR-005
   it("continues a failed run from its journal, trying only what failed again", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -587,6 +587,20 @@ describe("resuming", () => {
     expect(opened.finished.map((f) => f.name)).toEqual(["plan"]);
     expect(opened.feedback).toBeUndefined();
     expect(yield* again.startStep("write")).toMatchObject({ next: "run" });
+  })));
+
+  // @spec INV-WF-020, INV-DUR-005
+  it("tries again what failed also when it is sent back to a step that did not use it", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.step("plan");
+    yield* run.startStep("text");
+    yield* run.startStep("image");
+    yield* run.finishStep("image", failed("no_stock"));
+    yield* run.finishStep("text", ok("draft"));
+    yield* run.finish(failed("no_stock"));
+    yield* t.resume("r1", "text");
+    expect(yield* t.journal("r1")).toEqual(["plan:completed", "text:forgotten", "image:forgotten"]);
   })));
 
   // @spec INV-WF-020, INV-WF-021

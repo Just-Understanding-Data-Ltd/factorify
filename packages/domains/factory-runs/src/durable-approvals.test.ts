@@ -101,15 +101,18 @@ describe("deciding a gate whose run moved on", () => {
 
     await run(workflow.resolveApprovalGate(second, { decision: "rewind", reviewer: "ann" }));
     expect(runState(raw, "r1")).toMatchObject({ status: "queued", human_verdict: "rewind" });
+    const gates = [
+      { gate_id: "first", status: "superseded" },
+      { gate_id: "second", status: "resolved" },
+    ];
+    expect(gatesOf(raw, "r1")).toEqual(gates);
+    expect(signalsOf(raw, "r1").filter(({ signal_name }) => signal_name === "human_approval:first")).toMatchObject([{ status: "timed_out" }]);
     expect(await failureCode(workflow.resolveApprovalGate(first, { decision: "approved", reviewer: "bob" }))).toBe(
       "conflict",
     );
     expect(runState(raw, "r1")).toMatchObject({ status: "queued", human_verdict: "rewind" });
     expect(annotationCount(raw, "r1")).toBe(1);
-    expect(gatesOf(raw, "r1")).toEqual([
-      { gate_id: "first", status: "superseded" },
-      { gate_id: "second", status: "resolved" },
-    ]);
+    expect(gatesOf(raw, "r1")).toEqual(gates);
   });
 });
 

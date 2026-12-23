@@ -125,7 +125,21 @@ describe("going back", () => {
     expect(yield* t.journal("r1")).toEqual(["write:completed", "extra:failed"]);
   })));
 
-  // @spec INV-WF-020
+  // @spec INV-WF-020, INV-DUR-005
+  it("keeps a failure the workflow dealt with while the run has not ended, and tries it again once the run is cancelled", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.startStep("extra");
+    yield* run.finishStep("extra", failed("no_stock"));
+    yield* run.ask(signal("go"));
+    expect(yield* run.waitFor("go")).toBe("sleeping");
+    yield* t.resume("r1");
+    expect(yield* t.journal("r1")).toEqual(["write:completed", "extra:failed", "go:waiting"]);
+    yield* cancelRun.run(t.deps, { runId: "r1" });
+    yield* t.resume("r1");
+    expect(yield* t.journal("r1")).toEqual(["write:completed", "extra:forgotten", "go:forgotten"]);
+  })));
+
+  // @spec INV-DUR-005
   it("withdraws the review of a run that is resumed instead of decided", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
@@ -134,7 +148,7 @@ describe("going back", () => {
     expect(yield* t.deps.workflow.listPendingApprovals()).toEqual([]);
   })));
 
-  // @spec INV-WF-020
+  // @spec INV-DUR-005
   it("offers a resumed run at once to any worker, whatever it was put down for", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.elsewhere("render", ["gpu"]);
@@ -186,7 +200,7 @@ describe("going back", () => {
     expect(yield* run.retry("draw", busy)).toBe("queued");
   })));
 
-  // @spec INV-WF-016
+  // @spec INV-WF-022
   it("goes by itself to the last step that ended before the review was asked for, not one beside it", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.startStep("image");

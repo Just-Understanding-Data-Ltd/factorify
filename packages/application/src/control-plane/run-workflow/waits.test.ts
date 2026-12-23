@@ -120,8 +120,25 @@ describe("reviews", () => {
     yield* t.decide("r1", "ok", "rejected", { note: "off topic" });
     expect(t.runRow("r1").status).toBe("rejected");
     expect((yield* t.entries("r1")).at(-1)?.outcome).toEqual(failed("rejected", "off topic"));
+    expect(yield* t.claim()).toBeNull();
   })));
 
+  // @spec INV-WF-015
+  it("asks for the review again when a rejected run is resumed, and keeps the work", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("ok");
+    yield* t.decide("r1", "ok", "rejected", { note: "off topic" });
+    yield* t.resume("r1");
+    expect(t.runRow("r1").status).toBe("queued");
+    expect(yield* t.journal("r1")).toEqual(["write:completed", "ok:forgotten"]);
+    const again = yield* t.take("r1");
+    expect(yield* again.ask(review("ok"))).toEqual({ state: "waiting" });
+    expect(yield* again.waitFor("ok")).toBe("waiting-human-review");
+    expect(yield* t.deps.workflow.listPendingApprovals()).toMatchObject([{ run_id: "r1", gate_id: "ok" }]);
+  })));
+
+  // @spec INV-WF-019
   it("never goes back to what a step only noted while it is under way", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -168,6 +185,55 @@ describe("reviews", () => {
     expect(yield* t.code(resolveApproval.run(t.deps, { approvalId, decision: "rewind", reviewer: "alice" }))).toBe("bad_request");
     expect(yield* t.code(resolveApproval.run(t.deps, { approvalId, decision: "rewind", reviewer: "alice", rewindToStage: "nope" }))).toBe("bad_request");
     expect(t.runRow("r1").status).toBe("waiting-human-review");
+  })));
+
+  // @spec INV-WF-019, INV-DUR-018
+  it("goes back only to what has finished and still stands, and changes nothing when it refuses", () => Effect.runPromise(Effect.gen(function* () {
+    const first = yield* t.begin("r1");
+    yield* first.step("polish");
+    yield* first.ask(review("ok"));
+    yield* first.waitFor("ok");
+    yield* t.decide("r1", "ok", "rewind", { rewindToStage: "write" });
+    const run = yield* t.take("r1");
+    yield* run.step("write", "draft two");
+    yield* run.ask(review("ok"));
+    yield* run.ask(signal("answer"));
+    yield* run.ask(timer("cool", 60_000));
+    yield* run.waitFor("ok", "answer", "cool");
+    const state = Effect.gen(function* () {
+      return {
+        run: t.runRow("r1"),
+        journal: yield* t.entries("r1"),
+        gates: yield* t.deps.workflow.listPendingApprovals(),
+        signals: yield* t.deps.workflow.listSignalsForRun("r1"),
+      };
+    });
+    const before = yield* state;
+    for (const name of ["ok", "answer", "cool", "polish"]) {
+      expect(yield* t.code(t.decide("r1", "ok", "rewind", { rewindToStage: name })), name).toBe("bad_request");
+    }
+    expect(yield* state).toEqual(before);
+    yield* t.decide("r1", "ok", "rewind", { rewindToStage: "write" });
+    expect(t.runRow("r1")).toMatchObject({ status: "queued", current_stage: "write" });
+  })));
+
+  // @spec INV-DUR-005
+  it("lets an operator resume at any name the run ever had, but not at a step's note", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.startStep("clip");
+    yield* run.step("clip##job-1");
+    yield* run.ask(review("ok"));
+    yield* run.waitFor("ok");
+    const before = yield* t.entries("r1");
+    expect(yield* t.code(t.resume("r1", "clip##job-1"))).toBe("bad_request");
+    expect(yield* t.entries("r1")).toEqual(before);
+    expect(t.runRow("r1").status).toBe("waiting-human-review");
+    // A review that waits is forgotten by itself, and naming it once more finds nothing left to forget.
+    for (let time = 0; time < 2; time += 1) {
+      yield* t.resume("r1", "ok");
+      expect(t.runRow("r1")).toMatchObject({ status: "queued", current_stage: "ok" });
+      expect((yield* t.journal("r1")).filter((entry) => !entry.startsWith("clip"))).toEqual(["write:completed", "ok:forgotten"]);
+    }
   })));
 });
 
@@ -420,6 +486,7 @@ describe("child runs", () => {
 });
 
 describe("several waits", () => {
+  // @spec INV-DUR-017
   it("shows the review, and a timer that comes first wakes the run and withdraws the gate", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(timer("deadline", 60_000));
@@ -438,6 +505,7 @@ describe("several waits", () => {
     expect(yield* t.journal("r1")).toEqual(["write:completed", "deadline:completed", "ok:forgotten"]);
   })));
 
+  // @spec INV-DUR-017
   it("asks again for a review that a signal overtook", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("ok"));
@@ -451,6 +519,7 @@ describe("several waits", () => {
     expect(yield* (yield* t.take("r1")).ask(review("ok"))).toMatchObject({ state: "ready" });
   })));
 
+  // @spec INV-DUR-017
   it("decides one of two parallel reviews at a time", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(review("text-ok"));

@@ -16,8 +16,11 @@ const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
  * An UPDATE of factory_runs whose SET clause (everything up to WHERE, RETURNING or the end of the
  * string) assigns status. A status in a WHERE clause is a condition, not a write.
  */
-const UPDATE_SET = /UPDATE\s+factory_runs\s+SET\s+([\s\S]*?)(?=\bWHERE\b|\bRETURNING\b|`|$)/gi;
-const ASSIGNS_STATUS = /(?:^|[\s,(])status\s*=/i;
+const UPDATE_SET =
+  /(?:UPDATE\s+(?:OR\s+\w+\s+)?["`[]?factory_runs["`\]]?(?:\s+(?:AS\s+)?\w+)?|INTO\s+["`[]?factory_runs\b[^;]*?\bDO\s+UPDATE)\s+SET\s+([\s\S]*?)(?=\bWHERE\b|\bRETURNING\b|`|$)/gi;
+const ASSIGNS_STATUS = /(?:^|[\s,("[])status["\]]?\s*=/i;
+/** A statement that adds a run. */
+const ADDS_RUN = /\bINTO\s+["`[]?factory_runs\b|\.insert\(factoryRuns\)/i;
 
 /** The same through Drizzle: an update, or an insert that updates the row it finds. */
 const DRIZZLE_SET = /\.update\(factoryRuns\)\s*\.set\(|\.insert\(factoryRuns\)[^;]*?\.onConflictDoUpdate\([^;]*?\bset:\s*/g;
@@ -52,9 +55,9 @@ const sourceFiles = (dir: string): ReadonlyArray<string> =>
     return SOURCE.test(entry.name) && !TEST.test(entry.name) ? [join(dir, entry.name)] : [];
   });
 
-const statusWriters = (): ReadonlyArray<string> =>
+const filesThat = (matches: (text: string) => boolean): ReadonlyArray<string> =>
   SCANNED_DIRS.flatMap((dir) => sourceFiles(join(root, dir)))
-    .filter((file) => writesRunStatus(readFileSync(file, "utf8")))
+    .filter((file) => matches(readFileSync(file, "utf8")))
     .map((file) => relative(root, file))
     .sort();
 
@@ -62,6 +65,13 @@ describe("factory_runs.status writers", () => {
   it("recognises a status assignment, and not a status condition", () => {
     expect(writesRunStatus("UPDATE factory_runs\n  SET priority = 'high',\n      status = 'queued'\n  WHERE id = ?")).toBe(true);
     expect(writesRunStatus("UPDATE factory_runs SET status = ${to}, updated_at = ${at}")).toBe(true);
+    for (const table of ["factory_runs AS r", "factory_runs r", '"factory_runs"', "`factory_runs`", "[factory_runs]"]) {
+      expect(writesRunStatus(`UPDATE ${table} SET status = ? WHERE id = ?`), table).toBe(true);
+    }
+    expect(writesRunStatus("UPDATE OR IGNORE factory_runs SET status = ?")).toBe(true);
+    const upsert = (columns: string) => `INSERT INTO factory_runs (id, status) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET ${columns}`;
+    expect(writesRunStatus(upsert("title = ?, status = excluded.status"))).toBe(true);
+    expect(writesRunStatus(upsert("title = excluded.title"))).toBe(false);
     expect(writesRunStatus("UPDATE factory_runs SET lease_expires_at = ? WHERE id = ? AND status = 'running'")).toBe(false);
     expect(writesRunStatus("UPDATE factory_runs SET last_status_note = ? WHERE id = ?")).toBe(false);
   });
@@ -82,6 +92,12 @@ describe("factory_runs.status writers", () => {
 
   // @spec INV-DUR-004
   it("are the run state machine and nothing else", () => {
-    expect(statusWriters()).toEqual([STATE_MACHINE]);
+    expect(filesThat(writesRunStatus)).toEqual([STATE_MACHINE]);
+  });
+
+  // @spec INV-DUR-004
+  it("leave the adding of a run to the two that create one as queued, and the helper of the tests", () => {
+    const runs = "packages/domains/factory-runs/src";
+    expect(filesThat((text) => ADDS_RUN.test(text))).toEqual([`${runs}/control-plane-runs.ts`, `${runs}/run-hierarchy.ts`, `${runs}/testing.ts`]);
   });
 });

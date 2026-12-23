@@ -8,26 +8,46 @@ import { eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
 
+/** Where a run may go from each status, written out as the design page has it. */
+const LEGAL: Record<RunStatus, ReadonlyArray<RunStatus>> = {
+  queued: ["running", "cancelled", "terminated", "timed_out"],
+  running: ["queued", "passed", "failed", "waiting-human-review", "sleeping", "cancelled", "terminated", "timed_out"],
+  sleeping: ["queued", "cancelled", "terminated", "timed_out"],
+  paused: ["queued", "cancelled", "terminated", "timed_out"],
+  "waiting-human-review": ["rejected", "queued", "cancelled", "terminated", "timed_out"],
+  passed: [],
+  failed: [],
+  rejected: [],
+  cancelled: [],
+  terminated: [],
+  timed_out: [],
+};
+const OPEN: ReadonlyArray<RunStatus> = ["queued", "running", "sleeping", "paused", "waiting-human-review"];
+
 describe("run state machine", () => {
   // @spec INV-DUR-001
   it("moves a run along every legal pair and refuses every illegal pair, leaving row and log unchanged", () => {
-    for (const from of RUN_STATUSES) {
-      for (const to of RUN_STATUSES) {
-        const { raw, db } = openDurableWorkflowDb();
-        seedRun(raw, { id: "r", status: from });
-        const before = runState(raw, "r");
-        const result = transitionRun(db, { runId: "r", from: [from], to, kind: "release", actor: "test", at: AT });
-        if (isLegalRunTransition(from, to, "release")) {
-          expect(result, `${from} -> ${to}`).toMatchObject({ ok: true, fromStatus: from });
-          expect(runState(raw, "r").status).toBe(to);
-          expect(eventsOf(raw, "r")).toHaveLength(1);
-        } else {
-          expect(result, `${from} -> ${to}`).toEqual({ ok: false, currentStatus: from });
-          expect(runState(raw, "r")).toEqual(before);
-          expect(eventsOf(raw, "r")).toEqual([]);
-        }
-        raw.close();
+    const pairs = RUN_STATUSES.flatMap((from) =>
+      RUN_STATUSES.flatMap((to) => [
+        { from, to, kind: "release", legal: LEGAL[from].includes(to) } as const,
+        { from, to, kind: "retire", legal: to === "failed" && OPEN.includes(from) } as const,
+      ]),
+    );
+    for (const { from, to, kind, legal } of pairs) {
+      const { raw, db } = openDurableWorkflowDb();
+      seedRun(raw, { id: "r", status: from });
+      const before = runState(raw, "r");
+      const result = transitionRun(db, { runId: "r", from: [from], to, kind, actor: "test", at: AT });
+      if (legal) {
+        expect(result, `${kind} ${from} -> ${to}`).toMatchObject({ ok: true, fromStatus: from });
+        expect(runState(raw, "r").status).toBe(to);
+        expect(eventsOf(raw, "r")).toHaveLength(1);
+      } else {
+        expect(result, `${kind} ${from} -> ${to}`).toEqual({ ok: false, currentStatus: from });
+        expect(runState(raw, "r")).toEqual(before);
+        expect(eventsOf(raw, "r")).toEqual([]);
       }
+      raw.close();
     }
   });
 

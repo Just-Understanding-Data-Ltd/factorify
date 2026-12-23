@@ -110,6 +110,7 @@ describe("durable workflow signals", () => {
     expect(await run(workflow.listSignalsForRun("r1"))).toEqual([]);
   });
 
+  // @spec INV-DUR-001
   it("wakes a paused run only when asked and only from a held state", async () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);

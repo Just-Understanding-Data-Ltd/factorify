@@ -129,9 +129,8 @@ export const withRewindTarget = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate
  * of a rewind that forgets finished work.
  * - A gate whose run is no longer waiting for review is superseded, timing out its waiter, and the
  *   decision is refused with conflict, leaving the run and its annotations as they are (INV-DUR-017).
- * - A rewind to a step is planned as a resume plans its reset (INV-DUR-018): a name that is not in the
- *   run's journal is bad_request; otherwise it forgets that step and what followed it. There must be a
- *   step to go back to, or the run would have nothing to do again.
+ * - A rewind goes back to an entry that has finished and still stands (INV-WF-019), and any other name is
+ *   bad_request. It forgets that entry and what followed it. An operator's resume may name more than that.
  */
 export const checkDecision = (
   db: ControlPlaneSqlite,
@@ -147,6 +146,9 @@ export const checkDecision = (
   if (input.decision !== "rewind") return undefined;
   if (input.rewindToStage === undefined) {
     return refuse("bad_request", `Run "${gate.run_id}" has no step before this review to go back to`);
+  }
+  if ((findEntry(db, gate.run_id, input.rewindToStage)?.finished_seq ?? null) === null) {
+    return refuse("bad_request", `Run "${gate.run_id}" has no finished step called "${input.rewindToStage}" to go back to`);
   }
   const planned = planRunReset(db, { runId: gate.run_id, toStage: input.rewindToStage, invalidateDownstream: true });
   return planned.ok ? planned.plan : refuse(planned.code, planned.message);

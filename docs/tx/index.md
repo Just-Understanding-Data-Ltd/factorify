@@ -17,8 +17,7 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 
 **By enforcement type**:
 
-- integration_test: 155
-- linter: 1
+- integration_test: 156
 
 **By subsystem**:
 

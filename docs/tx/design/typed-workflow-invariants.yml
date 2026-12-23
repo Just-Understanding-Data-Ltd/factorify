@@ -137,7 +137,7 @@ invariants:
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-015
-    rule: "A review shall finish only by an approval, of a person or of the factory's rule, and its value shall say which; when a person rejects the work, the control plane shall end the run as rejected and never call the workflow again."
+    rule: "A review shall finish only by an approval, of a person or of the factory's rule, and its value shall say which; when a person rejects the work, the control plane shall end the run as rejected, and shall not call the workflow again unless a person resumes the run, which asks for the review again."
     enforcement: integration_test
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
@@ -157,12 +157,12 @@ invariants:
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-019
-    rule: "When a person sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and keep every other finished entry; if X is not a finished entry of the run, it shall refuse with bad_request and change nothing."
+    rule: "When a reviewer sends a run back to a finished entry X, the control plane shall forget X and every entry whose started_seq is greater than X's finished_seq, and keep every other finished entry; if X is not a finished entry of the run that still stands, or is a step's note, it shall refuse with bad_request and change nothing."
     enforcement: integration_test
     subsystem: rewind
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-020
-    rule: "When a failed run is run again, the control plane shall also forget its failed entries. Forgotten rows shall be kept for history under another key, and shall not be answers to a replay."
+    rule: "When a run that ended without passing is run again, the control plane shall also forget its failed entries, whether or not a step is named; those of a run that passed or had not ended shall stay, unless they come after the step it goes back to. Forgotten rows shall be kept for history under another key, and shall not be answers to a replay."
     enforcement: integration_test
     subsystem: rewind
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts

@@ -33,7 +33,11 @@ architecture: |
       running -> queued | passed | failed | waiting-human-review | sleeping | cancelled | terminated | timed_out
       sleeping | paused -> queued | cancelled | terminated | timed_out
       waiting-human-review -> rejected | queued (approved, rewind, or another wait answered) | cancelled | terminated | timed_out
-      passed | failed | rejected | cancelled | terminated | timed_out -> queued only with kind = "reset"
+      every status but running -> queued with kind = "reset", the only way out of passed, failed, rejected,
+        cancelled, terminated and timed_out
+      queued | running | sleeping | paused | waiting-human-review -> failed only with kind = "retire" (a run made
+        of stages, which nothing can carry out)
+    Nothing puts a run into paused today; the status is kept for old rows.
   - control-plane-runs.ts: creates runs, holds them for a review, and settles and wakes them.
   - run-version-pin.ts: keeps a new run's factory version and workflow in its manifest_json (INV-DUR-006).
   - run-cancellation.ts and run-timeouts.ts: cancel, terminate and time out (INV-DUR-007 to 010). A cancel
@@ -76,7 +80,7 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-state-machine.test.ts
   - id: INV-DUR-002
-    rule: "While a run is in a terminal status (passed, failed, rejected, cancelled, terminated, timed_out), the control plane shall refuse every run-row write other than a reset: a reviewer's verdict, holdRunForReview and wakeForAnswer change nothing."
+    rule: "While a run is in a terminal status (passed, failed, rejected, cancelled, terminated, timed_out), the control plane shall refuse every change of its status, step or lease other than a reset, and report a conflict. Its verdict, score, reward, late spend and file address may still be recorded."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-state-machine.test.ts
@@ -86,12 +90,12 @@ invariants:
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-state-machine.test.ts
   - id: INV-DUR-004
-    rule: "The codebase shall contain no SQL or Drizzle write to factory_runs.status outside packages/domains/factory-runs/src/run-state-machine.ts."
-    enforcement: linter
+    rule: "No code outside run-state-machine.ts shall update factory_runs.status. A run is created as queued, by insertQueuedRootRun or spawnChildRun and nothing else."
+    enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/domains/factory-runs/src/run-status-writers.test.ts
   - id: INV-DUR-005
-    rule: "When an operator resumes a run, the control plane shall refuse a named step that the run's journal does not have with bad_request and write nothing, and otherwise shall, in the same transaction as the reset to queued, record a run_reset event naming the previous status, previous step, target step, mode, actor and the journal keys it invalidated; a resume that names no step shall go back to the entries that failed and to nothing else."
+    rule: "When an operator resumes a run, the control plane shall refuse a named step that the run's journal never had, or a step's note, with bad_request and write nothing, and otherwise shall, in the same transaction as the reset to queued, record a run_reset event naming the previous status, previous step, target step, mode, actor and the journal keys it invalidated. The reset shall withdraw the run's pending reviews and clear the capabilities it asked for and its backoff. A resume may name any other entry the run ever had, also one that is not finished or was already forgotten; naming one again forgets nothing twice. A resume that names no step shall do again only what INV-WF-020 and INV-DUR-053 forget."
     enforcement: integration_test
     subsystem: run-lifecycle
     test_ref: packages/application/src/control-plane/workflow-engine.test.ts
@@ -151,7 +155,7 @@ invariants:
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/durable-approvals.test.ts
   - id: INV-DUR-018
-    rule: "When a reviewer rewinds a run, the control plane shall refuse a rewindToStage that names no step in the run's journal with bad_request and change nothing, and otherwise shall forget that step and every entry that started after it finished in the same transaction, as resume does."
+    rule: "When a reviewer sends a run back, what INV-WF-019 forgets shall be forgotten in the transaction of the decision, and a refused decision shall change nothing."
     enforcement: integration_test
     subsystem: approvals
     test_ref: packages/domains/factory-runs/src/durable-approvals.test.ts
