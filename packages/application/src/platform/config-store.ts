@@ -5,6 +5,7 @@ import {
   defaultFactorifyConfig,
   readFactorifyConfigToml,
   renderDocumentedConfigToml,
+  setProviderPacingInConfigToml,
   upsertQueueInConfigToml,
   type FactorifyConfig,
   type FactorifyQueueConfig,
@@ -21,6 +22,8 @@ export interface ConfigStore {
   readonly isOutdated: () => boolean;
   /** Write this queue's block to config.toml. Other edits made to the file since the start still wait for a restart. */
   readonly syncQueueToToml: (queue: FactorifyQueueConfig) => Effect.Effect<void, ControlPlaneError>;
+  /** Turn provider pacing on or off in config.toml, for the next run on. Nothing changes when the file cannot be written. */
+  readonly setProviderPacing: (enabled: boolean) => Effect.Effect<void, ControlPlaneError>;
 }
 
 export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore, ControlPlaneError> =>
@@ -36,23 +39,29 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
       }
       let reading = readFactorifyConfigToml(currentToml);
 
+      const change = (failure: string, edit: (toml: string) => { readonly toml: string } & ReadConfig): Effect.Effect<void, ControlPlaneError> =>
+        Effect.try({
+          try: () => {
+            const latestToml = existsSync(configPath) ? readFileSync(configPath, "utf8") : currentToml;
+            writeFileSync(configPath, edit(latestToml).toml, { encoding: "utf8", mode: 0o600 });
+            const updated = edit(currentToml);
+            currentToml = updated.toml;
+            reading = updated;
+          },
+          catch: (err) => refuse("external_error", `${failure}: ${String(err)}`),
+        });
+
       return {
         configPath,
         getConfig: () => reading.config,
         getReading: () => reading,
         isOutdated: () => existsSync(configPath) && readFileSync(configPath, "utf8") !== currentToml,
         syncQueueToToml: (queue: FactorifyQueueConfig) =>
-          Effect.try({
-            try: () => {
-              const latestToml = existsSync(configPath) ? readFileSync(configPath, "utf8") : currentToml;
-              writeFileSync(configPath, upsertQueueInConfigToml(latestToml, queue).toml, { encoding: "utf8", mode: 0o600 });
-              const updated = upsertQueueInConfigToml(currentToml, queue);
-              currentToml = updated.toml;
-              reading = updated;
-            },
-            catch: (err) =>
-              refuse("external_error", `Failed to sync queue "${queue.id}" to config.toml: ${String(err)}`),
-          }),
+          change(`Failed to sync queue "${queue.id}" to config.toml`, (toml) => upsertQueueInConfigToml(toml, queue)),
+        setProviderPacing: (enabled: boolean) =>
+          change(`Pacing stays ${reading.config.providerPacing.enabled ? "on" : "off"}, because config.toml cannot be written`, (toml) =>
+            setProviderPacingInConfigToml(toml, enabled),
+          ),
       };
     },
     catch: (err) =>

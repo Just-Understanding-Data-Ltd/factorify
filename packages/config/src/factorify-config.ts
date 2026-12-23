@@ -66,6 +66,18 @@ export const FactorifyConfigSchema = Schema.Struct({
     leaseReclaimTtlSec: Schema.Finite,
   }),
   /**
+   * Opt-in: a run whose arm the control plane chooses goes more often to arms whose agents have plenty left of
+   * their limits, and less often to arms whose agents would run out before their limits start again.
+   */
+  providerPacing: Schema.Struct({
+    enabled: Schema.Boolean,
+    /** An arm is left out, while another can be chosen, once this much or less is left of a limit it uses up. */
+    reserveFloorPct: Schema.Finite,
+    /** The most and the least that an arm's draw is multiplied by. */
+    maxBoostMultiplier: Schema.Finite,
+    minThrottleMultiplier: Schema.Finite,
+  }),
+  /**
    * Opt-in: each queue finds how many runs at once it can take, between its minimum and its maximum,
    * as TCP finds how fast it can send. Off, a queue always takes up to its maximum.
    */
@@ -189,6 +201,12 @@ export const defaultFactorifyConfig: FactorifyConfig = {
     heartbeatIntervalSec: 15,
     leaseReclaimTtlSec: 90,
   },
+  providerPacing: {
+    enabled: false,
+    reserveFloorPct: 5,
+    maxBoostMultiplier: 1.8,
+    minThrottleMultiplier: 0.25,
+  },
   adaptiveQueues: {
     enabled: false,
     growAfterRuns: 3,
@@ -243,6 +261,7 @@ export const mergeFactorifyConfig = (
     readonly spend: Partial<FactorifyConfig["spend"]>;
     readonly alerts: Partial<FactorifyConfig["alerts"]>;
     readonly workers: Partial<FactorifyConfig["workers"]>;
+    readonly providerPacing: Partial<FactorifyConfig["providerPacing"]>;
     readonly adaptiveQueues: Partial<FactorifyConfig["adaptiveQueues"]>;
     readonly gepa: Partial<FactorifyConfig["gepa"]>;
     readonly runs: Partial<FactorifyConfig["runs"]>;
@@ -259,6 +278,7 @@ export const mergeFactorifyConfig = (
   spend: { ...defaultFactorifyConfig.spend, ...overrides.spend },
   alerts: { ...defaultFactorifyConfig.alerts, ...overrides.alerts },
   workers: { ...defaultFactorifyConfig.workers, ...overrides.workers },
+  providerPacing: { ...defaultFactorifyConfig.providerPacing, ...overrides.providerPacing },
   adaptiveQueues: { ...defaultFactorifyConfig.adaptiveQueues, ...overrides.adaptiveQueues },
   gepa: { ...defaultFactorifyConfig.gepa, ...overrides.gepa },
   runs: { ...defaultFactorifyConfig.runs, ...overrides.runs },

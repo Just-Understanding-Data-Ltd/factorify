@@ -55,6 +55,7 @@ export const fixedConfigStore = (config: FactorifyConfig = defaultFactorifyConfi
   getReading: () => ({ config, warnings: [], queueSettings: [] }),
   isOutdated: () => false,
   syncQueueToToml: () => Effect.void,
+  setProviderPacing: () => Effect.void,
 });
 
 /** Every control-plane service, built the way the server builds them, over a database in memory unless it is given a file. */

@@ -61,6 +61,14 @@ const stripInlineComment = (raw: string): string => {
   return raw.slice(0, cut).trim();
 };
 
+/** A line `key = old  # why` with another value, and its spaces and its comment kept. */
+export const withValue = (line: string, value: string): string => {
+  const from = line.indexOf("=") + 1;
+  const old = stripInlineComment(line.slice(from));
+  const at = old === "" ? from : line.indexOf(old, from);
+  return `${line.slice(0, at)}${old === "" ? " " : ""}${value}${line.slice(at + old.length)}`;
+};
+
 /** Net count of unquoted '[' over ']', to tell when a multi-line array is complete. */
 const bracketDepth = (raw: string): number => {
   let depth = 0;

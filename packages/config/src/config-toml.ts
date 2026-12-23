@@ -9,7 +9,7 @@ import {
 } from "./factorify-config.ts";
 import { GONE_SETTINGS } from "./gone-settings.ts";
 import { between, makeTomlReader, wholeBetween } from "./toml-reader.ts";
-import { scanToml, type TomlTable } from "./toml.ts";
+import { scanToml, type TomlTable, withValue } from "./toml.ts";
 
 const quoteToml = (value: string): string =>
   `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -35,6 +35,22 @@ const renderMachineBlock = ({ name, ssh, folder, verticals }: FactorifyMachine):
     `ssh = ${quoteToml(ssh)}`,
     `folder = ${quoteToml(folder)}`,
     ...(verticals.length > 0 ? [`verticals = ${formatStringArray(verticals)}`] : []),
+  ].join("\n");
+
+const PACING_TABLE = "provider_pacing";
+
+const renderPacingTable = ({ enabled, reserveFloorPct, maxBoostMultiplier, minThrottleMultiplier }: FactorifyConfig["providerPacing"]): string =>
+  [
+    `[${PACING_TABLE}]`,
+    "# Opt-in: a run whose arm the control plane chooses goes more often to arms whose agents have plenty left of their",
+    "# limits, and less often to arms whose agents would run out before their limits start again. Workers ask Claude Code,",
+    "# Codex and Antigravity what is left. The switch on the Bandits page writes `enabled` here, and counts at once.",
+    `enabled = ${enabled ? "true" : "false"}`,
+    "# Once this percentage is left of a limit, the arms that use it up are left out while another can be chosen.",
+    `reserve_floor_pct = ${reserveFloorPct}`,
+    "# The most and the least that the chance of an arm is multiplied by.",
+    `max_boost_multiplier = ${maxBoostMultiplier}`,
+    `min_throttle_multiplier = ${minThrottleMultiplier}`,
   ].join("\n");
 
 const EXAMPLE_MACHINE = renderMachineBlock({ name: "builder", ssh: "me@builder", folder: "~/factorify", verticals: ["my-work"] }).replace(/^/gm, "# ");
@@ -105,6 +121,8 @@ export const renderDocumentedConfigToml = (
     `heartbeat_interval_sec = ${cfg.workers.heartbeatIntervalSec}`,
     "# A worker that was not heard from for this long loses its runs, which another one then takes over.",
     `lease_reclaim_ttl_sec = ${cfg.workers.leaseReclaimTtlSec}`,
+    "",
+    renderPacingTable(cfg.providerPacing),
     "",
     "[adaptive_queues]",
     "# Opt-in: each queue finds how many runs at once it can take, up to its max_concurrency. It goes up by one after",
@@ -202,6 +220,7 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
   const sp = toml.table("spend");
   const al = toml.table("alerts");
   const wk = toml.table("workers");
+  const pp = toml.table(PACING_TABLE);
   const aq = toml.table("adaptive_queues");
   const gp = toml.table("gepa");
   const rn = toml.table("runs");
@@ -280,6 +299,14 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
       heartbeatIntervalSec: wk.number("heartbeat_interval_sec", base.workers.heartbeatIntervalSec, between(5, 300)),
       leaseReclaimTtlSec: wk.number("lease_reclaim_ttl_sec", base.workers.leaseReclaimTtlSec, between(60, LEASE_TTL_MAX_SEC)),
     },
+    providerPacing: {
+      enabled: pp.flag("enabled", base.providerPacing.enabled),
+      // At 100 nothing would be left to use. A high one keeps most of a limit for work outside Factorify.
+      reserveFloorPct: pp.number("reserve_floor_pct", base.providerPacing.reserveFloorPct, between(0, 95)),
+      // Each on its own side of 1, and never 0: only the reserve leaves an arm out.
+      maxBoostMultiplier: pp.number("max_boost_multiplier", base.providerPacing.maxBoostMultiplier, between(1, 10)),
+      minThrottleMultiplier: pp.number("min_throttle_multiplier", base.providerPacing.minThrottleMultiplier, between(0.01, 1)),
+    },
     adaptiveQueues: {
       enabled: aq.flag("enabled", base.adaptiveQueues.enabled),
       growAfterRuns: aq.number("grow_after_runs", base.adaptiveQueues.growAfterRuns, wholeBetween(1, 1000)),
@@ -328,6 +355,36 @@ export const readFactorifyConfigToml = (tomlText: string): ReadConfig => {
 /** Only the settings, for who has nobody to warn. */
 export const parseFactorifyConfigToml = (tomlText: string): FactorifyConfig => readFactorifyConfigToml(tomlText).config;
 
+/** The line break of a file. */
+const eolOf = (toml: string): string => (toml.includes("\r\n") ? "\r\n" : "\n");
+
+/** The text with tables added at its end. */
+const withTables = (toml: string, tables: string, eol: string): string => {
+  const kept = toml.trimEnd();
+  return `${kept.length > 0 ? kept + eol + eol : ""}${tables.replaceAll("\n", eol)}${eol}`;
+};
+
+/**
+ * Turns provider pacing on or off in an existing config.toml. Only the line of the setting changes, or it is
+ * added with its table, so comments, other settings and other tables are kept.
+ */
+export const setProviderPacingInConfigToml = (existingToml: string, enabled: boolean): { readonly toml: string } & ReadConfig => {
+  const eol = eolOf(existingToml);
+  const tables = scanToml(existingToml).tables.filter(({ name, isListed }) => name === PACING_TABLE && !isListed);
+  // Of a setting that is written more than once, the last one counts.
+  const written = tables.flatMap(({ settings }) => settings.filter(({ key }) => key === "enabled")).at(-1);
+  const [table] = tables;
+  if (written === undefined && table === undefined) {
+    const toml = withTables(existingToml, renderPacingTable({ ...defaultFactorifyConfig.providerPacing, enabled }), eol);
+    return { toml, ...readFactorifyConfigToml(toml) };
+  }
+  const lines = existingToml.split(/\r?\n/);
+  if (written) lines.splice(written.line - 1, 1, withValue(lines[written.line - 1] ?? "", String(enabled)));
+  else if (table) lines.splice(table.line, 0, `enabled = ${enabled}`);
+  const toml = lines.join(eol);
+  return { toml, ...readFactorifyConfigToml(toml) };
+};
+
 const queueIdOf = ({ settings }: TomlTable): string | undefined => {
   const id = settings.filter(({ key }) => key === "id").at(-1)?.value;
   return typeof id === "string" ? id.trim() : undefined;
@@ -341,8 +398,7 @@ export const upsertQueueInConfigToml = (
   existingToml: string,
   queue: FactorifyQueueConfig,
 ): { readonly toml: string } & ReadConfig => {
-  const eol = existingToml.includes("\r\n") ? "\r\n" : "\n";
-  const renderBlock = (q: FactorifyQueueConfig): string => renderQueueBlock(q).split("\n").join(eol);
+  const eol = eolOf(existingToml);
   const queues = scanToml(existingToml).tables.filter(({ name, isListed }) => name === "queues" && isListed);
   const match = queues.find((block) => queueIdOf(block) === queue.id);
   let toml: string;
@@ -351,15 +407,13 @@ export const upsertQueueInConfigToml = (
     const rest = lines.slice(match.lastLine);
     // Below its last setting, so not one of its lines, but written with them.
     while (rest[0] === NO_SPEND_CAP) rest.shift();
-    toml = [...lines.slice(0, match.line - 1), renderBlock(queue), ...rest].join(eol);
+    toml = [...lines.slice(0, match.line - 1), renderQueueBlock(queue).replaceAll("\n", eol), ...rest].join(eol);
   } else {
     // With no [[queues]] block the parser falls back to the default queues; write them out
     // so adding a queue does not silently drop them.
     const implicit =
       queues.length === 0 ? defaultFactorifyConfig.queues.filter((q) => q.id !== queue.id) : [];
-    const kept = existingToml.trimEnd();
-    const blocks = [...implicit, queue].map(renderBlock).join(eol + eol);
-    toml = `${kept.length > 0 ? kept + eol + eol : ""}${blocks}${eol}`;
+    toml = withTables(existingToml, [...implicit, queue].map(renderQueueBlock).join("\n\n"), eol);
   }
   return { toml, ...readFactorifyConfigToml(toml) };
 };
