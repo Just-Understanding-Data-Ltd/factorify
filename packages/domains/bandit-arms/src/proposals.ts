@@ -19,6 +19,10 @@ const proposedArmId = (runId: string): string => `arm_${runId}`;
 const settled = sql`(EXISTS (SELECT 1 FROM bandit_arms a WHERE a.id = 'arm_' || r.id)
   OR EXISTS (SELECT 1 FROM factory_events e WHERE e.run_id = r.id AND e.event_type = 'gepa_candidate_refused'))`;
 
+/** Whether this proposal run has its arm, or was recorded to get none. */
+export const isSettled = (db: ControlPlaneSqlite, runId: string): boolean =>
+  countOf(db, sql`SELECT COUNT(*) AS n FROM factory_runs r WHERE r.id = ${runId} AND ${settled}`) > 0;
+
 const ENDED = sql`('run_passed', 'run_failed', 'run_rejected')`;
 /** When the run in scope last ended. Its row does not say: a later annotation or score changes `updated_at`. */
 export const endedAt = sql`(SELECT MAX(e.occurred_at) FROM factory_events e WHERE e.run_id = r.id AND e.event_type IN ${ENDED})`;
@@ -128,14 +132,13 @@ export interface ProposedArm {
   readonly at: string;
 }
 
-/** Add the candidate arm of a proposal run. Undefined when the run has its arm already. */
-export const insertProposedArm = (db: ControlPlaneSqlite, { factoryId, parent, config, proposal, at }: ProposedArm): { readonly armId: string; readonly slug: string } | undefined => {
+/** Add the candidate arm of a proposal run that is not settled yet. */
+export const insertProposedArm = (db: ControlPlaneSqlite, { factoryId, parent, config, proposal, at }: ProposedArm): { readonly armId: string; readonly slug: string } => {
   const armId = proposedArmId(proposal.runId);
   // The name says whose child it is, not the whole family.
   const slug = `${parent.slug.replace(/-gepa-[a-z0-9]+$/, "")}-gepa-${proposal.runId.slice(-6)}`;
   const { configJson } = stampArmConfig(config, { role: "gepa", createdBy: "gepa" });
-  const added = db.run(sql`INSERT INTO bandit_arms (id, factory_id, slug, status, parent_arm_id, optimizer, config_json, proposal_json, updated_at)
-    VALUES (${armId}, ${factoryId}, ${slug}, 'candidate', ${parent.id}, 'gepa', ${configJson}, ${JSON.stringify(proposal)}, ${at})
-    ON CONFLICT(id) DO NOTHING`);
-  return Number(added.changes) > 0 ? { armId, slug } : undefined;
+  db.run(sql`INSERT INTO bandit_arms (id, factory_id, slug, status, parent_arm_id, optimizer, config_json, proposal_json, updated_at)
+    VALUES (${armId}, ${factoryId}, ${slug}, 'candidate', ${parent.id}, 'gepa', ${configJson}, ${JSON.stringify(proposal)}, ${at})`);
+  return { armId, slug };
 };

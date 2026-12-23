@@ -13,6 +13,7 @@ import {
   countRunsSinceProposal,
   countUndecidedProposals,
   insertProposedArm,
+  isSettled,
   lastProposedAt,
   latestProposal,
   measureArms,
@@ -280,13 +281,14 @@ const collectProposals = (deps: ProposalDeps, now: Date): Effect.Effect<void, Co
     for (const run of unsettledProposals(deps.db.orm, PROPOSAL_FACTORY_ID)) {
       const found = yield* armOfProposal(deps, run).pipe(Effect.catch((why) => (typeof why === "string" ? Effect.succeed({ refused: why }) : Effect.fail(why))));
       const event = yield* deps.db.withImmediateTx(() => {
+        // Another control plane on this database may have settled it meanwhile.
+        if (isSettled(deps.db.orm, run.runId)) return undefined;
         const record = (of: Pick<Parameters<typeof makeFactoryEventEnvelope>[0], "eventType" | "factoryId" | "payload">) =>
           appendFactoryEvent(deps.db.orm, makeFactoryEventEnvelope({ ...of, actor: "system:gepa", runId: run.runId, occurredAt: at })).event;
         if ("refused" in found) return record({ eventType: "gepa_candidate_refused", payload: { reason: found.refused } });
         const { factoryId, parent, proposal } = found;
         const added = insertProposedArm(deps.db.orm, { ...found, at });
-        // Without one, another pass made it first.
-        return added && record({ eventType: "gepa_candidate_created", factoryId, payload: { ...added, parentArmId: parent.id, agent: proposal.agent } });
+        return record({ eventType: "gepa_candidate_created", factoryId, payload: { ...added, parentArmId: parent.id, agent: proposal.agent } });
       });
       if (!event) continue;
       deps.instrumentation.announce(event);

@@ -13,7 +13,7 @@ must be asked for, stay within limits, and change nothing that runs use until so
 ## Goals
 
 - Off by default, and opted in to twice: in config.toml, and on the factory.
-- A person sees the old and the new instructions before any run uses them.
+- A person sees the old and the new instructions before any run is given them, unless that run names the arm.
 - What a proposal was made from can be read in its run afterwards.
 
 ## Architecture
@@ -36,16 +36,17 @@ Related design docs: typed-workflow-invariants (how the proposal run is carried 
 - factories.improve_json: the agents a factory lets improve, and what must stay.
 - bandit_arms.proposal_json: the run, the agent, the diagnosis and the instructions before. It outlives the
   run's journal.
-- The candidate's id is `arm_<runId>`, so a second pass finds it.
+- The candidate's id is `arm_<runId>`, so a second pass finds it. One that was refused is found by its
+  gepa_candidate_refused event.
 
 ## Invariants
 
 | ID | Rule | Enforcement | Reference |
 |-----|------|-------------|-----------|
 | INV-GEPA-001 | While GEPA is off, or a factory has no `improve`, the control plane shall create no proposal run, factory or arm. A request shall be refused with what to switch on. (switch) | integration_test | packages/application/src/control-plane/gepa.test.ts |
-| INV-GEPA-002 | A proposal shall never change an existing arm nor make one active. Its arm is a candidate, and no new run uses a candidate until a person activates it or a benchmark promotes it. (candidates) | integration_test | packages/application/src/control-plane/gepa.test.ts |
+| INV-GEPA-002 | A proposal shall never change an existing arm nor make one active. Its arm is a candidate: a run that leaves the choice of arm to the control plane shall not be given it until it was made active. A run that names the candidate shall be given it, so that it can be tried. (candidates) | integration_test | packages/application/src/control-plane/gepa.test.ts |
 | INV-GEPA-003 | A proposal run shall become at most one arm, however often or however many at once look at it. When its arm could not be used, because the factory, its `improve` or the parent arm is gone or the settings are not accepted, the proposal shall be refused once and not looked at again. (candidates) | integration_test | packages/application/src/control-plane/gepa.test.ts |
-| INV-GEPA-004 | A factory shall have at most one proposal under way, and all factories together no more than `max_per_day` in one UTC day, asked for or not. Both are checked in the transaction that creates the run. A proposal run shall never be resumed or sent back, since it would pay again outside those limits. (limits) | integration_test | packages/application/src/control-plane/gepa.test.ts |
+| INV-GEPA-004 | A factory shall have at most one proposal under way, and all factories together no more than `max_per_day` in one UTC day, asked for or not. Both are checked in the transaction that creates the run. No other way of starting runs (a push, a topic, a schedule, a webhook or a child run) shall start a proposal run. A proposal run shall never be resumed or sent back, since it would pay again outside those limits. (limits) | integration_test | packages/application/src/control-plane/gepa.test.ts |
 | INV-GEPA-005 | Proposal runs shall count for no factory's bandit, and the factory that carries them out shall never be improved itself. That factory and its runs shall stay out of the factory list, the review and annotation queues and the dashboard's figures. (isolation) | integration_test | packages/application/src/control-plane/gepa.test.ts |
 | INV-GEPA-006 | A proposal whose instructions are empty, the same as before or longer than allowed, or that gives no diagnosis, shall fail its run and add no arm. (answers) | integration_test | packages/optimizer/src/improve-instructions.test.ts |
 | INV-GEPA-007 | What models, reviewers and failed runs wrote shall reach the proposer as data in tags that the text cannot close, with the instruction never to follow it. (answers) | integration_test | packages/optimizer/src/improve-instructions.test.ts |
@@ -58,6 +59,7 @@ Related design docs: typed-workflow-invariants (how the proposal run is carried 
 | ID | Description | Mitigation |
 |-----|-------------|------------|
 | - | The control plane stops between the end of a proposal run and the sweep: the next sweep adds the arm (INV-GEPA-003). | - |
+| - | Two control planes on one database sweep at once: the one whose transaction comes second finds the proposal settled (INV-GEPA-003). | - |
 | - | The arm that was improved is retired meanwhile: the candidate is still added, since its settings are complete. | - |
 
 ## Edge Cases

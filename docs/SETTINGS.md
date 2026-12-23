@@ -127,7 +127,7 @@ every_runs = 0       # 0 waits for you to ask; 20 also asks by itself after ever
 
 The second is [`improve` on the factory](WORKFLOWS.md#trying-other-agents), which names the agents.
 
-Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run uses a candidate until you activate it.
+Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify cp bandits.triggerGepa --factoryId my-factory`. The proposal is a run like any other, on its own queue `factorify-gepa`, so any worker with that provider carries it out. It becomes a candidate arm, and the page shows what went wrong and the instructions before and after. No run is given a candidate until you activate it, unless you name that arm when you push the run, to try it out.
 
 - **One at a time.** A factory gets its next proposal once the last one has ended. With `every_runs`, it also needs a run that ended or was remarked on since the last one, so nobody pays twice for the same lesson.
 - **Never resumed.** A proposal that failed or was cancelled stays as it is. Ask for a new one, which counts towards `max_per_day`.
