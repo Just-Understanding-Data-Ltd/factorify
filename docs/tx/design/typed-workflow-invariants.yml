@@ -457,7 +457,7 @@ invariants:
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-WF-095
-    rule: "When a step says that it cost an amount that is no finite number, the engine shall leave that amount out, log a warning that names the step, and save the step's result and what else it cost, also when a command of the step prints it. A media job whose provider names such a price shall count for its estimate."
+    rule: "When a step says that it cost an amount that is no finite number, the engine shall leave that amount out, log a warning that names the step, and save the step's result and what else it cost, also when a command of the step prints it. A media job whose provider names such a price shall count for its estimate, and a request whose estimate is no number shall be refused before it is sent."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/sdk/src/engine.test.ts

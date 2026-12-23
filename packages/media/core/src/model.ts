@@ -217,7 +217,10 @@ export const defineModel = <const K extends MediaKind, O, I>(spec: MediaModelSpe
         const found = problems(request);
         const own = typed(request);
         if (found.length > 0 || Result.isFailure(own)) return refused(request, found);
-        return Effect.succeed(Math.ceil(estimateMillicents(own.success)));
+        const estimate = Math.ceil(estimateMillicents(own.success));
+        // It would pass every limit, and the journal would refuse the note of a job that is paid for.
+        if (!Number.isFinite(estimate)) return refusal(name, [{ about: "options", message: "it cannot tell what this would cost", modelsThatDo: [] }]);
+        return Effect.succeed(estimate);
       }),
     encodeOptions: (given) =>
       Effect.mapError(encode(given), (error) =>
