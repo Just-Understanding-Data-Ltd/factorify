@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Cause, Effect, Fiber, Option } from "effect";
+import { Cause, Effect, Fiber } from "effect";
 import { atHome, codeVersion, CONTROL_PLANE_DEFAULTS, missingR2Settings, r2FromEnv } from "@factorify/config";
 import {
   configWarnings,
@@ -24,7 +24,7 @@ import {
   sweepControlPlane,
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
-import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isAllowedHost, isOperatorRequest, logServerError, operatorRequired, sendJson } from "./http-security";
+import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isAllowedHost, logServerError, sendJson, verifyOperator } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
@@ -172,13 +172,11 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt },
     });
     const services = yield* Effect.context<never>();
-    const runSync = Effect.runSyncWith(services);
     const runPromise = Effect.runPromiseWith(services);
     const tokens: ControlPlaneTokens = {
       worker: opts.workerBearerToken,
       operator: opts.operatorToken,
-      // A lookup that fails admits nobody.
-      accountRole: (token) => Option.getOrUndefined(runSync(Effect.option(useCaseDeps.serviceAccounts.authenticate(token))))?.role,
+      accountRole: (token) => Effect.map(useCaseDeps.serviceAccounts.authenticate(token), (account) => account?.role),
     };
     const { runtimeMetrics, backup: runBackup } = useCaseDeps;
     // Seeds the built-in providers.
@@ -248,7 +246,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         if (yield* handlePublishedFileRead(ctx, useCaseDeps, tokens)) return;
 
         // Everything else is for operators: docs, live events, media, uploads and the workbench itself.
-        if (tokens.operator !== undefined && !isOperatorRequest(ctx.authHeader, tokens)) return yield* operatorRequired();
+        yield* verifyOperator(ctx.authHeader, tokens);
 
         if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses })) return;
 

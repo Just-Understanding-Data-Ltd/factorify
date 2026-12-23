@@ -1,9 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
-import { postJson, testServers } from "./test-http";
+import { postJson, readJson, testServers } from "./test-http";
 
 const WORKER = "worker-token-for-tests";
 const OPERATOR = "operator-token-for-tests";
@@ -13,6 +14,12 @@ const basic = (user: string, password: string) => ({
 });
 
 const Created = Schema.Struct({ account: Schema.Struct({ id: Schema.String }), tokenOnce: Schema.String });
+
+/** A new service account, with the token that is shown this once. */
+const account = async (base: string, role: "operator" | "worker") => {
+  const made = await readJson(postJson(`${base}/v1/service-accounts`, { name: `ci-${role}`, role }, bearer(OPERATOR)), Created);
+  return { id: made.account.id, tokenOnce: made.tokenOnce };
+};
 
 describe("the operator token", () => {
   const { boot, tempDir } = testServers();
@@ -130,6 +137,45 @@ describe("the operator token", () => {
     expect(await status("GET", "/v1/queues", bearer(ci.tokenOnce))).toBe(401);
     expect((await create("ci", "operator")).status).toBe(201);
     expect(await status("DELETE", "/v1/service-accounts/missing", bearer(OPERATOR))).toBe(404);
+  });
+
+  // @spec INV-DISPATCH-023 INV-DISPATCH-079
+  it("knows a service account's token while the database cannot be written, and waits for it once and not at every call", async () => {
+    const { srv, base, dir } = await boot({ workerBearerToken: WORKER, operatorToken: OPERATOR });
+    const [operator, worker] = [await account(base, "operator"), await account(base, "worker")];
+    srv.db.raw.exec("PRAGMA busy_timeout = 1000");
+    const finishStep = async (token: string) => {
+      const step = { runId: "r1", attempt: 1, name: "film", kind: "step", outcome: { ok: true, value: "paid for" }, durationMs: 1 };
+      return (await postJson(`${base}/v1/workers/w1/finish-step`, step, bearer(token))).status;
+    };
+    const queues = async () => (await fetch(`${base}/v1/queues`, { headers: bearer(operator.tokenOnce) })).status;
+    const other = new DatabaseSync(join(dir, "control-plane.db"));
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      // A worker tries again after 500, and gives the step up after 401.
+      expect(await finishStep(WORKER)).toBe(500);
+      expect(await finishStep(worker.tokenOnce)).toBe(500);
+      expect(await queues()).toBe(200);
+      const before = performance.now();
+      expect(await queues()).toBe(200);
+      expect(performance.now() - before).toBeLessThan(900);
+    } finally {
+      other.close();
+    }
+  });
+
+  // @spec INV-DISPATCH-079
+  it("answers that it broke, not that a token is unknown, when the service accounts cannot be read", async () => {
+    const { srv, base } = await boot({ workerBearerToken: WORKER, operatorToken: OPERATOR });
+    const { tokenOnce } = await account(base, "worker");
+    srv.db.raw.exec("ALTER TABLE service_accounts RENAME TO out_of_reach");
+    // For workers, for operators, for both, and one that no use case serves.
+    for (const [method, path] of [["POST", "/v1/workers/w1/claim"], ["GET", "/v1/queues"], ["GET", "/v1/runs/missing/hierarchy"], ["GET", "/v1/docs"]] as const) {
+      const call = async (token: string) => (await fetch(`${base}${path}`, { method, headers: bearer(token), ...(method === "POST" ? { body: "{}" } : {}) })).status;
+      expect(await call(tokenOnce), path).toBe(500);
+      expect(await call("a-token-of-nobody"), path).toBe(401);
+    }
+    expect((await fetch(`${base}/v1/queues`, { headers: bearer(OPERATOR) })).status).toBe(200);
   });
 
   it("is required once another machine can reach the control plane, and must be a separate, long token", async () => {

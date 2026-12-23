@@ -61,9 +61,11 @@ export const isAllowedHost = (name: string, allowed: ReadonlyArray<string>): boo
 export interface ControlPlaneTokens {
   readonly worker?: string | undefined;
   readonly operator?: string | undefined;
-  /** The role of the active service account a token belongs to. */
-  readonly accountRole: (token: string) => "operator" | "worker" | undefined;
+  /** The role of the active service account a token belongs to. It fails when the accounts cannot be read. */
+  readonly accountRole: (token: string) => Effect.Effect<Role | undefined, ControlPlaneError>;
 }
+
+type Role = "operator" | "worker";
 
 const sameSecret = (actual: string, expected: string): boolean =>
   timingSafeEqual(createHash("sha256").update(actual).digest(), createHash("sha256").update(expected).digest());
@@ -79,26 +81,32 @@ const presentedToken = (authHeader: string | undefined): string | undefined => {
 };
 
 /**
- * Whether a request is an operator's, by the shared token or a service account's: as a Bearer token (the CLI, MCP clients), or as the
- * password of HTTP Basic sign-in under any name. A browser asks for that itself and then sends it
- * with the page, its requests, the live event stream and media.
+ * Whether a request carries the shared token of one of these roles, or a service account's: as a Bearer token (the
+ * CLI, MCP clients), or as the password of HTTP Basic sign-in under any name. A browser asks for that itself and
+ * then sends it with the page, its requests, the live event stream and media.
  */
-export const isOperatorRequest = (authHeader: string | undefined, tokens: ControlPlaneTokens): boolean => {
+const isFrom = (roles: ReadonlyArray<Role>, authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<boolean, ControlPlaneError> => {
   const token = presentedToken(authHeader);
-  if (token === undefined) return false;
-  return (tokens.operator !== undefined && sameSecret(token, tokens.operator)) || tokens.accountRole(token) === "operator";
+  if (token === undefined) return Effect.succeed(false);
+  const shared = roles.map((role) => tokens[role]);
+  if (shared.some((secret) => secret !== undefined && sameSecret(token, secret))) return Effect.succeed(true);
+  return Effect.map(tokens.accountRole(token), (role) => role !== undefined && roles.includes(role));
 };
 
-export const operatorRequired = (): ControlPlaneError =>
-  refuse("unauthorized", "Operator token required");
+const admit = (admitted: Effect.Effect<boolean, ControlPlaneError>, otherwise: string): Effect.Effect<void, ControlPlaneError> =>
+  Effect.flatMap(admitted, (yes) => (yes ? Effect.void : Effect.fail(refuse("unauthorized", otherwise))));
+
+/** Admit an operator. Without a shared operator token everyone is one. */
+export const verifyOperator = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> =>
+  tokens.operator === undefined ? Effect.void : admit(isFrom(["operator"], authHeader, tokens), "Operator token required");
+
+/** Admit an operator or a worker. Without a shared operator token everyone is an operator. */
+export const verifyOperatorOrWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> =>
+  tokens.operator === undefined ? Effect.void : admit(isFrom(["operator", "worker"], authHeader, tokens), "Operator token required");
 
 /** Admit a worker, by the shared token or a service account's. Without a shared token anyone may act as one. */
-export const verifyWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> => {
-  if (!tokens.worker) return Effect.void;
-  const token = presentedToken(authHeader);
-  if (token !== undefined && (sameSecret(token, tokens.worker) || tokens.accountRole(token) === "worker")) return Effect.void;
-  return Effect.fail(refuse("unauthorized", "Missing or invalid worker Bearer token"));
-};
+export const verifyWorker = (authHeader: string | undefined, tokens: ControlPlaneTokens): Effect.Effect<void, ControlPlaneError> =>
+  tokens.worker ? admit(isFrom(["worker"], authHeader, tokens), "Missing or invalid worker Bearer token") : Effect.void;
 
 /**
  * Refuse a change that a browser asks for on behalf of a page from elsewhere: it adds the sign-in it keeps to
