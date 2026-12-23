@@ -10,7 +10,7 @@ export const listSessions = useCase({
   ...contract.listSessions,
   deps: ["agentSessions"],
   run: (deps, { runId }) =>
-    deps.agentSessions.list(runId).pipe(Effect.map((sessions) => ({ sessions }))),
+    deps.agentSessions.listInDetail(runId).pipe(Effect.map((sessions) => ({ sessions }))),
 });
 
 export const upsertSession = useCase({

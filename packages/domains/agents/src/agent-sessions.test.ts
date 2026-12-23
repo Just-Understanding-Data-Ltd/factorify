@@ -1,6 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { openTestDb, run } from "@factorify/testing/testing";
+import { factoryRuns } from "@domains/factory-runs/schema";
+import { insertRuns } from "@domains/factory-runs/testing";
 import {
   findRunSession,
   latestRunSession,
@@ -8,8 +10,8 @@ import {
   openRunSession,
   reactivateSession,
 } from "./agent-sessions";
-import { agentSessions } from "./schema";
-import { createAgentSessionsFactory } from "./testing";
+import { agentSessions, agentStreamItems } from "./schema";
+import { createAgentSessionsFactory, createAgentStreamItemsFactory } from "./testing";
 
 const setup = () => {
   const { db } = openTestDb(agentSessions);
@@ -73,6 +75,38 @@ describe("agent sessions", () => {
     expect(recent).toHaveLength(100);
     expect(recent[0]?.session_id).toBe("ses_101");
     expect(await run(sessions.list(""))).toHaveLength(100);
+  });
+
+  it("tells of each session in the list what its run makes, how long its agent worked and how much it has in mind", async () => {
+    const { db } = openTestDb(agentSessions, agentStreamItems, factoryRuns);
+    const sessions = makeAgentSessions(db);
+    const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+    insertRuns(db, { id: "run_1", title: "How tides work", status: "running" });
+    const began = (session_id: string, run_id: string | null, second: number) =>
+      db.insert(agentSessions).values(createAgentSessionsFactory({ session_id, run_id, created_at: at(0), updated_at: at(second) })).run();
+    const did = (session_id: string, second: number, item: Partial<typeof agentStreamItems.$inferInsert>) =>
+      db.insert(agentStreamItems).values(createAgentStreamItemsFactory({ id: `${session_id}-${second}`, session_id, run_id: "run_1", created_at: at(second), status: "completed", ...item })).run();
+    began("silent", null, 1);
+    began("cleaned-up", "run_gone", 2);
+    began("busy", "run_1", 3);
+    did("busy", 1, { item_type: "message_delta", duration_ms: 40_000 });
+    did("busy", 2, { item_type: "token_usage", used_tokens: 90_000, max_tokens: 400_000 });
+    did("busy", 3, { item_type: "message_delta", duration_ms: 20_000, status: "failed" });
+    did("busy", 4, { item_type: "command_execution", duration_ms: 9_000 });
+    did("busy", 5, { item_type: "token_usage", used_tokens: 120_000, max_tokens: 0 });
+    // Older workers wrote down a guess here.
+    did("busy", 6, { item_type: "context_compaction", used_tokens: 7, max_tokens: 8 });
+    did("busy", 7, { item_type: "message_delta", status: "inProgress" });
+
+    const listed = await run(sessions.listInDetail());
+    const nothing = { run_title: null, run_status: null, worked_ms: null, working_since: null, used_tokens: null, max_tokens: null };
+    expect(listed).toEqual([
+      expect.objectContaining({ session_id: "busy", run_title: "How tides work", run_status: "running", worked_ms: 60_000, working_since: at(7), used_tokens: 120_000, max_tokens: 400_000 }),
+      expect.objectContaining({ session_id: "cleaned-up", ...nothing }),
+      expect.objectContaining({ session_id: "silent", ...nothing }),
+    ]);
+    expect(listed).toMatchObject([...(await run(sessions.list()))]);
+    expect((await run(sessions.listInDetail("run_1"))).map(({ session_id }) => session_id)).toEqual(["busy"]);
   });
 
   it("finds, opens and reactivates a run's sessions inside the caller's transaction", () => {
