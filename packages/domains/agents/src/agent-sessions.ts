@@ -121,7 +121,7 @@ export const makeAgentSessions = (db: ControlPlaneSqlite) => ({
           target: agentSessions.session_id,
           set: {
             native_session_id: input.nativeSessionId,
-            ...(input.workspacePath !== undefined ? { workspace_path: input.workspacePath } : {}),
+            workspace_path: input.workspacePath,
             status,
             updated_at: ts,
           },

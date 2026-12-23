@@ -274,7 +274,10 @@ export const makeAttempt = Effect.fnUntraced(function* (
 
   // One save or wait at a time, so what the control plane kept first is also what the workflow sees first.
   const saving = yield* Semaphore.make(1);
-  /** Waits without an answer yet, each with what hands its branch one, also before the journal was asked. It holds those that are open. */
+  /**
+   * Waits without an answer yet, each with what hands its branch one. The journal holds a wait only once it is open:
+   * asked for before that, it could begin ahead of its turn in a replay.
+   */
   const unanswered = new Set<{ readonly asked: Wait; isOpen: boolean; readonly told: Deferred.Deferred<EntryOutcome> }>();
   /**
    * A timer, a signal or a child run can end while this attempt holds the run, and only the journal knows.

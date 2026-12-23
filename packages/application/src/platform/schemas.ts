@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { ExecutionTimeoutSecSchema, RunPayloadJsonSchema, RunPrioritySchema } from "@domains/factory-runs/api";
 import { WorkerInstanceId } from "@domains/hosts/api";
+import { LEASE_TTL_MAX_SEC } from "@factorify/config/schema";
 import { ArmStatusSchema } from "@factorify/sdk/factory-settings";
 
 export { CLOSING_EVENTS, isTerminalRunStatus, RUN_STATUSES } from "@domains/factory-runs/api";
@@ -77,12 +78,8 @@ export const QueuePushBodySchema = Schema.Struct({
 });
 export type QueuePushBody = typeof QueuePushBodySchema.Type;
 
-/**
- * The one rule for how long a worker lease lasts, on claim and on renewal. The upper bound is the
- * [workers] lease_reclaim_ttl_sec maximum, so a configured TTL is never cut short.
- */
+/** The one rule for how long a worker lease lasts, on claim and on renewal. One set in config.toml is never cut short. */
 const LEASE_TTL_MIN_SEC = 15;
-const LEASE_TTL_MAX_SEC = 3600;
 export const clampLeaseTtlSec = (seconds: number): number =>
   Number.isFinite(seconds) ? Math.max(LEASE_TTL_MIN_SEC, Math.min(LEASE_TTL_MAX_SEC, seconds)) : LEASE_TTL_MIN_SEC;
 

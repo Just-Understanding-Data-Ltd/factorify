@@ -94,7 +94,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/runs/{runId}/messages` | worker | Record one agent message in a run's session transcript |
 | `GET /v1/runs/{runId}/stream-events` | operator | List a run's live agent stream items (reasoning, tool calls, deltas), optionally for one session or step |
 | `POST /v1/runs/{runId}/stream-events` | worker | Create or update a live agent stream item, appending a text delta when asked |
-| `GET /v1/runs/{runId}/signals` | operator | List the workflow signals sent to or awaited by a run, the newest 200 first |
+| `GET /v1/runs/{runId}/signals` | operator | List the newest 200 workflow signals sent to or awaited by a run, newest first |
 | `POST /v1/runs/{runId}/signals` | operator | Send a named signal to a run, waking a run that waits for it, or kept until its workflow does |
 | `GET /v1/factories` | operator | List every factory with the payload fields its runs take, and every rubric |
 | `GET /v1/factories/{factoryId}/workflow-view` | operator | Read the layout of a factory's workflow detail page |

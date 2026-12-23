@@ -7,7 +7,7 @@ import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
  */
 export const queues = sqliteTable("queues", {
   id: text("id").primaryKey(),
-  kind: text("kind").notNull().default("intake"),
+  kind: text("kind", { enum: ["intake", "resource"] }).notNull().default("intake"),
   status: text("status").notNull().default("active"),
   priority_policy: text("priority_policy").notNull().default("weighted-priority"),
   min_concurrency: integer("min_concurrency").notNull().default(1),

@@ -126,10 +126,9 @@ const KEEP_DRAINING = sql`CASE WHEN ${workers.status} = 'draining' THEN 'drainin
 /** The worker registry service on the control-plane database. */
 export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
   /**
-   * Register a worker, or register it again with the new host, name, capabilities, workflows,
-   * concurrency and version, keeping its registration time and counters. A worker that starts comes
-   * online; one that was running all along (`refresh`) stays drained when it was. False when another
-   * process has the name, in which case nothing changes (INV-DISPATCH-050).
+   * Register a worker, or register it again with what it says now, keeping its registration time and
+   * counters. A worker that starts comes online; one that was running all along (`refresh`) stays drained
+   * when it was. False when another process has the name, in which case nothing changes (INV-DISPATCH-050).
    */
   register: ({ instance, ...input }: WorkerRegistration): Effect.Effect<boolean, ControlPlaneError> =>
     attempt("run", () => {
@@ -140,7 +139,7 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
         status: "online",
         capabilities_json: JSON.stringify(input.capabilities),
         workflows_json: JSON.stringify(input.workflows ?? []),
-        max_concurrency: input.maxConcurrency ?? 2,
+        max_concurrency: input.maxConcurrency,
         version: input.version ?? "1.0.0",
         last_heartbeat_at: ts,
         instance_id: instance?.id ?? null,
@@ -174,11 +173,11 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
         .set({
           status: KEEP_DRAINING,
           in_flight: beat.inFlight,
-          ...(beat.cwnd !== undefined ? { cwnd: beat.cwnd } : {}),
-          ...(beat.ramFreeGb !== undefined ? { ram_free_gb: beat.ramFreeGb } : {}),
-          ...(beat.swapUsedMb !== undefined ? { swap_used_mb: beat.swapUsedMb } : {}),
-          ...(beat.diskFreeGb !== undefined ? { disk_free_gb: beat.diskFreeGb } : {}),
-          ...(beat.load !== undefined ? { load_json: JSON.stringify(beat.load) } : {}),
+          cwnd: beat.cwnd,
+          ram_free_gb: beat.ramFreeGb,
+          swap_used_mb: beat.swapUsedMb,
+          disk_free_gb: beat.diskFreeGb,
+          load_json: beat.load && JSON.stringify(beat.load),
           last_heartbeat_at: ts,
         })
         .where(eq(workers.worker_id, workerId))

@@ -76,6 +76,14 @@ describe("the settings of a queue", () => {
     expect(upsertQueue(db, { id: "q", kind: "intake", maxConcurrency: 2, spendCapMillicents: null }, LATER)?.spend_cap_millicents).toBeNull();
   });
 
+  it("stay as they are when they are left out, and start as every queue's", () => {
+    const db = open();
+    expect(upsertQueue(db, { id: "new" }, AT)).toMatchObject({ kind: "intake", max_concurrency: 3, ssthresh: 3, spend_cap_millicents: null });
+    const made = upsertQueue(db, { id: "q", kind: "resource", maxConcurrency: 8, spendCapMillicents: 500 }, AT);
+    expect(upsertQueue(db, { id: "q" }, LATER)).toEqual({ ...made, updated_at: LATER });
+    expect(upsertQueue(db, { id: "q", maxConcurrency: 9 }, LATER)).toEqual({ ...made, max_concurrency: 9, updated_at: LATER });
+  });
+
   it("change the status of the queue with that very id, and say when there is none", () => {
     const db = open();
     for (const id of ["a_b", "axb"]) ensureIntakeQueue(db, { id, updatedAt: AT });

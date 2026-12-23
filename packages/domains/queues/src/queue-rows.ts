@@ -26,18 +26,21 @@ export const ensureIntakeQueue = (db: ControlPlaneSqlite, { id, maxConcurrency, 
     .run();
 };
 
+/** What an operator says of a queue. A setting left out keeps its value, or is the table's default on a new queue. */
+export interface QueueSettings {
+  readonly id: string;
+  readonly kind?: QueueRow["kind"] | undefined;
+  readonly maxConcurrency?: number | undefined;
+  /** Null is no cap. */
+  readonly spendCapMillicents?: number | null | undefined;
+}
+
 /** Create a queue or change its settings, and answer its row. Its status and present limit stay as they are. */
 export const upsertQueue = (
   db: ControlPlaneSqlite,
-  queue: {
-    readonly id: string;
-    readonly kind: "intake" | "resource";
-    readonly maxConcurrency: number;
-    readonly spendCapMillicents: number | null;
-  },
+  { id, kind, maxConcurrency, spendCapMillicents }: QueueSettings,
   at: string,
 ): QueueRow | undefined => {
-  const { id, kind, maxConcurrency, spendCapMillicents } = queue;
   const settings = { kind, max_concurrency: maxConcurrency, spend_cap_millicents: spendCapMillicents, updated_at: at };
   db.insert(queues)
     .values({ id, ssthresh: maxConcurrency, ...settings })

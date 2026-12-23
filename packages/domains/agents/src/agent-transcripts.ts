@@ -222,18 +222,15 @@ export const makeAgentTranscripts = (db: ControlPlaneSqlite) => ({
       return tx
         .update(agentStreamItems)
         .set({
-          ...(input.status !== undefined ? { status: input.status } : {}),
-          ...(input.title !== undefined ? { title: input.title } : {}),
-          detail_text:
-            input.appendDelta && input.detailText
-              ? `${stored.detail_text}${input.detailText}`
-              : (input.detailText ?? stored.detail_text),
-          ...(input.payloadJson !== undefined ? { payload_json: input.payloadJson } : {}),
-          ...(input.durationMs !== undefined ? { duration_ms: input.durationMs } : {}),
-          ...(input.usedTokens !== undefined ? { used_tokens: input.usedTokens } : {}),
-          ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
-          ...(input.cachedTokens !== undefined ? { cached_tokens: input.cachedTokens } : {}),
-          ...(input.reasoningTokens !== undefined ? { reasoning_tokens: input.reasoningTokens } : {}),
+          status: input.status,
+          title: input.title,
+          detail_text: input.appendDelta && input.detailText ? `${stored.detail_text}${input.detailText}` : input.detailText,
+          payload_json: input.payloadJson,
+          duration_ms: input.durationMs,
+          used_tokens: input.usedTokens,
+          max_tokens: input.maxTokens,
+          cached_tokens: input.cachedTokens,
+          reasoning_tokens: input.reasoningTokens,
           updated_at: ts,
         })
         .where(and(eq(agentStreamItems.id, id), eq(agentStreamItems.run_id, runId)))

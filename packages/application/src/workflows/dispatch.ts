@@ -7,6 +7,7 @@ import {
   type QueueRefusal,
   queueRefusal,
   type QueueRules,
+  type QueueSettings,
   setQueueStatus,
   spentToday,
   upsertQueue,
@@ -140,13 +141,8 @@ export const makeDispatch = (db: SqliteDb) => {
   };
 
   return {
-    createOrUpdateQueue: (params: {
-      readonly id: string;
-      readonly kind: "intake" | "resource";
-      readonly maxConcurrency: number;
-      readonly spendCapMillicents: number | null;
-    }) =>
-      inTransaction(db.orm, (tx) => upsertQueue(tx, params, nowIso()) ?? refuse("db_error", `The queue "${params.id}" was not saved`)),
+    createOrUpdateQueue: (queue: QueueSettings) =>
+      inTransaction(db.orm, (tx) => upsertQueue(tx, queue, nowIso()) ?? refuse("db_error", `The queue "${queue.id}" was not saved`)),
 
     /** Every queue, with how many of its runs are queued, how many run now and may, and whether that limit adapts. */
     listQueues: (rules: QueueRules) =>

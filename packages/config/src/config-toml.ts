@@ -1,5 +1,6 @@
 import {
   defaultFactorifyConfig,
+  LEASE_TTL_MAX_SEC,
   mergeFactorifyConfig,
   type FactorifyConfig,
   type ConfigWarning,
@@ -264,7 +265,7 @@ export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig 
       // The worker renews its lease every 30 s, so a TTL under 60 s expires between renewals and
       // every job is reclaimed; a heartbeat of 0 would run the stale-worker reaper in a busy loop.
       heartbeatIntervalSec: wk.number("heartbeat_interval_sec", base.workers.heartbeatIntervalSec, between(5, 300)),
-      leaseReclaimTtlSec: wk.number("lease_reclaim_ttl_sec", base.workers.leaseReclaimTtlSec, between(60, 3600)),
+      leaseReclaimTtlSec: wk.number("lease_reclaim_ttl_sec", base.workers.leaseReclaimTtlSec, between(60, LEASE_TTL_MAX_SEC)),
     },
     adaptiveQueues: {
       enabled: aq.flag("enabled", base.adaptiveQueues.enabled),

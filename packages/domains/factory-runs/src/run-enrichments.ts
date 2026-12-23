@@ -46,10 +46,10 @@ export const makeRunEnrichments = (db: ControlPlaneSqlite) => ({
       if (existing) {
         tx.update(runEnrichments)
           .set({
-            ...(input.transcriptText !== undefined ? { transcript_text: input.transcriptText } : {}),
-            ...(tagsJson !== undefined ? { tags_json: tagsJson } : {}),
-            ...(input.itemsJson !== undefined ? { items_json: input.itemsJson } : {}),
-            ...(input.featuresJson !== undefined ? { features_json: input.featuresJson } : {}),
+            transcript_text: input.transcriptText,
+            tags_json: tagsJson,
+            items_json: input.itemsJson,
+            features_json: input.featuresJson,
             updated_at: ts,
           })
           .where(eq(runEnrichments.id, existing.id))

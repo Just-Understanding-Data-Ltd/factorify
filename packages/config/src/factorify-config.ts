@@ -1,6 +1,9 @@
 /** The settings of config.toml, and what they are when it does not say. Safe in a browser. */
 import { Schema } from "effect";
 
+/** The longest a worker's lease may last. */
+export const LEASE_TTL_MAX_SEC = 3600;
+
 const FactorifyQueueConfigSchema = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["intake", "resource"]),

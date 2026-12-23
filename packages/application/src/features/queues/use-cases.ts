@@ -26,20 +26,14 @@ export const createQueue = useCase({
       if (!QUEUE_ID.test(queueId)) {
         return yield* refuse("bad_request", `Queue id must match ${QUEUE_ID}`);
       }
-      // On an existing queue a field the request leaves out keeps its current value (an explicit
-      // null still clears the cap), so re-posting an id cannot silently drop its spend cap.
-      const existing = yield* deps.dispatch.getQueue(queueId);
-      const storedKind = existing?.kind === "resource" ? "resource" : "intake";
-      const config = {
+      // What the request leaves out keeps its value, so posting an id again cannot silently drop its spend cap.
+      const queue = yield* deps.dispatch.createOrUpdateQueue({
+        ...body,
         id: queueId,
-        kind: body.kind ?? storedKind,
-        maxConcurrency: Math.max(1, Math.min(64, Math.floor(body.maxConcurrency ?? existing?.max_concurrency ?? 3))),
-        spendCapMillicents:
-          body.spendCapMillicents !== undefined ? body.spendCapMillicents : (existing?.spend_cap_millicents ?? null),
-      };
-      const { kind, maxConcurrency, spendCapMillicents } = config;
-      const queue = yield* deps.dispatch.createOrUpdateQueue(config);
-      yield* deps.configStore.syncQueueToToml(config);
+        maxConcurrency: body.maxConcurrency === undefined ? undefined : Math.max(1, Math.min(64, Math.floor(body.maxConcurrency))),
+      });
+      const { kind, max_concurrency: maxConcurrency, spend_cap_millicents: spendCapMillicents } = queue;
+      yield* deps.configStore.syncQueueToToml({ id: queueId, kind, maxConcurrency, spendCapMillicents });
       yield* deps.auditLog.record({
         actor: "operator",
         action: "queue.created",

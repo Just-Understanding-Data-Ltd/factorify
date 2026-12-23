@@ -43,7 +43,7 @@ export const registerWorker = useCase({
         eventType: "worker_registered",
         actor: `worker:${input.workerId}`,
         workerId: input.workerId,
-        payload: { hostSlug: input.hostSlug, maxConcurrency: input.maxConcurrency ?? 2 },
+        payload: { hostSlug: input.hostSlug, maxConcurrency: input.maxConcurrency ?? null },
       });
       deps.bus.emit("worker.registered", { workerId: input.workerId, hostSlug: input.hostSlug });
       return { ok: true as const, workerId: input.workerId };
