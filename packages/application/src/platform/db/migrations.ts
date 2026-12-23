@@ -276,6 +276,8 @@ CREATE TABLE IF NOT EXISTS spend_entries (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_spend_created ON spend_entries(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_spend_run ON spend_entries(run_id);
+CREATE INDEX IF NOT EXISTS idx_spend_factory ON spend_entries(factory_id, created_at);
 
 CREATE INDEX IF NOT EXISTS idx_runs_keyset ON factory_runs(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_fac_status_keyset ON factory_runs(factory_id, status, created_at DESC, id DESC);

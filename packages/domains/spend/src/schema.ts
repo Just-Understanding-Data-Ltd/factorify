@@ -18,7 +18,7 @@ export const spendEntries = sqliteTable(
     units_json: text("units_json").notNull().default("{}"),
     created_at: text("created_at").notNull(),
   },
-  (t) => [index("idx_spend_created").on(t.created_at)],
+  (t) => [index("idx_spend_created").on(t.created_at), index("idx_spend_run").on(t.run_id), index("idx_spend_factory").on(t.factory_id, t.created_at)],
 );
 
 /**
