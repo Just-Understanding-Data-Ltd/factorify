@@ -133,6 +133,14 @@ describe("vertical plugin loading", () => {
     expect(warnings).toEqual([]);
   });
 
+  // The control plane could not list it: JSON has no such number.
+  it("skips a factory whose score is no number that can be sent", () => {
+    const factory = { id: "news", name: "News", version: "1", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "rb", approvalMode: "auto_approve", autoApproveMinScore: Infinity };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [factory] });
+    expect(plugin?.factories).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining('factory news is not a valid factory and was skipped')]);
+  });
+
   it("says what is wrong with a factory, a rubric or an arm that it skips", () => {
     const factory = { id: "films", name: "Films", version: "1", outputType: "film", workflow: { name: "film", version: 1 }, defaultRubricId: "rb", approvalMode: "needs_human_approve" };
     const { warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [{ id: "rb", name: "Rubric" }], arms: [{ id: 7 }], factories: [factory] });
