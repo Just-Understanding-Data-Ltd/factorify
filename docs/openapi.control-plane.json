@@ -16613,6 +16613,113 @@
         ],
         "additionalProperties": true
       },
+      "Cost": {
+        "type": "object",
+        "properties": {
+          "billed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listPrice": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tries": {
+            "type": "number"
+          },
+          "unpriced": {
+            "type": "object",
+            "properties": {
+              "billed": {
+                "type": "number"
+              },
+              "listPrice": {
+                "type": "number"
+              },
+              "machine": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "billed",
+              "listPrice",
+              "machine"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "billed",
+          "listPrice",
+          "machine",
+          "tries",
+          "unpriced"
+        ],
+        "additionalProperties": true
+      },
+      "Money": {
+        "type": "object",
+        "properties": {
+          "billed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listPrice": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "billed",
+          "listPrice",
+          "machine"
+        ],
+        "additionalProperties": true
+      },
       "EconomicsGetOutput": {
         "type": "object",
         "properties": {
@@ -16658,400 +16765,22 @@
             "additionalProperties": true
           },
           "making": {
-            "type": "object",
-            "properties": {
-              "billed": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "listPrice": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "machine": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tries": {
-                "type": "number"
-              },
-              "unpriced": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "type": "number"
-                  },
-                  "listPrice": {
-                    "type": "number"
-                  },
-                  "machine": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine"
-                ],
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "billed",
-              "listPrice",
-              "machine",
-              "tries",
-              "unpriced"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/Cost"
           },
           "rework": {
-            "type": "object",
-            "properties": {
-              "billed": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "listPrice": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "machine": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tries": {
-                "type": "number"
-              },
-              "unpriced": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "type": "number"
-                  },
-                  "listPrice": {
-                    "type": "number"
-                  },
-                  "machine": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine"
-                ],
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "billed",
-              "listPrice",
-              "machine",
-              "tries",
-              "unpriced"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/Cost"
           },
           "scrap": {
-            "type": "object",
-            "properties": {
-              "billed": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "listPrice": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "machine": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tries": {
-                "type": "number"
-              },
-              "unpriced": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "type": "number"
-                  },
-                  "listPrice": {
-                    "type": "number"
-                  },
-                  "machine": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine"
-                ],
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "billed",
-              "listPrice",
-              "machine",
-              "tries",
-              "unpriced"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/Cost"
           },
           "stopped": {
-            "type": "object",
-            "properties": {
-              "billed": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "listPrice": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "machine": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tries": {
-                "type": "number"
-              },
-              "unpriced": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "type": "number"
-                  },
-                  "listPrice": {
-                    "type": "number"
-                  },
-                  "machine": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine"
-                ],
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "billed",
-              "listPrice",
-              "machine",
-              "tries",
-              "unpriced"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/Cost"
           },
           "total": {
-            "type": "object",
-            "properties": {
-              "billed": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "listPrice": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "machine": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tries": {
-                "type": "number"
-              },
-              "unpriced": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "type": "number"
-                  },
-                  "listPrice": {
-                    "type": "number"
-                  },
-                  "machine": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine"
-                ],
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "billed",
-              "listPrice",
-              "machine",
-              "tries",
-              "unpriced"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/Cost"
           },
           "open": {
-            "type": "object",
-            "properties": {
-              "billed": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "listPrice": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "machine": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tries": {
-                "type": "number"
-              },
-              "unpriced": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "type": "number"
-                  },
-                  "listPrice": {
-                    "type": "number"
-                  },
-                  "machine": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine"
-                ],
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "billed",
-              "listPrice",
-              "machine",
-              "tries",
-              "unpriced"
-            ],
-            "additionalProperties": true
+            "$ref": "#/components/schemas/Cost"
           },
           "units": {
             "anyOf": [
@@ -17094,209 +16823,19 @@
                 "type": "object",
                 "properties": {
                   "making": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "listPrice": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "machine": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/Money"
                   },
                   "rework": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "listPrice": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "machine": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/Money"
                   },
                   "scrap": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "listPrice": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "machine": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/Money"
                   },
                   "stopped": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "listPrice": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "machine": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/Money"
                   },
                   "total": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "listPrice": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "machine": {
-                        "anyOf": [
-                          {
-                            "type": "number"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
+                    "$ref": "#/components/schemas/Money"
                   }
                 },
                 "required": [
@@ -17350,400 +16889,22 @@
                   "additionalProperties": true
                 },
                 "making": {
-                  "type": "object",
-                  "properties": {
-                    "billed": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "listPrice": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "machine": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tries": {
-                      "type": "number"
-                    },
-                    "unpriced": {
-                      "type": "object",
-                      "properties": {
-                        "billed": {
-                          "type": "number"
-                        },
-                        "listPrice": {
-                          "type": "number"
-                        },
-                        "machine": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "billed",
-                        "listPrice",
-                        "machine"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "required": [
-                    "billed",
-                    "listPrice",
-                    "machine",
-                    "tries",
-                    "unpriced"
-                  ],
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/Cost"
                 },
                 "rework": {
-                  "type": "object",
-                  "properties": {
-                    "billed": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "listPrice": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "machine": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tries": {
-                      "type": "number"
-                    },
-                    "unpriced": {
-                      "type": "object",
-                      "properties": {
-                        "billed": {
-                          "type": "number"
-                        },
-                        "listPrice": {
-                          "type": "number"
-                        },
-                        "machine": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "billed",
-                        "listPrice",
-                        "machine"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "required": [
-                    "billed",
-                    "listPrice",
-                    "machine",
-                    "tries",
-                    "unpriced"
-                  ],
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/Cost"
                 },
                 "scrap": {
-                  "type": "object",
-                  "properties": {
-                    "billed": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "listPrice": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "machine": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tries": {
-                      "type": "number"
-                    },
-                    "unpriced": {
-                      "type": "object",
-                      "properties": {
-                        "billed": {
-                          "type": "number"
-                        },
-                        "listPrice": {
-                          "type": "number"
-                        },
-                        "machine": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "billed",
-                        "listPrice",
-                        "machine"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "required": [
-                    "billed",
-                    "listPrice",
-                    "machine",
-                    "tries",
-                    "unpriced"
-                  ],
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/Cost"
                 },
                 "stopped": {
-                  "type": "object",
-                  "properties": {
-                    "billed": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "listPrice": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "machine": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tries": {
-                      "type": "number"
-                    },
-                    "unpriced": {
-                      "type": "object",
-                      "properties": {
-                        "billed": {
-                          "type": "number"
-                        },
-                        "listPrice": {
-                          "type": "number"
-                        },
-                        "machine": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "billed",
-                        "listPrice",
-                        "machine"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "required": [
-                    "billed",
-                    "listPrice",
-                    "machine",
-                    "tries",
-                    "unpriced"
-                  ],
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/Cost"
                 },
                 "total": {
-                  "type": "object",
-                  "properties": {
-                    "billed": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "listPrice": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "machine": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tries": {
-                      "type": "number"
-                    },
-                    "unpriced": {
-                      "type": "object",
-                      "properties": {
-                        "billed": {
-                          "type": "number"
-                        },
-                        "listPrice": {
-                          "type": "number"
-                        },
-                        "machine": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "billed",
-                        "listPrice",
-                        "machine"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "required": [
-                    "billed",
-                    "listPrice",
-                    "machine",
-                    "tries",
-                    "unpriced"
-                  ],
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/Cost"
                 },
                 "open": {
-                  "type": "object",
-                  "properties": {
-                    "billed": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "listPrice": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "machine": {
-                      "anyOf": [
-                        {
-                          "type": "number"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tries": {
-                      "type": "number"
-                    },
-                    "unpriced": {
-                      "type": "object",
-                      "properties": {
-                        "billed": {
-                          "type": "number"
-                        },
-                        "listPrice": {
-                          "type": "number"
-                        },
-                        "machine": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "billed",
-                        "listPrice",
-                        "machine"
-                      ],
-                      "additionalProperties": true
-                    }
-                  },
-                  "required": [
-                    "billed",
-                    "listPrice",
-                    "machine",
-                    "tries",
-                    "unpriced"
-                  ],
-                  "additionalProperties": true
+                  "$ref": "#/components/schemas/Cost"
                 },
                 "units": {
                   "anyOf": [
@@ -17786,209 +16947,19 @@
                       "type": "object",
                       "properties": {
                         "making": {
-                          "type": "object",
-                          "properties": {
-                            "billed": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "listPrice": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "machine": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "billed",
-                            "listPrice",
-                            "machine"
-                          ],
-                          "additionalProperties": true
+                          "$ref": "#/components/schemas/Money"
                         },
                         "rework": {
-                          "type": "object",
-                          "properties": {
-                            "billed": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "listPrice": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "machine": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "billed",
-                            "listPrice",
-                            "machine"
-                          ],
-                          "additionalProperties": true
+                          "$ref": "#/components/schemas/Money"
                         },
                         "scrap": {
-                          "type": "object",
-                          "properties": {
-                            "billed": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "listPrice": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "machine": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "billed",
-                            "listPrice",
-                            "machine"
-                          ],
-                          "additionalProperties": true
+                          "$ref": "#/components/schemas/Money"
                         },
                         "stopped": {
-                          "type": "object",
-                          "properties": {
-                            "billed": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "listPrice": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "machine": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "billed",
-                            "listPrice",
-                            "machine"
-                          ],
-                          "additionalProperties": true
+                          "$ref": "#/components/schemas/Money"
                         },
                         "total": {
-                          "type": "object",
-                          "properties": {
-                            "billed": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "listPrice": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "machine": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "billed",
-                            "listPrice",
-                            "machine"
-                          ],
-                          "additionalProperties": true
+                          "$ref": "#/components/schemas/Money"
                         }
                       },
                       "required": [
@@ -18053,400 +17024,22 @@
                 "additionalProperties": true
               },
               "making": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "listPrice": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "machine": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tries": {
-                    "type": "number"
-                  },
-                  "unpriced": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "type": "number"
-                      },
-                      "listPrice": {
-                        "type": "number"
-                      },
-                      "machine": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine",
-                  "tries",
-                  "unpriced"
-                ],
-                "additionalProperties": true
+                "$ref": "#/components/schemas/Cost"
               },
               "rework": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "listPrice": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "machine": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tries": {
-                    "type": "number"
-                  },
-                  "unpriced": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "type": "number"
-                      },
-                      "listPrice": {
-                        "type": "number"
-                      },
-                      "machine": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine",
-                  "tries",
-                  "unpriced"
-                ],
-                "additionalProperties": true
+                "$ref": "#/components/schemas/Cost"
               },
               "scrap": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "listPrice": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "machine": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tries": {
-                    "type": "number"
-                  },
-                  "unpriced": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "type": "number"
-                      },
-                      "listPrice": {
-                        "type": "number"
-                      },
-                      "machine": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine",
-                  "tries",
-                  "unpriced"
-                ],
-                "additionalProperties": true
+                "$ref": "#/components/schemas/Cost"
               },
               "stopped": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "listPrice": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "machine": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tries": {
-                    "type": "number"
-                  },
-                  "unpriced": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "type": "number"
-                      },
-                      "listPrice": {
-                        "type": "number"
-                      },
-                      "machine": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine",
-                  "tries",
-                  "unpriced"
-                ],
-                "additionalProperties": true
+                "$ref": "#/components/schemas/Cost"
               },
               "total": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "listPrice": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "machine": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tries": {
-                    "type": "number"
-                  },
-                  "unpriced": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "type": "number"
-                      },
-                      "listPrice": {
-                        "type": "number"
-                      },
-                      "machine": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine",
-                  "tries",
-                  "unpriced"
-                ],
-                "additionalProperties": true
+                "$ref": "#/components/schemas/Cost"
               },
               "open": {
-                "type": "object",
-                "properties": {
-                  "billed": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "listPrice": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "machine": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tries": {
-                    "type": "number"
-                  },
-                  "unpriced": {
-                    "type": "object",
-                    "properties": {
-                      "billed": {
-                        "type": "number"
-                      },
-                      "listPrice": {
-                        "type": "number"
-                      },
-                      "machine": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "billed",
-                      "listPrice",
-                      "machine"
-                    ],
-                    "additionalProperties": true
-                  }
-                },
-                "required": [
-                  "billed",
-                  "listPrice",
-                  "machine",
-                  "tries",
-                  "unpriced"
-                ],
-                "additionalProperties": true
+                "$ref": "#/components/schemas/Cost"
               }
             },
             "required": [

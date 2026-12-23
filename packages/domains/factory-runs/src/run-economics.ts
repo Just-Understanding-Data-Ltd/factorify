@@ -44,6 +44,7 @@ type Member = Pick<typeof factoryRuns.$inferSelect, keyof typeof MEMBER>;
 
 /** The events that say what became of the steps of a run, and of the runs that it started. */
 const EVENTS = [
+  "run_claimed",
   "run_stage_started",
   "run_stage_completed",
   "run_stage_stopped",
@@ -125,13 +126,16 @@ const costOf = (
     tries.set(key, known);
     return known;
   };
+  let claimed: number | undefined;
   const lastBegun = new Map<string, number>();
   const thrownAway: Array<{ readonly attempts: number; readonly keys: ReadonlySet<string> }> = [];
   for (const event of events) {
     const { step } = event;
-    // An older end of a step does not say which try it is of.
-    const attempts = event.attempt ?? (step === null ? undefined : lastBegun.get(step));
+    // Older ones do not say which attempt they are of. The end of a step can come when the run is already in the next one.
+    const begun = event.type === "run_stage_started" || step === null ? undefined : lastBegun.get(step);
+    const attempts = event.attempt ?? begun ?? claimed;
     if (attempts === undefined) continue;
+    if (event.type === "run_claimed") claimed = attempts;
     if (event.thrownAway !== null) thrownAway.push({ attempts, keys: new Set(keysThrownAway(event)) });
     if (step === null) continue;
     switch (event.type) {

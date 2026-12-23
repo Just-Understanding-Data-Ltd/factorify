@@ -53,6 +53,25 @@ describe("what an older run cost", () => {
   });
 
   // @spec INV-DUR-075
+  it("is of the attempt that was claimed last, when a step does not say which one it is in", async () => {
+    const { event, paid, read } = setup({ id: "r1" });
+    event("run_claimed", { attempt: 1 }, { stage_id: null });
+    event("run_stage_started", {});
+    event("run_stage_completed", { ok: false });
+    event("run_claimed", { attempt: 2 });
+    event("run_stage_started", {});
+    event("run_stage_completed", { ok: true });
+    event("run_stage_started", {}, { stage_id: "print" });
+    event("run_stage_completed", { ok: true }, { stage_id: "print" });
+    // Of this one only the end is known.
+    event("run_stage_completed", { ok: false }, { stage_id: "bind" });
+    paid("spd_r1_a1_write", 7);
+    paid("spd_r1_a2_write", 20);
+    paid("spd_r1_a2_bind", 3);
+    expect(await read()).toMatchObject({ making: { billed: 20, tries: 2, unpriced: { billed: 1, listPrice: 2 } }, rework: { billed: 10, tries: 2 } });
+  });
+
+  // @spec INV-DUR-075
   it("is all that was paid, also when no event tells of the step or the entry names none", async () => {
     const { paid, read } = setup({ id: "r1" });
     paid("spd_r1_a1_write", 5);
