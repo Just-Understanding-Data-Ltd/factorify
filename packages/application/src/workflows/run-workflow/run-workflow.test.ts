@@ -704,6 +704,18 @@ describe("finishing", () => {
     expect(took("bad", "run_failed")).toEqual([5000]);
   })));
 
+  it("never says that an attempt or a child run took less than no time, when the clock was put back meanwhile", () => Effect.runPromise(Effect.gen(function* () {
+    const parent = yield* t.begin("r1");
+    yield* parent.ask({ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} });
+    const childId = (yield* t.entries("r1")).find(({ name }) => name === "part")?.childRunId ?? "";
+    yield* parent.waitFor("part");
+    const child = yield* t.take(childId);
+    later(-3_600_000);
+    yield* child.finish();
+    const took = t.db.raw.prepare(`SELECT activity_kind, duration_ms FROM run_activities WHERE ? IN (run_id, child_run_id) ORDER BY activity_kind`).all(childId);
+    expect(took.map((row) => ({ ...row }))).toEqual([{ activity_kind: "attempt", duration_ms: 0 }, { activity_kind: "child_workflow", duration_ms: 0 }]);
+  })));
+
   it("keeps a value as the run's file: text as text, anything else as JSON", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).finish(ok("# Tides"));

@@ -16,7 +16,7 @@ import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { TerminalRunStatus } from "./run-status";
-import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
+import { ATTEMPT_ACTIVITY_KIND, tookMs } from "./run-attempts";
 import { findEntry } from "./run-entries";
 import { approvalGates, factoryRuns, runActivities, workflowSignals } from "./schema";
 
@@ -284,7 +284,7 @@ export const settleChildActivity = (
     .set({
       status: activityStatus,
       completed_at: at,
-      duration_ms: sql`CAST(ROUND((julianday(${at}) - julianday(COALESCE(${runActivities.started_at}, ${runActivities.scheduled_at}))) * 86400000) AS INTEGER)`,
+      duration_ms: tookMs(at),
       output_json: activityStatus === "completed" ? (result?.outputJson ?? null) : null,
       failure_json: activityStatus === "completed" ? null : activityStatus === "failed" ? (result?.failureJson ?? why) : why,
       updated_at: at,

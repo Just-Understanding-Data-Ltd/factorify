@@ -12,6 +12,10 @@ import { makeFactoryEventEnvelope } from "./instrumentation";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { runActivities } from "./schema";
 
+/** How long an activity that ends at `at` took. Never less than no time: the clock may have been put back while it ran. */
+export const tookMs = (at: string) =>
+  sql`MAX(0, CAST(ROUND((julianday(${at}) - julianday(COALESCE(${runActivities.started_at}, ${runActivities.scheduled_at}))) * 86400000) AS INTEGER))`;
+
 /** run_activities.activity_kind of an attempt record. */
 export const ATTEMPT_ACTIVITY_KIND = "attempt";
 
@@ -139,7 +143,7 @@ export const closeAttempt = (db: ControlPlaneSqlite, closed: ClosedAttempt): Fac
     .set({
       status: ATTEMPT_STATUS[closed.outcome],
       completed_at: closed.at,
-      duration_ms: sql`MAX(0, CAST(ROUND((julianday(${closed.at}) - julianday(${runActivities.started_at})) * 86400000) AS INTEGER))`,
+      duration_ms: tookMs(closed.at),
       output_json: JSON.stringify({ outcome: closed.outcome }),
       failure_json: closed.failure === undefined ? null : JSON.stringify(closed.failure),
       updated_at: closed.at,
