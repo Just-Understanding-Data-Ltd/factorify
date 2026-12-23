@@ -17,17 +17,16 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 
 **By enforcement type**:
 
-- integration_test: 188
-- linter: 1
+- integration_test: 189
 
 **By subsystem**:
 
 - run-lifecycle: 7
 - cancellation: 3
 - timeouts: 1
-- signals: 5
+- signals: 7
 - approvals: 8
-- journal: 15
+- journal: 14
 - child-runs: 5
 - storage: 3
 - import: 5
@@ -54,7 +53,7 @@ The rules are written in `design/*.yml`. `pnpm docs:sync` makes these pages from
 - leaving: 3
 - waits: 6
 - rewind: 4
-- versions: 3
+- versions: 2
 - capabilities: 1
 - ending: 3
 - worker-queues: 14

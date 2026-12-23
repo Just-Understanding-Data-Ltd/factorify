@@ -201,7 +201,7 @@ describe("createWorker", () => {
     for (const [capabilities, offered] of [[[], ["agent"]], [["agent:claude"], ["agent", "agent:claude"]]] as const) {
       const { cp, stop, until } = await shift({ answers, options: { queues, capabilities } });
       expect(cp.sent("register")).toMatchObject([{ capabilities: offered }]);
-      await until(() => expect(cp.sent("claim")).toContainEqual({ available: offered }));
+      await until(() => expect(cp.sent("claim").at(-1)).toMatchObject({ available: offered }));
       await stop();
     }
   });

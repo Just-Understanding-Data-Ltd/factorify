@@ -14,7 +14,7 @@ import { resumeRun, spawnChildRun } from "../use-cases/runs";
 import { createSchedule, triggerSchedule } from "../use-cases/schedules";
 import { createWebhook, ingestWebhook } from "../use-cases/webhooks";
 
-// @spec INV-WF-023
+// @spec INV-DUR-006
 it("pins the factory's workflow on a run however it is created, over anything the caller supplies", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   const forged = { workflow: { name: "forged", version: 9 } };
@@ -119,7 +119,7 @@ describe("a factory that cannot run", () => {
   })));
 });
 
-// @spec INV-WF-023
+// @spec INV-DUR-006
 it("keeps a run on the version it was created with when its factory moves on, through a resume too", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest();
   yield* t.push("r1");
@@ -136,7 +136,7 @@ it("keeps a run on the version it was created with when its factory moves on, th
   t.close();
 })));
 
-// @spec INV-WF-023
+// @spec INV-DUR-006
 it("keeps the version through a retry and a rewind", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* openWorkflowTest(mergeFactorifyConfig({ retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 } }));
   yield* t.push("r1");

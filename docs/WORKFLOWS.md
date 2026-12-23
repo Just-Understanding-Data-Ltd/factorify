@@ -298,11 +298,13 @@ yield* sleep("cooldown", "3 hours");
 const reply = yield* waitForSignal("reply", Schema.Struct({ ok: Schema.Boolean }));
 ```
 
-A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. A signal that comes early is kept, but only a workflow that still waits for it sees it: when a run ends, a `signals_unused` event names those it never used. To stop a run, cancel it instead. Send a signal with:
+A waiting run holds no worker, and a restart does not lose the time that has passed. To give up after a while, race the two with `Effect.raceFirst`. A signal can have any name but `human_approval`, which a review is decided with. One that comes early is kept, but only a workflow that still waits for it sees it: when a run ends, a `signals_unused` event names those it never used. To stop a run, cancel it instead. Send a signal with:
 
 ```sh
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
 ```
+
+A value that does not fit the schema is refused, and the run waits on. One that was sent early is set aside when the run gets there. A check of your own, such as `Schema.makeFilter`, runs only in the workflow, so a value can still fail the run with `value_unreadable`. Resume it, and it waits for the signal again.
 
 A name is answered once, so number the names to hear several: `reply-1`, `reply-2`. When a run is sent back past a signal or a timer, the signal must be sent again and the timer starts over.
 

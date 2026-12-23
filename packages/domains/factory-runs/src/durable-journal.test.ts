@@ -15,7 +15,7 @@ const started = { runId: "r1", kind: "step", attempt: 1, workerId: "w1", at: AT 
 const value = (json: Schema.Json) => ({ ok: true, value: json }) as const;
 
 describe("durable journal results", () => {
-  // @spec INV-DUR-019
+  // @spec INV-WF-001
   it("keeps the first outcome when the same step is finished again, whatever the second one says", async () => {
     const { db } = openDurableWorkflowDb();
     const workflow = makeDurableWorkflow(db);
@@ -33,7 +33,7 @@ describe("durable journal results", () => {
     expect(journal.map((entry) => [entry.status, entry.finished_at])).toEqual([["completed", AT]]);
   });
 
-  // @spec INV-DUR-019
+  // @spec INV-WF-001
   it("has one live entry for a name, so a step cannot be started twice", () => {
     const { db } = openDurableWorkflowDb();
     startEntry(db, { ...started, name: "voice" });

@@ -137,7 +137,7 @@ export const WorkflowSignalSchema = Schema.Struct({
   run_id: Schema.String,
   stage_id: NullableText,
   signal_name: Schema.String,
-  status: Schema.Literals(["waiting", "delivered", "consumed", "timed_out"]),
+  status: Schema.Literals(["waiting", "delivered", "consumed", "refused", "timed_out"]),
   payload_json: Schema.String,
   sender: Schema.String,
   note: NullableText,

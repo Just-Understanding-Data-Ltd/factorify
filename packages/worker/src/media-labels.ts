@@ -1,8 +1,9 @@
 /** The size and length of a published picture, video or sound, which the workbench shows beside it. */
 import { resolve } from "node:path";
-import { probeSingleMediaFile, summarizeProbedItems } from "@factorify/application/control-plane/worker";
+import { MEDIA_PROBE_ENRICHER } from "@factorify/application/control-plane/worker";
 import type { Artifact } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
+import { probeSingleMediaFile, summarizeProbedItems } from "./media-probe";
 import type { WorkSite } from "./step-work";
 
 /** Labels are extra: a slow probe or control plane may not hold a step up for longer. */
@@ -17,7 +18,7 @@ export const labelMedia = ({ run, stageId, folder, client }: Pick<WorkSite, "run
       const items = [{ ...probed, filename: artifact.uri.slice(artifact.uri.lastIndexOf("/") + 1), step: stageId }];
       const summary = summarizeProbedItems(items);
       return client.upsertEnrichment(run.id, {
-        enricherId: "core-media-probe",
+        enricherId: MEDIA_PROBE_ENRICHER,
         artifactSha256: artifact.sha256,
         tags: [...summary.mediaKinds, ...summary.aspectRatios],
         itemsJson: JSON.stringify(items),

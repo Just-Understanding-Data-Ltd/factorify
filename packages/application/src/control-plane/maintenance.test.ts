@@ -217,4 +217,17 @@ describe("control-plane maintenance", () => {
     ]);
     await Effect.runPromise(db.close());
   });
+
+  // @spec INV-DUR-010
+  it("times out a hundred runs in one sweep, and the rest in the next", async () => {
+    const { db, deps } = await Effect.runPromise(openFactoryTestDeps());
+    for (let n = 0; n < 101; n += 1) insertRun(db, `run-${n}`, "queued", "2027-06-01T00:00:00.000Z");
+    db.raw.prepare(`UPDATE factory_runs SET execution_timeout_sec = 60`).run();
+    const timedOut = () => db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs WHERE status = 'timed_out'`).get()?.n;
+    await Effect.runPromise(sweepControlPlane(deps, new Date("2027-06-02T12:00:00.000Z")));
+    expect(timedOut()).toBe(100);
+    await Effect.runPromise(sweepControlPlane(deps, new Date("2027-06-02T12:00:30.000Z")));
+    expect(timedOut()).toBe(101);
+    await Effect.runPromise(db.close());
+  });
 });

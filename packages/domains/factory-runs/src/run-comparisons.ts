@@ -4,10 +4,11 @@
  * runs and decides nothing about them: what becomes of them is decided afterwards, through their reviews.
  */
 import { randomInt } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { type Effect, Option, Schema } from "effect";
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, not, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import { type Effect, Schema } from "effect";
 import { insertAnnotation } from "@domains/annotations";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, newId, refuse } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, inTransaction, isJsonObject, newId, refuse } from "@factorify/runtime";
 import {
   ArtifactSchema,
   type ComparedResult,
@@ -16,50 +17,25 @@ import {
   type ComparisonOutcome,
   type Contest,
   type Preference,
-  PreferenceSchema,
   type Remarks,
   type Side,
 } from "@factorify/sdk/protocol";
 import { runAiPassed } from "./control-plane-runs";
+import { type FactoryRunRow, findRunRow } from "./run-list";
 import { findRunUnderReview, type RunUnderReview, waitingGate } from "./run-reviews";
 import { isTerminalRunStatus, TERMINAL_RUN_STATUSES } from "./run-status";
-import { approvalGates, runComparisons } from "./schema";
+import { madeWith } from "./run-version-pin";
+import { approvalGates, factoryRuns, runComparisons } from "./schema";
 
 type ComparisonRow = typeof runComparisons.$inferSelect;
 
-const RunRows = Schema.Array(
-  Schema.Struct({
-    id: Schema.String,
-    factory_id: Schema.String,
-    arm_id: Schema.String,
-    title: Schema.String,
-    status: Schema.String,
-    input_sha256: Schema.String,
-    manifest_json: Schema.String,
-    rubric_score: Schema.NullOr(Schema.Number),
-    cost_millicents: Schema.Number,
-    human_verdict: Schema.NullOr(Schema.String),
-    created_at: Schema.String,
-  }),
-);
-type RunRow = (typeof RunRows.Type)[number];
-
-const findRun = (db: ControlPlaneSqlite, runId: string): RunRow | undefined =>
-  Schema.decodeUnknownSync(RunRows)(
-    db.all(sql`SELECT id, factory_id, arm_id, title, status, input_sha256, manifest_json, rubric_score, cost_millicents, human_verdict, created_at
-      FROM factory_runs WHERE id = ${runId}`),
-  )[0];
-
-/** What a run was made with: its arm's settings, and the version of its factory. */
-const decodeMadeWith = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ config: Schema.optional(Schema.JsonObject), factoryVersion: Schema.optional(Schema.String) })),
-);
-
 const findComparison = (db: ControlPlaneSqlite, id: string): ComparisonRow | undefined => db.select().from(runComparisons).where(eq(runComparisons.id, id)).get();
 
-/** SQL for "these two were put side by side", whichever side each was on. */
-const isPairOf = (one: ReturnType<typeof sql>, other: ReturnType<typeof sql>) =>
-  sql`((a_run_id = ${one} AND b_run_id = ${other}) OR (a_run_id = ${other} AND b_run_id = ${one}))`;
+/** Whether these two were put side by side, whichever side each was on. */
+const isPairOf = (one: string | typeof factoryRuns.id, other: string) => {
+  const { a_run_id: a, b_run_id: b } = runComparisons;
+  return or(and(eq(a, one), eq(b, other)), and(eq(a, other), eq(b, one)));
+};
 
 /** The comparison of two runs that waits for its answer, or a new one with the sides drawn by lot. */
 const openComparison = (
@@ -68,7 +44,7 @@ const openComparison = (
   at: string,
 ): { readonly id: string; readonly created: boolean } | ControlPlaneError => {
   if (runId === withRunId) return refuse("bad_request", `Run ${runId} cannot be compared with itself`);
-  const [one, other] = [findRun(db, runId), findRun(db, withRunId)];
+  const [one, other] = [findRunRow(db, runId), findRunRow(db, withRunId)];
   if (!one || !other) return refuse("not_found", `Run ${one ? withRunId : runId} not found`);
   if (one.factory_id !== other.factory_id) return refuse("bad_request", `Run ${runId} belongs to factory ${one.factory_id} and run ${withRunId} to ${other.factory_id}. Compare two runs of one factory`);
   const unfinished = [one, other].find(({ status }) => !isTerminalRunStatus(status) && status !== "waiting-human-review");
@@ -76,7 +52,7 @@ const openComparison = (
   const waits = db
     .select()
     .from(runComparisons)
-    .where(and(isNull(runComparisons.better), isPairOf(sql`${runId}`, sql`${withRunId}`)))
+    .where(and(isNull(runComparisons.better), isPairOf(runId, withRunId)))
     .get();
   if (waits) return { id: waits.id, created: false };
   const id = newId("cmp");
@@ -86,14 +62,13 @@ const openComparison = (
 };
 
 const isArtifact = Schema.is(ArtifactSchema);
-const isObject = Schema.is(Schema.JsonObject);
 
 /** A value without what names a file or the run it is from; nothing when there is no more to it. */
 const unmarked = (value: Schema.Json, runId: string): ReadonlyArray<Schema.Json> => {
   if (typeof value === "string") return /^(file|r2):\/\//.test(value) ? [] : [value.replaceAll(runId, "…")];
   if (typeof value !== "object" || value === null) return value === null ? [] : [value];
   if (isArtifact(value)) return [];
-  if (!isObject(value)) {
+  if (!isJsonObject(value)) {
     const items = Object.values(value).flatMap((item) => unmarked(item, runId));
     return items.length > 0 ? [items] : [];
   }
@@ -119,18 +94,18 @@ const resultOn = (comparisonId: string, side: Side, { main, run, show, steps }: 
 /** Where two values are the same, and each place where they are not. */
 const weigh = (name: string, a: Schema.Json, b: Schema.Json): { readonly same: ReadonlyArray<Schema.Json>; readonly differences: ComparisonOutcome["differences"] } => {
   if (JSON.stringify(a) === JSON.stringify(b)) return { same: [a], differences: [] };
-  if (!isObject(a) || !isObject(b)) return { same: [], differences: [{ name, a, b }] };
+  if (!isJsonObject(a) || !isJsonObject(b)) return { same: [], differences: [{ name, a, b }] };
   const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].map((key) => ({ key, ...weigh(`${name}.${key}`, a[key] ?? null, b[key] ?? null) }));
   const same = fields.flatMap(({ key, same: values }) => values.map((value) => [key, value] as const));
   return { same: same.length > 0 ? [Object.fromEntries(same)] : [], differences: fields.flatMap(({ differences }) => differences) };
 };
 
-const comparedRun = (db: ControlPlaneSqlite, run: RunRow): ComparedRun => ({
+const comparedRun = (db: ControlPlaneSqlite, run: FactoryRunRow): ComparedRun => ({
   id: run.id,
   status: run.status,
   ended: isTerminalRunStatus(run.status),
   armId: run.arm_id,
-  version: Option.getOrUndefined(decodeMadeWith(run.manifest_json))?.factoryVersion ?? null,
+  version: madeWith(run.manifest_json).version,
   score: run.rubric_score,
   costMillicents: run.cost_millicents,
   createdAt: run.created_at,
@@ -138,26 +113,38 @@ const comparedRun = (db: ControlPlaneSqlite, run: RunRow): ComparedRun => ({
   verdict: run.human_verdict,
 });
 
-/** SQL for "nobody has judged this run yet, and somebody can": it waits for a person, or passed without one. */
-const TO_JUDGE = sql`((r.status = 'passed' AND r.human_verdict IS NULL)
-  OR EXISTS (SELECT 1 FROM ${approvalGates} WHERE ${approvalGates.run_id} = r.id AND ${approvalGates.status} = 'pending'))`;
+/** A run that passed and that nobody has judged. */
+const PASSED_UNJUDGED = sql`(${eq(factoryRuns.status, "passed")} AND ${isNull(factoryRuns.human_verdict)})`;
 
-const CountRows = Schema.Array(Schema.Struct({ n: Schema.Number }));
-const countOf = (db: ControlPlaneSqlite, condition: ReturnType<typeof sql>): number =>
-  Schema.decodeUnknownSync(CountRows)(db.all(sql`SELECT COUNT(*) AS n FROM factory_runs r WHERE ${condition}`))[0]?.n ?? 0;
+/** A run that waits for a person, at the review `gateId` or at any. */
+const waitsForReview = (db: ControlPlaneSqlite, gateId?: string): SQL =>
+  exists(
+    db
+      .select({ id: approvalGates.id })
+      .from(approvalGates)
+      .where(and(eq(approvalGates.run_id, factoryRuns.id), eq(approvalGates.status, "pending"), gateId === undefined ? undefined : eq(approvalGates.gate_id, gateId))),
+  );
+
+const countRuns = (db: ControlPlaneSqlite, ...conditions: ReadonlyArray<SQL | undefined>): number =>
+  db.select({ n: count() }).from(factoryRuns).where(and(...conditions)).get()?.n ?? 0;
 
 /** Which side was which run, what each was made with and what the reviewer said; null until they have answered. */
-const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at }: ComparisonRow, a: RunRow, b: RunRow, asked: ComparisonOutcome["differences"]): ComparisonOutcome | null => {
+const outcomeOf = (db: ControlPlaneSqlite, { better, reviewer, answered_at }: ComparisonRow, a: FactoryRunRow, b: FactoryRunRow, asked: ComparisonOutcome["differences"]): ComparisonOutcome | null => {
   if (better === null || reviewer === null || answered_at === null) return null;
-  const settingsOf = ({ manifest_json }: RunRow) => Option.getOrUndefined(decodeMadeWith(manifest_json))?.config ?? {};
   return {
     better,
     reviewer,
     answeredAt: answered_at,
     a: comparedRun(db, a),
     b: comparedRun(db, b),
-    differences: [...asked, ...weigh("settings", settingsOf(a), settingsOf(b)).differences],
-    toJudge: countOf(db, sql`r.factory_id = ${a.factory_id} AND r.title IN (${a.title}, ${b.title}) AND r.id NOT IN (${a.id}, ${b.id}) AND ${TO_JUDGE}`),
+    differences: [...asked, ...weigh("settings", madeWith(a.manifest_json).settings, madeWith(b.manifest_json).settings).differences],
+    toJudge: countRuns(
+      db,
+      eq(factoryRuns.factory_id, a.factory_id),
+      inArray(factoryRuns.title, [a.title, b.title]),
+      notInArray(factoryRuns.id, [a.id, b.id]),
+      or(PASSED_UNJUDGED, waitsForReview(db)),
+    ),
   };
 };
 
@@ -167,7 +154,7 @@ export type ComparedRuns = Omit<Comparison, "settings">;
 const readComparison = (db: ControlPlaneSqlite, id: string): ComparedRuns | undefined => {
   const row = findComparison(db, id);
   const [a, b] = row ? [findRunUnderReview(db, row.a_run_id), findRunUnderReview(db, row.b_run_id)] : [];
-  const [runA, runB] = row ? [findRun(db, row.a_run_id), findRun(db, row.b_run_id)] : [];
+  const [runA, runB] = row ? [findRunRow(db, row.a_run_id), findRunRow(db, row.b_run_id)] : [];
   if (!row || !a || !b || !runA || !runB) return undefined;
   const asked = weigh("input", a.run.input, b.run.input);
   return {
@@ -229,24 +216,26 @@ export interface OtherResults {
   readonly stillMaking: number;
 }
 
-const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
-
 const findOthers = (db: ControlPlaneSqlite, runId: string): OtherResults => {
-  const run = findRun(db, runId);
+  const run = findRunRow(db, runId);
   if (!run) return { compareWith: null, stillMaking: 0 };
   const gate = waitingGate(db, runId);
-  const atSamePoint = gate
-    ? sql`EXISTS (SELECT 1 FROM ${approvalGates} WHERE ${approvalGates.run_id} = r.id AND ${approvalGates.status} = 'pending' AND ${approvalGates.gate_id} = ${gate.gate_id})`
-    : run.status === "passed" && run.human_verdict === null
-      ? sql`(r.status = 'passed' AND r.human_verdict IS NULL)`
-      : sql`0`;
-  const ofTitle = sql`r.factory_id = ${run.factory_id} AND r.title = ${run.title} AND r.id <> ${runId}`;
-  const compared = sql`EXISTS (SELECT 1 FROM ${runComparisons} WHERE better IS NOT NULL AND ${isPairOf(sql`r.id`, sql`${runId}`)})`;
-  const [partner] = Schema.decodeUnknownSync(IdRows)(
-    db.all(sql`SELECT r.id FROM factory_runs r WHERE ${ofTitle} AND ${atSamePoint} AND NOT ${compared}
-      ORDER BY r.input_sha256 = ${run.input_sha256} DESC, r.created_at, r.id LIMIT 1`),
-  );
-  return { compareWith: partner?.id ?? null, stillMaking: countOf(db, sql`${ofTitle} AND r.status NOT IN ${TERMINAL_RUN_STATUSES} AND NOT ${atSamePoint}`) };
+  // Neither waits nor passed unjudged: nothing is at the same point.
+  const atSamePoint = gate ? waitsForReview(db, gate.gate_id) : run.status === "passed" && run.human_verdict === null ? PASSED_UNJUDGED : sql`0`;
+  const ofTitle = and(eq(factoryRuns.factory_id, run.factory_id), eq(factoryRuns.title, run.title), ne(factoryRuns.id, runId));
+  const compared = db
+    .select({ id: runComparisons.id })
+    .from(runComparisons)
+    .where(and(isNotNull(runComparisons.better), isPairOf(factoryRuns.id, runId)));
+  const partner = db
+    .select({ id: factoryRuns.id })
+    .from(factoryRuns)
+    .where(and(ofTitle, atSamePoint, not(exists(compared))))
+    // One that was given the same input comes first.
+    .orderBy(desc(eq(factoryRuns.input_sha256, run.input_sha256)), asc(factoryRuns.created_at), asc(factoryRuns.id))
+    .limit(1)
+    .get();
+  return { compareWith: partner?.id ?? null, stillMaking: countRuns(db, ofTitle, notInArray(factoryRuns.status, [...TERMINAL_RUN_STATUSES]), not(atSamePoint)) };
 };
 
 /**
@@ -265,28 +254,29 @@ export const chanceOf = (wins: number, losses: number): number => {
   return Math.min(1, 2 * tail);
 };
 
-const MetRows = Schema.Array(
-  Schema.Struct({
-    factory_id: Schema.String,
-    better: PreferenceSchema,
-    a_arm: Schema.String,
-    b_arm: Schema.String,
-    a_version: Schema.NullOr(Schema.String),
-    b_version: Schema.NullOr(Schema.String),
-  }),
-);
+/** The version of its factory that a run was made with, or "" when it does not say. */
+const versionIn = (manifestJson: SQLWrapper) => sql`COALESCE(json_extract(${manifestJson}, '$.factoryVersion'), '')`.mapWith(String);
 
 const countContests = (db: ControlPlaneSqlite, factoryId: string | undefined): ReadonlyArray<Contest> => {
-  const met = Schema.decodeUnknownSync(MetRows)(
-    db.all(sql`SELECT c.factory_id, c.better, a.arm_id AS a_arm, b.arm_id AS b_arm,
-        json_extract(a.manifest_json, '$.factoryVersion') AS a_version, json_extract(b.manifest_json, '$.factoryVersion') AS b_version
-      FROM run_comparisons c JOIN factory_runs a ON a.id = c.a_run_id JOIN factory_runs b ON b.id = c.b_run_id
-      WHERE c.better IS NOT NULL AND ${factoryId === undefined ? sql`1` : sql`c.factory_id = ${factoryId}`}`),
-  );
+  const [runA, runB] = [alias(factoryRuns, "a"), alias(factoryRuns, "b")];
+  const met = db
+    .select({
+      factory_id: runComparisons.factory_id,
+      better: runComparisons.better,
+      a_arm: runA.arm_id,
+      b_arm: runB.arm_id,
+      a_version: versionIn(runA.manifest_json),
+      b_version: versionIn(runB.manifest_json),
+    })
+    .from(runComparisons)
+    .innerJoin(runA, eq(runA.id, runComparisons.a_run_id))
+    .innerJoin(runB, eq(runB.id, runComparisons.b_run_id))
+    .where(and(isNotNull(runComparisons.better), factoryId === undefined ? undefined : eq(runComparisons.factory_id, factoryId)))
+    .all();
   const contests = new Map<string, Omit<Contest, "chance">>();
   for (const { factory_id, better, a_arm, b_arm, a_version, b_version } of met) {
     for (const [by, a, b] of [["arm", a_arm, b_arm], ["version", a_version, b_version]] as const) {
-      if (a === null || b === null || a === b) continue;
+      if (a === "" || b === "" || a === b) continue;
       const [one, other] = a < b ? [a, b] : [b, a];
       const key = JSON.stringify([factory_id, by, one, other]);
       const count = contests.get(key) ?? { factoryId: factory_id, by, one, other, oneBetter: 0, otherBetter: 0, same: 0 };

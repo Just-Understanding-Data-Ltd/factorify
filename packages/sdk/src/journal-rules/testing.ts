@@ -6,7 +6,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "../memory-run";
-import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
+import { acceptedBy, type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, type OpenRun, VALUE_UNREADABLE } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
 import { humanReview } from "../wait";
@@ -20,13 +20,14 @@ export interface JournalTrial {
   readonly handBack: Effect.Effect<void>;
   readonly status: Effect.Effect<MemoryRunStatus>;
   readonly passTime: (ms: number) => Effect.Effect<void>;
-  readonly signal: (name: string, value: string) => Effect.Effect<void>;
+  /** Send a signal. False when it was refused, because it does not fit what the run waits for. */
+  readonly signal: (name: string, value: Schema.Json) => Effect.Effect<boolean>;
   /** End a child run that the workflow asked for, with what it produced. */
   readonly finishChild: (name: string, value: string) => Effect.Effect<void>;
   /** Approve a review that the run was put down for, as "ann". */
   readonly approve: (review: string) => Effect.Effect<void>;
-  /** Answer a review that the run was put down for by sending the run back. */
-  readonly sendBack: (review: string, to: string, note: string) => Effect.Effect<void>;
+  /** Answer a review that the run was put down for by sending the run back. False when it cannot go back there. */
+  readonly sendBack: (review: string, to: string, note: string) => Effect.Effect<boolean>;
   /** Run an ended run again, naming no step. */
   readonly rerun: Effect.Effect<void>;
   readonly requestCancel: Effect.Effect<void>;
@@ -55,7 +56,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       handBack: Effect.sync(memory.handBack),
       status: Effect.sync(memory.status),
       passTime: (ms) => Effect.sync(() => memory.passTime(ms)),
-      signal: (name, value) => Effect.sync(() => memory.signal(name, value)),
+      signal: (name, value) => Effect.sync(() => memory.signal(name, value) === undefined),
       finishChild: answer,
       approve: (review) => answer(review, { by: "ann", automatic: false }),
       sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
@@ -460,6 +461,66 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* other.askWait(signal("go"));
       yield* other.finish({ outcome: ok() });
       same(yield* fine.unusedSignals, [], "when it used them all");
+    }),
+  },
+  {
+    rule: "a signal that does not fit what its wait accepts is refused, or set aside when it came early",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      const accepts = acceptedBy(Schema.Struct({ pages: Schema.Number }));
+      same(yield* trial.signal("early", { pages: "ten" }), true);
+      same(yield* trial.signal("early", { pages: 10 }), true);
+      same(yield* run.askWait({ ...signal("early"), accepts }), { state: "ready", outcome: ok({ pages: 10 }) });
+      yield* trial.signal("early-too", {});
+      for (const name of ["early-too", "go"]) same(yield* run.askWait({ ...signal(name), accepts }), { state: "waiting" }, name);
+      yield* waitFor(run, "go");
+      same(yield* trial.signal("go", { pages: null }), false);
+      same(yield* trial.status, "waiting");
+      same(yield* trial.signal("go", { pages: 3, more: true }), true);
+      same(yield* trial.status, "queued");
+      same(yield* (yield* trial.claim).askWait({ ...signal("go"), accepts }), { state: "ready", outcome: ok({ pages: 3, more: true }) });
+    }),
+  },
+  {
+    rule: "a run that failed because a signal could not be read waits for that signal again when it is run again",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* done(run, "write");
+      for (const name of ["first", "go"]) {
+        yield* trial.signal(name, 7);
+        yield* run.askWait(signal(name));
+      }
+      yield* run.finish({ outcome: { ok: false, error: { signature: VALUE_UNREADABLE, message: "It is no text", step: "go" } } });
+      yield* trial.rerun;
+      const again = yield* trial.claim;
+      same(namesIn(yield* again.open), ["write", "first"]);
+      same(yield* again.askWait(signal("go")), { state: "waiting" });
+    }),
+  },
+  {
+    rule: "a reviewer sends the run back only to what has finished and still stands, and not to a note",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* done(run, "write");
+      yield* start(run, "clip");
+      yield* done(run, noteName("clip", "job"));
+      yield* run.askWait(signal("go"));
+      yield* putDown(run, "ok");
+      for (const to of ["ok", "go", "clip", noteName("clip", "job"), "nothing"]) same(yield* trial.sendBack("ok", to, "again"), false, to);
+      same(yield* trial.status, "waiting");
+      same(yield* trial.sendBack("ok", "write", "again"), true);
+      same(yield* trial.status, "queued");
+    }),
+  },
+  {
+    rule: "a signal may not have the name that a reviewer's decision is sent under",
+    check: Effect.fnUntraced(function* (open, same) {
+      const run = yield* (yield* open()).claim;
+      same(yield* refusal(run.askWait(signal("human_approval"))), "refused");
+      same(yield* run.askWait(review("human_approval")), { state: "waiting" });
     }),
   },
   {

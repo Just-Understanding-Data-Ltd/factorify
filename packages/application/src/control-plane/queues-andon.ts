@@ -8,17 +8,18 @@ import { clearQueueFailures, countQueueFailure, ensureIntakeQueue } from "@domai
 import {
   appendFactoryEvent,
   attemptsUsed,
+  attemptStartedAt,
   factoryRefusal,
   recordRunSpend,
   insertQueuedRootRun,
   CLEAR_RUN_LEASE,
   closeAttempt,
+  closeRunScope,
   computeTopicHash,
   findCompletingRun,
   findRunInput,
   findTwin,
   twinRefusal,
-  finishCancelRequest,
   inputFinder,
   isSafeRunId,
   leaseFence,
@@ -32,6 +33,7 @@ import {
   SAFE_RUN_ID_RULE,
   sha256Hex,
   spawnChildRun,
+  type SpawnedChildRun,
   transitionRun,
 } from "@domains/factory-runs";
 import { newId, parseJsonObject } from "@factorify/runtime";
@@ -283,18 +285,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     spawnChildWorkflow: (
       parentRunId: string,
       input: ChildWorkflowSpawnInput,
-    ): Effect.Effect<
-      {
-        readonly childRunId: string;
-        readonly parentRunId: string;
-        readonly parentStageId: string;
-        readonly rootRunId: string;
-        readonly depth: number;
-        readonly activityId: string;
-        readonly status: string;
-      },
-      ControlPlaneError
-    > =>
+    ): Effect.Effect<SpawnedChildRun, ControlPlaneError> =>
       Effect.gen(function* () {
         if (input.runId !== undefined && !isSafeRunId(input.runId)) {
           return yield* new ControlPlaneError({
@@ -320,6 +311,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         /** What the run's workflow returned, for a parent workflow that waits on this run; absent when it did not finish. */
         readonly value?: Schema.Json | undefined;
         readonly signalsGivenUp?: ReadonlyArray<string> | undefined;
+        /** What failed the run's workflow, by its name. */
+        readonly errorStep?: string | undefined;
       },
     ): Effect.Effect<{ readonly status: string; readonly andonTriggered: boolean }, ControlPlaneError> =>
       Effect.gen(function* () {
@@ -393,7 +386,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             // For a child run, what its parent's child_workflow activity records once the run ends.
             childResult: {
               value: options?.value,
-              durationMs: input.durationMs,
               outputJson: JSON.stringify({ artifactUri: input.artifactUri ?? null, rubricScore: score }),
               failureJson: JSON.stringify({
                 signature: input.errorSignature ?? "error",
@@ -406,7 +398,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               // The attempt's outcome, and for a failure what failed and whether it may be retried.
               detail: {
                 outcome: isReleased ? "released" : nextStatus === "queued" ? "requeued" : nextStatus,
-                durationMs: input.durationMs,
+                // A workflow's own end does not say how long its attempt took.
+                durationMs: input.durationMs || Date.parse(ts) - Date.parse(attemptStartedAt(deps.db.orm, input.runId, input.attempt) ?? ts),
                 costMillicents: input.costMillicents ?? 0,
                 artifactSha256: input.artifactSha256 ?? null,
                 errorSignature: input.errorSignature ?? null,
@@ -446,7 +439,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             outcome: isReleased ? "released" : nextStatus === "queued" ? "retried" : nextStatus,
             failure:
               retryAt !== null || nextStatus === "failed"
-                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage }
+                ? { errorSignature: input.errorSignature, errorMessage: input.errorMessage, errorStep: options?.errorStep }
                 : undefined,
             actor: `worker:${workerId}`,
             at: ts,
@@ -454,7 +447,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           // The workflow ran to its end, so no step will read what an operator wrote. One that failed may still, when it is resumed.
           if (options?.value !== undefined) closeWaitingMessages(deps.db.orm, input.runId, ts);
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
-          if (cancelRequest !== undefined) finishCancelRequest(deps.db.orm, input.runId, ts);
+          if (cancelRequest !== undefined) closeRunScope(deps.db.orm, input.runId, ts);
 
           recordArmTrial(deps.db.orm, { factoryId: run.factory_id, armId: run.arm_id, armReward, passed: nextStatus === "passed", at: ts });
 

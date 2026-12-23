@@ -88,7 +88,7 @@ describe("branches that cannot go on", () => {
         expect(finished(memory)).toEqual(["paid"]);
         // No attempts are left the second time, so the failure is kept and fails the workflow.
         expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "failed" });
-        expect(memory.outcome()).toEqual({ ok: false, error: { signature: "broke", message: "flaky broke" } });
+        expect(memory.outcome()).toEqual({ ok: false, error: { signature: "broke", message: "flaky broke", step: "flaky" } });
         expect(lines).toEqual(["start paid", "end paid"]);
       }),
     ));
@@ -521,7 +521,7 @@ describe("failures", () => {
         expect(yield* failureOf(workflow("w", options, () => Effect.succeed(boom())))).toMatchObject({ signature: "defect" });
         expect(yield* failureOf(workflow("w", options, () => step("s", Effect.sync(boom))))).toMatchObject({ signature: "defect" });
         expect(yield* failureOf(workflow("w", options, () => new NoFunds({ message: "empty" })))).toEqual({ signature: "NoFunds", message: "empty" });
-        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.fail("plain text"))))).toEqual({ signature: "failed", message: "plain text" });
+        expect(yield* failureOf(workflow("w", options, () => step("s", Effect.fail("plain text"))))).toEqual({ signature: "failed", message: "plain text", step: "s" });
         expect(yield* failureOf(workflow("w", options, () => twice))).toEqual({
           signature: "workflow_mistake",
           message: 'Two things in this run are named "draft". Number the ones in a loop, like "draft-1"',

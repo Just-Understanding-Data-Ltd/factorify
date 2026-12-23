@@ -9,10 +9,9 @@ import { WORKER_LOST } from "@factorify/sdk/protocol";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { nextNotBefore, type RetryPolicy } from "./retry-policy";
 import { closeAttempt } from "./run-attempts";
-import { finishCancelRequest } from "./run-cancellation";
 import { finishEntry, stepsUnderWay } from "./run-entries";
 import { attemptsUsed } from "./run-progress";
-import { pendingCancelRequest } from "./run-scope";
+import { closeRunScope, pendingCancelRequest } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionRun } from "./run-state-machine";
 import { factoryRuns } from "./schema";
 
@@ -135,7 +134,7 @@ export const releaseRuns = (
       // Closed before the cancelled run's scope, which would otherwise cancel the record without its outcome.
       closeAttempt(db, { ...run, runId, workerId, outcome, actor, at }),
     );
-    if (outcome === "cancelled") finishCancelRequest(db, runId, at);
+    if (outcome === "cancelled") closeRunScope(db, runId, at);
   }
   return { requeued: counts.requeued + counts.released, deadLettered: counts.dead_lettered, cancelled: counts.cancelled, events };
 };

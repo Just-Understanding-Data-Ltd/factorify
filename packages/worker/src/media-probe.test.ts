@@ -7,7 +7,6 @@ import {
   classifyAspectRatio,
   parseFfprobeJson,
   probeImageBuffer,
-  probeMediaItems,
   probeSingleMediaFile,
   summarizeProbedItems,
 } from "./media-probe";
@@ -77,7 +76,7 @@ describe("Array-First Generic Media Probe (ffprobe + Image Header + Slideshow Ar
 
     expect(probeImageBuffer(makePngHeader(1080, 1350))?.width).toBe(1080);
 
-    const items = await Effect.runPromise(probeMediaItems([s1, s2, s3]));
+    const items = await Effect.runPromise(Effect.forEach([s1, s2, s3], probeSingleMediaFile));
     expect(items.length).toBe(3);
     expect(items[0]?.aspectRatioCategory).toBe("4:5");
     expect(items[2]?.aspectRatioCategory).toBe("9:16");

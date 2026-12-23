@@ -4,7 +4,7 @@
  * asks for whatever it waits on, and lets go of the run or finishes it. Every call is one
  * transaction that first checks the lease, so an attempt that lost it can change nothing.
  */
-import { Cause, Effect, Option, Schema } from "effect";
+import { Cause, Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
 import { evaluateApprovalGate } from "@domains/factories";
 import {
@@ -28,12 +28,13 @@ import {
   lastSentBack,
   lastVerdict,
   liveEntries,
+  madeWith,
   markAwaited,
   noteRetry,
   openReviewGate,
   pendingCancelRequest,
   pinnedWorkflow,
-  recordAutoApproval,
+  recordDecidedGate,
   recordDivergence,
   recordRunScore,
   recordRunSpend,
@@ -62,6 +63,7 @@ import {
   type FinishRunReply,
   type FinishStepInput,
   type FinishStepReply,
+  HUMAN_APPROVAL_SIGNAL,
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
@@ -88,9 +90,6 @@ import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../use-case";
-
-/** The arm's settings, which a run is created with. */
-const decodeArm = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ config: Schema.JsonObject })));
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -156,7 +155,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         workflow: run.workflow,
         title: run.title,
         input: runInput(run.manifest_json),
-        arm: Option.match(decodeArm(run.manifest_json), { onNone: () => ({}), onSome: ({ config }) => config }),
+        arm: madeWith(run.manifest_json).settings,
         ...(run.criteria_json === null ? {} : { rubric: run.criteria_json }),
         passMark: factoryPassMark(orm, run.factory_id),
         finished: finishedEntries(liveEntries(orm, run.runId)).map(({ row, outcome }) => ({ name: row.activity_name, kind: row.kind, outcome })),
@@ -338,7 +337,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   };
 
   /** Start a wait: set the timer, start the child run, or let the factory's rule approve the review. */
-  const startWait = (run: LeasedRun, workerId: string, wait: Wait, at: string): { readonly child?: SpawnedChildRun } | ControlPlaneError => {
+  const startWait = (
+    run: LeasedRun,
+    workerId: string,
+    wait: Wait,
+    at: string,
+  ): { readonly child?: SpawnedChildRun; readonly events?: ReadonlyArray<FactoryEventEnvelope> } | ControlPlaneError => {
     const { runId, attempt } = run;
     const full = journalFull(runId);
     if (full) return full;
@@ -348,8 +352,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         const row = startEntry(orm, entry);
         const gate = judgeReview(run);
         if (gate.action === "auto_approved") {
-          recordAutoApproval(orm, { runId, factoryId: run.factory_id, gateId: wait.name, reason: gate.reason, at });
-          finishEntry(orm, row, { outcome: { ok: true, value: { by: "system:auto_approve", note: gate.reason, automatic: true } }, at });
+          const said = { by: "system:auto_approve", note: gate.reason };
+          recordDecidedGate(orm, { runId, factoryId: run.factory_id, gateId: wait.name, decision: "approved", ...said, at });
+          finishEntry(orm, row, { outcome: { ok: true, value: { ...said, automatic: true } }, at });
         }
         return {};
       }
@@ -361,9 +366,11 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         return {};
       }
       case "signal": {
+        if (wait.name === HUMAN_APPROVAL_SIGNAL) return refuse("bad_request", `"${wait.name}" is how a review is decided. Give the signal another name`);
         const row = startEntry(orm, entry);
-        if (!takeBufferedSignal(orm, row, at)) registerSignalWaiter(orm, row, at);
-        return {};
+        const { taken, events } = takeBufferedSignal(orm, row, at);
+        if (!taken) registerSignalWaiter(orm, row, at);
+        return { events };
       }
       case "child": {
         // A child of its own for each start, so a step that is done again does not get the old child back.
@@ -392,12 +399,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     }
   };
 
-  /** A wait's outcome, once it has one. A timer may be due, or a signal have come, since it was last looked at. */
+  /** A wait's outcome, once it has one. A timer may be due since it was last looked at. */
   const readWait = (row: RunEntryRow, at: string): EntryOutcome | undefined => {
     const outcome = entryOutcome(row);
     if (outcome) return outcome;
-    if (row.kind === "timer") finishDueTimers(orm, row.run_id, at);
-    if (row.kind === "signal") takeBufferedSignal(orm, row, at);
+    if (row.kind !== "timer") return undefined;
+    finishDueTimers(orm, row.run_id, at);
     const now = findEntry(orm, row.run_id, row.activity_name);
     return now && entryOutcome(now);
   };
@@ -405,10 +412,10 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   const askWait = (workerId: string, input: AskWaitInput): Effect.Effect<AskWaitReply, ControlPlaneError> =>
     Effect.gen(function* () {
       const { runId, wait, insteadOf } = input;
-      const { reply, child, diverged } = yield* leased(
+      const { reply, child, events = [] } = yield* leased(
         workerId,
         input,
-        (run, at): { readonly reply: AskWaitReply; readonly child?: SpawnedChildRun | undefined; readonly diverged?: FactoryEventEnvelope | undefined } | ControlPlaneError => {
+        (run, at): { readonly reply: AskWaitReply; readonly child?: SpawnedChildRun; readonly events?: ReadonlyArray<FactoryEventEnvelope> } | ControlPlaneError => {
           if (pendingCancelRequest(orm, runId) !== undefined) return { reply: { state: "cancelled" } };
           const asked = findEntry(orm, runId, wait.name);
           if (asked && asked.kind !== wait.kind) return refuse("bad_request", `"${wait.name}" is already a ${asked.kind} in run "${runId}"`);
@@ -417,10 +424,10 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           const row = asked ?? findEntry(orm, runId, wait.name);
           const outcome = row && readWait(row, at);
           const diverged = asked ? undefined : recordDivergence(orm, run, { name: wait.name, insteadOf, workerId, at });
-          return { reply: outcome ? { state: "ready", outcome } : { state: "waiting" }, child: started.child, diverged };
+          return { ...started, events: [...(started.events ?? []), ...(diverged ? [diverged] : [])], reply: outcome ? { state: "ready", outcome } : { state: "waiting" } };
         },
       );
-      if (diverged) deps.instrumentation.announce(diverged);
+      for (const event of events) deps.instrumentation.announce(event);
       if (child && wait.kind === "child") yield* announceChildSpawn(deps, child, wait.factoryId);
       return reply;
     });
@@ -565,7 +572,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             : {}),
           ...(failure ? { errorSignature: failure.signature, errorMessage: failure.message } : {}),
         },
-        { signalsGivenUp: input.signalsGivenUp, ...(outcome.ok ? { value: outcome.value } : {}) },
+        { signalsGivenUp: input.signalsGivenUp, ...(outcome.ok ? { value: outcome.value } : { errorStep: outcome.error.step }) },
       );
       return { status };
     });

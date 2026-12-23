@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { settleRunVerdict } from "./control-plane-runs";
+import { endedAttempts, openAttempt } from "./run-attempts";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { makeRunHierarchy, spawnChildRun, type ChildRunSpawn, type ChildRunSpawnResult } from "./run-hierarchy";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
@@ -145,6 +145,22 @@ describe("idempotent child spawn", () => {
     expect(counts(raw)).toEqual(after);
   });
 
+  // @spec INV-DUR-024, INV-DUR-023
+  it("answers a repeated spawn after the parent has ended, and refuses a new child", () => {
+    const { raw, db } = openDb();
+    seedParent(raw, { id: "run_p" });
+    const named = childOf(spawn(db, spawnOf({ runId: "run_child" })));
+    const unnamed = childOf(spawn(db, spawnOf({ title: "Unnamed" })));
+    const before = counts(raw);
+    for (const status of TERMINAL_RUN_STATUSES) {
+      putIn(raw, "run_p", status);
+      expect(spawn(db, spawnOf({ runId: "run_child" })), status).toEqual({ ok: true, created: false, child: named });
+      expect(spawn(db, spawnOf({ title: "Unnamed" })), status).toEqual({ ok: true, created: false, child: unnamed });
+      expect(refusal(spawn(db, spawnOf({ runId: "run_other" }))), status).toBe("conflict");
+    }
+    expect(counts(raw)).toEqual(before);
+  });
+
   // @spec INV-DUR-024
   it("returns the existing child when a spawn without runId repeats the parent, parent stage and input", () => {
     const { raw, db } = openDb();
@@ -220,6 +236,7 @@ const putIn = (raw: DatabaseSync, runId: string, status: string): void => {
 const ChildActivityRow = Schema.Struct({
   status: Schema.String,
   completed_at: Schema.NullOr(Schema.String),
+  duration_ms: Schema.NullOr(Schema.Number),
   output_json: Schema.NullOr(Schema.String),
   failure_json: Schema.NullOr(Schema.String),
 });
@@ -228,7 +245,7 @@ const activityOf = (raw: DatabaseSync, childRunId: string) =>
   Schema.decodeUnknownSync(ChildActivityRow)(
     raw
       .prepare(
-        `SELECT status, completed_at, output_json, failure_json FROM run_activities
+        `SELECT status, completed_at, duration_ms, output_json, failure_json FROM run_activities
          WHERE child_run_id = ? AND activity_kind = 'child_workflow'`,
       )
       .get(childRunId),
@@ -245,8 +262,8 @@ const policyOf = (raw: DatabaseSync, runId: string) =>
 const complete = (db: TestDb, runId: string, to: "passed" | "failed", kind: "complete" | "dead_letter" = "complete") =>
   transitionRun(db, { runId, from: ["running"], to, kind, actor: "worker:w1", at: CLOSED_AT });
 
-const verdict = (db: TestDb, runId: string, status: "rejected") =>
-  settleRunVerdict(db, { id: runId, status, humanVerdict: status, currentStage: null, reviewer: "alice" }, CLOSED_AT);
+const reject = (db: TestDb, runId: string) =>
+  transitionRun(db, { runId, from: ["waiting-human-review"], to: "rejected", kind: "approval", actor: "alice", at: CLOSED_AT });
 
 /** Give `runId` a one-day execution timeout and sweep at CLOSED_AT: only it has one, so only it times out. */
 const timeOut = (db: TestDb, runId: string) => {
@@ -264,7 +281,7 @@ const TERMINAL_PATHS: ReadonlyArray<{
   { path: "worker completion (passed)", from: "running", status: "passed", end: (db, id) => complete(db, id, "passed") },
   { path: "worker completion (failed)", from: "running", status: "failed", end: (db, id) => complete(db, id, "failed") },
   { path: "dead-letter", from: "running", status: "failed", end: (db, id) => complete(db, id, "failed", "dead_letter") },
-  { path: "rejection", from: "waiting-human-review", status: "rejected", end: (db, id) => verdict(db, id, "rejected") },
+  { path: "rejection", from: "waiting-human-review", status: "rejected", end: (db, id) => reject(db, id) },
   {
     path: "cancel",
     from: "queued",
@@ -329,12 +346,14 @@ describe("child settlement", () => {
       kind: "complete",
       actor: "worker:w1",
       at: CLOSED_AT,
-      childResult: { outputJson: '{"artifactUri":"r2://out.mp4"}', durationMs: 42 },
+      childResult: { outputJson: '{"artifactUri":"r2://out.mp4"}' },
     });
     const settled = activityOf(raw, child.childRunId);
     expect(settled).toEqual({
       status: "completed",
       completed_at: CLOSED_AT,
+      // From when the child was asked for, its time in the queue and its waits included.
+      duration_ms: Date.parse(CLOSED_AT) - Date.parse(AT),
       output_json: '{"artifactUri":"r2://out.mp4"}',
       failure_json: null,
     });
@@ -449,6 +468,20 @@ describe("parent-close policy", () => {
       cancelRequestedRuns: 1,
       abandonedRuns: 1,
     });
+  });
+
+  // @spec INV-DUR-008
+  it("records the attempt of a running child that its parent's end terminates as terminated", () => {
+    const { raw, db } = openDb();
+    seedParent(raw, { id: "run_p" });
+    const { childRunId: runId } = childOf(spawn(db, spawnOf({ parentClosePolicy: "terminate" })));
+    putIn(raw, runId, "running");
+    openAttempt(db, { runId, attempt: 1, workerId: "w1", stageId: "draft", at: AT });
+
+    complete(db, "run_p", "passed");
+
+    expect(runState(raw, runId).status).toBe("terminated");
+    expect(endedAttempts(db, runId)).toMatchObject([{ outcome: "terminated" }]);
   });
 
   // @spec INV-DUR-026

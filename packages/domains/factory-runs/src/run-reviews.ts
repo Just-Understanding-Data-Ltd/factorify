@@ -10,32 +10,15 @@ import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type Revie
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
-import { entryWait, findEntry, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
+import { entryWait, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
+import { MEDIA_PROBE_ENRICHER } from "./run-enrichments";
+import { findRunRow } from "./run-list";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
 import { approvalGates, artifacts, runEnrichments } from "./schema";
 
 /** What a run that is judged has to show. */
 export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings" | "compareWith" | "stillMaking">;
-
-const RunRows = Schema.Array(
-  Schema.Struct({
-    factory_id: Schema.String,
-    arm_id: Schema.String,
-    title: Schema.String,
-    status: Schema.String,
-    manifest_json: Schema.String,
-    rubric_score: Schema.NullOr(Schema.Number),
-    final_artifact_uri: Schema.NullOr(Schema.String),
-    created_at: Schema.String,
-  }),
-);
-
-const findRun = (db: ControlPlaneSqlite, runId: string) =>
-  Schema.decodeUnknownSync(RunRows)(
-    db.all(sql`SELECT factory_id, arm_id, title, status, manifest_json, rubric_score, final_artifact_uri, created_at
-      FROM factory_runs WHERE id = ${runId}`),
-  )[0];
 
 /** The review of the run that has waited longest. */
 export const waitingGate = (db: ControlPlaneSqlite, runId: string) =>
@@ -102,7 +85,7 @@ const reviewFiles = (db: ControlPlaneSqlite, runId: string, entries: ReadonlyArr
   const published = db
     .select()
     .from(runEnrichments)
-    .where(and(eq(runEnrichments.run_id, runId), eq(runEnrichments.enricher_id, "core-media-probe")))
+    .where(and(eq(runEnrichments.run_id, runId), eq(runEnrichments.enricher_id, MEDIA_PROBE_ENRICHER)))
     .orderBy(asc(runEnrichments.updated_at), asc(sql`rowid`))
     .all()
     .flatMap(({ items_json, updated_at: at }) => Option.getOrElse(decodeMeasured(items_json), () => []).map((item) => ({ at, item })));
@@ -139,14 +122,14 @@ const mainFiles = (files: ReadonlyArray<ReviewFile>, show: Schema.Json, finalUri
 
 /** Everything there is to see of a run, or undefined when there is no such run. */
 export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUnderReview | undefined => {
-  const run = findRun(db, runId);
+  const run = findRunRow(db, runId);
   if (!run) return undefined;
   const entries = listRunEntries(db, runId);
   const live = entries.filter(({ status }) => status !== "forgotten");
   const files = reviewFiles(db, runId, entries);
   const gate = waitingGate(db, runId);
   const rows = liveEntries(db, runId);
-  const asked = gate ? findEntry(db, runId, gate.gate_id) : rows.filter(({ kind }) => kind === "review").at(-1);
+  const asked = gate ? rows.find(({ activity_name }) => activity_name === gate.gate_id) : rows.filter(({ kind }) => kind === "review").at(-1);
   const wait = asked && entryWait(asked);
   const { show = null, page = null } = wait?.kind === "review" ? wait : {};
   return {
@@ -168,7 +151,7 @@ export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUn
           approvalId: gate.id,
           name: gate.gate_id,
           steps: placesToGoBack(rows),
-          sendsBackTo: rewindTargetOf(db, gate) ?? null,
+          sendsBackTo: rewindTargetOf(rows, gate.gate_id) ?? null,
         }
       : null,
     steps: reviewSteps(live),
@@ -190,7 +173,7 @@ export interface RunRemark extends Remarks {
 /** Keep a remark. A verdict also becomes the run's own, but only once the run has ended: until then its review is what decides. */
 const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | ControlPlaneError => {
   const { runId, factoryId, verdict } = remark;
-  const run = findRun(db, runId);
+  const run = findRunRow(db, runId);
   if (!run) return refuse("not_found", `Run ${runId} not found`);
   if (run.factory_id !== factoryId) return refuse("bad_request", `Run ${runId} belongs to factory ${run.factory_id}, not ${factoryId}`);
   const gate = waitingGate(db, runId);

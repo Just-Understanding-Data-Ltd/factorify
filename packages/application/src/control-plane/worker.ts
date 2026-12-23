@@ -1,7 +1,7 @@
 /**
  * What a worker (packages/worker) needs from the domains to execute runs it claims from
- * the control plane: the event envelope it reports progress with, media probing
- * and R2 uploads. No SQLite store, so the worker bundle stays free of it.
+ * the control plane: the event envelope it reports progress with and
+ * R2 uploads. No SQLite store, so the worker bundle stays free of it.
  */
 export {
   hasOwnRoom,
@@ -33,11 +33,10 @@ export {
   type FactoryEventType,
   pinnedWorkflow,
   makeFactoryEventEnvelope,
-  probeSingleMediaFile,
+  MEDIA_PROBE_ENRICHER,
   putR2File,
   type R2S3Config,
   sha256OfFile,
-  summarizeProbedItems,
 } from "@domains/factory-runs";
 export {
   abortedAttemptReport,

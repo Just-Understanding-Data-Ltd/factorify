@@ -122,6 +122,7 @@ describe("run control use cases", () => {
     cancelled.db.raw.close();
   });
 
+  // @spec INV-DUR-009
   it("terminates a running run at once, clears its lease, and audits actor and reason", async () => {
     const { db, deps, auditFor } = await setup("running");
     const out = await run(terminateRun.execute(deps, { runId: "run_a", actor: "bob", reason: "runaway spend" }));
@@ -138,6 +139,16 @@ describe("run control use cases", () => {
     expect(audit).toEqual({ actor: "bob", detail_json: JSON.stringify({ fromStatus: "running", reason: "runaway spend" }) });
     expect(await run(failureCode(terminateRun.execute(deps, { runId: "run_a" })))).toBe("conflict");
     expect(eventsOf(db, "run_terminated")).toHaveLength(1);
+    db.raw.close();
+  });
+
+  // @spec INV-DUR-009
+  it("keeps who ended the run and why in its event when the audit log cannot be written", async () => {
+    const { db, deps } = await setup("running");
+    db.raw.exec(`CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit log down'); END`);
+    expect(await run(failureCode(terminateRun.execute(deps, { runId: "run_a", actor: "bob", reason: "stop" })))).toBe("db_error");
+    expect(runRow(db)).toMatchObject({ status: "terminated", leased_by_worker: null });
+    expect(eventsOf(db, "run_terminated")).toEqual([{ actor: "bob", reason: "stop" }]);
     db.raw.close();
   });
 

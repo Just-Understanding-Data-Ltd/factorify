@@ -28,7 +28,7 @@ interface Ended {
 }
 
 const valueOf = (step: string, outcome: EntryOutcome): Effect.Effect<Schema.Json, StepFailed> =>
-  outcome.ok ? Effect.succeed(outcome.value) : new StepFailed({ step, ...outcome.error });
+  outcome.ok ? Effect.succeed(outcome.value) : new StepFailed({ ...outcome.error, step });
 
 /** Call the workflow, and answer once it ended or can go no further. By then everything it started has stopped. */
 const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effect.Effect<Ended | Stop, JournalError> => {

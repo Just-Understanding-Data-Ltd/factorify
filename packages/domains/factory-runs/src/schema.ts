@@ -147,7 +147,8 @@ export const workflowSignals = sqliteTable(
     stage_id: text("stage_id"),
     signal_name: text("signal_name").notNull(),
     deferred_token: text("deferred_token").notNull(),
-    status: text("status", { enum: ["waiting", "delivered", "consumed", "timed_out"] }).notNull().default("waiting"),
+    /** `refused`: it was sent before the workflow asked, and is not what the workflow then asked for. */
+    status: text("status", { enum: ["waiting", "delivered", "consumed", "refused", "timed_out"] }).notNull().default("waiting"),
     payload_json: text("payload_json").notNull().default("{}"),
     sender: text("sender").notNull().default("operator"),
     note: text("note"),

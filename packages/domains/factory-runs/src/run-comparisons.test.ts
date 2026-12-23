@@ -168,6 +168,22 @@ describe("the reviewer's answer", () => {
     for (const runId of ["r1", "r2"]) expect(runState(raw, runId)).toMatchObject({ status: "waiting-human-review", human_verdict: null });
   });
 
+  // @spec INV-DUR-033
+  it("is kept with what it says of both runs, or not at all", async () => {
+    const { raw, waits, open, get, answer, said } = setup();
+    waits("r1");
+    waits("r2");
+    const id = await open("r1", "r2");
+    raw.exec(`CREATE TRIGGER refuse_second BEFORE INSERT ON annotations WHEN (SELECT COUNT(*) FROM annotations) = 1
+      BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    expect(await failureCode(answer(id, "a"))).toBe("db_error");
+    expect((await get(id)).outcome).toBeNull();
+    expect([await said("r1"), await said("r2")]).toEqual([[], []]);
+    raw.exec("DROP TRIGGER refuse_second");
+    await run(answer(id, "a"));
+    expect([(await said("r1")).length, (await said("r2")).length]).toEqual([1, 1]);
+  });
+
   it("can be that there is no difference", async () => {
     const { waits, open, answer, said } = setup();
     waits("r1");

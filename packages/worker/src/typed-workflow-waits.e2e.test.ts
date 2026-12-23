@@ -118,6 +118,25 @@ describe("a run that waits", () => {
     expect((await lab.entry("run_cafe", "total")).outcome).toEqual({ ok: true, value: 5 });
   }, 60_000);
 
+  // @spec INV-DUR-052, INV-DUR-053
+  it("is not given a signal that does not fit, and after one it could not read it waits for another", async () => {
+    // Only the workflow knows of a check that is code.
+    const Pairs = Schema.Struct({ cups: Schema.Number.pipe(Schema.check(Schema.makeFilter((cups: number) => cups % 2 === 0))) });
+    const cafe = workflow("cafe", { version: 1, input: Nothing }, () => Effect.map(waitForSignal("order", Pairs), ({ cups }) => cups));
+    const lab = await openLab(pluginOf({ id: "cafes", workflow: cafe }));
+    await lab.push("cafes", "run_cafe");
+    await lab.work("one", { workflows: [cafe], queues });
+    await lab.until("run_cafe", "sleeping");
+    await expect(lab.signal("run_cafe", "order", { cups: "two" })).rejects.toThrow(/400 .*does not fit/);
+    expect(await lab.view("run_cafe")).toMatchObject({ status: "sleeping" });
+    await lab.signal("run_cafe", "order", { cups: 3 });
+    await lab.until("run_cafe", "failed");
+    await lab.post("/v1/runs/run_cafe/resume", {});
+    await lab.signal("run_cafe", "order", { cups: 4 });
+    await lab.until("run_cafe", "passed");
+    expect(await lab.journal("run_cafe")).toEqual(["order: forgotten", "order: completed"]);
+  }, 60_000);
+
   // @spec INV-WF-030
   it("holds no room while it waits, and never has more of a kind of step under way than its worker queue allows", async () => {
     const log = join(tempDir(), "log");

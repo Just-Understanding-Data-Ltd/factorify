@@ -3,18 +3,17 @@
  * The approvals route and a human-approval signal both decide a gate through these functions. Every
  * one joins the caller's transaction.
  */
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { filledIn, insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
-import { runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
+import { runAiPassed, runStatus } from "./control-plane-runs";
 import { type ApprovalDecision, humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
-import { recordDecidedGate } from "./run-progress";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
-import { transitionEvents } from "./run-state-machine";
-import { approvalGates, workflowSignals } from "./schema";
-import { supersedeApprovalGate, supersedePendingApprovals } from "./stale-run-work";
+import { insertSignal, supersedeApprovalGate, supersedePendingApprovals } from "./run-scope";
+import { CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
+import { approvalGates } from "./schema";
 
 export type ApprovalGate = typeof approvalGates.$inferSelect;
 
@@ -86,40 +85,42 @@ export const applyApprovalDecision = (
   const review = reviewEntry(db, gate);
   if (review) finishReview(db, review, input, at);
   const cancelledChildren: Array<FactoryEventEnvelope> = [];
-  const settled = settleRunVerdict(
-    db,
-    {
-      id: gate.run_id,
-      status: nextStatus,
-      humanVerdict,
-      currentStage: input.decision === "rewind" ? (input.rewindToStage ?? null) : null,
-      reviewer: input.reviewer,
+  const settled = transitionRun(db, {
+    runId: gate.run_id,
+    from: ["waiting-human-review"],
+    to: nextStatus,
+    kind: "approval",
+    actor: reviewer,
+    set: {
+      ...CLEAR_RUN_LEASE,
+      human_verdict: humanVerdict,
+      ...(input.decision === "rewind" && input.rewindToStage !== undefined ? { current_stage: input.rewindToStage } : {}),
     },
     at,
-    () => {
+    sideWrites: () => {
       // A workflow may hold several reviews open. Once one is decided the run moves on, and asks for the rest again.
       supersedePendingApprovals(db, gate.run_id, at);
       if (!rewind) return {};
-      const { detail, events } = forgetPlanned(db, rewind, { actor: input.reviewer, at });
+      const { detail, events } = forgetPlanned(db, rewind, { actor: reviewer, at });
       cancelledChildren.push(...events);
       return rewind.entries.length > 0 ? detail : {};
     },
-  );
+  });
   return { events: [...cancelledChildren, ...transitionEvents(settled)], nextStatus };
 };
 
-/** Where a rewind goes when the reviewer names no step: where the review says, else the step before it. */
-export const rewindTargetOf = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">): string | undefined => {
-  const review = reviewEntry(db, gate);
+/** Where a rewind goes when the reviewer names no step: where the review says, else the step before it. `live` are the run's entries as they stand. */
+export const rewindTargetOf = (live: ReadonlyArray<RunEntryRow>, gateId: string): string | undefined => {
+  const review = live.find(({ activity_name, kind }) => activity_name === gateId && kind === "review");
   if (!review) return undefined;
   const wait = entryWait(review);
-  return (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(liveEntries(db, gate.run_id), review);
+  return (wait?.kind === "review" ? wait.rewindTo : undefined) ?? entryBefore(live, review);
 };
 
 /** A reviewer's decision with the step that a rewind goes back to. */
 export const withRewindTarget = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate, "run_id" | "gate_id">, input: ApprovalDecision): ApprovalDecision => {
   if (input.decision !== "rewind" || input.rewindToStage !== undefined) return input;
-  const target = rewindTargetOf(db, gate);
+  const target = rewindTargetOf(liveEntries(db, gate.run_id), gate.gate_id);
   return target === undefined ? input : { ...input, rewindToStage: target };
 };
 
@@ -128,9 +129,8 @@ export const withRewindTarget = (db: ControlPlaneSqlite, gate: Pick<ApprovalGate
  * of a rewind that forgets finished work.
  * - A gate whose run is no longer waiting for review is superseded, timing out its waiter, and the
  *   decision is refused with conflict, leaving the run and its annotations as they are (INV-DUR-017).
- * - A rewind to a step is planned as a resume plans its reset (INV-DUR-018): a name that is not in the
- *   run's journal is bad_request; otherwise it forgets that step and what followed it. There must be a
- *   step to go back to, or the run would have nothing to do again.
+ * - A rewind goes back to an entry that has finished and still stands (INV-WF-019), and any other name is
+ *   bad_request. It forgets that entry and what followed it. An operator's resume may name more than that.
  */
 export const checkDecision = (
   db: ControlPlaneSqlite,
@@ -147,6 +147,9 @@ export const checkDecision = (
   if (input.rewindToStage === undefined) {
     return refuse("bad_request", `Run "${gate.run_id}" has no step before this review to go back to`);
   }
+  if ((findEntry(db, gate.run_id, input.rewindToStage)?.finished_seq ?? null) === null) {
+    return refuse("bad_request", `Run "${gate.run_id}" has no finished step called "${input.rewindToStage}" to go back to`);
+  }
   const planned = planRunReset(db, { runId: gate.run_id, toStage: input.rewindToStage, invalidateDownstream: true });
   return planned.ok ? planned.plan : refuse(planned.code, planned.message);
 };
@@ -158,10 +161,6 @@ export interface ReviewGate {
   readonly reason: string;
   readonly at: string;
 }
-
-/** Record a gate that approved itself. */
-export const recordAutoApproval = (db: ControlPlaneSqlite, { reason, ...gate }: ReviewGate): void =>
-  recordDecidedGate(db, { ...gate, decision: "approved", by: "system:auto_approve", note: reason });
 
 export interface OpenedGate {
   readonly approvalId: string;
@@ -175,12 +174,7 @@ export interface OpenedGate {
 export const openReviewGate = (db: ControlPlaneSqlite, gate: ReviewGate): OpenedGate => {
   const { runId, factoryId, gateId, reason, at } = gate;
   // A run woken while it was held comes back to its review with a new gate; the old one is spent.
-  const spent = db
-    .select({ id: approvalGates.id })
-    .from(approvalGates)
-    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.gate_id, gateId), eq(approvalGates.status, "pending")))
-    .all();
-  for (const { id } of spent) supersedeApprovalGate(db, id, at);
+  supersedePendingApprovals(db, runId, at, gateId);
   const approvalId = newId("apr");
   const deferredToken = `deferred:${runId}:${gateId}:${approvalId}`;
   db.insert(approvalGates)
@@ -195,20 +189,16 @@ export const openReviewGate = (db: ControlPlaneSqlite, gate: ReviewGate): Opened
       created_at: at,
     })
     .run();
-  db.insert(workflowSignals)
-    .values({
-      id: newId("sig"),
-      run_id: runId,
-      stage_id: gateId,
-      signal_name: humanApprovalSignalName(gateId),
-      deferred_token: deferredToken,
-      status: "waiting",
-      payload_json: "{}",
-      sender: "workflow",
-      note: reason,
-      approval_id: approvalId,
-      created_at: at,
-    })
-    .run();
+  insertSignal(db, {
+    run_id: runId,
+    stage_id: gateId,
+    signal_name: humanApprovalSignalName(gateId),
+    deferred_token: deferredToken,
+    status: "waiting",
+    sender: "workflow",
+    note: reason,
+    approval_id: approvalId,
+    created_at: at,
+  });
   return { approvalId, deferredToken };
 };

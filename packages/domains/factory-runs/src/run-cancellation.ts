@@ -16,44 +16,16 @@
  */
 import type { Effect } from "effect";
 import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse } from "@factorify/runtime";
-import type { WorkflowSignal } from "./durable-workflow";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
-import { closeRunScope, pendingCancelRequest, type RunControlRequest } from "./run-scope";
-import { cancelRun, CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
+import { closeRunScope, type RunControlRequest } from "./run-scope";
+import { cancelRun, CLEAR_RUN_LEASE, type RunCancelOutcome, transitionEvents, transitionRun } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, type RunStatus } from "./run-status";
-
-export type RunCancelOutcome =
-  | {
-      readonly status: "cancelled";
-      readonly fromStatus: RunStatus;
-      /** Every event the cancel recorded, in append order: the run's descendants' first, its own last. */
-      readonly events: ReadonlyArray<FactoryEventEnvelope>;
-    }
-  | {
-      readonly status: "cancel_requested";
-      readonly fromStatus: "running";
-      readonly signal: WorkflowSignal;
-      /** True when the run already held a cancel request: it is returned and nothing is written. */
-      readonly duplicate: boolean;
-      readonly events: ReadonlyArray<FactoryEventEnvelope>;
-    };
 
 export interface RunTerminateOutcome {
   readonly fromStatus: RunStatus;
   /** Every event the termination recorded, in append order: the run's descendants' first, its own last. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;
 }
-
-/**
- * Close the scope of a running run that a completion has just ended cancelled because it held a
- * cancel request (INV-DUR-007), in the completion's transaction: consume the request and cancel its
- * open activities. Returns the request (who asked and why).
- */
-export const finishCancelRequest = (db: ControlPlaneSqlite, runId: string, at: string): WorkflowSignal | undefined => {
-  const request = pendingCancelRequest(db, runId);
-  closeRunScope(db, runId, at);
-  return request;
-};
 
 const refusal = (runId: string, currentStatus: string | null, action: string): ControlPlaneError =>
   currentStatus === null
@@ -70,21 +42,8 @@ export const cancelRunInTransaction = (
   db: ControlPlaneSqlite,
   request: RunControlRequest,
 ): RunCancelOutcome | ControlPlaneError => {
-  const result = cancelRun(db, request, () => closeRunScope(db, request.runId, request.at));
-  switch (result.kind) {
-    case "cancelled":
-      return { status: "cancelled", fromStatus: result.fromStatus, events: result.events };
-    case "requested":
-      return {
-        status: "cancel_requested",
-        fromStatus: "running",
-        signal: result.signal,
-        duplicate: result.duplicate,
-        events: result.events,
-      };
-    case "refused":
-      return refusal(request.runId, result.currentStatus, "cancelled");
-  }
+  const result = cancelRun(db, request);
+  return result.status === "refused" ? refusal(request.runId, result.currentStatus, "cancelled") : result;
 };
 
 /** Cancel a run in its own BEGIN IMMEDIATE transaction; see cancelRunInTransaction. */

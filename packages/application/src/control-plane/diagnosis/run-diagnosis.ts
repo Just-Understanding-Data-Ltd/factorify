@@ -14,6 +14,7 @@ import {
   pendingCancelRequest,
   pinnedWorkflow,
   stepsUnderWay,
+  unreadSignal,
   usualStepMs,
 } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
@@ -28,6 +29,8 @@ import { waysBack } from "./waiting-reviews";
 
 type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo" | "workerRegistry" | "instrumentation">;
 type Run = FactoryRunRow & { readonly pass_threshold: number };
+
+const sendCommand = (runId: string, signal: string): string => `pnpm factorify cp signals.send --runId ${runId} --signalName ${signal}`;
 
 /** A worker that has missed this many heartbeats is not just late. */
 const MISSED_HEARTBEATS = 3;
@@ -121,12 +124,12 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered
       const waited = `It has waited ${duration(now - Date.parse(since))} for`;
       switch (entry.kind) {
         case "review": {
-          const ways = yield* attempt("read where a review sends its run", () => waysBack(deps, run.id, name, entries));
+          const ways = waysBack(name, entries);
           const todo = howToDecide(run, name, ways, reviews.length > 1);
           return { code: "waits_for_review", text: `${waited} a person to decide "${name}".${scored(run)}`, todo, since } satisfies Finding;
         }
         case "signal": {
-          const todo = `Send it, with --payloadJson when the workflow expects a value: pnpm factorify cp signals.send --runId ${run.id} --signalName ${name}`;
+          const todo = `Send it, with --payloadJson when the workflow expects a value: ${sendCommand(run.id, name)}`;
           return { code: "waits_for_signal", text: `${waited} the signal "${name}".`, todo, since } satisfies Finding;
         }
         case "child": {
@@ -198,6 +201,15 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
     }
     if (cause && signature === WORKER_LOST) {
       return workerLost({ workerId: cause.worker_id, attempt: cause.attempt ?? 0, step: cause.activity_name, at: cause.finished_at ?? at });
+    }
+    const unread = unreadSignal(orm, run.id, entries)?.activity_name;
+    if (unread !== undefined) {
+      return {
+        code: "failed",
+        text: `It failed ${when}, because of the signal "${unread}": ${sentence(error)}`,
+        todo: `Have it wait for that signal again: ${resumeCommand(run.id)}. Then send one that fits: ${sendCommand(run.id, unread)} --payloadJson <value>`,
+        since: at,
+      };
     }
     const reached = entries.find((entry) => entry.activity_name === step);
     // Nothing is left to try again when every step did what it should, and a judge turned the result down.

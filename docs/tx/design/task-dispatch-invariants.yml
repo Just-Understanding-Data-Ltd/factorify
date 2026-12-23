@@ -73,7 +73,7 @@ data_model: |
 
 invariants:
   - id: INV-DISPATCH-001
-    rule: "Every call by which a worker renews, opens, carries out, leaves or ends a run it claimed, or sends a file for it, shall carry the attempt number from its claim, and the control plane shall refuse one without it with bad_request, changing nothing. With another attempt's number a renewal shall be answered renewed false and any other call shall be refused with conflict, changing nothing of the run but the spend it reports (INV-DISPATCH-011). What a worker writes to a run's conversations and enrichments names no attempt."
+    rule: "Every call by which a worker renews, opens, carries out, leaves or ends a run it claimed, or sends a file for it, shall carry the attempt number from its claim, and the control plane shall refuse one without it with bad_request, changing nothing. With another attempt's number a renewal shall be answered renewed false and any other call shall be refused with conflict, changing nothing of the run but the spend it reports (INV-DISPATCH-011). What a worker writes to a run's conversations may name it (INV-DISPATCH-063), and an enrichment names none."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/application/src/control-plane/use-cases/workers.test.ts

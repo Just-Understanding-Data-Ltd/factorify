@@ -623,6 +623,26 @@ describe("claiming", () => {
 });
 
 describe("finishing", () => {
+  it("records how long the attempt that ended took, whether it passed, failed or is tried again", () => Effect.runPromise(Effect.gen(function* () {
+    const took = (runId: string, eventType: string) => t.eventsOf(runId, eventType).map((event) => ("durationMs" in event ? event.durationMs : undefined));
+    yield* t.push("good");
+    const good = yield* t.take("good");
+    later(20_000);
+    yield* good.finish();
+    expect(took("good", "run_passed")).toEqual([20_000]);
+
+    yield* t.push("bad");
+    const first = yield* t.take("bad");
+    later(4000);
+    yield* first.retry("write", { signature: "busy", message: "Busy" });
+    expect(took("bad", "run_transitioned")).toEqual([4000]);
+    later(60_000);
+    const second = yield* t.take("bad");
+    later(5000);
+    yield* second.finish(failed("broken"));
+    expect(took("bad", "run_failed")).toEqual([5000]);
+  })));
+
   it("keeps a value as the run's file: text as text, anything else as JSON", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     yield* (yield* t.take("r1")).finish(ok("# Tides"));
@@ -825,7 +845,7 @@ describe("control of a run", () => {
 });
 
 describe("resuming", () => {
-  // @spec INV-WF-020
+  // @spec INV-WF-020, INV-DUR-005
   it("continues a failed run from its journal, trying only what failed again", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -840,6 +860,20 @@ describe("resuming", () => {
     expect(opened.finished.map((f) => f.name)).toEqual(["plan"]);
     expect(opened.feedback).toBeUndefined();
     expect(yield* again.startStep("write")).toMatchObject({ next: "run" });
+  })));
+
+  // @spec INV-WF-020, INV-DUR-005
+  it("tries again what failed also when it is sent back to a step that did not use it", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.step("plan");
+    yield* run.startStep("text");
+    yield* run.startStep("image");
+    yield* run.finishStep("image", failed("no_stock"));
+    yield* run.finishStep("text", ok("draft"));
+    yield* run.finish(failed("no_stock"));
+    yield* t.resume("r1", "text");
+    expect(yield* t.journal("r1")).toEqual(["plan:completed", "text:forgotten", "image:forgotten"]);
   })));
 
   // @spec INV-WF-020, INV-WF-021

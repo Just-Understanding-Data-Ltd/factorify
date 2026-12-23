@@ -5,8 +5,8 @@
  */
 import { createHash } from "node:crypto";
 import { and, asc, eq, max, ne, sql } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { decodeJson, idsOf, newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import { type Effect, Option, Schema } from "effect";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, idsOf, newHexId } from "@factorify/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
 import { NEW_RUN_STAGE, countChildRuns, descendantRuns, runBreadcrumb } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
@@ -19,10 +19,6 @@ import { runActivities } from "./schema";
 
 export type RunActivity = typeof runActivities.$inferSelect;
 
-export class RunHierarchyError extends Data.TaggedError("RunHierarchyError")<{
-  readonly code: "conflict" | "db_error";
-  readonly message: string;
-}> {}
 
 /**
  * The attempt number a new activity of a run's stage takes: one past the highest recorded. The
@@ -153,7 +149,7 @@ const payloadOf = (payloadJson: string): Schema.Json =>
  * Create a queued child run under a parent run's stage and the parent's child_workflow activity
  * that waits on it, in the caller's transaction. The child is pinned to its factory's definition
  * and stores its parent-close policy (the configured default unless the spawn names one).
- * A finished parent spawns nothing (conflict); a spawn of a factory without a workflow, past
+ * A finished parent spawns nothing new (conflict); a spawn of a factory without a workflow, past
  * MAX_WORKFLOW_DEPTH or past the per-parent maximum is a bad_request. A repeat (the same child id and input, or no id and the same parent
  * stage and input) returns the child it made, whatever its status, and creates nothing; the same
  * id with another input is a conflict.
@@ -168,10 +164,6 @@ export const spawnChildRun = (
       FROM factory_runs WHERE id = ${spawn.parentRunId}`),
   );
   if (!parent) return { ok: false, code: "not_found", message: `Parent run "${spawn.parentRunId}" not found` };
-  if (isTerminalRunStatus(parent.status)) {
-    return { ok: false, code: "conflict", message: `Parent run "${parent.id}" is ${parent.status}: it can spawn no children` };
-  }
-
   const depth = parent.depth + 1;
   const rootRunId = parent.root_run_id ?? parent.id;
   const child = (created: boolean, childRunId: string, activityId: string, status: string): ChildRunSpawnResult => ({
@@ -199,6 +191,9 @@ export const spawnChildRun = (
   }
   const twin = spawn.runId === undefined ? undefined : findTwin(db, spawn.runId);
   if (spawn.runId !== undefined && twin !== undefined) return { ok: false, code: "conflict", message: twinRefusal(spawn.runId, twin) };
+  if (isTerminalRunStatus(parent.status)) {
+    return { ok: false, code: "conflict", message: `Parent run "${parent.id}" is ${parent.status}: it can spawn no children` };
+  }
 
   // Nothing would ever carry the child out, and its parent would wait for good.
   const refusal = factoryRefusal(db, spawn.factoryId);
@@ -278,23 +273,21 @@ const buildChildTree = (
       return { ...run, children: buildChildTree(run.id, runs, visited) };
     });
 
-const attempt = sqliteAttempt((failure) => new RunHierarchyError(failure));
-
 /** The run hierarchy service on the control-plane database. */
 export const makeRunHierarchy = (db: ControlPlaneSqlite) => ({
   /** The run and its ancestors, root first. */
-  breadcrumb: (runId: string): Effect.Effect<ReadonlyArray<RunBreadcrumbNode>, RunHierarchyError> =>
+  breadcrumb: (runId: string): Effect.Effect<ReadonlyArray<RunBreadcrumbNode>, ControlPlaneError> =>
     attempt("all", () => runBreadcrumb(db, runId)),
 
   /** The run's sub-workflows as a tree, MAX_WORKFLOW_DEPTH levels deep at most. */
-  childrenTree: (runId: string): Effect.Effect<ReadonlyArray<ChildWorkflowNode>, RunHierarchyError> =>
+  childrenTree: (runId: string): Effect.Effect<ReadonlyArray<ChildWorkflowNode>, ControlPlaneError> =>
     attempt("all", () => buildChildTree(runId, descendantRuns(db, runId, MAX_WORKFLOW_DEPTH), new Set([runId]))),
 
-  countDirectChildren: (runId: string): Effect.Effect<number, RunHierarchyError> =>
+  countDirectChildren: (runId: string): Effect.Effect<number, ControlPlaneError> =>
     attempt("get", () => countChildRuns(db, runId)),
 
   /** A run's activities in the order they ran; for one stage, by attempt. */
-  listActivities: (runId: string, stageId?: string): Effect.Effect<ReadonlyArray<RunActivity>, RunHierarchyError> =>
+  listActivities: (runId: string, stageId?: string): Effect.Effect<ReadonlyArray<RunActivity>, ControlPlaneError> =>
     attempt("all", () =>
       db
         .select()
@@ -309,7 +302,7 @@ export const makeRunHierarchy = (db: ControlPlaneSqlite) => ({
     ),
 
   /** The images and clips uploaded to a run, oldest first. */
-  listAttachments: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, RunHierarchyError> =>
+  listAttachments: (runId: string): Effect.Effect<ReadonlyArray<RunArtifact>, ControlPlaneError> =>
     attempt("all", () => listRunAttachmentArtifacts(db, runId)),
 });
 

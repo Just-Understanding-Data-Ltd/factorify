@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { type ControlPlaneSqlite, countOf, idsOf } from "@factorify/runtime";
-import { CLEAR_RUN_LEASE, transitionRun, type RunTransition, type RunTransitionResult } from "./run-state-machine";
+import { CLEAR_RUN_LEASE, transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, type RunPriority } from "./run-status";
 import { DescendantRun, RunBreadcrumbNode } from "./run-tree-schema";
 import { pinRunManifest } from "./run-version-pin";
@@ -178,38 +178,6 @@ export const runAiPassed = (db: ControlPlaneSqlite, runId: string): number | nul
     db.all(sql`SELECT ${sql.raw(RUN_AI_PASSED_SQL)} AS ai_passed FROM factory_runs WHERE id = ${runId}`),
   )[0]?.ai_passed ?? null;
 
-/**
- * Move a run held for review on after a reviewer's verdict, releasing its lease. `currentStage`
- * rewinds it to that step; null keeps its step. `sideWrites` commit with the move (a rewind's
- * forgotten entries). A run no longer held changes nothing.
- */
-export const settleRunVerdict = (
-  db: ControlPlaneSqlite,
-  run: {
-    readonly id: string;
-    readonly status: "rejected" | "queued";
-    readonly humanVerdict: string;
-    readonly currentStage: string | null;
-    readonly reviewer: string;
-  },
-  at: string,
-  sideWrites?: RunTransition["sideWrites"],
-): RunTransitionResult =>
-  transitionRun(db, {
-    runId: run.id,
-    from: ["waiting-human-review"],
-    to: run.status,
-    kind: "approval",
-    actor: run.reviewer,
-    set: {
-      ...CLEAR_RUN_LEASE,
-      human_verdict: run.humanVerdict,
-      ...(run.currentStage !== null ? { current_stage: run.currentStage } : {}),
-    },
-    at,
-    sideWrites,
-  });
-
 /** Suspend a running run for human review at `stageId`, releasing its lease so no worker holds it while it waits. */
 export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId: string, at: string): RunTransitionResult =>
   transitionRun(db, {
@@ -219,17 +187,5 @@ export const holdRunForReview = (db: ControlPlaneSqlite, runId: string, stageId:
     kind: "hold",
     actor: "workflow",
     set: { ...CLEAR_RUN_LEASE, current_stage: stageId },
-    at,
-  });
-
-/** Re-queue a paused or review-held run. Refused (ok false) when the run is in no such state. */
-export const wakeHeldRun = (db: ControlPlaneSqlite, runId: string, at: string): RunTransitionResult =>
-  transitionRun(db, {
-    runId,
-    from: ["paused", "waiting-human-review"],
-    to: "queued",
-    kind: "wake",
-    actor: "workflow",
-    set: CLEAR_RUN_LEASE,
     at,
   });

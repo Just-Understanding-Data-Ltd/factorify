@@ -7,6 +7,7 @@ import {
   type EntryKind,
   type EntryOutcome,
   type Feedback,
+  HUMAN_APPROVAL_SIGNAL,
   isNote,
   MAX_ENTRY_VALUE_CHARS,
   MAX_LIVE_ENTRIES,
@@ -15,7 +16,9 @@ import {
   passes,
   type Remarks,
   turnedDown,
+  VALUE_UNREADABLE,
   type Wait,
+  whyItDoesNotFit,
   WORKER_LOST,
   type WorkflowRef,
 } from "./protocol";
@@ -75,10 +78,14 @@ export interface MemoryRun {
   readonly diverged: () => ReadonlyArray<{ readonly attempt: number; readonly name: string; readonly insteadOf: string }>;
   /** Answer a review, a signal or a child run. A signal may come before the workflow asks for it. */
   readonly answer: (name: string, outcome: EntryOutcome) => void;
-  /** Send a signal as a person does: a review or a child run of that name does not take it. */
-  readonly signal: (name: string, value: Schema.Json) => void;
+  /**
+   * Send a signal as a person does: a review or a child run of that name does not take it. Answers with why it
+   * is refused, when the run waits for it and it does not fit. One that comes early and does not fit is set aside.
+   */
+  readonly signal: (name: string, value: Schema.Json) => string | undefined;
   readonly passTime: (duration: Duration.Input) => void;
-  readonly rewind: (to: string, note: string, more?: Omit<Remarks, "note">) => void;
+  /** Send the run back as a reviewer does. False when that is nothing that has finished and still stands. */
+  readonly rewind: (to: string, note: string, more?: Omit<Remarks, "note">) => boolean;
   /** Queue a failed run again, without what failed. */
   readonly rerun: () => void;
   readonly requestCancel: () => void;
@@ -102,6 +109,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   const diverged: Array<ReturnType<MemoryRun["diverged"]>[number]> = [];
   /** Signals that no wait has taken, oldest first. */
   const sent = new Map<string, Array<EntryOutcome>>();
+  /** Why a wait does not take a signal, if it does not. */
+  const misfit = ({ wait }: MemoryEntry, outcome: EntryOutcome): string | undefined =>
+    outcome.ok && wait?.kind === "signal" && wait.accepts ? whyItDoesNotFit(wait.accepts, outcome.value) : undefined;
   /** The attempts and steps whose cost was counted. */
   const paid = new Set<string>();
   let status: MemoryRunStatus = "queued";
@@ -142,10 +152,11 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   /** Queue the run again without these entries, nor what an ended run failed at or left unfinished. */
   const again = (which: (entry: MemoryEntry) => boolean) => {
     const failed = status === "failed" || status === "cancelled";
+    const unread = status === "failed" && ended && !ended.ok && ended.error.signature === VALUE_UNREADABLE ? ended.error.step : undefined;
     // An operator gives the run its tries again. A reviewer who sends it back does not.
     const underReview = status === "waiting" && waitingFor.some((name) => entries.get(name)?.kind === "review");
     for (const [name, entry] of entries) {
-      const undone = entry.outcome ? failed && !entry.outcome.ok : failed || status === "completed";
+      const undone = entry.outcome ? failed && (!entry.outcome.ok || (entry.kind === "signal" && name === unread)) : failed || status === "completed";
       if (!undone && !which(entry)) continue;
       forgotten.push(entry);
       entries.delete(name);
@@ -291,13 +302,19 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (!asked && wait.kind === "timer" && !(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {
             return refuse(`Timer "${wait.name}" lasts ${wait.durationMs} ms; use 0 to ${MAX_TIMER_MS}`);
           }
+          if (!asked && wait.kind === "signal" && wait.name === HUMAN_APPROVAL_SIGNAL) return refuse(`"${wait.name}" is how a review is decided`);
           const entry = asked ?? started(wait.name, wait.kind, insteadOf, wait);
           if (isRefusal(entry)) return entry;
           if (!asked && wait.kind === "review" && passesByRule()) {
             finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Auto-approved", automatic: true } });
           }
-          const signal = wait.kind === "signal" && !entry.outcome ? sent.get(wait.name)?.shift() : undefined;
-          if (signal) finish(entry, signal);
+          if (wait.kind === "signal" && !entry.outcome) {
+            const early = sent.get(wait.name) ?? [];
+            const fits = early.findIndex((signal) => misfit(entry, signal) === undefined);
+            // Those before it are set aside.
+            const taken = early.splice(0, fits === -1 ? early.length : fits + 1).at(-1);
+            if (fits !== -1 && taken) finish(entry, taken);
+          }
           ringTimers();
           return entry.outcome ? { state: "ready", outcome: entry.outcome } : { state: "waiting" };
         }),
@@ -352,18 +369,25 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     forgotten: () => forgotten,
     diverged: () => diverged,
     answer,
-    signal: (name, value) => answer(name, { ok: true, value }, "signal"),
+    signal: (name, value) => {
+      const outcome = { ok: true, value } as const;
+      const entry = entries.get(name);
+      const why = entry && !entry.outcome ? misfit(entry, outcome) : undefined;
+      if (why === undefined) answer(name, outcome, "signal");
+      return why;
+    },
     passTime: (duration) => {
       now += Duration.toMillis(duration);
       ringTimers();
     },
     rewind: (to, note, more) => {
       const finishedSeq = entries.get(to)?.finishedSeq;
-      if (finishedSeq === undefined) return;
+      if (finishedSeq === undefined || isNote(to)) return false;
       sentBack.delete(to);
       sentBack.set(to, { step: to, note, ...more });
       // What started before the step finished cannot depend on what it produced.
       again((entry) => entry.name === to || entry.startedSeq > finishedSeq);
+      return true;
     },
     rerun: () => again(() => false),
     requestCancel: () => {

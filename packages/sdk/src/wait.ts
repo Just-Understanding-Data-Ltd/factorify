@@ -5,7 +5,7 @@
  */
 import { Duration, Effect, type Schema } from "effect";
 import type { StepFailed } from "./failure";
-import { type ReviewValue, ReviewValueSchema } from "./protocol";
+import { acceptedBy, type ReviewValue, ReviewValueSchema } from "./protocol";
 import { WorkflowRun } from "./runtime";
 import { savedWith } from "./values";
 import type { Workflow } from "./workflow";
@@ -33,9 +33,12 @@ export const humanReview = (
 export const sleep = (name: string, duration: Duration.Input): Effect.Effect<void, never, WorkflowRun> =>
   WorkflowRun.use((run) => run.wait({ kind: "timer", name, durationMs: Duration.toMillis(duration) })).pipe(Effect.orDie, Effect.asVoid);
 
-/** Wait for a value that someone sends to the run under this name. */
+/**
+ * Wait for a value that someone sends to the run under this name. One that is seen not to fit the schema is
+ * refused to whoever sends it. What the schema checks with code of its own is seen only here, and fails the wait.
+ */
 export const waitForSignal = <A, I>(name: string, schema: Schema.Codec<A, I>): Effect.Effect<A, StepFailed, WorkflowRun> =>
-  WorkflowRun.use((run) => run.wait({ kind: "signal", name })).pipe(Effect.flatMap((value) => savedWith(schema).decode(value, name)));
+  WorkflowRun.use((run) => run.wait({ kind: "signal", name, accepts: acceptedBy(schema) })).pipe(Effect.flatMap((value) => savedWith(schema).decode(value, name)));
 
 /** Start a run of another factory, which any worker may take, and wait for what it produces. */
 export const runChild = <I, O>(

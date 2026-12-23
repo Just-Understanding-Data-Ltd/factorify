@@ -34,12 +34,16 @@ const setup = async () => {
   return testDeps;
 };
 
+/** A file in the folder of this attempt, whose address names the attempt as well. */
+const fileOf = (attempt: number) => ({ uri: `file:///shared/run_a/attempt-${attempt}/cover-1.png`, sha256: "a".repeat(64), mimeType: "image/png", bytes: 3 });
+
 /** Every call of a worker on a run it holds, in an order in which all succeed: the last one ends the attempt. */
 const ON_A_CLAIMED_RUN: ReadonlyArray<readonly [string, object]> = [
   ["workers.renewLease", { leaseTtlSec: 120 }],
   ["workers.openRun", {}],
   ["workers.startStep", { name: "script", kind: "step" }],
   ["workers.stopStep", { name: "script", costMillicents: 5 }],
+  ["workers.recordFile", fileOf(1)],
   ["workers.finishStep", { name: "script", kind: "step", outcome: { ok: true, value: "text" }, durationMs: 5, costMillicents: 300 }],
   ["workers.askWait", { wait: { kind: "signal", name: "reply" } }],
 ];
@@ -49,15 +53,15 @@ const GIVING_IT_UP: typeof ON_A_CLAIMED_RUN = [
   ["workers.finishRun", { outcome: { ok: true, value: "text" } }],
   ["workers.complete", { stageId: "script", ok: false, durationMs: 5, costMillicents: 300 }],
 ];
-/** What a worker writes about a run's conversations and files, which is kept whichever attempt it came from. */
-const NAMES_NO_ATTEMPT = ["enrichments.upsert", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
+/** What a worker may write without its attempt, as an older one does. */
+const MAY_NAME_NO_ATTEMPT = ["enrichments.upsert", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
 
 describe("worker calls name their attempt", () => {
   // @spec INV-DISPATCH-001
   it("refuses every call on a claimed run without the attempt, or with another one, changing nothing", async () => {
     const calls = [...ON_A_CLAIMED_RUN, ...GIVING_IT_UP];
     const aboutARun = controlPlaneCatalog.filter(({ auth, input }) => auth === "worker-bearer" && JSON.stringify(Schema.toJsonSchemaDocument(input)).includes('"runId":'));
-    expect(aboutARun.map(({ id }) => id).sort()).toEqual([...calls.map(([id]) => id), ...NAMES_NO_ATTEMPT].sort());
+    expect(aboutARun.map(({ id }) => id).sort()).toEqual([...calls.map(([id]) => id), ...MAY_NAME_NO_ATTEMPT].sort());
 
     const { db, deps } = await setup();
     // A renewal that is refused is an event, and nothing else.
@@ -66,7 +70,7 @@ describe("worker calls name their attempt", () => {
     for (const [id, raw] of calls) {
       const call = { ...raw, workerId: "w1", runId: "run_a" };
       expect(await run(failureCode(execute(deps, id, call))), id).toBe("bad_request");
-      const other = execute(deps, id, { ...call, attempt: 2 });
+      const other = execute(deps, id, { ...call, ...(id === "workers.recordFile" ? fileOf(2) : {}), attempt: 2 });
       if (id === "workers.renewLease") expect((await run(other)).output).toMatchObject({ renewed: false });
       else expect(await run(failureCode(other)), id).toBe("conflict");
       expect(state(), id).toBe(before);
@@ -156,7 +160,7 @@ describe("the lease renewal answer", () => {
 describe("a file that a worker stored itself", () => {
   const sha = "a".repeat(64);
   const at = (place: string) => `file:///shared/${place}`;
-  const file = { workerId: "w1", runId: "run_a", attempt: 1, uri: at("run_a/attempt-1/cover-1.png"), sha256: sha, mimeType: "image/png", bytes: 3 };
+  const file = { workerId: "w1", runId: "run_a", attempt: 1, ...fileOf(1) };
 
   // @spec INV-WF-043
   it("is recorded once, however often it is told", async () => {
@@ -259,21 +263,20 @@ describe("aborted attempt reports", () => {
   });
 
   // @spec INV-DISPATCH-016
-  it("fails the run when no attempts are left, and counts each attempt's spend once", async () => {
+  it("puts the run back however often its worker is stopped, and counts each attempt's spend once", async () => {
     const { db, deps } = await setup();
-    const { maxAttempts } = defaultFactorifyConfig.retry;
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const stops = defaultFactorifyConfig.retry.maxAttempts + 1;
+    for (let attempt = 1; attempt <= stops; attempt += 1) {
       const report = abortedAttemptReport({ runId: "run_a", attempt }, { stageId: "script", durationMs: 40, costMillicents: 100 }, "shutdown");
       if (report === undefined) throw new Error("Expected a report for an attempt that spent");
       const complete = () => execute(deps, "workers.complete", { workerId: "w1", ...report });
-      expect((await run(complete())).output).toMatchObject({ ok: true, status: attempt < maxAttempts ? "queued" : "failed" });
+      expect((await run(complete())).output).toMatchObject({ ok: true, status: "queued" });
       // Told again, as after a reply that was lost.
       expect(await run(failureCode(complete()))).toBe("conflict");
-      db.raw.exec(`UPDATE factory_runs SET not_before = NULL WHERE id = 'run_a'`);
       await run(claimForW1(deps));
     }
-    const spent = 100 * maxAttempts;
-    expect(db.raw.prepare(`SELECT status, cost_millicents FROM factory_runs WHERE id = 'run_a'`).get()).toEqual({ status: "failed", cost_millicents: spent });
+    const spent = 100 * stops;
+    expect(db.raw.prepare(`SELECT status, cost_millicents FROM factory_runs WHERE id = 'run_a'`).get()).toEqual({ status: "running", cost_millicents: spent });
     expect(db.raw.prepare(`SELECT SUM(millicents) AS spent FROM spend_entries WHERE run_id = 'run_a'`).get()).toEqual({ spent });
     db.raw.close();
   });

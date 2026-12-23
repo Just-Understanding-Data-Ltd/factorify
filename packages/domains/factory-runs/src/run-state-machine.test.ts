@@ -1,37 +1,53 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import {
-  holdRunForReview,
-  settleRunVerdict,
-  wakeHeldRun,
-} from "./control-plane-runs";
+import { holdRunForReview } from "./control-plane-runs";
 import { cancelRunInTransaction } from "./run-cancellation";
-import { isLegalRunTransition, transitionRun } from "./run-state-machine";
+import { isLegalRunTransition, transitionRun, wakeForAnswer } from "./run-state-machine";
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES, type RunStatus } from "./run-status";
 import { eventsOf, openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
 
+/** Where a run may go from each status, written out as the design page has it. */
+const LEGAL: Record<RunStatus, ReadonlyArray<RunStatus>> = {
+  queued: ["running", "cancelled", "terminated", "timed_out"],
+  running: ["queued", "passed", "failed", "waiting-human-review", "sleeping", "cancelled", "terminated", "timed_out"],
+  sleeping: ["queued", "cancelled", "terminated", "timed_out"],
+  paused: ["queued", "cancelled", "terminated", "timed_out"],
+  "waiting-human-review": ["rejected", "queued", "cancelled", "terminated", "timed_out"],
+  passed: [],
+  failed: [],
+  rejected: [],
+  cancelled: [],
+  terminated: [],
+  timed_out: [],
+};
+const OPEN: ReadonlyArray<RunStatus> = ["queued", "running", "sleeping", "paused", "waiting-human-review"];
+
 describe("run state machine", () => {
   // @spec INV-DUR-001
   it("moves a run along every legal pair and refuses every illegal pair, leaving row and log unchanged", () => {
-    for (const from of RUN_STATUSES) {
-      for (const to of RUN_STATUSES) {
-        const { raw, db } = openDurableWorkflowDb();
-        seedRun(raw, { id: "r", status: from });
-        const before = runState(raw, "r");
-        const result = transitionRun(db, { runId: "r", from: [from], to, kind: "release", actor: "test", at: AT });
-        if (isLegalRunTransition(from, to, "release")) {
-          expect(result, `${from} -> ${to}`).toMatchObject({ ok: true, fromStatus: from });
-          expect(runState(raw, "r").status).toBe(to);
-          expect(eventsOf(raw, "r")).toHaveLength(1);
-        } else {
-          expect(result, `${from} -> ${to}`).toEqual({ ok: false, currentStatus: from });
-          expect(runState(raw, "r")).toEqual(before);
-          expect(eventsOf(raw, "r")).toEqual([]);
-        }
-        raw.close();
+    const pairs = RUN_STATUSES.flatMap((from) =>
+      RUN_STATUSES.flatMap((to) => [
+        { from, to, kind: "release", legal: LEGAL[from].includes(to) } as const,
+        { from, to, kind: "retire", legal: to === "failed" && OPEN.includes(from) } as const,
+      ]),
+    );
+    for (const { from, to, kind, legal } of pairs) {
+      const { raw, db } = openDurableWorkflowDb();
+      seedRun(raw, { id: "r", status: from });
+      const before = runState(raw, "r");
+      const result = transitionRun(db, { runId: "r", from: [from], to, kind, actor: "test", at: AT });
+      if (legal) {
+        expect(result, `${kind} ${from} -> ${to}`).toMatchObject({ ok: true, fromStatus: from });
+        expect(runState(raw, "r").status).toBe(to);
+        expect(eventsOf(raw, "r")).toHaveLength(1);
+      } else {
+        expect(result, `${kind} ${from} -> ${to}`).toEqual({ ok: false, currentStatus: from });
+        expect(runState(raw, "r")).toEqual(before);
+        expect(eventsOf(raw, "r")).toEqual([]);
       }
+      raw.close();
     }
   });
 
@@ -96,33 +112,24 @@ describe("run state machine", () => {
       const { raw, db } = openDurableWorkflowDb();
       seedRun(raw, { id: "r", status: terminal });
       const before = runState(raw, "r");
-      const verdicts = (["rejected", "queued"] as const).map((status) =>
-        settleRunVerdict(
-          db,
-          { id: "r", status, humanVerdict: "good", currentStage: "draft", reviewer: "rev" },
-          "2026-12-21T11:00:00.000Z",
-        ),
+      const verdicts = (["rejected", "queued"] as const).map((to) =>
+        transitionRun(db, { runId: "r", from: RUN_STATUSES, to, kind: "approval", actor: "rev", set: { human_verdict: "good", current_stage: "draft" }, at: AT }),
       );
       const passed = transitionRun(db, { runId: "r", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT });
       const held = holdRunForReview(db, "r", "review", AT);
-      const wokeHeld = wakeHeldRun(db, "r", AT);
+      expect(wakeForAnswer(db, { runId: "r", actor: "ann", reason: "signal_received", at: AT, from: RUN_STATUSES }), terminal).toEqual([]);
       cancelRunInTransaction(db, { runId: "r", actor: "system:scheduler", reason: "schedule_overlap", at: AT });
       expect(runState(raw, "r"), terminal).toEqual(before);
       const conflict = { ok: false, currentStatus: terminal };
-      expect([...verdicts, passed, held, wokeHeld], terminal).toEqual([conflict, conflict, conflict, conflict, conflict]);
+      expect([...verdicts, passed, held], terminal).toEqual([conflict, conflict, conflict, conflict]);
       expect(eventsOf(raw, "r")).toEqual([]);
       raw.close();
     }
   });
 
   // @spec INV-DUR-002
-  it("still moves open runs: a verdict settles a held run, a hold releases a running run's lease", () => {
+  it("still moves open runs: a hold releases a running run's lease", () => {
     const { raw, db } = openDurableWorkflowDb();
-    seedRun(raw, { id: "held", status: "waiting-human-review" });
-    expect(
-      settleRunVerdict(db, { id: "held", status: "queued", humanVerdict: "rewind", currentStage: "draft", reviewer: "rev" }, AT).ok,
-    ).toBe(true);
-    expect(runState(raw, "held")).toMatchObject({ status: "queued", current_stage: "draft", leased_by_worker: null, human_verdict: "rewind" });
     seedRun(raw, { id: "busy", status: "running" });
     expect(holdRunForReview(db, "busy", "review", AT).ok).toBe(true);
     expect(runState(raw, "busy")).toMatchObject({ status: "waiting-human-review", current_stage: "review", leased_by_worker: null });
