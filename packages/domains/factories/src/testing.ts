@@ -1,10 +1,13 @@
 import { rowBuilder } from "@factorify/testing";
-import { benchmarkCases, benchmarkRuns, benchmarkSuites, workflowSchedules } from "./schema";
+import { benchmarkCases, benchmarkRuns, benchmarkSuites, webhookDeliveries, webhookTriggers, workflowSchedules, workflowViews } from "./schema";
 
 export const createWorkflowSchedulesFactory = rowBuilder(workflowSchedules);
 export const createBenchmarkSuitesFactory = rowBuilder(benchmarkSuites);
 export const createBenchmarkCasesFactory = rowBuilder(benchmarkCases);
 export const createBenchmarkRunsFactory = rowBuilder(benchmarkRuns);
+export const createWebhookTriggersFactory = rowBuilder(webhookTriggers);
+export const createWebhookDeliveriesFactory = rowBuilder(webhookDeliveries);
+export const createWorkflowViewsFactory = rowBuilder(workflowViews);
 
 /** Signs a webhook body the way an outside sender does, for tests that post to an ingest path. */
 export { signWebhookPayload } from "./webhook-trigger";

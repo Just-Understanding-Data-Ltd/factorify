@@ -7,7 +7,7 @@ import ts from "typescript";
 import { repositoryRoot } from "./context.mjs";
 import { checkCovered, checkFileNames, checkOxlintConfig, checkScripts, checkSuppressions, checkTsconfig, isCode } from "./loopholes";
 import plugin from "./plugin.mjs";
-import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, schemaTables } from "./project";
+import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, checkRowBuilders, schemaTables } from "./project";
 import { checkFileForHardcodedSecrets, isScanned } from "./secrets";
 
 const root = repositoryRoot(process.cwd());
@@ -64,6 +64,7 @@ const failures = [
   ...checkTsconfig("apps/workbench/tsconfig.json", await read("apps/workbench/tsconfig.json")),
   ...checkScripts(await read("package.json")),
   ...checkOwnership(tables),
+  ...checkRowBuilders(tables, code),
   ...checkDomainNames(manifests.filter(({ directory }) => domains.includes(directory))),
   ...checkDependencyCycles(Object.fromEntries(manifests.map(({ name, dependencies }) => [name, Object.keys(dependencies ?? {})]))),
   ...secrets.flat(),

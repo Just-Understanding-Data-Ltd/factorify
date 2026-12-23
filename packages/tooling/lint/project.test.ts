@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, schemaTables } from "./project";
+import { checkDependencyCycles, checkDomainNames, checkInvariants, checkOwnership, checkRowBuilders, schemaTables } from "./project";
 
 it("discovers multiline renamed and namespaced table factories for ownership comparison", () => {
   const path = "packages/domains/notes/src/schema.ts";
@@ -7,7 +7,7 @@ it("discovers multiline renamed and namespaced table factories for ownership com
     path,
     "import { sqliteTable as table } from 'drizzle-orm/sqlite-core'; export const notes = table(\n 'notes', {});",
   );
-  expect(tables).toEqual([{ name: "notes", owner: "notes", path }]);
+  expect(tables).toEqual([{ name: "notes", constant: "notes", path }]);
   expect(
     schemaTables(
       path,
@@ -17,7 +17,7 @@ it("discovers multiline renamed and namespaced table factories for ownership com
   expect(
     schemaTables(
       path,
-      "import * as sqlite from 'drizzle-orm/sqlite-core'; sqlite['sqliteTable']('notes', {});",
+      "import * as sqlite from 'drizzle-orm/sqlite-core'; export const notes = sqlite['sqliteTable']('notes', {});",
     ),
   ).toEqual(tables);
   expect(
@@ -28,8 +28,8 @@ it("discovers multiline renamed and namespaced table factories for ownership com
   ).toEqual([]);
 });
 it("rejects a table declared twice, naming both places", () => {
-  const notes = { name: "notes", owner: "notes", path: "packages/domains/notes/src/schema.ts" };
-  const copy = { name: "notes", owner: "queues", path: "packages/domains/queues/src/schema.ts" };
+  const notes = { name: "notes", constant: "notes", path: "packages/domains/notes/src/schema.ts" };
+  const copy = { name: "notes", constant: "notes", path: "packages/domains/queues/src/schema.ts" };
   expect(checkOwnership([notes])).toEqual([]);
   expect(checkOwnership([notes, copy])).toEqual([
     "packages/domains/queues/src/schema.ts: table notes is already declared in packages/domains/notes/src/schema.ts",
@@ -69,4 +69,13 @@ it("rejects a rule that its test does not name, and a test that names no rule", 
   expect(check(rule("INV-NOTES-001", "gone.test.ts"), "// @spec INV-NOTES-001")).toEqual([`${design}: INV-NOTES-001 names gone.test.ts, which has no "// @spec INV-NOTES-001"`]);
   expect(check(rule("INV-NOTES-001"), "// @spec INV-NOTES-001\n// @spec INV-NOTES-009")).toEqual([`${test}: there is no rule INV-NOTES-009 in docs/tx/design`]);
   expect(check(rule("INV-NOTES-001") + rule("INV-NOTES-001"), "// @spec INV-NOTES-001")).toEqual([`${design}: INV-NOTES-001 is there twice`]);
+});
+it("asks for a row builder for every table, in the testing.ts of its domain", () => {
+  const path = "packages/domains/notes/src/schema.ts";
+  const [testing, notes, noteTags] = ["packages/domains/notes/src/testing.ts", { name: "notes", constant: "notes", path }, { name: "note_tags", constant: "noteTags", path }];
+  const check = (text: string) => checkRowBuilders([notes, noteTags], [{ path: testing, text }]);
+  expect(check("export const createNotesFactory = rowBuilder(notes);\nexport const createNoteTagsFactory = rowBuilder(noteTags);")).toEqual([]);
+  const missing = `${testing}: table note_tags has no row builder. Add \`export const createNoteTagsFactory = rowBuilder(noteTags)\`, and export the file as "./testing"`;
+  expect(check("export const createNotesFactory = rowBuilder(notes);")).toEqual([missing]);
+  expect(checkRowBuilders([noteTags], [])).toEqual([missing]);
 });

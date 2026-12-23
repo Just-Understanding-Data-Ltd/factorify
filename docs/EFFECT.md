@@ -45,7 +45,7 @@ Rows come out of Drizzle already typed. Their schemas are derived with `drizzle-
 
 ## Tests
 
-Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports its own from `/testing`.
+Use a real SQLite database, in memory or in a temporary folder, and the real services. Replace only what is outside the process: a provider's API, a CLI, the clock. `rowBuilder(table)` from `@factorify/testing` fills the columns a test doesn't care about, and each domain exports one for every table it owns from `/testing` (`pnpm lint:project` asks for it). Use it rather than an `INSERT` of your own: a new required column is then filled in at one place.
 
 ## Checks
 
@@ -53,7 +53,7 @@ Use a real SQLite database, in memory or in a temporary folder, and the real ser
 | --- | --- |
 | `pnpm type-check` | `tsc --noEmit`, with `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess` and `verbatimModuleSyntax` |
 | `pnpm lint:oxlint` | Oxlint with its type-aware rules and ours. A warning fails it |
-| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles and who owns a table |
+| `pnpm lint:project` | Rules about the repository as a whole, such as package cycles, who owns a table, and whether every table has a row builder |
 | `pnpm lint:effect` | The Effect language service's diagnostics. A warning fails it |
 
 `pnpm lint` runs the last three. The root `tsconfig.json` lists the Effect diagnostics; the few that are off are for Effect 3. `packages/tooling/lint/effect-diagnostics.test.ts` checks that the installed package knows each of them for Effect 4, and that an editor shows what the command does.
