@@ -27,8 +27,7 @@ export const WorkflowDetailTabBar = <Msg>(
         const active = opts.activeTab === t.id;
         return h.button
           .key(t.id)
-          .attr("type", "button")
-          .attrs({ "data-workflow-tab": t.id })
+          .attrs({ type: "button", "data-workflow-tab": t.id, ...(active ? { "aria-current": "true" } : {}) })
           .class(
             active
               ? "inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-foreground border-b-2 border-sky-400 transition-colors whitespace-nowrap"

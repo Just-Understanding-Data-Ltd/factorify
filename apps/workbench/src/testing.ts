@@ -9,7 +9,7 @@ import { vi } from "vitest";
 import { App } from "./app/app";
 import { WorkbenchServicesLayer } from "./app/services";
 import { WorkbenchRoute } from "./lib/routes";
-import { factoryRow, runRow } from "./testing/fixtures";
+import { entry, factoryRow, olderRunData, runRow } from "./testing/fixtures";
 
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
@@ -33,6 +33,13 @@ type RunToReview = TestReview & { readonly run: { readonly id: string; readonly 
 const comparedRun = ({ id }: RunToReview["run"]): ComparedRun => ({
   id, status: "waiting-human-review", ended: false, armId: `the settings of ${id}`, version: null, score: null, costMillicents: 0, createdAt: "2026-12-21T09:00:00.000Z", approvalId: `appr_${id}`, verdict: null,
 });
+/** The entries of a run on its own page: a step for each that the review may send it back to, then the review. */
+const entriesOf = ({ review, show }: RunToReview, waits: boolean) => {
+  const steps = (review?.steps ?? []).map((name, index) => entry(name, index * 2 + 1, index * 2 + 2));
+  const last = steps.length * 2 + 1;
+  const asked = { kind: "review", status: waits ? "waiting" : "completed", ...(show === undefined ? {} : { show }) } as const;
+  return [...steps, entry(review?.name ?? "review", last, waits ? null : last + 1, asked)];
+};
 const decodePreference = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ better: PreferenceSchema })));
 
 /**
@@ -45,6 +52,14 @@ export const stubControlPlane = (runs: ReadonlyArray<RunToReview>) => {
   const [a, b] = runs.filter(({ run }) => runs.some((other) => other.run.id !== run.id && other.run.title === run.title));
   let preferred: Preference | null = null;
   const answer = (path: string, bucket: string | null): object => {
+    const [, opened, part] = /^\/v1\/runs\/([^/]+)\/(hierarchy|entries)$/.exec(path) ?? [];
+    const onPage = runs.find(({ run }) => run.id === opened);
+    if (onPage !== undefined) {
+      const { id, title, factoryId } = onPage.run;
+      const waits = waiting.has(`appr_${id}`);
+      if (part === "entries") return { entries: entriesOf(onPage, waits) };
+      return olderRunData({ id, title, factory_id: factoryId, status: waits ? "waiting-human-review" : "passed", manifest_json: '{"workflow":{"name":"article","version":1}}' });
+    }
     const reviewed = /^\/v1\/runs\/(.+)\/review$/.exec(path)?.[1];
     if (reviewed !== undefined) {
       const review = runs.find(({ run }) => run.id === reviewed);

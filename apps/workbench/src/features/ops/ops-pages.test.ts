@@ -91,6 +91,6 @@ describe("the agent sessions", () => {
 
   it("opens a thread at its step, and offers none for a session without a run", () => {
     open({ q: "PI-RPC" }).expect(row("pi-rpc · claude")).toExist().expect(button("Open Thread")).toBeAbsent();
-    open({ q: "ses-3" }).click(button("Open Thread")).expectHas(navigatePush(WorkflowDetail({ params: { runId: "run_1" }, search: { tab: "dag", stage: "draft-1", session: "ses-3" } })));
+    open({ q: "ses-3" }).click(button("Open Thread")).expectHas(navigatePush(WorkflowDetail({ params: { runId: "run_1" }, search: { stage: "draft-1", session: "ses-3" } })));
   });
 });

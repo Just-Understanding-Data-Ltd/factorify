@@ -23,6 +23,9 @@ export const currentEntries = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<
 export const forgottenEntries = (entries: ReadonlyArray<RunEntry>): ReadonlyArray<RunEntry> =>
   inStartOrder(entries.filter((entry) => entry.status === "forgotten"));
 
+/** Whether it still goes on, waits or failed. */
+export const isUnfinished = ({ status }: RunEntry): boolean => status !== "completed";
+
 /** Whether a run can go back to this entry: only what finished can be done again, and never a step's note by itself. */
 export const canRewindTo = ({ status, name }: RunEntry): boolean => (status === "completed" || status === "failed") && !isNote(name);
 
@@ -35,17 +38,6 @@ export const doneAgainWith = (entries: ReadonlyArray<RunEntry>, entry: RunEntry,
   const failedToo = runStatus !== "passed" && isTerminalRunStatus(runStatus);
   return currentEntries(entries).filter(
     (other) => other.name !== entry.name && ((finishedSeq !== null && other.startedSeq > finishedSeq) || (failedToo && other.status === "failed")),
-  );
-};
-
-/** The entry to look at first: what the run is doing or waiting for now, else the last thing it did. */
-export const entryInFocus = (entries: ReadonlyArray<RunEntry>): RunEntry | null => {
-  const current = currentEntries(entries);
-  return (
-    current.find((entry) => entry.status === "running") ??
-    current.find((entry) => entry.status === "waiting") ??
-    current.at(-1) ??
-    null
   );
 };
 

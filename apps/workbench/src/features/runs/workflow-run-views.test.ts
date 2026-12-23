@@ -49,10 +49,10 @@ describe("a run's page", () => {
       .expect(text("article@1")).toExist()
       .expect(row("draft-1@5")).toHaveText(/draft-1.*step.*studio-2/)
       .expect(row("facts@1")).toHaveText(/\$0\.12/)
-      .expect(row("judge-1@7")).toHaveText(/62 · 2 blockers/)
+      .expect(row("judge-1@7")).toHaveText(/62, 2 blockers/)
       .click(row("draft-1@5"))
       .expect(text("The second draft")).toExist()
-      .expect(attr("href", /draft\.md/)).toHaveText(/draft\.md · text\/markdown · 2/);
+      .expect(attr("href", /draft\.md/)).toHaveText(/draft\.md.*2\.0 KB/);
   });
 
   // @spec INV-WF-082
@@ -73,10 +73,10 @@ describe("a run's page", () => {
       { instanceId: "codex" },
     ] as const;
     open(workflowRunData([entry("write", 1, 2, { agents })]))
-      .expect(row("write@1")).toHaveText(/writer · opus, codex · default model/)
+      .expect(row("write@1")).toHaveText(/writer.*opus.*codex.*default model/)
       .click(row("write@1"))
       .expect(attr("data-agent-choice", "writer")).toHaveText(/writer.*claude-work.*opus.*reasoning high.*fastMode on.*contextWindow 1m/)
-      .expect(attr("data-agent-choice", "")).toHaveText(/unnamed agent.*codex.*default model/);
+      .expect(attr("data-agent-choice", "")).toHaveText(/Unnamed agent.*codex.*default model/);
   });
 
   it("lists how each criterion did under an eval that was judged by criterion", () => {
@@ -90,8 +90,8 @@ describe("a run's page", () => {
     ];
     open(workflowRunData(evals))
       .click(row("eval-1@1"))
-      .expect(attr("data-criterion", "true")).toHaveText(/passed 100.*true.*All sourced/)
-      .expect(attr("data-criterion", "clear")).toHaveText(/failed 40.*clear.*Too many terms/)
+      .expect(attr("data-criterion", "true")).toHaveText(/Passed 100.*true.*All sourced/)
+      .expect(attr("data-criterion", "clear")).toHaveText(/Failed 40.*clear.*Too many terms/)
       .click(row("eval-1@1"))
       .click(row("eval-2@3"))
       .expect(attr("data-criterion")).toBeAbsent();
@@ -111,7 +111,7 @@ describe("a run's page", () => {
       .click(button(/^Forgotten .*\(1\)$/))
       .click(row("draft-1@3"))
       .expect(text("The first draft")).toExist()
-      .expect(button("Rewind to draft-1")).toBeAbsent();
+      .expect(button("Go back to draft-1")).toBeAbsent();
   });
 
   it("says what the run waits for", () => {
@@ -123,9 +123,9 @@ describe("a run's page", () => {
   });
 
   it("goes back to the entry a person picks", () => {
-    const rewound = open(waitingRun).click(row("draft-1@5")).click(button("Rewind to draft-1"));
+    const rewound = open(waitingRun).click(row("draft-1@5")).click(button("Go back to draft-1"));
     rewound.expectHas(rewind("draft-1"));
-    open(waitingRun).click(row("approve@10")).expect(button(/^Rewind to/)).toBeAbsent();
+    open(waitingRun).click(row("approve@10")).expect(button(/^Go back to/)).toBeAbsent();
   });
 
   it("says what going back does again, so that a person can tell what it costs", () => {
@@ -136,35 +136,13 @@ describe("a run's page", () => {
     saysOf("passed", "caption@5").expect(text("Does this entry again.")).toExist();
   });
 
-  it("draws the entries so far, and opens the one that is picked", () => {
-    const node = attr("data-graph-node");
-    const scene = open(waitingRun, { tab: "dag" });
-    scene.expect(node).toHaveCount(5);
-    scene
-      .click(attr("data-graph-node", "draft-1"))
-      .type(HtmlLocator.label("Note for draft-1"), "Shorter")
-      .click(button("Rewind to draft-1"))
-      .expectHas(rewind("draft-1", "Shorter"));
-  });
-
-  // Rewinding from the list used to send whatever note was left typed on the graph.
-  it("sends the note typed on the graph only from the graph", () => {
-    open(waitingRun, { tab: "dag" })
-      .click(attr("data-graph-node", "draft-1"))
-      .type(HtmlLocator.label("Note for draft-1"), "Shorter")
-      .click(attr("data-workflow-tab", "compact"))
-      .click(row("draft-1@5"))
-      .click(button("Rewind to draft-1"))
-      .expectHas(rewind("draft-1"));
-  });
-
   // A double click used to send the run back twice.
   it("sends no second rewind while one is under way", () => {
     open(waitingRun)
       .click(row("draft-1@5"))
-      .click(button("Rewind to draft-1"))
+      .click(button("Go back to draft-1"))
       .keepPending(rewind("draft-1"))
-      .expect(button("Rewinding...")).toBeDisabled()
+      .expect(button("Going back...")).toBeDisabled()
       .expectExact(rewind("draft-1"));
   });
 
@@ -216,7 +194,7 @@ describe("a run's page", () => {
 
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
-    for (const tab of ["compact", "timeline", "history", "dag"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
+    for (const tab of ["compact", "timeline", "history"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
     shown.click(button(/^Signal/)).expect(role("dialog", { name: "Send a signal" })).toExist().expect(machinery).toBeAbsent();
     open(waitingRun).click(button(/^Customize/)).expect(role("dialog", { name: "Customize Workflow Detail View" })).toExist().expect(machinery).toBeAbsent();
   });
@@ -332,11 +310,10 @@ describe("the page of a run from before workflows were code", () => {
   };
   const older = olderRunData({ current_stage: "judge" }, { activities: [activity], spans: [span] });
 
-  it("shows its activities and spans, and no graph even when a link asks for one", () => {
+  it("shows its activities and spans, also when an old link asks for a graph", () => {
     open(older, { tab: "dag" })
       .expect(attr("data-workflow-tab")).toHaveCount(3)
       .expect(attr("data-workflow-tab", "compact")).toHaveText(/Activities.*2/)
-      .expect(attr("data-graph-node")).toBeAbsent()
       .expect(text("write")).toExist()
       .expect(text("judge")).toExist();
   });
@@ -345,7 +322,7 @@ describe("the page of a run from before workflows were code", () => {
     open(older)
       .click(text("write · studio-1"))
       .expect(text("Step: write")).toExist()
-      .expect(button(/Resume|Rewind|Signal|Spawn/)).toBeAbsent()
+      .expect(button(/Resume|Go back|Signal|Spawn/)).toBeAbsent()
       .expect(machinery).toBeAbsent();
   });
 

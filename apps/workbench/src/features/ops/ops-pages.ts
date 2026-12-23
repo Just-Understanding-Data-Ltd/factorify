@@ -134,11 +134,7 @@ export const SessionsPage = Html.component({
       Refresh: () => $.run(refresh("sessions")),
       TableChanged: ({ change }) => $.run(navigateTable(change, WorkbenchRoute.Sessions({ search: mergeUrlSearch($.props, change.search) }))),
       OpenSessionInWorkflow: ({ runId, stageId, sessionId }) =>
-        $.run(
-          navigatePush(
-            WorkbenchRoute.WorkflowDetail({ params: { runId }, search: { tab: "dag", ...(stageId ? { stage: stageId } : {}), session: sessionId } }),
-          ),
-        ),
+        $.run(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: { ...(stageId ? { stage: stageId } : {}), session: sessionId } }))),
     }),
   view: (h) => {
     return h.div.class("space-y-4").children(

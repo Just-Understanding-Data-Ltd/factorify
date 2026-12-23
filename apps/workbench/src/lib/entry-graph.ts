@@ -38,7 +38,7 @@ const NODE_H = 56;
 const COLUMN_GAP = 40;
 const ENTRY_GAP = 16;
 const ROW_GAP = 40;
-const MARGIN = 32;
+const MARGIN = 20;
 const FRAME_PAD = 8;
 /** How far from an entry a line turns. */
 const TURN = 10;

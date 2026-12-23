@@ -50,3 +50,19 @@ it("keeps what still counts of a page's layout that an older version stored, or 
   db.orm.update(workflowViews).set({ config_json: "{}" }).run();
   expect(yield* getWorkflowView.run(deps, { factoryId: "fac" })).toEqual({ factoryId: "fac", config: defaultWorkflowDetailViewConfig("fac") });
 })));
+
+// The graph had a tab of its own, "dag", and now stands above the entries.
+it.each([
+  { was: ["dag", ["compact", "timeline", "history", "dag"]], is: ["compact", ["compact", "timeline", "history"]] },
+  { was: ["timeline", ["timeline", "dag"]], is: ["timeline", ["timeline", "compact"]] },
+  { was: ["dag", ["dag"]], is: ["compact", ["compact"]] },
+])("shows the entries where a page's layout names the graph: $was", ({ was: [defaultTab, visibleTabs], is }) => Effect.runPromise(Effect.gen(function* () {
+  const { db, deps } = yield* openWorkflowTest();
+  const { sections, actions, customMetadataFields } = defaultWorkflowDetailViewConfig("fac");
+  const older = { factoryId: "fac", defaultTab, visibleTabs, sections, actions, customMetadataFields };
+  const config = { ...older, defaultTab: is[0], visibleTabs: is[1] };
+  db.orm.insert(workflowViews).values(createWorkflowViewsFactory({ factory_id: "fac", config_json: JSON.stringify(older) })).run();
+  expect(yield* getWorkflowView.run(deps, { factoryId: "fac" })).toEqual({ factoryId: "fac", config });
+  expect((yield* saveWorkflowView.execute(deps, older)).output).toEqual({ ok: true, factoryId: "fac", config });
+  expect(yield* getWorkflowView.run(deps, { factoryId: "fac" })).toEqual({ factoryId: "fac", config });
+})));

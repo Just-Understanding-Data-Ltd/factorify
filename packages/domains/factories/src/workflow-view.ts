@@ -1,7 +1,25 @@
 import { Schema, SchemaTransformation } from "effect";
 
-export const WorkflowViewTabIdSchema = Schema.Literals(["compact", "timeline", "history", "dag"]);
+export const WorkflowViewTabIdSchema = Schema.Literals(["compact", "timeline", "history"]);
 export type WorkflowViewTabId = typeof WorkflowViewTabIdSchema.Type;
+
+/** The graph had a tab of its own, `dag`, and now stands above the entries: a layout that still names it means those. */
+const NamedTabSchema = Schema.Literals(["compact", "timeline", "history", "dag"])
+  .annotate({ description: "dag, the graph's tab in an older version, is read as compact." })
+  .pipe(
+    Schema.decodeTo(
+      WorkflowViewTabIdSchema,
+      SchemaTransformation.transform({ decode: (tab): WorkflowViewTabId => (tab === "dag" ? "compact" : tab), encode: (tab) => tab }),
+    ),
+  );
+
+/** Each tab once, also where a layout showed both the entries and the graph. */
+const NamedTabsSchema = Schema.Array(NamedTabSchema).pipe(
+  Schema.decodeTo(
+    Schema.Array(WorkflowViewTabIdSchema),
+    SchemaTransformation.transform({ decode: (tabs): ReadonlyArray<WorkflowViewTabId> => [...new Set(tabs)], encode: (tabs) => tabs }),
+  ),
+);
 
 const WorkflowViewSectionSchema = Schema.Struct({ id: Schema.Literals(["input_results", "relationships"]), enabled: Schema.Boolean });
 type WorkflowViewSection = typeof WorkflowViewSectionSchema.Type;
@@ -22,8 +40,8 @@ const WorkflowViewSectionsSchema = Schema.Array(
 
 export const WorkflowDetailViewConfigSchema = Schema.Struct({
   factoryId: Schema.optional(Schema.String),
-  defaultTab: WorkflowViewTabIdSchema,
-  visibleTabs: Schema.Array(WorkflowViewTabIdSchema),
+  defaultTab: NamedTabSchema,
+  visibleTabs: NamedTabsSchema,
   sections: WorkflowViewSectionsSchema,
   actions: Schema.Struct({
     sendSignal: Schema.Boolean,
@@ -37,7 +55,7 @@ export type WorkflowDetailViewConfig = typeof WorkflowDetailViewConfigSchema.Typ
 export const defaultWorkflowDetailViewConfig = (factoryId: string): WorkflowDetailViewConfig => ({
   factoryId,
   defaultTab: "compact",
-  visibleTabs: ["compact", "timeline", "history", "dag"],
+  visibleTabs: ["compact", "timeline", "history"],
   sections: [
     { id: "input_results", enabled: true },
     { id: "relationships", enabled: true },

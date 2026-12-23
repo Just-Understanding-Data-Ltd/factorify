@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentEntries, doneAgainWith, entryDurationMs, entryInFocus, entrySignals, forgottenEntries, outcomeText, pinnedWorkflow } from "./run-entries";
+import { currentEntries, doneAgainWith, entryDurationMs, entrySignals, forgottenEntries, outcomeText, pinnedWorkflow } from "./run-entries";
 import { entry } from "../testing/fixtures";
 import type { RunEntry } from "@factorify/sdk/protocol";
 
@@ -32,15 +32,6 @@ describe("a typed workflow's entries", () => {
     for (const status of ["failed", "rejected", "cancelled", "timed_out"]) expect(names(doneAgainWith(entries, caption, status)), status).toEqual(["music"]);
     for (const status of ["passed", "waiting-human-review", "queued"]) expect(doneAgainWith(entries, caption, status), status).toEqual([]);
     expect(names(doneAgainWith(entries, music, "failed"))).toEqual(["cut", "caption"]);
-  });
-
-  it("looks first at what the run is doing, then at what it waits for, then at the last thing it did", () => {
-    const done = entry("facts", 1, 2);
-    const waiting = entry("reply", 3, null, { kind: "signal", status: "waiting" });
-    expect(entryInFocus([done, waiting, entry("draft", 4, null)])?.name).toBe("draft");
-    expect(entryInFocus([done, waiting])?.name).toBe("reply");
-    expect(entryInFocus([done])?.name).toBe("facts");
-    expect(entryInFocus([])).toBeNull();
   });
 
   it("shows text as text, other output as JSON, and why an entry failed", () => {

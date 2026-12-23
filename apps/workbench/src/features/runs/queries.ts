@@ -93,6 +93,22 @@ export class ResetWorkflowViewCommand extends Command.Service<ResetWorkflowViewC
   static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetWorkflowView, factory));
 }
 
+const GRAPH_FOLDED = "factorify.graph-folded";
+
+/** Whether the graph over a run's entries is folded away. The browser remembers it, so the next run opens the same way. */
+export class GraphFoldedQuery extends Query.Service<GraphFoldedQuery>()("workbench/GraphFolded", { success: Schema.Boolean, staleTime: "Infinity" }) {
+  // A browser that keeps nothing for a page may refuse to be asked.
+  static readonly layer = this.toLayer(() => Effect.orElseSucceed(Effect.try(() => localStorage.getItem(GRAPH_FOLDED) === "true"), () => false));
+}
+
+export class FoldGraphCommand extends Command.Service<FoldGraphCommand>()("workbench/FoldGraph", {
+  args: { folded: Schema.Boolean },
+  invalidates: () => [GraphFoldedQuery],
+  writes: (_, { folded }) => [GraphFoldedQuery.set({}, folded)],
+}) {
+  static readonly layer = this.toLayer(({ folded }) => Effect.ignore(Effect.try(() => localStorage.setItem(GRAPH_FOLDED, `${folded}`))));
+}
+
 export const RunsQueriesLayer = Layer.mergeAll(
   RunsListQuery.layer,
   WorkflowHierarchyQuery.layer,
@@ -101,4 +117,6 @@ export const RunsQueriesLayer = Layer.mergeAll(
   UploadAttachmentsCommand.layer,
   SaveWorkflowViewCommand.layer,
   ResetWorkflowViewCommand.layer,
+  GraphFoldedQuery.layer,
+  FoldGraphCommand.layer,
 );

@@ -11,6 +11,8 @@ export type DetailAction = typeof DetailAction.Type;
 /** Everything that can happen on a run's page. */
 export const DetailMsg = UiSchema.TaggedEnum({
   Refresh: {},
+  /** The run has been read, for the first time or again. */
+  Loaded: {},
   GoBack: {},
   GoReview: {},
   GoWorkflow: { runId: Schema.String },
@@ -22,15 +24,14 @@ export const DetailMsg = UiSchema.TaggedEnum({
   ToggleCompactSort: {},
   ToggleGroupRow: { id: Schema.String },
   ToggleForgotten: {},
+  /** Picked in the graph, or anywhere else but in the list itself. */
   ShowEntry: { name: Schema.String },
+  NoteChanged: { key: Schema.String, value: Schema.String },
+  RewindTo: { key: Schema.String, name: Schema.String },
   ToggleCollapseIdle: {},
   EventSearchChanged: { value: Schema.String },
   ToggleEventSort: {},
   ToggleEventRow: { eventId: Schema.String },
-  SelectDagStage: { stageId: Schema.String },
-  SetDagZoom: { pct: Schema.Number },
-  ResumeNoteChanged: { value: Schema.String },
-  RewindTo: { name: Schema.String, withNote: Schema.Boolean },
   OpenAgentDrawer: { stageId: Schema.String, sessionId: Schema.NullOr(Schema.String) },
   CloseAgentDrawer: {},
   DrawerSelectSession: { sessionId: Schema.String },

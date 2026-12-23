@@ -50,9 +50,9 @@ it("a page is told all that its search says, and nothing for what is empty", () 
 });
 
 it("a run's page is made anew for each run", () => {
-  const detail = WorkbenchRoute.WorkflowDetail({ params: { runId: "run-1" }, search: { tab: "dag", stage: "draft", session: "" } });
+  const detail = WorkbenchRoute.WorkflowDetail({ params: { runId: "run-1" }, search: { tab: "timeline", stage: "draft", session: "" } });
   shown(detail).toMatchObject({ component: WorkflowDetailPage, key: "run-1" });
-  shown(detail).toHaveProperty("props", { runId: "run-1", tab: "dag", stage: "draft" });
+  shown(detail).toHaveProperty("props", { runId: "run-1", tab: "timeline", stage: "draft" });
   shown(WorkbenchRoute.LegacyRunDetail({ params: { runId: "run-1" } })).toMatchObject({ component: WorkflowDetailPage, key: "run-1", props: { runId: "run-1" } });
 });
 
