@@ -1524,6 +1524,27 @@
               "runSpentMillicents": {
                 "type": "number"
               },
+              "spendLimit": {
+                "type": "object",
+                "properties": {
+                  "cap": {
+                    "type": "string",
+                    "enum": [
+                      "per-run",
+                      "daily",
+                      "queue"
+                    ]
+                  },
+                  "millicents": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "cap",
+                  "millicents"
+                ],
+                "additionalProperties": true
+              },
               "startedBefore": {
                 "anyOf": [
                   {

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { NOBODY } from "./config-toml";
 import { defaultFactorifyConfig, parseFactorifyConfigToml, readFactorifyConfigToml, renderDocumentedConfigToml } from "./index";
 
 const warnings = (...lines: ReadonlyArray<string>) =>
@@ -103,6 +104,60 @@ describe("what config.toml says that does nothing", () => {
     }
   });
 
+  // @spec INV-DISPATCH-072
+  it("reads a spend limit that is written in quotes, and one provider in place of a list", () => {
+    const read = (enforced: string) =>
+      readFactorifyConfigToml(
+        [
+          "[spend]",
+          `enforced = "${enforced}"`,
+          'per_run_max_millicents = "25000"',
+          "daily_utc_max_millicents = '5_000_000'",
+          'allowed_billed_providers = "elevenlabs"',
+          "[[queues]]",
+          'id = "gpu"',
+          'spend_cap_millicents = "10"',
+        ].join("\n"),
+      );
+    const { config, warnings: said } = read("true");
+    expect(said).toEqual([]);
+    expect(config.spend).toEqual({ enforced: true, perRunMaxMillicents: 25_000, dailyUtcMaxMillicents: 5_000_000, allowedBilledProviders: ["elevenlabs"] });
+    expect(config.queues[0]?.spendCapMillicents).toBe(10);
+    expect(read("false").config.spend.enforced).toBe(false);
+  });
+
+  // @spec INV-DISPATCH-072
+  it("lets nothing be bought while a spend limit cannot be read, and says so", () => {
+    const toml = [
+      "[spend]",
+      "enforced = on",
+      'per_run_max_millicents = "$0.25"',
+      "daily_utc_max_millicents = true",
+      'allowed_billed_providers = "elevenlabs, fal"',
+      "[[queues]]",
+      'id = "gpu"',
+      'spend_cap_millicents = "ten"',
+    ];
+    expect(warnings(...toml)).toEqual([
+      '2: spend.enforced must be true or false, not "on", so the spend limits are on.',
+      '3: spend.per_run_max_millicents must be a number, not "$0.25", so it counts as 0: nothing may be bought.',
+      "4: spend.daily_utc_max_millicents must be a number, not true, so it counts as 0: nothing may be bought.",
+      '5: spend.allowed_billed_providers must be a list in brackets, not "elevenlabs, fal", so no provider may be paid.',
+      '8: queues.spend_cap_millicents must be a number, not "ten", so it counts as 0: nothing may be bought.',
+    ]);
+    const { config } = readFactorifyConfigToml(toml.join("\n"));
+    expect(config.spend).toEqual({ enforced: true, perRunMaxMillicents: 0, dailyUtcMaxMillicents: 0, allowedBilledProviders: [NOBODY] });
+    expect(config.queues[0]?.spendCapMillicents).toBe(0);
+  });
+
+  // @spec INV-DISPATCH-072
+  it("allows nobody when the list of providers is not closed, and anyone when it is empty", () => {
+    const allowed = (list: string) => readFactorifyConfigToml(`[spend]\nallowed_billed_providers = ${list}\n`).config.spend.allowedBilledProviders;
+    expect(allowed('["elevenlabs"')).toEqual([NOBODY]);
+    expect(allowed('""')).toEqual([NOBODY]);
+    expect(allowed("[]")).toEqual([]);
+  });
+
   it("says what is used in place of a value it cannot use", () => {
     const toml = [
       "[spend]",
@@ -131,9 +186,7 @@ describe("what config.toml says that does nothing", () => {
       'priority_policy = "fifo"',
     ];
     expect(warnings(...toml)).toEqual([
-      '2: spend.enforced must be true or false, not "yes", so false is used.',
-      '3: spend.daily_utc_max_millicents must be a number, not "5000000", so there is no limit.',
-      '4: spend.allowed_billed_providers must be a list in brackets, not "elevenlabs", so [] is used.',
+      '2: spend.enforced must be true or false, not "yes", so the spend limits are on.',
       '6: alerts.to_address must be text in quotes, not 5, so "" is used.',
       "8: workers.lease_reclaim_ttl_sec cannot be 20, so 60 is used.",
       "9: workers.heartbeat_interval_sec has no value, so 15 is used.",
@@ -148,7 +201,7 @@ describe("what config.toml says that does nothing", () => {
     ]);
     const { config } = readFactorifyConfigToml(toml.join("\n"));
     expect(config.workers.leaseReclaimTtlSec).toBe(60);
-    expect(config.spend).toEqual(defaultFactorifyConfig.spend);
+    expect(config.spend).toEqual({ ...defaultFactorifyConfig.spend, enforced: true, dailyUtcMaxMillicents: 5_000_000, allowedBilledProviders: ["elevenlabs"] });
     expect(config.queues[0]).toEqual({ id: "gpu", kind: "intake", maxConcurrency: 3, spendCapMillicents: null });
   });
 

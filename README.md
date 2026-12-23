@@ -136,7 +136,7 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 | Judges, rework and human review | Working. A score is optional, and [can be recorded after the run](docs/WORKFLOWS.md#rewarding-what-happened-afterwards) |
 | [Review pages of your own](docs/WORKFLOWS.md#a-review-page-of-your-own), one per factory or per review, written with Effect UI | Working. What people say on any of them is kept in one list |
 | [Blind comparison](docs/WORKFLOWS.md#two-results-side-by-side) of two results, with a count of which settings were preferred | New |
-| Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Agent turns are not metered before they run |
+| Spend limits | A daily cap per queue. An overall daily cap, a cap per run and a list of allowed providers apply once `[spend] enforced = true`. Each paid call is checked first. A run that meets a daily cap waits until midnight UTC and goes on with its finished steps, and one that reaches its own cap fails. What an agent's turn will cost is not known before it runs, so a turn can pass a cap. On a key, only Claude Code, Pi and services that send a `cost`, such as OpenRouter, name a price. Codex, Antigravity, Cursor, Kiro and OpenAI do not. While a cap is on, a run's next question to one of them is refused, and the run fails |
 | Worker queues that follow the machine's load, with one GPU limit for all its workers | macOS and Linux. An Intel GPU on Linux cannot be read, so its tasks run one after the other |
 | Benchmarks | Estimates from past results. No arm is run again |
 

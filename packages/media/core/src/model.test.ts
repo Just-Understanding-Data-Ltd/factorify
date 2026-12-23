@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { type MediaAsk, mediaRequest, type NoOptions } from "./model";
+import { defineModel, type MediaAsk, mediaRequest, noOptions, type NoOptions } from "./model";
 import type { GeneratedMedia, MediaKind } from "./request";
 import { fakeTalkingHead, fakeVideo } from "./testing";
 
@@ -51,6 +51,13 @@ describe("asking a model", () => {
       options: { camera: "orbit" },
     });
     expect(Effect.runSync(fakeVideo.check(request))).toBe(8000);
+  });
+
+  // @spec INV-WF-095
+  it("refuses a call whose price it cannot tell, so that no limit is passed unseen", () => {
+    const unpriced = defineModel({ provider: "fake", id: "unpriced", kind: "image", prompt: { required: true }, options: noOptions, estimateMillicents: () => Number.NaN, family: () => [] });
+    const error = Effect.runSync(Effect.flip(Effect.flatMap(mediaRequest({ kind: "image", model: unpriced, prompt: "A crab" }), unpriced.check)));
+    expect(error.message).toContain("cannot tell what this would cost");
   });
 
   it("says what a model does not take, and which models of the provider do", () => {

@@ -7,7 +7,7 @@ import { memoryNotes, tinyFile } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { agent, type HostTools, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
-import type { OpenRun } from "@factorify/sdk/protocol";
+import type { OpenRun, RunSpendLimit } from "@factorify/sdk/protocol";
 import { memoryRun } from "@factorify/sdk/testing";
 import { failureOf, fakeR2Config, interceptFetch, must, openFakeR2, run, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema, Scope } from "effect";
@@ -72,13 +72,14 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const open: OpenRun = { workflow: { name: "tea", version: 1 }, title: "Tea", input: {}, arm: options.arm ?? {}, passMark: 80, finished: [] };
   const costs: Array<readonly [string, number, string | undefined]> = [];
   const sessions = new Map<string, string>();
-  const step = async (name: string, runSpentMillicents = 0, needs: ReadonlyArray<string> = []): Promise<HostTools> => {
+  const step = async (name: string, runSpentMillicents = 0, needs: ReadonlyArray<string> = [], spendLimit?: RunSpendLimit): Promise<HostTools> => {
     const tools = await Effect.runPromise(
       host.tools({
         name,
         needs,
         run: open,
         runSpentMillicents,
+        spendLimit,
         feedback: undefined,
         notes: memoryNotes(),
         report: {
@@ -410,6 +411,73 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(await ask()).toMatchObject({ signature: "agent_not_configured" });
     await spend(150);
     expect((await ask()).signature).toMatch(/^spend_refused:/);
+  });
+
+  // @spec INV-DISPATCH-070
+  // The control plane has taken what "voice" cost, and says so when "draft" starts, before the worker reads its answer to "voice".
+  it("counts what a step cost once when another step starts before the worker hears that the cost was taken", async () => {
+    const { step, ledger } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: [], runSpentMillicents: 0 } });
+    const { addCost } = await step("voice");
+    await run(addCost({ millicents: 200 }));
+    const { askAgent } = await step("draft", 200);
+    // It gets as far as its settings.
+    const ask = async () => expect(await failureOf(askAgent({ instanceId: "openai-compat", prompt: "one" }))).toMatchObject({ signature: "agent_not_configured" });
+    await ask();
+    // As workflow-run does once finishStep is answered.
+    ledger.settle("voice", 200);
+    await ask();
+    expect(ledger.total()).toBe(200);
+  });
+
+  // @spec INV-DISPATCH-031
+  it("refuses a paid agent for today once the day's cap leaves the run nothing, by what was said last and also without a cap of its own", async () => {
+    const { step } = await claimed();
+    const ask = async (name: string, spendLimit?: RunSpendLimit) => failureOf((await step(name, 90, [], spendLimit)).askAgent({ instanceId: "openai-compat", prompt: "one" }));
+    // It gets as far as its settings.
+    expect(await ask("one", { cap: "daily", millicents: 91 })).toMatchObject({ signature: "agent_not_configured" });
+    expect(await ask("two", { cap: "daily", millicents: 90 })).toMatchObject({ signature: "spend_refused:daily", retryable: true });
+    expect(await ask("three", { cap: "queue", millicents: 90 })).toMatchObject({ signature: "spend_refused:queue", retryable: true });
+    const own = await ask("four", { cap: "per-run", millicents: 90 });
+    expect(own).toMatchObject({ signature: "spend_refused:per-run" });
+    expect(own.retryable).toBeUndefined();
+    // The cap was raised.
+    expect(await ask("five")).toMatchObject({ signature: "agent_not_configured" });
+  });
+
+  // @spec INV-DISPATCH-073
+  it.each([
+    ["its key pays and a cap is on", { apiKey: "k" }, "daily", 1, "spend_refused:unpriced"],
+    // Nothing is to be kept, or nobody is billed for a service that needs no key.
+    ["no cap is on", { apiKey: "k" }, undefined, 3, undefined],
+    ["it has no key", {}, "daily", 3, undefined],
+  ] as const)("asks a provider that names no price again or not: %s", async (_, key, cap, asked, refusal) => {
+    const elsewhere = globalThis.fetch;
+    let bought = 0;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (pathname.endsWith("/chat/completions")) {
+        bought += 1;
+        // As OpenAI and most services that speak its protocol answer: tokens, and no price.
+        return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}],"usage":{"total_tokens":900000}}\n\ndata: [DONE]\n\n'));
+      }
+      return pathname.endsWith("/credentials/resolve")
+        ? Promise.resolve(Response.json({ providerId: "openai-compat", authMode: "api_key", baseUrl: "http://gateway.test/v1", ...key }))
+        : elsewhere(input, init);
+    });
+    const { step } = await claimed({ spendLimits: { perRunMaxMillicents: null, allowedBilledProviders: ["openai-compat"], runSpentMillicents: 0 } });
+    const limit = cap && { cap, millicents: 100 };
+    const ends = [];
+    // Also when another step asks.
+    for (const name of ["one", "two", "three"]) {
+      const { askAgent } = await step(name, 0, [], limit);
+      ends.push(await Effect.runPromise(Effect.result(askAgent({ instanceId: "openai-compat", prompt: name, model: "m" }))));
+    }
+    expect(bought).toBe(asked);
+    const last = ends.at(-1);
+    expect(last?._tag === "Failure" ? last.failure.signature : undefined).toBe(refusal);
+    if (last?._tag !== "Failure") return;
+    expect(last.failure.message).toContain("openai-compat");
+    expect(last.failure.retryable).toBeUndefined();
   });
 
   it("owes less once a step corrects an estimate it had noted", async () => {
@@ -776,6 +844,43 @@ describe("running a command", () => {
     expect(refused.retryable).toBeUndefined();
     expect(await failureOf(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }))).toMatchObject({ signature: "command_timeout" });
     expect(await failureOf(runCommand({ command: node(`process.kill(process.pid,"SIGKILL")`) }))).toMatchObject({ signature: "command_exit_137" });
+  });
+
+  // @spec INV-WF-096
+  it("counts what it spent also when it printed too much to keep", async () => {
+    const { step, costs } = await claimed();
+    const { runCommand } = await step("voice");
+    const talkative = runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250,providerId:"voice",words:"a".repeat(400000)}))`) });
+    expect(await failureOf(talkative)).toMatchObject({ signature: "output_too_long" });
+    expect(costs).toEqual([["voice", 250, "voice"]]);
+  });
+
+  // @spec INV-WF-095
+  it("keeps what it answered when its cost is no number, and counts a part of a millicent as a whole one", async () => {
+    const { step, costs } = await claimed();
+    const { runCommand } = await step("voice");
+    const say = (cost: string) => run(runCommand({ command: node(`process.stdout.write('{"costMillicents":${cost},"providerId":"voice"}')`) }));
+    expect(await say("null")).toContain("null");
+    expect(await say('"250"')).toContain("250");
+    expect(await say("-3")).toContain("-3");
+    await say("12.2");
+    expect(costs.filter(([, millicents]) => millicents !== 0)).toEqual([["voice", 13, "voice"]]);
+  });
+
+  // @spec INV-WF-097
+  it("is not started when it spends and the run may buy nothing more there, and is when it spends nothing", async () => {
+    const { step, costs } = await claimed({ spendLimits: { perRunMaxMillicents: 300, allowedBilledProviders: ["voice"], runSpentMillicents: 0 } });
+    const { runCommand } = await step("buy", 299);
+    const buy = (spends: string | undefined) => runCommand({ command: node(`process.stdout.write(JSON.stringify({costMillicents:250}))`), spends });
+    expect(await failureOf(buy("film"))).toMatchObject({ signature: "spend_refused:provider-blocked" });
+    expect(costs).toEqual([]);
+    await run(buy("voice"));
+    // It named nobody itself.
+    expect(costs).toEqual([["buy", 250, "voice"]]);
+    expect(await failureOf(buy("voice"))).toMatchObject({ signature: "spend_refused:per-run" });
+    expect(costs).toHaveLength(1);
+    // Such as ffmpeg, which has to go on at the limit.
+    expect(await run(runCommand({ command: node(`console.log("made")`) }))).toBe("made");
   });
 
   it("is stopped with its step, and what it had spent is still owed", async () => {

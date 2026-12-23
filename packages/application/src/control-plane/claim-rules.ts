@@ -4,7 +4,9 @@
  */
 import type { FactorifyConfig } from "@factorify/config";
 import type { WorkerClaimProfile } from "@domains/hosts";
-import type { QueueRules } from "@domains/queues";
+import { type QueueRules, queueSpendLeft, spentToday } from "@domains/queues";
+import { type ControlPlaneSqlite, utcDayStart } from "@factorify/runtime";
+import type { RunSpendLimit } from "@factorify/sdk/protocol";
 import { queueRules } from "./queue-limit";
 
 /** What the operator's settings say about how much may run, and be spent, at once. */
@@ -20,6 +22,28 @@ export const claimLimits = (config: FactorifyConfig): ClaimLimits => ({
   perRunCapMillicents: config.spend.enforced ? config.spend.perRunMaxMillicents : null,
   queueRules: queueRules(config),
 });
+
+/**
+ * The cap that leaves a run the least at `at`: its own, the day's or its queue's. What other runs are buying
+ * at the moment is not counted yet, so runs that go on together can still pass a cap of the day by that much.
+ */
+export const runSpendLimit = (
+  db: ControlPlaneSqlite,
+  { queue_id, cost_millicents: spent }: { readonly queue_id: string; readonly cost_millicents: number },
+  config: FactorifyConfig,
+  at: string,
+): RunSpendLimit | undefined => {
+  const { dailySpendCapMillicents: daily, perRunCapMillicents: perRun = null } = claimLimits(config);
+  const dayStartIso = utcDayStart(new Date(at));
+  const ofQueue = queueSpendLeft(db, queue_id, dayStartIso);
+  const today = (cap: "daily" | "queue", left: number): RunSpendLimit => ({ cap, millicents: spent + Math.max(0, left) });
+  const limits: ReadonlyArray<RunSpendLimit> = [
+    ...(perRun === null ? [] : [{ cap: "per-run" as const, millicents: perRun }]),
+    ...(daily === null ? [] : [today("daily", daily - spentToday(db, { dayStartIso, perRunCapMillicents: null }))]),
+    ...(ofQueue === undefined ? [] : [today("queue", ofQueue)]),
+  ];
+  return limits.reduce<RunSpendLimit | undefined>((least, limit) => (least === undefined || limit.millicents < least.millicents ? limit : least), undefined);
+};
 
 /** A queued run, as far as a claim looks at it. */
 export interface QueuedRun {

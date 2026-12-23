@@ -172,6 +172,9 @@ export interface ReadConfig {
   readonly queueSettings: ReadonlyArray<QueueSetting>;
 }
 
+/** In the list of who may be paid, a name that no provider has. */
+export const NOBODY = "";
+
 /** One setting written for a queue, by the name it has in config.toml. */
 export interface QueueSetting {
   readonly queueId: string;
@@ -246,10 +249,10 @@ export const readFactorifyConfigToml = (tomlText: string, base: FactorifyConfig 
       localFilesMinFreeGb: st.number("local_files_min_free_gb", base.storage.localFilesMinFreeGb, between(0)),
     },
     spend: {
-      enforced: sp.flag("enforced", base.spend.enforced),
+      enforced: sp.limitsFlag("enforced", base.spend.enforced),
       perRunMaxMillicents: sp.limit("per_run_max_millicents", base.spend.perRunMaxMillicents),
       dailyUtcMaxMillicents: sp.limit("daily_utc_max_millicents", base.spend.dailyUtcMaxMillicents),
-      allowedBilledProviders: sp.texts("allowed_billed_providers", base.spend.allowedBilledProviders),
+      allowedBilledProviders: sp.payees("allowed_billed_providers", base.spend.allowedBilledProviders, NOBODY),
     },
     alerts: {
       fromAddress: al.text("from_address", base.alerts.fromAddress),

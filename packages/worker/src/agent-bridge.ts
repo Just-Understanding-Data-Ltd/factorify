@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ClaimSpendLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
+import { type PaidCallLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
 import { rateLimitSignature } from "@factorify/media-core";
 import { boundedTurn, makeTurnLog, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
@@ -51,9 +51,11 @@ interface AgentTurn {
   readonly signal: AbortSignal;
   /** The first wait before the control plane is asked again to store the answer. */
   readonly retryBaseMs: number;
-  readonly spendLimits?: ClaimSpendLimits | undefined;
+  readonly spendLimits?: PaidCallLimits | undefined;
   /** Told what the turn has cost so far, each time the agent names a price. */
   readonly onSpend?: ((spend: Spend) => void) | undefined;
+  /** Told the provider when its key paid for an answer that came without a price. */
+  readonly onNoPrice?: ((providerId: string) => void) | undefined;
   /** The step whose work the turn is. */
   readonly stage: WantedSettings & {
     /** Whether the step has the GPU, so that the agent's own commands need not wait for it. */
@@ -275,6 +277,8 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     const answer = ok ? ended.success.text : (ended.failure.said ?? (log.answer() || ended.failure.message));
     const rateLimited = failure?.reason === "rate_limited";
     const facts = log.facts();
+    // Most agents name a price at the end, so a turn that was cut short does not tell whether this one does.
+    if (ok && authMode === "api_key" && facts.costMillicents === undefined) turn.onNoPrice?.(providerId);
     // What a key has paid for is not bought twice. A program that crashed or was too slow may have asked its service before it said anything.
     const isPaidFor = isPaid && (didSomething || failure?.reason !== "failed" || (facts.costMillicents ?? 0) > 0);
     const retryable = rateLimited || (failure?.retryable === true && !isPaidFor);

@@ -90,4 +90,27 @@ describe("the ledger's total", () => {
     ledger.known(250);
     expect(ledger.total()).toBe(250);
   });
+
+  // @spec INV-DISPATCH-070
+  it("counts a cost once while the answer to its report is on its way", () => {
+    const ledger = makeSpendLedger();
+    ledger.known(50);
+    ledger.add("a", { costMillicents: 100 });
+    // The control plane has it, and says so when "b" starts.
+    ledger.known(150);
+    expect(ledger.total()).toBe(150);
+    ledger.settle("a", 100);
+    expect(ledger.total()).toBe(150);
+  });
+
+  it("goes down again when a job costs less than was noted for it, also when a step started in between", () => {
+    const ledger = makeSpendLedger();
+    ledger.known(0);
+    ledger.settle("clip#job", 4000);
+    ledger.known(4000);
+    ledger.settle("clip#job-paid", -3000);
+    expect(ledger.total()).toBe(1000);
+    ledger.known(1000);
+    expect(ledger.total()).toBe(1000);
+  });
 });

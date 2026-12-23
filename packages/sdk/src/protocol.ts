@@ -221,12 +221,18 @@ export const StartStepInputSchema = Schema.Struct({
 });
 export type StartStepInput = typeof StartStepInputSchema.Type;
 
+/** The cap that leaves the run the least now, and what the run may have cost in all to stay within it. */
+export const RunSpendLimitSchema = Schema.Struct({ cap: Schema.Literals(["per-run", "daily", "queue"]), millicents: Schema.Finite });
+export type RunSpendLimit = typeof RunSpendLimitSchema.Type;
+
 export const StartStepReplySchema = Schema.Union([
   /** Do the work. */
   Schema.Struct({
     next: Schema.Literal("run"),
     /** What the run has cost so far. */
     runSpentMillicents: Schema.Finite,
+    /** Absent while no cap is set. */
+    spendLimit: Schema.optionalKey(RunSpendLimitSchema),
     /** An earlier attempt started this step and did not finish it. */
     startedBefore: Schema.optional(Schema.Boolean),
     /** What the step was sent back with, until it finishes well. */

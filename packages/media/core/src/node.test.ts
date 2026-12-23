@@ -101,6 +101,12 @@ describe("a job at a provider that answers at once", () => {
     expect(notes.spent()).toBe(500);
   });
 
+  it.each(["at-once", "later"] as const)("counts for its estimate when the provider's price is no number: %s", async (answers) => {
+    const { attempt, notes } = stepWith(fakeMedia({ answers, costMillicents: Number.NaN }));
+    expect(await run(attempt()(answers === "later" ? clip : picture))).toMatchObject({ costMillicents: notes.spent() });
+    expect(notes.spent()).toBeGreaterThan(0);
+  });
+
   it("counts as spent when its answer was lost", async () => {
     let behaviour: Behaviour = "lost";
     const { attempt, notes } = stepWith(fakeMedia({ answers: "at-once", behaviour: () => behaviour }));

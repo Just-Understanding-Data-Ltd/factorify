@@ -79,9 +79,8 @@ export const mediaTool = (job: {
     notes,
     hold: ({ key, providerId, estimatedMillicents }) =>
       Effect.suspend(() => {
-        const limits = spendLimits && { ...spendLimits, runSpentMillicents: ledger.total() };
-        const refusal = paidCallRefusal(limits, { providerId, estimatedMillicents });
-        if (refusal) return new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage });
+        const refusal = paidCallRefusal(ledger.limits(spendLimits), { providerId, estimatedMillicents });
+        if (refusal) return new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage, retryable: refusal.retryable });
         // Counted until the note is saved with the real cost, so that calls made at once cannot pass the limit together.
         ledger.add(noteName(step, key), { costMillicents: estimatedMillicents, providerId });
         return Effect.void;

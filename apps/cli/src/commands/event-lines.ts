@@ -76,6 +76,7 @@ const moved: Line = (event) => {
     case "release": {
       const reason = textIn(event, "reason");
       if (reason === "wait_answered") return undefined;
+      if (reason === "spend_cap_reached") return `is put off: today's spend cap leaves too little for "${stageId}"`;
       return reason === "step_needs_another_worker" ? `is handed on: "${stageId}" needs another worker` : `is queued again: ${workerId} let go of it`;
     }
     default:

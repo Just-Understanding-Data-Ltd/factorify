@@ -48,6 +48,25 @@ describe("a step that fails", () => {
     expect(linesOf(plan)).toHaveLength(1);
   }, 60_000);
 
+  // @spec INV-DISPATCH-071, INV-WF-097
+  it("waits for the next day when the day's cap refuses it, without using up its only try", async () => {
+    const did = join(tempDir(), "did");
+    const buy = (name: string) => step(name, command(node(`fs.appendFileSync(process.argv[1],"${name}\\n");console.log(JSON.stringify({costMillicents:60}))`, did), { spends: "shop" }));
+    const shop = workflow("shop", { version: 1, input: Nothing }, () => Effect.andThen(buy("one"), Effect.andThen(buy("two"), buy("three"))));
+    const lab = await openLab(pluginOf({ id: "shops", workflow: shop }), {
+      config: "[retry]\ninitial_interval_sec = 0\nmax_attempts = 1\n[spend]\nenforced = true\ndaily_utc_max_millicents = 100\n",
+    });
+    await lab.push("shops", "run_shop");
+    await lab.work("desk", { workflows: [shop], queues });
+    await vi.waitFor(async () => expect((await lab.view("run_shop")).last_error).toContain("Today's spend cap"), { timeout: 20_000 });
+    // What one call costs is not known before, so the second one could pass the cap.
+    expect(await lab.view("run_shop")).toMatchObject({ status: "queued", attempts: 1, cost_millicents: 120 });
+    expect(await lab.journal("run_shop")).toEqual(["one: completed", "two: completed", "three: running"]);
+    await sleep(500);
+    expect(await lab.view("run_shop")).toMatchObject({ status: "queued", attempts: 1 });
+    expect(linesOf(did)).toEqual(["one", "two"]);
+  }, 60_000);
+
   // @spec INV-WF-080
   it("is stopped when it hangs, and gives back its place for the next try", async () => {
     let tries = 0;

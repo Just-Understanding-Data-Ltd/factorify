@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
-import { checkPaidCall, type ClaimSpendLimits } from "@domains/spend";
+import { checkPaidCall, type PaidCallLimits } from "@domains/spend";
 import { WORKER_LOST } from "@factorify/sdk/protocol";
 import { Option, Schema } from "effect";
 
@@ -81,6 +81,10 @@ export const shutdownBudget = (requestedGraceMs: number | undefined, stopTimeout
 };
 
 const SPEND_REFUSED_PREFIX = "spend_refused:";
+
+/** Whether a paid call was refused by a cap that counts anew each day, so that the run can go on tomorrow. */
+export const isRefusedForToday = (errorSignature: string): boolean =>
+  errorSignature === `${SPEND_REFUSED_PREFIX}daily` || errorSignature === `${SPEND_REFUSED_PREFIX}queue`;
 
 /** Why the worker aborted an attempt. */
 export type AttemptAbortReason = "lease_lost" | "cancel_requested" | "shutdown";
@@ -177,15 +181,17 @@ export const abortedAttemptReport = (
 
 /**
  * Why a worker must not make a paid provider call, or undefined when it may. Checked before the
- * call: the ledger only learns of the cost afterwards, when the money is gone. The daily cap is
- * enforced by the claim itself. A refusal is not retryable, since the run's spend never goes down.
+ * call: the ledger only learns of the cost afterwards, when the money is gone. A refusal is for good,
+ * since a run's spend never goes down, unless it was by a cap that counts anew tomorrow.
  */
 export const paidCallRefusal = (
-  limits: ClaimSpendLimits | undefined,
+  limits: PaidCallLimits | undefined,
   call: { readonly providerId: string; readonly estimatedMillicents: number },
-): { readonly errorSignature: string; readonly errorMessage: string } | undefined => {
+): { readonly errorSignature: string; readonly errorMessage: string; readonly retryable?: true } | undefined => {
   const refusal = limits && checkPaidCall(limits, call);
-  return refusal && { errorSignature: `${SPEND_REFUSED_PREFIX}${refusal.trippedCap}`, errorMessage: refusal.reason };
+  if (refusal === undefined) return undefined;
+  const errorSignature = `${SPEND_REFUSED_PREFIX}${refusal.trippedCap}`;
+  return { errorSignature, errorMessage: refusal.reason, ...(isRefusedForToday(errorSignature) ? { retryable: true } : {}) };
 };
 
 /** Where the folders of one control plane's runs are: another one, whose worker is on this host too, may have a run of the same id. */

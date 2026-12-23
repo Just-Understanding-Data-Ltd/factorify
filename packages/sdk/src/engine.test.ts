@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, Fiber, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Logger, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { type AttemptEnd, runWorkflow, workflowRegistry } from "./engine";
 import { type AnyWorkflow, ArtifactSchema, humanReview, JournalError, publishFile, type RunJournal, sleep, step, StepContext, StepError, type StepHost, waitForSignal, workflow } from "./index";
@@ -409,6 +409,22 @@ describe("failures", () => {
         expect(memory.entries()).toMatchObject([{ name: "dear", costMillicents: 16, outcome: { ok: false } }]);
       }),
     ));
+
+  // @spec INV-WF-095
+  it("keeps the result of a step that says a cost which is no number, counts the others, and says so", () => {
+    const logged: Array<string> = [];
+    return run(
+      Effect.gen(function* () {
+        const price = (millicents: number) => StepContext.use(({ addCost }) => addCost({ millicents, providerId: "p" }));
+        const flow = workflow("w", options, () => step("paid", Effect.as(Effect.all([price(7), price(Number.NaN), price(Number.POSITIVE_INFINITY), price(1)]), "done")));
+        const memory = makeRun(flow);
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "completed" });
+        expect(memory.entries()).toMatchObject([{ name: "paid", costMillicents: 8, outcome: { ok: true, value: "done" } }]);
+        expect(logged).toHaveLength(2);
+        expect(logged[0]).toContain('"paid"');
+      }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([Logger.make(({ message }) => logged.push(String(message)))]))),
+    );
+  });
 
   // @spec INV-WF-007
   it("records what a step had cost when a sibling's failure or a lost race stopped it", () =>

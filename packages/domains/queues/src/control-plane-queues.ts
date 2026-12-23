@@ -2,7 +2,7 @@
  * How much of a queue may run. These functions take the caller's Drizzle handle, to join its transaction. They
  * count runs and spend in SQL text, so that this domain does not depend on the two that own those tables.
  */
-import { eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, isNotNull, sql } from "drizzle-orm";
 import { type ControlPlaneSqlite, countOf } from "@factorify/runtime";
 import { type AdaptiveSettings, applyCompletion, applyCongestion, type CongestionSignal, currentLimit, type LimitState } from "./adaptive";
 import { runsWith } from "./queue-rows";
@@ -71,6 +71,17 @@ export const queueRefusal = (
   if (running >= limit) return { reason: "full", running, limit };
   return capMillicents !== null && spentMillicents >= capMillicents ? { reason: "spent", spentMillicents, capMillicents } : undefined;
 };
+
+/** What is left of a queue's own cap on what is billed since `dayStartIso` (UTC midnight); undefined when it has none. */
+export const queueSpendLeft = (db: ControlPlaneSqlite, queueId: string, dayStartIso: string): number | undefined =>
+  db
+    .select({
+      left: sql`queues.spend_cap_millicents - (SELECT COALESCE(SUM(s.millicents), 0) FROM spend_entries s
+        WHERE s.queue_id = queues.id AND s.cost_kind = 'billed' AND s.created_at >= ${dayStartIso})`.mapWith(Number),
+    })
+    .from(queues)
+    .where(and(eq(queues.id, queueId), isNotNull(queues.spend_cap_millicents)))
+    .get()?.left;
 
 /** Billed over all queues since `dayStartIso` (UTC midnight), with what the runs under way may still bill under `perRunCapMillicents`. */
 export const spentToday = (

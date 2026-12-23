@@ -27,6 +27,7 @@ export {
 } from "@domains/hosts/api";
 export type { AgentMessageCreateInput, AgentStreamItemUpsertInput, SessionUpsertInput, WorkerOAuthReport } from "@domains/agents";
 export type { ClaimSpendLimits } from "@domains/spend/api";
+export type { PaidCallLimits } from "@domains/spend";
 export {
   attemptFolder,
   buildR2SignedRequest,

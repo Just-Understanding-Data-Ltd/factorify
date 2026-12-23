@@ -1,26 +1,47 @@
 import type { ClaimSpendLimits } from "./api";
 
+/** What a paid call is checked against: what the claim said, and what the worker has heard since. */
+export interface PaidCallLimits extends ClaimSpendLimits {
+  /** The cap that left the run the least when it last started a step, and what the run may have cost in all to stay within it. */
+  readonly spendLimit?: { readonly cap: "per-run" | "daily" | "queue"; readonly millicents: number } | undefined;
+  /** The providers that were paid in this attempt and named no price. */
+  readonly unpriced?: ReadonlySet<string> | undefined;
+}
+
 interface PaidCallRefusal {
-  readonly trippedCap: "provider-blocked" | "per-run";
+  readonly trippedCap: "provider-blocked" | "unpriced" | "per-run" | "daily" | "queue";
   readonly reason: string;
 }
 
-/** What stops a run from making a paid call, or undefined when nothing does. The claim holds the caps of a queue and of a day. */
+/** What stops a run from making a paid call, or undefined when nothing does. */
 export const checkPaidCall = (
-  limits: ClaimSpendLimits,
+  limits: PaidCallLimits,
   call: { readonly providerId: string; readonly estimatedMillicents: number },
 ): PaidCallRefusal | undefined => {
   if (call.estimatedMillicents <= 0) return undefined;
-  const { perRunMaxMillicents, allowedBilledProviders } = limits;
+  const { perRunMaxMillicents, allowedBilledProviders, spendLimit, unpriced } = limits;
   if (allowedBilledProviders.length > 0 && !allowedBilledProviders.includes(call.providerId)) {
     return {
       trippedCap: "provider-blocked",
       reason: `Paid provider "${call.providerId}" is not in allowedBilledProviders [${allowedBilledProviders.join(", ")}]`,
     };
   }
+  if (unpriced?.has(call.providerId) && (perRunMaxMillicents !== null || spendLimit !== undefined)) {
+    return {
+      trippedCap: "unpriced",
+      reason: `The provider "${call.providerId}" does not say what its work costs, so the spend limit cannot be kept. Take the limit off, or use a provider that names a price`,
+    };
+  }
   const total = limits.runSpentMillicents + call.estimatedMillicents;
+  // First, because it is for good: tomorrow does not help a run that has reached its own cap.
   if (perRunMaxMillicents !== null && total > perRunMaxMillicents) {
     return { trippedCap: "per-run", reason: `Run AI spend cap exceeded (${total} > ${perRunMaxMillicents} millicents)` };
   }
-  return undefined;
+  if (spendLimit === undefined || total <= spendLimit.millicents) return undefined;
+  const { cap, millicents } = spendLimit;
+  const reason =
+    cap === "per-run"
+      ? `Run AI spend cap exceeded (${total} > ${millicents} millicents)`
+      : `${cap === "daily" ? "Today's spend cap" : "Today's spend cap of the queue"} does not leave enough for this call: with it the run would have cost ${total} millicents, and it may cost ${millicents} today`;
+  return { trippedCap: cap, reason };
 };

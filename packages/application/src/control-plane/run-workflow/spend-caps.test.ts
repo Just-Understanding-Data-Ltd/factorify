@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { addQueue } from "../use-cases/testing";
-import { ok, openWorkflowTest } from "./testing";
+import { failed, later, ok, openWorkflowTest, T0 } from "./testing";
 
 const spend = (over: Partial<typeof defaultFactorifyConfig.spend>) =>
   mergeFactorifyConfig({ spend: { ...defaultFactorifyConfig.spend, enforced: true, perRunMaxMillicents: 100, ...over } });
@@ -73,4 +73,82 @@ it("claims as before when nothing limits what a run may spend", () => Effect.run
     expect((yield* t.claim())?.id).toBe("r1");
     expect((yield* t.claim())?.id).toBe("r2");
   }
+})));
+
+// @spec INV-DISPATCH-031
+it("says with each step how far the run may go, by the cap that leaves the least", () => Effect.runPromise(Effect.gen(function* () {
+  const NO_CAP = { perRunMaxMillicents: null, dailyUtcMaxMillicents: null };
+  // Another run has spent 40 of the day, on the same queue. This one has spent 60.
+  const limitWith = Effect.fnUntraced(function* (config: ReturnType<typeof spend>, queueCap: number | null = null) {
+    const t = yield* openWorkflowTest(config);
+    for (const id of ["r1", "r2"]) yield* t.push(id);
+    const other = yield* t.take("r1");
+    yield* other.startStep("write");
+    yield* other.finishStep("write", ok(), { costMillicents: 40, providerId: "p" });
+    yield* other.finish();
+    const attempt = yield* t.take("r2");
+    yield* attempt.startStep("write");
+    yield* attempt.finishStep("write", ok(), { costMillicents: 60, providerId: "p" });
+    t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = ? WHERE id = 'default'`).run(queueCap);
+    const reply = yield* attempt.startStep("next");
+    return reply.next === "run" ? reply.spendLimit : reply;
+  });
+  expect(yield* limitWith(spend(NO_CAP))).toBeUndefined();
+  expect(yield* limitWith(spend({ ...NO_CAP, enforced: false, dailyUtcMaxMillicents: 50 }))).toBeUndefined();
+  expect(yield* limitWith(spend({ perRunMaxMillicents: 300 }))).toEqual({ cap: "per-run", millicents: 300 });
+  expect(yield* limitWith(spend({ perRunMaxMillicents: 300, dailyUtcMaxMillicents: 250 }))).toEqual({ cap: "daily", millicents: 210 });
+  // The day is spent, so it may go no further than it has.
+  expect(yield* limitWith(spend({ ...NO_CAP, dailyUtcMaxMillicents: 80 }))).toEqual({ cap: "daily", millicents: 60 });
+  // A queue's own cap holds without [spend] enforced.
+  expect(yield* limitWith(spend({ enforced: false }), 120)).toEqual({ cap: "queue", millicents: 80 });
+  expect(yield* limitWith(spend({ ...NO_CAP, dailyUtcMaxMillicents: 110 }), 120)).toEqual({ cap: "daily", millicents: 70 });
+  // The run's own cap is for good, so it is the one that is named when two leave the same.
+  expect(yield* limitWith(spend({ perRunMaxMillicents: 80 }), 120)).toEqual({ cap: "per-run", millicents: 80 });
+})));
+
+const oneTry = (over: Parameters<typeof spend>[0]) => mergeFactorifyConfig({ ...spend(over), retry: { ...defaultFactorifyConfig.retry, maxAttempts: 1 } });
+
+// @spec INV-DISPATCH-071
+it.each(["daily", "queue"] as const)("holds a run that was refused by the %s cap until the next day, when it goes on with what it had", (cap) => Effect.runPromise(Effect.gen(function* () {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(T0);
+  const t = yield* openWorkflowTest(oneTry({ perRunMaxMillicents: null, dailyUtcMaxMillicents: cap === "daily" ? 100 : null }));
+  if (cap === "queue") t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = 100 WHERE id = 'default'`).run();
+  yield* t.push("r1");
+  const first = yield* t.take("r1");
+  yield* first.startStep("write");
+  yield* first.finishStep("write", ok("a draft"), { costMillicents: 60, providerId: "p" });
+  yield* first.startStep("film");
+  const refusal = { signature: `spend_refused:${cap}`, message: "Not today" };
+  // Its only try, but this was not the step's failure.
+  expect(yield* first.finishStep("film", failed(refusal.signature, refusal.message), { retryable: true })).toEqual({ next: "retry" });
+  expect(yield* first.retry("film", refusal)).toBe("queued");
+  expect(t.runRow("r1")).toMatchObject({ status: "queued", current_stage: "film", last_error: "Not today", not_before: "2026-06-02T00:00:00.000Z" });
+  // 40 is left of the day, which the claim would still give out.
+  later(11 * 3_600_000);
+  expect(yield* t.claim()).toBeNull();
+
+  later(3_600_000);
+  const second = yield* t.take("r1");
+  expect((yield* second.open()).finished).toMatchObject([{ name: "write" }]);
+  expect(yield* second.startStep("film")).toMatchObject({ next: "run", spendLimit: { cap, millicents: 160 } });
+  expect(yield* second.finishStep("film", failed("broke"), { retryable: true })).toMatchObject({ next: "continue" });
+}).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))));
+
+// @spec INV-DISPATCH-071
+it("lets it go on at once when the cap that was spent is raised the same day", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* openWorkflowTest(spend({ enforced: false }));
+  const setCap = (millicents: number) => t.db.raw.prepare(`UPDATE queues SET spend_cap_millicents = ? WHERE id = 'default'`).run(millicents);
+  setCap(100);
+  yield* t.push("r1");
+  const first = yield* t.take("r1");
+  yield* first.startStep("write");
+  yield* first.finishStep("write", ok(), { costMillicents: 100, providerId: "p" });
+  yield* first.startStep("film");
+  const refusal = { signature: "spend_refused:queue", message: "Not today" };
+  yield* first.finishStep("film", failed(refusal.signature), { retryable: true });
+  yield* first.retry("film", refusal);
+  expect(yield* t.claim()).toBeNull();
+  setCap(200);
+  yield* t.take("r1");
 })));

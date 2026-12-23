@@ -18,6 +18,7 @@ import type {
   LeaveRunInput,
   LeaveRunReply,
   OpenRun,
+  RunSpendLimit,
   StartStepInput,
   StartStepReply,
   StopStepInput,
@@ -95,6 +96,11 @@ export interface CommandRun {
   /** Text the command reads on stdin. */
   readonly stdin?: string | undefined;
   readonly timeoutSec?: number | undefined;
+  /**
+   * The provider the program buys from. It is then not started when the run may spend nothing more, or may
+   * not pay that provider. What it says it cost counts for this provider, unless it names another.
+   */
+  readonly spends?: string | undefined;
 }
 
 /** What a machine can do for the step it is running. Costs are recorded as they are incurred. */
@@ -146,6 +152,7 @@ export interface StepHost {
     readonly needs: ReadonlyArray<string>;
     readonly run: OpenRun;
     readonly runSpentMillicents: number;
+    readonly spendLimit?: RunSpendLimit | undefined;
     readonly feedback: Feedback | undefined;
     readonly report: StepReport;
     readonly notes: StepNotes;

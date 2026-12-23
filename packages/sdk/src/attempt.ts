@@ -403,7 +403,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
         });
 
   /** Run the handler and save what came of it. Uninterruptible, but for the handler itself. */
-  const perform = (step: NamedStep, { runSpentMillicents, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
+  const perform = (step: NamedStep, { runSpentMillicents, spendLimit, startedBefore = false, feedback: told }: Begun): Effect.Effect<Next, JournalError> =>
     Effect.gen(function* () {
       const { name, kind } = step;
       const startedAt = yield* Clock.currentTimeMillis;
@@ -417,12 +417,18 @@ export const makeAttempt = Effect.fnUntraced(function* (
         Effect.flatMap(limitOf(step, startedAt, timeoutSec), (limit) =>
           Effect.acquireUseRelease(Effect.sync(() => (calls += 1)), () => work(limit), () => Effect.sync(() => (calls -= 1))),
         );
+      /** The journal would refuse the step's finished work together with a sum that is no number. */
+      const numbered =
+        (add: StepReport["addCost"]): StepReport["addCost"] =>
+        (cost) =>
+          Number.isFinite(cost.millicents) ? add(cost) : Effect.logWarning(`Step "${name}" of run ${runId} says it cost ${cost.millicents}, which is no number. That is not counted`);
       const report: StepReport = {
-        addCost: (cost) =>
+        addCost: numbered((cost) =>
           Effect.sync(() => {
             costMillicents = (costMillicents ?? 0) + cost.millicents;
             providerId = cost.providerId ?? providerId;
           }),
+        ),
         setSession: (id) =>
           Effect.sync(() => {
             sessionId = id;
@@ -430,7 +436,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
       };
       // An older control plane only says it when the run is opened.
       const feedback = told ?? (open.feedback?.step === name ? open.feedback : undefined);
-      const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, feedback, report, notes: notesOf(name) }).pipe(
+      const exit = yield* host.tools({ name, needs: step.needs, run: open, runSpentMillicents, spendLimit, feedback, report, notes: notesOf(name) }).pipe(
         Effect.flatMap((tools) =>
           Effect.provideService(inTime(step, () => calls > 0), StepContext, {
             runId,
@@ -440,7 +446,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
             idempotencyKey: `${runId}/${name}`,
             startedBefore,
             feedback,
-            addCost: tools.addCost,
+            addCost: numbered(tools.addCost),
             tools: {
               folder: tools.folder,
               askAgent: (ask) =>
