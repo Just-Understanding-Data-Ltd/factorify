@@ -127,6 +127,18 @@ export type EntryOutcome = typeof EntryOutcomeSchema.Type;
 export const passes = ({ score, blockers }: { readonly score: number; readonly blockers: number }, passMark: number): boolean =>
   score >= passMark && blockers === 0;
 
+/**
+ * Whether a review passes by the factory's rule, with nobody asked. The factory's own minimum always counts;
+ * the run's pass mark only for work that something scored.
+ */
+export const passesByRule = (
+  rule: { readonly approvalMode?: string | null | undefined; readonly autoApproveMinScore?: number | null | undefined; readonly passMark: number },
+  verdict: { readonly score: number; readonly blockers: number } | undefined,
+): boolean => {
+  const mark = rule.autoApproveMinScore ?? (verdict ? rule.passMark : undefined);
+  return rule.approvalMode === "auto_approve" && (mark === undefined || (verdict !== undefined && passes(verdict, mark)));
+};
+
 /** What a run ends with whose last verdict does not pass, when nobody approved the work since. */
 export const turnedDown = (
   verdict: { readonly name: string; readonly score: number; readonly blockers: number },

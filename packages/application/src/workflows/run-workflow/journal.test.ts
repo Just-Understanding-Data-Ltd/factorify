@@ -16,6 +16,11 @@ const signalsOf = (runId: string, name: string) =>
     .prepare(`SELECT status FROM workflow_signals WHERE run_id = ? AND signal_name = ? ORDER BY rowid`)
     .all(runId, name)
     .map((row) => row["status"]);
+/** Why the factory's rule approved a run's reviews, or left them to a person. */
+const reasonsIn = (runId: string) =>
+  ["approval_gates", "workflow_signals"].flatMap((table) =>
+    t.db.raw.prepare(`SELECT note FROM ${table} WHERE run_id = ? AND note IS NOT NULL`).all(runId).map((row) => row["note"]),
+  );
 
 describe("steps", () => {
   it("announces a step once for each attempt that starts it, and names the attempt that has it now", () => Effect.runPromise(Effect.gen(function* () {
@@ -126,17 +131,20 @@ describe("verdicts", () => {
       ["lenient", 79, 0],
       ["lenient", null, 0],
     ] as const) {
-      const run = yield* t.begin(`r-${factoryId}-${score}`, factoryId);
+      const runId = `r-${factoryId}-${score}`;
+      const run = yield* t.begin(runId, factoryId);
       if (score !== null) yield* run.judge("judge", score, blockers);
-      outcomes.push(`${factoryId} ${score}/${blockers}: ${(yield* run.ask(review("ok"))).state}`);
+      const { state } = yield* run.ask(review("ok"));
+      if (state === "waiting") yield* run.waitFor("ok");
+      outcomes.push(`${state}: ${reasonsIn(runId).join(" ")}`);
     }
     expect(outcomes).toEqual([
-      "auto 90/0: ready",
-      "auto 89/0: waiting",
-      "auto 95/1: waiting",
-      "lenient 80/0: ready",
-      "lenient 79/0: waiting",
-      "lenient null/0: ready",
+      "ready: Approved by the factory's rule. It scored 90 with 0 hard blockers, and the rule asks for 90 with none.",
+      "waiting: Not approved by the factory's rule. It scored 89 with 0 hard blockers, and the rule asks for 90 with none.",
+      "waiting: Not approved by the factory's rule. It scored 95 with 1 hard blocker, and the rule asks for 90 with none.",
+      "ready: Approved by the factory's rule. It scored 80 with 0 hard blockers, and the rule asks for 80 with none.",
+      "waiting: Not approved by the factory's rule. It scored 79 with 0 hard blockers, and the rule asks for 80 with none.",
+      "ready: Approved by the factory's rule. Nothing scored it.",
     ]);
   })));
 });

@@ -7,7 +7,6 @@
 import { Cause, Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
 import { takeBackArmTrial } from "@domains/bandit-arms";
-import { evaluateApprovalGate } from "@domains/factories";
 import {
   addEntryCost,
   applyRunReset,
@@ -83,6 +82,7 @@ import {
   MAX_TIMER_MS,
   type OpenRun,
   type OpenRunInput,
+  passesByRule,
   type StartStepInput,
   type StartStepReply,
   stepOfEntry,
@@ -106,6 +106,7 @@ import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../../platform/schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../../platform/use-case";
+import { counted } from "../../platform/words";
 import { isRefusedForToday } from "../worker-runtime";
 
 const DAY_MS = 86_400_000;
@@ -344,20 +345,16 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       }).pipe(orLog);
     });
 
-  /** Let the factory's rule judge a review. The reason it gives is what a reviewer reads when it does not pass. */
-  const judgeReview = (run: LeasedRun) => {
+  /** Whether the factory's rule passes a review of this run, and why, for the reviewer and for whoever looks back. */
+  const judgeReview = (run: LeasedRun): { readonly passed: boolean; readonly reason: string } => {
+    const { approval_mode: approvalMode, auto_approve_min_score: autoApproveMinScore, pass_threshold: passMark } = run;
     const verdict = lastVerdict(liveEntries(orm, run.runId));
-    return evaluateApprovalGate(
-      {
-        mode: run.approval_mode === "auto_approve" ? "auto_approve" : "needs_human_approve",
-        autoApproveIf: {
-          // The factory's own minimum always counts; the run's pass mark only for work that something scored.
-          minRubricScore: run.auto_approve_min_score ?? (verdict ? run.pass_threshold : undefined),
-          maxBlockers: 0,
-        },
-      },
-      { rubricScore0to100: verdict?.score, blockerCount: verdict?.blockers ?? 0 },
-    );
+    const passed = passesByRule({ approvalMode, autoApproveMinScore, passMark }, verdict);
+    if (approvalMode !== "auto_approve") return { passed, reason: "A person decides on this factory's work" };
+    const scored = verdict
+      ? `It scored ${verdict.score} with ${counted(verdict.blockers, "hard blocker")}, and the rule asks for ${autoApproveMinScore ?? passMark} with none.`
+      : "Nothing scored it.";
+    return { passed, reason: `${passed ? "Approved" : "Not approved"} by the factory's rule. ${scored}` };
   };
 
   /**
@@ -402,7 +399,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       case "review": {
         const row = startEntry(orm, entry);
         const gate = judgeReview(run);
-        if (gate.action === "auto_approved") {
+        if (gate.passed) {
           const said = { by: "system:auto_approve", note: gate.reason };
           recordDecidedGate(orm, { runId, factoryId: run.factory_id, gateId: wait.name, decision: "approved", ...said, at });
           finishEntry(orm, row, { outcome: { ok: true, value: { ...said, automatic: true } }, at });

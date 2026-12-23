@@ -15,7 +15,7 @@ import {
   MAX_ENTRY_VALUE_CHARS,
   MAX_TIMER_MS,
   type OpenRun,
-  passes,
+  passesByRule,
   type PublishedRef,
   type Remarks,
   triesUsed,
@@ -196,11 +196,6 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     const { name = "", score, blockers = 0 } = good[at] ?? {};
     return score === undefined ? undefined : { name, score, blockers, approvedSince: good.slice(at).some(({ kind }) => kind === "review") };
   };
-  const passesByRule = (): boolean => {
-    const verdict = lastVerdict();
-    const mark = autoApproveMinScore ?? (verdict ? passMark : undefined);
-    return approvalMode === "auto_approve" && (mark === undefined || (verdict !== undefined && passes(verdict, mark)));
-  };
 
   const claim = (): RunJournal => {
     const lost = status === "running";
@@ -328,8 +323,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           if (!asked && wait.kind === "signal" && wait.name === HUMAN_APPROVAL_SIGNAL) return refuse(`"${wait.name}" is how a review is decided`);
           const entry = asked ?? started(wait.name, wait.kind, insteadOf, wait);
           if (isRefusal(entry)) return entry;
-          if (!asked && wait.kind === "review" && passesByRule()) {
-            finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Auto-approved", automatic: true } });
+          if (!asked && wait.kind === "review" && passesByRule({ approvalMode, autoApproveMinScore, passMark }, lastVerdict())) {
+            finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Approved by the factory's rule", automatic: true } });
           }
           if (wait.kind === "signal" && !entry.outcome) {
             const early = sent.get(wait.name) ?? [];
