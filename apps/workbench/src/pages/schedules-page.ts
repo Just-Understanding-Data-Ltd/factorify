@@ -12,7 +12,7 @@ import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-sele
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Textarea } from "@wb/components/ui/textarea";
 import { ArmBuilderStateSchema, ArmPayloadSelector, initialArmBuilderState } from "@wb/components/workflows/arm-payload-selector";
-import { scheduleTriggerToast } from "@wb/domain/action-outcome";
+import { ActionToast, scheduleTriggerToast } from "@wb/domain/action-outcome";
 import { chosenFactory } from "@wb/domain/factory-choice";
 import { serializeTypedDraftToJson } from "@wb/domain/typed-draft";
 import type { WorkflowScheduleRow } from "@wb/domain/types";
@@ -72,13 +72,12 @@ const SchedMsg = UiSchema.TaggedEnum({
   TriggerNow: { scheduleId: Schema.String, name: Schema.String },
   DeleteSchedule: { scheduleId: Schema.String, name: Schema.String },
   OpenRun: { runId: Schema.String },
-  ActionDone: { message: Schema.String, resetForm: Schema.optional(Schema.Boolean) },
-  ActionWarning: { message: Schema.String },
+  ActionDone: { ...ActionToast.fields, resetForm: Schema.optional(Schema.Boolean) },
   ActionError: { message: Schema.String },
 });
 
 const ends = answeredBy((message) => SchedMsg.ActionError({ message }));
-const did = (message: string) => SchedMsg.ActionDone({ message });
+const did = (message: string) => SchedMsg.ActionDone({ tone: "success", message });
 
 const statusBadgeTone = (status: WorkflowScheduleRow["status"]): string =>
   status === "active"
@@ -178,7 +177,7 @@ export const SchedulesPage = Html.component({
             overlapPolicy: m.overlapPolicy,
             batchSize: batchNum,
             payloadJson: m.payloadJson.trim() || "{}",
-          }).pipe(ends(() => SchedMsg.ActionDone({ message: `Created schedule "${m.name.trim()}"`, resetForm: true }))),
+          }).pipe(ends(() => SchedMsg.ActionDone({ tone: "success", message: `Created schedule "${m.name.trim()}"`, resetForm: true }))),
         );
       },
       ToggleStatus: ({ scheduleId, nextStatus }) =>
@@ -187,25 +186,18 @@ export const SchedulesPage = Html.component({
         ),
       TriggerNow: ({ scheduleId, name }) =>
         $.evolve({ busy: true }).run(
-          TriggerScheduleCommand.make({ scheduleId }).pipe(
-            ends((r) => {
-              const { tone, message: said } = scheduleTriggerToast(name, r);
-              return tone === "success" ? did(said) : SchedMsg.ActionWarning({ message: said });
-            }),
-          ),
+          TriggerScheduleCommand.make({ scheduleId }).pipe(ends((r) => SchedMsg.ActionDone(scheduleTriggerToast(name, r)))),
         ),
       DeleteSchedule: ({ scheduleId, name }) =>
         $.evolve({ busy: true }).run(
           DeleteScheduleCommand.make({ scheduleId }).pipe(ends(() => did(`Deleted schedule "${name}"`))),
         ),
       OpenRun: ({ runId }) => $.run(openRun(runId)),
-      ActionDone: ({ message: text, resetForm }) =>
-        $.send(ToastProvider, toast.success({ id: `sched-${text}`, title: text })).evolve({
+      ActionDone: ({ tone, message: text, resetForm }) =>
+        $.send(ToastProvider, toast[tone]({ id: `sched-${text}`, title: text })).evolve({
           busy: false,
           ...(resetForm ? { showCreate: false, name: "", payloadJson: "{}" } : {}),
         }),
-      ActionWarning: ({ message: text }) =>
-        $.send(ToastProvider, toast.warning({ id: `sched-${text}`, title: text })).evolve({ busy: false }),
       ActionError: ({ message: text }) =>
         $.send(ToastProvider, toast.error({ id: "sched-err", title: "Schedule action failed", description: text })).evolve({
           busy: false,

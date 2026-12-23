@@ -10,7 +10,7 @@ import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { FormModal } from "@wb/components/ui/form-modal";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { webhookTestToast } from "@wb/domain/action-outcome";
+import { ActionToast, webhookTestToast } from "@wb/domain/action-outcome";
 import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { ArrowRightIcon, PlusIcon, Trash2Icon, WavesIcon } from "@wb/lib/icons";
@@ -42,13 +42,12 @@ const WebhookMsg = UiSchema.TaggedEnum({
   SendTest: { id: Schema.String },
   DeleteOne: { id: Schema.String },
   Refresh: {},
-  Done: { message: Schema.String },
-  Warn: { message: Schema.String },
+  Done: ActionToast.fields,
   Failed: { error: Schema.String },
 });
 
 const ends = answeredBy((error) => WebhookMsg.Failed({ error }));
-const did = (message: string) => WebhookMsg.Done({ message });
+const did = (message: string) => WebhookMsg.Done({ tone: "success", message });
 
 const EMPTY_FORM = { name: "", factoryId: "", queueId: "default", armId: "auto", filterPath: "", filterValue: "" };
 
@@ -116,22 +115,15 @@ export const WebhooksSection = Html.component({
         ),
       SendTest: ({ id }) =>
         $.evolve({ busy: true }).run(
-          TestWebhookCommand.make({ id }).pipe(
-            ends((r) => {
-              const { tone, message: said } = webhookTestToast(r);
-              return tone === "success" ? did(said) : WebhookMsg.Warn({ message: said });
-            }),
-          ),
+          TestWebhookCommand.make({ id }).pipe(ends((r) => WebhookMsg.Done(webhookTestToast(r)))),
         ),
       DeleteOne: ({ id }) =>
         $.evolve({ busy: true }).run(
           DeleteWebhookCommand.make({ id }).pipe(ends(() => did("Deleted webhook trigger"))),
         ),
       Refresh: () => $.run(refresh("webhooks")),
-      Done: ({ message: text }) =>
-        $.send(ToastProvider, toast.success({ id: `wh-${text}`, title: text })).evolve({ busy: false }),
-      Warn: ({ message: text }) =>
-        $.send(ToastProvider, toast.warning({ id: `wh-${text}`, title: text })).evolve({ busy: false }),
+      Done: ({ tone, message: text }) =>
+        $.send(ToastProvider, toast[tone]({ id: `wh-${text}`, title: text })).evolve({ busy: false }),
       Failed: ({ error }) =>
         $.send(ToastProvider, toast.error({ id: "wh-fail", title: "Webhook action failed", description: error })).evolve({
           busy: false,

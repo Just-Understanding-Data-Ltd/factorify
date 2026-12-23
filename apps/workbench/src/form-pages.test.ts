@@ -131,6 +131,14 @@ describe("the signed webhooks", () => {
     open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
   });
 
+  it("say how a test went, and warn when it queued nothing", () => {
+    const tested = () => open().click(button("Test"));
+    tested().resolve(TestWebhookCommand, { ok: true, status: "enqueued", detail: "Enqueued run r1" })
+      .sent(ToastProvider, toast.success({ id: "wh-Enqueued run r1", title: "Enqueued run r1" }));
+    tested().resolve(TestWebhookCommand, { ok: false, status: "disabled", detail: "Webhook trigger is paused" })
+      .sent(ToastProvider, toast.warning({ id: "wh-Webhook trigger is paused", title: "Webhook trigger is paused" }));
+  });
+
   it("are read again without the rest of the page when they could not be read", () => {
     HtmlScene.start(WebhooksSection, {}).loadFailed("webhooks", busy).loaded("factories", factories)
       .click(button("Retry")).expectHas(RefreshTagsCommand.make({ scope: "webhooks" }).pipe(Command.asNoop));
