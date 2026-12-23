@@ -36,6 +36,9 @@ const makeLog = () => {
   return { file, lines, pids };
 };
 
+/** JavaScript that adds the value of an expression to the file, as a line. */
+const adds = (file: string, value: string) => `require("node:fs").appendFileSync(${JSON.stringify(file)}, ${value} + "\\n")`;
+
 /** The command inside this process, where the test sends the signals and says how long ten seconds are. */
 const withGpu = (...args: ReadonlyArray<string>) => {
   const said: Array<string> = [];
@@ -110,8 +113,9 @@ describe("stopping it", () => {
   // @spec INV-WF-069
   it("passes the signal on to everything the command started, and lets it end in its own way", async () => {
     const { file, lines, pids } = makeLog();
-    // Not `wait`: a shell can miss a signal that comes just before it.
-    const { child, ended } = spawnWithGpu(...sh(`trap 'echo told >> ${file}; exit 3' TERM; sleep 60 & echo $! >> ${file}; while :; do sleep 0.05; done`));
+    // Not a shell, which can miss a signal that comes just before it waits.
+    const command = `process.on("SIGTERM", () => { ${adds(file, '"told"')}; process.exit(3); }); ${adds(file, 'require("node:child_process").spawn("sleep", ["60"]).pid')}`;
+    const { child, ended } = spawnWithGpu("--", process.execPath, "-e", command);
     await until(() => expect(pids()).toHaveLength(1));
     child.kill("SIGTERM");
     expect(await ended).toEqual({ code: 3, output: "" });
@@ -123,8 +127,7 @@ describe("stopping it", () => {
   // A program may save its work at the first Ctrl-C and drop it at the second, and tsx passes on the one the terminal sent as well.
   it("passes on once what a wrapper sends again at once, and each signal of its own", async () => {
     const { file, lines } = makeLog();
-    const says = (what: string) => `require("node:fs").appendFileSync(${JSON.stringify(file)}, "${what}\\n")`;
-    const command = `let told = 0; process.on("SIGINT", () => { ${says("told")}; if ((told += 1) === 2) process.exit(5); }); setInterval(() => {}, 1000); ${says("up")}`;
+    const command = `let told = 0; process.on("SIGINT", () => { ${adds(file, '"told"')}; if ((told += 1) === 2) process.exit(5); }); setInterval(() => {}, 1000); ${adds(file, '"up"')}`;
     const { child, ended } = spawnWithGpu("--", process.execPath, "-e", command);
     await until(() => expect(lines()).toEqual(["up"]));
     child.kill("SIGINT");
