@@ -124,6 +124,29 @@ slow_step_factor = 0
 
 The dashboard shows each queue's limit and what last lowered it, and every change is an event, `queue_limit_changed`. When you turn it off, queues take their maximum again.
 
+## Making the limits of your agents last
+
+A subscription to Claude Code, Codex or Antigravity has limits, such as a weekly one, that start again after a while. When the [arms](WORKFLOWS.md#trying-other-agents) of a factory use different agents, Factorify can spread the runs over them so that no agent has used up its week by Wednesday, and none has much left at the end of it. Turn this on with the switch on the workbench's Bandits page, which counts from the next run on. Or do it in `config.toml`, followed by a restart:
+
+```toml
+[provider_pacing]
+enabled = true
+reserve_floor_pct = 5           # the part of each limit that is kept back, in percent
+max_boost_multiplier = 1.8      # the most that the chance of an arm is multiplied by
+min_throttle_multiplier = 0.25  # the least
+```
+
+- **The numbers come by themselves.** Workers ask the agents on their machine what is left, every ten minutes and when a provider changes. This is never a turn and costs nothing. An agent that uses a key has no limits, and nothing is guessed for one that cannot say.
+- **How an arm does still counts.** Its chance is multiplied by what is left of the limit for each part of the time that is left: with half of the week to come, three quarters left gives about 1.5, and a quarter about 0.4. When it would last about as long as it should, nothing changes.
+- **The scarcest limit counts**, of all the agents and models that the arm uses. A short limit, such as one of five hours, can only hold an arm back: it starts again soon, so plenty of it means little.
+- **An arm is left out** once `reserve_floor_pct` or less is left of such a limit, as long as another arm can be chosen. When this is so for all of them, runs start as they would without pacing. A queue never stops for it.
+- **An arm that is named is never changed**, by a schedule, a webhook, a push or a run.
+- **Old numbers do not count.** When no worker has told of an agent for an hour, its arms are chosen as without pacing. A limit whose time has come is full again.
+
+The Bandits page shows what is left of each limit, when it starts again and what pacing does about it. The manifest of each run says why it got its arm (`armSelectionReason`), and what pacing did (`armPacing`).
+
+Two workers that are signed in to different accounts under the same provider overwrite each other's numbers. Give each account a provider of its own on the Providers page.
+
 ## Better instructions (GEPA)
 
 Factorify can have an agent read the runs that went wrong and write better instructions for one of a factory's agents. It is off, and it costs money, so it takes two switches. The first is in `config.toml`, followed by a restart of the control plane:

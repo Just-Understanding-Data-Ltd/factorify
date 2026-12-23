@@ -154,11 +154,14 @@ On another machine, check out the same code and verticals, and set `FACTORIFY_CO
 
 ## Switched off until you want it
 
-These change how your work is run, spend money or remove local files, so each waits for you to turn it on. The first three are in `~/.config/factorify/config.toml`:
+These change how your work is run, spend money or remove local files, so each waits for you to turn it on. The first four are in `~/.config/factorify/config.toml`:
 
 ```toml
 [adaptive_queues]
 enabled = true                 # each queue finds how many runs at once it can take
+
+[provider_pacing]
+enabled = true                 # runs are spread over your agents so that their weekly limits last
 
 [gepa]
 enabled = true                 # an agent proposes better instructions from runs that went wrong
@@ -179,7 +182,7 @@ defineFactory({
 });
 ```
 
-A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#run-queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
+Pacing has a switch on the Bandits page too. A proposal from GEPA is only a candidate: no run uses it until you activate it. A local file is deleted only after R2 has given back the same bytes. [Settings](docs/SETTINGS.md#run-queues-that-find-their-own-limit) and [Writing workflows](docs/WORKFLOWS.md#by-criterion) explain each one.
 
 ## Security
 
