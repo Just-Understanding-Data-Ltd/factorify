@@ -5,6 +5,7 @@ import {
   mayStart,
   nextResourceState,
   nextToStart,
+  queueFor,
   resourceKey,
   type ResourceState,
   slotsLeft,
@@ -12,7 +13,6 @@ import {
   type WorkerQueue,
   type WorkerQueueLoad,
 } from "@factorify/application/control-plane/worker";
-import { agentCapability } from "@factorify/sdk/settings";
 import { Deferred, Effect, type Scope, Semaphore } from "effect";
 import { ALONE, type MachineShare } from "./machine-share";
 
@@ -22,9 +22,6 @@ const LOOK_AGAIN_MS = 1_000;
 const KEEP_MS = 1_000;
 /** How long a run goes on like that, from step to step, while others wait for the room. */
 const GO_ON_MS = 60 * 60_000;
-
-/** A queue for agents of every kind, by either of its names. Without one a worker asks no agents. */
-export const isAgentQueue = ({ name }: WorkerQueue): boolean => name === "agent" || name === "agent-bridge";
 
 /** What the control plane answers to a claim, as far as the queues go by it. */
 interface ClaimAnswer {
@@ -166,10 +163,8 @@ export const makeQueueKeeper = (
     return Math.max(0, Math.min(sharers.reduce((sum, queue) => sum + slotsFor(queue), 0), limit - taken));
   };
 
-  const queueOf = (capability: string) =>
-    queues.find(({ name }) => name === capability) ?? (capability.startsWith(agentCapability("")) ? queues.find(isAgentQueue) : undefined);
   /** Two agents of one step share a slot, as two of the same capability do. */
-  const queuesOf = (needs: ReadonlyArray<string>): ReadonlyArray<WorkerQueue> => [...new Set(needs.flatMap((need) => queueOf(need) ?? []))];
+  const queuesOf = (needs: ReadonlyArray<string>): ReadonlyArray<WorkerQueue> => [...new Set(needs.flatMap((need) => queueFor(queues, need) ?? []))];
 
   const has = (capability: string): boolean => unlimited.includes(capability) || queues.some(({ name }) => name === capability && !missing.includes(name));
 
@@ -192,7 +187,7 @@ export const makeQueueKeeper = (
     const available = [
       ...queues.filter((queue) => has(queue.name) && isFree(queue)).map(({ name }) => name),
       ...unlimited.filter((capability) => {
-        const queue = queueOf(capability);
+        const queue = queueFor(queues, capability);
         return queue === undefined || isFree(queue);
       }),
     ];

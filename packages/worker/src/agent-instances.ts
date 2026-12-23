@@ -1,12 +1,11 @@
 /** The agents a worker can ask: the configured instances whose program is on its machine. */
-import type { WorkerQueue } from "@factorify/application/control-plane/worker";
+import { isAgentQueue, type WorkerQueue } from "@factorify/application/control-plane/worker";
 import type { ProviderHost } from "@factorify/provider-core";
 import { providerForProtocol } from "@factorify/provider-registry";
 import { agentCapability } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import type { ControlPlaneClient, ProviderInstance, WorkerClientError } from "./client";
 import { setupOf } from "./instance-models";
-import { isAgentQueue } from "./queue-keeper";
 
 /** The capabilities of those instances. Looks for them anew each time it is run, and reads an instance's settings again only when they changed. */
 const makeAgentFinder = (

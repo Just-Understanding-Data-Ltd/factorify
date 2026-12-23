@@ -2,10 +2,9 @@
 import { Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
 import { attemptsUsed, endedAttempts, type FactoryRunRow } from "@domains/factory-runs";
-import type { Worker, WorkerLoad } from "@domains/hosts";
+import { queueFor, type Worker } from "@domains/hosts";
 import { attempt } from "@factorify/runtime";
 import { NO_ROOM } from "@factorify/sdk/protocol";
-import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";
 import type { ClaimExplanation } from "../dispatch";
 import { queueRules } from "../queue-limit";
@@ -13,11 +12,6 @@ import type { Finding } from "../../platform/schemas-diagnosis";
 import type { ControlPlaneDeps } from "../../platform/use-case";
 import { counted, duration, errorText, listed, loweredBy, sentence } from "../../platform/words";
 import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed, workflowsOf } from "./parts";
-
-/** The worker queue that a step with this need takes a slot of; a queue for agents takes those of every kind. */
-const queueFor = (load: WorkerLoad | null, need: string) =>
-  load?.queues.find(({ name }) => name === need) ??
-  (need.startsWith(agentCapability("")) ? load?.queues.find(({ name }) => name === "agent" || name === "agent-bridge") : undefined);
 
 const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
@@ -108,7 +102,7 @@ const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, re
   const kept = able.map(({ worker, name, stop }): Finding | undefined => {
     if (stop?.reason === "full") return { code: "worker_full", text: `${name} holds as many runs as it takes: ${stop.holds} of ${stop.atMost}.` };
     if (stop !== undefined) return { code: "worker_draining", ...isDraining(worker) };
-    const full = why.needs.flatMap((need) => queueFor(worker.load, need) ?? []).find(({ running, limit }) => running >= limit);
+    const full = why.needs.flatMap((need) => queueFor(worker.load?.queues ?? [], need) ?? []).find(({ running, limit }) => running >= limit);
     return full && { code: "no_room", text: `${name} has no room for its next step, "${run.current_stage}": ${full.name} runs ${full.running} of at most ${full.limit} there.` };
   });
   return kept.includes(undefined) ? [] : kept.flatMap((finding) => finding ?? []);
