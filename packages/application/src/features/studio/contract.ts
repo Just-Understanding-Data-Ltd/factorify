@@ -79,7 +79,7 @@ export const getOutcomes = contract({
   summary: "Read what came of the runs in a range of days: how many passed and how many did not, their scores and what was billed.",
   details:
     "In all, and for every step of the range, also one in which nothing happened: hours for one or two days, days for up to 92, weeks that begin on Monday for up to a year, and months after that. " +
-    "`compareFrom` and `compareTo` name other days to hold it against. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole.",
+    "`compareFrom` and `compareTo` name other days to hold it against, in steps of as many days as those of the range. While the range is not over, the figures of `compared` stop as far into those days as `until` is into the range, and its steps are whole.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/analytics/outcomes" },
   input: Schema.Struct({

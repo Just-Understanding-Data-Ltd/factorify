@@ -54,7 +54,7 @@ export const getOutcomes = useCase({
       const cut = (days: CalendarDays) => {
         if (days.to < days.from) return refuse("bad_request", "The range ends before it begins.");
         if (fewestSteps(days, unit) > MOST_STEPS) return refuse("bad_request", `That is more than ${MOST_STEPS} steps. Ask for fewer days.`);
-        return Effect.succeed(stepsOf(days, unit, zone));
+        return Effect.succeed(stepsOf(days, unit, zone, range));
       };
 
       const now = yield* Clock.currentTimeMillis;

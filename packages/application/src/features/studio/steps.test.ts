@@ -1,5 +1,6 @@
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
+import type { CalendarDays } from "../../platform/calendar";
 import { asFarInto, fewestSteps, type Step, stepsOf, type StepUnit, stepUnitFor } from "./steps";
 
 const HOUR = 3_600_000;
@@ -71,11 +72,43 @@ describe("longer steps", () => {
   });
 });
 
+describe("the steps of the compared days", () => {
+  /** The first day of each step, and the last day of all. */
+  const days = (range: CalendarDays, compared: CalendarDays, unit: StepUnit) => {
+    const steps = stepsOf(compared, unit, DateTime.zoneMakeNamedUnsafe("UTC"), range);
+    return texts(steps).map((at) => at.slice(0, 10));
+  };
+  const december = { from: "2026-12-01", to: "2026-12-23" };
+
+  it("are as many days as those of the week that they lie under", () => {
+    // The range begins on a Tuesday, and these days on a Sunday.
+    expect(texts(cut(december.from, december.to, "week")).map((at) => at.slice(0, 10))).toEqual(["2026-12-01", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-24"]);
+    expect(days(december, { from: "2026-11-08", to: "2026-11-30" }, "week")).toEqual(["2026-11-08", "2026-11-14", "2026-11-21", "2026-11-28", "2026-12-01"]);
+  });
+
+  it("go on after the range where there are more of them, and end before it where there are fewer", () => {
+    expect(days(december, { from: "2026-11-01", to: "2026-11-30" }, "week")).toEqual(["2026-11-01", "2026-11-07", "2026-11-14", "2026-11-21", "2026-11-24", "2026-11-30", "2026-12-01"]);
+    expect(days(december, { from: "2026-11-01", to: "2026-11-10" }, "week")).toEqual(["2026-11-01", "2026-11-07", "2026-11-11"]);
+  });
+
+  it("are months where both begin on the same day of one, and else as many days", () => {
+    expect(days({ from: "2028-02-10", to: "2028-04-30" }, { from: "2027-02-10", to: "2027-04-30" }, "month")).toEqual(["2027-02-10", "2027-03-01", "2027-04-01", "2027-05-01"]);
+    // 22 days of October, all 30 of November and 23 of December.
+    expect(days({ from: "2026-10-10", to: "2026-12-23" }, { from: "2026-07-27", to: "2026-10-09" }, "month")).toEqual(["2026-07-27", "2026-08-18", "2026-09-17", "2026-10-10"]);
+  });
+});
+
 describe("as far into the compared days", () => {
   const [today, yesterday] = [cut("2026-12-23", "2026-12-23", "hour"), cut("2026-12-22", "2026-12-22", "hour")];
 
   it("is the same time of the day before", () => {
     expect(text(asFarInto(today, yesterday, at("2026-12-23T13:39:00Z")))).toBe("2026-12-22T13:39Z");
+  });
+
+  it("is as many days into them, wherever their weeks begin", () => {
+    const [range, compared] = [{ from: "2026-12-01", to: "2026-12-23" }, { from: "2026-11-08", to: "2026-11-30" }];
+    const zone = DateTime.zoneMakeNamedUnsafe("Europe/London");
+    expect(text(asFarInto(stepsOf(range, "week", zone), stepsOf(compared, "week", zone, range), at("2026-12-23T13:39:00Z")))).toBe("2026-11-30T13:39Z");
   });
 
   it("is their end once the range is over, and their beginning before it began", () => {
