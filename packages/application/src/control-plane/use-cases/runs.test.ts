@@ -15,7 +15,8 @@ import {
   uploadRunAttachment,
 } from "./runs";
 import { sendRunSignal } from "./workflow-signals";
-import { openQueuedRunTestDeps } from "../run-workflow/testing";
+import { claimForW1, openQueuedRunTestDeps } from "../run-workflow/testing";
+import { execute } from "./testing";
 
 const setup = () => run(openQueuedRunTestDeps("run_root"));
 
@@ -131,6 +132,29 @@ describe("run use cases", () => {
     expect(readFileSync(attachment.uri.slice("file://".length), "utf8")).toBe("png");
     const listed = await run(listRunAttachments.run(deps, { runId: "run_root" }));
     expect(listed.attachments.map((a) => a.mediaUrl)).toEqual([attachment.mediaUrl]);
+    db.raw.close();
+  });
+
+  it("sends every column that is on record of a run, whatever an old row holds, but never the token that answers a wait", async () => {
+    const { db, deps } = await setup();
+    await run(claimForW1(deps));
+    await run(execute(deps, "workers.askWait", { workerId: "w1", runId: "run_root", attempt: 1, wait: { kind: "review", name: "final" } }));
+    await run(execute(deps, "signals.send", { runId: "run_root", signalName: "note" }));
+    db.raw.exec(`UPDATE factory_runs SET status = 'compacting', priority = 'whenever'`);
+    const rowsOf = (table: string) => db.raw.prepare(`SELECT * FROM ${table}`).all().map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => column !== "deferred_token")));
+
+    const { output } = await run(execute(deps, "runs.hierarchy", { runId: "run_root" }));
+    expect(output).toMatchObject({
+      run: rowsOf("factory_runs")[0],
+      journal: rowsOf("workflow_journal"),
+      signals: rowsOf("workflow_signals"),
+      pendingApprovals: rowsOf("approval_gates"),
+    });
+    const answers = [output];
+    for (const [id, input] of [["signals.list", { runId: "run_root" }], ["approvals.list", {}], ["signals.send", { runId: "run_root", signalName: "more" }]] as const) {
+      answers.push((await run(execute(deps, id, input))).output);
+    }
+    expect(JSON.stringify(answers)).not.toContain("deferred_token");
     db.raw.close();
   });
 

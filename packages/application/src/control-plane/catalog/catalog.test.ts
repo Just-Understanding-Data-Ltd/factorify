@@ -86,9 +86,6 @@ describe("control-plane catalog", () => {
     for (const { area, output } of controlPlaneCatalog) if (output === undefined) undeclared[area] = (undeclared[area] ?? 0) + 1;
     expect(undeclared).toEqual({
       schedules: 6,
-      runs: 14,
-      transcripts: 4,
-      signals: 2,
       config: 1,
       metrics: 1,
       analytics: 1,
@@ -98,13 +95,10 @@ describe("control-plane catalog", () => {
       factories: 4,
       bandits: 6,
       serviceAccounts: 3,
-      enrichments: 2,
-      sessions: 3,
       admin: 3,
       events: 3,
       workers: 16,
       queues: 8,
-      approvals: 2,
       providers: 12,
       webhooks: 7,
       benchmarks: 8,

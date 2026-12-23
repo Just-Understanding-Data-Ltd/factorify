@@ -7,6 +7,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite, newId } from "@factorify/runtime";
 import { artifactUrl, foldName, PLACE_SQL, placeOf, type PublishedFile, publishedFileAt, publishedPath } from "./published-file";
+import type { AttachmentRef } from "./run-row-schemas";
 import { artifacts } from "./schema";
 
 export type RunArtifact = typeof artifacts.$inferSelect;
@@ -32,16 +33,6 @@ export interface StepOutput {
   readonly sha256: string;
   readonly mimeType?: string | undefined;
   readonly bytes?: number | undefined;
-}
-
-/** An artifact attached to a resume or an agent turn, as its message's attachments_json stores it. */
-export interface RunAttachment {
-  readonly artifactId: string;
-  readonly mimeType: string;
-  readonly filename: string;
-  readonly mediaUrl: string;
-  readonly bytes: number;
-  readonly sha256: string;
 }
 
 /** How many attachments one resume or agent turn may carry. */
@@ -169,11 +160,11 @@ export const resolveRunAttachments = (
   runId: string,
   artifactIds: ReadonlyArray<string>,
   per: "resume" | "turn",
-): { readonly ok: true; readonly attachments: ReadonlyArray<RunAttachment> } | { readonly ok: false; readonly message: string } => {
+): { readonly ok: true; readonly attachments: ReadonlyArray<AttachmentRef> } | { readonly ok: false; readonly message: string } => {
   if (artifactIds.length > MAX_RUN_ATTACHMENTS) {
     return { ok: false, message: `At most ${MAX_RUN_ATTACHMENTS} attachments are allowed per ${per}` };
   }
-  const attachments: Array<RunAttachment> = [];
+  const attachments: Array<AttachmentRef> = [];
   for (const artifactId of artifactIds) {
     const artifact = findRunArtifact(db, runId, artifactId);
     if (!artifact) return { ok: false, message: `Attachment "${artifactId}" not found for run "${runId}"` };

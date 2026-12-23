@@ -1,3 +1,4 @@
+import { toOtlpExport } from "@domains/factory-runs";
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { failureOf, run } from "@factorify/testing/testing";
@@ -8,6 +9,7 @@ import { listRunSpans, listRuns, recordRunMetric } from "./run-telemetry";
 import { createSchedule, triggerSchedule } from "./schedules";
 import { listAudit } from "./studio";
 import { openFactoryTestDeps } from "../run-workflow/testing";
+import { execute } from "./testing";
 
 const setup = async () => {
   const { db, deps } = await run(openFactoryTestDeps());
@@ -151,8 +153,9 @@ describe("run telemetry use cases", () => {
     const { db, deps, runId } = await setup();
     const plain = await run(listRunSpans.run(deps, { runId }));
     expect(plain).toEqual({ runId, spans: [] });
-    const otlp = await run(listRunSpans.run(deps, { runId, format: "otlp" }));
-    expect("resourceSpans" in otlp).toBe(true);
+    await run(deps.runSpans.record({ runId, stageId: "write", stageKind: "step", status: "ok", parentSpanId: "0a1b2c3d4e5f6071", workerId: "w1", durationMs: 5 }));
+    const { output } = await run(execute(deps, "runs.listSpans", { runId, format: "otlp" }));
+    expect(output).toEqual(toOtlpExport(runId, await run(deps.runSpans.listForRun(runId))));
     db.raw.close();
   });
 });

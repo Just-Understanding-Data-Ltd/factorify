@@ -9,7 +9,7 @@ const ListedTools = Schema.Struct({
       Schema.Struct({
         name: Schema.String,
         inputSchema: Schema.Struct({ type: Schema.Literal("object") }),
-        outputSchema: Schema.optionalKey(Schema.Struct({ type: Schema.Literal("object"), required: Schema.Array(Schema.String) })),
+        outputSchema: Schema.optionalKey(Schema.Struct({ type: Schema.Literal("object"), required: Schema.optionalKey(Schema.Array(Schema.String)) })),
         annotations: Schema.Struct({ readOnlyHint: Schema.Boolean, destructiveHint: Schema.Boolean, idempotentHint: Schema.Boolean }),
       }),
     ),

@@ -1,7 +1,8 @@
+import { OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
 import { MetricIngestInputSchema } from "../schemas";
-import { contract, QueryCursor, QueryFlag, QueryText, QueryWholeNumber, WRITE } from "./contract";
-import { RunIdInput } from "./runs";
+import { contract, PageEndFields, QueryCursor, QueryFlag, QueryText, QueryWholeNumber, WRITE } from "./contract";
+import { RunFields, RunIdInput } from "./runs";
 
 export const listRuns = contract({
   id: "runs.list",
@@ -23,6 +24,11 @@ export const listRuns = contract({
     onlyDisagreements: QueryFlag("true for only runs about which a person and the judge disagree."),
     limit: QueryWholeNumber(50, "How many, up to 200."),
   }),
+  output: Schema.Struct({
+    runs: Schema.Array(Schema.Struct({ ...RunFields, child_count: Schema.Finite })),
+    totalCount: Schema.Finite,
+    ...PageEndFields,
+  }),
 });
 
 export const listRunSpans = contract({
@@ -31,6 +37,7 @@ export const listRunSpans = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/spans" },
   input: Schema.Struct({ ...RunIdInput.fields, format: QueryText("otlp for an OpenTelemetry (OTLP) JSON export instead of a plain list.") }),
+  output: Schema.Union([Schema.Struct({ runId: Schema.String, spans: Schema.Array(RunSpanSchema) }), OtlpExportSchema]),
 });
 
 export const listRunMetrics = contract({
@@ -39,6 +46,7 @@ export const listRunMetrics = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/metrics" },
   input: RunIdInput,
+  output: Schema.Struct({ metrics: Schema.Array(RunMetricSchema) }),
 });
 
 export const recordRunMetric = contract({
@@ -48,6 +56,7 @@ export const recordRunMetric = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/runs/:runId/metrics", successStatus: 201 },
   input: Schema.Struct({ ...MetricIngestInputSchema.fields, ...RunIdInput.fields }),
+  output: Schema.Struct({ ok: Schema.Literal(true), id: Schema.String }),
   effects: WRITE,
 });
 

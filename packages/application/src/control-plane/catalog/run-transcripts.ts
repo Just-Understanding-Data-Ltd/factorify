@@ -1,3 +1,4 @@
+import { AgentMessageSchema, AgentStreamItemSchema } from "@domains/agents/api";
 import { Schema } from "effect";
 import { AgentMessageCreateInputSchema, AgentStreamItemUpsertInputSchema } from "../schemas-execution";
 import { contract, QueryText, WRITE } from "./contract";
@@ -16,6 +17,7 @@ export const listRunMessages = contract({
   alsoFor: "workers",
   http: { method: "GET", path: "/v1/runs/:runId/messages" },
   input: TranscriptQueryInput,
+  output: Schema.Struct({ runId: Schema.String, messages: Schema.Array(AgentMessageSchema) }),
 });
 
 export const recordRunMessage = contract({
@@ -24,6 +26,7 @@ export const recordRunMessage = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/messages", successStatus: 201 },
   input: Schema.Struct({ ...AgentMessageCreateInputSchema.fields, ...RunIdInput.fields }),
+  output: Schema.Struct({ ok: Schema.Literal(true), message: AgentMessageSchema }),
   effects: WRITE,
 });
 
@@ -33,6 +36,7 @@ export const listRunStreamItems = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/stream-events" },
   input: TranscriptQueryInput,
+  output: Schema.Struct({ runId: Schema.String, items: Schema.Array(AgentStreamItemSchema) }),
 });
 
 export const recordRunStreamItem = contract({
@@ -42,6 +46,7 @@ export const recordRunStreamItem = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/runs/:runId/stream-events" },
   input: Schema.Struct({ ...AgentStreamItemUpsertInputSchema.fields, ...RunIdInput.fields }),
+  output: Schema.Struct({ ok: Schema.Literal(true), item: AgentStreamItemSchema }),
   effects: WRITE,
 });
 

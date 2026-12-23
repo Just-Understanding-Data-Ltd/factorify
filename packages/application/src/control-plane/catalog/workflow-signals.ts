@@ -1,3 +1,4 @@
+import { WorkflowSignalSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
 import { SendWorkflowSignalInputSchema } from "../schemas-execution";
 import { contract, SPENDS } from "./contract";
@@ -9,6 +10,7 @@ export const listRunSignals = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/signals" },
   input: RunIdInput,
+  output: Schema.Struct({ runId: Schema.String, signals: Schema.Array(WorkflowSignalSchema) }),
 });
 
 export const sendRunSignal = contract({
@@ -22,6 +24,18 @@ export const sendRunSignal = contract({
     otherStatuses: { 409: "The run has ended, or no review waits for the decision", 413: "The payload is too large, or too many signals wait to be taken" },
   },
   input: Schema.Struct({ ...SendWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    signal: WorkflowSignalSchema,
+    /** Whether something of the run waited for it. */
+    matchedWaiter: Schema.Boolean,
+    /** The review it answered. */
+    resolvedApprovalId: Schema.NullOr(Schema.String),
+    /** What the run became; null when the signal changed nothing about it. */
+    nextRunStatus: Schema.NullOr(Schema.String),
+    /** Whether it had been sent before, with the same `requestId`. */
+    duplicate: Schema.Boolean,
+  }),
   // It can send a run back, as approvals.resolve can.
   effects: { ...SPENDS, destructive: true },
 });

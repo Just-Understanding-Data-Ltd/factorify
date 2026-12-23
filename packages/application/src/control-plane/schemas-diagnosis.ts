@@ -28,7 +28,7 @@ export const RunDiagnosisSchema = Schema.Struct({
     step: Schema.String,
     /** `name@version`, or null for a run from before workflows. */
     workflow: Schema.NullOr(Schema.String),
-    attempts: Schema.Number,
+    attempts: Schema.Finite,
   }),
   findings: Schema.Array(FindingSchema),
 });
@@ -62,8 +62,8 @@ export const WaitingReviewSchema = Schema.Struct({
   title: Schema.String,
   factoryId: Schema.String,
   /** Null when nothing judged the run. */
-  score: Schema.NullOr(Schema.Number),
-  passMark: Schema.Number,
+  score: Schema.NullOr(Schema.Finite),
+  passMark: Schema.Finite,
   since: Schema.String,
   /** What the run may be sent back to, in the order it was done. */
   steps: Schema.Array(Schema.String),
