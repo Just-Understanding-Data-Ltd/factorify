@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { ATTEMPT_ACTIVITY_KIND, listRunEntries } from "@domains/factory-runs";
 import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
-import { CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
+import { answerIn, CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
 import { type ArmObjectives, harvestGoldenFewShots } from "./gepa";
 import { endedAt } from "./proposals";
 
@@ -104,12 +104,10 @@ const findingsOf = ({ outcome }: RunEntry): ReadonlyArray<string> => {
   return failed.length > 0 ? failed.slice(0, MAX_FINDINGS) : [verdict.note.trim()].filter(Boolean);
 };
 
-const decodeAnswer = Schema.decodeUnknownOption(Schema.Struct({ value: Schema.Json, thread: Schema.JsonObject }));
-
 /** What an entry's agent answered, as text. */
 const textOf = ({ outcome }: RunEntry): string => {
   if (!outcome?.ok) return "";
-  const said = Option.match(decodeAnswer(outcome.value), { onNone: () => outcome.value, onSome: ({ value }) => value });
+  const said = answerIn(outcome.value);
   return typeof said === "string" ? said : JSON.stringify(said);
 };
 
@@ -123,10 +121,10 @@ const lastFinished = (entries: ReadonlyArray<RunEntry>): RunEntry | undefined =>
 const workOf = (entries: ReadonlyArray<RunEntry>, agent: string, sentBack: boolean) => {
   const kept = entries.filter(({ status }) => status !== "forgotten");
   const forgotten = entries.filter(({ status }) => status === "forgotten");
-  const answerIn = (among: ReadonlyArray<RunEntry>) =>
+  const answerAmong = (among: ReadonlyArray<RunEntry>) =>
     lastFinished(among.filter(({ outcome, agents = [] }) => outcome?.ok === true && agents.some((choice) => choice.agent === agent)));
-  const returned = sentBack ? answerIn(forgotten) : undefined;
-  const answer = returned ?? answerIn(kept);
+  const returned = sentBack ? answerAmong(forgotten) : undefined;
+  const answer = returned ?? answerAmong(kept);
   const since = answer?.finishedSeq ?? 0;
   const verdict = lastFinished((returned ? forgotten : kept).filter((entry) => isVerdict(entry) && (entry.finishedSeq ?? 0) >= since));
   return { answer, verdict, returned: returned !== undefined, lastScore: lastFinished(kept.filter(isVerdict))?.score ?? null };
