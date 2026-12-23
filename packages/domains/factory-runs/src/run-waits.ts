@@ -67,8 +67,9 @@ export const takeBufferedSignal = (
     if (!sent) return { taken: false, events };
     const why = misfit(row, sent.payload_json);
     if (why === undefined) {
-      consumeSignal(db, sent.id, at);
-      return { taken: finishEntry(db, row, { outcome: signalOutcome(sent.payload_json), at }), events };
+      const taken = finishEntry(db, row, { outcome: signalOutcome(sent.payload_json), at });
+      if (taken) consumeSignal(db, sent.id, at);
+      return { taken, events };
     }
     events.push(refuseSignal(db, sent, why, at));
   }
