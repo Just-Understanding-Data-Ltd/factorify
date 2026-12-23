@@ -13,7 +13,7 @@ import { QueryView } from "@wb/components/shared/query-view";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { toast, ToastProvider } from "@wb/components/ui/sonner";
-import { NullableString } from "@wb/lib/field-schemas";
+import { NullableString, optStr } from "@wb/lib/field-schemas";
 import { Icon } from "@wb/lib/icon";
 import { GitBranchIcon, Settings2Icon } from "@wb/lib/icons";
 import { choosePage, reviewPages } from "@wb/features/review/review-pages";
@@ -21,6 +21,7 @@ import { OpenComparisonCommand, ReviewQuery, SubmitReviewCommand } from "@wb/fea
 import { refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
 import { openRun } from "@wb/lib/routes";
+import { filled } from "@wb/lib/table-url-state";
 
 const Message = UiSchema.TaggedEnum({
   /** The run has been read, for the first time or again. */
@@ -33,8 +34,8 @@ const Message = UiSchema.TaggedEnum({
   /** Done with the comparison. */
   Compared: {},
   Answered: { event: ReviewEvents },
-  /** The answer is in, and what this page shows has been read again. */
-  Sent: { title: Schema.String, next: NullableString },
+  /** The answer is in, and what this page shows has been read again. A note decides nothing. */
+  Sent: { title: Schema.String, next: NullableString, decided: Schema.Boolean },
   NotSent: { why: Schema.String },
   Retried: {},
   OpenedRun: {},
@@ -62,6 +63,8 @@ export const RunReview = Html.component({
   name: "RunReview",
   props: Schema.Struct({
     runId: Schema.String,
+    /** The review that the reviewer came for, by its name. Without it, the one that has waited longest. */
+    entry: optStr,
     /** Where it stands among the runs to review, such as "3 of 28". */
     place: Schema.String,
     /** The runs to go on to, the next one first. */
@@ -78,10 +81,11 @@ export const RunReview = Html.component({
   message: Message,
   events: RunReviewEvents,
   queries: {
-    subject: { query: ReviewQuery, args: ({ props }) => ({ runId: props.runId }), onChange: (result) => (result._tag === "Success" && !result.waiting ? Message.Loaded() : undefined) },
+    subject: { query: ReviewQuery, args: ({ props: { runId, entry } }) => ({ runId, ...filled({ entry }) }), onChange: (result) => (result._tag === "Success" && !result.waiting ? Message.Loaded() : undefined) },
   },
 }).make({
-  init: () => ({ sending: false, round: 0, form: null, pair: "none" }),
+  // Who came for one review of a run has seen whose it is, and is shown that one.
+  init: ({ props }) => ({ sending: false, round: 0, form: null, pair: props.entry === undefined ? "none" : "alone" }),
   update: {
     Loaded: ($) => {
       const subject = lastLoaded($.queries.subject);
@@ -103,22 +107,30 @@ export const RunReview = Html.component({
     Answered: ($, { event }) => {
       const subject = lastLoaded($.queries.subject);
       if (subject === null || $.model.sending) return $.model;
-      const [next = null] = $.props.others;
-      if (event._tag === "Skipped") return next === null ? $.send(ToastProvider, NO_OTHER) : $.emit(RunReviewEvents.WentOn({ runId: next }));
+      const { entry, others: [next = null] } = $.props;
+      if (event._tag === "Skipped") {
+        if (next !== null) return $.emit(RunReviewEvents.WentOn({ runId: next }));
+        return entry === undefined ? $.send(ToastProvider, NO_OTHER) : $.run(openRun($.props.runId));
+      }
       const { _tag, ...said } = event;
       const { review, run, settings } = subject;
       // The list is read again before the answer is reported, and then no longer holds this run: the next one is the next one now.
-      const after = settings.autoAdvance && _tag !== "Noted" ? next : null;
+      const decided = _tag !== "Noted";
+      const after = settings.autoAdvance && decided ? next : null;
       return $.evolve({ sending: true }).run(
         SubmitReviewCommand.make({ runId: run.id, factoryId: run.factoryId, approvalId: review?.approvalId ?? null, verdict: VERDICTS[_tag], ...said }).pipe(
           Command.afterRefetch("5 seconds"),
-          ends(() => Message.Sent({ title: TOLD[_tag], next: after })),
+          ends(() => Message.Sent({ title: TOLD[_tag], next: after, decided })),
         ),
       );
     },
-    Sent: ($, { title, next }) => {
-      const told = $.send(ToastProvider, toast.success({ id: `review-${$.props.runId}`, title, description: lastLoaded($.queries.subject)?.run.title }));
-      return next === null ? told.evolve({ sending: false, round: (round) => round + 1 }) : told.emit(RunReviewEvents.WentOn({ runId: next }));
+    Sent: ($, { title, next, decided }) => {
+      const { runId, entry } = $.props;
+      const told = $.send(ToastProvider, toast.success({ id: `review-${runId}`, title, description: lastLoaded($.queries.subject)?.run.title }));
+      if (next !== null) return told.emit(RunReviewEvents.WentOn({ runId: next }));
+      // Who came for one review came from its run, and there is nothing left to do here.
+      if (decided && entry !== undefined) return told.run(openRun(runId));
+      return told.evolve({ sending: false, round: (round) => round + 1 });
     },
     NotSent: ($, { why }) => $.send(ToastProvider, toast.error({ id: "review-err", title: "Your answer was not saved", description: why })).evolve({ sending: false }),
     Retried: ($) => $.run(refresh("annotate")),
@@ -146,6 +158,7 @@ export const RunReview = Html.component({
           !compared && StatusBadge(h, run.status),
           h.h2.class("min-w-0 break-words text-sm font-medium").children(run.title),
           h.span.class("font-mono text-xs text-muted-foreground").children(run.factoryId),
+          h.props.entry !== undefined && h.span.class("text-xs text-muted-foreground").children("Review ", h.span.class("font-mono").children(h.props.entry)),
         ),
         h.div.class("flex flex-wrap items-center gap-1.5").children(
           h.span.class("mr-1 whitespace-nowrap text-xs text-muted-foreground").children(h.props.place),
@@ -159,6 +172,8 @@ export const RunReview = Html.component({
         ),
       ),
       AsyncResult.isFailure(h.queries.subject) && notice(h, "This may be out of date", "The run could not be read again. What you have filled in is still here."),
+      h.props.entry !== undefined && subject.review === null && !model.sending &&
+        notice(h, "This review no longer waits", "It has been answered, or the run went back past it. The run as it is now is below."),
       settings.mode === "blind-comparison" && !compared && stillMaking > 0 &&
         notice(h, `${stillMaking} more of this title ${stillMaking === 1 ? "is" : "are"} still being made`, "Skip this one to compare it when the other is there, or judge it by itself now."),
       !compared ? page() : typeof pair === "string" ? loading(h) : RunComparison(h, { key: pair.comparisonId, props: pair, onEmit: { WentOn: () => Message.Compared() } }),

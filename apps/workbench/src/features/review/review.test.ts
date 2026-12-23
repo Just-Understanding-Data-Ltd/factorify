@@ -19,7 +19,7 @@ import { busy, factoryRow, runRow } from "../../testing/fixtures";
 const { text } = Locator;
 
 describe("a run under review", () => {
-  const open = (over: TestReview = {}, props: { readonly others?: ReadonlyArray<string> } = {}) =>
+  const open = (over: TestReview = {}, props: { readonly others?: ReadonlyArray<string>; readonly entry?: string } = {}) =>
     HtmlScene.start(RunReview, { runId: "run_1", place: "1 of 2", others: ["run_2"], ...props }).loaded("subject", reviewProps(over));
   const page = standardPage.component;
   const answered = { runId: "run_1", factoryId: "factory" };
@@ -85,6 +85,43 @@ describe("a run under review", () => {
 
   it("says so when there is no other run to go on to", () => {
     open({}, { others: [] }).childEmit(page, "0", ReviewEvents.Skipped()).sent(ToastProvider, toast.info({ id: "review-next", title: "There is no other run to go on to" }));
+  });
+
+  describe("that was opened for one of its reviews", () => {
+    const cut = { review: { approvalId: "appr_2", name: "cut" } };
+    const opened = (over: TestReview = cut, others: ReadonlyArray<string> = []) => open(over, { entry: "cut", others });
+
+    it("says which one it is, and answers that one", () => {
+      const scene = opened(cut, ["run_2"]).expect(Locator.tag("header")).toHaveText(/A run.*cut/).childEmit(page, "0", ReviewEvents.Approved({}));
+      scene.expectHas(SubmitReviewCommand.make({ ...answered, approvalId: "appr_2", verdict: "good" }).pipe(anyAnswer));
+      saved(scene, { review: null }).emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
+    });
+
+    it("leads back to the run when there is no other to go on to", () => {
+      saved(opened().childEmit(page, "0", ReviewEvents.Approved({})), { review: null })
+        .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Approved", description: "A run" }))
+        .expectHas(openRun("run_1"));
+      saved(opened({ ...cut, settings: { autoAdvance: false } }, ["run_2"]).childEmit(page, "0", ReviewEvents.Rejected({})), { review: null }).expectHas(openRun("run_1"));
+      opened().childEmit(page, "0", ReviewEvents.Skipped()).expectHas(openRun("run_1"));
+    });
+
+    it("stays on it after a note, which answers nothing", () => {
+      saved(opened().childEmit(page, "0", ReviewEvents.Noted({ note: "Look at the hands" })), cut)
+        .sent(ToastProvider, toast.success({ id: "review-run_1", title: "Saved", description: "A run" }))
+        .expectNone()
+        .childEmit(page, "1", ReviewEvents.Approved({}));
+    });
+
+    it("shows this run by itself, also where its factory has two compared", () => {
+      opened({ ...cut, settings: { mode: "blind-comparison" }, compareWith: "run_2" }).expectNone().childEmit(page, "0", ReviewEvents.Skipped());
+    });
+
+    it("says so when that review no longer waits", () => {
+      const gone = "This review no longer waits";
+      opened().expect(text(gone)).toBeAbsent();
+      opened({ review: null }).expect(text(gone)).toExist();
+      open({ review: null }).expect(text(gone)).toBeAbsent();
+    });
   });
 
   // The page would have closed, with all that the reviewer had filled in, each time the control plane started again.
@@ -156,7 +193,7 @@ describe("going through the runs to review", () => {
   const list = (ids: ReadonlyArray<string>, totalCount = ids.length): RunsPageData => ({ runs: ids.map((id) => runRow({ id })), totalCount, hasMore: false, nextCursor: null });
   const none = list([]);
   const { Annotate, AnnotateRun } = WorkbenchRoute;
-  const open = (props: { readonly runId?: string; readonly factory?: string; readonly queue?: string }, waiting = none, unjudged = none) =>
+  const open = (props: { readonly runId?: string; readonly entry?: string; readonly factory?: string; readonly queue?: string }, waiting = none, unjudged = none) =>
     HtmlScene.start(ReviewQueuePage, props).loaded("factories", [factoryRow("films")]).loaded("waiting", waiting).loaded("unjudged", unjudged);
   const shown = (scene: ReturnType<typeof open>) => Scene.children(scene.view, RunReview).map(({ key, props }) => ({ key, props }));
 
@@ -176,6 +213,12 @@ describe("going through the runs to review", () => {
     const scene = open({ runId: "b", queue: "unjudged", factory: "films" }, none, list(["a", "b"], 122));
     expect(shown(scene)).toEqual([{ key: "b", props: { runId: "b", place: "2 of 122", others: ["a"] } }]);
     scene.childEmit(RunReview, "b", RunReviewEvents.WentOn({ runId: "a" })).expectHas(navigatePush(AnnotateRun({ params: { runId: "a" }, search: { factory: "films", queue: "unjudged" } })));
+  });
+
+  it("opens a run for the review that is asked for, and goes on to the next run without it", () => {
+    const scene = open({ runId: "a", entry: "cut", factory: "films" }, list(["a", "b"]));
+    expect(shown(scene)).toEqual([{ key: "a cut", props: { runId: "a", entry: "cut", place: "1 of 2", others: ["b"] } }]);
+    scene.childEmit(RunReview, "a cut", RunReviewEvents.WentOn({ runId: "b" })).expectHas(navigatePush(AnnotateRun({ params: { runId: "b" }, search: { factory: "films" } })));
   });
 
   it("has no next run for the only one, and the first of the list for one that is not in it", () => {

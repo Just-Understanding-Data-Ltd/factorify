@@ -36,7 +36,13 @@ const Message = UiSchema.TaggedEnum({
   Retried: {},
 });
 
-const props = Schema.Struct({ runId: optStr, factory: optStr, queue: optStr });
+const props = Schema.Struct({
+  runId: optStr,
+  /** The one review of the run that is asked for, by its name. */
+  entry: optStr,
+  factory: optStr,
+  queue: optStr,
+});
 
 /** What the address keeps while the reviewer goes through a list. */
 const listAddress = ({ factory, queue }: typeof props.Type) => filled({ factory, queue });
@@ -95,6 +101,7 @@ export const ReviewQueuePage = Html.component({
     const queue = queueOf(h.props);
     const other: QueueName = queue === "waiting" ? "unjudged" : "waiting";
     const list = lastLoaded(h.queries[queue]);
+    const { entry } = h.props;
     const runId = h.props.runId ?? list?.runs[0]?.id;
     const countOf = (name: QueueName) => lastLoaded(h.queries[name])?.totalCount;
 
@@ -125,7 +132,11 @@ export const ReviewQueuePage = Html.component({
                 (countOf(other) ?? 0) > 0 && Button(h, { variant: "outline", size: "sm" }).on("click", Message.PickedQueue({ queue: other })).children(`${QUEUES[other].label} (${countOf(other)})`),
               ),
           })
-        : RunReview(h, { key: runId, props: { runId, ...placeOf(runId, list ?? { runs: [], totalCount: 0 }) }, onEmit: { WentOn: ({ runId: next }) => Message.WentOn({ runId: next }) } }),
+        : RunReview(h, {
+            key: entry === undefined ? runId : `${runId} ${entry}`,
+            props: { runId, ...filled({ entry }), ...placeOf(runId, list ?? { runs: [], totalCount: 0 }) },
+            onEmit: { WentOn: ({ runId: next }) => Message.WentOn({ runId: next }) },
+          }),
     );
   },
 });

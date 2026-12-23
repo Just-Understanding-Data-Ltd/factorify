@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Command, Route, Router } from "effect/ui";
 import { optStr } from "@wb/lib/field-schemas";
-import { TABLE_URL_SEARCH_FIELDS, type TableChange } from "@wb/lib/table-url-state";
+import { filled, TABLE_URL_SEARCH_FIELDS, type TableChange } from "@wb/lib/table-url-state";
 
 /** The list a reviewer goes through: `waiting` for a person, or `unjudged`. */
 const reviewSearch = { factory: optStr, queue: optStr };
@@ -37,7 +37,8 @@ export const WorkbenchRoute = Route.union({
     },
   }),
   Annotate: Route.make("/annotate", { search: reviewSearch }),
-  AnnotateRun: Route.make("/annotate/:runId", { params: { runId: Schema.String }, search: reviewSearch }),
+  /** With `entry`, for the review of that name only. */
+  AnnotateRun: Route.make("/annotate/:runId", { params: { runId: Schema.String }, search: { ...reviewSearch, entry: optStr } }),
   Comparison: Route.make("/compare/:comparisonId", { params: { comparisonId: Schema.String } }),
   Annotations: Route.make("/annotations", {
     search: {
@@ -83,7 +84,8 @@ export const navigatePush = (route: WorkbenchRouteValue) => Router.push(Workbenc
 export const navigateReplace = (route: WorkbenchRouteValue) => Router.replace(WorkbenchRoute, route).pipe(Command.asNoop);
 export const openRun = (runId: string) => navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId }, search: {} }));
 export const openComparisonPage = (comparisonId: string) => navigatePush(WorkbenchRoute.Comparison({ params: { comparisonId } }));
-export const reviewRun = (runId: string) => navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: {} }));
+/** Opens the review of a run: the one named `entry`, or the one that has waited longest. */
+export const reviewRun = (runId: string, entry?: string) => navigatePush(WorkbenchRoute.AnnotateRun({ params: { runId }, search: filled({ entry }) }));
 
 /** Goes where a table's change leads. */
 export const navigateTable = ({ how }: TableChange, route: WorkbenchRouteValue) => (how === "push" ? navigatePush : navigateReplace)(route);
