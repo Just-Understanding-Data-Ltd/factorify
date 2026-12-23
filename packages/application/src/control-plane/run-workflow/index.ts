@@ -4,7 +4,7 @@
  * asks for whatever it waits on, and lets go of the run or finishes it. Every call is one
  * transaction that first checks the lease, so an attempt that lost it can change nothing.
  */
-import { Effect, Option, Schema } from "effect";
+import { Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
 import { evaluateApprovalGate } from "@domains/factories";
 import {
@@ -27,6 +27,7 @@ import {
   lastSentBack,
   lastVerdict,
   liveEntries,
+  madeWith,
   markAwaited,
   openReviewGate,
   pendingCancelRequest,
@@ -83,9 +84,6 @@ import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../use-case";
-
-/** The arm's settings, which a run is created with. */
-const decodeArm = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ config: Schema.JsonObject })));
 
 const tooLarge = (outcome: EntryOutcome, what: string): ControlPlaneError | undefined => {
   const size = JSON.stringify(outcome.ok ? outcome.value : outcome.error).length;
@@ -147,7 +145,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         workflow: run.workflow,
         title: run.title,
         input: runInput(run.manifest_json),
-        arm: Option.match(decodeArm(run.manifest_json), { onNone: () => ({}), onSome: ({ config }) => config }),
+        arm: madeWith(run.manifest_json).settings,
         ...(run.criteria_json === null ? {} : { rubric: run.criteria_json }),
         passMark: factoryPassMark(orm, run.factory_id),
         finished: finishedEntries(liveEntries(orm, run.runId)).map(({ row, outcome }) => ({ name: row.activity_name, kind: row.kind, outcome })),

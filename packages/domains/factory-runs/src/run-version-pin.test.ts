@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { insertQueuedRootRun } from "./control-plane-runs";
-import { factoryRefusal, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
+import { factoryRefusal, madeWith, pinnedWorkflow, pinRunManifest } from "./run-version-pin";
 import { openDurableWorkflowDb } from "./testing";
 
 const openDb = () => {
@@ -56,5 +56,10 @@ describe("run version pin", () => {
     expect(pinnedWorkflow(pinRunManifest(db, "old", forged))).toBeUndefined();
     expect(pinnedWorkflow(pinRunManifest(db, "gone", forged))).toBeUndefined();
     raw.close();
+  });
+
+  it("reads the arm's settings and the factory's version, and none where a manifest has none or cannot be read", () => {
+    expect(madeWith('{"config":{"tone":"dry"},"factoryVersion":"2"}')).toEqual({ settings: { tone: "dry" }, version: "2" });
+    for (const manifest of ['{"title":"x"}', "", "not json"]) expect(madeWith(manifest), manifest).toEqual({ settings: {}, version: null });
   });
 });

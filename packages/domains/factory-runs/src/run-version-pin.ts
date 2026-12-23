@@ -61,6 +61,16 @@ export const pinRunManifest = (db: ControlPlaneSqlite, factoryId: string, manife
 export const pinnedWorkflow = (manifestJson: string): WorkflowRef | undefined =>
   Option.getOrUndefined(decodeWorkflowManifest(manifestJson))?.workflow;
 
+const decodeMadeWith = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ config: Schema.optional(Schema.JsonObject), factoryVersion: Schema.optional(Schema.String) })),
+);
+
+/** What a run was made with: its arm's settings, and the version of its factory. */
+export const madeWith = (manifestJson: string): { readonly settings: Schema.JsonObject; readonly version: string | null } => {
+  const manifest = Option.getOrUndefined(decodeMadeWith(manifestJson));
+  return { settings: manifest?.config ?? {}, version: manifest?.factoryVersion ?? null };
+};
+
 /** What a run was asked for. A child run also keeps the text it was given, because its payload holds objects only. */
 export const runInput = (manifestJson: string): Schema.Json => {
   const manifest = Option.getOrUndefined(decodeInput(manifestJson));

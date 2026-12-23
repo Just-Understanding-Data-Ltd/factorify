@@ -11,31 +11,13 @@ import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
 import { artifactUrl } from "./published-file";
 import { entryWait, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
+import { findRunRow } from "./run-list";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
 import { approvalGates, artifacts, runEnrichments } from "./schema";
 
 /** What a run that is judged has to show. */
 export type RunUnderReview = Omit<ReviewSubject, "annotations" | "settings" | "compareWith" | "stillMaking">;
-
-const RunRows = Schema.Array(
-  Schema.Struct({
-    factory_id: Schema.String,
-    arm_id: Schema.String,
-    title: Schema.String,
-    status: Schema.String,
-    manifest_json: Schema.String,
-    rubric_score: Schema.NullOr(Schema.Number),
-    final_artifact_uri: Schema.NullOr(Schema.String),
-    created_at: Schema.String,
-  }),
-);
-
-const findRun = (db: ControlPlaneSqlite, runId: string) =>
-  Schema.decodeUnknownSync(RunRows)(
-    db.all(sql`SELECT factory_id, arm_id, title, status, manifest_json, rubric_score, final_artifact_uri, created_at
-      FROM factory_runs WHERE id = ${runId}`),
-  )[0];
 
 /** The review of the run that has waited longest. */
 export const waitingGate = (db: ControlPlaneSqlite, runId: string) =>
@@ -139,7 +121,7 @@ const mainFiles = (files: ReadonlyArray<ReviewFile>, show: Schema.Json, finalUri
 
 /** Everything there is to see of a run, or undefined when there is no such run. */
 export const findRunUnderReview = (db: ControlPlaneSqlite, runId: string): RunUnderReview | undefined => {
-  const run = findRun(db, runId);
+  const run = findRunRow(db, runId);
   if (!run) return undefined;
   const entries = listRunEntries(db, runId);
   const live = entries.filter(({ status }) => status !== "forgotten");
@@ -190,7 +172,7 @@ export interface RunRemark extends Remarks {
 /** Keep a remark. A verdict also becomes the run's own, but only once the run has ended: until then its review is what decides. */
 const annotateRun = (db: ControlPlaneSqlite, remark: RunRemark, at: string): { readonly id: string; readonly createdAt: string } | ControlPlaneError => {
   const { runId, factoryId, verdict } = remark;
-  const run = findRun(db, runId);
+  const run = findRunRow(db, runId);
   if (!run) return refuse("not_found", `Run ${runId} not found`);
   if (run.factory_id !== factoryId) return refuse("bad_request", `Run ${runId} belongs to factory ${run.factory_id}, not ${factoryId}`);
   const gate = waitingGate(db, runId);
