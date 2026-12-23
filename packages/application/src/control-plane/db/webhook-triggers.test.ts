@@ -140,6 +140,19 @@ describe("webhook triggers service", () => {
   });
 
   // @spec INV-DISPATCH-029
+  it("takes a delivery id once, also when the sender changed the body before it tried again", async () => {
+    const { db, deliver } = await setup();
+    const again = { ...published, attempt: 2 };
+    const first = await deliver(published, { "x-delivery-id": "evt_1" });
+    expect(first.status).toBe("enqueued");
+    expect(await deliver(again, { "x-delivery-id": "evt_1" })).toMatchObject({ status: "duplicate", runId: first.runId });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM factory_runs").get()).toEqual({ n: 1 });
+    // Nothing was recorded of that body, so it is a new delivery under an id of its own.
+    expect((await deliver(again, { "x-delivery-id": "evt_2" })).status).toBe("enqueued");
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-029
   it("does not take a captured signature again by moving where the delivery id ends", async () => {
     const { db, webhooks, trigger, sign, deliver } = await setup();
     const send = (rawBody: string, headers: Readonly<Record<string, string>>) =>

@@ -4,7 +4,8 @@
  * was seen before is recognised, filters decide whether the event counts, and the payload map shapes
  * the run's input. The delivery id comes in a header the signature need not cover, so a body counts
  * once however it is labelled; a sender that means one body several times signs
- * "<delivery id>.<body>". The queue, the arm and the run are written through their owning domains
+ * "<delivery id>.<body>". A delivery id counts once too, whatever its body, so a sender that changes a
+ * body to send it again makes no second run. The queue, the arm and the run are written through their owning domains
  * inside the same BEGIN IMMEDIATE transaction.
  */
 import { createHash, randomBytes } from "node:crypto";
