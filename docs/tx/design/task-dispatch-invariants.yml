@@ -278,7 +278,7 @@ invariants:
     subsystem: schedules
     test_ref: packages/application/src/control-plane/maintenance.test.ts
   - id: INV-DISPATCH-057
-    rule: "When the next slot of an active schedule lies later than its first slot after now, as after a clock that was ahead was put right, the control plane shall put it back to that slot, or to the first one after it that it has not fired yet. When the clock has jumped ahead by two days or more, retention shall delete nothing for an hour, and a retention pass dated later than now shall not hold up the next."
+    rule: "When the next slot of an active schedule lies later than its first slot after now, as after a clock that was ahead was put right, the control plane shall put it back to that slot, or to the first one after it that it has not fired yet. After a clock that was ahead by less than an hour it shall leave the next slot where it is, so that a slot that was skipped or held back meanwhile is not decided on again. When the clock has jumped ahead by two days or more, retention shall delete nothing for an hour, and a retention pass dated later than now shall not hold up the next."
     enforcement: integration_test
     subsystem: schedules
     test_ref: packages/application/src/control-plane/db/workflow-schedules.test.ts

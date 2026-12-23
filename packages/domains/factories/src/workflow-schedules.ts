@@ -88,6 +88,7 @@ const cancelEarlierRuns = (
   });
 
 const MAX_BATCH = 50;
+const SMALL_STEP_MS = 3_600_000;
 
 const clampBatch = (size: number): number => Math.max(1, Math.min(MAX_BATCH, Math.floor(size)));
 
@@ -307,13 +308,17 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
 
   /**
    * Put the next slot of a schedule back to the first one after `now` when it lies later: a clock that was
-   * ahead moved it on, and nothing would fire until then (INV-DISPATCH-057).
+   * ahead moved it on, and nothing would fire until then (INV-DISPATCH-057). A clock that was ahead by less
+   * than an hour has nothing to make up for: the slots until then were decided on, and one that was skipped
+   * or held back has left no run that says so.
    */
   const putBack = (row: WorkflowSchedule, now: Date) =>
     Effect.gen(function* () {
+      const ahead = Date.parse(row.updated_at) - now.getTime();
+      if (ahead > 0 && ahead < SMALL_STEP_MS) return;
       const nextRunAt = yield* attempt("get", () => nextSlot(db, row, now));
       if (nextRunAt >= row.next_run_at) return;
-      yield* attempt("run", () =>
+      const { changes } = yield* attempt("run", () =>
         db
           .update(workflowSchedules)
           .set({ next_run_at: nextRunAt, updated_at: now.toISOString() })
@@ -321,7 +326,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
           .where(and(eq(workflowSchedules.id, row.id), eq(workflowSchedules.updated_at, row.updated_at)))
           .run(),
       );
-      yield* Effect.logWarning(`Schedule "${row.id}" waited for ${row.next_run_at}, as the clock was ahead. It goes on at ${nextRunAt}`);
+      if (Number(changes) > 0) yield* Effect.logWarning(`Schedule "${row.id}" waited for ${row.next_run_at}, as the clock was ahead. It goes on at ${nextRunAt}`);
     });
 
   return {

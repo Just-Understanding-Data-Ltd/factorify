@@ -626,6 +626,27 @@ describe("workflow schedules on the control-plane database", () => {
     await Effect.runPromise(db.close());
   });
 
+  // @spec INV-DISPATCH-057
+  it("does not decide again on a slot that it skipped or held back when the clock was ahead by less than an hour", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    for (const overlapPolicy of ["skip", "buffer_one"] as const) {
+      await Effect.runPromise(repo.createSchedule({ id: overlapPolicy, name: overlapPolicy, factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy }));
+      makeDue(db, overlapPolicy, "2026-12-21T09:00:00.000Z");
+    }
+    const tick = async (at: string) => (await Effect.runPromise(repo.tickDueSchedules(new Date(at), CATCH_UP_WINDOW_SEC))).map((o) => [o.scheduleId, o.outcome]);
+    const end = () => db.raw.exec(`UPDATE factory_runs SET status = 'passed'`);
+    await tick("2026-12-21T09:00:01.000Z");
+    expect(await tick("2026-12-21T10:00:01.000Z")).toEqual(expect.arrayContaining([["skip", "skipped"], ["buffer_one", "buffered"]]));
+    end();
+    expect(await tick("2026-12-21T10:00:06.000Z")).toEqual([["buffer_one", "triggered"]]);
+    end();
+    expect(await tick("2026-12-21T09:59:50.000Z")).toEqual([]);
+    expect(await tick("2026-12-21T10:00:01.000Z")).toEqual([]);
+    expect(await tick("2026-12-21T11:00:01.000Z")).toHaveLength(2);
+    await Effect.runPromise(db.close());
+  });
+
   // @spec INV-DISPATCH-028
   it("fires the other due schedules when one of them cannot be fired", async () => {
     const db = await openDb();
