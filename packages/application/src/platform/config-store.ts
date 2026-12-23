@@ -48,7 +48,7 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
             currentToml = updated.toml;
             reading = updated;
           },
-          catch: (err) => refuse("external_error", `${failure}: ${String(err)}`),
+          catch: (err) => refuse("external_error", `${failure}: ${err instanceof Error ? err.message : String(err)}`),
         });
 
       return {

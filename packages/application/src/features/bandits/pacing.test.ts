@@ -74,7 +74,7 @@ describe("the switch of pacing", () => {
     mkdirSync(configPath);
     const refusal = await failureOf(setPacing.run(deps, { enabled: true }));
     expect(refusal.code).toBe("external_error");
-    expect(refusal.message).toMatch(/^Pacing stays off, because config\.toml cannot be written: /);
+    expect(refusal.message).toMatch(/^Pacing stays off, because config\.toml cannot be written: EISDIR/);
     expect(await run(getPacing.run(deps, {}))).toMatchObject({ enabled: false });
     expect(await push("after")).not.toHaveProperty("armPacing");
     expect(auditFor("provider_pacing")).toEqual([]);
