@@ -188,6 +188,36 @@ describe("queues push-csv arguments", () => {
   });
 });
 
+// What is misspelled or left out decides what a command does it to: one factory or all of them, this queue or another.
+describe("a command line that is wrong", () => {
+  it.each([
+    ["queues push --queu morning --factory f --file items.json", "Unknown option: --queu"],
+    ["queues push --factory f --file items.json --queue", "--queue needs a value"],
+    ["queues push --queue morning --factory f", "Something is missing"],
+    ["queues list --json", "Unknown option: --json"],
+    ["queues drain -all", "Unknown option: -all"],
+    ["runs list --factoryId films", "Unknown option: --factoryId"],
+    ["runs list --status", "--status needs a value"],
+    ["runs show", "Something is missing"],
+    ["bandits decay --factoryId films", "Unknown option: --factoryId"],
+    ["bandits select", "Something is missing"],
+    ["workers drain w1 w2", "Unexpected argument: w2"],
+    ["events list --typ run.failed", "Unknown option: --typ"],
+    ["backup-db now", "Unexpected argument: now"],
+  ])("%s sends nothing and says why", async (line, why) => {
+    const r = recorder();
+    const { exitCode, stderr } = await runFactorifyCli(line.split(" "), r);
+    expect([exitCode, stderr.split("\n")[0], r.sent]).toEqual([2, why, []]);
+    expect(stderr).toContain("\nUsage: factorify ");
+  });
+
+  it("asks for help without doing it", async () => {
+    const r = recorder();
+    expect(await runFactorifyCli(["bandits", "decay", "--help"], r)).toEqual({ exitCode: 0, stdout: "Usage: factorify bandits decay [--factory <id>] [--factor 0.95]\n", stderr: "" });
+    expect(r.sent).toEqual([]);
+  });
+});
+
 describe("list paging flags", () => {
   const call = async (args: ReadonlyArray<string>) => {
     const r = recorder();
