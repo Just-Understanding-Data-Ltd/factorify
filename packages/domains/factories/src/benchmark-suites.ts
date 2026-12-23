@@ -6,7 +6,7 @@
  */
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
-import { activateArm, findArmFactoryId, listFactoryArms } from "@domains/bandit-arms";
+import { findArmFactoryId, listFactoryArms, setArmStatus } from "@domains/bandit-arms";
 import { factoryPassMark, findRunForBenchmark } from "@domains/factory-runs";
 import { newHexId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { BenchmarkComparisonMatrix } from "./benchmark-schema";
@@ -345,7 +345,7 @@ export const makeBenchmarks = (db: ControlPlaneSqlite) => ({
           });
         }
         const now = new Date().toISOString();
-        const promoted = activateArm(tx, armId, now);
+        const promoted = setArmStatus(tx, armId, "active", now);
         tx.update(benchmarkSuites)
           .set({ baseline_arm_id: armId, updated_at: now })
           .where(eq(benchmarkSuites.id, suiteId))
