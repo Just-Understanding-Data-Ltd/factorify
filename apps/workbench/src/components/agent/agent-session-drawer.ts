@@ -139,6 +139,8 @@ export const AgentSessionDrawer = <Msg>(
     readonly pendingApprovals: ReadonlyArray<ApprovalRow>;
     /** No agent will answer any more: the run cannot be carried on. */
     readonly readOnly: boolean;
+    /** Why, when the person can do something about it. */
+    readonly readOnlyBecause: string | undefined;
     readonly onClose: Msg;
     readonly onSelectSession: (sessionId: string) => Msg;
     readonly onProtocolChange: (protocol: string) => Msg;
@@ -345,7 +347,7 @@ export const AgentSessionDrawer = <Msg>(
 
         // A finished run from before workflows were code has nobody left to answer
         opts.readOnly
-          ? null
+          ? opts.readOnlyBecause && h.p.class("shrink-0 border-t border-border/70 p-3 text-xs text-muted-foreground").children(opts.readOnlyBecause)
           : T3Composer(h, {
               prompt: opts.state.prompt,
               protocol: opts.state.protocolChosen ? opts.state.protocol : activeProtocol,

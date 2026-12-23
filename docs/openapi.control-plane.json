@@ -419,6 +419,16 @@
                 "type": "null"
               }
             ]
+          },
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -710,6 +720,16 @@
                 "type": "null"
               }
             ]
+          },
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -814,6 +834,22 @@
         ],
         "additionalProperties": true
       },
+      "WorkersDrainInput": {
+        "type": "object",
+        "properties": {
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
       "WorkersDrainOutput": {
         "type": "object",
         "properties": {
@@ -859,6 +895,22 @@
           "status"
         ],
         "additionalProperties": true
+      },
+      "WorkersDeregisterInput": {
+        "type": "object",
+        "properties": {
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
       },
       "WorkersDeregisterOutput": {
         "type": "object",
@@ -917,6 +969,16 @@
                     "type": "string"
                   }
                 }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instanceId": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -1158,6 +1220,16 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "history_pruned_at": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1199,6 +1271,9 @@
                 "type": "null"
               }
             ]
+          },
+          "leaseTtlSec": {
+            "type": "number"
           },
           "passedOver": {
             "type": "array",
@@ -4806,6 +4881,16 @@
             "anyOf": [
               {
                 "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history_pruned_at": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -9889,6 +9974,16 @@
                   "anyOf": [
                     {
                       "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "history_pruned_at": {
+                  "anyOf": [
+                    {
+                      "type": "string"
                     },
                     {
                       "type": "null"
@@ -16693,6 +16788,44 @@
                 "type": "null"
               }
             ]
+          },
+          "workflowsInUse": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "workflow": {
+                  "type": "string"
+                },
+                "runs": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    }
+                  ]
+                },
+                "workers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "workflow",
+                "runs",
+                "workers"
+              ],
+              "additionalProperties": true
+            }
           }
         },
         "required": [
@@ -16838,6 +16971,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "Another process is running as this worker"
           }
         }
       }
@@ -16848,7 +16984,7 @@
           "Workers"
         ],
         "summary": "Record a worker's liveness, in-flight count and free resources.",
-        "description": "Call it every `[workers] heartbeat_interval_sec` seconds. It answers 404 when the control plane no longer knows the worker, which then registers again. Needs the worker Bearer token.",
+        "description": "Call it every `[workers] heartbeat_interval_sec` seconds. It answers 404 when the control plane no longer knows the worker, or when another process has its name: the worker then registers again. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []
@@ -16981,6 +17117,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersDrainInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -17062,7 +17208,7 @@
           "Workers"
         ],
         "summary": "Remove a worker after a graceful shutdown, releasing any runs it still held.",
-        "description": "Each run goes back on its queue after the retry backoff, fails for good at the attempt limit, or ends cancelled when somebody asked for that. Needs the worker Bearer token.",
+        "description": "Each run goes back on its queue at once, and that attempt does not count towards the attempt limit. A run that somebody asked to cancel ends cancelled instead. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []
@@ -17078,6 +17224,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkersDeregisterInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -17097,6 +17253,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "Another process is running as this worker"
           }
         }
       }
@@ -17107,7 +17266,7 @@
           "Workers"
         ],
         "summary": "Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready.",
-        "description": "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `noRoomFor` names sets of capabilities that the worker has room for one by one but not together: no run is given whose next step needs all of one of them. `passedOver` is what the first run in line needs that the worker registered but has no room for: a worker that hears it for long should keep room for that run. Needs the worker Bearer token.",
+        "description": "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `leaseTtlSec` says how long the run is leased, counted from when the worker asked: stop it when that has passed without a renewal. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `noRoomFor` names sets of capabilities that the worker has room for one by one but not together: no run is given whose next step needs all of one of them. `passedOver` is what the first run in line needs that the worker registered but has no room for: a worker that hears it for long should keep room for that run. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []

@@ -287,9 +287,9 @@ describe("several workers on one machine", () => {
     await until(() => expect(existsSync(machineFolder()) && readdirSync(machineFolder())).toHaveLength(1));
     const { cp } = await shift({ jobs: [], engine: finished, options });
     await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
-    expect(cp.sent("claim")).not.toContainEqual({ available: ["gpu"] });
+    expect(cp.sent("claim")).not.toContainEqual(expect.objectContaining({ available: ["gpu"] }));
     letGo();
-    await until(() => expect(cp.sent("claim").at(-1)).toEqual({ available: ["gpu"] }));
+    await until(() => expect(cp.sent("claim").at(-1)).toMatchObject({ available: ["gpu"] }));
   });
 
   // @spec INV-WF-068
@@ -302,8 +302,8 @@ describe("several workers on one machine", () => {
     const { cp } = await shift({ jobs: [], engine: finished, options });
     await until(() => expect(cp.sent("claim").length).toBeGreaterThan(2));
     write.mockRestore();
-    expect(cp.sent("claim")).toContainEqual({ available: ["gpu"] });
-    expect(cp.sent("claim")).not.toContainEqual({ available: [] });
+    expect(cp.sent("claim")).toContainEqual(expect.objectContaining({ available: ["gpu"] }));
+    expect(cp.sent("claim")).not.toContainEqual(expect.objectContaining({ available: [] }));
     expect(printed.filter((text) => text.includes(file))).toHaveLength(1);
   });
 });
@@ -473,6 +473,49 @@ describe("the lease of a run", () => {
     const pid = claude.pid();
     await vi.waitFor(() => expect(isAlive(pid)).toBe(false), { timeout: 10_000 });
     await until(() => expect(cp.sent("claim").length).toBeGreaterThan(1));
+  }, 30_000);
+
+  // @spec INV-DISPATCH-002, INV-WF-039
+  it("stops the agent CLI when the claim's own lease has run out and no renewal was ever answered", async () => {
+    const claude = fakeClaude("cat > /dev/null", "sleep 30");
+    let given = false;
+    const { cp, operations } = await shift({
+      jobs: [],
+      engine: asksAnAgent,
+      answers: (operation) => {
+        if (operation === "renew-lease") return { status: 503 };
+        if (operation !== "claim" || given) return undefined;
+        given = true;
+        return { body: { job: claimedRun("run_a"), leaseTtlSec: 1 } };
+      },
+    });
+    await until(() => expect(claude.isUp()).toBe(true));
+    const pid = claude.pid();
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false), { timeout: 10_000 });
+    await until(() => expect(cp.sent("claim").length).toBeGreaterThan(1));
+    expect(operations()).not.toContain("finish-run");
+    // It asked again within a third of the lease, not after the usual 30 s.
+    expect(cp.sent("renew-lease").length).toBeGreaterThan(1);
+  }, 30_000);
+
+  // @spec INV-WF-039
+  it("counts the lease of a claim from when it asked, however late the answer comes", async () => {
+    let askedAt = 0;
+    const { cp } = await shift({
+      jobs: [],
+      engine: () => Effect.never,
+      answers: (operation) => {
+        if (operation === "renew-lease") return { status: 503 };
+        if (operation !== "claim" || askedAt > 0) return undefined;
+        askedAt = Date.now();
+        return new Promise((resolve) => setTimeout(resolve, 2_000, { body: { job: claimedRun("run_a"), leaseTtlSec: 3 } }));
+      },
+    });
+    // The worker has room for one run, so it asks for another once it has stopped this one.
+    await vi.waitFor(() => expect(cp.sent("claim").length).toBeGreaterThan(1), { timeout: 10_000 });
+    const heldMs = Date.now() - askedAt;
+    expect(heldMs).toBeGreaterThanOrEqual(2_900);
+    expect(heldMs).toBeLessThan(4_500);
   }, 30_000);
 
   // The renew reply gains cancelRequested once a run's cancellation is requested. The worker

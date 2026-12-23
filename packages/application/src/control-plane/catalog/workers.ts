@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { FactoryRunRowSchema } from "@domains/factory-runs/api";
 import { WorkerSchema } from "@domains/hosts/api";
 import { ClaimSpendLimitsSchema } from "@domains/spend/api";
 import {
@@ -19,10 +18,19 @@ import {
   StopStepInputSchema,
   StopStepReplySchema,
 } from "@factorify/sdk/protocol";
-import { WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
+import {
+  RunFields,
+  WorkerClaimInputSchema,
+  WorkerCompleteInputSchema,
+  WorkerHeartbeatInputSchema,
+  WorkerInstanceId,
+  WorkerRegisterInputSchema,
+  WorkerRenewLeaseInputSchema,
+} from "../schemas";
 import { contract, SPENDS, WRITE } from "./contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
+const WorkerProcessInput = Schema.Struct({ ...WorkerIdInput.fields, instanceId: WorkerInstanceId });
 
 /** An older control plane says neither what a worker carries nor which runs it holds. */
 const ListedWorkerSchema = Schema.Struct({
@@ -31,13 +39,7 @@ const ListedWorkerSchema = Schema.Struct({
   holds: Schema.optionalKey(Schema.Array(Schema.Struct({ runId: Schema.String, title: Schema.String, step: Schema.String }))),
 });
 
-/** An older control plane leaves out what is optional here. */
-const ClaimedRunSchema = Schema.Struct({
-  ...FactoryRunRowSchema.fields,
-  required_capabilities: Schema.optionalKey(FactoryRunRowSchema.fields.required_capabilities),
-  arm_reward: Schema.optionalKey(FactoryRunRowSchema.fields.arm_reward),
-});
-
+const NAME_TAKEN = { 409: "Another process is running as this worker" };
 const NOT_HELD = { 409: "The worker does not hold this attempt, or its lease has run out" };
 const NOT_HELD_OR_TOO_LARGE = { ...NOT_HELD, 413: "The value is too large to keep: publish a file instead" };
 
@@ -57,7 +59,7 @@ export const registerWorker = contract({
   summary: "Register a worker (or refresh its registration) with its host, capabilities and concurrency.",
   details: "Call it at the start, and again only when a heartbeat answers 404. A worker that carries out typed workflows lists them in `workflows`, each as name@version, and is only offered runs of those.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/register" },
+  http: { method: "POST", path: "/v1/workers/register", otherStatuses: NAME_TAKEN },
   input: WorkerRegisterInputSchema,
   output: Schema.Struct({ ok: Schema.Literal(true), workerId: Schema.String }),
   effects: WRITE,
@@ -66,7 +68,7 @@ export const registerWorker = contract({
 export const heartbeatWorker = contract({
   id: "workers.heartbeat",
   summary: "Record a worker's liveness, in-flight count and free resources.",
-  details: "Call it every `[workers] heartbeat_interval_sec` seconds. It answers 404 when the control plane no longer knows the worker, which then registers again.",
+  details: "Call it every `[workers] heartbeat_interval_sec` seconds. It answers 404 when the control plane no longer knows the worker, or when another process has its name: the worker then registers again.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/heartbeat" },
   input: Schema.Struct({ ...WorkerHeartbeatInputSchema.fields, ...WorkerIdInput.fields }),
@@ -97,7 +99,7 @@ export const drainWorker = contract({
   auth: "tailscale-operator",
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/drain" },
-  input: WorkerIdInput,
+  input: WorkerProcessInput,
   output: Schema.Struct({ ok: Schema.Literal(true), status: Schema.Literal("draining") }),
   effects: WRITE,
 });
@@ -116,10 +118,10 @@ export const resumeWorker = contract({
 export const deregisterWorker = contract({
   id: "workers.deregister",
   summary: "Remove a worker after a graceful shutdown, releasing any runs it still held.",
-  details: "Each run goes back on its queue after the retry backoff, fails for good at the attempt limit, or ends cancelled when somebody asked for that.",
+  details: "Each run goes back on its queue at once, and that attempt does not count towards the attempt limit. A run that somebody asked to cancel ends cancelled instead.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/deregister" },
-  input: WorkerIdInput,
+  http: { method: "POST", path: "/v1/workers/:workerId/deregister", otherStatuses: NAME_TAKEN },
+  input: WorkerProcessInput,
   output: Schema.Struct({
     ok: Schema.Literal(true),
     deregistered: Schema.String,
@@ -133,12 +135,13 @@ export const deregisterWorker = contract({
 export const claimRun = contract({
   id: "workers.claim",
   summary: "Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready.",
-  details: "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `noRoomFor` names sets of capabilities that the worker has room for one by one but not together: no run is given whose next step needs all of one of them. `passedOver` is what the first run in line needs that the worker registered but has no room for: a worker that hears it for long should keep room for that run.",
+  details: "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `leaseTtlSec` says how long the run is leased, counted from when the worker asked: stop it when that has passed without a renewal. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `noRoomFor` names sets of capabilities that the worker has room for one by one but not together: no run is given whose next step needs all of one of them. `passedOver` is what the first run in line needs that the worker registered but has no room for: a worker that hears it for long should keep room for that run.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/claim" },
   input: Schema.Struct({ ...WorkerClaimInputSchema.fields, ...WorkerIdInput.fields }),
   output: Schema.Struct({
-    job: Schema.NullOr(ClaimedRunSchema),
+    job: Schema.NullOr(Schema.Struct(RunFields)),
+    leaseTtlSec: Schema.optionalKey(Schema.Finite),
     passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
     spendLimits: Schema.optionalKey(ClaimSpendLimitsSchema),
   }),

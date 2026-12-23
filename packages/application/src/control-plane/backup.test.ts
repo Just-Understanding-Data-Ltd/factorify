@@ -4,7 +4,7 @@ import { fakeR2Config, must, openFakeR2, run, tempDir } from "@factorify/testing
 import { afterEach, expect, it, vi } from "vitest";
 import { makeBackupRunner } from "./backup";
 import { openSqliteDb } from "./db/sqlite";
-import { openUseCaseTestDeps } from "./use-cases/testing";
+import { addQueue, openUseCaseTestDeps } from "./use-cases/testing";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -15,7 +15,7 @@ const setup = async () => {
   const r2 = await openFakeR2();
   vi.stubGlobal("fetch", r2.fetch);
   const { db, deps } = await run(openUseCaseTestDeps());
-  await run(deps.execRepo.ensureQueue("kept-in-the-copy", 3));
+  await run(addQueue(deps, "kept-in-the-copy", 3));
   return { r2, db, backup: makeBackupRunner({ ...deps, r2Config: fakeR2Config }) };
 };
 

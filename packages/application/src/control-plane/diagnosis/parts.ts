@@ -1,6 +1,8 @@
 /** What a run's diagnosis and the system's say alike. */
+import { Option } from "effect";
 import type { Worker } from "@domains/hosts";
 import type { QueueRefusal } from "@domains/queues";
+import { decodeStrings } from "@factorify/runtime";
 import type { ClaimExplanation } from "../db/execution-repo";
 import type { Finding } from "../schemas-diagnosis";
 import { ago, dollars, duration, workerName } from "../words";
@@ -12,6 +14,9 @@ export const START_WORKER = "pnpm factorify worker start";
 export const WHY_THEY_FAIL = "See why they failed: pnpm factorify cp runs.list --status failed --limit 5";
 
 export const nameOf = ({ worker_id, host_slug }: Pick<Worker, "worker_id" | "host_slug">): string => workerName(worker_id, host_slug);
+
+/** The workflows that a worker has, each as `name@version`. */
+export const workflowsOf = ({ workflows_json }: Worker): ReadonlyArray<string> => Option.getOrElse(decodeStrings(workflows_json), () => []);
 
 export const lastHeardFrom = (worker: Worker, now: number): string => `was last heard from ${ago(worker.last_heartbeat_at, now)}`;
 

@@ -405,6 +405,64 @@ describe("retries", () => {
     expect(t.runRow("r1").last_error).toContain("nothing to write about");
   })));
 
+  /** Lose the lease of the run's current attempt, and wait until it may be claimed again. */
+  const loseLease = Effect.fnUntraced(function* () {
+    later(3_600_000);
+    yield* sweepControlPlane(t.deps, new Date());
+    later(defaultFactorifyConfig.retry.maxIntervalSec * 1000);
+    yield* t.register("w1");
+  });
+  const { maxAttempts } = defaultFactorifyConfig.retry;
+
+  // @spec INV-DISPATCH-051
+  it("gives the workflow the failure worker_lost of the steps whose last attempt went with its worker", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const first = yield* t.take("r1");
+    yield* first.step("reserve");
+    // The loser of a race that an earlier attempt left behind.
+    yield* first.startStep("loser");
+    yield* loseLease();
+    for (let n = 2; n <= maxAttempts; n += 1) {
+      const run = yield* t.take("r1");
+      yield* run.startStep("train");
+      yield* run.startStep("judge", "eval");
+      yield* run.step("train##job", n);
+      yield* run.startStep("train##unsaid");
+      if (n === maxAttempts) later(3_600_000);
+      yield* n === maxAttempts ? sweepControlPlane(t.deps, new Date()) : loseLease();
+    }
+    const lost = failed("worker_lost", `Its worker, w1, went away, and no attempt was left after ${maxAttempts}`);
+    // It waits as after a first try, because what comes next has its own.
+    expect(t.runRow("r1")).toMatchObject({ status: "queued", not_before: new Date(Date.now() + 30_000).toISOString() });
+    later(30_000);
+    yield* t.register("w1");
+    const last = yield* t.take("r1");
+    expect((yield* last.open()).finished.filter(({ outcome }) => !outcome.ok)).toEqual([
+      { name: "train", kind: "step", outcome: lost },
+      { name: "judge", kind: "eval", outcome: lost },
+    ]);
+    expect((yield* t.entries("r1")).find(({ name }) => name === "loser")).toMatchObject({ status: "running" });
+    // The workflow gives back what it reserved, and ends with the failure it was given. Neither its arm nor its queue is to blame.
+    yield* last.step("release");
+    expect(yield* last.finish(lost)).toBe("failed");
+    expect(t.arm()).toMatchObject({ trials: 0 });
+    expect(t.db.raw.prepare(`SELECT consecutive_failures AS n FROM queues WHERE id = 'default'`).get()).toEqual({ n: 0 });
+    // Resumed, it does those steps again.
+    yield* t.resume("r1");
+    expect(yield* (yield* t.take("r1")).startStep("train")).toMatchObject({ next: "run" });
+  })));
+
+  // @spec INV-DISPATCH-051
+  it("fails a run with max_attempts_exceeded when its last attempt is lost with no step under way", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    for (let n = 1; n <= maxAttempts; n += 1) {
+      const run = yield* t.take("r1");
+      if (n < maxAttempts) yield* run.startStep("write");
+      yield* loseLease();
+    }
+    expect(t.runRow("r1")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
+  })));
+
   it("counts a try that only noted a paid job, so that a job which keeps failing is not paid for without end", () => Effect.runPromise(Effect.gen(function* () {
     yield* reopen(NEVER_SLOWS);
     yield* t.push("r1");
@@ -439,6 +497,25 @@ describe("retries", () => {
     const run = yield* t.take("r1");
     yield* run.startStep("write");
     expect(yield* run.finishStep("write", failed("http_503"), { retryable: true })).toEqual({ next: "retry" });
+  })));
+
+  // @spec INV-DISPATCH-009, INV-WF-010
+  it("waits as after a first loss again, once a step was finished since the last one", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const loseIt = Effect.gen(function* () {
+      yield* t.take("r1");
+      t.db.raw.prepare(`UPDATE factory_runs SET lease_expires_at = ? WHERE id = 'r1'`).run(new Date().toISOString());
+      yield* sweepControlPlane(t.deps, new Date());
+      const waitMs = Date.parse(t.runRow("r1").not_before ?? "") - Date.now();
+      later(waitMs);
+      yield* t.register("w1");
+      return waitMs / 1000;
+    });
+    expect([yield* loseIt, yield* loseIt]).toEqual([30, 60]);
+    const run = yield* t.take("r1");
+    yield* run.step("write");
+    yield* run.elsewhere("next", []);
+    expect(yield* loseIt).toBe(30);
   })));
 });
 
@@ -485,7 +562,7 @@ describe("claiming", () => {
     expect(t.runRow("r1").required_capabilities).toBeNull();
   })));
 
-  // @spec INV-WF-026
+  // @spec INV-DISPATCH-006, INV-WF-026
   it("gives a run that needs two capabilities only to a worker that has both, with room in each", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["gpu"] });
     yield* t.register("both", { capabilities: ["gpu", "render"] });
@@ -496,7 +573,7 @@ describe("claiming", () => {
     expect((yield* t.claim("both", ["gpu", "render"]))?.id).toBe("r1");
   })));
 
-  // @spec INV-WF-062
+  // @spec INV-DISPATCH-006, INV-DISPATCH-068, INV-WF-062
   it("tells a worker what the first run in line needs that it had no room for, and gives it the next one", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("gpu", { capabilities: ["film", "thumb"] });
     const ask = (workerId: string, available: ReadonlyArray<string>) => claimRun.run(t.deps, { workerId, available });
@@ -531,6 +608,7 @@ describe("claiming", () => {
     expect((yield* ask()).job?.id).toBe("r1");
   })));
 
+  // @spec INV-DISPATCH-053
   it("gives one run to one of two workers that ask at once", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.register("w2");
     yield* t.push("r1");

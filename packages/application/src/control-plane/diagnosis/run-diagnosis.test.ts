@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
-import { timeOutExpiredRuns } from "@domains/factory-runs";
+import { pruneClosedRunHistory, timeOutExpiredRuns } from "@domains/factory-runs";
 import { sweepControlPlane } from "../maintenance";
 import { failed, later, ok, reopen, T0, t, useWorkflowTest } from "../run-workflow/testing";
 import { RunDiagnosisSchema } from "../schemas-diagnosis";
@@ -102,6 +102,17 @@ describe("a queued run", () => {
     expect(yield* said("r1")).toEqual([
       { code: "retry_waits", text: 'It tries again in 30 seconds: attempt 2 of 3 at "write". The last one ended when its worker, w1, went away.' },
     ]);
+  }));
+
+  test("was handed back by a worker that stopped, which costs it nothing", () => Effect.gen(function* () {
+    yield* t.push("r1");
+    yield* (yield* t.take("r1")).startStep("write");
+    yield* execute(t.deps, "workers.deregister", { workerId: "w1" });
+    yield* t.register("w2");
+    const handedBack = { code: "handed_back", text: "Its worker, w1, stopped and gave it back at \"write\". That does not count as a try." };
+    expect(yield* said("r1")).toEqual([handedBack, { code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }]);
+    setQueue("status = 'paused'");
+    expect((yield* said("r1")).map(({ code }) => code)).toEqual(["queue_paused", "handed_back"]);
   }));
 
   test("says what its queue does", () => Effect.gen(function* () {
@@ -399,6 +410,19 @@ describe("a run that waits", () => {
     ]);
   }));
 
+  // @spec INV-DISPATCH-052
+  test("says when no online worker has its workflow, for nobody carries it on after that", () => Effect.gen(function* () {
+    const attempt = yield* t.begin("r1");
+    yield* attempt.ask({ kind: "signal", name: "go" });
+    yield* attempt.waitFor("go");
+    expect((yield* findings("r1")).map(({ code }) => code)).toEqual(["waits_for_signal"]);
+    yield* t.register("w1", { workflows: ["article@2"] });
+    expect((yield* findings("r1")).map(({ code, text }) => [code, text])).toEqual([
+      ["waits_for_signal", 'It has waited a moment for the signal "go".'],
+      ["no_workflow", "No online worker has article@1, which it needs to go on after that."],
+    ]);
+  }));
+
   test("for a child run says how that one is, and where to look", () => Effect.gen(function* () {
     const attempt = yield* t.begin("r1");
     yield* attempt.ask({ kind: "child", name: "pictures", factoryId: "auto", title: "The pictures", input: {} });
@@ -449,23 +473,37 @@ describe("a run that ended", () => {
     expect((yield* said("r1"))[0]?.text).toBe('It failed at "draw" a moment ago, after 3 attempts: Too many requests (provider_rate_limit).');
   }));
 
-  test("failed because its worker went away once too often", () => Effect.gen(function* () {
+  const loseThreeTimes = Effect.fnUntraced(function* (step?: string) {
     yield* t.push("r1");
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       yield* t.register("w1");
       const held = yield* t.take("r1");
-      yield* held.startStep("draw");
+      if (step !== undefined) yield* held.startStep(step);
       later(2 * MINUTE);
       yield* sweepControlPlane(t.deps, new Date());
       later(2 * MINUTE);
     }
-    expect(yield* said("r1")).toEqual([
-      {
-        code: "worker_lost",
-        text: 'Its worker, w1, went away at "draw" 2 minutes ago, and it had no attempt left after 3.',
-        todo: `See in that worker's log what stopped it, then carry on from there: ${resume}`,
-      },
-    ]);
+  });
+  const workerLost = (place: string, minutes: number) => ({
+    code: "worker_lost",
+    text: `Its worker, w1, went away${place} ${minutes} minutes ago, and it had no attempt left after 3.`,
+    todo: `See in that worker's log what stopped it, then carry on from there: ${resume}`,
+  });
+
+  test("failed because its worker went away once too often", () => Effect.gen(function* () {
+    yield* loseThreeTimes();
+    expect(yield* said("r1")).toEqual([workerLost("", 2)]);
+  }));
+
+  // @spec INV-DISPATCH-051
+  test("failed because its worker went away once too often during a step, which its workflow was told", () => Effect.gen(function* () {
+    yield* loseThreeTimes("draw");
+    yield* t.register("w2");
+    const told = yield* t.take("r1", "w2");
+    const lost = (yield* told.open()).finished.at(-1)?.outcome;
+    yield* told.finish(lost);
+    later(MINUTE);
+    expect(yield* said("r1")).toEqual([workerLost(' at "draw"', 3)]);
   }));
 
   test("failed with a child run, which is where to look", () => Effect.gen(function* () {
@@ -509,6 +547,20 @@ describe("a run that ended", () => {
     expect(yield* said("r1")).toEqual([
       { code: "timed_out", text: "It ran out of time a moment ago: all of it may take 1 hour.", todo: `To give it that long again: ${resume}` },
     ]);
+  }));
+
+  // @spec INV-DUR-050
+  test("failed or ran out of time so long ago that its history was deleted, and has nothing to carry on from", () => Effect.gen(function* () {
+    yield* (yield* t.begin("failed")).finish(failed("no_network", "No network"));
+    yield* t.begin("late");
+    t.db.raw.exec("UPDATE factory_runs SET execution_timeout_sec = 3600 WHERE id = 'late'");
+    later(2 * HOUR);
+    yield* timeOutExpiredRuns(t.db.orm, { now: new Date(), batchSize: 10 });
+    later(91 * 24 * HOUR);
+    yield* pruneClosedRunHistory(t.db.orm, { now: new Date(), retainDays: 90, batchSize: 50 });
+    const todo = "Its history was deleted, so it cannot go on from where it was. Queue its input again as a new run.";
+    expect((yield* said("failed")).map((finding) => [finding.code, finding.todo])).toEqual([["failed", todo]]);
+    expect((yield* said("late")).map((finding) => [finding.code, finding.todo])).toEqual([["timed_out", todo]]);
   }));
 
   test("was turned down, cancelled or terminated by somebody", () => Effect.gen(function* () {

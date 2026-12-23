@@ -13,6 +13,9 @@ import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } fro
 import { cliTests } from "./testing";
 import type { Vertical } from "./verticals";
 
+// Each test clones checkouts and starts services, which a busy machine takes a while over.
+vi.setConfig({ testTimeout: 30_000 });
+
 const { open } = cliTests();
 
 const [PLANE, WORKER] = ["factorify-control-plane.service", "factorify-worker.service"];
@@ -25,6 +28,8 @@ interface Setup {
   readonly verticals?: (commit: string) => ReadonlyArray<Vertical> | undefined;
   /** The control plane has no place for copies of its database. */
   readonly noCopies?: true;
+  /** Every workflow that a worker of that code has. */
+  readonly workflows?: () => ReadonlyArray<string>;
 }
 
 /** The file that says which tables a version knows. */
@@ -32,7 +37,7 @@ const tables = (version: number) => ({ [MIGRATIONS]: `export const SCHEMA_VERSIO
 const HOW_TO_RESTORE = "docs/ARCHITECTURE.md#going-back-after-an-update";
 
 /** A machine with a checkout of the first version, whose control plane and worker run as services. */
-const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies }: Setup = {}) => {
+const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies, workflows }: Setup = {}) => {
   const remote = factorifyRemote({ "a.ts": "1", ...tables(1) });
   const folder = remote.checkout();
   writeFiles(folder, { "apps/workbench/dist/index.html": "page 1" });
@@ -58,7 +63,7 @@ const setup = async ({ programs = {}, about = {}, verticals = () => [], noCopies
       node: (args) => {
         expect(args.slice(0, 4)).toEqual(["--import", "tsx", "apps/cli/src/factorify-cli.ts", "verticals"]);
         const found = verticals(head());
-        return found ? said(JSON.stringify({ verticals: found })) : said("", 2, "Unknown factorify command: verticals");
+        return found ? said(JSON.stringify({ verticals: found, workflows: workflows?.() })) : said("", 2, "Unknown factorify command: verticals");
       },
       systemctl: ([, verb, id = ""]) => {
         if (verb === "show") return said(Object.entries(pids).map(([name, pid]) => `Id=${name}\nMainPID=${pid}`).join("\n\n"));
@@ -178,6 +183,29 @@ describe("factorify update", { timeout: 30_000 }, () => {
     for (const id of [PLANE, WORKER]) pids[id] = 0;
     expect(await update("--to", first)).toMatchObject({ exitCode: 0 });
     expect(head()).toBe(first);
+  });
+
+  // @spec INV-DISPATCH-052
+  it("says before it restarts anything which workflow versions open runs still need and no worker will have", async () => {
+    let workflows = ["article@2"];
+    const { push, take, publish, update, plane } = await setup({ workflows: () => workflows });
+    await push("r1");
+    await (await take()).askFor("approve");
+    publish("second", { "a.ts": "2" });
+    const line = "Warning: no worker will have article@1 after this, which 1 open run needs. Name that version in previousWorkflows of its factory until it is over.";
+    const { exitCode, lines } = await update();
+    expect(exitCode).toBe(0);
+    expect(lines).toContain(line);
+    expect(lines.indexOf(line)).toBeLessThan(lines.indexOf(`Restarting ${PLANE}`));
+
+    workflows = ["article@2", "article@1"];
+    publish("the old workflow is back", { "a.ts": "3" });
+    expect((await update()).lines).not.toContain(line);
+
+    workflows = ["article@2"];
+    publish("a worker elsewhere has it", { "a.ts": "4" });
+    await plane().worker("w2");
+    expect((await update()).lines).not.toContain(line);
   });
 
   it("does nothing when nothing is new, and only what is missing when something is", async () => {

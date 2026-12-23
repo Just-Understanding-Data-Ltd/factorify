@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
-import { PLACE_SQL, retireStageRuns } from "@domains/factory-runs";
+import { PLACE_SQL, retireStageRuns, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
+import { attempt } from "@factorify/runtime";
 import type { ControlPlaneError } from "../schemas";
 import type { SqliteDb } from "./sqlite";
 
@@ -679,6 +680,8 @@ const WORKERS_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["workflows_json", "TEXT NOT NULL DEFAULT '[]'"],
   // Null until the worker reports one.
   ["load_json", "TEXT"],
+  // Null for a worker that does not say which process it is.
+  ["instance_id", "TEXT"],
 ];
 
 /** What a row says when it is one named entry of a typed workflow; all null on every other row. */
@@ -764,12 +767,12 @@ const columnsOf = (db: SqliteDb, tableName: string): ReadonlySet<string> =>
 
 /** Every column that the database has, as `table.column`. */
 export const readAllColumns = (db: SqliteDb): Effect.Effect<ReadonlySet<string>, ControlPlaneError> =>
-  db
-    .all(
-      Schema.Struct({ name: Schema.String }),
+  attempt("read which columns there are", () => {
+    const columns = db.raw.prepare(
       `SELECT t.name || '.' || c.name AS name FROM sqlite_schema t JOIN pragma_table_info(t.name) c WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%'`,
-    )
-    .pipe(Effect.map((columns) => new Set(columns.map(({ name }) => name))));
+    );
+    return new Set(decodeTableColumns(columns.all()).map(({ name }) => name));
+  });
 
 const ensureColumns = (
   db: SqliteDb,
@@ -783,6 +786,19 @@ const ensureColumns = (
         db.raw.exec(`ALTER TABLE ${tableName} ADD COLUMN ${col} ${def}`);
       }
     }
+  });
+
+/**
+ * Runs whose history was deleted before that was noted with them. The column comes in the same
+ * transaction: whether it is there says whether this has been done.
+ */
+const notePrunedRuns = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
+  db.withImmediateTx(() => {
+    if (columnsOf(db, "factory_runs").has("history_pruned_at")) return;
+    db.raw.exec(`ALTER TABLE factory_runs ADD COLUMN history_pruned_at TEXT;
+      UPDATE factory_runs SET history_pruned_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE attempts > 0 AND status IN (${TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join()})
+          AND id NOT IN (SELECT run_id FROM run_activities) AND id NOT IN (SELECT run_id FROM workflow_journal)`);
   });
 
 /**
@@ -832,6 +848,7 @@ export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneErr
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
     yield* db.withImmediateTx(() => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
+    yield* notePrunedRuns(db);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workers", WORKERS_EXTRA_COLUMNS);
     yield* ensureColumns(db, "workflow_journal", WORKFLOW_JOURNAL_EXTRA_COLUMNS);

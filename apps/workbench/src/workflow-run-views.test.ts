@@ -233,6 +233,15 @@ describe("a run's page", () => {
       .expect(prompt).toHaveValue("");
   });
 
+  // @spec INV-DUR-050
+  it("says why a run whose history was deleted cannot be resumed, where the button would be", () => {
+    const at = (history_pruned_at: string | null) =>
+      HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" }).loaded("hierarchy", workflowRunData([], { run: { status: "failed", history_pruned_at } }));
+    const why = text("The history of this run was deleted, so it cannot be resumed. Queue its input again as a new run.");
+    at("2026-12-21T07:00:00Z").expect(button("Resume")).toBeAbsent().expect(why).toExist();
+    at(null).expect(button("Resume")).toExist().expect(why).toBeAbsent();
+  });
+
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
     for (const tab of ["compact", "timeline", "history", "dag"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();

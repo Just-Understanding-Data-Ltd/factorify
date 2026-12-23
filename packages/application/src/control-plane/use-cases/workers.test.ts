@@ -1,25 +1,27 @@
 import { createHash } from "node:crypto";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
 import { run } from "@factorify/testing/testing";
+import { controlPlaneCatalog } from "../catalog";
 import type { SqliteDb } from "../db/sqlite";
 import { abortedAttemptReport, leaseRenewalAbort } from "../worker-runtime";
-import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps } from "../run-workflow/testing";
-import { execute, failureCode, fixedConfigStore } from "./testing";
+import { claimForW1, openFactoryTestDeps, openQueuedRunTestDeps, pushRun, registerArticleWorker } from "../run-workflow/testing";
+import { addQueue, execute, failureCode, fixedConfigStore } from "./testing";
 import { registerWorker, renewWorkerLease } from "./workers";
 
 // Worker calls on a claimed run, run through each use case's full pipeline (precondition, input
 // decoding, handler) as every adapter runs them, against the exact production DDL.
 
-/** A hash of every table's rows, so "changed nothing" covers the whole database. */
-const databaseHash = (db: SqliteDb): string =>
+/** A hash of the rows of every table, or of every one but `except`, so "changed nothing" covers the whole database. */
+const databaseHash = (db: SqliteDb, except = ""): string =>
   createHash("sha256")
     .update(
       JSON.stringify(
         db.raw
           .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
           .all()
+          .filter(({ name }) => name !== except)
           .map((row) => db.raw.prepare(`SELECT * FROM "${String(row.name)}" ORDER BY rowid`).all()),
       ),
     )
@@ -32,31 +34,55 @@ const setup = async () => {
   return testDeps;
 };
 
-/** Every worker call on a run, completion last since it ends the attempt. */
-const WITHOUT_ATTEMPT: ReadonlyArray<readonly [string, object]> = [
-  ["workers.renewLease", { workerId: "w1", runId: "run_a", leaseTtlSec: 120 }],
-  ["workers.complete", { workerId: "w1", runId: "run_a", stageId: "script", ok: true, durationMs: 5, costMillicents: 300 }],
+/** Every call of a worker on a run it holds, in an order in which all succeed: the last one ends the attempt. */
+const ON_A_CLAIMED_RUN: ReadonlyArray<readonly [string, object]> = [
+  ["workers.renewLease", { leaseTtlSec: 120 }],
+  ["workers.openRun", {}],
+  ["workers.startStep", { name: "script", kind: "step" }],
+  ["workers.stopStep", { name: "script", costMillicents: 5 }],
+  ["workers.finishStep", { name: "script", kind: "step", outcome: { ok: true, value: "text" }, durationMs: 5, costMillicents: 300 }],
+  ["workers.askWait", { wait: { kind: "signal", name: "reply" } }],
 ];
+/** The calls that give the run up. */
+const GIVING_IT_UP: typeof ON_A_CLAIMED_RUN = [
+  ["workers.leaveRun", { because: { reason: "elsewhere", step: "draw", needs: ["gpu"] } }],
+  ["workers.finishRun", { outcome: { ok: true, value: "text" } }],
+  ["workers.complete", { stageId: "script", ok: false, durationMs: 5, costMillicents: 300 }],
+];
+/** What a worker writes about a run's conversations and files, which is kept whichever attempt it came from. */
+const NAMES_NO_ATTEMPT = ["enrichments.upsert", "sessions.upsert", "transcripts.recordMessage", "transcripts.recordStreamItem"];
 
 describe("worker calls name their attempt", () => {
   // @spec INV-DISPATCH-001
-  it("refuses a renewal or completion without an attempt with bad_request, changing nothing", async () => {
+  it("refuses every call on a claimed run without the attempt, or with another one, changing nothing", async () => {
+    const calls = [...ON_A_CLAIMED_RUN, ...GIVING_IT_UP];
+    const aboutARun = controlPlaneCatalog.filter(({ auth, input }) => auth === "worker-bearer" && JSON.stringify(Schema.toJsonSchemaDocument(input)).includes('"runId":'));
+    expect(aboutARun.map(({ id }) => id).sort()).toEqual([...calls.map(([id]) => id), ...NAMES_NO_ATTEMPT].sort());
+
     const { db, deps } = await setup();
-    for (const [id, raw] of WITHOUT_ATTEMPT) {
-      const before = databaseHash(db);
-      expect(await run(failureCode(execute(deps, id, raw))), id).toBe("bad_request");
-      expect(databaseHash(db), id).toBe(before);
+    // A renewal that is refused is an event, and nothing else.
+    const state = () => databaseHash(db, "factory_events");
+    const before = state();
+    for (const [id, raw] of calls) {
+      const call = { ...raw, workerId: "w1", runId: "run_a" };
+      expect(await run(failureCode(execute(deps, id, call))), id).toBe("bad_request");
+      const other = execute(deps, id, { ...call, attempt: 2 });
+      if (id === "workers.renewLease") expect((await run(other)).output).toMatchObject({ renewed: false });
+      else expect(await run(failureCode(other)), id).toBe("conflict");
+      expect(state(), id).toBe(before);
     }
     db.raw.close();
   });
 
   // @spec INV-DISPATCH-001
   it("accepts the same calls once they name the claimed attempt", async () => {
-    const { db, deps } = await setup();
-    for (const [id, raw] of WITHOUT_ATTEMPT) {
-      expect(await run(failureCode(execute(deps, id, { ...raw, attempt: 1 }))), id).toBe("succeeded");
+    for (const last of GIVING_IT_UP) {
+      const { db, deps } = await setup();
+      for (const [id, raw] of [...ON_A_CLAIMED_RUN, last]) {
+        expect(await run(failureCode(execute(deps, id, { ...raw, workerId: "w1", runId: "run_a", attempt: 1 }))), id).toBe("succeeded");
+      }
+      db.raw.close();
     }
-    db.raw.close();
   });
 });
 
@@ -180,7 +206,7 @@ describe("spend limits on a claim", () => {
         spend: { enforced, perRunMaxMillicents: 5_000, allowedBilledProviders: ["elevenlabs"] },
       });
       const { db, deps } = await run(openFactoryTestDeps(fixedConfigStore(config)));
-      await run(deps.execRepo.ensureQueue("default", 4));
+      await run(addQueue(deps, "default", 4));
       await run(
         registerWorker.run(deps, { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabilities: [], workflows: ["article@1"] }),
       );
@@ -198,6 +224,21 @@ describe("spend limits on a claim", () => {
     });
     expect(await claimWith(false)).not.toHaveProperty("spendLimits");
   });
+});
+
+// @spec INV-WF-039
+it("says with a claimed run for how long it is leased, within the bounds of a lease", async () => {
+  for (const [leaseReclaimTtlSec, leaseTtlSec] of [
+    [120, 120],
+    [5, 15],
+  ] as const) {
+    const { db, deps } = await run(openQueuedRunTestDeps("run_a", fixedConfigStore({ ...defaultFactorifyConfig, workers: { ...defaultFactorifyConfig.workers, leaseReclaimTtlSec } })));
+    await run(registerArticleWorker(deps));
+    const { output } = await run(execute(deps, "workers.claim", { workerId: "w1" }));
+    expect(output).toMatchObject({ job: { id: "run_a" }, leaseTtlSec });
+    expect((await run(execute(deps, "workers.claim", { workerId: "w1" }))).output).toEqual({ job: null });
+    db.raw.close();
+  }
 });
 
 describe("aborted attempt reports", () => {
@@ -234,6 +275,79 @@ describe("aborted attempt reports", () => {
     const spent = 100 * maxAttempts;
     expect(db.raw.prepare(`SELECT status, cost_millicents FROM factory_runs WHERE id = 'run_a'`).get()).toEqual({ status: "failed", cost_millicents: spent });
     expect(db.raw.prepare(`SELECT SUM(millicents) AS spent FROM spend_entries WHERE run_id = 'run_a'`).get()).toEqual({ spent });
+    db.raw.close();
+  });
+});
+
+describe("two processes under one worker name", () => {
+  const worker = { workerId: "w1", hostSlug: "studio", name: "w1", capabilities: [], workflows: ["article@1"] };
+  /** Process "a" is w1 and holds run_a; run_b waits. */
+  const taken = async () => {
+    const { db, deps } = await run(openQueuedRunTestDeps("run_a"));
+    const call = (operation: string, input: object) => run(execute(deps, `workers.${operation}`, { workerId: "w1", ...input }));
+    const refusal = (operation: string, input: object) => run(Effect.flip(execute(deps, `workers.${operation}`, { workerId: "w1", ...input })));
+    await call("register", { ...worker, instanceId: "a" });
+    expect((await call("claim", { instanceId: "a" })).output).toMatchObject({ job: { id: "run_a" } });
+    await run(addQueue(deps, "default", 4));
+    await run(pushRun(deps, "run_b"));
+    const holder = () => db.raw.prepare(`SELECT status, leased_by_worker FROM factory_runs WHERE id = 'run_a'`).get();
+    const instance = () => db.raw.prepare(`SELECT instance_id FROM workers WHERE worker_id = 'w1'`).get()?.["instance_id"];
+    const lastHeard = (secondsAgo: number) =>
+      db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(new Date(Date.now() - secondsAgo * 1000).toISOString());
+    return { db, call, refusal, holder, instance, lastHeard };
+  };
+
+  // @spec INV-DISPATCH-050
+  it("refuses the second one and says what to do, and nothing it asks changes the first one's registration or runs", async () => {
+    const { db, call, refusal, holder } = await taken();
+    const before = databaseHash(db);
+    const refused = await refusal("register", { ...worker, instanceId: "b" });
+    expect(refused.code).toBe("conflict");
+    expect(refused.message).toBe(
+      'Another process is running as the worker "w1". Stop that one, or give this one a name of its own with --name or FACTORIFY_WORKER_NAME',
+    );
+    expect((await refusal("heartbeat", { inFlight: 0, instanceId: "b" })).code).toBe("not_found");
+    expect((await refusal("drain", { instanceId: "b", caller: "worker" })).code).toBe("not_found");
+    expect((await call("claim", { instanceId: "b" })).output).toEqual({ job: null });
+    expect((await refusal("deregister", { instanceId: "b" })).code).toBe("conflict");
+    expect(databaseHash(db)).toBe(before);
+    expect(holder()).toEqual({ status: "running", leased_by_worker: "w1" });
+    // The first one goes on, and may register again with what it offers.
+    await call("heartbeat", { inFlight: 1, instanceId: "a" });
+    await call("register", { ...worker, refresh: true, instanceId: "a" });
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-050
+  it("gives the name away once the first one was not heard of for as long as a lease lasts, or is offline", async () => {
+    const { db, call, refusal, instance, lastHeard } = await taken();
+    lastHeard(80);
+    expect((await refusal("register", { ...worker, instanceId: "b" })).code).toBe("conflict");
+    lastHeard(100);
+    await call("register", { ...worker, instanceId: "b" });
+    expect(instance()).toBe("b");
+    // The first one wakes up: it is told to register again, and that is refused.
+    expect((await refusal("heartbeat", { inFlight: 1, instanceId: "a" })).code).toBe("not_found");
+    expect((await refusal("register", { ...worker, instanceId: "a" })).code).toBe("conflict");
+    db.raw.prepare(`UPDATE workers SET status = 'offline'`).run();
+    await call("register", { ...worker, instanceId: "a" });
+    expect(instance()).toBe("a");
+    db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-050
+  it("asks nobody who names no process: an operator removes the worker, and an older worker takes the name", async () => {
+    const operator = await taken();
+    expect((await operator.call("deregister", {})).output).toMatchObject({ releasedRuns: 1 });
+    expect(operator.instance()).toBeUndefined();
+    operator.db.raw.close();
+
+    const { db, call, instance } = await taken();
+    await call("register", worker);
+    expect(instance()).toBeNull();
+    await call("heartbeat", { inFlight: 0, instanceId: "b" });
+    await call("register", { ...worker, instanceId: "b" });
+    expect(instance()).toBe("b");
     db.raw.close();
   });
 });

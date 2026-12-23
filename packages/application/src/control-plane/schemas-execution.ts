@@ -1,4 +1,4 @@
-import { type AttachmentRef, AttachmentRefSchema, PARENT_CLOSE_POLICIES, RunPrioritySchema } from "@domains/factory-runs/api";
+import { type AttachmentRef, AttachmentRefSchema, FactoryRunRowSchema, PARENT_CLOSE_POLICIES, RunPrioritySchema } from "@domains/factory-runs/api";
 import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@factorify/provider-registry/catalog";
 import { Schema } from "effect";
 
@@ -13,6 +13,14 @@ export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_A
 export const ExecutionTimeoutSecSchema = Schema.optional(Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))));
 
 export { AttachmentRefSchema, type AttachmentRef };
+
+/** A run as it is sent. A control plane of an older version leaves out what is optional here. */
+export const RunFields = {
+  ...FactoryRunRowSchema.fields,
+  required_capabilities: Schema.optionalKey(FactoryRunRowSchema.fields.required_capabilities),
+  arm_reward: Schema.optionalKey(FactoryRunRowSchema.fields.arm_reward),
+  history_pruned_at: Schema.optionalKey(FactoryRunRowSchema.fields.history_pruned_at),
+};
 
 export const QueueCreateInputSchema = Schema.Struct({
   id: Schema.String,

@@ -1,6 +1,7 @@
 /** `factorify verticals`: whether this version can load every vertical, and what it finds in each. */
 import { join, resolve } from "node:path";
 import { listed } from "@factorify/application/control-plane/schemas";
+import { workflowKey } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 import { isThere } from "../machine/files";
 import type { Machine } from "../machine/machine";
@@ -15,13 +16,21 @@ const Vertical = Schema.Struct({
 });
 export type Vertical = typeof Vertical.Type;
 
-const Answer = Schema.fromJsonString(Schema.Struct({ verticals: Schema.Array(Vertical) }));
+const Answer = Schema.fromJsonString(
+  Schema.Struct({
+    verticals: Schema.Array(Vertical),
+    /** Every workflow that a worker with these verticals has, as `name@version`. An older version does not say. */
+    workflows: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+);
 const encodeAnswer = Schema.encodeSync(Answer);
 const decodeAnswer = Schema.decodeOption(Answer);
 
-/** What `factorify verticals --json` printed: its last line, as a vertical may print something of its own. Undefined for anything else. */
-export const readVerticals = (stdout: string): ReadonlyArray<Vertical> | undefined =>
-  Option.getOrUndefined(decodeAnswer(stdout.trimEnd().split("\n").at(-1) ?? ""))?.verticals;
+/** The last line of what `factorify verticals --json` printed, as a vertical may print something of its own. */
+const readAnswer = (stdout: string) => Option.getOrUndefined(decodeAnswer(stdout.trimEnd().split("\n").at(-1) ?? ""));
+/** The verticals it found, and the workflows. Undefined for any other output. */
+export const readVerticals = (stdout: string): ReadonlyArray<Vertical> | undefined => readAnswer(stdout)?.verticals;
+export const readWorkflows = (stdout: string): ReadonlyArray<string> | undefined => readAnswer(stdout)?.workflows;
 
 /** Asks the code that is in the checkout now, in a process of its own, what it can load of the verticals there. */
 export const askVerticals = ({ checkout, run }: Machine) =>
@@ -62,7 +71,11 @@ export const verticals: Command = {
     if (!(yield* isThere(folder))) return yield* refuse(`There is no folder ${folder}.`);
     const found = yield* checkVerticals(folder);
     const exitCode = found.some(({ problems }) => problems.length > 0) ? 1 : 0;
-    if (switches.has("json")) return printed(encodeAnswer({ verticals: found }), exitCode);
+    if (switches.has("json")) {
+      const { BUILT_IN_WORKFLOWS, loadWorkflows } = yield* Effect.promise(() => import("@factorify/worker"));
+      const { workflows } = yield* loadWorkflows(folder);
+      return printed(encodeAnswer({ verticals: found, workflows: [...workflows, ...BUILT_IN_WORKFLOWS].map(workflowKey) }), exitCode);
+    }
     return printed(found.length === 0 ? `There is no vertical in ${folder}.` : found.flatMap(describe).join("\n"), exitCode);
   }),
 };

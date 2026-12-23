@@ -2,7 +2,7 @@
  * Whether a factory has already run an input. A push or a proposal asks for up to 500 inputs inside one write
  * transaction, so each finder prepares its statement once and answers from an index.
  */
-import { and, asc, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { UNSUCCESSFUL_RUN_STATUSES } from "./run-status";
 import { factoryRuns } from "./schema";
@@ -15,10 +15,22 @@ export const findRunInput = (db: ControlPlaneSqlite, runId: string) =>
     .where(eq(factoryRuns.id, runId))
     .get();
 
+/** The run whose id is this one but for its case. */
+export const findTwin = (db: ControlPlaneSqlite, runId: string): string | undefined =>
+  db
+    .select({ id: factoryRuns.id })
+    .from(factoryRuns)
+    .where(and(sql`${factoryRuns.id} COLLATE NOCASE = ${runId}`, ne(factoryRuns.id, runId)))
+    .limit(1)
+    .get()?.id;
+
+export const twinRefusal = (runId: string, twin: string): string =>
+  `Run id "${runId}" differs from "${twin}" only in case, and a disk may keep the files of both in one folder. Give it another id`;
+
 /**
  * Finds the first run of a factory that holds an input, of any arm when `armId` is null. A run that a topic proposal
  * created is keyed by its topic hash, which ignores case and spacing. A run that ended without a result does not hold
- * its input, but it does hold its id.
+ * its input.
  */
 export const inputFinder = (db: ControlPlaneSqlite, { factoryId, armId }: { readonly factoryId: string; readonly armId: string | null }) => {
   const inputSha256 = sql.placeholder("inputSha256");
@@ -32,14 +44,13 @@ export const inputFinder = (db: ControlPlaneSqlite, { factoryId, armId }: { read
         inArray(factoryRuns.input_sha256, [inputSha256, sql.placeholder("topicHash")]),
         or(eq(factoryRuns.input_sha256, inputSha256), sql`json_extract(${factoryRuns.manifest_json}, '$.topicHash') = ${factoryRuns.input_sha256}`),
         armId === null ? undefined : eq(factoryRuns.arm_id, armId),
-        or(eq(factoryRuns.id, sql.placeholder("runId")), notInArray(factoryRuns.status, [...UNSUCCESSFUL_RUN_STATUSES])),
+        notInArray(factoryRuns.status, [...UNSUCCESSFUL_RUN_STATUSES]),
       ),
     )
     .orderBy(asc(sql`rowid`))
     .limit(1)
     .prepare();
-  return (input: { readonly inputSha256: string; readonly topicHash: string; readonly runId: string | undefined }): string | undefined =>
-    found.get({ ...input, runId: input.runId ?? null })?.id;
+  return (input: { readonly inputSha256: string; readonly topicHash: string }): string | undefined => found.get(input)?.id;
 };
 
 /** A topic's title as titles are compared: case and the space around it say nothing. */

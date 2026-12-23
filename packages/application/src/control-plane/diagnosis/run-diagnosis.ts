@@ -7,29 +7,27 @@ import {
   countLiveEntries,
   endedAttempts,
   entryBefore,
+  type FactoryRunRow,
   finishedEntries,
   firstDivergence,
   liveEntries,
   pendingCancelRequest,
   pinnedWorkflow,
+  stepsUnderWay,
   usualStepMs,
 } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
-import { sqliteAttempt } from "@factorify/runtime";
-import { isNote, MAX_LIVE_ENTRIES, workflowKey } from "@factorify/sdk/protocol";
-import type { RunRow } from "../db/rows";
-import { ControlPlaneError } from "../schemas";
+import { attempt } from "@factorify/runtime";
+import { MAX_LIVE_ENTRIES, WORKER_LOST, workflowKey } from "@factorify/sdk/protocol";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
 import { type ControlPlaneDeps, fromDomainError } from "../use-case";
 import { ago, counted, duration, endedBy, errorText, listed, sentence } from "../words";
-import { lastHeardFrom, nameOf, START_WORKER } from "./parts";
+import { lastHeardFrom, nameOf, START_WORKER, workflowsOf } from "./parts";
 import { queuedRun } from "./queued-run";
 import { waysBack } from "./waiting-reviews";
 
 type Deps = Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo" | "workerRegistry" | "instrumentation">;
-type Run = RunRow & { readonly pass_threshold: number };
-
-const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
+type Run = FactoryRunRow & { readonly pass_threshold: number };
 
 /** A worker that has missed this many heartbeats is not just late. */
 const MISSED_HEARTBEATS = 3;
@@ -79,10 +77,7 @@ const runningRun = (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now
       ];
     }
 
-    // A step that an earlier attempt left unfinished stays in the journal until this one gets to it.
-    const underWay = liveEntries(orm, run.id).filter(
-      (entry) => entry.status === "running" && entry.attempt === run.attempts && !isNote(entry.activity_name),
-    );
+    const underWay = stepsUnderWay(orm, { runId: run.id, attempt: run.attempts });
     const usual = usualStepMs(orm, { runId: run.id, factoryId: run.factory_id, armId: run.arm_id }, underWay.map((entry) => entry.activity_name));
     const steps = underWay.map(({ activity_name: step, started_at, created_at }): Finding => {
       const since = started_at ?? created_at;
@@ -114,7 +109,7 @@ const howToDecide = (run: Run, review: string, { places, target }: ReturnType<ty
   return `Decide it: ${command("approve")}, ${command("reject")}, or ${command("send-back")} --note "what to change". ${back}.`;
 };
 
-const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number) {
+const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, registered: ReadonlyArray<Worker>, now: number) {
   const entries = yield* attempt("read what a run waits for", () => liveEntries(deps.db.orm, run.id));
   const awaited = entries.filter((entry) => entry.awaited === 1);
   const reviews = awaited.filter(({ kind }) => kind === "review");
@@ -148,8 +143,14 @@ const waitingRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: numbe
       }
     }),
   );
+  const pinned = pinnedWorkflow(run.manifest_json);
+  const workflow = pinned && workflowKey(pinned);
+  const isServed = workflow === undefined || registered.some((worker) => worker.status === "online" && workflowsOf(worker).includes(workflow));
+  const unserved: ReadonlyArray<Finding> = isServed
+    ? []
+    : [{ code: "no_workflow", text: `No online worker has ${workflow}, which it needs to go on after that.`, todo: `Start a worker that has ${workflow}.` }];
   return findings.length > 0
-    ? findings
+    ? [...findings, ...unserved]
     : [{ code: "waits", text: `It is ${run.status}, and its journal does not say for what.`, todo: `Carry on: ${resumeCommand(run.id)}` } satisfies Finding];
 });
 
@@ -162,21 +163,22 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
     const when = ago(at, now);
     const step = run.current_stage;
     const again = `carry on from there: ${resumeCommand(run.id)}`;
-    const latest = [...endedAttempts(orm, run.id)].reverse();
+    const latest = endedAttempts(orm, run.id).filter(({ outcome }) => outcome !== "released").reverse();
     const last = latest[0];
-    /** How many attempts in a row came to nothing, the last one included. */
-    const isWasted = ({ outcome }: { readonly outcome: string }) => WASTED.has(outcome);
-    const wasted = latest.findIndex((each) => !isWasted(each));
-    const tries = wasted === -1 ? latest.length : wasted;
-    if (last?.outcome === "dead_lettered") {
-      const place = step === "" ? "" : ` at "${step}"`;
-      return {
-        code: "worker_lost",
-        text: `Its worker, ${last.workerId ?? "unknown"}, went away${place} ${when}, and it had no attempt left after ${tries}.`,
-        todo: `See in that worker's log what stopped it, then ${again}`,
-        since: at,
-      };
-    }
+    /** How many attempts in a row came to nothing, up to this one. */
+    const triesUpTo = (attemptNumber: number) => {
+      const until = latest.filter((each) => each.attempt <= attemptNumber);
+      const useful = until.findIndex(({ outcome }) => !WASTED.has(outcome));
+      return useful === -1 ? until.length : useful;
+    };
+    const workerLost = (lost: { readonly workerId: string | null; readonly attempt: number; readonly step: string; readonly at: string }): Finding => ({
+      code: "worker_lost",
+      text: `Its worker, ${lost.workerId ?? "unknown"}, went away${lost.step === "" ? "" : ` at "${lost.step}"`} ${ago(lost.at, now)}, and it had no attempt left after ${triesUpTo(lost.attempt)}.`,
+      todo: `See in that worker's log what stopped it, then ${again}`,
+      since: at,
+    });
+    if (last?.outcome === "dead_lettered") return workerLost({ ...last, step, at });
+    const tries = last ? triesUpTo(last.attempt) : 0;
     const signature = last?.failure?.errorSignature;
     const error = errorText(last?.failure?.errorMessage ?? run.last_error ?? undefined, signature);
     if (pinnedWorkflow(run.manifest_json) === undefined) {
@@ -193,6 +195,9 @@ const failedRun = (deps: Deps, run: Run, at: string, now: number) =>
         todo: `See what that one ran into: pnpm factorify diagnose ${cause.child_run_id}. Then ${again}`,
         since: at,
       };
+    }
+    if (cause && signature === WORKER_LOST) {
+      return workerLost({ workerId: cause.worker_id, attempt: cause.attempt ?? 0, step: cause.activity_name, at: cause.finished_at ?? at });
     }
     const reached = entries.find((entry) => entry.activity_name === step);
     // Nothing is left to try again when every step did what it should, and a judge turned the result down.
@@ -266,6 +271,12 @@ const inItsJournal = (deps: Deps, runId: string) =>
     return findings;
   });
 
+/** What to do about a run that ended, where resuming it is refused because retention deleted its history (INV-DUR-050). */
+const withoutHistory = (run: Run, finding: Finding): Finding =>
+  run.history_pruned_at === null || finding.todo === undefined
+    ? finding
+    : { ...finding, todo: "Its history was deleted, so it cannot go on from where it was. Queue its input again as a new run." };
+
 export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
   const now = Date.now();
   const registered = yield* deps.workerRegistry.list().pipe(Effect.mapError(fromDomainError));
@@ -275,8 +286,8 @@ export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
       : run.status === "running"
         ? yield* runningRun(deps, run, registered, now)
         : CLOSING_EVENTS[run.status] === undefined
-          ? yield* waitingRun(deps, run, now)
-          : [yield* endedRun(deps, run, now)];
+          ? yield* waitingRun(deps, run, registered, now)
+          : [withoutHistory(run, yield* endedRun(deps, run, now))];
   const findings = [...state, ...(yield* inItsJournal(deps, run.id))];
   const workflow = pinnedWorkflow(run.manifest_json);
   return {

@@ -67,6 +67,7 @@ The limits are in the [runs] section of config.toml.
 | workflow_journal.status | invalidated | A forgotten result kept for history (INV-DUR-020) |
 | workflow_journal.status | retrying | A step whose try failed for now and was announced (INV-WF-088). It is running to everybody else |
 | factory_runs.manifest_json | factoryVersion, workflow { name, version } | Written when the run is created (INV-DUR-006) |
+| factory_runs.history_pruned_at | ISO-8601 UTC, or NULL | When retention deleted the finished entries of the run, which cannot be resumed after it (INV-DUR-050) |
 | factory_runs.parent_close_policy | terminate, request_cancel, abandon | What a child does when its parent ends (INV-DUR-026) |
 
 Each transition writes one factory_events row with { fromStatus, toStatus, kind, attempt, reason? }.
@@ -114,12 +115,14 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | INV-DUR-042 | An import shall never write to the database file or the files of the control plane that it takes from. It shall read a copy of the database with its write-ahead log, and shall refuse one that is damaged, that no control plane made, or that a newer version made. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
 | INV-DUR-043 | The same import a second time shall take nothing, write nothing and add nothing to what an arm has earned. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
 | INV-DUR-044 | A run that was brought in shall go on from its last finished step: a decision, a due timer or the end of a lost lease moves it as it does any run, and the files that its journal names under the other control plane's folder shall be found under this one's. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
+| INV-DUR-050 | When retention has deleted the finished entries of a run, the control plane shall refuse to resume it or send it back, saying that its history was deleted and that its input can be queued again as a new run, and the workbench and the run's diagnosis shall say so in place of offering to resume it. (run-lifecycle) | integration_test | packages/application/src/control-plane/run-workflow/pruned-history.test.ts |
 | INV-DUR-054 | Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables and a running control plane would be restarted with it, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given. (storage) | integration_test | apps/cli/src/commands/update.test.ts |
 
 ## Failure Modes
 
 | ID | Description | Mitigation |
 |-----|-------------|------------|
+| - | A run that failed at its last step is resumed months later, when its history is gone, and pays for every step again. Prevented by INV-DUR-050. | - |
 | - | A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017. | - |
 | - | The control plane crashes after commit and before emit, so the event log misses a transition. Prevented by INV-DUR-003. | - |
 | - | Two writers race on one run (approval and cancel, completion and terminate): the loser's conditional update matches no row and reports conflict (INV-DUR-001). | - |

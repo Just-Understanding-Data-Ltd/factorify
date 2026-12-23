@@ -5,7 +5,6 @@ import {
   AttachmentRefSchema,
   ChildWorkflowNodeSchema,
   FactoryEventRowSchema,
-  FactoryRunRowSchema,
   JournalEntrySchema,
   RUN_STATUSES,
   RunActivitySchema,
@@ -21,18 +20,12 @@ import { RunDiagnosisSchema, WaitingReviewsSchema } from "../schemas-diagnosis";
 import {
   ChildWorkflowSpawnInputSchema,
   RunControlInputSchema,
+  RunFields,
   RunResumeInputSchema,
 } from "../schemas-execution";
 import { contract, DELETE, QueryText, QueryWholeNumber, SPENDS } from "./contract";
 
 export const RunIdInput = Schema.Struct({ runId: Schema.String });
-
-/** A run as it is sent. A control plane of an older version leaves the last two out. */
-export const RunFields = {
-  ...FactoryRunRowSchema.fields,
-  required_capabilities: Schema.optionalKey(FactoryRunRowSchema.fields.required_capabilities),
-  arm_reward: Schema.optionalKey(FactoryRunRowSchema.fields.arm_reward),
-};
 
 const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
 const Activities = Schema.Array(RunActivitySchema);

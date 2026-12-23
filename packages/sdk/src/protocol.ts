@@ -31,6 +31,9 @@ export const EntryNameSchema = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._\-/#]{0,119}$/)),
 );
 
+/** What a step failed with whose last attempt was lost with its worker. */
+export const WORKER_LOST = "worker_lost";
+
 /** Parts a step's name from the key of its note. */
 export const NOTE_MARK = "##";
 /**

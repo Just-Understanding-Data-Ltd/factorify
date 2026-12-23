@@ -8,7 +8,7 @@ import { proposeUniqueTopics } from "./propose-topics";
 import { parseCsvToItems } from "./queues-andon";
 import { QueuePushBodySchema, type WorkerCompleteInput } from "./schemas";
 import { addFactories, openFactoryTestDeps, pushRun, registerArticleWorker, T0 } from "./run-workflow/testing";
-import { fixedConfigStore } from "./use-cases/testing";
+import { addQueue, fixedConfigStore } from "./use-cases/testing";
 import { listQueues } from "./use-cases/queues";
 import { claimRun } from "./use-cases/workers";
 
@@ -61,7 +61,7 @@ const setup = async (config = defaultFactorifyConfig) => {
   vi.setSystemTime(T0);
   const testDb = await run(openFactoryTestDeps(fixedConfigStore(config)));
   const { deps, db } = testDb;
-  await run(deps.execRepo.ensureQueue("default", 4));
+  await run(addQueue(deps, "default", 4));
   await run(registerArticleWorker(deps));
 
   const push = (runId: string) => run(pushRun(deps, runId));
@@ -249,6 +249,33 @@ describe("completeWorkerRun retries", () => {
   });
 });
 
+describe("completeWorkerRun of a worker that stops", () => {
+  // @spec INV-DISPATCH-009
+  // @spec INV-WF-010
+  it("queues the run at once and counts nothing, also when it had used every other try", async () => {
+    const { push, claim, complete, row, attemptRecord, eventsOf, spendOf } = await setup();
+    await push("r1");
+    const { maxAttempts } = defaultFactorifyConfig.retry;
+    for (let attempt = 1; attempt < maxAttempts; attempt += 1) {
+      await claim();
+      await run(complete({ runId: "r1", attempt, ok: false, retryable: true, errorSignature: `flaky ${attempt}` }));
+      vi.setSystemTime(Date.parse(String(row("r1")?.["not_before"])));
+    }
+    const stopped = { ok: false, retryable: true, errorSignature: "worker_shutdown", errorMessage: "The worker was stopped" } as const;
+    for (const attempt of [maxAttempts, maxAttempts + 1]) {
+      await claim();
+      expect((await run(complete({ runId: "r1", attempt, ...stopped, costMillicents: 10 }))).status).toBe("queued");
+      // What failed before is still what its last error says.
+      expect(row("r1")).toMatchObject({ status: "queued", not_before: null, last_error: `flaky ${maxAttempts - 1}` });
+      expect(attemptRecord("r1", attempt)).toEqual({ status: "cancelled", output_json: '{"outcome":"released"}', failure_json: null });
+    }
+    expect(eventsOf("r1", "run_transitioned").at(-1)).toMatchObject({ toStatus: "queued", reason: "worker_shutdown", outcome: "released", notBefore: null });
+    expect(spendOf("r1")).toBe(20);
+    await claim();
+    expect((await run(complete({ runId: "r1", attempt: maxAttempts + 2, ok: false, retryable: true }))).status).toBe("failed");
+  });
+});
+
 describe("completeWorkerRun under a cancel request", () => {
   it("ends the run cancelled without counting a bandit trial, a success or a reward, whatever the attempt reports, and keeps its cost", async () => {
     const { db, push, claim, complete, row } = await setup();
@@ -291,10 +318,10 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
 
   it("neither slows the queue nor tries the arm when attempts are cut short by a worker restart", async () => {
     const { push, claim, complete, arm, queue } = await withArm();
-    for (const runId of ["r1", "r2", "r3"]) {
-      await push(runId);
-      await claim();
-      await run(complete({ runId, attempt: 1, ok: false, retryable: true, errorSignature: "worker_shutdown", costMillicents: 10 }));
+    await push("r1");
+    for (let stop = 0; stop < 3; stop += 1) {
+      const job = await claim();
+      await run(complete({ runId: job.id, attempt: job.attempts, ok: false, retryable: true, errorSignature: "worker_shutdown", costMillicents: 10 }));
     }
     expect(queue()).toEqual({ status: "active", consecutive_failures: 0 });
     expect(arm()).toEqual({ trials: 0 });
@@ -309,6 +336,33 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     }
     expect(queue()).toEqual({ status: "active", consecutive_failures: 3 });
     expect(arm()).toEqual({ trials: 0 });
+  });
+
+  it("only notes when the arm was last used after a run that is no trial of it", async () => {
+    const { db, push, claim, complete } = await withArm();
+    const arm = () => db.raw.prepare(`SELECT trials, successes, reward_sum, total_cost_millicents, updated_at FROM bandit_arms WHERE id = 'default'`).get();
+    await push("r1");
+    await claim();
+    vi.setSystemTime(T0 + 5_000);
+    await run(complete({ runId: "r1", attempt: 1, ok: false, retryable: true, errorSignature: "provider_503" }));
+    expect(arm()).toEqual({ trials: 0, successes: 0, reward_sum: 0, total_cost_millicents: 0, updated_at: new Date(T0 + 5_000).toISOString() });
+  });
+
+  it("leaves the queue's count alone when a completion comes after its lease was lost", async () => {
+    const { db, push, claim, complete } = await setup();
+    const queue = () => db.raw.prepare(`SELECT consecutive_failures, last_failure_sig, updated_at FROM queues WHERE id = 'default'`).get();
+    await push("r1");
+    await claim();
+    await run(complete({ runId: "r1", attempt: 1, ok: false, errorSignature: "boom" }));
+    const counted = queue();
+    expect(counted).toMatchObject({ consecutive_failures: 1, last_failure_sig: "publish:boom" });
+
+    await push("r2");
+    await claim();
+    vi.setSystemTime(T0 + 90_000);
+    expect(await failureOf(complete({ runId: "r2", attempt: 1, ok: false, errorSignature: "boom" }))).toMatchObject({ code: "conflict" });
+    expect(await failureOf(complete({ runId: "r2", attempt: 1, ok: true }))).toMatchObject({ code: "conflict" });
+    expect(queue()).toEqual(counted);
   });
 
   // @spec INV-DISPATCH-037
@@ -338,6 +392,37 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     await claim();
     await claim();
     expect(running()).toHaveLength(2);
+  });
+
+  // @spec INV-DISPATCH-037
+  it("raises the alert with the completion that calls for it, or records neither", async () => {
+    const { db, events, push, claim, complete, queue, row } = await withArm();
+    const alerts = () => db.raw.prepare(`SELECT id, title FROM alerts`).all();
+    const logged = () => db.raw.prepare(`SELECT run_id, payload_json FROM factory_events WHERE event_type = 'andon_triggered'`).all();
+    const fail = (runId: string) => complete({ runId, attempt: 1, ok: false, errorSignature: "signed_out", costMillicents: 10 });
+    for (const runId of ["r1", "r2", "r3"]) {
+      await push(runId);
+      await claim();
+      if (runId !== "r3") await run(fail(runId));
+    }
+
+    db.raw.exec(`CREATE TRIGGER no_alerts BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    expect(await failureOf(fail("r3"))).toMatchObject({ code: "db_error" });
+    expect(row("r3")).toMatchObject({ status: "running", cost_millicents: 0 });
+    expect(queue()).toEqual({ status: "active", consecutive_failures: 2 });
+    expect(logged()).toEqual([]);
+
+    db.raw.exec(`DROP TRIGGER no_alerts`);
+    expect(await run(fail("r3"))).toEqual({ status: "failed", andonTriggered: true });
+    expect(queue()).toEqual({ status: "active", consecutive_failures: 3 });
+    const [alert, ...more] = alerts();
+    expect(more).toEqual([]);
+    expect(alert).toMatchObject({ title: 'Queue "default" keeps failing the same way' });
+    expect(logged().map((event) => ({ runId: event["run_id"], payload: parseJson(String(event["payload_json"])) }))).toEqual([
+      { runId: "r3", payload: { signature: "publish:signed_out", failures: 3, alertId: alert?.["id"] } },
+    ]);
+    // Announced once the completion is saved: both the event of the log and the one that pages listen for.
+    expect(events.map(({ type }) => type).filter((type) => type.startsWith("andon"))).toEqual(["andon_triggered", "andon.triggered"]);
   });
 
   it("leaves a run that is tried again at the step it was claimed at, whatever its worker names", async () => {
@@ -386,8 +471,48 @@ describe("runs created from a push or a topic proposal", () => {
   });
 });
 
+describe("the queue of a push or a topic proposal", () => {
+  const settings = { kind: "resource", maxConcurrency: 7, spendCapMillicents: 500 } as const;
+
+  it("is made when it is missing, and keeps its settings when it is there", async () => {
+    const { deps } = await setup();
+    await run(deps.execRepo.createOrUpdateQueue({ id: "kept", ...settings }));
+    const before = await run(deps.execRepo.getQueue("kept"));
+    vi.setSystemTime(T0 + 5_000);
+    for (const queueId of ["kept", "pushed"]) {
+      await run(deps.queueAndon.pushBatch(queueId, { factoryId: FACTORY, items: [{ title: `push ${queueId}`, payloadJson: "{}" }] }));
+    }
+    for (const queueId of ["kept", "proposed"]) {
+      await run(proposeUniqueTopics(deps.db, queueId, { factoryId: FACTORY, topics: [{ title: `topic ${queueId}`, payloadJson: "{}" }] }));
+    }
+    expect(await run(deps.execRepo.getQueue("kept"))).toEqual(before);
+    for (const queueId of ["pushed", "proposed"]) {
+      expect(await run(deps.execRepo.getQueue(queueId))).toMatchObject({ kind: "intake", status: "active", cwnd: 1, spend_cap_millicents: null });
+    }
+    expect(await run(deps.execRepo.getQueue("pushed"))).toMatchObject({ max_concurrency: 3 });
+  });
+
+  it("is not made by a push that is refused, for its factory or for a run id that is taken", async () => {
+    const { deps, push, runCount } = await setup();
+    await push("r1");
+    const pushTo = (factoryId: string, runId?: string) =>
+      deps.queueAndon.pushBatch("typo", { factoryId, items: [{ title: "new", payloadJson: "{}" }, { ...(runId ? { runId } : {}), title: "t", payloadJson: "{}" }] });
+    expect(await failureOf(pushTo("no-such-factory"))).toMatchObject({ code: "bad_request" });
+    expect(await failureOf(pushTo(FACTORY, "r1"))).toMatchObject({ code: "conflict" });
+    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
+    expect(runCount()).toBe(1);
+  });
+
+  it("is not made by a proposal that is refused", async () => {
+    const { deps } = await setup();
+    const refused = proposeUniqueTopics(deps.db, "typo", { factoryId: "no-such-factory", topics: [{ title: "t", payloadJson: "{}" }] });
+    expect(await failureOf(refused)).toMatchObject({ code: "bad_request" });
+    expect(await run(deps.execRepo.getQueue("typo"))).toBeUndefined();
+  });
+});
+
 describe("completeWorkerRun lease expiry", () => {
-  // @spec INV-DISPATCH-011
+  // @spec INV-DISPATCH-011, INV-DISPATCH-055
   it("refuses a completion at lease_expires_at with conflict, leaves the run running and records its spend once", async () => {
     const { push, claim, complete, row, spendOf } = await setup();
     await push("r1");
@@ -525,6 +650,25 @@ describe("pushing an input that has already run", () => {
   });
 
   // @spec INV-DISPATCH-022
+  it("refuses a new runId that differs from another only in case, in a push, in one batch and for a child run", async () => {
+    const { db, deps, push, runCount } = await setup();
+    const items = (...ids: ReadonlyArray<string>) => ({ factoryId: FACTORY, items: ids.map((runId) => ({ runId, title: runId, payloadJson: "{}" })) });
+    const twin = { code: "conflict", message: 'Run id "film-1" differs from "Film-1" only in case, and a disk may keep the files of both in one folder. Give it another id' };
+    expect(await failureOf(deps.queueAndon.pushBatch("default", items("other", "Film-1", "film-1")))).toMatchObject(twin);
+    expect(runCount()).toBe(0);
+    await push("Film-1");
+    expect(await failureOf(deps.queueAndon.pushBatch("default", items("other", "film-1")))).toMatchObject(twin);
+    await push("parent");
+    const child = { parentStageId: "a", factoryId: FACTORY, runId: "film-1", title: "C", payloadJson: "{}" };
+    expect(await failureOf(deps.queueAndon.spawnChildWorkflow("parent", child))).toMatchObject(twin);
+    expect(runCount()).toBe(2);
+
+    // Two that are there already keep their ids, so each may be pushed again.
+    db.raw.prepare(`UPDATE factory_runs SET id = 'FILM-1' WHERE id = 'parent'`).run();
+    expect(await push("Film-1")).toMatchObject({ duplicateRunIds: ["Film-1"] });
+  });
+
+  // @spec INV-DISPATCH-022
   it("refuses a runId that another arm's run of it has", async () => {
     const { pushRivers, runCount } = await withTwoArms();
     await run(pushRivers("bold", "r1"));
@@ -532,6 +676,20 @@ describe("pushing an input that has already run", () => {
     expect(await run(pushRivers("bold", "r1"))).toMatchObject({ duplicateRunIds: ["r1"] });
     expect(await run(pushRivers(undefined, "r1"))).toMatchObject({ duplicateRunIds: ["r1"] });
     expect(runCount()).toBe(1);
+  });
+
+  // @spec INV-DISPATCH-022
+  // @spec INV-DISPATCH-026
+  it("skips it under a new runId as well, and names the run that has it", async () => {
+    const { pushRivers, row, runCount } = await withTwoArms();
+    await run(pushRivers("bold", "r1"));
+    expect(await run(pushRivers(undefined, "r2"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r1"] });
+    expect(row("r2")).toBeUndefined();
+
+    // Both arms have it: the push that names one of the two is told of that one.
+    await run(pushRivers("calm", "r3"));
+    expect(await run(pushRivers(undefined, "r3"))).toEqual({ enqueued: [], skippedDuplicates: 1, duplicateRunIds: ["r3"] });
+    expect(runCount()).toBe(2);
   });
 
   // @spec INV-DISPATCH-022

@@ -61,7 +61,6 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
   const instrumentation = makeInstrumentation(db, bus);
   const queueAndon = makeQueueAndonService({
     db,
-    execRepo,
     instrumentation,
     bus,
     notifier: makeResendNotifier(resources.resendApiKey),

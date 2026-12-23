@@ -3,10 +3,13 @@ import { cpSync, existsSync, readdirSync, readFileSync, statSync, utimesSync } f
 import { join } from "node:path";
 import { git, parseJson, tempDir, writeFiles } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
 import { runProgram, type RunOptions } from "../machine/machine";
 import { factorifyRemote, makeMachine, pagePnpm, said, type StandInProgram } from "../machine/testing";
+
+// Each test clones checkouts and starts services, which a busy machine takes a while over.
+vi.setConfig({ testTimeout: 30_000 });
 
 const MY_WORK = { name: "my-work", holds: ["factory films"], problems: [] };
 

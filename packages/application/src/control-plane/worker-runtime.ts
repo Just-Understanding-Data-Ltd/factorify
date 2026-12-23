@@ -5,10 +5,12 @@
  * reports for an aborted attempt, which folder a run's steps work in and which operator turn
  * is pending are all decided here.
  */
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
 import { checkPaidCall, type ClaimSpendLimits } from "@domains/spend";
+import { WORKER_LOST } from "@factorify/sdk/protocol";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
@@ -94,6 +96,9 @@ export const leaseRenewalAbort = (reply: {
 }): AttemptAbortReason | undefined =>
   !reply.renewed ? "lease_lost" : reply.cancelRequested === true ? "cancel_requested" : undefined;
 
+/** What a worker that stops says of an attempt it gives back. */
+export const SHUTDOWN_SIGNATURE = "worker_shutdown";
+
 const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: string; readonly errorMessage: string }> = {
   lease_lost: {
     errorSignature: "lease_lost",
@@ -104,20 +109,21 @@ const ABORT_SIGNATURE: Record<AttemptAbortReason, { readonly errorSignature: str
     errorMessage: "Attempt stopped: the run's cancellation was requested",
   },
   shutdown: {
-    errorSignature: "worker_shutdown",
+    errorSignature: SHUTDOWN_SIGNATURE,
     errorMessage: "Attempt aborted after it incurred cost: the worker was stopped",
   },
 };
 
 /**
  * What a failed completion says about the run. "stage": the work itself failed. "aborted": the
- * attempt was stopped from outside (a lost lease, a worker restart, a cancellation).
+ * attempt was stopped from outside (a lost lease, a worker restart, a cancellation), or its workflow
+ * could not go on after a worker was lost.
  * "spend-refused": the operator's spend limits refused a paid call.
  */
 export const completionFailureKind = (errorSignature: string | undefined): "stage" | "aborted" | "spend-refused" =>
   errorSignature?.startsWith(SPEND_REFUSED_PREFIX)
     ? "spend-refused"
-    : Object.values(ABORT_SIGNATURE).some((abort) => abort.errorSignature === errorSignature)
+    : errorSignature === WORKER_LOST || Object.values(ABORT_SIGNATURE).some((abort) => abort.errorSignature === errorSignature)
       ? "aborted"
       : "stage";
 
@@ -182,9 +188,12 @@ export const paidCallRefusal = (
   return refusal && { errorSignature: `${SPEND_REFUSED_PREFIX}${refusal.trippedCap}`, errorMessage: refusal.reason };
 };
 
+/** Where the folders of one control plane's runs are: another one, whose worker is on this host too, may have a run of the same id. */
+export const runFoldersOf = (root: string, controlPlaneUrl: string): string => join(root, createHash("sha256").update(controlPlaneUrl).digest("hex").slice(0, 16));
+
 /**
- * The folder a run's steps work in on this host: <root>/<runId>/stages. Every step and attempt of the
- * run shares it, so a later step finds the files an earlier one wrote. An unsafe run id gets no folder.
+ * The folder a run's steps work in on this host. Every step and attempt of the run shares it, so a
+ * later step finds the files an earlier one wrote. An unsafe run id gets no folder.
  */
-export const runFolderPath = (root: string, runId: string): string | undefined =>
-  isSafeRunId(runId) ? join(root, runId, "stages") : undefined;
+export const runFolderPath = (root: string, { controlPlaneUrl, runId }: { readonly controlPlaneUrl: string; readonly runId: string }): string | undefined =>
+  isSafeRunId(runId) ? join(runFoldersOf(root, controlPlaneUrl), runId, "stages") : undefined;

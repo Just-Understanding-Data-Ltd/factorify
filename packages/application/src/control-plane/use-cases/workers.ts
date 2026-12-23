@@ -21,12 +21,22 @@ export const listWorkers = useCase({
     }),
 });
 
+const nameTaken = (workerId: string) =>
+  new ControlPlaneError({
+    code: "conflict",
+    message: `Another process is running as the worker "${workerId}". Stop that one, or give this one a name of its own with --name or FACTORIFY_WORKER_NAME`,
+  });
+
 export const registerWorker = useCase({
   ...contract.registerWorker,
-  deps: ["workerRegistry", "auditLog", "instrumentation", "bus"],
-  run: (deps, input) =>
+  deps: ["workerRegistry", "auditLog", "instrumentation", "bus", "configStore"],
+  run: (deps, { instanceId, ...input }) =>
     Effect.gen(function* () {
-      yield* deps.workerRegistry.register(input).pipe(Effect.mapError(fromDomainError));
+      const heardSince = new Date(Date.now() - deps.configStore.getConfig().workers.leaseReclaimTtlSec * 1000).toISOString();
+      const registered = yield* deps.workerRegistry
+        .register({ ...input, instance: instanceId === undefined ? undefined : { id: instanceId, heardSince } })
+        .pipe(Effect.mapError(fromDomainError));
+      if (!registered) return yield* nameTaken(input.workerId);
       yield* deps.auditLog.record({
         actor: `worker:${input.workerId}`,
         action: "worker.registered",
@@ -48,9 +58,9 @@ export const registerWorker = useCase({
 export const heartbeatWorker = useCase({
   ...contract.heartbeatWorker,
   deps: ["workerRegistry", "bus"],
-  run: (deps, { workerId, ...input }) =>
+  run: (deps, { workerId, instanceId, ...input }) =>
     Effect.gen(function* () {
-      const registered = yield* deps.workerRegistry.heartbeat(workerId, input).pipe(Effect.mapError(fromDomainError));
+      const registered = yield* deps.workerRegistry.heartbeat(workerId, input, instanceId).pipe(Effect.mapError(fromDomainError));
       if (!registered) {
         return yield* new ControlPlaneError({
           code: "not_found",
@@ -97,9 +107,9 @@ export const drainWorker = useCase({
   ...contract.drainWorker,
   input: Schema.Struct({ ...contract.drainWorker.input.fields, caller: CallerSchema }),
   deps: ["workerRegistry", "auditLog", "instrumentation", "bus"],
-  run: (deps, { workerId, caller }) =>
+  run: (deps, { workerId, instanceId, caller }) =>
     Effect.gen(function* () {
-      const drained = yield* deps.workerRegistry.drain(workerId).pipe(Effect.mapError(fromDomainError));
+      const drained = yield* deps.workerRegistry.drain(workerId, instanceId).pipe(Effect.mapError(fromDomainError));
       if (!drained) {
         return yield* new ControlPlaneError({ code: "not_found", message: `Worker "${workerId}" not found` });
       }
@@ -132,9 +142,10 @@ export const resumeWorker = useCase({
 export const deregisterWorker = useCase({
   ...contract.deregisterWorker,
   deps: ["execRepo", "auditLog", "instrumentation", "bus", "configStore"],
-  run: (deps, { workerId }) =>
+  run: (deps, { workerId, instanceId }) =>
     Effect.gen(function* () {
-      const released = yield* deps.execRepo.deregisterWorker(workerId, deps.configStore.getConfig().retry, new Date());
+      const released = yield* deps.execRepo.deregisterWorker(workerId, deps.configStore.getConfig().retry, new Date(), instanceId);
+      if (!released) return yield* nameTaken(workerId);
       // Each released run's transition and attempt events committed with the release.
       for (const event of released.events) deps.instrumentation.announce(event);
       const res = {
@@ -164,15 +175,17 @@ export const deregisterWorker = useCase({
 export const claimRun = useCase({
   ...contract.claimRun,
   deps: ["execRepo", "instrumentation", "configStore"],
-  run: (deps, { workerId, available, noRoomFor = [] }) =>
+  run: (deps, { workerId, instanceId, available, noRoomFor = [] }) =>
     Effect.gen(function* () {
       const config = deps.configStore.getConfig();
       const { spend, workers } = config;
+      const leaseTtlSec = clampLeaseTtlSec(workers.leaseReclaimTtlSec);
       const { claimed, passedOver } = yield* deps.execRepo.claimNextRun(workerId, {
-        leaseTtlSec: clampLeaseTtlSec(workers.leaseReclaimTtlSec),
+        leaseTtlSec,
         ...claimLimits(config),
         available,
         noRoomFor,
+        instanceId,
         now: new Date(),
       });
       // The worker keeps room for a run that it has let others pass for long.
@@ -180,14 +193,14 @@ export const claimRun = useCase({
       if (!claimed) return { job: null, ...waits };
       // The run_claimed event (attempt and lease TTL) committed with the claim.
       deps.instrumentation.announce(claimed.event);
-      if (!spend.enforced) return { job: claimed.job, ...waits };
+      if (!spend.enforced) return { job: claimed.job, leaseTtlSec, ...waits };
       // The worker checks these before each paid call; only it knows what a call will cost.
       const spendLimits = {
         perRunMaxMillicents: spend.perRunMaxMillicents,
         allowedBilledProviders: spend.allowedBilledProviders,
         runSpentMillicents: claimed.job.cost_millicents,
       };
-      return { job: claimed.job, ...waits, spendLimits };
+      return { job: claimed.job, leaseTtlSec, ...waits, spendLimits };
     }),
 });
 

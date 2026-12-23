@@ -16,6 +16,7 @@ import {
   type Remarks,
   turnedDown,
   type Wait,
+  WORKER_LOST,
   type WorkflowRef,
 } from "./protocol";
 
@@ -60,6 +61,8 @@ export interface MemoryRunOptions {
 export interface MemoryRun {
   /** Take up the run. Whoever held it before has lost its lease, which ends a run that is to be cancelled or has no try left. */
   readonly claim: () => RunJournal;
+  /** The worker that holds the run is stopped on purpose and hands it back, which is no failed try. */
+  readonly handBack: () => void;
   readonly status: () => MemoryRunStatus;
   /** What the run waits for, when its status is "waiting". */
   readonly waitingFor: () => ReadonlyArray<string>;
@@ -90,6 +93,8 @@ const isRefusal = Schema.is(JournalError);
 const refuse = (message: string) => new JournalError({ reason: "refused", message });
 const isTooLarge = (outcome: EntryOutcome): boolean => JSON.stringify(outcome.ok ? outcome.value : outcome.error).length > MAX_ENTRY_VALUE_CHARS;
 
+const isWork = ({ kind, name }: MemoryEntry): boolean => (kind === "step" || kind === "eval") && !isNote(name);
+
 export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
   const { runId = "run-1", maxAttempts = 5, passMark = 80, approvalMode, autoApproveMinScore } = options;
   const entries = new Map<string, MemoryEntry>();
@@ -119,7 +124,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
     entry.finishedSeq = ++seq;
     if (outcome.ok) sentBack.delete(entry.name);
     // What a step only noted is no progress.
-    if ((entry.kind === "step" || entry.kind === "eval") && !isNote(entry.name)) failures = 0;
+    if (isWork(entry)) failures = 0;
   };
   const inOrder = () =>
     [...entries.values()].filter((entry) => entry.finishedSeq !== undefined).sort((a, b) => (a.finishedSeq ?? 0) - (b.finishedSeq ?? 0));
@@ -172,8 +177,15 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
 
   const claim = (): RunJournal => {
     const lost = status === "running";
+    const isLastLost = lost && !cancelling && ++failures >= maxAttempts;
+    const underWay = isLastLost ? [...entries.values()].filter((entry) => entry.attempt === attempt && !entry.outcome && isWork(entry)) : [];
+    for (const entry of underWay) {
+      finish(entry, { ok: false, error: { signature: WORKER_LOST, message: `Its worker went away, and no attempt was left after ${maxAttempts}` } });
+      // The attempt that was lost is a try of whatever comes next.
+      failures = 1;
+    }
     if (lost && cancelling) status = "cancelled";
-    else if (lost && ++failures >= maxAttempts) {
+    else if (isLastLost && underWay.length === 0) {
       status = "failed";
       ended = { ok: false, error: { signature: "max_attempts_exceeded", message: "Its last attempt was lost with its worker" } };
     } else {
@@ -330,6 +342,9 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
 
   return {
     claim,
+    handBack: () => {
+      if (status === "running") status = cancelling ? "cancelled" : "queued";
+    },
     status: () => status,
     waitingFor: () => (status === "waiting" ? waitingFor : []),
     outcome: () => ended,

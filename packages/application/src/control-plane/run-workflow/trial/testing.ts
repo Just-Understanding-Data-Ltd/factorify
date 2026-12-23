@@ -11,6 +11,7 @@ import { registerVerticalPlugin } from "../../plugins";
 import type { ControlPlaneError } from "../../schemas";
 import { resolveApproval } from "../../use-cases/approvals";
 import { cancelRun } from "../../use-cases/run-control";
+import { deregisterWorker } from "../../use-cases/workers";
 import { factory, later, NEVER_SLOWS, ok, reopen, t } from "../testing";
 
 const UnusedSignals = Schema.Struct({ signals: Schema.fromJsonString(Schema.Array(Schema.String)) });
@@ -101,6 +102,7 @@ export const openTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial> =>
     });
     return {
       claim: Effect.orDie(claim),
+      handBack: happens(deregisterWorker.run(t.deps, { workerId: "w1" })),
       status: statusOf("r1"),
       passTime,
       signal: (name, value) => happens(t.send("r1", name, value)),

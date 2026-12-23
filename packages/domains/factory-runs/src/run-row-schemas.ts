@@ -46,6 +46,8 @@ export const FactoryRunRowSchema = Schema.Struct({
   required_capabilities: NullableText,
   /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
   arm_reward: NullableNumber,
+  /** When retention deleted what the run had finished; such a run cannot go on from where it was. */
+  history_pruned_at: NullableText,
 }).annotate({ identifier: "FactoryRunRow" });
 
 export const FactoryEventRowSchema = Schema.Struct({

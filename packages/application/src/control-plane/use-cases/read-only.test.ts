@@ -11,7 +11,7 @@ import type { ControlPlaneDeps } from "../use-case";
 import { answerComparison, openComparison } from "./comparisons";
 import { addBenchmarkCase, createBenchmark, createWebhook, startProviderOAuth, testWebhook } from "./index";
 import { getWorkflowView, saveWorkflowView } from "./factories";
-import { execute, openUseCaseTestDeps } from "./testing";
+import { addQueue, execute, openUseCaseTestDeps } from "./testing";
 
 // INV-DISPATCH-023: a GET reads. Every catalog entry served with GET runs against a database seeded
 // through the write use cases, and no table may change: same row count, same content hash.
@@ -61,7 +61,7 @@ const runEveryGet = async (deps: ControlPlaneDeps, ids: Readonly<Record<string, 
 
 /** What the server does at boot before it serves anything. */
 const boot = (deps: ControlPlaneDeps) =>
-  Effect.runPromise(deps.execRepo.ensureQueue("default", 4));
+  Effect.runPromise(addQueue(deps, "default", 4));
 
 const BASE_IDS = {
   factoryId: "f-read",

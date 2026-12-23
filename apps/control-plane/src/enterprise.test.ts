@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { Claimed, postJson, readJson, testServers } from "./test-http";
@@ -131,10 +131,8 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
       Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) }),
     );
     expect(auditPage.items.length).toBeGreaterThan(0);
-    const deleteAttempt = await Effect.runPromise(
-      srv.db.run("DELETE FROM audit_log WHERE id = ?", [must(auditPage.items[0], "an audit entry").id]).pipe(Effect.result),
-    );
-    expect(deleteAttempt._tag).toBe("Failure");
+    const { id } = must(auditPage.items[0], "an audit entry");
+    expect(() => srv.db.raw.prepare("DELETE FROM audit_log WHERE id = ?").run(id)).toThrow("audit_log");
 
     // Live OpenAPI + HTML Docs endpoints respond 200
     const oapi = await readJson(fetch(`${base}/v1/openapi.json`), Schema.Struct({ openapi: Schema.String }));

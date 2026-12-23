@@ -6,7 +6,7 @@ import { createConfigStore } from "./config-store";
 import { configWarnings, createConfiguredQueues } from "./configured-queues";
 import { createQueue } from "./use-cases/queues";
 import { getConfig } from "./use-cases/studio";
-import { openUseCaseTestDeps } from "./use-cases/testing";
+import { addQueue, openUseCaseTestDeps } from "./use-cases/testing";
 
 const open = async (...lines: ReadonlyArray<string>) => {
   const path = join(tempDir(), "config.toml");
@@ -37,7 +37,7 @@ it("creates the queues of config.toml that are not there yet, as they are writte
 // The database decides what a queue may do, so editing its block in config.toml changed nothing and nobody was told.
 it("says when a queue does something else than its block in config.toml says, and what changes it", async () => {
   const { path, deps, messages, close } = await open("[[queues]]", 'id = "default"', "max_concurrency = 5", 'max = "x"', "spend_cap_millicents = 100");
-  await run(deps.execRepo.ensureQueue("default", 4));
+  await run(addQueue(deps, "default", 4));
   await run(createConfiguredQueues(deps));
   expect(await run(deps.execRepo.getQueue("default"))).toMatchObject({ max_concurrency: 4, spend_cap_millicents: null });
   expect(await messages()).toEqual([

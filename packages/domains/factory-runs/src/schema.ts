@@ -325,6 +325,8 @@ export const factoryRuns = sqliteTable(
     required_capabilities: text("required_capabilities"),
     /** What the run counts for its arm, from 0 to 1; null while it is no trial of it. */
     arm_reward: real("arm_reward"),
+    /** When retention deleted what the run had finished; such a run cannot go on from where it was. */
+    history_pruned_at: text("history_pruned_at"),
   },
   (t) => [
     index("idx_runs_queue_status").on(t.queue_id, t.status),

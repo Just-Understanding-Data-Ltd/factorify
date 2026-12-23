@@ -40,6 +40,8 @@ pnpm factorify cp queues.push --queueId default \
   --json '{"factoryId":"notes","items":[{"title":"Tides","payloadJson":"{\"topic\":\"tides\"}"}]}'
 ```
 
+Runs of one queue go in order of priority and then of age, whichever factory they are of. Give a large batch a queue of its own, or push it with low priority, so that it does not hold up other work.
+
 ## Steps
 
 ```ts
@@ -358,6 +360,8 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 - **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. An agent fails for now when its service is away or has no room, when its program crashed, and when it ran out of time. When a key pays for the agent, only a service that is away or has no room is tried again, and not one that stopped in the middle of its answer: the key would pay twice. An answer that cannot be stored, because the control plane is away for over a minute, is asked for again too. The step is tried again later, 5 times by default.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
 
+A step whose worker is killed or goes away under it is tried again as well, and counts as a try. After the last one it is a `StepFailed` with the signature `worker_lost`. A worker that you stop or update uses up no try.
+
 `signature` names the kind of failure, such as `voice_quota`. Leave ids and times out of it: when one keeps coming back you get an alert, and the queue runs one at a time until a run passes. You can run a failed run again, and its finished steps keep their values.
 
 ## Changing a workflow
@@ -371,6 +375,8 @@ defineFactory({ id: "notes", workflow: noteV2, previousWorkflows: [noteV1] /* ..
 When a run under way meets changed code without a new version, it goes on as well as it can. A renamed step is done, and paid for, again. The run's page and `pnpm factorify diagnose <run>` then say which step was started and which finished one was left out.
 
 To know before you deploy, give `replayRun` of `@factorify/sdk/testing` the changed workflow, a run's `input` and its `entries` (`pnpm factorify cp runs.entries --runId <run>`). It carries nothing out, and answers whether they still fit.
+
+`factorify diagnose` names a version that waiting runs still need and no worker has, and `factorify update` names it before it restarts anything.
 
 ## Testing without a server
 

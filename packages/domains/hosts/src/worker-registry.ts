@@ -3,7 +3,7 @@
  * short rolling history, draining and removal. Claiming and lease reclaim run inside the caller's
  * transaction on factory_runs and use the free functions here for the worker side.
  */
-import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { Data, Effect, Option, Schema } from "effect";
 import { countOf, decodeStrings, newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
 import { workerHeartbeats, workers } from "./schema";
@@ -23,6 +23,8 @@ export interface WorkerRegistration {
   readonly workflows?: ReadonlyArray<string> | undefined;
   /** It was already running, and only changed what it offers. */
   readonly refresh?: boolean | undefined;
+  /** The process that registers. Another one keeps the name while it was heard since `heardSince`. */
+  readonly instance?: { readonly id: string; readonly heardSince: string } | undefined;
 }
 
 /** What a worker reports on each heartbeat; an omitted measurement keeps the last one reported. */
@@ -123,6 +125,18 @@ export const removeWorker = (db: ControlPlaneSqlite, workerId: string): void => 
   db.delete(workers).where(eq(workers.worker_id, workerId)).run();
 };
 
+/**
+ * Whether another process than the one that asks registered this worker. Nobody is another one when
+ * either side does not say which process it is: an operator, or an older worker. Joins the caller's transaction.
+ */
+export const registeredByAnother = (db: ControlPlaneSqlite, workerId: string, instanceId: string | undefined): boolean =>
+  instanceId !== undefined &&
+  db
+    .select({ worker_id: workers.worker_id })
+    .from(workers)
+    .where(and(eq(workers.worker_id, workerId), ne(workers.instance_id, instanceId)))
+    .get() !== undefined;
+
 /** Online, unless an operator drained it. */
 const KEEP_DRAINING = sql`CASE WHEN ${workers.status} = 'draining' THEN 'draining' ELSE 'online' END`;
 
@@ -131,9 +145,10 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
   /**
    * Register a worker, or register it again with the new host, name, capabilities, workflows,
    * concurrency and version, keeping its registration time and counters. A worker that starts comes
-   * online; one that was running all along (`refresh`) stays drained when it was.
+   * online; one that was running all along (`refresh`) stays drained when it was. False when another
+   * process has the name, in which case nothing changes (INV-DISPATCH-050).
    */
-  register: (input: WorkerRegistration): Effect.Effect<void, WorkerRegistryError> =>
+  register: ({ instance, ...input }: WorkerRegistration): Effect.Effect<boolean, WorkerRegistryError> =>
     attempt("run", () => {
       const ts = new Date().toISOString();
       const refreshed = {
@@ -145,22 +160,33 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
         max_concurrency: input.maxConcurrency ?? 2,
         version: input.version ?? "1.0.0",
         last_heartbeat_at: ts,
+        instance_id: instance?.id ?? null,
       } as const;
-      db.insert(workers)
+      const free =
+        instance &&
+        or(isNull(workers.instance_id), eq(workers.instance_id, instance.id), eq(workers.status, "offline"), lt(workers.last_heartbeat_at, instance.heardSince));
+      const saved = db
+        .insert(workers)
         .values({ worker_id: input.workerId, ...refreshed, in_flight: 0, cwnd: 1, registered_at: ts })
-        .onConflictDoUpdate({ target: workers.worker_id, set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, load_json: null } })
+        .onConflictDoUpdate({
+          target: workers.worker_id,
+          set: input.refresh ? { ...refreshed, status: KEEP_DRAINING } : { ...refreshed, load_json: null },
+          ...(free ? { setWhere: free } : {}),
+        })
         .run();
+      return Number(saved.changes) > 0;
     }),
 
   /**
    * Record a heartbeat: the worker is online again unless it is draining, its measurements are
-   * updated and a sample joins its rolling history. False when the worker is not registered, in
-   * which case nothing is recorded.
+   * updated and a sample joins its rolling history. False when the worker, or this process of it, is
+   * not registered, in which case nothing is recorded.
    */
-  heartbeat: (workerId: string, beat: WorkerBeat): Effect.Effect<boolean, WorkerRegistryError> =>
+  heartbeat: (workerId: string, beat: WorkerBeat, instanceId?: string): Effect.Effect<boolean, WorkerRegistryError> =>
     attempt("tx", () =>
       db.transaction(
         (tx) => {
+          if (registeredByAnother(tx, workerId, instanceId)) return false;
           const ts = new Date().toISOString();
           const updated = tx
             .update(workers)
@@ -205,11 +231,12 @@ export const makeWorkerRegistry = (db: ControlPlaneSqlite) => ({
       ),
     ),
 
-  /** Stop a worker taking new runs. False when it is not registered. */
-  drain: (workerId: string): Effect.Effect<boolean, WorkerRegistryError> =>
+  /** Stop a worker taking new runs. False when it, or this process of it, is not registered. */
+  drain: (workerId: string, instanceId?: string): Effect.Effect<boolean, WorkerRegistryError> =>
     attempt(
       "run",
       () =>
+        !registeredByAnother(db, workerId, instanceId) &&
         Number(
           db
             .update(workers)

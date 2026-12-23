@@ -22,7 +22,7 @@ export class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("Wo
 }) {}
 
 /** Every worker can do these without being told to. The control plane has runs of them only when it is set to. */
-const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
+export const BUILT_IN_WORKFLOWS: ReadonlyArray<AnyWorkflow> = [improveInstructions];
 
 /** What a worker takes when nobody says: steps ask for these by name in `needs`. */
 const DEFAULT_QUEUES: WorkerQueueSettings = { "gpu:heavy": 1, "gpu:light": 2, render: 3, "agent-bridge": 4 };

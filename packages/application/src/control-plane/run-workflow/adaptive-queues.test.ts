@@ -304,6 +304,19 @@ it("keeps the limit within a maximum that is changed, and looks for the new room
   expect(queue().cwnd).toBe(9);
 })));
 
+// @spec INV-DISPATCH-032, INV-DISPATCH-037
+it("runs one at a time while the queue fails the same way, under the least it is set to, and leaves that limit alone", () => Effect.runPromise(Effect.gen(function* () {
+  t.db.raw.exec(`UPDATE queues SET min_concurrency = 2`);
+  setLimit(2);
+  yield* pushMany(8);
+  for (let n = 0; n < 3; n += 1) yield* (yield* t.take(`r${n + 1}`)).finish(failed("answer_does_not_fit"));
+  const alone = yield* takeAll;
+  expect(alone).toHaveLength(1);
+  expect(queue().cwnd).toBe(2);
+  yield* alone[0]?.finish() ?? Effect.void;
+  expect((yield* takeAll).length).toBeGreaterThanOrEqual(2);
+})));
+
 // @spec INV-DISPATCH-036
 it("does not count a burst that it can answer by running less at once", () => Effect.runPromise(Effect.gen(function* () {
   setLimit(8);
@@ -328,9 +341,14 @@ it("counts runs that fail for good, whatever they failed with", () => Effect.run
   expect(queue().cwnd).toBe(4);
 })));
 
-it("counts a burst of rate limits while the switch is off", () => Effect.runPromise(Effect.gen(function* () {
+// @spec INV-DISPATCH-033, INV-DISPATCH-037
+it("counts a burst of rate limits while the switch is off, and then runs one at a time", () => Effect.runPromise(Effect.gen(function* () {
   live = { ...live, enabled: false };
+  const before = queue();
   yield* pushMany(3);
   for (const run of yield* takeAll) yield* run.retry("write", rateLimited);
   expect(failures()).toEqual({ status: "active", consecutive_failures: 3 });
+  yield* pushMany(3, "next");
+  expect(yield* takeAll).toHaveLength(1);
+  expect(queue()).toEqual(before);
 })));

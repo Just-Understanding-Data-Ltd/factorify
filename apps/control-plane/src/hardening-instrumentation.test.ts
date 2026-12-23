@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
 import { must } from "@factorify/testing/testing";
@@ -107,9 +107,7 @@ describe("Hardening and instrumentation", () => {
     const schemaRes = await readJson(fetch(`${base}/v1/events/schema`), Schema.Struct({ schema: Schema.Json }));
     expect(JSON.stringify(schemaRes.schema)).toContain("run_created");
 
-    const delAttempt = await Effect.runPromise(
-      srv.db.run("DELETE FROM factory_events WHERE event_id = ?", [must(evtLog.events[0], "a logged event").event_id]).pipe(Effect.result),
-    );
-    expect(delAttempt._tag).toBe("Failure");
+    const { event_id } = must(evtLog.events[0], "a logged event");
+    expect(() => srv.db.raw.prepare("DELETE FROM factory_events WHERE event_id = ?").run(event_id)).toThrow("factory_events");
   });
 });

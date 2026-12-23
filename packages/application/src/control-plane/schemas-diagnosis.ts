@@ -50,6 +50,8 @@ export const SystemDiagnosisSchema = Schema.Struct({
   ),
   /** Null when there never was one. */
   lastBackupAt: Schema.NullOr(Schema.String),
+  /** Every workflow, as `name@version`, that a run which is not over needs, and the online workers that have it. Absent from an older control plane. */
+  workflowsInUse: Schema.optionalKey(Schema.Array(Schema.Struct({ workflow: Schema.String, runs: Schema.Number, workers: Schema.Array(Schema.String) }))),
 });
 export type SystemDiagnosis = typeof SystemDiagnosisSchema.Type;
 

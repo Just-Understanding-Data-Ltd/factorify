@@ -82,6 +82,40 @@ describe("factorify worker start, as a process", () => {
     expect((await lab.entry("run_crash", "last")).attempt).toBe(2);
   }, 90_000);
 
+  // @spec INV-DISPATCH-059
+  it("blocked by the code of one workflow, loses all its runs to other workers, until the run that blocks is given up", async () => {
+    const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
+    const dir = tempDir();
+    const [did, go, blocked] = [join(dir, "did"), join(dir, "go"), join(dir, "blocked")];
+    const lab = await openLab(verticals, { config: "[retry]\ninitial_interval_sec = 0\nmax_attempts = 2\n" });
+    await lab.post("/v1/queues", { id: "calm" });
+    await lab.post("/v1/queues/calm/push", { factoryId: "crashes", items: [{ runId: "run_calm", title: "Calm", payloadJson: JSON.stringify({ did, go }) }] });
+    await startWorker(lab.base, verticals, "first");
+    await vi.waitFor(() => expect(linesOf(did)).toHaveLength(3), { timeout: 20_000 });
+    await lab.push("crashes", "run_blocks", { did: blocked, go, blocks: true });
+    const blocks = (times: number) =>
+      vi.waitFor(async () => {
+        expect(linesOf(blocked)).toEqual(["blocks"]);
+        expect(await lab.journal("run_blocks")).toEqual(["blocks: completed"]);
+        expect(await lab.view("run_blocks")).toMatchObject({ status: "running", attempts: times });
+      }, { timeout: 20_000 });
+    await blocks(1);
+    await lab.post("/v1/queues/calm/pause", {});
+    await lab.lapse("run_calm");
+    await lab.lapse("run_blocks");
+    expect([await lab.view("run_calm"), await lab.view("run_blocks")]).toMatchObject([{ status: "queued" }, { status: "queued" }]);
+
+    await startWorker(lab.base, verticals, "second");
+    await blocks(2);
+    await lab.lapse("run_blocks");
+    expect(await lab.view("run_blocks")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
+
+    writeFileSync(go, "");
+    await lab.post("/v1/queues/calm/resume", {});
+    await startWorker(lab.base, verticals, "third");
+    await lab.until("run_calm", "passed");
+  }, 90_000);
+
   it("told to stop by its service manager, hands back its run and ends well", async () => {
     const verticals = fileURLToPath(new URL("./test-verticals", import.meta.url));
     const dir = tempDir();

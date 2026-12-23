@@ -6,6 +6,7 @@ import {
   type AttemptAbortReason,
   leaseRenewalAbort,
   nextRenewDelayMs,
+  runFoldersOf,
   shutdownBudget,
   type WorkerQueue,
   workerQueueText,
@@ -53,6 +54,29 @@ export interface WorkerLoopOptions {
   readonly completeRetryBaseMs?: number;
 }
 
+const isNameTaken = ({ status }: WorkerClientError): boolean => status === 409;
+
+/**
+ * Register, and wait for the name when another process has it. A process that crashed is not heard of
+ * again and loses the name after a while; one that is heard of again is there, so this one gives up.
+ */
+const takeName = ({ client, register, heartbeatIntervalMs }: Pick<WorkerLoopOptions, "client" | "register" | "heartbeatIntervalMs">) =>
+  register.pipe(
+    Effect.catchIf(isNameTaken, (refusal) =>
+      Effect.gen(function* () {
+        const heard = yield* client.lastHeard();
+        yield* Effect.logWarning(`${refusal.message}. Waiting to see whether it is still there`);
+        while (true) {
+          yield* Effect.sleep(heartbeatIntervalMs / 3);
+          const again = yield* client.lastHeard();
+          if (again !== undefined && again !== heard) return yield* refusal;
+          const taken = yield* register.pipe(Effect.as(false), Effect.catchIf(isNameTaken, () => Effect.succeed(true)));
+          if (!taken) return;
+        }
+      }),
+    ),
+  );
+
 export const startWorker = (opts: WorkerLoopOptions) =>
   Effect.gen(function* () {
     const { client, register } = opts;
@@ -79,7 +103,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
 
     let toldUnreachable = false;
     yield* patiently(
-      register.pipe(
+      takeName(opts).pipe(
         Effect.tapError((error) => {
           if (toldUnreachable || !isTransient(error)) return Effect.void;
           toldUnreachable = true;
@@ -94,6 +118,16 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         payload: { hostSlug: opts.hostSlug, queues: opts.queues.map(workerQueueText).join(",") },
       })
       .pipe(Effect.ignore);
+
+    let toldNameTaken = false;
+    /** It was away for so long that its name was given to another process, or its registration was removed. */
+    const registerAgain = register.pipe(
+      Effect.tapError((error) => {
+        if (toldNameTaken || !isNameTaken(error)) return Effect.void;
+        toldNameTaken = true;
+        return Effect.logWarning(`This worker takes no more runs: ${error.message}`);
+      }),
+    );
 
     const sendHeartbeat = () => {
       if (heartbeatRunning) return Effect.void;
@@ -118,7 +152,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         .pipe(
           // Only auto-re-register on HTTP 404 (never un-drain a worker on transient 5xx!), and not when it is
           // this worker that has just deregistered.
-          Effect.catch((err) => (err.status === 404 && !draining ? register : Effect.void)),
+          Effect.catch((err) => (err.status === 404 && !draining ? registerAgain : Effect.void)),
           Effect.ensuring(Effect.sync(() => { heartbeatRunning = false; })),
           Effect.ignore,
         );
@@ -177,9 +211,11 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       let placingTimer: ReturnType<typeof setTimeout> | undefined;
       return Effect.gen(function* () {
         // The run itself holds no room: its steps take their own.
-        const claimed = yield* queues.claimWithRoom((available, noRoomFor) =>
-          client.claim({ available, ...(noRoomFor.length > 0 ? { noRoomFor } : {}) }).pipe(Effect.catch(() => Effect.succeed({ job: null }))),
-        );
+        let askedAt = 0;
+        const claimed = yield* queues.claimWithRoom((available, noRoomFor) => {
+          askedAt = Date.now();
+          return client.claim({ available, ...(noRoomFor.length > 0 ? { noRoomFor } : {}) }).pipe(Effect.catch(() => Effect.succeed({ job: null })));
+        });
         // A claim answered after stop() began starts nothing; deregister releases its lease.
         if (!claimed.job || draining) return;
         gotWork = true;
@@ -194,21 +230,24 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         };
         activeAborts.add(abortAttempt);
 
-        // The first renewal goes out at once so the next one is timed from the TTL actually granted.
+        // The claim is the first grant, and each renewal answered is another.
         let grantedTtlSec: number | undefined;
+        const isGranted = (askedAt: number, ttlSec: number | undefined) => {
+          grantedTtlSec = ttlSec ?? grantedTtlSec;
+          if (!renewing || grantedTtlSec === undefined) return;
+          // A lease that has run out cannot be renewed: another worker may have the run by then.
+          clearTimeout(expiryTimer);
+          expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
+        };
         const renewLease = (): void => {
           const askedAt = Date.now();
           void runPromise(
             client.renewLease(job.id, job.attempts).pipe(
               Effect.tap((r) =>
                 Effect.sync(() => {
-                  grantedTtlSec = r.leaseTtlSec ?? grantedTtlSec;
                   const abortReason = leaseRenewalAbort(r);
-                  if (abortReason !== undefined) return abortAttempt(abortReason);
-                  if (!renewing || grantedTtlSec === undefined) return;
-                  // A lease that has run out cannot be renewed: another worker may have the run by then.
-                  clearTimeout(expiryTimer);
-                  expiryTimer = setTimeout(() => abortAttempt("lease_lost"), askedAt + grantedTtlSec * 1000 - Date.now());
+                  if (abortReason === undefined) isGranted(askedAt, r.leaseTtlSec);
+                  else abortAttempt(abortReason);
                 }),
               ),
               Effect.ignore,
@@ -221,6 +260,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           );
         };
         renewing = true;
+        isGranted(askedAt, claimed.leaseTtlSec);
         renewLease();
 
         const onPlaced = () => {
@@ -309,10 +349,12 @@ export const startWorker = (opts: WorkerLoopOptions) =>
       void runPromise(pollOnce());
     }, opts.pollIntervalMs);
 
-    // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up.
+    // A run's folder is removed once nothing has touched it for a week, so the disk cannot fill up. So is that of a
+    // control plane whose worker has gone from this machine, with all its runs.
+    const swept = [runFoldersOf(DEFAULT_AGENT_WORKSPACE_ROOT, opts.controlPlaneUrl), DEFAULT_AGENT_WORKSPACE_ROOT];
     const sweepScratch = () =>
       runPromise(
-        Effect.sync(() => sweepStaleScratch([DEFAULT_AGENT_WORKSPACE_ROOT], SCRATCH_MAX_AGE_MS, Date.now())).pipe(
+        Effect.sync(() => sweepStaleScratch(swept, SCRATCH_MAX_AGE_MS, Date.now())).pipe(
           Effect.tap((removed) =>
             removed.length > 0 ? Effect.log(`Removed ${removed.length} old run folders`) : Effect.void,
           ),

@@ -22,6 +22,12 @@ export {
   type WorkflowViewTabId,
 } from "@domains/factories/api";
 
+/**
+ * An id that a worker's process makes up when it starts. While that process is there, another one
+ * with the same worker id is refused; without it nothing is refused, as for an operator.
+ */
+export const WorkerInstanceId = Schema.optional(Schema.String);
+
 export const WorkerRegisterInputSchema = Schema.Struct({
   workerId: Schema.String,
   hostSlug: Schema.String,
@@ -33,6 +39,7 @@ export const WorkerRegisterInputSchema = Schema.Struct({
   workflows: Schema.optional(Schema.Array(Schema.String)),
   /** True from a worker that was already running and only changed what it offers: if it was drained, it stays drained. */
   refresh: Schema.optional(Schema.Boolean),
+  instanceId: WorkerInstanceId,
 });
 
 export const WorkerHeartbeatInputSchema = Schema.Struct({
@@ -43,6 +50,7 @@ export const WorkerHeartbeatInputSchema = Schema.Struct({
   diskFreeGb: Schema.optional(Schema.Number),
   /** Its worker queues, and how busy its processor and GPU are; absent from an older worker. */
   load: Schema.optional(WorkerLoadSchema),
+  instanceId: WorkerInstanceId,
 });
 
 /** Which of the worker's registered capabilities it has room for now; all of them when absent. It can only narrow them. */
@@ -53,6 +61,7 @@ export const WorkerClaimInputSchema = Schema.Struct({
   available: AvailableCapabilities,
   /** Sets of capabilities that it has room for one by one but not together: it is given no run whose next step needs all of one of them. */
   noRoomFor: Schema.optional(Schema.Array(Schema.Array(Schema.String))),
+  instanceId: WorkerInstanceId,
 });
 
 export const WorkerCompleteInputSchema = Schema.Struct({

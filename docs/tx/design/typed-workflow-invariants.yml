@@ -112,7 +112,7 @@ invariants:
     subsystem: retries
     test_ref: packages/sdk/src/engine.test.ts
   - id: INV-WF-010
-    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished a step or an eval, or was last resumed by an operator, whichever came later. A step's note shall not count as a finished step, and neither shall a review, a timer, a signal or a child run. An attempt that ended in any other way, such as by waiting or by moving to another worker, shall not count."
+    rule: "The retry limit shall count only failed and timed-out attempts since the run last finished a step or an eval, or was last resumed by an operator, whichever came later. A step's note shall not count as a finished step, and neither shall a review, a timer, a signal or a child run. An attempt that ended in any other way, such as by waiting, by moving to another worker or because its worker was stopped (INV-DISPATCH-009), shall not count."
     enforcement: integration_test
     subsystem: retries
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts
@@ -257,7 +257,7 @@ invariants:
     subsystem: engine
     test_ref: packages/sdk/src/order.test.ts
   - id: INV-WF-039
-    rule: "When a worker cannot renew a run's lease, it shall stop the run once the time it was last granted has passed, with every program the run started."
+    rule: "When a worker cannot renew a run's lease, it shall stop the run, with every program the run started, once the time it was last granted has passed: by the claim, which says how long the lease is, or by a renewal, and counted from when the worker asked."
     enforcement: integration_test
     subsystem: leases
     test_ref: packages/worker/src/worker-loop.test.ts

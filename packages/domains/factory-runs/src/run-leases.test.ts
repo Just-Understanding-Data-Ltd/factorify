@@ -71,7 +71,7 @@ describe("releasing runs", () => {
     const { db, raw, find } = setup({ id: "again" }, { id: "spent", attempts: 2 }, { id: "stopped", attempts: 2 }, { id: "other", leased_by_worker: "w2" }, { id: "waits", status: "waiting-human-review" });
     await run(requestRunCancel(db, { runId: "stopped", actor: "jo", reason: "wrong brief", at: at(1).toISOString() }));
 
-    const released = releaseRuns(db, { held: { by: "w1" }, kind: "release", actor: "worker:w1", retry, now: at(10) });
+    const released = releaseRuns(db, { held: { by: "w1" }, kind: "reclaim", actor: "system:reaper", retry, now: at(10) });
     expect(released).toMatchObject({ requeued: 1, deadLettered: 1, cancelled: 1 });
     expect(released.events.map(({ runId, eventType }) => [runId, eventType])).toEqual([
       ["again", "run_transitioned"],
@@ -93,8 +93,20 @@ describe("releasing runs", () => {
     expect(attemptsOf(raw, "spent")[1]).toMatchObject({ attempt: 2, status: "timed_out", output_json: '{"outcome":"dead_lettered"}' });
     expect(attemptsOf(raw, "stopped")[1]).toMatchObject({ attempt: 2, status: "cancelled", output_json: '{"outcome":"cancelled"}' });
     expect(eventsOf(raw, "stopped")).toContainEqual(
-      expect.objectContaining({ type: "run_cancelled", actor: "worker:w1", kind: "release", reason: "cancel_requested", requestedBy: "jo", requestReason: "wrong brief" }),
+      expect.objectContaining({ type: "run_cancelled", actor: "system:reaper", kind: "reclaim", reason: "cancel_requested", requestedBy: "jo", requestReason: "wrong brief" }),
     );
+  });
+
+  // @spec INV-DISPATCH-003
+  // @spec INV-DISPATCH-009
+  it("queues the runs of a worker that stops at once, whatever number of tries they have used", async () => {
+    const { db, raw, find } = setup({ id: "spent", attempts: 2 }, { id: "stopped" });
+    await run(requestRunCancel(db, { runId: "stopped", actor: "jo", at: at(1).toISOString() }));
+    const released = releaseRuns(db, { held: { by: "w1" }, kind: "release", actor: "worker:w1", retry, now: at(10) });
+    expect(released).toMatchObject({ requeued: 1, deadLettered: 0, cancelled: 1 });
+    expect(find("spent")).toMatchObject({ status: "queued", not_before: null, leased_by_worker: null });
+    expect(attemptsOf(raw, "spent")[1]).toMatchObject({ attempt: 2, status: "cancelled", output_json: '{"outcome":"released"}' });
+    expect(find("stopped")).toMatchObject({ status: "cancelled" });
   });
 
   it("takes the runs whose lease has expired at an instant, that instant included, and none without a lease", () => {

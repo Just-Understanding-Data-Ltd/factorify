@@ -1,9 +1,9 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
-import { holdsRunLease, requestRunCancel, retryDelaySec } from "@domains/factory-runs";
+import { attemptsUsed, holdsRunLease, requestRunCancel, retryDelaySec } from "@domains/factory-runs";
 import { must, run } from "@factorify/testing/testing";
-import { openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
+import { addQueue, openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { queueRules } from "../queue-limit";
 import { claimRun } from "../use-cases/workers";
 
@@ -37,7 +37,7 @@ const AttemptEvent = Schema.Struct({ worker_id: Schema.NullOr(Schema.String), pa
 const setup = async () => {
   const testDeps = await run(openUseCaseTestDeps());
   const { db, deps } = testDeps;
-  await run(deps.execRepo.ensureQueue("default", 64));
+  await run(addQueue(deps, "default", 64));
   db.raw
     .prepare(
       `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
@@ -53,13 +53,13 @@ const register = (t: UseCaseTestDeps, workerId: string, capabilities: ReadonlyAr
 const addRun = (
   t: UseCaseTestDeps,
   id: string,
-  options: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string } = {},
+  options: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string; readonly priority?: string } = {},
 ): void => {
   t.db.raw
     .prepare(
       `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         required_capabilities, created_at, updated_at)
-       VALUES (?, 'f1', ?, ?, ?, '{"workflow":{"name":"film","version":1}}', 'queued', '', ?, ?, ?)`,
+         required_capabilities, created_at, updated_at, priority)
+       VALUES (?, 'f1', ?, ?, ?, '{"workflow":{"name":"film","version":1}}', 'queued', '', ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -69,6 +69,7 @@ const addRun = (
       options.needs ? JSON.stringify(options.needs) : null,
       options.createdAt ?? "2026-12-21T09:00:00.000Z",
       options.createdAt ?? "2026-12-21T09:00:00.000Z",
+      options.priority ?? "normal",
     );
 };
 
@@ -146,6 +147,25 @@ describe("lease renewal", () => {
   });
 });
 
+describe("claim order", () => {
+  it("takes high priority first, then normal, then any other, and the oldest of each, whatever queue they are on", async () => {
+    const t = await setup();
+    await register(t, "w1", [], 6);
+    await run(addQueue(t.deps, "other", 64));
+    addRun(t, "low_old", { priority: "low", createdAt: "2026-12-21T01:00:00.000Z" });
+    addRun(t, "odd", { priority: "someday", queue: "other", createdAt: "2026-12-21T02:00:00.000Z" });
+    addRun(t, "normal_new", { createdAt: "2026-12-21T05:00:00.000Z" });
+    addRun(t, "normal_old", { queue: "other", createdAt: "2026-12-21T04:00:00.000Z" });
+    addRun(t, "high_new", { priority: "high", queue: "other", createdAt: "2026-12-21T07:00:00.000Z" });
+    addRun(t, "high_old", { priority: "high", createdAt: "2026-12-21T06:00:00.000Z" });
+
+    const order: Array<string | undefined> = [];
+    for (let i = 0; i < 6; i += 1) order.push((await claim(t, "w1"))?.id);
+    expect(order).toEqual(["high_old", "high_new", "normal_old", "normal_new", "low_old", "odd"]);
+    t.db.raw.close();
+  });
+});
+
 describe("claim filters", () => {
   // @spec INV-DISPATCH-006
   it("never leases a run that needs a capability the worker did not register, and takes the next run", async () => {
@@ -189,7 +209,7 @@ describe("claim filters", () => {
     t.db.raw.close();
   });
 
-  // @spec INV-DISPATCH-007
+  // @spec INV-DISPATCH-053
   it("leases nothing to a worker that is draining or offline, or was never registered", async () => {
     const t = await setup();
     await register(t, "w1");
@@ -254,8 +274,8 @@ describe("claim filters", () => {
   it("skips a queue already running max_concurrency runs and leases from the next eligible queue", async () => {
     const t = await setup();
     await register(t, "w1");
-    await run(t.deps.execRepo.ensureQueue("q-one", 1));
-    await run(t.deps.execRepo.ensureQueue("q-two", 2));
+    await run(addQueue(t.deps, "q-one", 1));
+    await run(addQueue(t.deps, "q-two", 2));
     addRun(t, "run_one_a", { queue: "q-one", createdAt: "2026-12-21T06:00:00.000Z" });
     addRun(t, "run_one_b", { queue: "q-one", createdAt: "2026-12-21T07:00:00.000Z" });
     addRun(t, "run_two_a", { queue: "q-two", createdAt: "2026-12-21T08:00:00.000Z" });
@@ -317,6 +337,7 @@ describe("why a queued run is not claimed", () => {
   // @spec INV-DISPATCH-006
   // @spec INV-DISPATCH-007
   // @spec INV-DISPATCH-008
+  // @spec INV-DISPATCH-056
   it.each([
     ["nothing", () => {}, {}, true],
     ["its retry is not due", (t) => set(t, `UPDATE factory_runs SET not_before = '${at(30).toISOString()}'`), { retryAt: at(30).toISOString() }, false],
@@ -420,10 +441,32 @@ describe("retry backoff", () => {
     expect(second?.attempts).toBe(2);
     expect(lease(t, "run_a").not_before).toBeNull();
 
-    // A deregistration is a lost lease too: attempt 2 waits 60 s.
-    const released = await run(t.deps.execRepo.deregisterWorker("w1", retry, at(130)));
-    expect(released).toMatchObject({ requeued: 1, deadLettered: 0 });
-    expect(lease(t, "run_a").not_before).toBe(at(190).toISOString());
+    // The second loss waits twice as long.
+    await reclaim(t, at(212));
+    expect(lease(t, "run_a").not_before).toBe(at(272).toISOString());
+    t.db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-009
+  // @spec INV-WF-010
+  it("queues a run at once when its worker deregisters, however often, and counts none of those attempts", async () => {
+    const t = await setup();
+    addRun(t, "run_a");
+    const stops = 2 * retry.maxAttempts;
+    for (let stop = 1; stop <= stops; stop += 1) {
+      await register(t, "w1");
+      expect((await claim(t, "w1", at(stop)))?.attempts).toBe(stop);
+      expect(await run(t.deps.execRepo.deregisterWorker("w1", retry, at(stop)))).toMatchObject({ requeued: 1, deadLettered: 0 });
+      expect(lease(t, "run_a")).toMatchObject({ status: "queued", not_before: null, leased_by_worker: null });
+    }
+    expect(attemptsUsed(t.db.orm, "run_a")).toBe(0);
+    // It still has every try there is for a worker that goes away without a word.
+    await register(t, "w1");
+    await loseLeases(t, retry.maxAttempts - 1);
+    expect(lease(t, "run_a")).toMatchObject({ status: "queued", attempts: stops + retry.maxAttempts - 1 });
+    await claim(t, "w1", at(9000));
+    await reclaim(t, at(9091));
+    expect(lease(t, "run_a")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
     t.db.raw.close();
   });
 
@@ -463,19 +506,18 @@ describe("attempt records", () => {
     // Expiry: attempt 1 closes timed_out, the run is requeued.
     await reclaim(t, at(91));
     await claim(t, "w2", at(200));
-    // Deregistration: attempt 2 closes timed_out too.
+    // Deregistration: attempt 2 is released, and the run is queued again at once.
     await run(t.deps.execRepo.deregisterWorker("w2", retry, at(210)));
-    t.db.raw.prepare(`UPDATE factory_runs SET not_before = NULL WHERE id = 'run_a'`).run();
     await claim(t, "w1", at(220));
 
     expect(attemptRecords(t, "run_a").map((r) => [r.attempt, r.status, r.worker_id, r.output_json])).toEqual([
       [1, "timed_out", "w1", '{"outcome":"requeued"}'],
-      [2, "timed_out", "w2", '{"outcome":"requeued"}'],
+      [2, "cancelled", "w2", '{"outcome":"released"}'],
       [3, "running", "w1", null],
     ]);
     expect(attemptEvents(t, "run_a")).toEqual([
       { workerId: "w1", attempt: 1, previousWorkerId: "w1", outcome: "requeued" },
-      { workerId: "w2", attempt: 2, previousWorkerId: "w2", outcome: "requeued" },
+      { workerId: "w2", attempt: 2, previousWorkerId: "w2", outcome: "released" },
     ]);
 
     // Completion closes the attempt with its verdict, in the completion's transaction.
@@ -539,27 +581,22 @@ describe("cancel requests on a released lease", () => {
     await register(t, "w1");
     await register(t, "w2");
     addRun(t, "run_expired");
-    addRun(t, "run_last", { createdAt: "2026-12-21T09:10:00.000Z" });
     addRun(t, "run_dereg", { createdAt: "2026-12-21T09:20:00.000Z" });
-    // run_last is on its last attempt: a plain lease loss would dead-letter it.
-    t.db.raw.prepare(`UPDATE factory_runs SET attempts = 4 WHERE id = 'run_last'`).run();
     expect((await claim(t, "w1"))?.id).toBe("run_expired");
-    expect((await claim(t, "w1"))?.id).toBe("run_last");
     expect((await claim(t, "w2"))?.id).toBe("run_dereg");
-    for (const runId of ["run_expired", "run_last", "run_dereg"]) {
+    for (const runId of ["run_expired", "run_dereg"]) {
       const out = await run(requestRunCancel(t.db.orm, { runId, actor: "operator:jo", reason: "wrong brief", at: at(10).toISOString() }));
       expect(out.status).toBe("cancel_requested");
     }
 
-    // The workers vanish: w2 deregisters, then the reaper finds the other two leases expired.
+    // The workers vanish: w2 deregisters, then the reaper finds the other lease expired.
     const released = await run(t.deps.execRepo.deregisterWorker("w2", retry, at(20)));
     expect(released).toMatchObject({ requeued: 0, deadLettered: 0, cancelled: 1 });
     const reclaimed = await reclaim(t, at(91));
-    expect(reclaimed).toMatchObject({ reclaimedRuns: 0, deadLetteredRuns: 0, cancelledRuns: 2 });
+    expect(reclaimed).toMatchObject({ reclaimedRuns: 0, deadLetteredRuns: 0, cancelledRuns: 1 });
 
     for (const [runId, kind, actor, attempt, worker] of [
       ["run_expired", "reclaim", "system:reaper", 1, "w1"],
-      ["run_last", "reclaim", "system:reaper", 5, "w1"],
       ["run_dereg", "release", "worker:w2", 1, "w2"],
     ] as const) {
       expect(lease(t, runId), runId).toMatchObject({ status: "cancelled", leased_by_worker: null, lease_expires_at: null, not_before: null });
@@ -573,6 +610,20 @@ describe("cancel requests on a released lease", () => {
     }
     // Nothing was put back on the queue: no worker can claim the cancelled runs.
     expect(await claim(t, "w1", at(3600))).toBeNull();
+    t.db.raw.close();
+  });
+
+  // @spec INV-DISPATCH-004
+  it("ends a run that is asked to cancel cancelled also when its last attempt loses the lease", async () => {
+    const t = await setup();
+    await register(t, "w1");
+    addRun(t, "run_a");
+    await loseLeases(t, retry.maxAttempts - 1);
+    await claim(t, "w1", at(9000));
+    await run(requestRunCancel(t.db.orm, { runId: "run_a", actor: "operator:jo", at: at(9010).toISOString() }));
+    await reclaim(t, at(9091));
+    expect(lease(t, "run_a")).toMatchObject({ status: "cancelled", attempts: retry.maxAttempts, last_error: null });
+    expect(attemptRecords(t, "run_a").at(-1)).toMatchObject({ status: "cancelled", output_json: '{"outcome":"cancelled"}' });
     t.db.raw.close();
   });
 

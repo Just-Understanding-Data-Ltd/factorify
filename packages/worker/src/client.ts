@@ -79,6 +79,11 @@ const listInstances = {
     ),
   }),
 };
+/** Only when each worker was last heard of, for the same reason. */
+const listLastHeard = {
+  ...workers.listWorkers,
+  output: Schema.Struct({ workers: Schema.Array(workers.listWorkers.output.fields.workers.value.mapFields(Struct.pick(["worker_id", "last_heartbeat_at"]))) }),
+};
 export type ProviderInstance = AnswerOf<typeof listInstances>["providers"][number];
 export type ProviderInstanceRef = NonNullable<AnswerOf<typeof providers.pollOAuthFlows>["instances"]>[number];
 
@@ -104,7 +109,7 @@ const decoded =
     );
 
 /** What a call takes besides what the client fills in. */
-type InputOf<C extends UseCaseContract, Filled extends string = "workerId"> = Omit<C["input"]["Encoded"], Filled>;
+type InputOf<C extends UseCaseContract, Filled extends string = "workerId" | "instanceId"> = Omit<C["input"]["Encoded"], Filled>;
 
 export const makeControlPlaneClient = (cfg: {
   readonly baseUrl: string;
@@ -112,6 +117,8 @@ export const makeControlPlaneClient = (cfg: {
   readonly workerId: string;
 }) => {
   const { workerId } = cfg;
+  /** With it the control plane tells this process from another one that was given the same name. */
+  const instanceId = randomUUID();
   const headers: Readonly<Record<string, string>> = cfg.bearerToken ? { authorization: `Bearer ${cfg.bearerToken}` } : {};
   // Looked up at each call: tests replace the global fetch.
   const catalog = makeCatalogClient({ baseUrl: cfg.baseUrl, headers, fetch: (url, init) => fetch(url, init) });
@@ -154,15 +161,22 @@ export const makeControlPlaneClient = (cfg: {
   };
 
   return {
-    register: (worker: InputOf<typeof workers.registerWorker>) => send(workers.registerWorker, { workerId, ...worker }),
+    /** The control plane this asks. */
+    baseUrl: cfg.baseUrl,
 
-    heartbeat: (beat: InputOf<typeof workers.heartbeatWorker>) => send(workers.heartbeatWorker, { workerId, ...beat }),
+    register: (worker: InputOf<typeof workers.registerWorker>) => send(workers.registerWorker, { workerId, instanceId, ...worker }),
+
+    /** When the control plane last heard of a worker of this name; undefined when it knows none. */
+    lastHeard: () =>
+      Effect.map(ask(listLastHeard, {}), (listed) => listed.workers.find(({ worker_id }) => worker_id === workerId)?.last_heartbeat_at),
+
+    heartbeat: (beat: InputOf<typeof workers.heartbeatWorker>) => send(workers.heartbeatWorker, { workerId, instanceId, ...beat }),
 
     renewLease: (runId: string, attempt: number) => ask(workers.renewWorkerLease, { workerId, runId, attempt }),
 
     /** The control plane leases by the capabilities this worker registered; `available` narrows them to those with room. */
     claim: (room: { readonly available: ReadonlyArray<string>; readonly noRoomFor?: ReadonlyArray<ReadonlyArray<string>> }) =>
-      ask(workers.claimRun, { workerId, ...room }),
+      ask(workers.claimRun, { workerId, instanceId, ...room }),
 
     openRun: (run: OpenRunInput) => ask(workers.openRun, { workerId, ...run }, JOURNAL_TIMEOUT_MS),
     startStep: (step: StartStepInput) => ask(workers.startStep, { workerId, ...step }, JOURNAL_TIMEOUT_MS),
@@ -208,9 +222,9 @@ export const makeControlPlaneClient = (cfg: {
     /** Report how an attempt ended that the journal could not end, or what a stopped step had spent. */
     complete: (attempt: InputOf<typeof workers.completeStage>) => send(workers.completeStage, { workerId, ...attempt }),
 
-    drain: (timeoutMs: number) => send(workers.drainWorker, { workerId }, timeoutMs),
+    drain: (timeoutMs: number) => send(workers.drainWorker, { workerId, instanceId }, timeoutMs),
 
-    deregister: (timeoutMs: number) => send(workers.deregisterWorker, { workerId }, timeoutMs),
+    deregister: (timeoutMs: number) => send(workers.deregisterWorker, { workerId, instanceId }, timeoutMs),
 
     /** This and the two below are refused once another attempt holds the run, for a caller that names its own attempt. */
     upsertSession: (session: SessionUpsertInput) => send(sessions.upsertSession, { workerId, ...session }),

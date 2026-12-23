@@ -71,6 +71,10 @@ export const liveEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArra
 export const countLiveEntries = (db: ControlPlaneSqlite, runId: string): number =>
   db.select({ n: count() }).from(workflowJournal).where(liveOf(runId)).get()?.n ?? 0;
 
+/** The steps that an attempt has started and not finished. One that an earlier attempt left behind waits until this one gets to it. */
+export const stepsUnderWay = (db: ControlPlaneSqlite, { runId, attempt }: { readonly runId: string; readonly attempt: number }): ReadonlyArray<RunEntryRow> =>
+  liveEntries(db, runId).filter((entry) => entry.status === "running" && entry.attempt === attempt && !isNote(entry.activity_name));
+
 /** The finished entries among `entries`, in the order they finished. */
 export const finishedEntries = (
   entries: ReadonlyArray<RunEntryRow>,

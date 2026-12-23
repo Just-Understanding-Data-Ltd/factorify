@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { drizzle, type NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { describeSqliteFailure } from "@factorify/runtime";
 import { ControlPlaneError } from "../schemas";
 import { SCHEMA_VERSION } from "./migrations";
@@ -13,21 +13,6 @@ export interface SqliteDb {
   /** The same connection through Drizzle, for domain services that own control-plane tables. */
   readonly orm: NodeSQLiteDatabase;
   readonly exec: (sql: string) => Effect.Effect<void, ControlPlaneError>;
-  readonly run: (
-    sql: string,
-    params?: ReadonlyArray<SQLInputValue>,
-  ) => Effect.Effect<{ readonly changes: number }, ControlPlaneError>;
-  /** The first row, decoded with `row`: only the columns it names come back. */
-  readonly get: <A>(
-    row: Schema.Decoder<A>,
-    sql: string,
-    params?: ReadonlyArray<SQLInputValue>,
-  ) => Effect.Effect<A | undefined, ControlPlaneError>;
-  readonly all: <A>(
-    row: Schema.Decoder<A>,
-    sql: string,
-    params?: ReadonlyArray<SQLInputValue>,
-  ) => Effect.Effect<ReadonlyArray<A>, ControlPlaneError>;
   readonly withImmediateTx: <A>(body: () => A) => Effect.Effect<A, ControlPlaneError>;
   readonly vacuumBackup: (
     destPath: string,
@@ -78,27 +63,6 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
               raw.exec(sql);
             },
             catch: (err) => toDbError("exec", err instanceof Error ? err : String(err)),
-          }),
-        run: (sql, params = []) =>
-          Effect.try({
-            try: () => {
-              const info = raw.prepare(sql).run(...params);
-              return { changes: Number(info.changes) };
-            },
-            catch: (err) => toDbError("run", err instanceof Error ? err : String(err)),
-          }),
-        get: (row, sql, params = []) =>
-          Effect.try({
-            try: () => {
-              const found = raw.prepare(sql).get(...params);
-              return found === undefined ? undefined : Schema.decodeUnknownSync(row)(found);
-            },
-            catch: (err) => toDbError("get", err instanceof Error ? err : String(err)),
-          }),
-        all: (row, sql, params = []) =>
-          Effect.try({
-            try: () => Schema.decodeUnknownSync(Schema.Array(row))(raw.prepare(sql).all(...params)),
-            catch: (err) => toDbError("all", err instanceof Error ? err : String(err)),
           }),
         withImmediateTx: <A>(body: () => A) =>
           Effect.suspend(() => {

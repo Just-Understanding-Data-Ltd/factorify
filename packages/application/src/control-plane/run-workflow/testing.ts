@@ -12,7 +12,7 @@ import { ControlPlaneError } from "../schemas";
 import type { ControlPlaneDeps } from "../use-case";
 import { resolveApproval } from "../use-cases/approvals";
 import { resumeRun } from "../use-cases/runs";
-import { failureCode, fixedConfigStore, openUseCaseTestDeps } from "../use-cases/testing";
+import { addQueue, failureCode, fixedConfigStore, openUseCaseTestDeps } from "../use-cases/testing";
 import { claimRun, registerWorker } from "../use-cases/workers";
 import { sendRunSignal } from "../use-cases/workflow-signals";
 
@@ -83,7 +83,7 @@ const missing = (message: string) => new ControlPlaneError({ code: "not_found", 
 export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyConfig = defaultFactorifyConfig, dbPath?: string) {
   const artifactsRoot = tempDir();
   const { db, deps } = yield* openUseCaseTestDeps(fixedConfigStore(config), { artifactsRoot, ...(dbPath === undefined ? {} : { dbPath }) });
-  yield* deps.execRepo.ensureQueue("default", 8);
+  yield* addQueue(deps, "default", 8);
   yield* registerVerticalPlugin(db, {
     id: "test",
     name: "Test",

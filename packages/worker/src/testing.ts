@@ -93,12 +93,12 @@ export const e2e = () => {
     return folder;
   };
 
-  /** A control plane with these verticals. A `dir` used before is one that starts again on the same database. */
-  const openLab = async (verticalsDir: string, options: { readonly dir?: string; readonly config?: string; readonly r2Config?: typeof fakeR2Config } = {}) => {
+  /** A control plane with these verticals. A `dir` used before is one that starts again on the same database, and a `port` at the same address. */
+  const openLab = async (verticalsDir: string, options: { readonly dir?: string; readonly port?: number; readonly config?: string; readonly r2Config?: typeof fakeR2Config } = {}) => {
     const dir = options.dir ?? tempDir();
     // Tries again at once, not after 30 seconds, unless the test is about that.
     writeFileSync(join(dir, "config.toml"), options.config ?? "[retry]\ninitial_interval_sec = 0\n");
-    const { srv, base, close, sweep, moveFiles } = await boot({ dir, verticalsDir, workerBearerToken: WORKER_TOKEN, ...(options.r2Config ? { r2Config: options.r2Config } : {}) });
+    const { srv, base, close, sweep, moveFiles } = await boot({ dir, verticalsDir, workerBearerToken: WORKER_TOKEN, port: options.port ?? 0, ...(options.r2Config ? { r2Config: options.r2Config } : {}) });
     /** What the control plane does by itself every few seconds: ring timers and take back lapsed leases. */
     const sweeping = Effect.runFork(Effect.repeat(sweep, Schedule.spaced("100 millis")));
     const stopSweeping = () => Effect.runPromise(Fiber.interrupt(sweeping));

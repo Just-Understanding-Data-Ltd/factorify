@@ -1,8 +1,8 @@
 import { OtlpExportSchema, RunMetricSchema, RunSpanSchema } from "@domains/factory-runs/api";
 import { Schema } from "effect";
-import { MetricIngestInputSchema } from "../schemas";
+import { MetricIngestInputSchema, RunFields } from "../schemas";
 import { contract, PageEndFields, QueryCursor, QueryFlag, QueryText, QueryWholeNumber, WRITE } from "./contract";
-import { RunFields, RunIdInput } from "./runs";
+import { RunIdInput } from "./runs";
 
 export const listRuns = contract({
   id: "runs.list",

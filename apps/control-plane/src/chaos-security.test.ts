@@ -120,7 +120,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     await first.close();
     const { srv, base } = await boot({ dir, workerBearerToken: "tok" });
     const longAgo = new Date(Date.now() - 120_000).toISOString();
-    await Effect.runPromise(srv.db.run(`UPDATE workers SET last_heartbeat_at = ?`, [longAgo]));
+    srv.db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(longAgo);
     await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: { ...defaultFactorifyConfig.retry, initialIntervalSec: 0 }, now: new Date() }));
 
     const worker2 = articleWorker(base, "w2", "tok");
@@ -159,7 +159,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
 
     // Force winning worker stale (>90s ago) and trigger reclaim -> run returns to queued!
     const staleTs = new Date(Date.now() - 120_000).toISOString();
-    await Effect.runPromise(srv.db.run(`UPDATE workers SET last_heartbeat_at = ?`, [staleTs]));
+    srv.db.raw.prepare(`UPDATE workers SET last_heartbeat_at = ?`).run(staleTs);
     const reclaimed = await Effect.runPromise(srv.execRepo.reclaimStaleWorkers({ ttlSec: 90, retry: defaultFactorifyConfig.retry, now: new Date() }));
     expect(reclaimed.reclaimedRuns).toBe(1);
     expect(reclaimed.offlineWorkers).toHaveLength(2);
@@ -167,7 +167,7 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
     // Re-register w-beta, drain it, and prove draining worker cannot claim new jobs
     const beta = articleWorker(base, "w-beta", "secret");
     await beta.register();
-    await Effect.runPromise(srv.db.run(`UPDATE factory_runs SET not_before = NULL WHERE id = 'race-1'`));
+    srv.db.raw.exec(`UPDATE factory_runs SET not_before = NULL WHERE id = 'race-1'`);
     await postJson(`${base}/v1/workers/w-beta/drain`, {}, auth);
     expect(await beta.claim()).toBeNull();
 

@@ -17,7 +17,7 @@ import { sweepControlPlane } from "../maintenance";
 import { registerVerticalPlugin } from "../plugins";
 import { receiveRunFile } from "../run-files";
 import { factory, later, ok, openWorkflowTest, T0, type WorkflowTest } from "../run-workflow/testing";
-import { fixedConfigStore, openTestDb } from "../use-cases/testing";
+import { addQueue, fixedConfigStore, openTestDb } from "../use-cases/testing";
 import { importControlPlane, type ImportInput } from "./index";
 import { TABLES } from "./tables";
 
@@ -399,7 +399,7 @@ describe("what has a name", () => {
         factories: [factory("films")],
         arms: [{ id: "arm-films", factoryId: "films", slug: "one", status: "active", configJson: "{}" }],
       });
-      yield* t.deps.execRepo.ensureQueue("films", 2);
+      yield* addQueue(t.deps, "films", 2);
       yield* t.deps.schedules.createSchedule({ id: "nightly", name: "Nightly", factoryId: "films", cronExpr: "0 3 * * *" });
       yield* t.deps.webhooks.createTrigger({ name: "Shop", factoryId: "films" });
     });

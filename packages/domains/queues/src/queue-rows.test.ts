@@ -1,9 +1,11 @@
+import { getTableColumns } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { factoryRuns } from "@domains/factory-runs/schema";
 import { spendEntries } from "@domains/spend/schema";
 import { inTransaction, refuse } from "@factorify/runtime";
 import { rowBuilder } from "@factorify/testing";
 import { failureOf, openTestDb, run } from "@factorify/testing/testing";
+import { QueueSchema } from "./api";
 import { queueRefusal, spentToday } from "./control-plane-queues";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue, findQueue, listQueues, setQueueStatus, upsertQueue } from "./queue-rows";
 import { queues } from "./schema";
@@ -15,6 +17,11 @@ const MIDNIGHT = "2026-06-01T00:00:00.000Z";
 const open = () => openTestDb(queues, factoryRuns, spendEntries).db;
 const aRun = rowBuilder(factoryRuns);
 const anEntry = rowBuilder(spendEntries);
+
+it("declares every column of a queue but the one that nothing reads", () => {
+  const { priority_policy: _unread, ...read } = getTableColumns(queues);
+  expect(Object.keys(QueueSchema.fields).sort()).toEqual(Object.keys(read).sort());
+});
 
 describe("a queue that a run needs", () => {
   it("is made with the same numbers for whoever asks, and only its largest limit can be given", () => {

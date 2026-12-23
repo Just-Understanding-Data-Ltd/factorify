@@ -124,7 +124,7 @@ const setQueueStatus = (
   Effect.gen(function* () {
     const { status, eventType } = QUEUE_TRANSITIONS[action];
     const updated = yield* deps.execRepo.setQueueStatus(queueId, status);
-    if (updated.changes === 0) {
+    if (!updated) {
       return yield* new ControlPlaneError({ code: "not_found", message: `Queue "${queueId}" not found` });
     }
     yield* deps.auditLog.record({

@@ -1,28 +1,24 @@
 /** What keeps a queued run from being claimed, by the rules that the claim itself follows. */
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import type { FactorifyConfig } from "@factorify/config";
-import { attemptsUsed, endedAttempts } from "@domains/factory-runs";
+import { attemptsUsed, endedAttempts, type FactoryRunRow } from "@domains/factory-runs";
 import type { Worker, WorkerLoad } from "@domains/hosts";
-import { decodeStrings, sqliteAttempt } from "@factorify/runtime";
+import { attempt } from "@factorify/runtime";
 import { agentCapability } from "@factorify/sdk/settings";
 import { claimLimits } from "../claim-rules";
 import type { ClaimExplanation } from "../db/execution-repo";
-import type { RunRow } from "../db/rows";
 import { queueRules } from "../queue-limit";
-import { ControlPlaneError } from "../schemas";
 import type { Finding } from "../schemas-diagnosis";
 import type { ControlPlaneDeps } from "../use-case";
 import { counted, duration, errorText, listed, loweredBy, sentence } from "../words";
-import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed } from "./parts";
-
-const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
+import { isDraining, lastHeardFrom, nameOf, NAMED, reachedDailyCap, resumeQueue, spentQueue, START_WORKER, WHY_THEY_FAIL, whySlowed, workflowsOf } from "./parts";
 
 /** The worker queue that a step with this need takes a slot of; a queue for agents takes those of every kind. */
 const queueFor = (load: WorkerLoad | null, need: string) =>
   load?.queues.find(({ name }) => name === need) ??
   (need.startsWith(agentCapability("")) ? load?.queues.find(({ name }) => name === "agent" || name === "agent-bridge") : undefined);
 
-const retry = (deps: Pick<ControlPlaneDeps, "db">, run: RunRow, retryAt: string, config: FactorifyConfig, now: number) =>
+const retry = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow, retryAt: string, config: FactorifyConfig, now: number) =>
   attempt("read the attempts of a run", (): Finding => {
     const last = endedAttempts(deps.db.orm, run.id).at(-1);
     const ended =
@@ -65,7 +61,7 @@ const queue = Effect.fnUntraced(function* (
 });
 
 /** What keeps the workers from it, or nothing when one of them could take it. */
-const workers = (run: RunRow, why: ClaimExplanation, workflow: string, registered: ReadonlyArray<Worker>, now: number): ReadonlyArray<Finding> => {
+const workers = (run: FactoryRunRow, why: ClaimExplanation, workflow: string, registered: ReadonlyArray<Worker>, now: number): ReadonlyArray<Finding> => {
   const each = why.workers.flatMap(({ workerId, stop, lack }) => {
     const worker = registered.find(({ worker_id }) => worker_id === workerId);
     return worker ? [{ worker, name: nameOf(worker), stop, lack }] : [];
@@ -89,7 +85,7 @@ const workers = (run: RunRow, why: ClaimExplanation, workflow: string, registere
       ];
     }
     const offers = each.map(({ name, worker }) => {
-      const has = Option.getOrElse(decodeStrings(worker.workflows_json), () => []);
+      const has = workflowsOf(worker);
       return `${name} has ${has.length === 0 ? "none" : listed(has, NAMED)}`;
     });
     return [
@@ -109,10 +105,19 @@ const workers = (run: RunRow, why: ClaimExplanation, workflow: string, registere
   return kept.includes(undefined) ? [] : kept.flatMap((finding) => finding ?? []);
 };
 
+/** That its last attempt was cut short by a worker that was stopped, which a reader would otherwise take for a failure. */
+const handedBack = (deps: Pick<ControlPlaneDeps, "db">, run: FactoryRunRow) =>
+  attempt("read how the last attempt of a run ended", (): ReadonlyArray<Finding> => {
+    const last = endedAttempts(deps.db.orm, run.id).at(-1);
+    if (last?.outcome !== "released") return [];
+    const step = run.current_stage === "" ? "" : ` at "${run.current_stage}"`;
+    return [{ code: "handed_back", text: `Its worker, ${last.workerId ?? "unknown"}, stopped and gave it back${step}. That does not count as a try.` }];
+  });
+
 /** Everything that keeps a queued run from being claimed now. */
 export const queuedRun = Effect.fnUntraced(function* (
   deps: Pick<ControlPlaneDeps, "db" | "configStore" | "execRepo">,
-  run: RunRow,
+  run: FactoryRunRow,
   registered: ReadonlyArray<Worker>,
   now: number,
 ) {
@@ -130,5 +135,5 @@ export const queuedRun = Effect.fnUntraced(function* (
     ...(why.retryAt === undefined ? [] : [yield* retry(deps, run, why.retryAt, config, now)]),
     ...(why.ahead > 0 ? [{ code: "queued_behind", text: `${counted(why.ahead, "run")} ${why.ahead === 1 ? "is" : "are"} ahead of it.` }] : []),
   ];
-  return findings.length > 0 ? findings : [{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }];
+  return [...(yield* handedBack(deps, run)), ...(findings.length > 0 ? findings : [{ code: "next_in_line", text: "Nothing is in its way: the next worker that asks for work takes it." }])];
 });
