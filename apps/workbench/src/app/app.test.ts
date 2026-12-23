@@ -1,4 +1,3 @@
-import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { expect, it } from "vitest";
 import { App, RouteContent } from "./app";
@@ -13,7 +12,7 @@ import { ReviewQueuePage } from "../features/review/review-queue-page";
 import { SchedulesPage } from "../features/schedules/schedules-page";
 import { WorkflowDetailPage } from "../features/runs/workflow-detail-page";
 import { WorkflowsPage } from "../features/runs/workflows-page";
-import { RefreshTagsCommand } from "../lib/queries";
+import { refresh } from "../lib/queries";
 import { navigatePush, WorkbenchRoute, type WorkbenchRouteValue } from "../lib/routes";
 
 const shown = (route: WorkbenchRouteValue) => expect(HtmlScene.start(RouteContent, { route }).root);
@@ -68,10 +67,10 @@ it("counts the reviews that wait beside the queue, which opens on them", () => {
 it("reads everything again once the event stream is back, and nothing when it first connects", () => {
   const first = HtmlScene.start(App, { route: WorkbenchRoute.Providers() }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "SseConnected" });
   expect(first.pending).toEqual([]);
-  first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(RefreshTagsCommand.make({ scope: "all" }).pipe(Command.asNoop));
+  first.subscription("workbench/SseEvents", { _tag: "SseConnected" }).expectHas(refresh("all"));
 });
 
 it("reads again what the control plane's events made stale", () => {
   HtmlScene.start(App, { route: WorkbenchRoute.Providers() }).keepPending("approvals").subscription("workbench/SseEvents", { _tag: "Stale", scope: "annotate" })
-    .expectHas(RefreshTagsCommand.make({ scope: "annotate" }).pipe(Command.asNoop));
+    .expectHas(refresh("annotate"));
 });

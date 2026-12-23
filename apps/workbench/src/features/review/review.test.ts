@@ -8,17 +8,15 @@ import { describe, expect, it } from "vitest";
 import { ReviewSettingsForm, ReviewSettingsFormEvents } from "./components/review-settings-form";
 import { RunReview, RunReviewEvents } from "./components/run-review";
 import { toast, ToastProvider } from "../../components/ui/sonner";
-import { WorkbenchApiError } from "../../lib/errors";
 import type { RunsPageData } from "../../lib/types";
 import { reviewPages } from "./review-pages";
 import { ReviewQueuePage } from "./review-queue-page";
 import { ResetReviewSettingsCommand, SaveReviewSettingsCommand, SubmitReviewCommand } from "./queries";
 import { navigatePush, navigateReplace, openRun, WorkbenchRoute } from "../../lib/routes";
 import { anyAnswer, button, choice } from "../../testing";
-import { factoryRow, runRow } from "../../testing/fixtures";
+import { busy, factoryRow, runRow } from "../../testing/fixtures";
 
 const { text } = Locator;
-const busy = new WorkbenchApiError({ status: 500, message: "Busy", path: "/" });
 
 describe("a run under review", () => {
   const open = (over: TestReview = {}, props: { readonly others?: ReadonlyArray<string> } = {}) =>
