@@ -13,6 +13,9 @@ import { contract, SPENDS, WRITE } from "./contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
 
+const NOT_HELD = { 409: "The worker does not hold this attempt, or its lease has run out" };
+const NOT_HELD_OR_TOO_LARGE = { ...NOT_HELD, 413: "The value is too large to keep: publish a file instead" };
+
 export const listWorkers = contract({
   id: "workers.list",
   summary: "List every registered worker with its status, its capacity and the runs it holds.",
@@ -86,7 +89,7 @@ export const deregisterWorker = contract({
 export const claimRun = contract({
   id: "workers.claim",
   summary: "Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready.",
-  details: "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `job` is null when no queue with room has such a run, when the worker is full, draining or offline, and once today's billed spend has reached the cap. While `[spend] enforced` is on, `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `passedOver` is what the first run in line needs that the worker registered but left out of `available`: a worker that hears it for long should keep room for that run.",
+  details: "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `passedOver` is what the first run in line needs that the worker registered but left out of `available`: a worker that hears it for long should keep room for that run.",
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/claim" },
   input: Schema.Struct({ ...WorkerClaimInputSchema.fields, ...WorkerIdInput.fields }),
@@ -101,7 +104,7 @@ export const completeStage = contract({
   http: {
     method: "POST",
     path: "/v1/workers/:workerId/complete",
-    otherStatuses: { 409: "The worker does not hold this attempt, or its lease has run out" },
+    otherStatuses: NOT_HELD,
   },
   input: Schema.Struct({ ...WorkerCompleteInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
@@ -111,7 +114,7 @@ export const openRun = contract({
   id: "workers.openRun",
   summary: "Read what a worker needs to carry out the typed workflow of a run it claimed: its input, and every entry already finished.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/open-run" },
+  http: { method: "POST", path: "/v1/workers/:workerId/open-run", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...OpenRunInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
 });
@@ -120,7 +123,7 @@ export const startStep = contract({
   id: "workers.startStep",
   summary: "Start a step of a typed workflow: do the work, take the outcome it already has, or stop because the run is being cancelled.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/start-step" },
+  http: { method: "POST", path: "/v1/workers/:workerId/start-step", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...StartStepInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
 });
@@ -129,7 +132,7 @@ export const finishStep = contract({
   id: "workers.finishStep",
   summary: "Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/finish-step" },
+  http: { method: "POST", path: "/v1/workers/:workerId/finish-step", otherStatuses: NOT_HELD_OR_TOO_LARGE },
   input: Schema.Struct({ ...FinishStepInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
 });
@@ -138,7 +141,7 @@ export const stopStep = contract({
   id: "workers.stopStep",
   summary: "Record what a step of a typed workflow had cost when it was stopped before it ended; it keeps no outcome.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/stop-step" },
+  http: { method: "POST", path: "/v1/workers/:workerId/stop-step", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...StopStepInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
 });
@@ -147,7 +150,7 @@ export const askWait = contract({
   id: "workers.askWait",
   summary: "Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/ask-wait" },
+  http: { method: "POST", path: "/v1/workers/:workerId/ask-wait", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...AskWaitInputSchema.fields, ...WorkerIdInput.fields }),
   effects: SPENDS,
 });
@@ -156,7 +159,7 @@ export const leaveRun = contract({
   id: "workers.leaveRun",
   summary: "Let go of a run whose workflow waits, needs another worker, or must retry a step.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/leave-run" },
+  http: { method: "POST", path: "/v1/workers/:workerId/leave-run", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...LeaveRunInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
 });
@@ -165,7 +168,7 @@ export const finishRun = contract({
   id: "workers.finishRun",
   summary: "End a run with what its typed workflow returned, or failed with.",
   auth: "worker-bearer",
-  http: { method: "POST", path: "/v1/workers/:workerId/finish-run" },
+  http: { method: "POST", path: "/v1/workers/:workerId/finish-run", otherStatuses: NOT_HELD_OR_TOO_LARGE },
   input: Schema.Struct({ ...FinishRunInputSchema.fields, ...WorkerIdInput.fields }),
   effects: WRITE,
 });

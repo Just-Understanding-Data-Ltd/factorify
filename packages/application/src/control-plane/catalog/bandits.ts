@@ -74,7 +74,7 @@ export const setBanditArmStatus = contract({
 export const triggerGepa = contract({
   id: "bandits.triggerGepa",
   summary: "Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm.",
-  details: "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. No run uses the candidate until it is activated. It is refused when there is nothing new to learn from. `notice` says when the run waits because no online worker can ask the provider.",
+  details: "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. No run uses the candidate until it is activated. It is refused when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider.",
   auth: "tailscale-operator",
   http: {
     method: "POST",

@@ -5296,7 +5296,7 @@
           "Workers"
         ],
         "summary": "Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready.",
-        "description": "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `job` is null when no queue with room has such a run, when the worker is full, draining or offline, and once today's billed spend has reached the cap. While `[spend] enforced` is on, `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `passedOver` is what the first run in line needs that the worker registered but left out of `available`: a worker that hears it for long should keep room for that run. Needs the worker Bearer token.",
+        "description": "A run goes to one worker only, which has registered its workflow at that version and every capability its next step needs. `job` is null when no queue with room has such a run, and when the worker is full, draining or offline. While `[spend] enforced` is on, it is also null once today's billed spend has reached the cap, and `spendLimits` says what the run may spend and has spent, and with which providers: check it before every paid call. `passedOver` is what the first run in line needs that the worker registered but left out of `available`: a worker that hears it for long should keep room for that run. Needs the worker Bearer token.",
         "security": [
           {
             "workerBearer": []
@@ -5433,6 +5433,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
           }
         }
       }
@@ -5481,6 +5484,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
           }
         }
       }
@@ -5529,6 +5535,12 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
+          },
+          "413": {
+            "description": "The value is too large to keep: publish a file instead"
           }
         }
       }
@@ -5577,6 +5589,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
           }
         }
       }
@@ -5625,6 +5640,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
           }
         }
       }
@@ -5673,6 +5691,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
           }
         }
       }
@@ -5721,6 +5742,12 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The worker does not hold this attempt, or its lease has run out"
+          },
+          "413": {
+            "description": "The value is too large to keep: publish a file instead"
           }
         }
       }
@@ -6818,6 +6845,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "The parent has ended, or the `runId` belongs to another run"
           }
         }
       }
@@ -7083,7 +7113,7 @@
             "description": "There is no such record"
           },
           "409": {
-            "description": "A worker holds the run"
+            "description": "A worker holds the run, or it is a proposal of bandits.triggerGepa, which is never resumed"
           }
         }
       }
@@ -7556,6 +7586,9 @@
           },
           "409": {
             "description": "The run has ended, or no review waits for the decision"
+          },
+          "413": {
+            "description": "The payload is too large, or too many signals wait to be taken"
           }
         }
       }
@@ -8531,6 +8564,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "A verdict on a run that has not ended. If it waits for a review, answer that"
           }
         }
       }
@@ -8576,6 +8612,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "One of the runs has nothing to compare yet"
           }
         }
       },
@@ -8711,6 +8750,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "Somebody has answered already"
           }
         }
       }
@@ -10823,7 +10865,7 @@
           "Sessions, Bandits & Admin"
         ],
         "summary": "Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm.",
-        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. No run uses the candidate until it is activated. It is refused when there is nothing new to learn from. `notice` says when the run waits because no online worker can ask the provider. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. No run uses the candidate until it is activated. It is refused when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -11002,6 +11044,9 @@
           },
           "404": {
             "description": "There is no such record"
+          },
+          "409": {
+            "description": "An account of that name is active: revoke it first"
           }
         }
       }
@@ -11335,8 +11380,8 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "This page.",
-        "description": "Plain Markdown, for coding agents and worker authors.",
+        "summary": "The overview of this API as Markdown.",
+        "description": "The same as docs/WORKER-API.md in the repository, for coding agents and worker authors.",
         "security": [
           {
             "operatorBearer": []

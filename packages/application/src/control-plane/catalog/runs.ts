@@ -68,7 +68,12 @@ export const spawnChildRun = contract({
   details: "Children go up to 8 levels deep. The same child again answers with the run there is, and creates nothing.",
   auth: "tailscale-operator",
   // The body's runId names the child, so the parent's path parameter has its own name.
-  http: { method: "POST", path: "/v1/runs/:parentRunId/children", successStatus: 201 },
+  http: {
+    method: "POST",
+    path: "/v1/runs/:parentRunId/children",
+    successStatus: 201,
+    otherStatuses: { 409: "The parent has ended, or the `runId` belongs to another run" },
+  },
   input: Schema.Struct({ parentRunId: Schema.String, ...ChildWorkflowSpawnInputSchema.fields }),
   effects: SPENDS,
 });
@@ -106,7 +111,7 @@ export const resumeRun = contract({
   http: {
     method: "POST",
     path: "/v1/runs/:runId/resume",
-    otherStatuses: { 409: "A worker holds the run" },
+    otherStatuses: { 409: "A worker holds the run, or it is a proposal of bandits.triggerGepa, which is never resumed" },
   },
   input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
   effects: { ...SPENDS, destructive: true },

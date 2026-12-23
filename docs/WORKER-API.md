@@ -212,5 +212,5 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/admin/backup-db` | operator | Snapshot the SQLite database now, check its integrity and keep it in R2 or locally |
 | `POST /v1/mcp` | operator | The MCP endpoint, with a tool for each use case |
 | `GET /v1/docs` | operator | This API as a web page, with examples |
-| `GET /v1/docs/worker-api.md` | operator | This page |
+| `GET /v1/docs/worker-api.md` | operator | The overview of this API as Markdown |
 | `GET /v1/openapi.json` | operator | The OpenAPI 3.1 document |

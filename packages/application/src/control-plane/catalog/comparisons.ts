@@ -12,7 +12,7 @@ export const openComparison = contract({
     method: "POST",
     path: "/v1/comparisons",
     status: ({ created }: { readonly created: boolean }) => (created ? 201 : 200),
-    otherStatuses: { 201: "The two are side by side for the first time" },
+    otherStatuses: { 201: "The two are side by side for the first time", 409: "One of the runs has nothing to compare yet" },
   },
   input: Schema.Struct({ runId: Schema.String, withRunId: Schema.String }),
   effects: WRITE_IDEMPOTENT,
@@ -30,7 +30,11 @@ export const answerComparison = contract({
   id: "comparisons.answer",
   summary: "Say which of two results is better, a or b, or that they are the same, with a note, tags and fields of your own for each. It is kept with both runs and decides about neither.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/comparisons/:comparisonId/answer" },
+  http: {
+    method: "POST",
+    path: "/v1/comparisons/:comparisonId/answer",
+    otherStatuses: { 409: "Somebody has answered already" },
+  },
   input: Schema.Struct({
     better: PreferenceSchema,
     a: Schema.optional(RemarksSchema),

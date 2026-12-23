@@ -25,7 +25,12 @@ export const createAnnotation = contract({
   id: "annotations.create",
   summary: "Say something about a run outside a review: a verdict once it has ended, or a note at any time, with tags and fields of your own.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/annotations", successStatus: 201 },
+  http: {
+    method: "POST",
+    path: "/v1/annotations",
+    successStatus: 201,
+    otherStatuses: { 409: "A verdict on a run that has not ended. If it waits for a review, answer that" },
+  },
   input: AnnotationCreateInputSchema,
   effects: WRITE,
 });

@@ -90,6 +90,12 @@ describe("control-plane catalog", () => {
     }
   });
 
+  it("tells a worker that a call about an attempt it does not hold is refused", () => {
+    const silent = controlPlaneCatalog.filter(({ area, http, input }) => area === "workers" && fieldsOf(input).has("attempt") && !http.otherStatuses?.[409]);
+    // A renewal answers `renewed` false instead.
+    expect(silent.map(({ id }) => id)).toEqual(["workers.renewLease"]);
+  });
+
   // A CLI or browser that imports the catalog must not pull in the SQLite store, repositories or Node.
   it("reaches only effect and browser-safe modules", () => {
     const repoRoot = resolve(import.meta.dirname, "../../../../..");

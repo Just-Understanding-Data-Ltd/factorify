@@ -13,7 +13,12 @@ export const createServiceAccount = contract({
   id: "serviceAccounts.create",
   summary: "Create a named operator or worker token. The token is in this answer only.",
   auth: "tailscale-operator",
-  http: { method: "POST", path: "/v1/service-accounts", successStatus: 201 },
+  http: {
+    method: "POST",
+    path: "/v1/service-accounts",
+    successStatus: 201,
+    otherStatuses: { 409: "An account of that name is active: revoke it first" },
+  },
   input: Schema.Struct({ name: Schema.String, role: Schema.Literals(["operator", "worker"]) }),
   effects: WRITE,
 });

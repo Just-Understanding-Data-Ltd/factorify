@@ -19,7 +19,7 @@ export const sendRunSignal = contract({
   http: {
     method: "POST",
     path: "/v1/runs/:runId/signals",
-    otherStatuses: { 409: "The run has ended, or no review waits for the decision" },
+    otherStatuses: { 409: "The run has ended, or no review waits for the decision", 413: "The payload is too large, or too many signals wait to be taken" },
   },
   input: Schema.Struct({ ...SendWorkflowSignalInputSchema.fields, ...RunIdInput.fields }),
   // It can send a run back, as approvals.resolve can.
