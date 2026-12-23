@@ -4,7 +4,7 @@
  */
 import { Effect } from "effect";
 import { inferPayloadFields } from "@domains/factories";
-import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { optimizerPlugin } from "@factorify/optimizer";
 import { declaredAgents } from "../../workflows/arm-agents";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, useCase } from "../../platform/use-case";
@@ -15,7 +15,7 @@ export const listFactories = useCase({
   deps: ["factoryDefinitions", "arms", "rubrics"],
   run: (deps) =>
     Effect.gen(function* () {
-      const factories = yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID);
+      const factories = yield* deps.factoryDefinitions.list();
       const arms = yield* deps.arms.list();
       return {
         factories: factories.map(({ agents_json, payload_schema_json: _unread, ...factory }) => ({

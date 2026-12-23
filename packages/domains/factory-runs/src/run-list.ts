@@ -1,6 +1,7 @@
 /** Runs as the pages show them: one run, the filtered list, and the counts behind the dashboard. */
 import { and, count, desc, eq, getColumns, inArray, isNotNull, isNull, max, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { type Effect, Record, Schema, Struct } from "effect";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { RUN_AI_PASSED_SQL, RUN_HAS_PENDING_APPROVAL_SQL, RUN_MANIFEST_IN_LIST_SQL, RUN_PASS_THRESHOLD_SQL } from "./control-plane-runs";
 import { factoryRuns } from "./schema";
@@ -60,10 +61,11 @@ const matches = (search: string): SQL | undefined => {
 
 const countIf = (condition: SQL | undefined): SQL<number> => sql`COUNT(*) FILTER (WHERE ${condition})`.mapWith(Number);
 
-/** The run list and its counts. `proposalFactoryId` is Factorify's own factory: nobody reviews its runs, and they say nothing of how the others do. */
-export const makeRunList = (db: ControlPlaneSqlite, proposalFactoryId: string) => {
-  const notAProposal = ne(factoryRuns.factory_id, proposalFactoryId);
+/** Proposals are runs that nobody reviews, and they say nothing of how the others do. */
+const notAProposal = ne(factoryRuns.factory_id, PROPOSAL_FACTORY_ID);
 
+/** The run list and its counts. */
+export const makeRunList = (db: ControlPlaneSqlite) => {
   const filtered = (filter: RunListFilter): SQL | undefined => {
     const search = filter.search?.trim();
     return and(

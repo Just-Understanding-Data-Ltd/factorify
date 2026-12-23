@@ -1,6 +1,7 @@
 /** What each factory is, as its vertical declares it. */
 import { eq, ne } from "drizzle-orm";
 import type { Effect } from "effect";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { factories } from "./schema";
 
@@ -15,9 +16,9 @@ export const upsertFactory = (db: ControlPlaneSqlite, factory: Omit<FactoryRow, 
 };
 
 export const makeFactoryDefinitions = (db: ControlPlaneSqlite) => ({
-  /** Every factory but this one, such as the built-in one that nobody works with. */
-  list: (exceptId: string): Effect.Effect<ReadonlyArray<FactoryRow>, ControlPlaneError> =>
-    attempt("all", () => db.select().from(factories).where(ne(factories.id, exceptId)).orderBy(factories.id).all()),
+  /** Every factory that people work with: not the one of proposals, which is Factorify's own. */
+  list: (): Effect.Effect<ReadonlyArray<FactoryRow>, ControlPlaneError> =>
+    attempt("all", () => db.select().from(factories).where(ne(factories.id, PROPOSAL_FACTORY_ID)).orderBy(factories.id).all()),
 
   find: (id: string): Effect.Effect<FactoryRow | undefined, ControlPlaneError> =>
     attempt("get", () => db.select().from(factories).where(eq(factories.id, id)).get()),

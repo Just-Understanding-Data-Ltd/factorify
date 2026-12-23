@@ -18,7 +18,6 @@ import { factoryPassMark } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents, declaredAgents } from "../../workflows/arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf } from "../../workflows/gepa";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
@@ -62,7 +61,7 @@ export const listBandits = useCase({
         : Object.fromEntries(verdicts);
       const metrics = factoryId ? yield* deps.runMetrics.listForFactory(factoryId) : [];
       const { enabled } = deps.configStore.getConfig().gepa;
-      const factories = (yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID))
+      const factories = (yield* deps.factoryDefinitions.list())
         .filter(({ id }) => factoryId === undefined || id === factoryId)
         .flatMap((factory) => {
           const agents = improvedAgents(factory);

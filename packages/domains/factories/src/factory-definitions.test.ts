@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { openTestDb, run } from "@factorify/testing/testing";
 import { makeFactoryDefinitions, upsertFactory } from "./factory-definitions";
 import { factories } from "./schema";
@@ -51,12 +52,11 @@ describe("a factory that a vertical declares", () => {
   });
 });
 
-it("lists every factory but one by id, and finds one by exactly its id", async () => {
+it("lists every factory but the one of proposals by id, and finds one by exactly its id", async () => {
   const { db, definitions } = setup();
-  expect(await run(definitions.list("built-in"))).toEqual([]);
-  for (const id of ["b", "built-in", "a_", "é", "ab"]) upsertFactory(db, { ...declared, id });
-  expect((await run(definitions.list("built-in"))).map(({ id }) => id)).toEqual(["a_", "ab", "b", "é"]);
-  expect((await run(definitions.list("a%"))).length).toBe(5);
+  expect(await run(definitions.list())).toEqual([]);
+  for (const id of ["b", PROPOSAL_FACTORY_ID, "a_", "é", "ab"]) upsertFactory(db, { ...declared, id });
+  expect((await run(definitions.list())).map(({ id }) => id)).toEqual(["a_", "ab", "b", "é"]);
   expect((await run(definitions.find("a_")))?.id).toBe("a_");
   expect(await run(definitions.find("a%"))).toBeUndefined();
 });

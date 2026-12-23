@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { failureOf, run } from "@factorify/testing/testing";
 import { runAiPassed } from "./control-plane-runs";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
@@ -9,7 +10,7 @@ import { insertRuns, openDurableWorkflowDb, type RunRow } from "./testing";
 const setup = (...rows: ReadonlyArray<RunRow>) => {
   const { db, raw } = openDurableWorkflowDb();
   insertRuns(db, ...rows);
-  const list = makeRunList(db, "own");
+  const list = makeRunList(db);
   const ids = async (filter: RunListFilter) => {
     const { runs, totalCount } = await run(list.page({ ...filter, limit: 50 }));
     expect(totalCount).toBe(runs.length);
@@ -111,9 +112,9 @@ describe("a page of runs", () => {
   });
 
   it("leaves Factorify's own runs out, unless that factory is asked for", async () => {
-    const { ids } = setup({ id: "theirs", status: "passed" }, { id: "ours", factory_id: "own", status: "passed" });
+    const { ids } = setup({ id: "theirs", status: "passed" }, { id: "ours", factory_id: PROPOSAL_FACTORY_ID, status: "passed" });
     for (const filter of [{}, { bucket: "all" }, { bucket: "passed" }, { unannotatedOnly: true }] as const) expect(await ids(filter)).toEqual(["theirs"]);
-    expect(await ids({ factoryId: "own", bucket: "unjudged" })).toEqual(["ours"]);
+    expect(await ids({ factoryId: PROPOSAL_FACTORY_ID, bucket: "unjudged" })).toEqual(["ours"]);
   });
 
   it("narrows by status, step, parent and roots at once", async () => {
@@ -137,7 +138,7 @@ describe("the review queue's buckets", () => {
   });
 
   it("list the runs that they count", async () => {
-    const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "half", status: "running" }, { id: "ours", factory_id: "own" });
+    const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "half", status: "running" }, { id: "ours", factory_id: PROPOSAL_FACTORY_ID });
     db.insert(approvalGates).values({ id: "ap1", run_id: "half", factory_id: "f1", gate_id: "g", mode: "m", status: "pending", deferred_token: "t", created_at: "now" }).run();
     const { bucketCounts } = await run(list.analytics());
     const listed = Object.fromEntries(await Promise.all(RUN_BUCKETS.map(async (bucket) => [bucket, (await ids({ bucket })).sort()] as const)));
@@ -155,7 +156,7 @@ describe("the review queue's buckets", () => {
 
 describe("the analytics", () => {
   it("are empty lists and zeros without a run", async () => {
-    expect(await run(setup({ factory_id: "own" }).list.analytics())).toEqual({
+    expect(await run(setup({ factory_id: PROPOSAL_FACTORY_ID }).list.analytics())).toEqual({
       statusCounts: [],
       stageCounts: [],
       bucketCounts: { "human-approval": 0, unjudged: 0, "in-flight": 0, queued: 0, paused: 0, passed: 0, all: 0 },

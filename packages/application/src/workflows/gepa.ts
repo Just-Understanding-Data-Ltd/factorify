@@ -411,7 +411,7 @@ const proposeByItself = (deps: ProposalDeps, now: Date): Effect.Effect<void, Con
   Effect.gen(function* () {
     const { everyRuns } = deps.configStore.getConfig().gepa;
     if (everyRuns === 0) return;
-    for (const factory of yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID)) {
+    for (const factory of yield* deps.factoryDefinitions.list()) {
       const { id } = factory;
       const opted = improvementOf(factory);
       if (Result.isFailure(opted) || countRunsSinceProposal(deps.db.orm, id, opted.success.learning?.formula) < everyRuns) continue;

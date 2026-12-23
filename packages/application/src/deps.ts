@@ -19,7 +19,6 @@ import {
 import { makeWorkerRegistry } from "@domains/hosts";
 import { makeRubrics } from "@domains/rubrics";
 import { makeSpendLedger } from "@domains/spend";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { type EventBus, makeResendNotifier } from "./platform/adapters";
 import { makeBackupRunner } from "./workflows/backup";
 import type { SecretsCipher } from "@factorify/runtime";
@@ -76,7 +75,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
     rubrics: makeRubrics(db.orm),
     spendLedger: makeSpendLedger(db.orm),
     auditLog,
-    runList: makeRunList(db.orm, PROPOSAL_FACTORY_ID),
+    runList: makeRunList(db.orm),
     runEnrichments: makeRunEnrichments(db.orm),
     instrumentation,
     workflow: makeDurableWorkflow(db.orm),

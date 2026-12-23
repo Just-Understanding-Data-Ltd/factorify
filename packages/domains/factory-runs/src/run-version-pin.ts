@@ -9,6 +9,7 @@
  */
 import { asc, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { workflowKey, type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
 import { OPEN_RUN_STATUSES } from "./run-status";
@@ -46,9 +47,6 @@ const liveFactory = (db: ControlPlaneSqlite, factoryId: string) => {
     rubric: { passMark: pass_threshold ?? DEFAULT_RUBRIC_PASS_THRESHOLD, criteriaJson: criteria_json },
   };
 };
-
-/** The factory of GEPA proposals. The optimizer defines it, on which no domain can depend. */
-const PROPOSAL_FACTORY_ID = "factorify-gepa";
 
 /**
  * Why nobody may start a run of this factory, or undefined when they may: no worker could ever carry it

@@ -375,6 +375,9 @@ importers:
       '@domains/queues':
         specifier: workspace:*
         version: link:../queues
+      '@factorify/optimizer':
+        specifier: workspace:*
+        version: link:../../optimizer
       '@factorify/provider-core':
         specifier: workspace:*
         version: link:../../providers/core
@@ -397,6 +400,9 @@ importers:
       '@domains/annotations':
         specifier: workspace:*
         version: link:../annotations
+      '@factorify/optimizer':
+        specifier: workspace:*
+        version: link:../../optimizer
       '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime
