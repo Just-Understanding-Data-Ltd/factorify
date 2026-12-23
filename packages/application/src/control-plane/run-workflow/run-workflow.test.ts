@@ -1,5 +1,5 @@
 import { Effect, Logger } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { MAX_ENTRY_VALUE_CHARS } from "@factorify/sdk/protocol";
 import { sweepControlPlane } from "../maintenance";
@@ -469,6 +469,30 @@ describe("retries", () => {
     // Resumed, it does those steps again.
     yield* t.resume("r1");
     expect(yield* (yield* t.take("r1")).startStep("train")).toMatchObject({ next: "run" });
+  })));
+
+  // The times of what came before are all later than those of the tries that follow, so times cannot tell their order.
+  // @spec INV-DISPATCH-085
+  it.each([
+    ["finished a step", (run: Effect.Success<ReturnType<typeof t.take>>) => Effect.andThen(run.step("write"), run.elsewhere("next", []))],
+    ["was resumed", (run: Effect.Success<ReturnType<typeof t.take>>) => Effect.andThen(run.finish(failed("bad_input")), t.resume("r1"))],
+  ])("counts each try of a run that %s while the clock was years ahead", (_, before) => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const now = Date.now();
+    vi.setSystemTime(new Date("2036-01-01T00:00:00.000Z"));
+    yield* t.register("w1");
+    // This one is over, and is not among the tries of what comes next.
+    yield* t.take("r1");
+    yield* loseLease();
+    yield* before(yield* t.take("r1"));
+    vi.setSystemTime(now);
+    yield* t.register("w1");
+    for (let n = 1; n <= maxAttempts; n += 1) {
+      expect(t.runRow("r1").status).toBe("queued");
+      yield* t.take("r1");
+      yield* loseLease();
+    }
+    expect(t.runRow("r1")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
   })));
 
   // @spec INV-DISPATCH-051

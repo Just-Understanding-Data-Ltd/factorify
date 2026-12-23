@@ -67,7 +67,7 @@ The settings are in the [retry], [schedules] and [retention] sections of config.
 
 | Table.column | Values | Meaning |
 |--------------|--------|---------|
-| factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
+| factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009), or more than a day away (INV-DISPATCH-085) |
 | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
 | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out, and a worker that is stopped closes it cancelled (INV-DISPATCH-003) |
 | agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
@@ -141,6 +141,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-068 | When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take. (queues) | integration_test | packages/domains/queues/src/queued-runs.test.ts |
 | INV-DISPATCH-083 | When systemd stops a service that Factorify installed, only the service's own process shall be told to end, and what it leaves behind shall be ended after it. When factorify update restarts a service whose unit is as an older version wrote it, without this, it shall renew the unit first. It shall leave a unit that a person changed as it is. (worker-runtime) | integration_test | apps/cli/src/machine/services.test.ts |
 | INV-DISPATCH-084 | When a worker is gone, however it ended, every agent and command that it had running shall be ended with what it started: asked first, and with force after five seconds. What guards a program for this shall end with it, so that it never ends another program that got the same number. (worker-runtime) | integration_test | apps/cli/src/worker-process.e2e.test.ts |
+| INV-DISPATCH-085 | When a queued run may be claimed again only more than a day from now, which is longer than any retry waits, the control plane shall take it as due: its retry was dated by a clock that was ahead. It shall count a run's tries by the numbers of its attempts and never by times, so that each counts after a clock was put back as well. (retries) | integration_test | packages/application/src/control-plane/db/execution-repo.test.ts |
 
 ## Failure Modes
 
@@ -167,6 +168,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020. | - |
 | - | A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021. | - |
 | - | A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057. | - |
+| - | A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then still ends in that year. | - |
 | - | Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024. | - |
 | - | The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060. | - |
 | - | A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063. | - |

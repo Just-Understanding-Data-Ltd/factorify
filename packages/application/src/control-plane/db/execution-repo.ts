@@ -10,6 +10,7 @@ import {
   setQueueStatus,
   spentToday,
   upsertQueue,
+  waitsForRetry,
 } from "@domains/queues";
 import {
   type FactoryEventEnvelope,
@@ -258,7 +259,7 @@ export const makeExecutionRepo = (db: SqliteDb) => {
         const needs = needsOf(run.required_capabilities);
         const refusalOf = queueRefusals(limits);
         const queue = refusalOf(run.queue_id);
-        const retryAt = run.not_before !== null && run.not_before > at ? run.not_before : undefined;
+        const retryAt = run.not_before !== null && waitsForRetry(run.not_before, at) ? run.not_before : undefined;
         const profiles = workerIds.map((workerId) => ({ workerId, profile: workerClaimProfile(db.orm, workerId) }));
         const workers = profiles.map(({ workerId, profile }) => ({
           workerId,

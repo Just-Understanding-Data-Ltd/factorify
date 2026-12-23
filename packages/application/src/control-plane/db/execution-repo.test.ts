@@ -338,9 +338,12 @@ describe("why a queued run is not claimed", () => {
   // @spec INV-DISPATCH-007
   // @spec INV-DISPATCH-008
   // @spec INV-DISPATCH-056
+  // @spec INV-DISPATCH-085
   it.each([
     ["nothing", () => {}, {}, true],
     ["its retry is not due", (t) => set(t, `UPDATE factory_runs SET not_before = '${at(30).toISOString()}'`), { retryAt: at(30).toISOString() }, false],
+    ["its retry waits for as long as one may", (t) => set(t, `UPDATE factory_runs SET not_before = '${at(86_400).toISOString()}'`), { retryAt: at(86_400).toISOString() }, false],
+    ["its retry was dated by a clock that was years ahead", (t) => set(t, `UPDATE factory_runs SET not_before = '2036-01-01T00:00:30.000Z'`), {}, true],
     ["its retry is due", (t) => set(t, `UPDATE factory_runs SET not_before = '${T0.toISOString()}'`), {}, true],
     ["the day's cap is spent", (t) => addSpend(t, "other", 1_000, T0.toISOString()), { dailyCap: { spentMillicents: 1_000, capMillicents: 1_000 } }, false],
     ["the day's cap was spent yesterday", (t) => addSpend(t, "other", 1_000, "2026-12-20T23:59:59.999Z"), {}, true],
@@ -425,6 +428,19 @@ describe("why a queued run is not claimed", () => {
 });
 
 describe("retry backoff", () => {
+  // @spec INV-DISPATCH-085
+  it("takes a run whose retry was dated by a clock that was years ahead, once the clock is put right", async () => {
+    const t = await setup();
+    await register(t, "w1");
+    addRun(t, "run_a");
+    await claim(t, "w1");
+    // The machine started with a wrong date: the lease is over, and the retry is dated in that year.
+    await reclaim(t, new Date("2036-01-01T00:00:00.000Z"));
+    await reclaim(t, at(600));
+    await register(t, "w1");
+    expect((await claim(t, "w1", at(24 * 3600)))?.id).toBe("run_a");
+  });
+
   // @spec INV-DISPATCH-009
   it("requeues a lost lease with not_before = now + min(max, initial x coefficient^(attempts - 1)) and claims it only from then", async () => {
     const t = await setup();

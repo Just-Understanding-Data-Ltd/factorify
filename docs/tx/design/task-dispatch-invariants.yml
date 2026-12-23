@@ -63,7 +63,7 @@ architecture: |
 data_model: |
   | Table.column | Values | Meaning |
   |--------------|--------|---------|
-  | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009) |
+  | factory_runs.not_before | ISO-8601 UTC, or NULL | A queued run is claimable only when it is NULL or at or before now (INV-DISPATCH-009), or more than a day away (INV-DISPATCH-085) |
   | factory_runs.required_capabilities | JSON list, or NULL | What the run's next step needs; NULL means any worker (INV-DISPATCH-006) |
   | run_activities.activity_kind | attempt | One row for each claimed attempt; a lost lease closes it timed_out, and a worker that is stopped closes it cancelled (INV-DISPATCH-003) |
   | agent_messages.id | text | The sender's own id, or one made here for a sender without one (INV-DISPATCH-060) |
@@ -382,6 +382,11 @@ invariants:
     enforcement: integration_test
     subsystem: worker-runtime
     test_ref: apps/cli/src/worker-process.e2e.test.ts
+  - id: INV-DISPATCH-085
+    rule: "When a queued run may be claimed again only more than a day from now, which is longer than any retry waits, the control plane shall take it as due: its retry was dated by a clock that was ahead. It shall count a run's tries by the numbers of its attempts and never by times, so that each counts after a clock was put back as well."
+    enforcement: integration_test
+    subsystem: retries
+    test_ref: packages/application/src/control-plane/db/execution-repo.test.ts
 
 failure_modes:
   - "A worker that a workflow's code has blocked never comes back by itself, and does not hear a stop signal: a person has to kill the process. The other runs it held lose a try each time (INV-DISPATCH-059)."
@@ -405,6 +410,7 @@ failure_modes:
   - "After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020."
   - "A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021."
   - "A machine starts with its clock years ahead: every schedule waits for a slot in that year, also when the clock was put right, and all closed history is deleted as too old. Prevented by INV-DISPATCH-057."
+  - "A lost lease is found while the clock is years ahead, and the run waits for a retry in that year after the clock was put right. Prevented by INV-DISPATCH-085. A workflow's timer that was started then still ends in that year."
   - "Retention deletes the journal of a run that is still waiting for review. Prevented by INV-DISPATCH-024."
   - "The reply to an agent's answer is lost and the worker sends it again: the operator reads it twice, and the next step no longer finds the agent's own conversation. Prevented by INV-DISPATCH-060."
   - "A laptop sleeps while it answers an operator, wakes after another worker took the run, and adds a second answer. Prevented by INV-DISPATCH-063."
