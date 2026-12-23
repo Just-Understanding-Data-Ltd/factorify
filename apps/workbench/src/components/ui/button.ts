@@ -1,3 +1,4 @@
+import type { Html } from "effect/ui/html"
 import { Button as ButtonPrimitive, type ButtonElement, type ButtonProps } from "effect/ui/kit"
 import { cva, type VariantProps } from "class-variance-authority"
 import { type ClassOption, cn } from "@wb/lib/utils"
@@ -45,3 +46,9 @@ export const Button = <Msg>(
   ButtonPrimitive(h, { props })
     .class(cn(buttonVariants({ variant, size }), className))
     .attr("data-slot", "button")
+
+/** A link that looks like a button, for what leads to another page: it can be opened in a new tab. */
+export const ButtonLink = <Msg>(
+  h: Html.H<Msg>,
+  { href, variant, size, class: className }: VariantProps<typeof buttonVariants> & ClassOption & { readonly href: string }
+) => h.a.attrs({ href, "data-slot": "button" }).class(cn(buttonVariants({ variant, size }), className))

@@ -32,8 +32,8 @@ describe("the workflows", () => {
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
     const next = navigatePush(Workflows({ search: { ...ordered, cursor: "after-run_2" } }));
-    open(later).expect(button("Previous")).toBeDisabled().click(button("Next")).keepPending(next).click(button("Previous"))
-      .expectHas(navigatePush(Workflows({ search: later })));
+    open(later).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Workflows({ search: later })));
+    open(later).click(button("First page")).expectHas(navigatePush(Workflows({ search: ordered })));
     open(filters).click(button("Started")).expectHas(navigateReplace(Workflows({ search: { ...filters, sort: "started", dir: "asc" } })));
   });
 });

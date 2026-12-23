@@ -257,11 +257,10 @@ export const BanditsPage = Html.component({
               placeholder: "Filter workflow & model arms by slug, factory, role...",
               words: (a) => [a.slug, a.factory_id, a.status, a.role],
             },
-            toolbarRight: () => Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`${data.arms.length} arms`),
+            noun: "arm",
             url: readTableUrlState(h.props, "mean"),
             onChange: (change) => BanditsMsg.TableChanged({ change }),
             emptyTitle: "No bandit arms match",
-            maxHeightClass: "lg:max-h-[420px]",
           }),
 
           GepaPanel(h, {

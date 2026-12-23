@@ -3,12 +3,12 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { navigatePush, navigateReplace, openComparisonPage, WorkbenchRoute } from "../../lib/routes";
-import { button, choice, row } from "../../testing";
+import { button, choice, link, row } from "../../testing";
 import { factories, nobodySaidAnything } from "../../testing/fixtures";
 import { AnnotationsPage } from "./annotations-page";
 
 const { tag, text } = Locator;
-const { AnnotateRun, Annotations } = WorkbenchRoute;
+const { Annotations } = WorkbenchRoute;
 
 describe("what people said about runs", () => {
   const said = (id: string, over: Partial<Annotation>): Annotation => ({
@@ -29,8 +29,8 @@ describe("what people said about runs", () => {
   it("is one list for every factory, with each page's own fields beside the verdict", () => {
     open()
       .expect(text("40 annotations. The judge agrees with 75% of 8 verdicts.")).toExist()
-      .expect(row("Tides")).toHaveText(/articles.*approved.*Clear.*great.*clarity.*4.*faults.*filler.*operator.*did not pass/)
-      .expect(row("Moons")).toHaveText(/clips.*sent back.*at cut.*likeness.*2.*operator.*passed/)
+      .expect(row("Tides")).toHaveText(/Articles.*approved.*Clear.*great.*clarity.*4.*faults.*filler.*operator.*did not pass/)
+      .expect(row("Moons")).toHaveText(/Clips.*sent back.*at cut.*likeness.*2.*operator.*passed/)
       .expect(button("clarity")).toBeAbsent();
   });
 
@@ -70,10 +70,10 @@ describe("what people said about runs", () => {
     open({ run: "run_1", tag: "great" }, [article]).click(button("Show every tag")).expectHas(navigatePush(Annotations({ search: { run: "run_1" } })));
   });
 
-  it("goes on by cursor and back the way it came, and opens a run's review", () => {
+  it("goes on by cursor and back the way it came, and links to a run's review", () => {
     const next = navigatePush(Annotations({ search: { ...ordered, cursor: "c2" } }));
     open(later).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Annotations({ search: later })));
-    open().click(button("Moons")).expectHas(navigatePush(AnnotateRun({ params: { runId: "run_2" }, search: {} })));
+    open().expect(link("Moons")).toHaveAttribute("href", "/annotate/run_2");
   });
 
   it("says whether nobody has said anything, or nothing matches", () => {

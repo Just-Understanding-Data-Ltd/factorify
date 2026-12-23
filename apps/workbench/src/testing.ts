@@ -3,6 +3,7 @@ import { type ComparedRun, DEFAULT_REVIEW_SETTINGS, type Preference, PreferenceS
 import { compareProps, reviewProps, type TestReview } from "@factorify/sdk/testing";
 import { Effect, Layer, Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { vi } from "vitest";
@@ -12,6 +13,7 @@ import { WorkbenchRoute } from "./lib/routes";
 import { entry, factoryRow, olderRunData, runRow } from "./testing/fixtures";
 
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+export const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 
 /** A row of a table, by words in it. */
 export const row = (words: string) =>
@@ -22,6 +24,11 @@ export const choice = (value: string) =>
   Locator.make(`the select that offers ${value}`, (root) =>
     Locator.all(root, Locator.tag("select")).filter((select) => Locator.all(select, Locator.attr("value", value)).length > 0).slice(0, 1),
   );
+
+/** What the browser tells of a click with the main button, or of one with `other` changed. */
+export const click = (other: Partial<Html.PointerPayload> = {}): Html.PointerPayload => ({
+  button: 0, x: 0, y: 0, shift: false, ctrl: false, alt: false, meta: false, pointerId: 1, pointerType: "mouse", ...other,
+});
 
 export const Answered = UiSchema.TaggedEnum({ Answered: {} });
 const answered = () => Answered.Answered();

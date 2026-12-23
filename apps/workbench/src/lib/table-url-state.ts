@@ -27,6 +27,8 @@ export interface TableUrlState {
   readonly sortDir: SortDirection;
   readonly page: number;
   readonly pageSize: number;
+  /** Where the page begins of a list that is read by cursor; none for its first. */
+  readonly cursor: string | undefined;
 }
 
 /** What the address says of a table; it is ordered by `sortKey` while the address names no column. */
@@ -39,6 +41,7 @@ export const readTableUrlState = (props: TableUrlProps, sortKey: string, sortDir
     sortDir: props.dir === "asc" || props.dir === "desc" ? props.dir : sortDir,
     page: page > 0 ? page : 1,
     pageSize: pageSize > 0 ? Math.min(200, pageSize) : 25,
+    cursor: props.cursor || undefined,
   };
 };
 

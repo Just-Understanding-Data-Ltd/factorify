@@ -7,21 +7,22 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Contests } from "@wb/features/review/components/contests";
 import { QueryView } from "@wb/components/shared/query-view";
-import { FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
+import { ChoiceFilter, FactoryFilter, SearchFilter } from "@wb/components/shared/factory-filter";
 import { PageHeader } from "@wb/components/shared/page-title";
+import { factoryName } from "@wb/components/shared/run-columns";
 import { StatusBadge } from "@wb/components/shared/status-badge";
+import { DayAndTime } from "@wb/components/shared/when";
 import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
-import { NativeSelect, NativeSelectOption, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { NullableString } from "@wb/lib/field-schemas";
 import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/lib/table-url-state";
-import { fmtDateTime } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { SearchIcon, XIcon } from "@wb/lib/icons";
 import { AnnotationsQuery, ContestsQuery } from "@wb/features/review/queries";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { loadedOr } from "@wb/lib/results";
-import { navigatePush, navigateReplace, navigateTable, openComparisonPage, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
+import { navigatePush, navigateReplace, navigateTable, openComparisonPage, reviewHref, WorkbenchRoute } from "@wb/lib/routes";
+import { sentence } from "@wb/lib/utils";
 
 const VERDICTS: Readonly<Record<Annotation["verdict"], string>> = {
   good: "approved",
@@ -38,7 +39,6 @@ const Message = UiSchema.TaggedEnum({
   SearchChanged: { value: Schema.String },
   TableChanged: { change: TableChange },
   PageTurned: { next: NullableString },
-  OpenedRun: { runId: Schema.String },
   OpenedComparison: { comparisonId: Schema.String },
   Refreshed: {},
 });
@@ -86,13 +86,13 @@ export const AnnotationsPage = Html.component({
         const { history, cursor } = turnPage($.model.history, $.props.cursor, next);
         return $.evolve({ history }).run(navigatePush(filtered({ cursor })));
       },
-      OpenedRun: ({ runId }) => $.run(reviewRun(runId)),
       OpenedComparison: ({ comparisonId }) => $.run(openComparisonPage(comparisonId)),
       Refreshed: () => $.run(refresh("annotate")),
     });
   },
   view: (h, model) => {
     const { factory, q, run, tag, verdict } = h.props;
+    const factories = loadedOr(h.queries.factories, []);
     const quiet = (words: string) => h.span.class("text-xs text-muted-foreground").children(words);
     const filter = (by: "run" | "tag", label: string) =>
       Button(h, { variant: "secondary", size: "xs" })
@@ -110,34 +110,31 @@ export const AnnotationsPage = Html.component({
             id: `field:${name}`,
             header: name,
             sortValue: ({ data }) => (typeof data[name] === "number" ? data[name] : JSON.stringify(data[name] ?? "")),
-            cellClass: "text-xs align-top",
             render: ({ data }) => Value(h, data[name] ?? null),
           }))
         : fields.length > 0
-          ? [{ id: "fields", header: "Fields", cellClass: "text-xs align-top", render: ({ data }) => (Object.keys(data).length > 0 ? Value(h, data) : null) }]
+          ? [{ id: "fields", header: "Fields", long: true, render: ({ data }) => (Object.keys(data).length > 0 ? Value(h, data) : null) }]
           : [];
       return [
-        { id: "when", header: "When", sortValue: ({ createdAt }) => createdAt, cellClass: "align-top font-mono text-xs text-muted-foreground", render: ({ createdAt }) => fmtDateTime(createdAt) },
         {
           id: "run",
           header: "Run",
           sortValue: ({ runTitle }) => runTitle,
-          cellClass: "align-top",
           render: ({ factoryId, runId, runTitle }) =>
-            h.div.class("max-w-[260px] space-y-0.5").children(
-              h.div.class("flex items-center gap-1").children(
-                h.button.attr("type", "button").class("truncate text-left text-xs font-medium text-sky-400 hover:underline").on("click", Message.OpenedRun({ runId })).children(runTitle),
-                run === undefined &&
-                  Button(h, { variant: "ghost", size: "icon-xs" }).attr("aria-label", `Show only ${runTitle}`).on("click", Message.Filtered({ by: "run", value: runId })).children(Icon(h, SearchIcon)),
-              ),
-              h.span.class("font-mono text-[10px] text-muted-foreground").children(factoryId),
+            h.div.children(
+              h.a.attr("href", reviewHref(runId)).class("rounded-sm text-[13px] font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring").children(runTitle),
+              run === undefined &&
+                Button(h, { variant: "ghost", size: "icon-xs", class: "-my-1 ml-0.5 align-middle text-muted-foreground" })
+                  .attrs({ "aria-label": `Show only ${runTitle}`, title: `Show only ${runTitle}` })
+                  .on("click", Message.Filtered({ by: "run", value: runId }))
+                  .children(Icon(h, SearchIcon)),
+              h.div.class("text-muted-foreground").children(factoryName(factories, factoryId)),
             ),
         },
         {
           id: "verdict",
           header: "Verdict",
           sortValue: (row) => row.verdict,
-          cellClass: "align-top",
           render: ({ comparison, review, ...row }) =>
             h.div.class("space-y-0.5").children(
               StatusBadge(h, VERDICTS[row.verdict]),
@@ -148,9 +145,9 @@ export const AnnotationsPage = Html.component({
         {
           id: "note",
           header: "Note",
-          cellClass: "align-top",
+          long: true,
           render: ({ note, tags }) =>
-            h.div.class("max-w-[420px] space-y-1 text-xs").children(
+            h.div.class("space-y-1").children(
               note !== null && h.p.class("whitespace-pre-wrap break-words").children(note),
               h.div.class("flex flex-wrap gap-1").children(
                 tags.map((one) => Button(h, { variant: one === tag ? "default" : "outline", size: "xs" }).key(one).on("click", Message.Filtered({ by: "tag", value: one })).children(one)),
@@ -158,14 +155,14 @@ export const AnnotationsPage = Html.component({
             ),
         },
         ...fieldColumns,
-        { id: "reviewer", header: "By", sortValue: ({ reviewer }) => reviewer, cellClass: "align-top text-xs", render: ({ reviewer }) => reviewer },
+        { id: "reviewer", header: "By", sortValue: ({ reviewer }) => reviewer, render: ({ reviewer }) => reviewer },
         {
           id: "judge",
           header: "Judge",
           sortValue: ({ judgePassed }) => String(judgePassed),
-          cellClass: "align-top text-xs",
-          render: ({ judgePassed }) => (judgePassed === null ? quiet("-") : judgePassed ? "passed" : "did not pass"),
+          render: ({ judgePassed }) => (judgePassed === null ? null : judgePassed ? "passed" : "did not pass"),
         },
+        { id: "when", header: "When", sortValue: ({ createdAt }) => createdAt, cellClass: "text-muted-foreground", render: ({ createdAt }) => DayAndTime(h, createdAt) },
       ];
     };
 
@@ -173,11 +170,15 @@ export const AnnotationsPage = Html.component({
       PageHeader(h, { title: "Annotations", text: "What people said about runs, of every factory. Each review page adds fields of its own.", onRefresh: Message.Refreshed() }),
       h.div.class("flex flex-wrap items-center gap-2").children(
         SearchFilter(h, "Search notes, tags, fields and runs...", q, ({ value }) => Message.SearchChanged({ value })),
-        FactoryFilter(h, loadedOr(h.queries.factories, []), factory, ({ value }) => Message.Filtered({ by: "factory", value })),
-        NativeSelect(h, { size: "sm", class: "w-36 text-xs", value: verdict ?? "", onChange: ({ value }) => Message.Filtered({ by: "verdict", value }) }).children(
-          NativeSelectOption(h).attr("value", "").children("All verdicts"),
-          nativeSelectOptions(h, AnnotationVerdictSchema.literals.map((value) => ({ value, label: VERDICTS[value] }))),
-        ),
+        FactoryFilter(h, factories, factory, ({ value }) => Message.Filtered({ by: "factory", value })),
+        ChoiceFilter(h, {
+          label: "Verdict",
+          all: "All verdicts",
+          choices: AnnotationVerdictSchema.literals.map((value) => ({ value, label: sentence(VERDICTS[value]) })),
+          value: verdict,
+          onChange: ({ value }) => Message.Filtered({ by: "verdict", value }),
+          class: "w-36",
+        }),
         run !== undefined && filter("run", `Run ${run}`),
         tag !== undefined && filter("tag", `Tag ${tag}`),
       ),
@@ -193,6 +194,7 @@ export const AnnotationsPage = Html.component({
             DataTable(h, {
               rows: page.annotations,
               rowKey: ({ id }) => id,
+              noun: "annotation",
               columns: columnsFor(page.annotations),
               url: readTableUrlState(h.props, "when"),
               onChange: (change) => Message.TableChanged({ change }),

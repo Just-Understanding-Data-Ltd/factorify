@@ -2,9 +2,9 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { refresh } from "../../lib/queries";
-import { navigatePush, navigateReplace, openRun, WorkbenchRoute } from "../../lib/routes";
+import { navigatePush, navigateReplace, WorkbenchRoute } from "../../lib/routes";
 import type { AuditRow, FactoryEventRow, SessionRow } from "../../lib/types";
-import { button, choice, row } from "../../testing";
+import { button, choice, link, row } from "../../testing";
 import { busy } from "../../testing/fixtures";
 import { AuditPage, EventsPage, SessionsPage } from "./ops-pages";
 
@@ -27,15 +27,15 @@ describe("the logs", () => {
 
   it("filter by any word of a row, whatever its case, and page by cursor with the search kept", () => {
     const eventsPage = () => HtmlScene.start(EventsPage, at).loaded("page", events);
-    eventsPage().expect(text("1 row on this page, and there are more pages")).toExist().expect(row("studio")).toBeAbsent().click(button("run_1 / draft-1")).expectHas(openRun("run_1"));
+    eventsPage().expect(text("1 event on this page, and there are more pages")).toExist().expect(row("studio")).toBeAbsent().expect(link("run_1")).toHaveAttribute("href", "/workflows/run_1");
     eventsPage().type(placeholder("Filter by event type, actor, run..."), "x").expectHas(navigateReplace(Events({ search: { ...at, q: "x" } })));
-    eventsPage().click(button("Actor")).expectHas(navigateReplace(Events({ search: { ...at, sort: "actor", dir: "asc" } })));
+    eventsPage().click(button("By")).expectHas(navigateReplace(Events({ search: { ...at, sort: "actor", dir: "asc" } })));
     eventsPage().click(button("Next")).keepPending(navigatePush(Events({ search: { ...at, cursor: "c2" } }))).click(button("Previous")).expectHas(navigatePush(Events({ search: at })));
 
     const auditPage = () => HtmlScene.start(AuditPage, at).loaded("page", audits);
-    auditPage().expect(row("run.create")).toHaveText(/operator.*run:run_1/).expect(row("queue.pause")).toBeAbsent();
+    auditPage().expect(row("run.create")).toHaveText(/operator.*run:run_1.*Dec 21/).expect(row("queue.pause")).toBeAbsent();
     auditPage().type(placeholder("Filter audit records by action, actor, resource..."), "").expectHas(navigateReplace(Audit({ search: { cursor: "c1" } })));
-    auditPage().click(button("Resource")).expectHas(navigateReplace(Audit({ search: { ...at, sort: "resource", dir: "asc" } })));
+    auditPage().click(button("Of what")).expectHas(navigateReplace(Audit({ search: { ...at, sort: "resource", dir: "asc" } })));
     auditPage().click(button("Next")).keepPending(navigatePush(Audit({ search: { ...at, cursor: "c2" } }))).click(button("Previous")).expectHas(navigatePush(Audit({ search: at })));
   });
 
@@ -43,7 +43,7 @@ describe("the logs", () => {
     const { nextCursor, hasMore } = { nextCursor: null, hasMore: false };
     // Only the page that is open is searched, so the others may still have it.
     HtmlScene.start(EventsPage, { q: "zzz" }).loaded("page", events).expect(text("Nothing on this page matches")).toExist();
-    HtmlScene.start(EventsPage, { q: "zzz" }).loaded("page", { ...events, nextCursor, hasMore }).expect(text("No records match")).toExist().expect(text("0 rows on this page")).toExist().expect(text("there are more pages")).toBeAbsent();
+    HtmlScene.start(EventsPage, { q: "zzz" }).loaded("page", { ...events, nextCursor, hasMore }).expect(text("No records match")).toExist().expect(text("0 events on this page")).toExist().expect(text("there are more pages")).toBeAbsent();
     HtmlScene.start(AuditPage, {}).loaded("page", { ...audits, items: [] }).expect(text("No audit records yet")).toExist();
   });
 });
@@ -76,21 +76,21 @@ describe("the agent sessions", () => {
     HtmlScene.start(SessionsPage, { pageSize: "10", ...props }).loaded("sessions", Array.from({ length: 12 }, (_, index) => session(`ses-${index}`, index === 11 ? { run_id: null, protocol: "pi-rpc" } : {})));
 
   it("shows a page of them at a time", () => {
-    open().expect(row("ses-0")).toHaveText(/pending.*run_1 \/ draft-1/).expect(text("1-10 of 12")).toExist().click(button("Next")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "2" } })));
-    open({ page: "2" }).expect(text("11-12 of 12")).toExist().expect(text("Page 2 / 2")).toExist().click(button("Prev")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "1" } })));
+    open().expect(row("ses-0")).toHaveText(/claude.*acp.*active.*run_1.*draft-1/).expect(text("1-10 of 12")).toExist().click(button("Next")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "2" } })));
+    open({ page: "2" }).expect(text("11-12 of 12")).toExist().expect(text("Page 2 of 2")).toExist().click(button("Previous")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "1" } })));
     open({ page: "2" }).change(choice("50"), "50").expectHas(navigateReplace(Sessions({ search: { pageSize: "50" } })));
     open({ page: "2" }).type(placeholder("Filter sessions by ID, protocol, provider, run..."), "pi").expectHas(navigateReplace(Sessions({ search: { pageSize: "10", q: "pi" } })));
   });
 
-  // An old link, or a list that got shorter, once said "81-12 of 12" and "Page 9 / 2".
+  // An old link, or a list that got shorter, once said "81-12 of 12" and "Page 9 of 2".
   it("shows the last page for a page past the end, and goes back from there", () => {
-    open({ page: "9" }).expect(row("ses-11")).toExist().expect(text("11-12 of 12")).toExist().expect(text("Page 2 / 2")).toExist()
-      .click(button("Prev")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "1" } })));
-    open({ page: "3", q: "zzz" }).expect(text("0-0 of 0")).toExist().expect(text("Page 1 / 1")).toExist();
+    open({ page: "9" }).expect(row("ses-11")).toExist().expect(text("11-12 of 12")).toExist().expect(text("Page 2 of 2")).toExist()
+      .click(button("Previous")).expectHas(navigatePush(Sessions({ search: { pageSize: "10", page: "1" } })));
+    open({ page: "3", q: "zzz" }).expect(text("0 sessions")).toExist().expect(button("Previous")).toBeAbsent();
   });
 
   it("opens a thread at its step, and offers none for a session without a run", () => {
-    open({ q: "PI-RPC" }).expect(row("pi-rpc · claude")).toExist().expect(button("Open Thread")).toBeAbsent();
-    open({ q: "ses-3" }).click(button("Open Thread")).expectHas(navigatePush(WorkflowDetail({ params: { runId: "run_1" }, search: { stage: "draft-1", session: "ses-3" } })));
+    open({ q: "PI-RPC" }).expect(row("pi-rpc")).toExist().expect(button("Open thread")).toBeAbsent();
+    open({ q: "ses-3" }).click(button("Open thread")).expectHas(navigatePush(WorkflowDetail({ params: { runId: "run_1" }, search: { stage: "draft-1", session: "ses-3" } })));
   });
 });

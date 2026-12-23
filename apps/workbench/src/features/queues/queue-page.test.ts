@@ -2,15 +2,15 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
 import { refresh } from "../../lib/queries";
-import { navigatePush, navigateReplace, openRun, WorkbenchRoute } from "../../lib/routes";
-import { anyAnswer, button, choice, row } from "../../testing";
+import { navigatePush, navigateReplace, WorkbenchRoute } from "../../lib/routes";
+import { anyAnswer, button, choice, link, row } from "../../testing";
 import { busy, factories, runsPage } from "../../testing/fixtures";
 import { PushCsvCommand } from "./queries";
 import { QueuePage } from "./queue-page";
 
 const { inside, tag, text } = Locator;
 const { placeholder } = HtmlLocator;
-const { AnnotateRun, Queue } = WorkbenchRoute;
+const { Queue } = WorkbenchRoute;
 
 describe("the queue", () => {
   const filters = { bucket: "queued", stage: "draft-1", factory: "articles", q: "tide" };
@@ -18,10 +18,9 @@ describe("the queue", () => {
   const later = { ...ordered, cursor: "c1" };
   const open = (props: Partial<typeof later> = {}) => HtmlScene.start(QueuePage, props).loaded("factories", factories).loaded("runs", runsPage);
 
-  it("lists where each run stands, and opens one to review or to inspect", () => {
-    open().expect(row("Tides")).toHaveText(/run_1.*articles.*draft-1.*81\/100/).expect(text("Showing 2 of 40")).toExist();
-    open().click(button("Review").pipe(inside(row("Moons")))).expectHas(navigatePush(AnnotateRun({ params: { runId: "run_2" }, search: {} })));
-    open().click(button("Workflow").pipe(inside(row("Moons")))).expectHas(openRun("run_2"));
+  it("lists where each run stands, with links to it and to its review", () => {
+    open().expect(row("Tides")).toHaveText(/Articles.*passed.*draft-1.*81\/100/).expect(text("Showing 2 of 40 runs")).toExist();
+    open().expect(link("Moons")).toHaveAttribute("href", "/workflows/run_2").expect(link("Review it").pipe(inside(row("Moons")))).toHaveAttribute("href", "/annotate/run_2");
     open().click(button("Refresh")).expectHas(refresh("queue"));
   });
 
@@ -36,10 +35,10 @@ describe("the queue", () => {
 
   it("goes on by cursor and back the way it came, and orders by a column", () => {
     const next = navigatePush(Queue({ search: { ...ordered, cursor: "after-run_2" } }));
-    open(later).expect(button("Previous")).toBeDisabled().click(button("Next")).keepPending(next).click(button("Previous"))
-      .expectHas(navigatePush(Queue({ search: later })));
+    open(later).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Queue({ search: later })));
+    open(later).click(button("First page")).expectHas(navigatePush(Queue({ search: ordered })));
     open(ordered).click(button("Next")).keepPending(next).click(button("Previous")).expectHas(navigatePush(Queue({ search: ordered })));
-    open(filters).click(button("Step")).expectHas(navigateReplace(Queue({ search: { ...filters, sort: "stage", dir: "asc" } })));
+    open(filters).click(button("Status")).expectHas(navigateReplace(Queue({ search: { ...filters, sort: "status", dir: "asc" } })));
     open(later).click(button("Run")).expectHas(navigateReplace(Queue({ search: { ...later, dir: "desc" } })));
   });
 

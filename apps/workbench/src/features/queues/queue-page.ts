@@ -6,7 +6,7 @@ import { QueryView } from "@wb/components/shared/query-view";
 import { FactoryFilter, factoryOptions, SearchFilter } from "@wb/components/shared/factory-filter";
 import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
-import { Button } from "@wb/components/ui/button";
+import { Button, ButtonLink } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { NativeSelect } from "@wb/components/ui/native-select";
 import { DataTable } from "@wb/components/ui/data-table";
@@ -14,12 +14,12 @@ import { mergeUrlSearch, readTableUrlState, TableChange, turnPage } from "@wb/li
 import { Textarea } from "@wb/components/ui/textarea";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { Icon } from "@wb/lib/icon";
-import { BadgeCheckIcon, GitBranchIcon, UploadIcon } from "@wb/lib/icons";
+import { BadgeCheckIcon, UploadIcon } from "@wb/lib/icons";
 import { PushCsvCommand } from "@wb/features/queues/queries";
 import { RunsListQuery } from "@wb/features/runs/queries";
 import { FactoriesQuery, refresh } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
-import { navigatePush, navigateReplace, navigateTable, openRun, reviewRun, WorkbenchRoute } from "@wb/lib/routes";
+import { navigatePush, navigateReplace, navigateTable, reviewHref, WorkbenchRoute } from "@wb/lib/routes";
 
 const WAITING_FOR_A_PERSON = "human-approval";
 const BUCKETS = [
@@ -42,8 +42,6 @@ const QueueMsg = UiSchema.TaggedEnum({
   CsvDraftChanged: { value: Schema.String },
   CsvFactoryChanged: { value: Schema.String },
   SubmitCsv: {},
-  OpenReview: { runId: Schema.String },
-  OpenWorkflow: { runId: Schema.String },
   ActionSucceeded: { message: Schema.String },
   ActionFailed: { message: Schema.String },
 });
@@ -113,8 +111,6 @@ export const QueuePage = Html.component({
           ),
         );
       },
-      OpenReview: ({ runId }) => $.run(reviewRun(runId)),
-      OpenWorkflow: ({ runId }) => $.run(openRun(runId)),
       ActionSucceeded: ({ message: text }) =>
         $.send(ToastProvider, toast.success({ id: `q-${text}`, title: text })).evolve({
           pushing: false,
@@ -185,39 +181,23 @@ export const QueuePage = Html.component({
         emptyDescription: "Switch buckets or push new runs into the factory.",
         isEmpty: (p) => p.runs.length === 0,
         render: (page) => {
-          const { status, factory, step, rubric, updated } = runColumns<typeof QueueMsg.Type>(h);
+          const { title, standing, rubric, updated } = runColumns<typeof QueueMsg.Type>(h, factories);
           return DataTable(h, {
             rows: page.runs,
             rowKey: (r) => r.id,
+            noun: "run",
             columns: [
-              status,
-              {
-                id: "run",
-                header: "Run",
-                sortValue: (r) => r.title,
-                render: (r) =>
-                  h.div.class("flex flex-col max-w-[240px]").children(
-                    h.span.class("text-xs font-medium truncate").children(r.title),
-                    h.span.class("font-mono text-[10px] text-muted-foreground truncate").children(r.id),
-                  ),
-              },
-              factory,
-              step,
+              title,
+              standing,
               rubric,
               updated,
               {
                 id: "actions",
-                header: "Actions",
+                header: "What to do",
+                headerHidden: true,
                 align: "right",
                 render: (r) =>
-                  h.div.class("inline-flex items-center gap-1.5").children(
-                    Button(h, { variant: "default", size: "xs" })
-                      .on("click", () => QueueMsg.OpenReview({ runId: r.id }))
-                      .children(Icon(h, BadgeCheckIcon, { class: "size-3" }), "Review"),
-                    Button(h, { variant: "outline", size: "xs" })
-                      .on("click", () => QueueMsg.OpenWorkflow({ runId: r.id }))
-                      .children(Icon(h, GitBranchIcon, { class: "size-3" }), "Workflow"),
-                  ),
+                  ButtonLink(h, { href: reviewHref(r.id), variant: "outline", size: "xs" }).children(Icon(h, BadgeCheckIcon), "Review it"),
               },
             ],
             url: readTableUrlState(h.props, "updated"),
