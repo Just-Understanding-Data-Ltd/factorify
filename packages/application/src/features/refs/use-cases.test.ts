@@ -81,6 +81,19 @@ describe("what a step publishes", () => {
   })));
 
   // @spec INV-WF-066
+  it("is saved with the step's outcome or neither is, so that a worker which asks again saves both", () => Effect.runPromise(Effect.gen(function* () {
+    yield* t.push("r1");
+    const run = yield* t.take("r1");
+    yield* run.startStep("deliver");
+    t.db.raw.exec(`CREATE TRIGGER no_refs BEFORE INSERT ON run_external_refs BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    expect(yield* t.code(run.finishStep("deliver", ok("live"), { refs: [ARTICLE] }))).toBe("db_error");
+    expect(yield* t.journal("r1")).toEqual(["deliver:running"]);
+    t.db.raw.exec(`DROP TRIGGER no_refs`);
+    yield* run.finishStep("deliver", ok("live"), { refs: [ARTICLE] });
+    expect((yield* find(ARTICLE)).run_id).toBe("r1");
+  })));
+
+  // @spec INV-WF-066
   it("is not kept of a step that failed", () => Effect.runPromise(Effect.gen(function* () {
     yield* t.push("r1");
     const run = yield* t.take("r1");
@@ -108,6 +121,13 @@ describe("refs.record", () => {
     expect(yield* Effect.flip(record("r2"))).toMatchObject({ code: "conflict", message: TAKEN });
     expect(yield* t.code(record("missing"))).toBe("not_found");
     for (const wrong of [{ publishedAt: "yesterday" }, { system: " " }]) expect(yield* t.code(record("r1", wrong))).toBe("bad_request");
+  })));
+
+  // @spec INV-WF-065
+  it("tells apart what has one id under another kind or in another system", () => Effect.runPromise(Effect.gen(function* () {
+    const alike = [ARTICLE, { ...ARTICLE, kind: "comment" }, { ...ARTICLE, system: "shop" }];
+    for (const [at, ref] of alike.entries()) yield* published(`r${at}`, ref);
+    expect((yield* Effect.forEach(alike, find)).map(({ run_id }) => run_id)).toEqual(["r0", "r1", "r2"]);
   })));
 
   // @spec INV-WF-068

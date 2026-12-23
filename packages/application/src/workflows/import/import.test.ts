@@ -405,13 +405,19 @@ describe("bringing the work of another control plane into this one", () => {
     for (const table of ["factory_runs", "workflow_journal", "artifacts", "bandit_arms"]) expect(rows(input.dbPath, table), table).toEqual(before.get(table));
   });
 
-  it("refuses a file that has the name of another one here", async () => {
+  // @spec INV-DUR-040
+  it("refuses a file that has the name of another one here, also when that is as long", async () => {
     const { input, bring } = await twoControlPlanes();
-    const path = join(input.artifactsRoot, "theirs-passed", "attempt-1", "film.mp4");
+    const before = rowsOf(input.dbPath);
+    const filmIn = (folder: string) => join(folder, "theirs-passed", "attempt-1", "film.mp4");
+    const path = filmIn(input.artifactsRoot);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "something else");
     expect(await run(bring())).toMatchObject({ problems: ["Another file has the same name here: theirs-passed/attempt-1/film.mp4."], done: false });
     expect(readFileSync(path, "utf8")).toBe("something else");
+    writeFileSync(path, "x".repeat(statSync(filmIn(input.files ?? "")).size));
+    expect(await failureOf(bring())).toMatchObject({ code: "conflict" });
+    expect(rows(input.dbPath, "factory_runs")).toEqual(before.get("factory_runs"));
   });
 
   it("names the files that are nowhere when it is not told where they are, and brings them when it is", async () => {

@@ -718,17 +718,20 @@ describe("child runs", () => {
   })));
 
   // @spec INV-DUR-059
-  it("is another one when a reviewer sends the run back past a child whose failure the workflow got over", () => Effect.runPromise(Effect.gen(function* () {
+  it.each([
+    ["past a child whose failure the workflow got over", failed("no_key"), "write"],
+    ["to a child that passed", ok("clip"), "part"],
+  ])("is another one when a reviewer sends the run back %s", (_, outcome, rewindToStage) => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     yield* run.ask(child("part"));
     yield* run.waitFor("part");
     const first = yield* lastChildOf("r1", "part");
-    yield* (yield* t.take(first)).finish(failed("no_key"));
+    yield* (yield* t.take(first)).finish(outcome);
     const told = yield* t.take("r1");
     yield* told.ask(child("part"));
     yield* told.ask(review("ok"));
     yield* told.waitFor("ok");
-    yield* t.decide("r1", "ok", "rewind", { rewindToStage: "write", note: "again" });
+    yield* t.decide("r1", "ok", "rewind", { rewindToStage, note: "again" });
     expect(yield* childAgain(1)).not.toBe(first);
   })));
 
@@ -746,7 +749,7 @@ describe("child runs", () => {
   // @spec INV-DUR-059
   it.each([
     ["its history was deleted", "UPDATE factory_runs SET history_pruned_at = 'then' WHERE id = ?"],
-    ["no worker has its workflow any more", "UPDATE factory_runs SET manifest_json = json_set(manifest_json, '$.workflow.version', 0) WHERE id = ?"],
+    ["no worker has its workflow any more", "UPDATE factory_runs SET manifest_json = json_set(manifest_json, '$.workflow.version', 99) WHERE id = ?"],
   ])("is another one when it cannot go on: %s", (_, change) => Effect.runPromise(Effect.gen(function* () {
     const first = yield* failedWithChild;
     t.db.raw.prepare(change).run(first);

@@ -97,6 +97,18 @@ describe("the agents a worker offers", () => {
     expect(offer.registered()).toEqual(["agent:claude", "editor"]);
   });
 
+  // @spec INV-WF-036
+  it("are looked at again when their settings change, such as when an operator gives one a key", async () => {
+    const { plane, offer, registered } = worker("agent");
+    plane.instances = [instance("router", "openai-compat")];
+    await run(offer.look);
+    expect(offer.capabilities).toEqual(["editor"]);
+    plane.keys = { router: "sk" };
+    plane.instances = [instance("router", "openai-compat", { updatedAt: "2" })];
+    await run(offer.keepUp);
+    expect(registered).toEqual([["agent", "editor", "agent:router"]]);
+  });
+
   it("are registered again when they change, and only then", async () => {
     const { plane, offer, read, registered } = worker("agent");
     plane.instances = [instance("claude", "claude-agent-rpc")];

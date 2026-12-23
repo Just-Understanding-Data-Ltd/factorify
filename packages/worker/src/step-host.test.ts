@@ -630,6 +630,23 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
     return () => readFileSync(said, "utf8").trim().split("\n").map((line) => Schema.decodeSync(Said)(line));
   };
   const ask = { instanceId: "claude" };
+  const agy = { instanceId: "agy" };
+  /** An `agy`, which cannot copy a conversation. Answers with how each call of it was asked. */
+  const callsOfAgy = () => {
+    const bin = tempDir();
+    fakeProgram(bin, "agy", [
+      `printf '%s' "$*" > "${bin}/call-$$"`,
+      `echo '{"event":"result","result":{"conversation_id":"native-agy","response":"Done"}}'`,
+    ]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const howAsked = (call: string) => (call.includes("--conversation native-agy") ? "goes on" : call.includes("<your-answer>") ? "is told" : "is new");
+    return () => readdirSync(bin).filter((name) => name.startsWith("call-")).map((name) => howAsked(readFileSync(join(bin, name), "utf8"))).sort();
+  };
+  /** An operator writes to the agent after its answer, and the agent answers that too. */
+  const writeAfter = async ({ client, runId }: Awaited<ReturnType<typeof claimed>>, sessionId: string) => {
+    await run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role: "user", contentText: "Make it a poem" }));
+    await run(client.postAgentMessage(runId, { sessionId, stageId: "draft", role: "assistant", contentText: "A poem" }));
+  };
 
   // @spec INV-WF-035
   it("asks a copy of the agent's own conversation, so that two steps can carry on from one answer", async () => {
@@ -767,11 +784,10 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
   // @spec INV-WF-035
   it("leaves out what was said after the thread's answer", async () => {
     const said = talking();
-    const { step, client, runId } = await claimed();
-    const { thread } = await run((await step("draft")).askAgent({ ...ask, prompt: "Write" }));
-    await run(client.postAgentMessage(runId, { sessionId: thread.sessionId, stageId: "draft", role: "user", contentText: "Make it a poem" }));
-    await run(client.postAgentMessage(runId, { sessionId: thread.sessionId, stageId: "draft", role: "assistant", contentText: "A poem" }));
-    await run((await step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
+    const held = await claimed();
+    const { thread } = await run((await held.step("draft")).askAgent({ ...ask, prompt: "Write" }));
+    await writeAfter(held, thread.sessionId);
+    await run((await held.step("fix")).askAgent({ ...ask, prompt: "Fix it", thread }));
     const { args = "", asked = "" } = said().at(-1) ?? {};
     expect(args).not.toContain("--resume");
     expect(asked).toContain("Answer 1");
@@ -779,23 +795,25 @@ describe("carrying on a conversation", { timeout: 30_000 }, () => {
   });
 
   // @spec INV-WF-035
+  it("leaves it out with an agent that cannot copy the conversation, too, which goes on in no other", async () => {
+    const calls = callsOfAgy();
+    const held = await claimed({ agents: ["agent:agy"] });
+    const { thread } = await run((await held.step("draft")).askAgent({ ...agy, prompt: "Write" }));
+    await writeAfter(held, thread.sessionId);
+    await run((await held.step("fix")).askAgent({ ...agy, prompt: "Fix it", thread }));
+    expect(calls()).toEqual(["is new", "is told"]);
+  });
+
+  // @spec INV-WF-035
   it("goes on in the same conversation with an agent that cannot copy it, for one step only", async () => {
-    const bin = tempDir();
-    fakeProgram(bin, "agy", [
-      `printf '%s' "$*" > "${bin}/call-$$"`,
-      `echo '{"event":"result","result":{"conversation_id":"native-agy","response":"Done"}}'`,
-    ]);
-    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    const calls = callsOfAgy();
     const { step } = await claimed({ agents: ["agent:agy"] });
-    const agy = { instanceId: "agy" };
     const { thread } = await run((await step("draft")).askAgent({ ...agy, prompt: "Write" }));
     const branches = await Promise.all(
       ["one", "two"].map(async (name) => (await run((await step(name)).askAgent({ ...agy, prompt: `Make ${name}`, thread }))).thread),
     );
     expect(branches.filter(({ sessionId }) => sessionId === thread.sessionId)).toMatchObject([{ turn: 3 }]);
-    const calls = readdirSync(bin).filter((name) => name.startsWith("call-")).map((name) => readFileSync(join(bin, name), "utf8"));
-    const howAsked = calls.map((call) => (call.includes("--conversation native-agy") ? "goes on" : call.includes("<your-answer>") ? "is told" : "is new"));
-    expect(howAsked.sort()).toEqual(["goes on", "is new", "is told"]);
+    expect(calls()).toEqual(["goes on", "is new", "is told"]);
   });
 
   it("starts anew when the agent has removed the conversation itself", async () => {
@@ -832,6 +850,7 @@ describe("running a command", () => {
     expect(ledger.total()).toBe(250);
   });
 
+  // @spec INV-WF-104
   it("may be tried again after exit 75, and not after any other failure", async () => {
     const { step, costs } = await claimed();
     const { runCommand } = await step("make");
@@ -842,7 +861,9 @@ describe("running a command", () => {
     expect(refused).toMatchObject({ signature: "command_exit_3" });
     expect(refused.message).toContain("no paper");
     expect(refused.retryable).toBeUndefined();
-    expect(await failureOf(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }))).toMatchObject({ signature: "command_timeout" });
+    // Stopped by the same signal as one that something else ended, it would take as long again.
+    const late = await failureOf(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }));
+    expect([late.signature, late.retryable]).toEqual(["command_timeout", undefined]);
     const silent = await failureOf(runCommand({ command: node(`process.exit(3)`) }));
     expect(silent.message).toMatch(/: it ended with 3 and did not say why$/);
   });

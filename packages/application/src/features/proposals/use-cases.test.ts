@@ -75,10 +75,12 @@ describe("proposals.preview", () => {
     { why: "GEPA is off", gepa: { enabled: false }, target: { factoryId: "news" }, refusal: { code: "bad_request", later: false } },
     { why: "there is no such factory", gepa: {}, target: { factoryId: "nothing" }, refusal: { code: "not_found", later: false } },
     { why: "the agent may not be improved", gepa: {}, target: { factoryId: "news", agent: "critic" }, refusal: { code: "bad_request", later: false } },
-    { why: "there is nothing to learn from", gepa: {}, target: { factoryId: "news" }, refusal: { code: "bad_request", later: false } },
+    { why: "there is no such arm", gepa: {}, target: { factoryId: "news", parentArmId: "nowhere" }, refusal: { code: "not_found", later: false } },
+    { why: "there is nothing to learn from", score: 90, gepa: {}, target: { factoryId: "news" }, refusal: { code: "bad_request", later: false } },
     { why: "the day's limit is reached", gepa: { maxPerDay: 0 }, target: { factoryId: "news" }, refusal: { code: "conflict", later: true } },
-  ])("refuses as proposals.create does when $why", async ({ gepa, target, refusal }) => {
-    const { deps } = await setup(gepa);
+  ])("refuses as proposals.create does when $why", async ({ gepa, score = 40, target, refusal }) => {
+    const { deps, article } = await setup(gepa);
+    await article("r1", score);
     expect(await run(previewProposal.run(deps, target))).toMatchObject({ canPropose: false, refusal });
     expect(await failureCode(createProposal.run(deps, target))).toBe(refusal.code);
   });

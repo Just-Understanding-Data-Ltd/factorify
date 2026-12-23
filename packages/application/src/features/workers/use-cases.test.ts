@@ -312,6 +312,8 @@ describe("two processes under one worker name", () => {
   // @spec INV-DISPATCH-050
   it("gives the name away once the first one was not heard of for as long as a lease lasts, or is offline", async () => {
     const { db, call, refusal, instance, lastHeard } = await taken();
+    // One that drains has a run to finish, and keeps the name as well.
+    await call("drain", { instanceId: "a", caller: "worker" });
     lastHeard(80);
     expect((await refusal("register", { ...worker, instanceId: "b" })).code).toBe("conflict");
     lastHeard(100);

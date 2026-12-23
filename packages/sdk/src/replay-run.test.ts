@@ -39,6 +39,9 @@ describe("replaying a run through changed code", () => {
         const ended = yield* historyOf(true);
         expect(yield* replayRun(film("write"), ended)).toEqual({ fits: false, next: "write", leftOut: "draft" });
         expect(yield* replayRun(flowOf(work("draft")), ended)).toEqual({ fits: false, leftOut: "approve" });
+        // Of two steps that ran at once, it is the one that finished first. The control plane lists them as they started.
+        const done = (name: string, finishedSeq: number) => ({ name, kind: "step", finishedSeq, outcome: { ok: true, value: name } }) as const;
+        expect(yield* replayRun(film("write"), { input: null, entries: [done("slow", 2), done("quick", 1)] })).toEqual({ fits: false, next: "write", leftOut: "quick" });
         expect(ran).toEqual([]);
       }),
     ));

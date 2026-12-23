@@ -370,6 +370,21 @@ describe("a run of a typed workflow", () => {
     expect(completions(cp)).toMatchObject([{ stageId: "voice", costMillicents: 70, providerId: "voice", errorSignature: "worker_shutdown" }]);
   });
 
+  // @spec INV-DISPATCH-016
+  it("reports what each step had cost when the worker stops while two are at work", async () => {
+    const paid: Array<string> = [];
+    const paying = (name: string, millicents: number) =>
+      step(name, Effect.flatMap(StepContext, ({ addCost }) => Effect.andThen(addCost({ millicents }), Effect.suspend(() => (paid.push(name), Effect.never)))));
+    const both = workflow("tea", { version: 1, input: Schema.Struct({}) }, () => Effect.all([paying("voice", 70), paying("music", 30)], { concurrency: "unbounded" }));
+    const { cp, stop, until } = await shift({ jobs: [claimedRun("run_a")], options: { workflows: [both] }, engine: runWorkflow });
+    await until(() => expect(paid).toHaveLength(2));
+    await stop();
+    expect(completions(cp)).toMatchObject([
+      { stageId: "voice", costMillicents: 70, errorSignature: "worker_shutdown" },
+      { stageId: "music", costMillicents: 30, errorSignature: "worker_shutdown" },
+    ]);
+  });
+
   // @spec INV-DISPATCH-016, INV-WF-040
   it("tells what a worker that was killed still owed when it starts again, and tells it once", async () => {
     const killed = await shift({ jobs: [claimedRun("run_a")], engine: paidStep(Effect.never) });

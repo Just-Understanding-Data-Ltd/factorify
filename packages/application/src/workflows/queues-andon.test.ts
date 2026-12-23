@@ -372,14 +372,15 @@ describe("completeWorkerRun and failures that are not the stage's", () => {
     const next = async () => (await run(claimRun.run(deps, { workerId: "w1" }))).job;
     const shown = async () => (await run(listQueues.run(deps, {}))).queues.map(({ status, limit }) => ({ status, limit }));
     const alerts = () => db.raw.prepare(`SELECT title FROM alerts`).all().length;
-    for (const runId of ["r1", "r2", "r3", "r4", "r5", "r6", "r7"]) await push(runId);
+    for (const runId of ["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9"]) await push(runId);
     expect(await shown()).toEqual([{ status: "active", limit: 4 }]);
 
-    for (let failures = 1; failures <= 4; failures += 1) {
+    for (let failures = 1; failures <= 6; failures += 1) {
       const { id } = await claim();
-      await run(complete({ runId: id, attempt: 1, ok: false, errorSignature: "signed_out" }));
+      const { andonTriggered } = await run(complete({ runId: id, attempt: 1, ok: false, errorSignature: "signed_out" }));
       expect(queue()).toEqual({ status: "active", consecutive_failures: failures });
-      expect(alerts()).toBe(failures < 3 ? 0 : 1);
+      // It is said again after as many failures more. A second alert waits until the first is no longer so new.
+      expect([andonTriggered, alerts()]).toEqual([failures % 3 === 0, failures < 3 ? 0 : 1]);
     }
     expect(await shown()).toEqual([{ status: "active", limit: 1 }]);
 

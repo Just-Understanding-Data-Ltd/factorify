@@ -5,9 +5,12 @@ import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { startControlPlaneServer } from "./index";
-import { boot, readJson } from "./testing";
+import { boot, postJson, readJson } from "./testing";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const Config = Schema.Struct({
   config: Schema.Struct({ workers: Schema.Struct({ leaseReclaimTtlSec: Schema.Number }) }),
@@ -89,6 +92,22 @@ it("says which address is taken, and starts nothing", async () => {
 });
 
 describe("what the control plane does by itself", () => {
+  // @spec INV-DISPATCH-009, INV-DISPATCH-020, INV-DUR-021
+  it("is to queue the run of a worker that went away again, and to start what a schedule is due to start", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const { srv, base } = await boot();
+    const { raw } = srv.db;
+    await Effect.runPromise(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "run_a", title: "A", payloadJson: "{}" }] }));
+    raw.exec(`UPDATE factory_runs SET status = 'running', attempts = 1, leased_by_worker = 'w1', lease_expires_at = '2020-01-01T00:00:00.000Z'`);
+    const schedule = { name: "Due", factoryId: "example-editorial", queueId: "later", cronExpr: "* * * * *", timezone: "UTC", batchSize: 1, overlapPolicy: "skip" };
+    expect((await postJson(`${base}/v1/schedules`, schedule)).status).toBe(201);
+    raw.exec(`UPDATE workflow_schedules SET next_run_at = '${new Date(Date.now() - 1000).toISOString()}'`);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    const runs = () => raw.prepare(`SELECT queue_id, status FROM factory_runs ORDER BY queue_id`).all();
+    await vi.waitFor(() => expect(runs()).toEqual([{ queue_id: "default", status: "queued" }, { queue_id: "later", status: "queued" }]), { timeout: 5_000 });
+  });
+
   // @spec INV-DUR-060
   it("is to copy its database to R2, from a minute after it starts until it stops", async () => {
     const r2 = await openFakeR2();

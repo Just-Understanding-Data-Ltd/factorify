@@ -426,6 +426,13 @@ describe("a resource that is full", () => {
     }
   });
 
+  // @spec INV-WF-063
+  it("still runs one task of a provider's queue that asks for more memory than the host has", () => {
+    const big = workerQueue("agent", { slots: 2, resource: "provider", memoryGb: 16 });
+    const load = { ...idle, ramFreeGb: 6, ramTotalGb: 8 };
+    expect(mayStart([big], { running: [], limitOf: () => 2, load, atMs: 0, ahead: [] })).toBe(true);
+  });
+
   it("starts with every agent, two tasks for the processor and one for the GPU", () => {
     expect([[agent], [render, cut], [gpu, film]].map((queues) => initialResourceState(queues).limit)).toEqual([8, 2, 1]);
   });

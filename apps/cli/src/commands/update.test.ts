@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { closeWithTest, git, must, parseJson, writeFiles } from "@factorify/testing/testing";
+import { closeWithTest, git, interceptFetch, must, parseJson, writeFiles } from "@factorify/testing/testing";
 import { codeVersion } from "@factorify/config";
 import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "../factorify-cli";
@@ -241,9 +241,9 @@ describe("factorify update", { timeout: 30_000 }, () => {
     });
   });
 
-  // @spec INV-DISPATCH-058
+  // @spec INV-DISPATCH-058, INV-DUR-054
   it("lets a worker finish what it holds, says what that is, and puts everything back when it is stopped meanwhile", async () => {
-    const { first, publish, head, updating, take, push, happened, page, statusOf } = await setup();
+    const { first, publish, head, updating, update, take, push, happened, page, statusOf } = await setup();
     const newest = publish("second", { "a.ts": "2" });
     await push("run_rivers", "Rivers of Europe");
     const run = await take();
@@ -265,12 +265,30 @@ describe("factorify update", { timeout: 30_000 }, () => {
     expect((await waits.done).exitCode).toBe(0);
     expect(await statusOf()).toEqual(["online", `1.4.0+${newest.slice(0, 7)}`]);
 
-    // Somebody who cannot wait.
+    // Somebody who cannot wait, and may want the database back all the same.
     await push("run_next");
     const next = await take();
     await next.start("write");
-    const now = await updating("--now", "--to", first).done;
-    expect([now.exitCode, head()]).toEqual([0, first]);
+    const now = await update("--now", "--to", first);
+    expect([now.exitCode, head(), existsSync(copyIn(now.lines))]).toEqual([0, first, true]);
+  });
+
+  // @spec INV-DISPATCH-058
+  it("lets a worker take runs again when the answer to its drain was lost", async () => {
+    const { publish, update, happened, statusOf } = await setup();
+    publish("second", { "a.ts": "2" });
+    const { fetch } = globalThis;
+    const lost: Array<number> = [];
+    interceptFetch((url, init) => {
+      if (!url.endsWith("/w1/drain")) return undefined;
+      return fetch(url, init).then(({ status }) => {
+        lost.push(status);
+        throw new TypeError("fetch failed");
+      });
+    });
+    expect((await update()).exitCode).toBe(1);
+    expect(lost).toContain(200);
+    expect([happened.filter((each) => each.startsWith("restart")), (await statusOf())?.[0]]).toEqual([[], "online"]);
   });
 
   // @spec INV-DISPATCH-058, INV-DUR-054

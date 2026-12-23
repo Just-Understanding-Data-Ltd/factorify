@@ -464,6 +464,14 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   // @spec INV-DISPATCH-028
+  it("counts every slot that passed while a run was open under skip, also those that nothing looked at in time", async () => {
+    const { db, schedule, outcomesAt } = await openSchedules();
+    await schedule("sch_skip", "2026-12-21T09:00:00.000Z", { cronExpr: "* * * * *", overlapPolicy: "skip" });
+    expect([await outcomesAt("09:00"), await outcomesAt("09:03")]).toEqual([["triggered"], ["skipped"]]);
+    expect(scheduleRow(db, "sch_skip")).toMatchObject({ total_runs: 1, skipped_runs: 3 });
+  });
+
+  // @spec INV-DISPATCH-028
   it("starts the newer slot alone when one falls due under cancel_other before the waiting one has started", async () => {
     const { db, schedule, outcomesAt } = await openSchedules();
     await schedule("sch_newer", "2026-12-21T09:00:00.000Z", { cronExpr: "0 * * * *", overlapPolicy: "cancel_other" });

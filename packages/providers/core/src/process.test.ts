@@ -1,4 +1,4 @@
-import { ChildProcess, spawnSync } from "node:child_process";
+import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Effect, Fiber } from "effect";
 import { guardsOf, isAlive, tempDir } from "@factorify/testing/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { startGuard } from "./guard";
 import { quickCommand, runProcess } from "./process";
 
 // The real grace is five seconds, which one of these tests waits for in full.
@@ -158,6 +159,15 @@ describe("the guard of a program", () => {
     expect(await running).toMatchObject({ exitCode });
     await vi.waitFor(() => expect(guardsOf(Number(stdout))).toEqual([]));
   }, 15_000);
+
+  // @spec INV-DISPATCH-084
+  it("asks the program to end before it uses force, once whoever started both is gone", async () => {
+    const program = spawn(process.execPath, ["-e", `process.on("SIGTERM",()=>process.exit(3));setInterval(()=>{},1000);console.log("up")`], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((resolve) => program.stdout.once("data", resolve));
+    // All that a killed worker leaves of the guard is an input that closes.
+    startGuard(program, 5_000).stdin?.end();
+    await vi.waitFor(() => expect([program.exitCode, program.signalCode]).toEqual([3, null]), { timeout: 4_000 });
+  });
 });
 
 describe("a program that leaves a helper behind", () => {

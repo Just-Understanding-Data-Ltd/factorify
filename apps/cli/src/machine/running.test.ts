@@ -21,7 +21,8 @@ const setup = (env: Settings = {}, shell = "http://127.0.0.1:4310") => {
   return { machine, printed, context, find: (...services: ReadonlyArray<KnownService>) => carryOut(runningOf(services, context)) };
 };
 
-const workerOf = (all: ReadonlyArray<Running>) => must(all.flatMap((one) => (one.role === "worker" ? [one] : []))[0], "a worker");
+const workersOf = (all: ReadonlyArray<Running>) => all.flatMap((one) => (one.role === "worker" ? [one] : []));
+const workerOf = (all: ReadonlyArray<Running>) => must(workersOf(all)[0], "a worker");
 
 describe("what speaks for a service", () => {
   it("is the control plane where its settings say, and the worker that they name there", async () => {
@@ -72,20 +73,23 @@ describe("what speaks for a service", () => {
   });
 });
 
-describe("letting a worker finish", () => {
-  it("waits for the runs that it holds, says what each is at, and gives it no other", async () => {
+describe("letting workers finish", () => {
+  // @spec INV-DISPATCH-058
+  it("waits for the runs that any of them holds, says what each is at, and gives them no other", async () => {
     const plane = await open();
     const { printed, context, find } = setup();
-    const running = workerOf(await find(service("worker", { FACTORIFY_URL: plane.base, FACTORIFY_WORKER_ID: "w1" })));
+    const both = workersOf(await find(...["w1", "w2"].map((id) => service("worker", { FACTORIFY_URL: plane.base, FACTORIFY_WORKER_ID: id }))));
     await plane.push("run_rivers", "Rivers of Europe");
     const worker = await plane.worker();
     const run = await worker.take();
     await run.start("write");
     await plane.push("run_next");
+    // This one has nothing to do from the start.
+    await plane.worker("w2");
 
-    await carryOut(drain(running));
+    for (const one of both) await carryOut(drain(one));
     let isIdle = false;
-    const idle = carryOut(untilIdle([running], context)).then(() => (isIdle = true));
+    const idle = carryOut(untilIdle(both, context)).then(() => (isIdle = true));
     await vi.waitFor(() => expect(printed.map(inAMoment)).toEqual(['  "Rivers of Europe" (run_rivers): "write" has run for a moment on w1 (studio).']));
     await run.finish("write", { outcome: { ok: true, value: "x" } });
     await run.start("render");
@@ -96,7 +100,7 @@ describe("letting a worker finish", () => {
     await idle;
     expect(printed).toHaveLength(2);
 
-    await carryOut(resume(running));
+    await carryOut(resume(workerOf(both)));
     expect((await worker.take()).runId).toBe("run_next");
   });
 });
