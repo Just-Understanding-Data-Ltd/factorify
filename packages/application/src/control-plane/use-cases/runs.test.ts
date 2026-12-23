@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { failureOf, run } from "@factorify/testing/testing";
+import { sha256Hex } from "@domains/factory-runs";
+import { failureOf, run, tempDir } from "@factorify/testing/testing";
 import { type ControlPlaneDeps, decodeUseCaseInput, positiveWholeNumber } from "../use-case";
 import { listRunMessages, listRunStreamItems, recordRunMessage, recordRunStreamItem } from "./run-transcripts";
 import {
@@ -134,28 +136,37 @@ describe("run use cases", () => {
   });
 
   it("checks the run exists before storing an upload, then records and lists the attachment", async () => {
-    const { db, deps } = await setup();
-    let stored = 0;
-    const store = Effect.sync(() => {
-      stored += 1;
-      return {
-        artifactId: "art_1",
-        filename: "att_1-ref.png",
-        mimeType: "image/png",
-        backend: "local-fs",
-        storageKey: "run_root/attachments/att_1-ref.png",
-        uri: "file:///tmp/att_1-ref.png",
-        sha256: "0",
-        bytes: 1,
-      };
+    const { db, deps: all } = await setup();
+    const deps = { ...all, artifactsRoot: tempDir() };
+    let reads = 0;
+    const read = Effect.sync(() => {
+      reads += 1;
+      return { originalFilename: "ref.png", mimeType: "image/png", body: Buffer.from("png") };
     });
-    expect((await failureOf(uploadRunAttachment(deps, "run_missing", store))).code).toBe("not_found");
-    expect(stored).toBe(0);
+    expect((await failureOf(uploadRunAttachment(deps, "run_missing", read))).code).toBe("not_found");
+    expect(reads).toBe(0);
+    expect(readdirSync(deps.artifactsRoot)).toEqual([]);
 
-    const uploaded = await run(uploadRunAttachment(deps, "run_root", store));
-    expect(uploaded.attachment.artifactId).toBe("art_1");
+    const { attachment } = await run(uploadRunAttachment(deps, "run_root", read));
+    const { artifactId, filename } = attachment;
+    expect(artifactId).toMatch(/^art_[0-9a-f]{12}$/);
+    expect(filename).toMatch(/^att_[0-9a-f]{12}-ref\.png$/);
+    expect(attachment).toEqual({
+      artifactId,
+      runId: "run_root",
+      filename,
+      originalFilename: "ref.png",
+      mimeType: "image/png",
+      bytes: 3,
+      sha256: sha256Hex("png"),
+      backend: "local-fs",
+      storageKey: `run_root/attachments/${filename}`,
+      uri: `file://${deps.artifactsRoot}/run_root/attachments/${filename}`,
+      mediaUrl: `/v1/artifacts/run_root/${filename}`,
+    });
+    expect(readFileSync(attachment.uri.slice("file://".length), "utf8")).toBe("png");
     const listed = await run(listRunAttachments.run(deps, { runId: "run_root" }));
-    expect(listed.attachments.map((a) => a.mediaUrl)).toEqual(["/v1/artifacts/run_root/att_1-ref.png"]);
+    expect(listed.attachments.map((a) => a.mediaUrl)).toEqual([attachment.mediaUrl]);
     db.raw.close();
   });
 

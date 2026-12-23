@@ -54,9 +54,10 @@ describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () =
     expect(updData.provider.keyHint).toContain("abcd");
     expect(JSON.stringify(updBody)).not.toContain(fakeKey);
 
-    // 3. Unauthenticated caller cannot resolve decrypted key
-    const unauthResolve = await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" });
-    expect(unauthResolve.status).toBe(401);
+    // 3. This route returns decrypted keys, so it must stay behind the worker token
+    for (const headers of [{}, { Authorization: "Bearer wrong" }]) {
+      expect((await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, headers)).status).toBe(401);
+    }
 
     // 4. Authenticated worker resolves decrypted BYOK key
     const authResolve = await postJson(`${base}/v1/workers/credentials/resolve`, { providerId: "codex" }, worker);

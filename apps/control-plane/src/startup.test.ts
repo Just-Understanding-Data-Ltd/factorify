@@ -80,6 +80,11 @@ describe("the workbench's page", () => {
   });
 });
 
+it("says which address is taken, and starts nothing", async () => {
+  const { srv } = await boot();
+  await expect(boot({ port: srv.port })).rejects.toThrow(`Cannot listen on 127.0.0.1:${srv.port}: `);
+});
+
 describe("the control plane's version", () => {
   it("is what it was started from, in /health", async () => {
     const { base } = await boot({ version: "1.4.0+0a1b2c3" });

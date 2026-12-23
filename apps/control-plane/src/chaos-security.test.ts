@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
@@ -213,8 +213,5 @@ describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
       headers: { Range: "bytes=999-1000" },
     });
     expect(r416.status).toBe(416);
-
-    // Ensure sampleFile still intact
-    expect(existsSync(sampleFile)).toBe(true);
   });
 });

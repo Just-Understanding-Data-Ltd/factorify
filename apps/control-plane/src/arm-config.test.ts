@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { must } from "@factorify/testing/testing";
-import { Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { addFactories, Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
 
 const ManifestConfig = Schema.fromJsonString(
   Schema.Struct({ config: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]))) }),
@@ -14,12 +14,7 @@ describe("arm config reaches the run", () => {
 
   it("queue push and webhook runs carry the arm's config", async () => {
     const { srv, base } = await boot({ dbPath: ":memory:" });
-    srv.db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-         VALUES ('arm-fac', 'Arm Factory', '1.0.0', 'image/carousel', 'article', 1, 'rubric-default', datetime('now'))`,
-      )
-      .run();
+    await addFactories(srv.db, "arm-fac");
     srv.db.raw
       .prepare(
         `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)

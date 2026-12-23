@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { postJson, readJson, ScheduleCreated, testServers } from "./test-http";
+import { addFactories, postJson, readJson, ScheduleCreated, testServers } from "./test-http";
 
 const ScheduleTriggered = Schema.Struct({ outcome: Schema.String, createdRunIds: Schema.Array(Schema.String) });
 
@@ -96,7 +96,7 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
     expect(manifest.config.hookStyle).toBe("bold-claim");
     expect(manifest.config.wordCount).toBe(450);
 
-    // 3. GET /v1/factories exposes typed payloadFields
+    // 3. GET /v1/factories answers each factory with its payloadFields
     const facRes = await fetch(`${base}/v1/factories`);
     expect(facRes.status).toBe(200);
     const facJson = await readJson(
@@ -107,18 +107,13 @@ describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
         ),
       }),
     );
-    expect(Array.isArray(facJson.factories)).toBe(true);
+    expect(facJson.factories.map(({ id }) => id)).toContain("example-editorial");
   });
 
   // An arm's stats change only when a run completes, so they are the same for the whole batch.
   it("spreads an auto batch across the factory's active arms", async () => {
     const { srv, base } = await boot();
-    srv.db.raw
-      .prepare(
-        `INSERT INTO factories (id, name, version, output_type, workflow_name, workflow_version, default_rubric_id, updated_at)
-         VALUES ('batch-fac', 'Batch Factory', '1.0.0', 'video/mp4', 'article', 1, 'rubric-default', datetime('now'))`,
-      )
-      .run();
+    await addFactories(srv.db, "batch-fac");
     srv.db.raw
       .prepare(
         `INSERT INTO bandit_arms (id, factory_id, slug, status, trials, reward_sum, config_json, updated_at)

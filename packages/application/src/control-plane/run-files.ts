@@ -4,14 +4,13 @@
  * worker asks for by the address an earlier step was given, wherever they are now.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, renameSync } from "node:fs";
+import { renameSync } from "node:fs";
 import { type FileHandle, open, rm } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { Effect, Stream } from "effect";
-import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, recordStepOutput } from "@domains/factory-runs";
+import { holdsRunLease, isSafeRunId, publishedFileAt, publishedR2Key, putR2File, recordStepOutput } from "@domains/factory-runs";
 import { type Artifact, MEDIA_TYPE } from "@factorify/sdk/protocol";
-import { putR2File } from "./adapters";
-import { type ArtifactSource, locatePublishedPath } from "./artifacts";
+import { type ArtifactSource, locatePublishedPath, runFolder } from "./artifacts";
 import type { ControlPlaneError } from "./schemas";
 import { type ControlPlaneDeps, refuse } from "./use-case";
 
@@ -34,21 +33,6 @@ const SAFE_NAME = /^[A-Za-z0-9][\w.-]{0,199}$/;
 
 const leaseLost = ({ workerId, runId, attempt }: RunLease) =>
   refuse("conflict", `Worker ${workerId} does not hold attempt ${attempt} of run ${runId}`);
-
-/** The attempt's folder, made if missing. A run folder that links out of the artifacts root is refused. */
-const attemptFolder = (artifactsRoot: string, runId: string, attempt: number): Effect.Effect<string, ControlPlaneError> =>
-  Effect.try({
-    try: () => {
-      const folder = join(resolve(artifactsRoot), runId, `attempt-${attempt}`);
-      mkdirSync(folder, { recursive: true });
-      return { folder, inside: realpathSync(folder).startsWith(`${realpathSync(artifactsRoot)}${sep}`) };
-    },
-    catch: (err) => refuse("external_error", `Could not make the run's folder: ${String(err)}`),
-  }).pipe(
-    Effect.flatMap(({ folder, inside }) =>
-      inside ? Effect.succeed(folder) : Effect.fail(refuse("bad_request", "The run's folder leaves the artifacts root")),
-    ),
-  );
 
 /** Write the body to an open file as it arrives, and answer what was measured. */
 const receive = (
@@ -113,7 +97,7 @@ export const receiveRunFile = (
     const maxBytes = deps.configStore.getConfig().storage.workerUploadMaxMb * 1024 * 1024;
     if ((upload.declaredBytes ?? 0) > maxBytes) return yield* refuse("payload_too_large", `The file exceeds ${maxBytes} bytes`);
 
-    const folder = yield* attemptFolder(deps.artifactsRoot, runId, attempt);
+    const folder = yield* runFolder(deps.artifactsRoot, runId, `attempt-${attempt}`);
     const partial = join(folder, `.${randomUUID()}.part`);
     const { r2Config } = deps;
     const key = publishedR2Key({ runId, folder: `attempt-${attempt}`, name });

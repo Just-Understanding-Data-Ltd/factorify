@@ -9,6 +9,7 @@ import { type ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse 
 import { answerIn, criteriaIn, isNote, type Remarks, type ReviewFile, type ReviewStep, type ReviewSubject, type RunEntry } from "@factorify/sdk/protocol";
 import { rewindTargetOf } from "./approval-gates";
 import { runAiPassed } from "./control-plane-runs";
+import { artifactUrl } from "./published-file";
 import { entryWait, findEntry, listRunEntries, liveEntries, placesToGoBack } from "./run-entries";
 import { isTerminalRunStatus } from "./run-status";
 import { runInput } from "./run-version-pin";
@@ -96,7 +97,7 @@ const reviewFiles = (db: ControlPlaneSqlite, runId: string, entries: ReadonlyArr
   const named = filesNamedIn(live);
   const everNamed = filesNamedIn(entries);
   const stands = (filename: string) => named.has(filename) || !everNamed.has(filename);
-  const file = (name: string, step = returnedBy.get(name)) => ({ name, url: `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(name)}`, step: step ?? null });
+  const file = (name: string, step = returnedBy.get(name)) => ({ name, url: artifactUrl(runId, name), step: step ?? null });
 
   const measured = db
     .select()

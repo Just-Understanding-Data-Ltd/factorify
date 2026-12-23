@@ -11,9 +11,10 @@ import {
   makeRunMetrics,
   makeRunReviews,
   makeRunSpans,
+  type R2S3Config,
 } from "@domains/factory-runs";
 import { makeWorkerRegistry } from "@domains/hosts";
-import { type EventBus, makeResendNotifier, type R2S3Config } from "./adapters";
+import { type EventBus, makeResendNotifier } from "./adapters";
 import { makeBackupRunner } from "./backup";
 import type { SecretsCipher } from "@factorify/runtime";
 import type { ConfigStore } from "./config-store";

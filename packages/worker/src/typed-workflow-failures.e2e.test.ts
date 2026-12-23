@@ -121,7 +121,7 @@ describe("a step that is under way", () => {
     const long = workflow("long", { version: 1, input: Nothing }, () => Effect.andThen(step("film", endless(did, 30)), step("send", Effect.succeed("sent"))));
     const lab = await openLab(pluginOf({ id: "films", workflow: long }));
     await lab.push("films", "run_long");
-    await lab.work("one", { workflows: [long], queues });
+    await lab.work("one", { workflows: [long], queues, shutdownGraceMs: 0 });
     await vi.waitFor(() => expect(linesOf(did)).toEqual(["up"]), { timeout: 20_000 });
     await lab.post("/v1/runs/run_long/cancel", { reason: "Changed our minds" });
     await lab.until("run_long", "cancelled");

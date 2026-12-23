@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
-import { codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
+import { codeVersion, CONTROL_PLANE_DEFAULTS, missingR2Settings, r2FromEnv } from "@factorify/config";
 import {
   configWarnings,
   type ControlPlaneError,
@@ -24,7 +24,7 @@ import {
   sweepControlPlane,
 } from "@factorify/application/control-plane";
 import { BUILD_PAGE } from "@factorify/application/control-plane/schemas";
-import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, operatorRequired, sendJson } from "./http-security";
+import { type ControlPlaneTokens, checkCrossSiteCsrf, errorResponse, isOperatorRequest, logServerError, operatorRequired, sendJson } from "./http-security";
 import { handleRunAttachmentUpload } from "./media-upload";
 import { collectBody } from "./request-body";
 import { handlePublishedFileRead, handleRunFileUpload, isRunFileUpload } from "./run-file-upload";
@@ -34,16 +34,15 @@ import { makeUseCaseMcp } from "./use-case-mcp";
 import { makeWebPage } from "./web-page";
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
-/**
- * How much of an oversized upload is read and thrown away so the client can finish sending and
- * read its 413. Past this the connection is cut: nobody honest sends that much after a refusal.
- */
-const MAX_DISCARDED_BODY_BYTES = 64 * 1024 * 1024;
-
 /** How long a JSON body may take to arrive. */
 const BODY_TIMEOUT = "120 seconds";
 /** How long any request may take to arrive: a worker's finished video over a slow link. */
 const REQUEST_TIMEOUT_MS = 30 * 60_000;
+/**
+ * How long a stop lets clients finish before it cuts them off. A service manager gives the whole stop
+ * 20 seconds (ExitTimeOut in the command line's service-files.ts), and the database is closed after this.
+ */
+const CLOSE_GRACE_MS = 5_000;
 
 const endSseSafely = (res: ServerResponse): void => {
   try {
@@ -59,7 +58,6 @@ const expandHome = (p: string): string =>
 const readBody = (req: IncomingMessage): Effect.Effect<string, ControlPlaneError> =>
   collectBody(req, {
     maxBytes: MAX_BODY_BYTES,
-    cutAfterBytes: MAX_DISCARDED_BODY_BYTES,
     tooLarge: refuse("payload_too_large", `Request body exceeds ${MAX_BODY_BYTES} bytes limit`),
     aborted: "Request stream aborted",
   }).pipe(Effect.map((body) => body.toString("utf8")));
@@ -176,7 +174,9 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
       ...(resolvedDbPath === ":memory:" ? {} : { localBackupsDir: join(dirname(resolvedDbPath), "backups") }),
       build: { version: opts.version ?? "unknown", pageBuilt: page.isBuilt },
     });
-    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const services = yield* Effect.context<never>();
+    const runSync = Effect.runSyncWith(services);
+    const runPromise = Effect.runPromiseWith(services);
     const tokens: ControlPlaneTokens = {
       worker: opts.workerBearerToken,
       operator: opts.operatorToken,
@@ -191,7 +191,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     );
     const activeSseResponses = new Set<ServerResponse>();
     const serveUseCase = makeUseCaseRouter(controlPlaneUseCases, useCaseDeps, tokens);
-    const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens);
+    const serveMcp = makeUseCaseMcp(controlPlaneUseCases, useCaseDeps, tokens, runPromise);
 
     yield* createConfiguredQueues(useCaseDeps);
     for (const { line, message } of yield* configWarnings(useCaseDeps)) {
@@ -200,10 +200,6 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     if (opts.verticalsDir) {
       yield* loadVerticalPluginsFromDir(db, opts.verticalsDir, providers);
     }
-
-    const services = yield* Effect.context<never>();
-    const runPromise = Effect.runPromiseWith(services);
-    const runPromiseExit = Effect.runPromiseExitWith(services);
 
     const server = createServer((req, res) => {
       const reqStart = performance.now();
@@ -262,6 +258,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         if ((method === "GET" || method === "HEAD") && page.serve(method, url.pathname, res)) return;
         sendJson(res, 404, { error: "Not found", path: url.pathname });
       }).pipe(
+        Effect.tapCause(logServerError),
         Effect.catch((err) =>
           Effect.sync(() => {
             if (!res.headersSent) {
@@ -272,18 +269,29 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
             }
           }),
         ),
+        // A bug, or an interruption from inside the work: left alone, either would end the process.
+        Effect.catchCause(() =>
+          Effect.sync(() => {
+            if (!res.headersSent) sendJson(res, 500, { error: "Internal server error" });
+          }),
+        ),
       );
-
-      void runPromiseExit(program).then((exit) => {
-        if (exit._tag === "Failure" && !res.headersSent) {
-          void runPromise(Effect.logError(`Unhandled control-plane error: ${String(Cause.squash(exit.cause))}`));
-          sendJson(res, 500, { error: "Internal server error" });
-        }
-      });
+      void runPromise(program);
     });
 
     server.headersTimeout = 30_000;
     server.requestTimeout = REQUEST_TIMEOUT_MS;
+
+    yield* Effect.callback<void, ControlPlaneError>((resume) => {
+      const failed = (err: Error) => resume(refuse("external_error", `Cannot listen on ${opts.host}:${opts.port}: ${err.message}`));
+      server.once("error", failed);
+      server.listen(opts.port, opts.host, () => {
+        server.off("error", failed);
+        resume(Effect.void);
+      });
+    }).pipe(Effect.tapError(() => db.close()));
+    const addr = server.address();
+    const boundPort = typeof addr === "object" && addr ? addr.port : opts.port;
 
     let reaperRunning = false;
     const reaperTimer = setInterval(() => {
@@ -307,13 +315,6 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     const schedulerFiber = yield* runScheduleTicker(useCaseDeps).pipe(Effect.forkDetach);
     const localFilesFiber = yield* runLocalFileMover(useCaseDeps).pipe(Effect.forkDetach);
 
-    yield* Effect.callback<void>((resume) => {
-      server.listen(opts.port, opts.host, () => resume(Effect.void));
-    });
-
-    const addr = server.address();
-    const boundPort = typeof addr === "object" && addr ? addr.port : opts.port;
-
     return {
       ...useCaseDeps,
       port: boundPort,
@@ -328,7 +329,13 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
           }
           activeSseResponses.clear();
           yield* Effect.callback<void>((resume) => {
-            server.close(() => resume(Effect.void));
+            const idle = setInterval(() => server.closeIdleConnections(), 50);
+            const last = setTimeout(() => server.closeAllConnections(), CLOSE_GRACE_MS);
+            server.close(() => {
+              clearInterval(idle);
+              clearTimeout(last);
+              resume(Effect.void);
+            });
           });
           yield* db.close();
         }),
@@ -346,11 +353,10 @@ if (isMain) {
   const dbPath = process.env.FACTORIFY_SQLITE_PATH ?? CONTROL_PLANE_DEFAULTS.sqlitePath;
   const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR ?? resolve(process.cwd(), "verticals");
   const webDistDir = process.env.FACTORIFY_WEB_DIST_DIR ?? resolve(process.cwd(), "apps/workbench/dist");
-  const r2Access = process.env.R2_ACCESS_KEY_ID;
-  const r2Secret = process.env.R2_SECRET_ACCESS_KEY;
-  const r2AccountId = process.env.R2_ACCOUNT_ID;
-  if (r2Access && r2Secret && !r2AccountId) {
-    process.stderr.write("R2 keys are set but R2_ACCOUNT_ID is not: database backups and R2 artifacts are off until it is.\n");
+  const r2Config = r2FromEnv(process.env);
+  const missing = missingR2Settings(process.env);
+  if (missing.length > 0) {
+    process.stderr.write(`R2 is off: ${missing.join(", ")} not set. The database is not copied to R2, and finished files stay on this computer.\n`);
   }
 
   void Effect.runPromise(
@@ -369,16 +375,7 @@ if (isMain) {
         ? { allowedHosts: process.env.FACTORIFY_ALLOWED_HOSTS.split(",").filter((h) => h.trim().length > 0) }
         : {}),
       ...(process.env.RESEND_API_KEY ? { resendApiKey: process.env.RESEND_API_KEY } : {}),
-      ...(r2Access && r2Secret && r2AccountId
-        ? {
-            r2Config: {
-              accountId: r2AccountId,
-              bucket: process.env.R2_BUCKET ?? CONTROL_PLANE_DEFAULTS.r2Bucket,
-              accessKeyId: r2Access,
-              secretAccessKey: r2Secret,
-            },
-          }
-        : {}),
+      ...(r2Config ? { r2Config } : {}),
     }).pipe(
       Effect.tap((srv) =>
         Effect.sync(() => {

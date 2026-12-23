@@ -1,8 +1,7 @@
-import { Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { Effect, Schema } from "effect";
+import { describe, expect, it, vi } from "vitest";
 import { controlPlaneCatalog, mcpToolName } from "@factorify/application/control-plane/catalog";
 import { readJson, Refused, ScheduleCreated, testServers } from "./test-http";
-
 
 const ListedTools = Schema.Struct({
   result: Schema.Struct({
@@ -122,6 +121,27 @@ describe("control-plane MCP endpoint", () => {
       status: 200,
       isError: false,
     });
+  });
+
+  it("keeps what broke on the server out of the answer and puts it in the log, over HTTP and MCP", async () => {
+    const { srv, base, log } = await boot();
+    const both = async () => [await httpAnswer(fetch(`${base}/v1/annotations`)), await callTool(base, "annotations_list", {})];
+    srv.db.raw.exec("DROP TABLE annotations");
+    for (const { status, text } of await both()) {
+      expect(status).toBe(500);
+      expect(text).toBe(JSON.stringify({ error: "Internal database error", code: "db_error" }));
+    }
+    expect(log.filter((line) => /^db_error: .*no such table: annotations/.test(line))).toHaveLength(2);
+
+    const list = vi.spyOn(srv.annotations, "list");
+    for (const [broken, why] of [[Effect.die(new Error("a bug")), "Error: a bug"], [Effect.interrupt, "Error: All fibers interrupted without error"]] as const) {
+      list.mockReturnValue(broken);
+      for (const { status, text } of await both()) {
+        expect(status).toBe(500);
+        expect(text).toBe(JSON.stringify({ error: "Internal server error" }));
+      }
+      expect(log.filter((line) => line === `Unhandled control-plane error: ${why}`)).toHaveLength(2);
+    }
   });
 
   it("refuses a cross-site request, takes POST only and reports an unknown tool", async () => {

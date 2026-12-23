@@ -1,15 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { defaultFactorifyConfig } from "@factorify/config";
-import {
-  makeSqliteWorkflowOrchestrator,
-  openSqliteDb,
-  runMigrations,
-} from "@factorify/application/control-plane";
-import { must } from "@factorify/testing/testing";
-import { articleWorker, Claimed, postJson, readJson, testServers } from "./test-http";
+import { Claimed, postJson, readJson, testServers } from "./test-http";
 
 const PNG_1X1 = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082",
@@ -270,90 +263,5 @@ describe("Sub-Workflows, Temporal Activities, Multimodal Agent Resume & config.t
     expect(st2.status).toBe(200);
     const st2Json = await readJson(st2, Schema.Struct({ item: Schema.Struct({ detail_text: Schema.String }) }));
     expect(st2Json.item.detail_text).toBe("Analyzing hook pacing.");
-  });
-
-  it("unifies generic workflow signals (await/deliver and buffer-before-await)", async () => {
-    const db = await Effect.runPromise(openSqliteDb(":memory:"));
-    await Effect.runPromise(runMigrations(db));
-    const workflow = makeSqliteWorkflowOrchestrator(db, () => defaultFactorifyConfig.runs);
-    const ts = new Date().toISOString();
-
-    db.raw
-      .prepare(
-        `INSERT INTO factory_runs (id, factory_id, queue_id, arm_id, title, input_sha256, status, current_stage, priority, manifest_json, cost_millicents, attempts, leased_by_worker, lease_expires_at, created_at, updated_at)
-         VALUES ('run_sig_1', 'example-editorial', 'q_sig', 'default', 'Signal Test Run', 'sha_sig_1', 'running', 'build', 'normal', '{}', 0, 1, 'w1', '2099-01-01T00:00:00.000Z', ?, ?)`,
-      )
-      .run(ts, ts);
-
-    // 1. Await-before-signal -> waiting -> deliver fulfills waiter
-    const wait1 = await Effect.runPromise(
-      workflow.awaitSignal({ runId: "run_sig_1", signalName: "override_params", stageId: "build", awaiter: { workerId: "w1", attempt: 1 } }),
-    );
-    expect(wait1.status).toBe("waiting");
-
-    const sent1 = await Effect.runPromise(
-      workflow.sendSignal({
-        runId: "run_sig_1",
-        signalName: "override_params",
-        payloadJson: JSON.stringify({ temperature: 0.35 }),
-        sender: "operator",
-        note: "Tighten tone",
-      }),
-    );
-    expect(sent1.matchedWaiter).toBe(true);
-    expect(sent1.signal.id).toBe(wait1.signal.id);
-    expect(sent1.signal.status).toBe("delivered");
-
-    // 2. Signal-before-await -> buffered as delivered -> await consumes immediately
-    const sent2 = await Effect.runPromise(
-      workflow.sendSignal({
-        runId: "run_sig_1",
-        signalName: "inject_feedback",
-        payloadJson: JSON.stringify({ feedback: "Keep hook under 2.5s" }),
-      }),
-    );
-    expect(sent2.matchedWaiter).toBe(false);
-    expect(sent2.signal.status).toBe("delivered");
-
-    const consumed = await Effect.runPromise(
-      workflow.awaitSignal({ runId: "run_sig_1", signalName: "inject_feedback", awaiter: { workerId: "w1", attempt: 1 } }),
-    );
-    expect(consumed.status).toBe("resolved");
-    expect(consumed.signal.status).toBe("consumed");
-    expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(consumed.signal.payload_json)).toEqual({ feedback: "Keep hook under 2.5s" });
-
-    await Effect.runPromise(db.close());
-  });
-
-  it("answers a workflow's review with a human_approval signal: the waiter, the gate and the run move together", async () => {
-    const { srv, base } = await boot();
-    const post = (path: string, body: object) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
-    await post("/v1/queues/q/push", { factoryId: "example-editorial", items: [{ runId: "r1", title: "Review me", payloadJson: "{}" }] });
-    const worker = articleWorker(base, "w1");
-    await worker.register();
-    await worker.claim();
-    await worker.call("ask-wait", "r1", 1, { wait: { kind: "review", name: "final-review" } });
-    await worker.call("leave-run", "r1", 1, { because: { reason: "waiting", names: ["final-review"] } });
-
-    const [gate] = await Effect.runPromise(srv.workflow.listPendingApprovals());
-    const approvalId = must(gate, "a pending approval").id;
-    const waiter = (await Effect.runPromise(srv.workflow.listSignalsForRun("r1"))).find((s) => s.signal_name === "human_approval:final-review");
-    expect(waiter).toMatchObject({ status: "waiting", approval_id: approvalId });
-
-    const sent = await Effect.runPromise(
-      srv.workflow.sendSignal({
-        runId: "r1",
-        signalName: "human_approval",
-        payloadJson: JSON.stringify({ decision: "approved", reviewer: "reviewer-1", note: "Looks crisp" }),
-      }),
-    );
-    // The review is answered, and the workflow carries on from there.
-    expect(sent).toMatchObject({ matchedWaiter: true, resolvedApprovalId: approvalId, nextRunStatus: "queued" });
-    expect(await Effect.runPromise(srv.execRepo.getRun("r1"))).toMatchObject({ status: "queued", human_verdict: "good" });
-    expect(await Effect.runPromise(srv.workflow.listPendingApprovals())).toEqual([]);
-    expect(await worker.claim()).toMatchObject({ id: "r1", attempts: 2 });
-    expect(await worker.call("open-run", "r1", 2)).toMatchObject({
-      finished: [{ name: "final-review", outcome: { ok: true, value: { by: "reviewer-1", note: "Looks crisp", automatic: false } } }],
-    });
   });
 });

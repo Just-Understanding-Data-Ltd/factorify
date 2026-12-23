@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeLocalFileMover, sweepControlPlane } from "@factorify/application/control-plane";
+import { makeLocalFileMover, registerVerticalPlugin, type SqliteDb, sweepControlPlane } from "@factorify/application/control-plane";
 import { Effect, Logger, Schema } from "effect";
 import { afterEach } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";
@@ -52,6 +52,16 @@ const EXAMPLE_PLUGIN = {
   ],
   arms: [],
 };
+
+/** Registers factories that carry out `article@1`, for tests that only need their runs. */
+export const addFactories = (db: SqliteDb, ...ids: ReadonlyArray<string>) =>
+  Effect.runPromise(
+    registerVerticalPlugin(db, {
+      ...EXAMPLE_PLUGIN,
+      id: "test",
+      factories: ids.map((id) => ({ id, name: id, version: "1.0.0", outputType: "text/markdown", workflow: { name: "article", version: 1 }, defaultRubricId: "article-rubric", approvalMode: "needs_human_approve" })),
+    }),
+  );
 
 /** A worker that can carry out `article@1`, as it calls a control plane over HTTP. */
 export const articleWorker = (base: string, workerId: string, token = "") => {

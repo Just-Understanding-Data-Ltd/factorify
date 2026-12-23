@@ -4,8 +4,10 @@
  * activities; an operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import type { RunActivity } from "@domains/factory-runs";
+import { artifactUrl, type RunActivity } from "@domains/factory-runs";
+import { newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
+import { storeRunBytes } from "../artifacts";
 import type { ExecutionRepo } from "../db/execution-repo";
 import { diagnoseRun as diagnose } from "../diagnosis/run-diagnosis";
 import { waitingReviews } from "../diagnosis/waiting-reviews";
@@ -237,62 +239,37 @@ export const listRunAttachments = useCase({
           bytes: row.bytes,
           sha256: row.sha256,
           backend: row.backend,
-          mediaUrl: `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(row.filename)}`,
+          mediaUrl: artifactUrl(runId, row.filename),
           createdAt: row.created_at,
         })),
       };
     }),
 });
 
-/** A stored attachment, as the upload transport hands it over. */
-interface RunAttachmentUpload {
-  readonly artifactId: string;
-  readonly filename: string;
-  readonly mimeType: string;
-  readonly backend: string;
-  readonly storageKey: string;
-  readonly uri: string;
-  readonly sha256: string;
-  readonly bytes: number;
-}
-
 /**
- * Upload an attachment to a run. The body is a binary stream, so the transport stores the file
- * (`store`) and this records it: the run must exist before anything is read or stored.
+ * Attach a file to a run. The body is a binary stream, which only the transport can `read`: the run
+ * must exist before any of it is read or stored.
  */
-export const uploadRunAttachment = <A extends RunAttachmentUpload>(
-  deps: Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "instrumentation">,
+export const uploadRunAttachment = (
+  deps: Pick<ControlPlaneDeps, "execRepo" | "runArtifacts" | "instrumentation" | "artifactsRoot" | "r2Config">,
   runId: string,
-  store: Effect.Effect<A, ControlPlaneError>,
-): Effect.Effect<{ readonly ok: true; readonly attachment: A }, ControlPlaneError> =>
+  read: Effect.Effect<{ readonly originalFilename: string; readonly mimeType: string; readonly body: Buffer }, ControlPlaneError>,
+) =>
   Effect.gen(function* () {
     const run = yield* requireRun(deps.execRepo, runId);
-    const uploaded = yield* store;
-    yield* deps.runArtifacts.record({
-      id: uploaded.artifactId,
-      runId,
-      filename: uploaded.filename,
-      mimeType: uploaded.mimeType,
-      backend: uploaded.backend,
-      storageKey: uploaded.storageKey,
-      uri: uploaded.uri,
-      sha256: uploaded.sha256,
-      bytes: uploaded.bytes,
-      retentionClass: "attachment",
-    });
+    const { originalFilename, mimeType, body } = yield* read;
+    const artifactId = newHexId("art");
+    const filename = `${newHexId("att")}-${originalFilename}`;
+    const stored = yield* storeRunBytes(deps, { runId, folder: "attachments", name: filename, body, mimeType });
+    yield* deps.runArtifacts.record({ id: artifactId, runId, filename, ...stored, retentionClass: "attachment" });
     yield* deps.instrumentation.emit({
       eventType: "attachment_uploaded",
       actor: "operator",
       runId,
       factoryId: run.factory_id,
-      payload: {
-        artifactId: uploaded.artifactId,
-        mimeType: uploaded.mimeType,
-        bytes: uploaded.bytes,
-        backend: uploaded.backend,
-      },
+      payload: { artifactId, mimeType, bytes: stored.bytes, backend: stored.backend },
     });
-    return { ok: true as const, attachment: uploaded };
+    return { ok: true as const, attachment: { artifactId, runId, filename, originalFilename, ...stored, mediaUrl: artifactUrl(runId, filename) } };
   });
 
 export const resumeRun = useCase({

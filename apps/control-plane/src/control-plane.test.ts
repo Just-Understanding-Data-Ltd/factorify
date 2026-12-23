@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
-import { buildR2SignedRequest } from "@factorify/application/control-plane";
 import { ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { must } from "@factorify/testing/testing";
 import { articleWorker, Enqueued, readJson, testServers } from "./test-http";
@@ -165,16 +164,8 @@ describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, Session
     const { alerts } = await readJson(fetch(`${base}/v1/alerts`), Schema.Struct({ alerts: Schema.Array(Schema.Struct({ title: Schema.String })) }));
     expect(alerts.map(({ title }) => title)).toEqual(['Queue "andon-q" keeps failing the same way']);
 
-    // 10. SQLite VACUUM INTO backup + integrity_check + R2 SigV4 signer
+    // 10. SQLite VACUUM INTO backup + integrity_check
     const backup = await Effect.runPromise(srv.db.vacuumBackup(join(dir, "backup.db")));
     expect(backup.integrityOk).toBe(true);
-    const signed = buildR2SignedRequest({
-      cfg: { accountId: "acct", bucket: "factorify-artifacts", accessKeyId: "AK", secretAccessKey: "SK" },
-      method: "PUT",
-      key: "runs/r1/short.mp4",
-      payload: Buffer.from("abc"),
-      contentType: "video/mp4",
-    });
-    expect(signed.headers.Authorization).toContain("AWS4-HMAC-SHA256");
   });
 });

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -156,11 +156,12 @@ describe("queue use cases", () => {
     expect(created.queue).toMatchObject({ id: "intake-a", kind: "intake", priority_policy: "priority", max_concurrency: 64 });
     expect(created.configPath).toBe(deps.configStore.configPath);
 
-    const reposted = await run(createQueue.run(deps, { id: "intake-a", kind: "resource" }));
+    const reposted = await run(createQueue.run(deps, { id: "intake-a", kind: "resource", priorityPolicy: "fifo" }));
     expect(reposted.queue).toMatchObject({ kind: "resource", max_concurrency: 64, spend_cap_millicents: 500 });
+    expect(readFileSync(created.configPath, "utf8")).toContain("spend_cap_millicents = 500");
 
     const cleared = await run(createQueue.run(deps, { id: "intake-a", spendCapMillicents: null }));
-    expect(cleared.queue.spend_cap_millicents).toBeNull();
+    expect(cleared.queue).toMatchObject({ kind: "resource", priority_policy: "fifo", spend_cap_millicents: null });
     expect(deps.configStore.getConfig().queues.some((q) => q.id === "intake-a")).toBe(true);
     close();
   });

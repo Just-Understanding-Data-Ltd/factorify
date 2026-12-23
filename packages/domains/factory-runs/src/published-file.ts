@@ -28,6 +28,9 @@ export const publishedPath = ({ runId, folder, name }: PublishedFile): string =>
 
 export const publishedR2Key = (file: PublishedFile): string => `runs/${publishedPath(file)}`;
 
+/** Where the control plane serves a file of a run. */
+export const artifactUrl = (runId: string, filename: string): string => `/v1/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(filename)}`;
+
 /** The last three parts of an address, which for a published file are its place. */
 export const placeOf = (address: string): string => address.split("/").filter((part) => part !== "").slice(-3).join("/");
 
