@@ -100,7 +100,7 @@ The command waits for its turn as a step does, and every worker on this machine 
 - `--queue` is the queue whose slot it takes, `gpu:heavy` when you name none. If your workers call theirs something else, name it, or the command may start beside a step that is still loading its model.
 - `--memory` is what it takes of the GPU's memory. Without it, others go by what the machine's readings show.
 
-Inside a step that has the GPU, or inside another `with-gpu`, the command starts at once, so a script can use it wherever it runs. The exception is an agent that runs through T3 Code: it cannot be told that its step has the GPU, and would wait for that step. Let the step run such a command itself, with `command`.
+Inside a step that has the GPU, or inside another `with-gpu`, the command starts at once, so a script can use it wherever it runs. What is left of it is killed after four seconds there. The exception is an agent that runs through T3 Code: it cannot be told that its step has the GPU, and would wait for that step. Let the step run such a command itself, with `command`.
 
 ## Run queues that find their own limit
 

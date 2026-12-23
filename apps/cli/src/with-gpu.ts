@@ -6,6 +6,8 @@ import { readCommandLine } from "./flags";
 
 /** How long what the command started may take to end once it is told to. */
 const GRACE_MS = 10_000;
+/** The same inside a step or another with-gpu, which kill this one after five and ten seconds: the command has gone by then. */
+const INNER_GRACE_MS = 4_000;
 
 const usage = [
   "Usage: factorify with-gpu [--queue <name>] [--memory <size>] -- <command> [args...]",
@@ -18,7 +20,8 @@ const usage = [
   "  --memory <size>  What it takes of the GPU's memory, like 20gb",
   "",
   "It ends with the command's exit code. Stopping it stops everything the command started, and kills what is left",
-  "after ten seconds. Inside a step that has the GPU, or inside another with-gpu, the command starts at once.",
+  "after ten seconds. Inside a step that has the GPU, or inside another with-gpu, the command starts at once, and",
+  "what is left is killed after four.",
 ].join("\n");
 
 const STOP_SIGNALS = ["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"] as const;
@@ -38,6 +41,12 @@ const ownSignals = Effect.gen(function* () {
     Effect.sync(() => STOP_SIGNALS.forEach((signal) => process.on(signal, hear))),
     () => Effect.sync(() => STOP_SIGNALS.forEach((signal) => process.off(signal, hear))),
   );
+  // Ctrl-Z does not reach the command. Stopped alone, this process would no longer count for it.
+  const goOn = () => undefined;
+  yield* Effect.acquireRelease(
+    Effect.sync(() => process.on("SIGTSTP", goOn)),
+    () => Effect.sync(() => process.off("SIGTSTP", goOn)),
+  );
   return signals;
 });
 
@@ -51,7 +60,7 @@ interface WithGpuContext {
 /** Run `factorify with-gpu ...`, and answer once the command has ended. */
 export const runWithGpu = async (
   args: ReadonlyArray<string>,
-  { tell = (line) => void process.stderr.write(`${line}\n`), signals = ownSignals, graceMs = GRACE_MS }: Partial<WithGpuContext> = {},
+  { tell = (line) => void process.stderr.write(`${line}\n`), signals = ownSignals, graceMs = process.env["FACTORIFY_HOLDS_GPU"] ? INNER_GRACE_MS : GRACE_MS }: Partial<WithGpuContext> = {},
 ): Promise<CommandResult> => {
   const mistake = (message: string): CommandResult => ({ exitCode: 2, stdout: "", stderr: `${message}\n${usage}\n` });
   const end = args.indexOf("--");

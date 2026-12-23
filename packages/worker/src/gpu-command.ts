@@ -41,8 +41,10 @@ const runGroup = Effect.fnUntraced(function* ({ program, args, signals, graceMs 
     // One that runs may not be ours to signal, such as with sudo. It is waited for then.
     if (child.pid === undefined) Deferred.doneUnsafe(exit, Exit.fail(notStarted(program, message)));
   });
+  // Once only: a program may save its work when it is told to end, and drop it when it is told again.
+  let isTold = false;
   child.once("exit", (code, signal) => {
-    signalGroup(child, "SIGTERM");
+    if (!isTold) signalGroup(child, "SIGTERM");
     Deferred.doneUnsafe(exit, Exit.succeed(exitCodeOf(code, signal)));
   });
   // Killed outright, this process can end nothing any more, and nobody counts the command.
@@ -50,7 +52,10 @@ const runGroup = Effect.fnUntraced(function* ({ program, args, signals, graceMs 
   // The command works as well without it.
   guard.on("error", () => undefined);
   yield* Effect.addFinalizer(() => Effect.sync(() => guard.kill("SIGKILL")));
-  const passOn = Effect.map(Queue.take(signals), (signal) => signalGroup(child, signal));
+  const passOn = Effect.map(Queue.take(signals), (signal) => {
+    isTold ||= signal === "SIGTERM";
+    signalGroup(child, signal);
+  });
 
   yield* Effect.raceFirst(passOn, Deferred.await(exit));
   const killAtMs = (yield* Clock.currentTimeMillis) + graceMs;

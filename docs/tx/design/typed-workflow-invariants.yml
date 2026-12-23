@@ -397,7 +397,7 @@ invariants:
     subsystem: worker-queues
     test_ref: packages/worker/src/machine-share.test.ts
   - id: INV-WF-103
-    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, or `with-gpu` itself is killed, what is left of its process group shall be stopped, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so, and there such a command shall start at once."
+    rule: "A command that `factorify with-gpu` runs shall wait for the GPU in the same line as the steps, take a slot of the queue it names or else of `gpu:heavy`, and count for every worker of the machine until it has ended. It shall get the signals and give its exit code. When it ends or is stopped, or `with-gpu` itself is killed, what is left of its process group shall be asked once to end, and killed after ten seconds. The agents and commands of a step that has the GPU shall be told so. There, and inside another `with-gpu`, such a command shall start at once and be killed after four seconds, so that it has gone before what is around it lets the GPU go."
     enforcement: integration_test
     subsystem: worker-queues
     test_ref: apps/cli/src/with-gpu.test.ts

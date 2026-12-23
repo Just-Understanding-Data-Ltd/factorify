@@ -1,5 +1,5 @@
 /** `factorify with-gpu` with real commands, and where signals and nesting matter as a process of its own. */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -139,10 +139,42 @@ describe("stopping it", () => {
     expect(lines()).toEqual(["up", "told", "told"]);
   }, 20_000);
 
+  // A program may save its work at the first signal and drop it at the second.
   // @spec INV-WF-103
-  it("is not needed for what a command leaves behind when it ends by itself", async () => {
+  it("tells a program that a script runs once to end, though the script itself is gone at the signal", async () => {
+    const { file, lines } = makeLog();
+    const program = `process.on("SIGTERM", () => { ${adds(file, '"told"')}; setTimeout(() => process.exit(0), 300); }); setInterval(() => {}, 1000); ${adds(file, '"up"')}`;
+    const { ended, send } = runHere(sh(`"${process.execPath}" -e '${program}'; true`));
+    await until(() => expect(lines()).toEqual(["up"]));
+    send("SIGTERM");
+    expect(await ended).toMatchObject({ exitCode: 143 });
+    expect(lines()).toEqual(["up", "told"]);
+  });
+
+  // Its command has a session of its own and works on, but with-gpu would be taken for gone, and the GPU given to the next beside it.
+  // @spec INV-WF-103
+  it("is not what Ctrl-Z does, since its command would not hear of it", async () => {
     const { file, pids } = makeLog();
-    expect(await withGpu(...sh(`echo $$ >> ${file}; sleep 60 & echo $! >> ${file}; exit 4`)).ended).toMatchObject({ exitCode: 4 });
+    // The system heeds it only for the job of a shell.
+    const shell = spawn("bash", ["-c", `set -m; "$@" & echo $! >> ${file}; wait`, "bash", process.execPath, ...TSX, ...sh(`echo $$ >> ${file}; exec sleep 60`)], { stdio: "ignore" });
+    const ended = new Promise((resolve) => shell.once("close", resolve));
+    await until(() => expect(pids()).toHaveLength(2));
+    strays.push(...pids());
+    const [withGpuPid = 0] = pids();
+    process.kill(withGpuPid, "SIGTSTP");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(spawnSync("ps", ["-o", "stat=", "-p", String(withGpuPid)], { encoding: "utf8" }).stdout.trim()).toMatch(/^[^T]+$/);
+    process.kill(withGpuPid, "SIGTERM");
+    await ended;
+    expect(pids().filter(isAlive)).toEqual([]);
+  }, 20_000);
+
+  // @spec INV-WF-103
+  it("is not needed for what a command leaves behind when it ends by itself, which is asked to end at once", async () => {
+    const { file, pids } = makeLog();
+    const beganMs = Date.now();
+    expect(await runHere(sh(`echo $$ >> ${file}; sleep 60 & echo $! >> ${file}; exit 4`)).ended).toMatchObject({ exitCode: 4 });
+    expect(Date.now() - beganMs).toBeLessThan(5_000);
     expect(pids()).toHaveLength(2);
     expect(pids().filter(isAlive)).toEqual([]);
     // The system may give that number to another program.
@@ -187,17 +219,24 @@ describe("stopping it", () => {
   });
 
   // @spec INV-WF-103
-  it("gives it ten seconds", async () => {
+  it.each([
+    ["ten seconds", undefined, 10],
+    ["four inside a step or another with-gpu, by which it is killed itself after five or ten", "1", 4],
+  ])("gives it %s", async (_, holdsGpu, seconds) => {
+    vi.stubEnv("FACTORIFY_HOLDS_GPU", holdsGpu);
     const { file, pids } = makeLog();
-    const { ended, send } = runHere(sh(`trap '' TERM; sleep 60 & echo $! >> ${file}; wait; sleep 60`));
-    await until(() => expect(pids()).toHaveLength(1));
+    const { ended, send } = runHere(sh(`echo $$ >> ${file}; trap '' TERM; sleep 60 & echo $! >> ${file}; wait; sleep 60`));
+    await until(() => expect(pids()).toHaveLength(2));
+    // Killed outright, with-gpu leaves that to a guard, which looks five times a second.
+    const guards = guardsOf(pids()[0] ?? 0).map((pid) => spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
+    expect(guards).toEqual([expect.stringMatching(new RegExp(` ${seconds * 5}$`))]);
     const soon = () => new Promise((resolve) => setTimeout(resolve, 200));
     vi.useFakeTimers({ toFake: ["Date"] });
     send("SIGTERM");
     await soon();
-    vi.setSystemTime(Date.now() + 9_999);
+    vi.setSystemTime(Date.now() + seconds * 1_000 - 1);
     await soon();
-    expect(pids().filter(isAlive)).toHaveLength(1);
+    expect(pids().filter(isAlive)).toHaveLength(2);
     vi.setSystemTime(Date.now() + 1);
     expect(await ended).toMatchObject({ exitCode: 137 });
     expect(pids().filter(isAlive)).toEqual([]);
