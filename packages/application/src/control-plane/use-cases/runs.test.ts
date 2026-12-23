@@ -66,11 +66,12 @@ describe("run use cases", () => {
 
   it("says when the run has more events than it lists", async () => {
     const { db, deps } = await setup();
-    for (let index = 0; index < 11; index += 1) await run(deps.instrumentation.emit({ eventType: "metric_recorded", actor: "w1", runId: "run_root", payload: { index } }));
-    const listed = (eventLimit: number) => run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit }));
-    const { events, moreEvents } = await listed(10);
-    expect({ listed: events.length, moreEvents }).toEqual({ listed: 10, moreEvents: true });
-    expect((await listed(100)).moreEvents).toBe(false);
+    const listed = (eventLimit: number) =>
+      run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit })).then(({ events, moreEvents }) => ({ listed: events.length, moreEvents }));
+    expect(await listed(10)).toMatchObject({ moreEvents: false });
+    for (let index = 0; index < 201; index += 1) await run(deps.instrumentation.emit({ eventType: "metric_recorded", actor: "w1", runId: "run_root", payload: { index } }));
+    expect(await listed(10)).toEqual({ listed: 10, moreEvents: true });
+    expect(await listed(1000)).toEqual({ listed: 200, moreEvents: true });
     db.raw.close();
   });
 

@@ -18917,7 +18917,7 @@
             "name": "eventLimit",
             "in": "query",
             "required": false,
-            "description": "How many events, from 10 to 1000. By default 500.",
+            "description": "How many events, from 10 to 200. By default 200.",
             "schema": {
               "type": "string"
             }

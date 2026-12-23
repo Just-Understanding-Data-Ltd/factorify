@@ -59,7 +59,7 @@ export const getRunHierarchy = contract({
   http: { method: "GET", path: "/v1/runs/:runId/hierarchy" },
   input: Schema.Struct({
     runId: Schema.String,
-    eventLimit: QueryWholeNumber(500, "How many events, from 10 to 1000."),
+    eventLimit: QueryWholeNumber(200, "How many events, from 10 to 200."),
     sessionId: QueryText("Only the messages and stream items of this agent session."),
   }),
   output: Schema.Struct({

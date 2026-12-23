@@ -91,7 +91,7 @@ export const getRunHierarchy = useCase({
   run: (deps, { runId, eventLimit, sessionId }) =>
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);
-      const limit = Math.max(10, Math.min(1000, eventLimit));
+      const limit = Math.max(10, Math.min(200, eventLimit));
       const filter = transcriptFilter({ sessionId });
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId);
