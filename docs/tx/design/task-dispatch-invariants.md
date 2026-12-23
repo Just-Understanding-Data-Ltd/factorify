@@ -41,7 +41,7 @@ In packages/application/src/control-plane:
   packages/worker follows (INV-DISPATCH-012 to 018).
 - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
-In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078, 079).
+In apps/control-plane/src, http-security.ts: who may call, and from which page (INV-DISPATCH-078 to 080).
 
 In apps/cli/src/commands, update-here.ts brings a machine to another version (INV-DISPATCH-058).
 
@@ -143,6 +143,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-068 | When a worker claims, the control plane shall look at the claimable runs of all active queues in order of priority (high, normal, low) and then of age, and shall lease the first that this worker and its queue can take. (queues) | integration_test | packages/domains/queues/src/queued-runs.test.ts |
 | INV-DISPATCH-078 | When a request that is not a GET or HEAD says that a page from elsewhere asked for it, the control plane shall refuse it with unauthorized before any handler runs: when Sec-Fetch-Site is there and is neither same-origin nor none, or when it does not say same-origin and there is an Origin that is neither the address in Host nor one of FACTORIFY_ALLOWED_HOSTS. A signed webhook delivery, which its signature vouches for, and a request with neither header shall not be refused for this. (access) | integration_test | apps/control-plane/src/request-pipeline.test.ts |
 | INV-DISPATCH-079 | While the use of a service account cannot be noted, as when somebody else holds the database's write lock, the control plane shall still admit its token, and shall try to note it at most once a minute. When the service accounts cannot be read, a request with a service account's token shall answer 500, which a worker tries again, and not 401. (access) | integration_test | apps/control-plane/src/operator-token.test.ts |
+| INV-DISPATCH-080 | Before the control plane writes to an open event stream, it shall check again that the stream's token admits an operator, and shall end the stream without writing when it does not, as when its service account was revoked. (access) | integration_test | apps/control-plane/src/operator-token.test.ts |
 
 ## Failure Modes
 
@@ -174,6 +175,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | An operator resumes a run twice before a worker takes it, or the agent has no room when it comes to answer: an instruction is lost while it looks answered. Prevented by INV-DISPATCH-062. | - |
 | - | An operator who is signed in over plain http opens a page of somebody else, which pauses the queues or adds a program for workers to start through that browser. Prevented by INV-DISPATCH-078. | - |
 | - | The database is locked for longer than a write waits, just when a worker with its own service account saves a step it paid for: it is told 401, and gives the step up. Prevented by INV-DISPATCH-079. | - |
+| - | A token has leaked, and whoever has it keeps an event stream open after its service account was revoked. Prevented by INV-DISPATCH-080. | - |
 
 ## Edge Cases
 

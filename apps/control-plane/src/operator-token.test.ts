@@ -139,6 +139,31 @@ describe("the operator token", () => {
     expect(await status("DELETE", "/v1/service-accounts/missing", bearer(OPERATOR))).toBe(404);
   });
 
+  // @spec INV-DISPATCH-080
+  it("ends the live event stream of a service account that is revoked, and sends it nothing more", async () => {
+    const { base } = await secured();
+    const ci = await account(base, "operator");
+    const stop = new AbortController();
+    try {
+      const follow = async (token: string) => {
+        const live = await fetch(`${base}/v1/events`, { headers: bearer(token), signal: stop.signal });
+        const reader = Option.getOrThrow(Option.fromNullishOr(live.body)).getReader();
+        await reader.read(); // the "connected" frame
+        return async () => {
+          const { done, value } = await reader.read();
+          return { done, text: new TextDecoder().decode(value) };
+        };
+      };
+      const [revoked, admitted] = [await follow(ci.tokenOnce), await follow(OPERATOR)];
+      await fetch(`${base}/v1/service-accounts/${ci.id}`, { method: "DELETE", headers: bearer(OPERATOR) });
+      await postJson(`${base}/v1/queues/default/push`, { factoryId: "example-editorial", items: [{ title: "Not for them", payloadJson: "{}" }] }, bearer(OPERATOR));
+      expect(await revoked()).toEqual({ done: true, text: "" });
+      expect((await admitted()).text).toContain("data: ");
+    } finally {
+      stop.abort();
+    }
+  });
+
   // @spec INV-DISPATCH-023 INV-DISPATCH-079
   it("knows a service account's token while the database cannot be written, and waits for it once and not at every call", async () => {
     const { srv, base, dir } = await boot({ workerBearerToken: WORKER, operatorToken: OPERATOR });

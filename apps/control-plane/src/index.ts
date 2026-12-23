@@ -173,11 +173,13 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
     });
     const services = yield* Effect.context<never>();
     const runPromise = Effect.runPromiseWith(services);
+    const runSync = Effect.runSyncWith(services);
     const tokens: ControlPlaneTokens = {
       worker: opts.workerBearerToken,
       operator: opts.operatorToken,
       accountRole: (token) => Effect.map(useCaseDeps.serviceAccounts.authenticate(token), (account) => account?.role),
     };
+    const stillAdmitted = (authHeader: string | undefined) => runSync(Effect.isSuccess(verifyOperator(authHeader, tokens)));
     const { runtimeMetrics, backup: runBackup } = useCaseDeps;
     // Seeds the built-in providers.
     const providers = yield* useCaseDeps.providerCredentials.ensureDefaults().pipe(
@@ -248,7 +250,7 @@ export const startControlPlaneServer = (opts: ControlPlaneServerOptions) =>
         // Everything else is for operators: docs, live events, media, uploads and the workbench itself.
         yield* verifyOperator(ctx.authHeader, tokens);
 
-        if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses })) return;
+        if (yield* handleTransportRoute(ctx, { ...useCaseDeps, activeSseResponses, stillAdmitted })) return;
 
         if (yield* handleRunAttachmentUpload(ctx, useCaseDeps)) return;
 
