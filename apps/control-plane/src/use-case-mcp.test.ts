@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { controlPlaneCatalog, mcpToolName } from "@factorify/application/control-plane/catalog";
-import { readJson, Refused, ScheduleCreated, testServers } from "./test-http";
+import { boot, readJson, Refused, ScheduleCreated } from "./testing";
 
 const ListedTools = Schema.Struct({
   result: Schema.Struct({
@@ -53,8 +53,6 @@ const httpAnswer = async (response: Promise<Response>) => {
 };
 
 describe("control-plane MCP endpoint", () => {
-  const { boot } = testServers();
-
   it("lists one tool per catalog entry, with hints from its effects", async () => {
     const { base } = await boot();
     const initialised = await rpc(base, "initialize", {

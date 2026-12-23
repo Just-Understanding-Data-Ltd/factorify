@@ -61,11 +61,10 @@ describe("benchmark use cases", () => {
     expect(detail.runs).toHaveLength(1);
     await Effect.runPromise(removeBenchmarkCase.run(deps, { suiteId, caseId: added.addedCase.id }));
     expect(auditFor(suiteId).at(-1)).toBe("benchmark.case_removed");
-    db.raw.close();
   });
 
   it("anything asked of a suite or case that is not there answers not_found", async () => {
-    const { db, deps, auditFor } = await setup();
+    const { deps, auditFor } = await setup();
     const { suite } = await Effect.runPromise(createBenchmark.run(deps, { name: "Empty", factoryId: "demo-fac" }));
     expect(auditFor(suite.id)).toEqual(["benchmark.suite_created"]);
 
@@ -81,6 +80,5 @@ describe("benchmark use cases", () => {
     expect(
       await Effect.runPromise(failureCode(addBenchmarkCase.run(deps, { suiteId: "auto", runId: "missing" }))),
     ).toBe("not_found");
-    db.raw.close();
   });
 });

@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
-import { postJson, readJson, testServers } from "./test-http";
+import { boot as bootPlane, postJson, readJson } from "./testing";
 
 const ProviderStatuses = Schema.Struct({
   providers: Schema.Array(
@@ -20,8 +20,7 @@ const OAuthFlow = Schema.Struct({ flow: Schema.Struct({ flowId: Schema.String, s
 const worker = { authorization: "Bearer test-worker-secret" };
 
 describe("Separate BYOK Provider Credentials & T3-Style OAuth Setup Flows", () => {
-  const servers = testServers();
-  const boot = () => servers.boot({ dbPath: ":memory:", workerBearerToken: "test-worker-secret" });
+  const boot = () => bootPlane({ dbPath: ":memory:", workerBearerToken: "test-worker-secret" });
 
   it("encrypts BYOK keys separately, never leaks plaintext to browser API, enforces Bearer token for worker resolve, and drives OAuth login flows", async () => {
     const { base } = await boot();

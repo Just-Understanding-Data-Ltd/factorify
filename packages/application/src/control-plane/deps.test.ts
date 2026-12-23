@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
-import { tempDir } from "@factorify/testing/testing";
+import { fakeR2Config, tempDir } from "@factorify/testing/testing";
 import { makeEventBus } from "./adapters";
 import { createConfigStore } from "./config-store";
 import { createSecretsCipher } from "./db/secrets-crypto";
@@ -67,8 +67,7 @@ const resources = async () => {
 
 it("builds every control-plane dependency from the host's resources", async () => {
   const base = await resources();
-  const r2Config = { accountId: "acct", bucket: "bucket", accessKeyId: "id", secretAccessKey: "secret" };
-  const deps = makeControlPlaneDeps({ ...base, r2Config });
+  const deps = makeControlPlaneDeps({ ...base, r2Config: fakeR2Config });
 
   expect(Object.keys(deps).sort()).toEqual(Object.keys(everyDep).sort());
   for (const [key, value] of Object.entries(deps)) expect(value, key).toBeDefined();
@@ -76,8 +75,7 @@ it("builds every control-plane dependency from the host's resources", async () =
   expect(deps.configStore).toBe(base.configStore);
   expect(deps.bus).toBe(base.bus);
   expect(deps.artifactsRoot).toBe(base.artifactsRoot);
-  expect(deps.r2Config).toBe(r2Config);
-  await Effect.runPromise(base.db.close());
+  expect(deps.r2Config).toBe(fakeR2Config);
 });
 
 it("leaves R2 out when it is not configured", async () => {
@@ -85,5 +83,4 @@ it("leaves R2 out when it is not configured", async () => {
   const deps = makeControlPlaneDeps(base);
 
   expect(Object.keys(deps).sort()).toEqual(Object.keys(everyDep).filter((key) => key !== "r2Config").sort());
-  await Effect.runPromise(base.db.close());
 });

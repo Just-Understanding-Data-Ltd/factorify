@@ -4,7 +4,7 @@ import { findCompletingRun, reportedResult } from "./run-completion";
 import { leaseFence } from "./run-leases";
 import { transitionRun } from "./run-state-machine";
 import { factoryRuns } from "./schema";
-import { createFactoryRunsFactory, openDurableWorkflowDb } from "./testing";
+import { insertRuns, openDurableWorkflowDb } from "./testing";
 
 const AT = "2026-12-21T10:00:00.000Z";
 const LATER = "2026-12-21T10:00:00.001Z";
@@ -12,9 +12,7 @@ const kept = { rubric_score: 70, blocker_count: 2, final_artifact_uri: "file:///
 
 const setup = () => {
   const { db } = openDurableWorkflowDb();
-  db.insert(factoryRuns)
-    .values(createFactoryRunsFactory({ id: "r1", factory_id: "f1", queue_id: "q1", arm_id: "a1", status: "running", leased_by_worker: "w1", lease_expires_at: LATER, attempts: 2, ...kept }))
-    .run();
+  insertRuns(db, { id: "r1", queue_id: "q1", arm_id: "a1", status: "running", leased_by_worker: "w1", lease_expires_at: LATER, attempts: 2, ...kept });
   const complete = (reported: Parameters<typeof reportedResult>[0], lease = {}) =>
     transitionRun(db, {
       runId: "r1",

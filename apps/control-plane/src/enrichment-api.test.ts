@@ -1,12 +1,10 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { postJson, readJson, testServers } from "./test-http";
+import { boot, postJson, readJson } from "./testing";
 
 const EnrichmentUpserted = Schema.Struct({ ok: Schema.Boolean, cached: Schema.Boolean });
 
 describe("Enrichment API", () => {
-  const { boot } = testServers();
-
   it("content-hash caches enrichments and emits run_enriched", async () => {
     const { base } = await boot();
 

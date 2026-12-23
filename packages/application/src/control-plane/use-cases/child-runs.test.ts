@@ -42,11 +42,10 @@ const completion = (runId: string, ok: boolean) => ({ runId, attempt: 1, stageId
 describe("runs.spawnChild", () => {
   // @spec INV-DUR-022
   it("refuses a spawn past the configured [runs] max_children_per_run with bad_request", async () => {
-    const { db, deps } = await setup({ maxChildrenPerRun: 2 });
+    const { deps } = await setup({ maxChildrenPerRun: 2 });
     await run(spawnChildRun.run(deps, child("One")));
     await run(spawnChildRun.run(deps, child("Two")));
     expect(await run(failureCode(spawnChildRun.run(deps, child("Three"))))).toBe("bad_request");
-    db.raw.close();
   });
 
   // @spec INV-DUR-023
@@ -54,18 +53,16 @@ describe("runs.spawnChild", () => {
     const { db, deps } = await setup();
     db.raw.prepare(`UPDATE factory_runs SET status = 'cancelled' WHERE id = 'run_root'`).run();
     expect(await run(failureCode(spawnChildRun.run(deps, child("One"))))).toBe("conflict");
-    db.raw.close();
   });
 
   // @spec INV-DUR-024
   it("returns the existing child for a repeated spawn and announces only the first", async () => {
-    const { db, deps, events } = await setup();
+    const { deps, events } = await setup();
     const first = await run(spawnChildRun.run(deps, child("One", "run_child")));
     const again = await run(spawnChildRun.run(deps, child("One", "run_child")));
     expect(again).toEqual(first);
     expect(events.filter((event) => event.type === "run.child_spawned")).toHaveLength(1);
     expect(await run(failureCode(spawnChildRun.run(deps, child("Other", "run_child"))))).toBe("conflict");
-    db.raw.close();
   });
 
   // @spec INV-DUR-026
@@ -79,7 +76,6 @@ describe("runs.spawnChild", () => {
     await run(terminateRun.execute(deps, { runId: "run_root", actor: "bob", reason: "stop" }));
     expect(statusOf(db, "run_default")).toMatchObject({ status: "queued" });
     expect(statusOf(db, "run_terminate")).toMatchObject({ status: "terminated" });
-    db.raw.close();
   });
 });
 
@@ -106,7 +102,6 @@ describe("child settlement on worker completion", () => {
         "child_workflow_started",
         "child_workflow_failed",
       ]);
-      db.raw.close();
     }
   });
 
@@ -143,6 +138,5 @@ describe("child settlement on worker completion", () => {
       { event_type: "child_workflow_completed" },
       { event_type: "child_workflow_failed" },
     ]);
-    db.raw.close();
   });
 });

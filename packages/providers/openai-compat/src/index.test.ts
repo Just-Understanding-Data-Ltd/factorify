@@ -1,8 +1,9 @@
-import { createServer, type ServerResponse } from "node:http";
+import type { ServerResponse } from "node:http";
 import type { TurnTool } from "@factorify/provider-core";
 import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, type Scene, SOMETHING_BROKE, type StandIn, tryTurn } from "@factorify/provider-testing";
+import { serve as listen } from "@factorify/testing/testing";
 import { Effect, Fiber, Schema } from "effect";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openAiCompatProvider } from "./index";
 
 const data = (...parts: ReadonlyArray<object>) => parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join("");
@@ -61,7 +62,7 @@ const serve = async (respond: Respond, models: (response: ServerResponse) => voi
   let seen = "";
   let starts = 0;
   const open = new Set<ServerResponse>();
-  const server = createServer((request, response) => {
+  const url = await listen((request, response) => {
     open.add(response);
     response.on("close", () => open.delete(response));
     starts += 1;
@@ -73,14 +74,7 @@ const serve = async (respond: Respond, models: (response: ServerResponse) => voi
     });
     request.on("end", () => (request.url === "/v1/models" ? models(response) : respond(response, body)));
   });
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
-  onTestFinished(() => {
-    server.closeAllConnections();
-    server.close();
-  });
-  const address = server.address();
-  const port = typeof address === "object" && address ? address.port : 0;
-  return { setup: { baseUrl: `http://127.0.0.1:${port}/v1/` }, seen: () => seen, starts: () => starts, isRunning: () => open.size > 0 };
+  return { setup: { baseUrl: `${url}/v1/` }, seen: () => seen, starts: () => starts, isRunning: () => open.size > 0 };
 };
 
 describeProvider(openAiCompatProvider, (scene) => serve(SCENES[scene]), (_id, value) => `"reasoning_effort":"${String(value)}"`);

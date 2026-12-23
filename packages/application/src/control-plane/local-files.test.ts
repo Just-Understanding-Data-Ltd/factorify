@@ -1,11 +1,12 @@
 /** Moving finished files to R2, on a real disk and database, with an R2 on localhost. */
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
 import { listSettledRuns, OPEN_RUN_STATUSES, openAttempt, PLACE_SQL, recordArtifact, sha256Hex, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { locateRunArtifact } from "./artifacts";
 import { makeLocalFileMover, runLocalFileMover } from "./local-files";
@@ -18,11 +19,9 @@ vi.mock("node:fs/promises", async (original) => ({
   statfs: () => Promise.resolve({ bavail: disk.freeGb(), bsize: 1024 ** 3 }),
 }));
 
-const cleanups: Array<() => void | Promise<void>> = [];
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllGlobals();
   disk.freeGb = () => 500;
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 const decodePass = Schema.decodeUnknownSync(
@@ -41,18 +40,12 @@ const setup = async (storage: Partial<FactorifyConfig["storage"]> = {}, options:
   const r2 = await openFakeR2();
   vi.stubGlobal("fetch", r2.fetch);
   const { db, deps: all } = await Effect.runPromise(openUseCaseTestDeps(fixedConfigStore(config)));
-  const root = realpathSync(tempDir());
-  cleanups.push(() => Effect.runPromise(db.close()));
+  const root = tempDir();
   const artifactsRoot = join(root, "artifacts");
   const deps = { ...all, artifactsRoot, ...(options.r2 === false ? {} : { r2Config: fakeR2Config }) };
 
   const addRun = (id: string, status: string, updatedAt: string, parent?: string) =>
-    db.raw
-      .prepare(
-        `INSERT INTO factory_runs (id, factory_id, queue_id, title, status, input_sha256, manifest_json, parent_run_id, root_run_id, created_at, updated_at)
-         VALUES (?, 'f1', 'default', ?, ?, ?, '{}', ?, ?, ?, ?)`,
-      )
-      .run(id, id, status, id, parent ?? null, parent ?? id, updatedAt, updatedAt);
+    insertRuns(db.orm, { id, status, parent_run_id: parent, root_run_id: parent ?? id, created_at: updatedAt, updated_at: updatedAt });
   /** A file on the disk, recorded against its run unless `record` says otherwise. */
   const addFile = (path: string, text = path, record: { readonly runId?: string; readonly sha256?: string } | false = {}) => {
     const full = join(artifactsRoot, path);

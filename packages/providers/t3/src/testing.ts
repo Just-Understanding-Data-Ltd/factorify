@@ -1,11 +1,11 @@
 /** A T3 Code server and program for tests: as much of T3's sign-in and tools as the provider uses. */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import { ANSWER, FORBIDDEN_SETTINGS, type Scene, SOMETHING_BROKE, type StandIn } from "@factorify/provider-testing";
+import { serve } from "@factorify/testing/testing";
 import { Result, Schema } from "effect";
-import { onTestFinished } from "vitest";
 import { recordsOf } from "./server";
 import { keepToken } from "./sign-in";
 
@@ -270,7 +270,7 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
     return [200, scene === "answers among garbage" ? streamed : reply, { "mcp-session-id": "session-1" }];
   };
 
-  const server = createServer((request, response) => {
+  const origin = await serve((request, response) => {
     const path = request.url ?? "";
     requests.push({ path, headers: request.headers });
     let body = "";
@@ -281,13 +281,6 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
       response.writeHead(status, { "content-type": "application/json", ...headers }).end(reply);
     });
   });
-  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
-  onTestFinished(() => {
-    server.closeAllConnections();
-    server.close();
-  });
-  const address = server.address();
-  const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
   writeFileSync(join(home, "userdata", "server-runtime.json"), JSON.stringify({ version: 1, pid: 1, port: 1, origin, startedAt: "now" }));
   const pairing = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 

@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type FactoryEventSource, type FactoryEventType, FactoryEventTypeSchema, makeFactoryEventEnvelope } from "@domains/factory-runs";
-import { factoryRuns } from "@domains/factory-runs/schema";
-import { createFactoryRunsFactory } from "@domains/factory-runs/testing";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { run, tempDir } from "@factorify/testing/testing";
 import { createConfigStore } from "../config-store";
 import { backupDatabase, checkHealth } from "./admin";
@@ -31,9 +30,9 @@ const setup = async (configToml?: string) => {
   const dir = tempDir();
   if (configToml !== undefined) writeFileSync(join(dir, "config.toml"), configToml);
   const configStore = await Effect.runPromise(createConfigStore(join(dir, "config.toml")));
-  const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps(configStore));
+  const { deps, events } = await Effect.runPromise(openFactoryTestDeps(configStore));
   await Effect.runPromise(addQueue(deps, "default", 4));
-  return { deps, events, close: () => db.raw.close() };
+  return { deps, events };
 };
 
 /** The audit entries for one resource, sorted: entries written in the same millisecond have no order. */
@@ -47,7 +46,7 @@ const register = { workerId: "w1", hostSlug: "studio", name: "Studio 1", capabil
 
 describe("worker use cases", () => {
   it("registers, beats, claims, drains and deregisters a worker, auditing each change", async () => {
-    const { deps, events, close } = await setup();
+    const { deps, events } = await setup();
     await run(registerWorker.run(deps, register));
     expect((await run(heartbeatWorker.run(deps, { workerId: "w1", inFlight: 0 }))).ok).toBe(true);
     expect((await run(claimRun.run(deps, { workerId: "w1" }))).job).toBeNull();
@@ -75,14 +74,13 @@ describe("worker use cases", () => {
       "worker.draining",
       "worker.deregistered",
     ]);
-    close();
   });
 
   // Claiming leased a run for the configured [workers] lease TTL (up to 3600 s), but renewing
   // capped it at 600 s while still reporting the configured TTL, so a 30-minute lease shrank to
   // 10 minutes on its first renewal.
   it("renews a lease for the same TTL the claim granted and reports what it granted", async () => {
-    const { deps, close } = await setup("[workers]\nlease_reclaim_ttl_sec = 1800\n");
+    const { deps } = await setup("[workers]\nlease_reclaim_ttl_sec = 1800\n");
     await run(registerWorker.run(deps, register));
     await run(deps.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId: "r1", title: "R", payloadJson: "{}" }] }));
     const job = (await run(claimRun.run(deps, { workerId: "w1" }))).job;
@@ -108,11 +106,10 @@ describe("worker use cases", () => {
     const huge = await run(renewWorkerLease.run(deps, { workerId: "w1", runId: "r1", attempt, leaseTtlSec: 1_000_000 }));
     expect(huge.leaseTtlSec).toBe(3600);
     expect(await leaseSeconds()).toBeLessThanOrEqual(3600);
-    close();
   });
 
   it("lists the runs each worker holds, and where they are", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     await run(registerWorker.run(deps, register));
     await run(registerWorker.run(deps, { ...register, workerId: "w2" }));
     const items = ["r1", "r2"].map((runId) => ({ runId, title: `Film ${runId}`, payloadJson: "{}" }));
@@ -123,22 +120,17 @@ describe("worker use cases", () => {
     const job = (await run(claimRun.run(deps, { workerId: "w1" }))).job;
     await run(deps.runWorkflow.startStep("w1", { runId: job?.id ?? "", attempt: job?.attempts ?? 0, name: "render", kind: "step" }));
     expect(await held()).toEqual(new Map([["w1", [{ runId: job?.id, title: job?.title, step: "render" }]], ["w2", []]]));
-    close();
   });
 
   it("lists all the runs that a worker holds, however many there are", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     await run(registerWorker.run(deps, register));
-    for (let n = 0; n <= 200; n += 1) {
-      const id = `r${String(n).padStart(3, "0")}`;
-      deps.db.orm.insert(factoryRuns).values(createFactoryRunsFactory({ id, status: "running", leased_by_worker: "w1" })).run();
-    }
+    insertRuns(deps.db.orm, ...Array.from({ length: 201 }, (_, n) => ({ id: `r${n}`, status: "running", leased_by_worker: "w1" })));
     expect((await run(listWorkers.run(deps, {}))).workers[0]?.holds).toHaveLength(201);
-    close();
   });
 
   it("lets a drained worker take runs again, and leaves any other as it is", async () => {
-    const { deps, events, close } = await setup();
+    const { deps, events } = await setup();
     const statusOf = async () => (await run(listWorkers.run(deps, {}))).workers[0]?.status;
     await run(registerWorker.run(deps, register));
     await run(drainWorker.run(deps, { workerId: "w1", caller: "worker" }));
@@ -150,21 +142,19 @@ describe("worker use cases", () => {
     const { retry } = deps.configStore.getConfig();
     await run(deps.execRepo.reclaimStaleWorkers({ ttlSec: 60, retry, now: new Date(Date.now() + 3_600_000) }));
     expect(await run(resumeWorker.run(deps, { workerId: "w1", caller: "operator" }))).toEqual({ ok: true, status: "offline" });
-    close();
   });
 
   it("asks an unknown worker to re-register, and can neither drain nor resume it", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     expect(await run(failureCode(heartbeatWorker.run(deps, { workerId: "ghost", inFlight: 0 })))).toBe("not_found");
     expect(await run(failureCode(drainWorker.run(deps, { workerId: "ghost", caller: "operator" })))).toBe("not_found");
     expect(await run(failureCode(resumeWorker.run(deps, { workerId: "ghost", caller: "operator" })))).toBe("not_found");
-    close();
   });
 });
 
 describe("queue use cases", () => {
   it("creates a queue with defaults and keeps its spend cap when the id is posted again", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     const created = await run(createQueue.run(deps, { id: " intake-a ", spendCapMillicents: 500, maxConcurrency: 99.7 }));
     expect(created.queue).toMatchObject({ id: "intake-a", kind: "intake", max_concurrency: 64 });
     expect(created.configPath).toBe(deps.configStore.configPath);
@@ -176,26 +166,23 @@ describe("queue use cases", () => {
     const cleared = await run(createQueue.run(deps, { id: "intake-a", spendCapMillicents: null }));
     expect(cleared.queue).toMatchObject({ kind: "resource", spend_cap_millicents: null });
     expect(deps.configStore.getConfig().queues.some((q) => q.id === "intake-a")).toBe(true);
-    close();
   });
 
   it("refuses a queue id outside the allowed characters", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     expect(await run(failureCode(createQueue.run(deps, { id: "bad id/../x" })))).toBe("bad_request");
-    close();
   });
 
   it("pushes a CSV as one run per row, defaulting the arm", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     const out = await run(pushCsvToQueue.run(deps, { queueId: "default", factoryId: "example-editorial", csv: "title,angle\nRivers,maps\nMountains,\n" }));
     expect(out.enqueued).toHaveLength(2);
     const run0 = await run(deps.execRepo.getRun(out.enqueued[0] ?? ""));
     expect(run0?.factory_id).toBe("example-editorial");
-    close();
   });
 
   it("pauses, resumes and drains a queue, and answers not_found for an unknown one", async () => {
-    const { deps, events, close } = await setup();
+    const { deps, events } = await setup();
     expect(await run(pauseQueue.run(deps, { queueId: "default" }))).toEqual({ ok: true, queueId: "default", status: "paused" });
     expect((await run(resumeQueue.run(deps, { queueId: "default" }))).status).toBe("active");
     expect((await run(drainQueue.run(deps, { queueId: "default" }))).status).toBe("draining");
@@ -207,7 +194,6 @@ describe("queue use cases", () => {
       "draining",
     ]);
     expect(await run(failureCode(pauseQueue.run(deps, { queueId: "missing" })))).toBe("not_found");
-    close();
   });
 });
 
@@ -235,17 +221,16 @@ describe("event use cases", () => {
     makeFactoryEventEnvelope({ eventType, source, actor: `${source}:test`, payload: {} });
 
   it("ingests worker and CLI events only from a caller that may act as a worker", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "operator" })))).toBe(
       "unauthorized",
     );
     expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "local" })))).toBe("succeeded");
     expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", "run_created"), caller: "worker" })))).toBe("succeeded");
-    close();
   });
 
   it("never ingests control-plane events and only ui_* events from the workbench", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     expect(
       await run(failureCode(ingestEvent.run(deps, { ...envelope("control-plane", "run_created"), caller: "worker" }))),
     ).toBe("unauthorized");
@@ -255,12 +240,11 @@ describe("event use cases", () => {
     expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" })))).toBe(
       "succeeded",
     );
-    close();
   });
 
   // @spec INV-DISPATCH-030
   it("takes from nobody the events that record what the control plane did, which it reads back to decide by", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     const refused = FactoryEventTypeSchema.literals.filter((eventType) => !ANYONE_MAY_SEND.has(eventType));
     for (const eventType of refused) {
       for (const source of ["cli", "studio-worker"] as const) {
@@ -275,11 +259,10 @@ describe("event use cases", () => {
     for (const eventType of allowed) {
       expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", eventType), caller: "worker" }))), eventType).toBe("succeeded");
     }
-    close();
   });
 
   it("filters the log by type, up to the limit", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     for (let i = 0; i < 3; i += 1) {
       await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_page_viewed"), caller: "operator" }));
     }
@@ -290,21 +273,19 @@ describe("event use cases", () => {
     expect(page.countsByType).toContainEqual({ event_type: "ui_page_viewed", cnt: 3 });
     await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_verdict_clicked"), caller: "operator" }));
     expect((await run(eventLog.run(deps, { eventType: "ui_verdict_clicked, ui_page_viewed", limit: 50 }))).events).toHaveLength(4);
-    close();
   });
 });
 
 describe("approval and admin use cases", () => {
   it("lists no pending approvals on a fresh database and refuses to resolve an unknown gate", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     expect((await run(listApprovals.run(deps, {}))).approvals).toEqual([]);
     const code = await run(failureCode(resolveApproval.run(deps, { approvalId: "missing", decision: "approved", reviewer: "operator" })));
     expect(code).toBe("not_found");
-    close();
   });
 
   it("reports health and runs a backup as the operator", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     await run(registerWorker.run(deps, register));
     const health = await run(checkHealth.run(deps, {}));
     expect(health).toMatchObject({ ok: true, onlineWorkers: 1, queues: 1, sseSubscribers: 1 });
@@ -317,7 +298,6 @@ describe("approval and admin use cases", () => {
       });
     expect((await run(backupDatabase.run({ backup }, {}))).localPath).toBe("/tmp/x.db");
     expect(actors).toEqual(["operator"]);
-    close();
   });
 });
 
@@ -338,7 +318,7 @@ describe("approval verdicts against the rubric's pass mark", () => {
     deps.db.raw.prepare(`SELECT ai_passed FROM annotations WHERE run_id = ?`).all(runId).map((row) => row["ai_passed"]);
 
   it("records the AI verdict with the factory rubric's threshold on both approval paths", async () => {
-    const { deps, close } = await setup();
+    const { deps } = await setup();
     deps.db.raw
       .prepare(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb85', 'R', '1', 85, '[]', 'now')`)
       .run();
@@ -362,11 +342,10 @@ describe("approval verdicts against the rubric's pass mark", () => {
     // Both runs were approved by a human while scoring below the pass mark: both disagree.
     const disagreements = await run(listRuns.run(deps, { onlyDisagreements: true, unannotatedOnly: false, rootsOnly: false, limit: 50 }));
     expect(disagreements.runs.map((r) => r.id).sort()).toEqual(["r-route", "r-signal"]);
-    close();
   });
 
   it("announces the run transitions a decision or a wake records, so live views see them", async () => {
-    const { deps, events, close } = await setup();
+    const { deps, events } = await setup();
     await run(addFactories(deps.db, "f85"));
     await seedRun(deps, "r-route", "g1");
     await seedRun(deps, "r-signal", "g2");
@@ -388,6 +367,5 @@ describe("approval verdicts against the rubric's pass mark", () => {
     expect(transitionsOf("r-route")).toEqual([["run_transitioned", "queued"]]);
     expect(transitionsOf("r-signal")).toEqual([["run_rejected", "rejected"]]);
     expect(transitionsOf("r-wake")).toEqual([["run_transitioned", "queued"]]);
-    close();
   });
 });

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { signWebhookPayload } from "@domains/factories";
 import { pinnedWorkflow } from "@domains/factory-runs";
 import { runMigrations } from "../db/migrations";
-import { openSqliteDb } from "../db/sqlite";
+import { openTestDb } from "../use-cases/testing";
 import { checkVerticalPlugin, registerVerticalPlugin } from "../plugins";
 import { addStagesFactory, ARTICLE, factory, ok, openWorkflowTest, T0, type WorkflowTest } from "./testing";
 import { resolveApproval } from "../use-cases/approvals";
@@ -48,7 +48,6 @@ it("pins the factory's workflow and rubric on a run however it is created, over 
     if (pin.factoryId === "fac") expect(pin, id).toMatchObject({ workflow: ARTICLE, rubric: { passMark: 80, criteriaJson: '["clear"]' } });
   }
   expect([...pins.keys()].some((id) => id.startsWith("whrun"))).toBe(true);
-  t.close();
 })));
 
 describe("a factory that cannot run", () => {
@@ -80,7 +79,6 @@ describe("a factory that cannot run", () => {
       }
     }
     expect(runs(t)).toEqual(["parent"]);
-    t.close();
   })));
 
   it("has a workflow that waits on a child of it told so", () => Effect.runPromise(Effect.gen(function* () {
@@ -91,7 +89,6 @@ describe("a factory that cannot run", () => {
     const asked = yield* run.ask({ kind: "child", name: "part", factoryId: "old", title: "Part", input: {} });
     expect(asked).toMatchObject({ state: "ready", outcome: { ok: false, error: { signature: "child_refused" } } });
     expect(runs(t)).toEqual(["parent"]);
-    t.close();
   })));
 
   it("has a due schedule skipped, which says why, and a delivery refused without being remembered", () => Effect.runPromise(Effect.gen(function* () {
@@ -118,7 +115,6 @@ describe("a factory that cannot run", () => {
     // Once the factory can run, the sender's next try is taken.
     yield* registerVerticalPlugin(t.db, { id: "test", name: "Test", version: "2", rubrics: [], arms: [], factories: [factory("fac")] });
     expect(yield* deliver).toMatchObject({ status: "enqueued" });
-    t.close();
     vi.useRealTimers();
   })));
 });
@@ -137,7 +133,6 @@ it("keeps a run on the version it was created with when its factory moves on, th
   yield* resumeRun.run(t.deps, { runId: "r1" });
   expect(yield* t.claim("w2")).toBeNull();
   expect((yield* t.claim("w1"))?.id).toBe("r1");
-  t.close();
 })));
 
 // @spec INV-DUR-006
@@ -157,7 +152,6 @@ it("keeps the version through a retry and a rewind", () => Effect.runPromise(Eff
   yield* resolveApproval.run(t.deps, { approvalId: yield* t.gate("r1", "ok"), decision: "rewind", reviewer: "alice", rewindToStage: "write" });
   expect(yield* t.claim("w2")).toBeNull();
   expect((yield* (yield* t.take("r1")).open()).workflow).toEqual(ARTICLE);
-  t.close();
 })));
 
 it("takes only the name and version of the workflow a vertical exports, which is code", () => {
@@ -203,13 +197,11 @@ const NEW_COLUMNS = {
 } as const;
 
 it("adds the workflow columns to a database from before them", () => Effect.runPromise(Effect.gen(function* () {
-  const db = yield* openSqliteDb(":memory:");
-  yield* runMigrations(db);
+  const db = yield* openTestDb();
   for (const [table, columns] of Object.entries(NEW_COLUMNS)) for (const column of columns) db.raw.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
   yield* runMigrations(db);
   for (const [table, columns] of Object.entries(NEW_COLUMNS)) {
     const now = Schema.decodeUnknownSync(Columns)(db.raw.prepare(`SELECT name FROM pragma_table_info('${table}')`).all()).map((c) => c.name);
     expect(now, table).toEqual(expect.arrayContaining([...columns]));
   }
-  db.raw.close();
 })));

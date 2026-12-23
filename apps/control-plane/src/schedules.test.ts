@@ -1,13 +1,11 @@
 import { Effect, Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { addFactories, postJson, readJson, ScheduleCreated, testServers } from "./test-http";
+import { addFactories, boot, postJson, readJson, ScheduleCreated } from "./testing";
 
 const ScheduleTriggered = Schema.Struct({ outcome: Schema.String, createdRunIds: Schema.Array(Schema.String) });
 
 describe("Durable Effect Cron & Schedule Workflow Schedules", () => {
-  const { boot } = testServers();
-
   it("supports full HTTP CRUD, pause/resume, and Trigger Now via control plane", async () => {
     const { base } = await boot();
     const created = await postJson(`${base}/v1/schedules`, {

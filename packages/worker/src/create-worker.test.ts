@@ -11,9 +11,8 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
 import { mediaFromEnv } from "./media";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, tea } from "./test-support";
+import { type Answers, claimedRun, fakeControlPlane, fakeControlPlaneWith, fakeProgram, tea } from "./testing";
 
-const fake = fakeControlPlanes();
 const workers: Array<Fiber.Fiber<never, { readonly message: string }>> = [];
 afterEach(async () => {
   for (const worker of workers.splice(0)) await Effect.runPromise(Fiber.interrupt(worker));
@@ -23,7 +22,7 @@ type Engine = typeof runWorkflow;
 
 interface Shift {
   readonly jobs?: ReadonlyArray<ReturnType<typeof claimedRun>>;
-  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
+  readonly answers?: Answers;
   readonly options?: Partial<WorkerOptions>;
   /** What the engine does; it finishes the run by default. */
   readonly engine?: Engine;
@@ -31,15 +30,12 @@ interface Shift {
 
 /** Start a worker that is given these jobs, one with each claim. */
 const shift = async ({ jobs = [], answers, options, engine }: Shift = {}) => {
-  const queue = [...jobs];
-  const cp = await fake((operation, body) => {
+  const cp = await fakeControlPlaneWith(jobs, (operation, body) => {
     const answer = answers?.(operation, body);
     if (answer) return answer;
-    if (operation === "claim") return { body: { job: queue.shift() ?? null } };
     if (operation === "open-run") return { body: { workflow: { name: tea.name, version: tea.version }, title: "Tea", input: {}, arm: {}, passMark: 80, finished: [] } };
     if (operation === "start-step") return { body: { next: "run", runSpentMillicents: 0 } };
     if (operation === "finish-step") return { body: { next: "continue", outcome: { ok: true, value: null } } };
-    if (operation === "finish-run") return { body: { status: "passed" } };
     return undefined;
   });
   let started: StartedWorker | undefined;
@@ -230,7 +226,7 @@ describe("createWorker", () => {
   });
 
   it("can be stopped while it is still looking for its control plane", async () => {
-    const cp = await fake(() => ({ status: 503 }));
+    const cp = await fakeControlPlane(() => ({ status: 503 }));
     const worker = Effect.runFork(createWorker({ url: cp.url, workflows: [tea] }).run());
     await vi.waitFor(() => expect(cp.sent("register").length).toBeGreaterThan(0));
     await Effect.runPromise(Fiber.interrupt(worker));

@@ -1,9 +1,7 @@
 /** Deciding what waits for a person, against a real control plane. */
 import { expect, it } from "vitest";
 import { parseJson } from "@factorify/testing/testing";
-import { cliTests } from "./testing";
-
-const { open } = cliTests();
+import { open } from "./testing";
 
 /** A run that wrote a draft, was judged, and waits for these decisions. */
 const waiting = async (cp: Awaited<ReturnType<typeof open>>, runId: string, title: string, ...reviews: ReadonlyArray<string>) => {

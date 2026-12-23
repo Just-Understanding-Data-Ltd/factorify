@@ -5,16 +5,15 @@ import { workerQueue } from "@factorify/application/control-plane/worker";
 import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { type runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
-import { tempDir } from "@factorify/testing/testing";
-import { Effect, type Schema } from "effect";
+import { isAlive, tempDir } from "@factorify/testing/testing";
+import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
 import { makeOwedSpendStore } from "./owed-spend";
-import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram, isAlive, tea } from "./test-support";
+import { type Answers, claimedRun, type FakeAnswer, fakeControlPlaneWith, fakeProgram, linesOf, tea } from "./testing";
 import { startWorker, type WorkerLoopOptions } from "./worker-loop";
 
-const fake = fakeControlPlanes();
 const stopping: Array<() => Promise<void>> = [];
 const strays: Array<number> = [];
 afterEach(async () => {
@@ -30,18 +29,15 @@ type Engine = typeof runWorkflow;
 interface Shift {
   readonly jobs: ReadonlyArray<ReturnType<typeof claimedRun>>;
   readonly engine: Engine;
-  readonly answers?: (operation: string, body: Schema.Json) => FakeAnswer | undefined | Promise<FakeAnswer>;
+  readonly answers?: Answers;
   readonly options?: Partial<WorkerLoopOptions>;
 }
 
 /** A worker given these jobs, one with each claim. An operator's message waits for the step "tea" of every run. */
 const shift = async ({ jobs, engine, answers, options }: Shift) => {
-  const queue = [...jobs];
-  const cp = await fake((operation, body) => {
+  const cp = await fakeControlPlaneWith(jobs, (operation, body) => {
     const answer = answers?.(operation, body);
     if (answer) return answer;
-    if (operation === "claim") return { body: { job: queue.shift() ?? null } };
-    if (operation === "finish-run") return { body: { status: "passed" } };
     // Without a body it is a question, and not a report.
     if (operation === "sessions" && body === null) return { body: { sessions: [] } };
     if (operation === "messages" && body === null) {
@@ -390,7 +386,7 @@ describe("the machine of a worker", () => {
     const log = join(dir, "log");
     for (const name of ["caffeinate", "systemd-inhibit"]) fakeProgram(dir, name, [`echo $$ >> '${log}'`, "exec sleep 60"]);
     vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
-    const pids = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(Number) : []);
+    const pids = () => linesOf(log).map(Number);
     const ends = new Map<string, () => void>();
     const jobs = [claimedRun("run_a"), claimedRun("run_b")];
     let mayClaim = false;

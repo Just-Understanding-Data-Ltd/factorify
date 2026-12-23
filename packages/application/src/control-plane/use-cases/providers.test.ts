@@ -33,7 +33,7 @@ const setup = async () => {
 
 describe("provider use cases", () => {
   it("slugs a new provider's id and keeps its key out of every operator response", async () => {
-    const { db, deps, events, auditFor } = await setup();
+    const { deps, events, auditFor } = await setup();
     const apiKey = "sk-or-v1-secret-1234567890";
     const { provider } = await Effect.runPromise(
       createProvider.run(deps, {
@@ -61,21 +61,19 @@ describe("provider use cases", () => {
     expect(cleared.provider).toMatchObject({ authMode: "oauth", hasApiKey: false });
     expect(auditFor("openrouter-fast")).toEqual(["provider.created", "provider.api_key_cleared"]);
     expect(events.filter((e) => e.type === "provider.updated")).toHaveLength(2);
-    db.raw.close();
   });
 
   it("refuses a provider id with no letters or digits", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     expect(
       await Effect.runPromise(
         failureCode(createProvider.run(deps, { providerId: "!!!", displayName: "X", protocol: "acp" })),
       ),
     ).toBe("bad_request");
-    db.raw.close();
   });
 
   it("updates a provider's key, and answers not_found for a provider that does not exist", async () => {
-    const { db, deps, auditFor } = await setup();
+    const { deps, auditFor } = await setup();
     const { provider } = await Effect.runPromise(
       updateProvider.run(deps, { providerId: "codex", authMode: "api_key", apiKey: "sk-proj-update-1234567890" }),
     );
@@ -87,20 +85,18 @@ describe("provider use cases", () => {
     expect(await Effect.runPromise(failureCode(clearProviderApiKey.run(deps, { providerId: "missing" })))).toBe(
       "not_found",
     );
-    db.raw.close();
   });
 
   it("deletes a custom provider but never a built-in one", async () => {
-    const { db, deps, auditFor } = await setup();
+    const { deps, auditFor } = await setup();
     expect(await Effect.runPromise(failureCode(deleteProvider.run(deps, { providerId: "claude" })))).toBe("not_found");
     await Effect.runPromise(createProvider.run(deps, { providerId: "custom", displayName: "Custom", protocol: "acp" }));
     expect(await Effect.runPromise(deleteProvider.run(deps, { providerId: "custom" }))).toEqual({ ok: true });
     expect(auditFor("custom")).toEqual(["provider.created", "provider.deleted"]);
-    db.raw.close();
   });
 
   it("drives a sign-in flow from start through the worker to a code, and a cancel cannot undo the sign-in", async () => {
-    const { db, deps, auditFor } = await setup();
+    const { deps, auditFor } = await setup();
     const { flow } = await Effect.runPromise(startProviderOAuth.run(deps, { providerId: "claude" }));
     expect(flow).toMatchObject({ status: "pending", authMethod: "oauth" });
     expect(auditFor("claude")).toEqual(["provider.oauth_started"]);
@@ -131,6 +127,5 @@ describe("provider use cases", () => {
     expect(await Effect.runPromise(failureCode(cancelProviderOAuth.run(deps, { providerId: "claude", flowId: "missing" })))).toBe(
       "not_found",
     );
-    db.raw.close();
   });
 });

@@ -2,6 +2,7 @@
 import { Effect, Schema } from "effect";
 import { expect, it } from "vitest";
 import { defaultFactorifyConfig, mergeFactorifyConfig } from "@factorify/config";
+import { fakeR2Config } from "@factorify/testing/testing";
 import { sweepControlPlane } from "../maintenance";
 import { later, ok, reopen, t, useWorkflowTest } from "../run-workflow/testing";
 import { SystemDiagnosisSchema } from "../schemas-diagnosis";
@@ -39,7 +40,7 @@ const register = (workerId: string, over: object = {}) =>
   });
 const backedUp = (r2Key: string) => t.deps.instrumentation.emit({ eventType: "backup_completed", actor: "operator", payload: { integrityOk: true, r2Key, prunedCount: 0 } });
 const setQueue = (columns: string) => t.db.raw.exec(`UPDATE queues SET ${columns} WHERE id = 'default'`);
-const withR2 = (): ControlPlaneDeps => ({ ...t.deps, r2Config: { accountId: "a", bucket: "b", accessKeyId: "k", secretAccessKey: "s" } });
+const withR2 = (): ControlPlaneDeps => ({ ...t.deps, r2Config: fakeR2Config });
 
 test("says of a system that lacks nothing how each part is, and that nothing needs doing", () => Effect.gen(function* () {
   yield* register("w1", { workflows: ["article@1", "news@2"] });

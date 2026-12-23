@@ -1,7 +1,4 @@
-import { mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type Files, git, writeFiles } from "@factorify/testing/testing";
+import { type Files, git, tempDir, writeFiles } from "@factorify/testing/testing";
 
 /** Saves a change in a checkout, as its next commit. */
 export const commit = (checkout: string, files: Files): void => {
@@ -10,9 +7,9 @@ export const commit = (checkout: string, files: Files): void => {
   git(checkout, "commit", "-qm", "work");
 };
 
-/** The main checkout of a small repository that ignores what this one does. The caller removes the folder. */
+/** The main checkout of a small repository that ignores what this one does. */
 export const repository = (files: Files): string => {
-  const main = realpathSync(mkdtempSync(join(tmpdir(), "factorify-worktree-")));
+  const main = tempDir();
   git(main, "init", "-q", "-b", "main");
   git(main, "config", "user.name", "Test");
   git(main, "config", "user.email", "test@example.test");

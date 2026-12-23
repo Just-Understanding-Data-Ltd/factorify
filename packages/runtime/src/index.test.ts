@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/node-sqlite";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { failureOf, tempDir } from "@factorify/testing/testing";
+import { closeWithTest, failureOf, tempDir } from "@factorify/testing/testing";
 import { attempt, ControlPlaneError, type ControlPlaneSqlite, inTransaction, refuse, utcDayStart } from "./index";
 
 const jobs = sqliteTable("jobs", { id: text("id").primaryKey(), tries: integer("tries").notNull() });
@@ -13,7 +13,7 @@ const jobs = sqliteTable("jobs", { id: text("id").primaryKey(), tries: integer("
 /** A database file with one job, and a second connection to it, as another process has. */
 const openTwice = () => {
   const path = join(tempDir(), "jobs.db");
-  const [mine, theirs] = [new DatabaseSync(path), new DatabaseSync(path)];
+  const [mine, theirs] = [closeWithTest(new DatabaseSync(path)), closeWithTest(new DatabaseSync(path))];
   mine.exec("PRAGMA journal_mode = WAL; CREATE TABLE jobs (id TEXT PRIMARY KEY, tries INTEGER NOT NULL); INSERT INTO jobs VALUES ('a', 0)");
   return { db: drizzle({ client: mine }), mine, theirs };
 };

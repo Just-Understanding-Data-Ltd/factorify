@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { attemptsUsed, holdsRunLease, requestRunCancel, retryDelaySec } from "@domains/factory-runs";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { must, run } from "@factorify/testing/testing";
 import { addQueue, openUseCaseTestDeps, type UseCaseTestDeps } from "../use-cases/testing";
 import { queueRules } from "../queue-limit";
@@ -53,25 +54,19 @@ const register = (t: UseCaseTestDeps, workerId: string, capabilities: ReadonlyAr
 const addRun = (
   t: UseCaseTestDeps,
   id: string,
-  options: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string; readonly priority?: string } = {},
-): void => {
-  t.db.raw
-    .prepare(
-      `INSERT INTO factory_runs (id, factory_id, queue_id, title, input_sha256, manifest_json, status, current_stage,
-         required_capabilities, created_at, updated_at, priority)
-       VALUES (?, 'f1', ?, ?, ?, '{"workflow":{"name":"film","version":1}}', 'queued', '', ?, ?, ?, ?)`,
-    )
-    .run(
-      id,
-      options.queue ?? "default",
-      id,
-      `sha_${id}`,
-      options.needs ? JSON.stringify(options.needs) : null,
-      options.createdAt ?? "2026-12-21T09:00:00.000Z",
-      options.createdAt ?? "2026-12-21T09:00:00.000Z",
-      options.priority ?? "normal",
-    );
-};
+  { queue = "default", needs, createdAt = "2026-12-21T09:00:00.000Z", priority = "normal" }: { readonly queue?: string; readonly needs?: ReadonlyArray<string>; readonly createdAt?: string; readonly priority?: string } = {},
+): void =>
+  insertRuns(t.db.orm, {
+    id,
+    queue_id: queue,
+    manifest_json: '{"workflow":{"name":"film","version":1}}',
+    status: "queued",
+    current_stage: "",
+    required_capabilities: needs && JSON.stringify(needs),
+    created_at: createdAt,
+    updated_at: createdAt,
+    priority,
+  });
 
 const claim = async (t: UseCaseTestDeps, workerId: string, now: Date = T0) =>
   (await run(t.deps.execRepo.claimNextRun(workerId, { leaseTtlSec: 90, dailySpendCapMillicents: null, queueRules: queueRules(defaultFactorifyConfig), now }))).claimed?.job ??
@@ -143,7 +138,6 @@ describe("lease renewal", () => {
 
     // A stale attempt does not renew either.
     expect(await renew(at(100), 2)).toBe(false);
-    t.db.raw.close();
   });
 });
 
@@ -162,7 +156,6 @@ describe("claim order", () => {
     const order: Array<string | undefined> = [];
     for (let i = 0; i < 6; i += 1) order.push((await claim(t, "w1"))?.id);
     expect(order).toEqual(["high_old", "high_new", "normal_old", "normal_new", "low_old", "odd"]);
-    t.db.raw.close();
   });
 });
 
@@ -179,7 +172,6 @@ describe("claim filters", () => {
     expect(await claim(t, "w-cpu")).toBeNull();
     expect(lease(t, "run_render")).toMatchObject({ status: "queued", attempts: 0 });
     expect((await claim(t, "w-gpu"))?.id).toBe("run_render");
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-006
@@ -193,7 +185,6 @@ describe("claim filters", () => {
     expect((await claim(t, "w-bare"))?.id).toBe("run_publish");
     expect((await claim(t, "w-bare"))?.id).toBe("run_script");
     expect(await claim(t, "w-bare")).toBeNull();
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-006
@@ -206,7 +197,6 @@ describe("claim filters", () => {
     expect(await claim(t, "w-gpu")).toBeNull();
     expect(lease(t, "run_mixed")).toMatchObject({ status: "queued", attempts: 0 });
     expect((await claim(t, "w-both"))?.id).toBe("run_mixed");
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-053
@@ -220,7 +210,6 @@ describe("claim filters", () => {
     }
     expect(await claim(t, "nobody")).toBeNull();
     expect(lease(t, "run_a")).toMatchObject({ status: "queued", attempts: 0 });
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-002
@@ -238,7 +227,6 @@ describe("claim filters", () => {
     const renewed = async (attempt: number) =>
       (await run(t.deps.execRepo.renewLease("w1", { runId: "run_a", attempt, leaseTtlSec: 90, now: at(210) }))).renewed;
     expect([await renewed(1), await renewed(3), await renewed(2)]).toEqual([false, false, true]);
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-006
@@ -249,7 +237,6 @@ describe("claim filters", () => {
     const out = await run(claimRun.execute(t.deps, { workerId: "w-cpu", capabilities: ["gpu"] }));
     expect(out.output).toEqual({ job: null });
     expect(lease(t, "run_render").status).toBe("queued");
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-007
@@ -267,7 +254,6 @@ describe("claim filters", () => {
     // Once its lease is no longer running the worker has room again.
     t.db.raw.prepare(`UPDATE factory_runs SET status = 'waiting-human-review' WHERE id = 'run_a'`).run();
     expect((await claim(t, "w1"))?.id).toBe("run_b");
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-008
@@ -284,7 +270,6 @@ describe("claim filters", () => {
     expect((await claim(t, "w1"))?.id).toBe("run_two_a");
     expect(await claim(t, "w1")).toBeNull();
     expect(lease(t, "run_one_b").status).toBe("queued");
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-008
@@ -310,7 +295,6 @@ describe("claim filters", () => {
 
     // A new UTC day starts a new allowance.
     expect((await claim(t, "w1", new Date("2026-12-22T00:00:01.000Z")))?.id).toBe("run_capped");
-    t.db.raw.close();
   });
 });
 
@@ -460,7 +444,6 @@ describe("retry backoff", () => {
     // The second loss waits twice as long.
     await reclaim(t, at(212));
     expect(lease(t, "run_a").not_before).toBe(at(272).toISOString());
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-009
@@ -483,7 +466,6 @@ describe("retry backoff", () => {
     await claim(t, "w1", at(9000));
     await reclaim(t, at(9091));
     expect(lease(t, "run_a")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded" });
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-009
@@ -497,7 +479,6 @@ describe("retry backoff", () => {
     await claim(t, "w1", at(9000));
     await reclaim(t, at(9091));
     expect(lease(t, "run_a")).toMatchObject({ status: "failed", last_error: "max_attempts_exceeded", leased_by_worker: null, not_before: null });
-    t.db.raw.close();
   });
 });
 
@@ -543,7 +524,6 @@ describe("attempt records", () => {
     );
     expect(attemptRecords(t, "run_a")[2]).toMatchObject({ attempt: 3, status: "completed", output_json: '{"outcome":"passed"}' });
     expect(attemptEvents(t, "run_a")[2]).toEqual({ workerId: "w1", attempt: 3, previousWorkerId: "w1", outcome: "passed" });
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-003
@@ -564,7 +544,6 @@ describe("attempt records", () => {
     );
     expect(attemptRecords(t, "run_failed")).toMatchObject([{ attempt: 1, status: "failed", output_json: '{"outcome":"failed"}' }]);
     expect(attemptEvents(t, "run_failed")).toEqual([{ workerId: "w1", attempt: 1, previousWorkerId: "w1", outcome: "failed" }]);
-    t.db.raw.close();
   });
 });
 
@@ -626,7 +605,6 @@ describe("cancel requests on a released lease", () => {
     }
     // Nothing was put back on the queue: no worker can claim the cancelled runs.
     expect(await claim(t, "w1", at(3600))).toBeNull();
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-004
@@ -640,7 +618,6 @@ describe("cancel requests on a released lease", () => {
     await reclaim(t, at(9091));
     expect(lease(t, "run_a")).toMatchObject({ status: "cancelled", attempts: retry.maxAttempts, last_error: null });
     expect(attemptRecords(t, "run_a").at(-1)).toMatchObject({ status: "cancelled", output_json: '{"outcome":"cancelled"}' });
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-003
@@ -656,7 +633,6 @@ describe("cancel requests on a released lease", () => {
     );
     expect(done.status).toBe("cancelled");
     expect(attemptRecords(t, "run_a")).toMatchObject([{ attempt: 1, status: "cancelled", output_json: '{"outcome":"cancelled"}' }]);
-    t.db.raw.close();
   });
 
   // A cancelled attempt reports ok false (errorSignature cancel_requested). Counted as a stage
@@ -686,7 +662,6 @@ describe("cancel requests on a released lease", () => {
       status: "active",
       consecutive_failures: 0,
     });
-    t.db.raw.close();
   });
 
   // @spec INV-DISPATCH-004
@@ -697,6 +672,5 @@ describe("cancel requests on a released lease", () => {
     await claim(t, "w1");
     expect(await reclaim(t, at(91))).toMatchObject({ reclaimedRuns: 1, cancelledRuns: 0 });
     expect(lease(t, "run_a").status).toBe("queued");
-    t.db.raw.close();
   });
 });

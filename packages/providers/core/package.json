@@ -13,5 +13,8 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@factorify/testing": "workspace:*"
   }
 }

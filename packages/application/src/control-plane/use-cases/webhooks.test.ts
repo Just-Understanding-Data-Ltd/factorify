@@ -34,7 +34,7 @@ const httpStatusOf = ingestWebhook.http.status;
 
 describe("webhook use cases", () => {
   it("enqueues a delivery signed over its exact body, and refuses a bad signature without enqueueing", async () => {
-    const { db, deps, events, auditFor, trigger, signingSecretOnce } = await setup();
+    const { deps, events, auditFor, trigger, signingSecretOnce } = await setup();
     expect(auditFor(trigger.id)).toEqual(["webhook.created"]);
     const rawBody = JSON.stringify({ title: "From the CMS" });
 
@@ -69,11 +69,10 @@ describe("webhook use cases", () => {
     expect(deliveries.map((d) => [d.delivery_key, d.status, d.enqueued_run_id])).toEqual([
       ["d-1", "enqueued", enqueued.runId],
     ]);
-    db.raw.close();
   });
 
   it("a paused trigger refuses deliveries with 409", async () => {
-    const { db, deps, trigger, signingSecretOnce } = await setup();
+    const { deps, trigger, signingSecretOnce } = await setup();
     const { trigger: paused } = await Effect.runPromise(
       updateWebhook.run(deps, { triggerId: trigger.id, enabled: false }),
     );
@@ -88,11 +87,10 @@ describe("webhook use cases", () => {
     );
     expect(result.status).toBe("disabled");
     expect(httpStatusOf?.(result)).toBe(409);
-    db.raw.close();
   });
 
   it("a test delivery signs a default body when none is given, and a body that is not a JSON object is handled", async () => {
-    const { db, deps, trigger } = await setup();
+    const { deps, trigger } = await setup();
     const sent = await Effect.runPromise(testWebhook.run(deps, { triggerId: trigger.id, rawBody: "  " }));
     expect(sent).toMatchObject({ ok: true, status: "enqueued" });
     for (const rawBody of ["null", "[1,2]", "42"]) {
@@ -100,19 +98,17 @@ describe("webhook use cases", () => {
         "succeeded",
       );
     }
-    db.raw.close();
   });
 
   // @spec INV-DISPATCH-029
   it("sends the same test twice to a trigger that names its own headers", async () => {
-    const { db, deps } = await setup();
+    const { deps } = await setup();
     const { trigger } = await Effect.runPromise(
       createWebhook.run(deps, { name: "Hub", factoryId: "hook-fac", signatureHeader: "X-Hub-Signature-256", idempotencyHeader: "X-GitHub-Delivery" }),
     );
     const send = () => Effect.runPromise(testWebhook.run(deps, { triggerId: trigger.id, rawBody: '{"title":"Same"}' }));
     expect(await send()).toMatchObject({ ok: true, status: "enqueued" });
     expect(await send()).toMatchObject({ ok: true, status: "enqueued" });
-    db.raw.close();
   });
 
   it("records every change of a trigger, naming the fields and never their values, and answers not_found once it is deleted", async () => {
@@ -132,6 +128,5 @@ describe("webhook use cases", () => {
       ["webhook.updated", "webhook", '{"changed":"name, enabled"}'],
       ["webhook.deleted", "webhook", "{}"],
     ]);
-    db.raw.close();
   });
 });

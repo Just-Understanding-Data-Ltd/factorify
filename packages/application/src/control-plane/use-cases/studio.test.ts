@@ -2,14 +2,13 @@ import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { auditLog } from "@domains/audit/schema";
 import { createAuditLogFactory } from "@domains/audit/testing";
-import { factoryRuns } from "@domains/factory-runs/schema";
-import { createFactoryRunsFactory } from "@domains/factory-runs/testing";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { spendEntries } from "@domains/spend/schema";
 import { createSpendEntriesFactory } from "@domains/spend/testing";
 import { execute, openUseCaseTestDeps } from "./testing";
 
 it("says nothing and zeros on the dashboard before there is a run", () => Effect.runPromise(Effect.gen(function* () {
-  const { db, deps } = yield* openUseCaseTestDeps();
+  const { deps } = yield* openUseCaseTestDeps();
   const { output } = yield* execute(deps, "analytics.get", {});
   expect(output).toMatchObject({
     statusCounts: [],
@@ -18,7 +17,6 @@ it("says nothing and zeros on the dashboard before there is a run", () => Effect
     scoreBuckets: [],
     hourlyThroughput: [],
   });
-  yield* db.close();
 })));
 
 it("counts only billed calls in the spend totals, and every kind by provider, the most first", () => Effect.runPromise(Effect.gen(function* () {
@@ -44,18 +42,16 @@ it("counts only billed calls in the spend totals, and every kind by provider, th
       ],
     },
   });
-  yield* db.close();
 })));
 
 it("gives at most 200 runs or audit entries at a time, however many are asked for", () => Effect.runPromise(Effect.gen(function* () {
   const { db, deps } = yield* openUseCaseTestDeps();
   for (let n = 0; n <= 200; n += 1) {
-    db.orm.insert(factoryRuns).values(createFactoryRunsFactory({ id: `r${n}` })).run();
+    insertRuns(db.orm, { id: `r${n}` });
     db.orm.insert(auditLog).values(createAuditLogFactory({ id: `a${n}` })).run();
   }
   const runs = yield* execute(deps, "runs.list", { limit: 500 });
   expect(runs.output).toMatchObject({ runs: { length: 200 }, hasMore: true, totalCount: 201 });
   const entries = yield* execute(deps, "audit.list", { limit: 500 });
   expect(entries.output).toMatchObject({ items: { length: 200 }, hasMore: true });
-  yield* db.close();
 })));

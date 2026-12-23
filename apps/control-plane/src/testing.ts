@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeLocalFileMover, registerVerticalPlugin, type SqliteDb, sweepControlPlane } from "@factorify/application/control-plane";
+import { tempDir } from "@factorify/testing/testing";
 import { Effect, Logger, Schema } from "effect";
-import { afterEach } from "vitest";
+import { onTestFinished } from "vitest";
 import { type ControlPlaneServerOptions, startControlPlaneServer } from "./index";
 
 /** Decodes a JSON response body with a schema naming just the fields the test reads. */
@@ -76,59 +76,43 @@ export const articleWorker = (base: string, workerId: string, token = "") => {
   return { register, claim, call };
 };
 
+/** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`. */
+const exampleVerticals = (): string => {
+  const dir = tempDir();
+  mkdirSync(join(dir, "example"));
+  writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(EXAMPLE_PLUGIN)};`);
+  return dir;
+};
+
 /**
- * Control planes on loopback and a fresh temp folder each, closed and removed after every test
- * of the calling suite.
+ * A control plane on loopback with `example-editorial`, closed with the test. Its database, config.toml and secrets
+ * key live in `dir`, a new temporary folder by default.
  */
-export const testServers = () => {
-  const cleanups: Array<() => Promise<void>> = [];
-  afterEach(async () => {
-    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  });
-
-  const tempDir = (): string => {
-    const dir = mkdtempSync(join(tmpdir(), "factorify-cp-test-"));
-    cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
-    return dir;
+export const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
+  const { dir = tempDir(), ...overrides } = options;
+  /** What it has logged. */
+  const log: Array<string> = [];
+  const keepLog = Logger.make(({ message }) => log.push(String(message)));
+  const srv = await Effect.runPromise(
+    startControlPlaneServer({
+      host: "127.0.0.1",
+      port: 0,
+      dbPath: join(dir, "control-plane.db"),
+      secretsKeyPath: join(dir, "secrets.key"),
+      verticalsDir: exampleVerticals(),
+      ...overrides,
+    }).pipe(Effect.provide(Logger.layer([keepLog], { mergeWithExisting: true }))),
+  );
+  let open = true;
+  const close = async () => {
+    if (!open) return;
+    open = false;
+    await Effect.runPromise(srv.close());
   };
-
-  /** A folder of verticals holding one factory of the workflow `article@1`, `example-editorial`. */
-  const exampleVerticals = (): string => {
-    const dir = tempDir();
-    mkdirSync(join(dir, "example"));
-    writeFileSync(join(dir, "example", "index.mjs"), `export default ${JSON.stringify(EXAMPLE_PLUGIN)};`);
-    return dir;
-  };
-
-  /** Starts a control plane with `example-editorial` whose database, config.toml and secrets key live in `dir`, a new temp folder by default. */
-  const boot = async (options: Partial<ControlPlaneServerOptions> & { readonly dir?: string | undefined } = {}) => {
-    const { dir = tempDir(), ...overrides } = options;
-    /** What it has logged. */
-    const log: Array<string> = [];
-    const keepLog = Logger.make(({ message }) => log.push(String(message)));
-    const srv = await Effect.runPromise(
-      startControlPlaneServer({
-        host: "127.0.0.1",
-        port: 0,
-        dbPath: join(dir, "control-plane.db"),
-        secretsKeyPath: join(dir, "secrets.key"),
-        verticalsDir: exampleVerticals(),
-        ...overrides,
-      }).pipe(Effect.provide(Logger.layer([keepLog], { mergeWithExisting: true }))),
-    );
-    let open = true;
-    const close = async () => {
-      if (!open) return;
-      open = false;
-      await Effect.runPromise(srv.close());
-    };
-    cleanups.push(close);
-    /** What the server does by itself every few seconds. */
-    const sweep = Effect.suspend(() => sweepControlPlane(srv, new Date()));
-    /** One pass over the files on its disk, as if it were `at`. */
-    const moveFiles = (at: Date) => Effect.runPromise(makeLocalFileMover(srv)(at));
-    return { srv, dir, base: `http://127.0.0.1:${srv.port}`, log, close, sweep, moveFiles };
-  };
-
-  return { boot, tempDir };
+  onTestFinished(close);
+  /** What the server does by itself every few seconds. */
+  const sweep = Effect.suspend(() => sweepControlPlane(srv, new Date()));
+  /** One pass over the files on its disk, as if it were `at`. */
+  const moveFiles = (at: Date) => Effect.runPromise(makeLocalFileMover(srv)(at));
+  return { srv, dir, base: `http://127.0.0.1:${srv.port}`, log, close, sweep, moveFiles };
 };

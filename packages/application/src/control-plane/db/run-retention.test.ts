@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
+import { insertRuns } from "@domains/factory-runs/testing";
 import type { SqliteDb } from "./sqlite";
 import { openTestDb } from "../use-cases/testing";
 
@@ -15,12 +16,7 @@ const HISTORY_TABLES = ["workflow_journal", "workflow_signals", "run_activities"
 
 /** A run with one row in every history table, one event and one audit entry. */
 const seedRun = (db: SqliteDb, id: string, status: string, updatedAt: string) => {
-  db.raw
-    .prepare(
-      `INSERT INTO factory_runs (id, factory_id, queue_id, title, status, input_sha256, manifest_json, created_at, updated_at)
-       VALUES (?, 'f1', 'default', ?, ?, ?, '{}', ?, ?)`,
-    )
-    .run(id, id, status, `sha-${id}`, updatedAt, updatedAt);
+  insertRuns(db.orm, { id, status, created_at: updatedAt, updated_at: updatedAt });
   db.raw
     .prepare(
       `INSERT INTO workflow_journal (id, run_id, activity_name, idempotency_key, status, created_at, updated_at)
@@ -96,7 +92,6 @@ describe("closed-run history retention", () => {
     expect(
       (await Effect.runPromise(pruneClosedRunHistory(db.orm, { now: NOW, retainDays: 90, batchSize: 2 }))).prunedRuns,
     ).toBe(0);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-024
@@ -111,7 +106,6 @@ describe("closed-run history retention", () => {
       pruneClosedRunHistory(db.orm, { now: new Date(NOW.getTime() + 1), retainDays: 90, batchSize: 10 }),
     );
     expect(runsWithRows(db, "workflow_journal")).toEqual([]);
-    await Effect.runPromise(db.close());
   });
 
   // @spec INV-DISPATCH-025
@@ -134,6 +128,5 @@ describe("closed-run history retention", () => {
     expect(() => db.raw.exec(`UPDATE spend_entries SET millicents = 0`)).toThrow(/spend_entries is immutable/);
     expect(() => db.raw.exec(`DELETE FROM spend_entries`)).toThrow(/spend_entries is immutable/);
     expect(db.raw.prepare(`SELECT millicents FROM spend_entries`).all()).toEqual([{ millicents: 7 }]);
-    await Effect.runPromise(db.close());
   });
 });

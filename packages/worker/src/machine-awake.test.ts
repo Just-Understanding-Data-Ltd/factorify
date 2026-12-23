@@ -1,10 +1,9 @@
 /** Keeping the machine awake, with stand-ins for the system's programs: the real ones must never start in a test. */
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "@factorify/testing/testing";
+import { isAlive, tempDir } from "@factorify/testing/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { makeMachineAwake } from "./machine-awake";
-import { fakeProgram, isAlive } from "./test-support";
+import { fakeProgram, linesOf } from "./testing";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -20,7 +19,7 @@ it.each([
   // What it started ends with it.
   fakeProgram(dir, program, [`sleep 60 & echo "$! $*" >> '${log}'`, "wait"]);
   vi.stubEnv("PATH", `${dir}:${process.env["PATH"] ?? ""}`);
-  const lines = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  const lines = () => linesOf(log);
   const awake = makeMachineAwake(platform);
   awake.hold();
   await vi.waitFor(() => expect(lines()).toEqual([expect.stringMatching(/^\d+ /)]), { timeout: 5_000 });

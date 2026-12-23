@@ -1,9 +1,9 @@
 /** `factorify with-gpu` with real commands, and where signals and nesting matter as a process of its own. */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tempDir } from "@factorify/testing/testing";
+import { isAlive, tempDir } from "@factorify/testing/testing";
 import { Effect, Queue } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
@@ -26,7 +26,6 @@ afterEach(() => {
 
 const sh = (script: string) => ["--", "/bin/sh", "-c", script] as const;
 const until = (check: () => void) => vi.waitFor(check, { timeout: 15_000, interval: 10 });
-const isAlive = (pid: number): boolean => /^[^Z]/.test(spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim());
 
 /** A file that commands write to, line by line. */
 const makeLog = () => {

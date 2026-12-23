@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
@@ -6,7 +5,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { ControlPlaneClient, ProviderCredential } from "./client";
 import { makeModelReporter } from "./instance-models";
-import { fakeProgram } from "./test-support";
+import { fakeProgram, linesOf } from "./testing";
 
 /** A machine with a `codex` that lists one model, and notes each time it is asked. */
 const machine = (hangs = false) => {
@@ -30,7 +29,7 @@ const machine = (hangs = false) => {
     { env: { PATH: dir }, home: join(dir, "home"), isolatedHome: join(dir, "isolated") },
     stop.signal,
   );
-  return { report, reports, stop, calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []) };
+  return { report, reports, stop, calls: () => linesOf(calls) };
 };
 const instance = (providerId: string, protocol: string, revision = "1") => ({ providerId, protocol, revision });
 

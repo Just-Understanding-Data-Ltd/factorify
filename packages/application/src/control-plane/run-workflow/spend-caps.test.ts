@@ -25,7 +25,6 @@ it("counts what the runs under way may still spend against the daily cap, so run
   yield* second.startStep("write");
   yield* second.finishStep("write", ok(), { costMillicents: 100, providerId: "p" });
   expect(t.spendOf("r1") + t.spendOf("r2") + t.spendOf("r3")).toBeLessThanOrEqual(200);
-  t.close();
 })));
 
 // @spec INV-DISPATCH-031
@@ -38,7 +37,6 @@ it("counts it against a queue's own cap too, and leaves other queues alone", () 
   expect((yield* t.claim())?.id).toBe("r1");
   expect((yield* t.claim())?.id).toBe("r3");
   expect(yield* t.claim()).toBeNull();
-  t.close();
 })));
 
 // @spec INV-DISPATCH-031
@@ -54,7 +52,6 @@ it("does not let a run that spent too much, another queue or another day make ro
     yield* first.finishStep("write", ok(), { costMillicents: 300, providerId: "p" });
     expect((yield* t.claim())?.id, capped).toBe("r2");
     expect(yield* t.claim(), capped).toBeNull();
-    t.close();
   }
 
   const t = yield* openWorkflowTest(spend({ dailyUtcMaxMillicents: 1000 }));
@@ -66,7 +63,6 @@ it("does not let a run that spent too much, another queue or another day make ro
   yield* t.take("r1");
   yield* t.push("r2");
   expect((yield* t.claim())?.id).toBe("r2");
-  t.close();
 })));
 
 // @spec INV-DISPATCH-031, INV-DISPATCH-056
@@ -76,6 +72,5 @@ it("claims as before when nothing limits what a run may spend", () => Effect.run
     for (const id of ["r1", "r2"]) yield* t.push(id);
     expect((yield* t.claim())?.id).toBe("r1");
     expect((yield* t.claim())?.id).toBe("r2");
-    t.close();
   }
 })));

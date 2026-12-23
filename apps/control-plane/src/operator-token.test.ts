@@ -4,7 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
-import { postJson, readJson, Refused, testServers } from "./test-http";
+import { tempDir } from "@factorify/testing/testing";
+import { boot, postJson, readJson, Refused } from "./testing";
 
 const WORKER = "worker-token-for-tests";
 const OPERATOR = "operator-token-for-tests";
@@ -22,8 +23,6 @@ const account = async (base: string, role: "operator" | "worker") => {
 };
 
 describe("the operator token", () => {
-  const { boot, tempDir } = testServers();
-
   const secured = async () => {
     const webDistDir = join(tempDir(), "web");
     mkdirSync(webDistDir);

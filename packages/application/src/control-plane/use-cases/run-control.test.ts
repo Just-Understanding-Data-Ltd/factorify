@@ -67,7 +67,6 @@ describe("run control use cases", () => {
     expect(events.map((event) => event.type)).toContain("run_cancelled");
     expect(await run(failureCode(cancelRun.execute(deps, { runId: "run_a" })))).toBe("conflict");
     expect(await run(failureCode(cancelRun.execute(deps, { runId: "run_missing" })))).toBe("not_found");
-    db.raw.close();
   });
 
   // @spec INV-DUR-007
@@ -90,7 +89,6 @@ describe("run control use cases", () => {
       expect(
         db.raw.prepare(`SELECT status FROM workflow_signals WHERE run_id = 'run_a' AND signal_name = '__cancel'`).all(),
       ).toEqual([{ status: "consumed" }]);
-      db.raw.close();
     }
   });
 
@@ -100,7 +98,6 @@ describe("run control use cases", () => {
     const send = sendRunSignal.execute(deps, { runId: "run_a", signalName: "__cancel" });
     expect(await run(failureCode(send))).toBe("bad_request");
     expect(db.raw.prepare(`SELECT COUNT(*) AS n FROM workflow_signals`).get()).toEqual({ n: 0 });
-    db.raw.close();
   });
 
   // @spec INV-DUR-009
@@ -118,8 +115,6 @@ describe("run control use cases", () => {
     expect(statusEvents(cancelled)).toEqual([
       expect.objectContaining({ runId: "run_a", status: "cancelled", fromStatus: "queued", eventType: "run_cancelled" }),
     ]);
-    terminated.db.raw.close();
-    cancelled.db.raw.close();
   });
 
   // @spec INV-DUR-009
@@ -139,7 +134,6 @@ describe("run control use cases", () => {
     expect(audit).toEqual({ actor: "bob", detail_json: JSON.stringify({ fromStatus: "running", reason: "runaway spend" }) });
     expect(await run(failureCode(terminateRun.execute(deps, { runId: "run_a" })))).toBe("conflict");
     expect(eventsOf(db, "run_terminated")).toHaveLength(1);
-    db.raw.close();
   });
 
   // @spec INV-DUR-009
@@ -149,7 +143,6 @@ describe("run control use cases", () => {
     expect(await run(failureCode(terminateRun.execute(deps, { runId: "run_a", actor: "bob", reason: "stop" })))).toBe("db_error");
     expect(runRow(db)).toMatchObject({ status: "terminated", leased_by_worker: null });
     expect(eventsOf(db, "run_terminated")).toEqual([{ actor: "bob", reason: "stop" }]);
-    db.raw.close();
   });
 
   // @spec INV-DUR-009
@@ -162,6 +155,5 @@ describe("run control use cases", () => {
     }
     expect(runRow(db)).toMatchObject({ status: "terminated", cost_millicents: 500 });
     expect(spendRows(db)).toBe(1);
-    db.raw.close();
   });
 });

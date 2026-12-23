@@ -7,7 +7,7 @@ import {
   makeControlPlaneClient,
 } from "@factorify/application/control-plane/catalog";
 import { failureOf, must } from "@factorify/testing/testing";
-import { Enqueued, readJson, ScheduleCreated, testServers } from "./test-http";
+import { boot, Enqueued, readJson, ScheduleCreated } from "./testing";
 
 /** Every request the client sends, by method and URL, passed on to the real fetch. */
 const recordingFetch = () => {
@@ -20,8 +20,6 @@ const recordingFetch = () => {
 };
 
 describe("control-plane client against the HTTP adapter", () => {
-  const { boot } = testServers();
-
   it("sends a JSON body, fills path parameters and puts GET fields in the query string", async () => {
     const { base } = await boot();
     const { sent, fetchImpl } = recordingFetch();

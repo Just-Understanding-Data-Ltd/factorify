@@ -3,12 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { defaultFactorifyConfig } from "@factorify/config";
-import { must } from "@factorify/testing/testing";
-import { articleWorker, postJson, readJson, testServers } from "./test-http";
+import { must, tempDir } from "@factorify/testing/testing";
+import { articleWorker, boot, postJson, readJson } from "./testing";
 
 describe("Chaos, security, Crash Recovery, Concurrency & Range 206", () => {
-  const { boot, tempDir } = testServers();
-
   it("survives full server crash/restart preserving the step journal, a pending review, SessionStore, and changed review settings", async () => {
     const dir = tempDir();
 

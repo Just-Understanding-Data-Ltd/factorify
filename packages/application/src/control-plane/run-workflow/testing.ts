@@ -208,8 +208,7 @@ export const openWorkflowTest = Effect.fnUntraced(function* (config: FactorifyCo
   ) => gate(runId, name).pipe(Effect.flatMap((approvalId) => resolveApproval.run(deps, { approvalId, decision, reviewer: "alice", ...more })));
   /** What the arm of the factory "fac" has earned. */
   const arm = () => ({ ...db.raw.prepare(`SELECT trials, successes, reward_sum FROM bandit_arms WHERE id = 'arm-1'`).get() });
-  const close = () => db.raw.close();
-  return { db, deps, code: failureCode, register, push, claim, take, begin, attemptOf, resume, send, decide, runRow, entries, journal, eventsOf, fill, spendOf, gate, arm, close };
+  return { db, deps, code: failureCode, register, push, claim, take, begin, attemptOf, resume, send, decide, runRow, entries, journal, eventsOf, fill, spendOf, gate, arm };
 });
 
 export type WorkflowTest = Effect.Success<ReturnType<typeof openWorkflowTest>>;
@@ -217,28 +216,19 @@ export type WorkflowTest = Effect.Success<ReturnType<typeof openWorkflowTest>>;
 /** The control plane of the test under way, once `useWorkflowTest` is called at the top of its file. */
 export let t: WorkflowTest;
 
-const open = Effect.fnUntraced(function* (config?: FactorifyConfig) {
+/** Start over with a new `t`, and these settings. */
+export const reopen = Effect.fnUntraced(function* (config?: FactorifyConfig) {
   t = yield* openWorkflowTest(config);
 });
-
-/** Start over with other settings. */
-export const reopen = (config: FactorifyConfig) =>
-  Effect.suspend(() => {
-    t.close();
-    return open(config);
-  });
 
 /** Give every test of the calling file a new `t`, with the clock at T0. The config is asked for anew each time. */
 export const useWorkflowTest = (config?: () => FactorifyConfig): void => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T0);
-    return run(open(config?.()));
+    return run(reopen(config?.()));
   });
-  afterEach(() => {
-    t.close();
-    vi.useRealTimers();
-  });
+  afterEach(() => void vi.useRealTimers());
 };
 
 /** Settings under which repeated failures do not slow the queue. */

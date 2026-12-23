@@ -3,9 +3,8 @@ import { signWebhookPayload } from "@domains/factories/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeFactoryEventEnvelope } from "@factorify/application/control-plane/worker";
-import { postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { boot, postJson, readJson, WebhookCreated } from "./testing";
 
-const { boot } = testServers();
 const start = (workerBearerToken?: string) =>
   boot({ dbPath: ":memory:", ...(workerBearerToken ? { workerBearerToken } : {}) });
 

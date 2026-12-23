@@ -43,7 +43,6 @@ describe("run version pin", () => {
     expect(pinnedWorkflow(pinRunManifest(db, "f1", "{}"))).toEqual({ name: "article", version: 2 });
     raw.exec(`DELETE FROM factories WHERE id = 'f1'`);
     expect(pinnedWorkflow(manifestOf(raw, "run_sched_1"))).toEqual(pinned.workflow);
-    raw.close();
   });
 
   // @spec INV-DUR-006
@@ -55,19 +54,17 @@ describe("run version pin", () => {
     expect(rubricOf("judged")).toEqual({ passMark: 72.5, criteriaJson: '["clear"]' });
     expect(rubricOf("unjudged")).toEqual({ passMark: 85, criteriaJson: null });
     expect(rubricOf("nowhere")).toBeUndefined();
-    raw.close();
   });
 
   // @spec INV-DUR-006
   it("says why a factory cannot run, naming it, and pins no workflow a creator made up for one", () => {
-    const { db, raw } = openDb();
+    const { db } = openDb();
     expect(factoryRefusal(db, "f1")).toBeUndefined();
     expect(factoryRefusal(db, "old")).toContain('"old" has no workflow');
     expect(factoryRefusal(db, "gone")).toContain('no factory "gone"');
     const forged = JSON.stringify({ workflow: { name: "forged", version: 9 } });
     expect(pinnedWorkflow(pinRunManifest(db, "old", forged))).toBeUndefined();
     expect(pinnedWorkflow(pinRunManifest(db, "gone", forged))).toBeUndefined();
-    raw.close();
   });
 
   it("reads the arm's settings and the factory's version, and none where a manifest has none or cannot be read", () => {

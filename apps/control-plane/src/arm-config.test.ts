@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { must } from "@factorify/testing/testing";
-import { addFactories, Enqueued, postJson, readJson, testServers, WebhookCreated } from "./test-http";
+import { addFactories, boot, Enqueued, postJson, readJson, WebhookCreated } from "./testing";
 
 const ManifestConfig = Schema.fromJsonString(
   Schema.Struct({ config: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]))) }),
@@ -10,8 +10,6 @@ const ManifestConfig = Schema.fromJsonString(
 
 // Without it every arm runs the same treatment while the bandit credits them separately.
 describe("arm config reaches the run", () => {
-  const { boot } = testServers();
-
   it("queue push and webhook runs carry the arm's config", async () => {
     const { srv, base } = await boot({ dbPath: ":memory:" });
     await addFactories(srv.db, "arm-fac");

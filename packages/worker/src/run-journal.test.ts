@@ -3,14 +3,12 @@ import { failureOf } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { makeRunJournal } from "./run-journal";
-import { type FakeAnswer, fakeControlPlanes } from "./test-support";
-
-const fake = fakeControlPlanes();
+import { type FakeAnswer, fakeControlPlane } from "./testing";
 
 /** Asks to start a step while the control plane gives these answers in turn, the last one over and over. */
 const starting = async (...answers: ReadonlyArray<FakeAnswer>) => {
   let asked = 0;
-  const cp = await fake(() => answers[Math.min(asked++, answers.length - 1)]);
+  const cp = await fakeControlPlane(() => answers[Math.min(asked++, answers.length - 1)]);
   const client = makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "secret", workerId: "w 1" });
   const journal = makeRunJournal(client, { runId: "run_a", attempt: 3 }, 1);
   const result = await Effect.runPromise(journal.startStep({ name: "draft", kind: "step" }).pipe(Effect.result));
@@ -52,7 +50,7 @@ describe("the run's journal over HTTP", () => {
   });
 
   it("tries once to say what a stopped step had cost, because the attempt's end waits for it", async () => {
-    const cp = await fake(() => ({ status: 503 }));
+    const cp = await fakeControlPlane(() => ({ status: 503 }));
     const journal = makeRunJournal(makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "", workerId: "w1" }), { runId: "run_a", attempt: 1 }, 1);
     const stopped = { name: "draft", costMillicents: 9, providerId: "p" };
     expect(await failureOf(journal.stopStep(stopped))).toMatchObject({ reason: "unavailable" });
@@ -61,7 +59,7 @@ describe("the run's journal over HTTP", () => {
 
   it("sends the other operations as the protocol has them", async () => {
     const outcome = { ok: true, value: "hello" } as const;
-    const cp = await fake((operation) => ({
+    const cp = await fakeControlPlane((operation) => ({
       body:
         operation === "finish-step"
           ? { next: "continue", outcome }

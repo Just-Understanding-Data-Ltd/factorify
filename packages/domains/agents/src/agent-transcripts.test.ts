@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { artifacts, factoryRuns } from "@domains/factory-runs/schema";
-import { createFactoryRunsFactory } from "@domains/factory-runs/testing";
+import { insertRuns } from "@domains/factory-runs/testing";
 import { failureOf, openTestDb, run } from "@factorify/testing/testing";
 import { makeAgentSessions } from "./agent-sessions";
 import { makeAgentTranscripts } from "./agent-transcripts";
@@ -10,7 +10,7 @@ import { agentMessages, agentSessions, agentStreamItems } from "./schema";
 const setup = () => {
   const { db } = openTestDb(agentMessages, agentStreamItems, agentSessions, artifacts, factoryRuns);
   const held = { status: "running", leased_by_worker: "w2", attempts: 2, lease_expires_at: "2099-01-01T00:00:00.000Z" };
-  for (const id of ["run_a", "run_b"]) db.insert(factoryRuns).values(createFactoryRunsFactory({ id, ...held })).run();
+  insertRuns(db, { id: "run_a", ...held }, { id: "run_b", ...held });
   return { db, transcripts: makeAgentTranscripts(db), sessions: makeAgentSessions(db) };
 };
 

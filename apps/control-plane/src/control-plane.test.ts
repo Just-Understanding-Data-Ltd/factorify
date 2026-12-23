@@ -3,11 +3,9 @@ import { describe, expect, it } from "vitest";
 import { Effect, Schema } from "effect";
 import { ReviewSubjectSchema } from "@factorify/sdk/protocol";
 import { must } from "@factorify/testing/testing";
-import { articleWorker, Enqueued, readJson, testServers } from "./test-http";
+import { articleWorker, boot, Enqueued, readJson } from "./testing";
 
 describe("Factorify Control Plane (SQLite WAL, Effect Workflow, Workers, SessionStore, Andon Cord, annotations)", () => {
-  const { boot } = testServers();
-
   it("runs full worker lifecycle, CSV bulk push, SessionStore mapping, Approval suspend/resume, review settings, Andon Cord, and WAL backup", async () => {
     const { srv, base, dir } = await boot({
       workerBearerToken: "secret-tok",

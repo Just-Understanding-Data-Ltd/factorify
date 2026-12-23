@@ -19,9 +19,8 @@ import { makeQueueKeeper } from "./queue-keeper";
 import { mediaCapabilities, mediaFromEnv } from "./media";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
-import { claimedRun, fakeControlPlanes } from "./test-support";
+import { claimedRun, fakeControlPlane } from "./testing";
 
-const fake = fakeControlPlanes();
 const dirs: Array<string> = [];
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -83,7 +82,7 @@ describe("generate on a worker", () => {
   });
 
   it("tells the control plane the size of what it made", async () => {
-    const cp = await fake();
+    const cp = await fakeControlPlane();
     const flow = workflow("film", options, () => generate("still", { kind: "image", model: fakeImage, prompt: "A crab" }));
     await machine({ media: [fakeMedia()], url: cp.url }).attempt(flow, memoryRun({ workflow: flow, input: null }));
     expect(cp.sent("enrichments")).toMatchObject([{ enricherId: "core-media-probe", tags: ["image", "1:1"] }]);

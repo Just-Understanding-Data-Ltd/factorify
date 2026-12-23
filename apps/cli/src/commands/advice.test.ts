@@ -1,9 +1,7 @@
 /** Each command that a diagnosis tells a person to type does what it says, typed like that. */
 import { expect, it } from "vitest";
 import { must } from "@factorify/testing/testing";
-import { cliTests } from "./testing";
-
-const { open } = cliTests();
+import { open } from "./testing";
 
 /** The commands in the "To do" of a run's diagnosis, or of the system's. */
 const advice = (text: string): ReadonlyArray<string> => [...text.matchAll(/factorify ((?:"[^"]*"|[^,"\n(])+?)(?=,|\.? ?$|\. |\)| \(| for example| or )/gm)].map(([, command = ""]) => command);

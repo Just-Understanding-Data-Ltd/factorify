@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { git } from "@factorify/testing/testing";
 import { commit, repository } from "./testing.ts";
 import { addWorktree, DEV_ENV_FILE, listWorktrees, removeWorktree, setupWorktree } from "./worktree";
@@ -17,7 +17,6 @@ beforeEach(() => {
   });
   settings = join(main, ".factorify", "owner.toml");
 });
-afterEach(() => rmSync(main, { recursive: true, force: true }));
 
 // Each test runs git many times, which takes seconds on a busy machine.
 describe("parallel worktrees", { timeout: 30_000 }, () => {

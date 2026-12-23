@@ -4,12 +4,11 @@ import { join } from "node:path";
 import type { MediaProvider } from "@factorify/media-core";
 import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core/testing";
 import { generate, step, workflow } from "@factorify/sdk";
-import { fakeR2Config, openFakeR2 } from "@factorify/testing/testing";
+import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
-import { e2e } from "./testing";
+import { openLab, pluginOf } from "./testing";
 
-const { tempDir, pluginOf, openLab } = e2e();
 afterEach(() => vi.unstubAllGlobals());
 
 // @spec INV-WF-052

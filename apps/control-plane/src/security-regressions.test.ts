@@ -5,8 +5,8 @@ import { Effect, Schema } from "effect";
 import { signWebhookPayload } from "@domains/factories/testing";
 import { describe, expect, it, vi } from "vitest";
 import { sweepControlPlane } from "@factorify/application/control-plane";
-import { must } from "@factorify/testing/testing";
-import { addFactories, Claimed, Enqueued, postJson, readJson, Refused, testServers, WebhookCreated } from "./test-http";
+import { fakeR2Config, interceptFetch, must, tempDir } from "@factorify/testing/testing";
+import { addFactories, boot as bootPlane, Claimed, Enqueued, postJson, readJson, Refused, WebhookCreated } from "./testing";
 
 const OPERATOR_TOKEN = "operator-token-for-tests";
 const TOKEN = "sweep-worker-token-0123456789abcdef";
@@ -17,9 +17,7 @@ const Spend = Schema.Struct({
 });
 
 describe("control plane security regressions", () => {
-  const servers = testServers();
-  const { tempDir } = servers;
-  const boot = (dir?: string) => servers.boot({ workerBearerToken: TOKEN, dir });
+  const boot = (dir?: string) => bootPlane({ workerBearerToken: TOKEN, dir });
 
   const auth = { Authorization: `Bearer ${TOKEN}` };
 
@@ -151,7 +149,7 @@ describe("control plane security regressions", () => {
 
   // After a DNS rebind a web page is same-origin, and could read the whole API without this.
   it("a loopback control plane refuses requests addressed to another host name", async () => {
-    const { srv } = await servers.boot({
+    const { srv } = await bootPlane({
       allowedHosts: ["studio.example.ts.net"],
       workerBearerToken: TOKEN,
       operatorToken: OPERATOR_TOKEN,
@@ -259,7 +257,7 @@ describe("control plane security regressions", () => {
   it("refuses to listen beyond loopback without a worker token", async () => {
     const dir = tempDir();
     const start = (host: string, workerBearerToken?: string) =>
-      servers.boot({
+      bootPlane({
         dir,
         host,
         dbPath: join(dir, `${host.replace(/[^a-z0-9]/gi, "_")}-${workerBearerToken ? "t" : "n"}.db`),
@@ -445,7 +443,7 @@ describe("control plane security regressions", () => {
     mkdirSync(web);
     writeFileSync(join(web, "index.html"), "<!doctype html><title>wb</title>");
     writeFileSync(join(web, "my file.txt"), "spaced");
-    const { base } = await servers.boot({ dir, webDistDir: web });
+    const { base } = await bootPlane({ dir, webDistDir: web });
     // An open page asks for a part of itself by the name it had before the page was built again.
     for (const path of ["/v1/no-such-route", "/v1", "/health/extra", "/assets/review-B1x.js"]) {
       const res = await fetch(`${base}${path}`);
@@ -507,29 +505,21 @@ describe("control plane security regressions", () => {
   });
   // A player recovers from a 416 after a seek past the end, and an R2 outage is not a missing file.
   it("artifact playback passes through R2's 416 and reports R2 failures as server errors", async () => {
-    const { srv, base } = await servers.boot({
-      r2Config: { accountId: "acct", bucket: "bkt", accessKeyId: "id", secretAccessKey: "secret" },
-    });
+    const { srv, base } = await bootPlane({ r2Config: fakeR2Config });
     srv.db.raw
       .prepare(
         `INSERT INTO artifacts (id, run_id, filename, mime_type, backend, storage_key, uri, sha256, bytes, created_at)
-         VALUES ('a1', 'run-r2', 'final.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run-r2/final.mp4', 'r2://bkt/runs/run-r2/final.mp4', 'x', 100, '2026-12-21T00:00:00Z')`,
+         VALUES ('a1', 'run-r2', 'final.mp4', 'video/mp4', 'cloudflare-r2', 'runs/run-r2/final.mp4', 'r2://media/runs/run-r2/final.mp4', 'x', 100, '2026-12-21T00:00:00Z')`,
       )
       .run();
-    const realFetch = globalThis.fetch;
     let r2Status = 416;
-    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes("r2.cloudflarestorage.com")) {
-        return Promise.resolve(
-          new Response(null, { status: r2Status, headers: r2Status === 416 ? { "Content-Range": "bytes */100" } : {} }),
-        );
-      }
-      return realFetch(input, init);
-    });
+    interceptFetch((url) =>
+      url.includes("r2.cloudflarestorage.com")
+        ? new Response(null, { status: r2Status, headers: r2Status === 416 ? { "Content-Range": "bytes */100" } : {} })
+        : undefined);
     try {
       const get = () =>
-        realFetch(`${base}/v1/artifacts/run-r2/final.mp4`, { headers: { Range: "bytes=500-" } });
+        fetch(`${base}/v1/artifacts/run-r2/final.mp4`, { headers: { Range: "bytes=500-" } });
       const tooFar = await get();
       expect(tooFar.status).toBe(416);
       expect(tooFar.headers.get("content-range")).toBe("bytes */100");

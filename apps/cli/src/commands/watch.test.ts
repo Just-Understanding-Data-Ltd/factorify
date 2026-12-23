@@ -2,9 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { must, parseJson } from "@factorify/testing/testing";
 import { runFactorifyCli } from "../factorify-cli";
-import { cliTests, inAMoment } from "./testing";
-
-const { open } = cliTests();
+import { inAMoment, open } from "./testing";
 
 const stops: Array<() => void> = [];
 afterEach(() => {

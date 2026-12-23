@@ -67,7 +67,6 @@ describe("vertical plugin loading", () => {
     const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
     expect(loaded?.warnings).toEqual([expect.stringMatching(/arm typo was skipped: .*"writter"/)]);
     expect(db.raw.prepare(`SELECT id FROM bandit_arms`).all()).toMatchObject([{ id: "good" }]);
-    await Effect.runPromise(db.close());
   });
 
   it("keeps a factory whose `improve` cannot be used, without it, and says why", () => {
@@ -87,7 +86,6 @@ describe("vertical plugin loading", () => {
     symlinkSync(elsewhere, join(root, "linked"), "dir");
     const db = await Effect.runPromise(openTestDb());
     expect((await Effect.runPromise(loadVerticalPluginsFromDir(db, root))).map((entry) => entry.pluginId)).toEqual(["broken-vertical"]);
-    await Effect.runPromise(db.close());
   });
 
   it("loads the valid parts of a vertical and warns about the broken ones", async () => {
@@ -106,7 +104,6 @@ describe("vertical plugin loading", () => {
     expect(await Effect.runPromise(settings.get("fac-tagged"))).toEqual({ mode: "single", quickTags: ["hands"], autoPlay: false, autoAdvance: true });
     const arms = db.raw.prepare(`SELECT id FROM bandit_arms WHERE factory_id = 'fac-ok' ORDER BY id`).all();
     expect(arms.map((a) => String(a["id"]))).toEqual(["arm-ok"]);
-    await Effect.runPromise(db.close());
   });
 
   it("changes a factory that is loaded again, but not an arm that is there", async () => {
@@ -142,7 +139,6 @@ describe("vertical plugin loading", () => {
       improve_json: '{"agents":["writer"]}',
       agents_json: '[{"name":"writer"}]',
     });
-    await Effect.runPromise(db.close());
   });
 
   // Earlier versions are code that only workers use, and code need not fit into JSON.
@@ -222,7 +218,6 @@ describe("vertical plugin loading", () => {
     const loaded = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
 
     expect(loaded.map((l) => l.pluginId)).toEqual(["broken-vertical"]);
-    await Effect.runPromise(db.close());
   });
 });
 

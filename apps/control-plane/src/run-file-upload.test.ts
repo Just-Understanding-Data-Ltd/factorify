@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync 
 import { get, type IncomingMessage } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { fakeR2Config, must, openFakeR2 } from "@factorify/testing/testing";
+import { fakeR2Config, interceptFetch, must, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readJson, Refused, testServers } from "./test-http";
+import { boot as bootPlane, readJson, Refused } from "./testing";
 
 const token = "worker-secret-token";
 const Stored = Schema.Struct({ uri: Schema.String, sha256: Schema.String, mimeType: Schema.String, bytes: Schema.Number });
@@ -15,14 +15,13 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("files a worker sends for a run it holds", () => {
-  const servers = testServers();
   afterEach(() => vi.unstubAllGlobals());
 
   /** A control plane where worker w1 holds attempt 2 of run_a. */
-  const boot = async (options: Parameters<typeof servers.boot>[0] = {}) => {
-    const dir = servers.tempDir();
+  const boot = async (options: Parameters<typeof bootPlane>[0] = {}) => {
+    const dir = tempDir();
     writeFileSync(join(dir, "config.toml"), "[storage]\nworker_upload_max_mb = 1\n");
-    const cp = await servers.boot({ dir, workerBearerToken: token, ...options });
+    const cp = await bootPlane({ dir, workerBearerToken: token, ...options });
     const { raw } = cp.srv.db;
     await Effect.runPromise(
       cp.srv.queueAndon.pushBatch("default", {
@@ -182,16 +181,14 @@ describe("files a worker sends for a run it holds", () => {
 
   it("puts the file in R2 when the control plane has it", async () => {
     const puts: Array<{ url: string; sha: string | null; body: string }> = [];
-    const realFetch = globalThis.fetch;
     const { send, raw, files } = await boot({
       r2Config: fakeR2Config,
     });
-    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (!request.url.includes("r2.cloudflarestorage.com")) return realFetch(input, init);
+    const put = async (request: Request) => {
       puts.push({ url: request.url, sha: request.headers.get("x-amz-content-sha256"), body: await request.text() });
       return new Response(null, { status: 200 });
-    });
+    };
+    interceptFetch((url, init) => (url.includes("r2.cloudflarestorage.com") ? put(new Request(url, init)) : undefined));
     const stored = await readJson(send("the film"), Stored);
     expect(stored.uri).toBe("r2://media/runs/run_a/attempt-2/clip.mp4");
     expect(puts).toMatchObject([{ sha: sha256("the film"), body: "the film" }]);

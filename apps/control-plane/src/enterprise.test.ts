@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { must } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
-import { Claimed, postJson, readJson, testServers } from "./test-http";
+import { boot, Claimed, postJson, readJson } from "./testing";
 
 const ProposedTopics = Schema.Struct({
   accepted: Schema.Array(Schema.JsonObject),
@@ -16,8 +16,6 @@ const RunsPage = Schema.Struct({
 });
 
 describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C spans, lease renewal, topic dedupe & R2 retention", () => {
-  const { boot } = testServers();
-
   it("paginates factory_runs via composite keyset cursor with zero skips or duplicates and enforces audit immutability", async () => {
     const { srv, base } = await boot({ workerBearerToken: "ent-secret" });
 
