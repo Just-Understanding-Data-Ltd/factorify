@@ -23,7 +23,6 @@ import { claimedRun, fakeControlPlane } from "./testing";
 
 const dirs: Array<string> = [];
 afterEach(() => {
-  vi.unstubAllGlobals();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 

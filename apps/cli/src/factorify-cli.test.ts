@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseJson, tempDir } from "@factorify/testing/testing";
 import { runFactorifyCli } from "./factorify-cli";
 
@@ -44,8 +44,6 @@ describe("Factorify Operator CLI", () => {
 });
 
 describe("pnpm factorify", () => {
-  afterEach(() => void vi.unstubAllEnvs());
-
   it("runs the operator CLI", () => {
     const pkg = Schema.decodeUnknownSync(
       Schema.fromJsonString(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })),

@@ -7,7 +7,7 @@ import { step, StepContext, workflow } from "@factorify/sdk";
 import { runWorkflow } from "@factorify/sdk/engine";
 import { failureOf, tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Schema } from "effect";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorker, makeWorker, type StartedWorker, type WorkerOptions } from "./create-worker";
 import { mediaFromEnv } from "./media";
 import { makeOwedSpendStore } from "./owed-spend";
@@ -217,9 +217,6 @@ describe("createWorker", () => {
   // It is told apart from an address where nothing answers, which has another remedy.
   it("does not start at an address where something else answers", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("<html>")));
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
     const { reason, message } = await failureOf(createWorker({ url: "http://cp.test", workflows: [tea] }).run());
     expect(reason).toBe("refused");
     expect(message).toBe("The control plane at http://cp.test did not register this worker: workers.register: the answer is not JSON");

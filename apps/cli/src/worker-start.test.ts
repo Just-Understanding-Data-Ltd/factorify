@@ -4,15 +4,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLab, WORKER_TOKEN } from "@factorify/worker/testing";
 import { fakeR2Config, openFakeR2, serve, tempDir } from "@factorify/testing/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runFactorifyCli } from "./factorify-cli";
 
 /** A vertical whose one workflow makes a page. */
 const PAGES = fileURLToPath(new URL("./test-verticals", import.meta.url));
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-});
 
 /** A project folder with one workflow, an agent program on its PATH, and settings of its own. */
 const project = () => {

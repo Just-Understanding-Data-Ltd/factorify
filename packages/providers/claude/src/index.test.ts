@@ -17,13 +17,9 @@ import {
 } from "@factorify/provider-testing";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { claudeProvider } from "./index";
 import { messageReader } from "./messages";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 type Message = SDKAssistantMessage["message"];
 type Block = Message["content"][number];

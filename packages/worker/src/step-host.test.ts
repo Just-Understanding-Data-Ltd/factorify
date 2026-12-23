@@ -23,8 +23,6 @@ import { claimedRun, type FakeAnswer, fakeControlPlane, fakeCredential, fakeProg
 
 const folders: Array<string> = [];
 afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
   for (const folder of folders.splice(0)) rmSync(dirname(folder), { recursive: true, force: true });
 });
 

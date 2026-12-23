@@ -1,8 +1,6 @@
 import { Effect, Fiber, Stream } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { makeOnePlayer } from "./one-player";
-
-afterEach(() => vi.unstubAllGlobals());
 
 class Player extends EventTarget {
   pause = vi.fn<() => void>();

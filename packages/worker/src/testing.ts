@@ -289,7 +289,6 @@ answer(asked, n).then((result) => console.log(JSON.stringify({ type: "result", s
 `;
   writeFileSync(join(bin, "answer.cjs"), program);
   putClaude(bin, [`exec '${process.execPath}' '${join(bin, "answer.cjs")}'`]);
-  onTestFinished(() => void vi.unstubAllEnvs());
   vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
   return asked;
 };

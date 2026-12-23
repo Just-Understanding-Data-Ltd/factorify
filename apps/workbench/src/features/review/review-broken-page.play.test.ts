@@ -2,12 +2,10 @@
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { button, inWorkbench, stubControlPlane } from "../../testing";
 
 vi.mock("../../../../../verticals/example/review/example-editorial", () => Promise.reject(new Error("Out of date")));
-
-afterEach(() => vi.unstubAllGlobals());
 
 it("reviews its runs on the standard page, and says which file is to blame", () => {
   const sent = stubControlPlane([{ run: { id: "tides", title: "Tides", factoryId: "example-editorial" }, show: "The moon pulls the sea." }]);

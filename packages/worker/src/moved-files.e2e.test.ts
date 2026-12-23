@@ -6,10 +6,8 @@ import { fakeImage, fakeMedia, fakeVideo, tinyFile } from "@factorify/media-core
 import { generate, step, workflow } from "@factorify/sdk";
 import { fakeR2Config, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { openLab, pluginOf } from "./testing";
-
-afterEach(() => vi.unstubAllGlobals());
 
 // @spec INV-WF-052
 it.each(["sends its files", "shares the folder"])("does a step again with a picture that has moved, on a worker that %s", async (how) => {

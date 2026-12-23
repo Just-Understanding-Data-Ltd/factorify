@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect, Exit, Fiber, Scope } from "effect";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { takeGpu } from "./gpu-turn";
 import { openMachineShare } from "./machine-share";
 import { makeQueueKeeper } from "./queue-keeper";
@@ -14,9 +14,6 @@ let folder = "";
 beforeEach(() => {
   folder = tempDir();
   vi.stubEnv("FACTORIFY_MACHINE_DIR", folder);
-});
-afterEach(() => {
-  vi.unstubAllEnvs();
 });
 
 /** Something that asks for the GPU, and keeps it until it is told to leave. */

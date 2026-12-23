@@ -2,14 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@factorify/testing/testing";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WorkerClientError } from "./client";
 import { createWorkerOAuthManager, probeLocalProviderOAuthStatuses } from "./oauth-driver";
 import { fakeProgram } from "./testing";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 const drive = (flow: { readonly protocol: string; readonly binaryPath: string | null }) => {
   const updates: Array<{ readonly flowId?: string; readonly status?: string; readonly signInUrl?: string | null; readonly detailMessage?: string | null }> = [];

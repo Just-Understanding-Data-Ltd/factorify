@@ -6,7 +6,7 @@ import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
 import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { interceptFetch, isAlive, tempDir } from "@factorify/testing/testing";
-import { Effect, Logger, type Schema } from "effect";
+import { Effect, Logger } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeControlPlaneClient } from "./client";
 import { machineFolder } from "./machine-share";
@@ -18,7 +18,6 @@ const stopping: Array<() => Promise<void>> = [];
 const strays: Array<number> = [];
 afterEach(async () => {
   for (const stop of stopping.splice(0)) await stop();
-  vi.unstubAllEnvs();
   for (const pid of strays.splice(0)) {
     if (isAlive(pid)) process.kill(-pid, "SIGKILL");
   }

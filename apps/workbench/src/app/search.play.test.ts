@@ -2,11 +2,9 @@
 import { Effect } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { WorkbenchRoute } from "../lib/routes";
 import { inWorkbench, stubControlPlane } from "../testing";
-
-afterEach(() => vi.unstubAllGlobals());
 
 const pages = [
   { path: "/workflows", link: "Workflows", field: HtmlLocator.placeholder("Search Run ID, title, or step...") },

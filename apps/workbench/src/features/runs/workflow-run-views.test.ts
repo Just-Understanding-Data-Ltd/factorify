@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -473,8 +473,6 @@ describe("the factories card", () => {
 });
 
 describe("the control plane client", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   /** Answers each route as the control plane would, and keeps the routes asked for. */
   const serve = ({ workflowRun, ...hierarchy }: WorkflowHierarchyData) => {
     const asked: Array<string> = [];

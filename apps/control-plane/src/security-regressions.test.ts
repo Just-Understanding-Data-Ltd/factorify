@@ -517,20 +517,15 @@ describe("control plane security regressions", () => {
       url.includes("r2.cloudflarestorage.com")
         ? new Response(null, { status: r2Status, headers: r2Status === 416 ? { "Content-Range": "bytes */100" } : {} })
         : undefined);
-    try {
-      const get = () =>
-        fetch(`${base}/v1/artifacts/run-r2/final.mp4`, { headers: { Range: "bytes=500-" } });
-      const tooFar = await get();
-      expect(tooFar.status).toBe(416);
-      expect(tooFar.headers.get("content-range")).toBe("bytes */100");
-      for (const status of [403, 503]) {
-        r2Status = status;
-        expect((await get()).status, String(status)).toBe(500);
-      }
-      r2Status = 404;
-      expect((await get()).status).toBe(404);
-    } finally {
-      vi.unstubAllGlobals();
+    const get = () => fetch(`${base}/v1/artifacts/run-r2/final.mp4`, { headers: { Range: "bytes=500-" } });
+    const tooFar = await get();
+    expect(tooFar.status).toBe(416);
+    expect(tooFar.headers.get("content-range")).toBe("bytes */100");
+    for (const status of [403, 503]) {
+      r2Status = status;
+      expect((await get()).status, String(status)).toBe(500);
     }
+    r2Status = 404;
+    expect((await get()).status).toBe(404);
   });
 });

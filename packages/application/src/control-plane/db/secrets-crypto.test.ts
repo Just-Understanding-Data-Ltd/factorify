@@ -1,13 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDir } from "@factorify/testing/testing";
 import { createSecretsCipher } from "./secrets-crypto";
 
 // A key in the environment would be used instead of the keyfile.
 beforeEach(() => void vi.stubEnv("FACTORIFY_SECRETS_KEY", ""));
-afterEach(() => void vi.unstubAllEnvs());
 
 describe("secrets keyfile", () => {
   // A new key in its place would make every saved provider key undecryptable.

@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { fakeR2Config, interceptFetch, must, openFakeR2, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { boot as bootPlane, readJson, Refused } from "./testing";
 
 const token = "worker-secret-token";
@@ -15,8 +15,6 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("files a worker sends for a run it holds", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   /** A control plane where worker w1 holds attempt 2 of run_a. */
   const boot = async (options: Parameters<typeof bootPlane>[0] = {}) => {
     const dir = tempDir();

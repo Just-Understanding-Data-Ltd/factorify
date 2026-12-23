@@ -20,7 +20,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllEnvs();
   for (const pid of strays.splice(0)) if (isAlive(pid)) process.kill(pid, "SIGKILL");
 });
 

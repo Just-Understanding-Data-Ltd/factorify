@@ -19,6 +19,9 @@ const product = {
     // Long enough for a test that starts programs on a busy machine: only one that hangs should run into it.
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    // What a test sets with `vi.stubEnv` or `vi.stubGlobal` is put back before the next one.
+    unstubEnvs: true,
+    unstubGlobals: true,
   },
 };
 

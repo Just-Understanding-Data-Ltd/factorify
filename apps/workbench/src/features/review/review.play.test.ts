@@ -3,11 +3,9 @@ import { Effect } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { WorkbenchRoute } from "../../lib/routes";
 import { button, inWorkbench, stubControlPlane } from "../../testing";
-
-afterEach(() => vi.unstubAllGlobals());
 
 const underReview = Locator.make("the run under review", (root) => Locator.all(root, Locator.tag("header")).slice(-1));
 

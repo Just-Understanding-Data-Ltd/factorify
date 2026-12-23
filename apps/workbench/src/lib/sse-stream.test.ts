@@ -1,9 +1,7 @@
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { makeSseStream } from "./sse-stream";
-
-afterEach(() => vi.unstubAllGlobals());
 
 // Each event once started the page's reads again, so during a busy run they never got to answer.
 it("asks for one refresh for all the events of a second", async () => {

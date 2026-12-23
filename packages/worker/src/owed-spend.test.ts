@@ -15,7 +15,6 @@ const attempt = { runId: "run/1", attempt: 2 };
 const voice = { step: "voice", costMillicents: 40, providerId: "voice" };
 const film = { step: "film", costMillicents: 3000 };
 afterEach(() => {
-  vi.unstubAllEnvs();
   store.keep({ ...attempt, owed: [] });
 });
 

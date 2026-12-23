@@ -20,7 +20,6 @@ vi.mock("node:fs/promises", async (original) => ({
 }));
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   disk.freeGb = () => 500;
 });
 

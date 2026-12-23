@@ -1,11 +1,7 @@
 import { Effect, Logger } from "effect";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
 import { makeResendNotifier } from "./adapters";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 /** Sends an alert, and answers what was logged. */
 const send = async (fromAddress: string, toAddress: string, apiKey = "test-key") => {

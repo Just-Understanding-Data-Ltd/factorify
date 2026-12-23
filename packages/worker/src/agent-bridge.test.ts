@@ -5,15 +5,10 @@ import { type ClaimSpendLimits, pendingOperatorTurn } from "@factorify/applicati
 import { fakeClaude } from "@factorify/provider-testing";
 import { interceptFetch, must, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
 import { claimedRun, fakeCredential, fakeProgram } from "./testing";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-});
 
 const decodeChat = Schema.decodeSync(
   Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })) })),

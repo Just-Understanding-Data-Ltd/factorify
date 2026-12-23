@@ -6,7 +6,6 @@ import { makeBackupRunner } from "./backup";
 import { addQueue, openTestDb, openUseCaseTestDeps } from "./use-cases/testing";
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 

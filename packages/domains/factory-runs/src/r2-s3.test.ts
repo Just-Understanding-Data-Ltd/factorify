@@ -22,7 +22,6 @@ it("signs a request as R2 checks it, with every special character of the key and
 
 // An attached film of 100 MB needs more than a minute on a slow line.
 it("gives a body that is in memory more time the larger it is", async () => {
-  onTestFinished(() => void vi.unstubAllGlobals());
   vi.stubGlobal("fetch", () => Promise.resolve(new Response()));
   const timeouts = vi.spyOn(AbortSignal, "timeout");
   onTestFinished(() => timeouts.mockRestore());

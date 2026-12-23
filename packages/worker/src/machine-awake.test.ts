@@ -1,13 +1,9 @@
 /** Keeping the machine awake, with stand-ins for the system's programs: the real ones must never start in a test. */
 import { join } from "node:path";
 import { isAlive, tempDir } from "@factorify/testing/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { makeMachineAwake } from "./machine-awake";
 import { fakeProgram, linesOf } from "./testing";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 // @spec INV-WF-091
 it.each([
