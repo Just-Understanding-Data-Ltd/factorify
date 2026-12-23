@@ -1,9 +1,6 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import {
-  holdRunForReview,
-  settleRunVerdict,
-} from "./control-plane-runs";
+import { holdRunForReview } from "./control-plane-runs";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { isLegalRunTransition, transitionRun, wakeForAnswer } from "./run-state-machine";
 import { RUN_STATUSES, TERMINAL_RUN_STATUSES, type RunStatus } from "./run-status";
@@ -95,12 +92,8 @@ describe("run state machine", () => {
       const { raw, db } = openDurableWorkflowDb();
       seedRun(raw, { id: "r", status: terminal });
       const before = runState(raw, "r");
-      const verdicts = (["rejected", "queued"] as const).map((status) =>
-        settleRunVerdict(
-          db,
-          { id: "r", status, humanVerdict: "good", currentStage: "draft", reviewer: "rev" },
-          "2026-12-21T11:00:00.000Z",
-        ),
+      const verdicts = (["rejected", "queued"] as const).map((to) =>
+        transitionRun(db, { runId: "r", from: RUN_STATUSES, to, kind: "approval", actor: "rev", set: { human_verdict: "good", current_stage: "draft" }, at: AT }),
       );
       const passed = transitionRun(db, { runId: "r", from: ["running"], to: "passed", kind: "complete", actor: "worker:w1", at: AT });
       const held = holdRunForReview(db, "r", "review", AT);
@@ -115,13 +108,8 @@ describe("run state machine", () => {
   });
 
   // @spec INV-DUR-002
-  it("still moves open runs: a verdict settles a held run, a hold releases a running run's lease", () => {
+  it("still moves open runs: a hold releases a running run's lease", () => {
     const { raw, db } = openDurableWorkflowDb();
-    seedRun(raw, { id: "held", status: "waiting-human-review" });
-    expect(
-      settleRunVerdict(db, { id: "held", status: "queued", humanVerdict: "rewind", currentStage: "draft", reviewer: "rev" }, AT).ok,
-    ).toBe(true);
-    expect(runState(raw, "held")).toMatchObject({ status: "queued", current_stage: "draft", leased_by_worker: null, human_verdict: "rewind" });
     seedRun(raw, { id: "busy", status: "running" });
     expect(holdRunForReview(db, "busy", "review", AT).ok).toBe(true);
     expect(runState(raw, "busy")).toMatchObject({ status: "waiting-human-review", current_stage: "review", leased_by_worker: null });

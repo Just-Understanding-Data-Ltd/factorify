@@ -6,13 +6,13 @@
 import { and, eq } from "drizzle-orm";
 import { filledIn, insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
-import { runAiPassed, runStatus, settleRunVerdict } from "./control-plane-runs";
+import { runAiPassed, runStatus } from "./control-plane-runs";
 import { type ApprovalDecision, humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
 import { recordDecidedGate } from "./run-progress";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
-import { transitionEvents } from "./run-state-machine";
+import { CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
 import { approvalGates, workflowSignals } from "./schema";
 import { supersedeApprovalGate, supersedePendingApprovals } from "./stale-run-work";
 
@@ -86,25 +86,27 @@ export const applyApprovalDecision = (
   const review = reviewEntry(db, gate);
   if (review) finishReview(db, review, input, at);
   const cancelledChildren: Array<FactoryEventEnvelope> = [];
-  const settled = settleRunVerdict(
-    db,
-    {
-      id: gate.run_id,
-      status: nextStatus,
-      humanVerdict,
-      currentStage: input.decision === "rewind" ? (input.rewindToStage ?? null) : null,
-      reviewer: input.reviewer,
+  const settled = transitionRun(db, {
+    runId: gate.run_id,
+    from: ["waiting-human-review"],
+    to: nextStatus,
+    kind: "approval",
+    actor: reviewer,
+    set: {
+      ...CLEAR_RUN_LEASE,
+      human_verdict: humanVerdict,
+      ...(input.decision === "rewind" && input.rewindToStage !== undefined ? { current_stage: input.rewindToStage } : {}),
     },
     at,
-    () => {
+    sideWrites: () => {
       // A workflow may hold several reviews open. Once one is decided the run moves on, and asks for the rest again.
       supersedePendingApprovals(db, gate.run_id, at);
       if (!rewind) return {};
-      const { detail, events } = forgetPlanned(db, rewind, { actor: input.reviewer, at });
+      const { detail, events } = forgetPlanned(db, rewind, { actor: reviewer, at });
       cancelledChildren.push(...events);
       return rewind.entries.length > 0 ? detail : {};
     },
-  );
+  });
   return { events: [...cancelledChildren, ...transitionEvents(settled)], nextStatus };
 };
 

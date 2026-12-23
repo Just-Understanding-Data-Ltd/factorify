@@ -2,7 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { settleRunVerdict } from "./control-plane-runs";
 import { endedAttempts, openAttempt } from "./run-attempts";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { makeRunHierarchy, spawnChildRun, type ChildRunSpawn, type ChildRunSpawnResult } from "./run-hierarchy";
@@ -247,8 +246,8 @@ const policyOf = (raw: DatabaseSync, runId: string) =>
 const complete = (db: TestDb, runId: string, to: "passed" | "failed", kind: "complete" | "dead_letter" = "complete") =>
   transitionRun(db, { runId, from: ["running"], to, kind, actor: "worker:w1", at: CLOSED_AT });
 
-const verdict = (db: TestDb, runId: string, status: "rejected") =>
-  settleRunVerdict(db, { id: runId, status, humanVerdict: status, currentStage: null, reviewer: "alice" }, CLOSED_AT);
+const reject = (db: TestDb, runId: string) =>
+  transitionRun(db, { runId, from: ["waiting-human-review"], to: "rejected", kind: "approval", actor: "alice", at: CLOSED_AT });
 
 /** Give `runId` a one-day execution timeout and sweep at CLOSED_AT: only it has one, so only it times out. */
 const timeOut = (db: TestDb, runId: string) => {
@@ -266,7 +265,7 @@ const TERMINAL_PATHS: ReadonlyArray<{
   { path: "worker completion (passed)", from: "running", status: "passed", end: (db, id) => complete(db, id, "passed") },
   { path: "worker completion (failed)", from: "running", status: "failed", end: (db, id) => complete(db, id, "failed") },
   { path: "dead-letter", from: "running", status: "failed", end: (db, id) => complete(db, id, "failed", "dead_letter") },
-  { path: "rejection", from: "waiting-human-review", status: "rejected", end: (db, id) => verdict(db, id, "rejected") },
+  { path: "rejection", from: "waiting-human-review", status: "rejected", end: (db, id) => reject(db, id) },
   {
     path: "cancel",
     from: "queued",
