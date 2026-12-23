@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
+import { currentPacing, type PacingSettings, resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import {
   activeScheduleRunIds,
   appendFactoryEvent,
@@ -110,6 +110,7 @@ const triggerInTx = (
   scheduleId: string,
   now: Date,
   mode: TriggerMode,
+  pacingSettings: PacingSettings,
 ): ScheduleTriggerOutcome | ControlPlaneError | undefined => {
   const manual = mode.kind === "manual";
   const ts = now.toISOString();
@@ -210,6 +211,7 @@ const triggerInTx = (
   const scheduledKey = manual ? ts : (due?.latest ?? `buffered:${ts}`);
   const count = clampBatch(row.batch_size);
   const schedulePayload = parseJsonObject(row.payload_json);
+  const pacing = currentPacing(tx, pacingSettings, now.getTime());
   const createdRunIds: Array<string> = [];
 
   for (let i = 0; i < count; i += 1) {
@@ -217,7 +219,7 @@ const triggerInTx = (
     const inputHash = inputHashOf(idemKey);
     if (runExistsForInput(tx, row.factory_id, inputHash)) continue;
 
-    const arm = resolveRunArm(tx, row.factory_id, row.arm_id, seedFromKey(idemKey));
+    const arm = resolveRunArm(tx, row.factory_id, row.arm_id, pacing, seedFromKey(idemKey));
 
     const runId = newId("run_sched", 10);
     insertQueuedRootRun(tx, {
@@ -236,7 +238,7 @@ const triggerInTx = (
         timezone: row.timezone,
         armId: arm.armId,
         armSelectionMode: row.arm_id === "auto" ? "bandit-auto" : "pinned",
-        armSelectionReason: arm.reason,
+        ...arm.why,
         config: { ...arm.config, ...schedulePayload },
         payload: schedulePayload,
       }),
@@ -261,9 +263,9 @@ const triggerInTx = (
   );
 };
 
-/** The schedules service on the control-plane database. */
-export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
-  const fire = (scheduleId: string, now: Date, mode: TriggerMode) => inTransaction(db, (tx) => triggerInTx(tx, scheduleId, now, mode));
+/** The schedules service on the control-plane database. The settings of pacing are read each time a schedule is fired. */
+export const makeWorkflowSchedules = (db: ControlPlaneSqlite, pacingSettings: () => PacingSettings) => {
+  const fire = (scheduleId: string, now: Date, mode: TriggerMode) => inTransaction(db, (tx) => triggerInTx(tx, scheduleId, now, mode, pacingSettings()));
 
   /**
    * Put the next slot of a schedule back to the first one after `now` when it lies later: a clock that was

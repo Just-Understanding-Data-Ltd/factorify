@@ -424,7 +424,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
             parentClosePolicy: wait.parentClosePolicy,
             at,
           },
-          childSpawnContext(orm, deps.getConfig().runs, at),
+          childSpawnContext(orm, deps.getConfig(), at),
         );
         if (spawned instanceof ControlPlaneError) {
           finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature: "child_refused", message: spawned.message } }, at });

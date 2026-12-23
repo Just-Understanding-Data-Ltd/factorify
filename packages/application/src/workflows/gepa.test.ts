@@ -412,7 +412,7 @@ describe("what limits proposals", () => {
     await run(deps.schedules.createSchedule({ id: "sch", name: "Nightly", factoryId, cronExpr: "0 0 * * *" }));
     const refusals = await Promise.all([
       failureCode(test.push("by_hand", factoryId)),
-      failureCode(proposeUniqueTopics(deps.db.orm, "default", { factoryId, topics: [{ title: "t", payloadJson: "{}" }] })),
+      failureCode(proposeUniqueTopics(deps, "default", { factoryId, topics: [{ title: "t", payloadJson: "{}" }] })),
       failureCode(deps.webhooks.createTrigger({ name: "Hook", factoryId })),
       failureCode(spawnChildRun.run(deps, { parentRunId: "parent", parentStageId: "draft", factoryId, title: "Child", payloadJson: "{}" })),
       failureCode(deps.schedules.triggerScheduleNow("sch")),

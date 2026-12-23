@@ -86,8 +86,8 @@ export interface ChildRunSpawnContext {
   readonly maxChildrenPerRun: number;
   /** The policy of a child spawned without one (config [runs] parent_close_policy). */
   readonly defaultParentClosePolicy: ParentClosePolicy;
-  /** The pinned config of a factory's arm, which travels in the child's manifest. */
-  readonly resolveArm: (factoryId: string, armRef: string) => { readonly armId: string; readonly config: Schema.JsonObject };
+  /** The pinned config of a factory's arm and why it is this one, which travel in the child's manifest. */
+  readonly resolveArm: (factoryId: string, armRef: string) => { readonly armId: string; readonly config: Schema.JsonObject; readonly why: Schema.JsonObject };
   /** Create the child's intake queue unless it exists: claim only takes runs whose queue exists. */
   readonly ensureQueue: (queueId: string) => void;
 }
@@ -194,7 +194,7 @@ export const spawnChildRun = (
   }
   const queueId = spawn.queueId ?? parent.queue_id;
   // A child of another factory does not inherit the parent's arm: arms belong to one factory.
-  const { armId, config } = context.resolveArm(
+  const { armId, config, why } = context.resolveArm(
     spawn.factoryId,
     spawn.armId ?? (spawn.factoryId === parent.factory_id ? parent.arm_id : "auto"),
   );
@@ -212,6 +212,7 @@ export const spawnChildRun = (
       rootRunId,
       depth,
       armId,
+      ...why,
       title: spawn.title,
       payloadJson: spawn.payloadJson,
       // The worker renders from config (the arm) overlaid by payload.

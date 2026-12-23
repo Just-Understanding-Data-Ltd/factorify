@@ -344,6 +344,9 @@ importers:
 
   packages/domains/bandit-arms:
     dependencies:
+      '@domains/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@domains/annotations':
         specifier: workspace:*
         version: link:../annotations
@@ -353,6 +356,9 @@ importers:
       '@factorify/optimizer':
         specifier: workspace:*
         version: link:../../optimizer
+      '@factorify/provider-core':
+        specifier: workspace:*
+        version: link:../../providers/core
       '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime

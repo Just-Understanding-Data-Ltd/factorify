@@ -14,6 +14,7 @@ import {
   countProposalsSince,
   countRunsSinceProposal,
   countUndecidedProposals,
+  declaredAgents,
   findProposal,
   findProposalByKey,
   insertProposedArm,
@@ -35,7 +36,7 @@ import { workflowKey } from "@factorify/sdk/protocol";
 import { agentCapability, choose, type NamedAgent } from "@factorify/sdk/settings";
 import { Effect, Option, Result, Schema } from "effect";
 import { inTransaction, newHexId, parseJsonObject, utcDayStart } from "@factorify/runtime";
-import { checkArmAgents, declaredAgents } from "./arm-agents";
+import { checkArmAgents } from "./arm-agents";
 import { writeVerticalPlugin } from "./plugins";
 import type { ControlPlaneError } from "../platform/schemas";
 import { type ControlPlaneDeps, refuse } from "../platform/use-case";

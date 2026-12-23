@@ -59,7 +59,7 @@ const spawn = (
   spawnChildRun(db, input, {
     maxChildrenPerRun,
     defaultParentClosePolicy,
-    resolveArm: (_factoryId, armId) => ({ armId, config: {} }),
+    resolveArm: (_factoryId, armId) => ({ armId, config: {}, why: {} }),
     ensureQueue: () => undefined,
   });
 

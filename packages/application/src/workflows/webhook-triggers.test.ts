@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { pacingOff } from "@domains/bandit-arms/testing";
 import { makeWebhookTriggers, signWebhookPayload } from "@domains/factories";
 import { addFactories } from "./run-workflow/testing";
 import { failureOf } from "@factorify/testing/testing";
@@ -29,7 +30,7 @@ const setup = async () => {
   const db = await Effect.runPromise(openTestDb());
   await Effect.runPromise(addFactories(db, "hook-fac"));
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
-  const webhooks = makeWebhookTriggers(db.orm, cipher);
+  const webhooks = makeWebhookTriggers(db.orm, cipher, pacingOff);
   const { trigger, signingSecretOnce } = await Effect.runPromise(
     webhooks.createTrigger({
       name: "CMS hook",

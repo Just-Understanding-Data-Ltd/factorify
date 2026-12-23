@@ -4,10 +4,10 @@
  * the last three.
  */
 import { Effect, Struct } from "effect";
+import { declaredAgents } from "@domains/bandit-arms";
 import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inferPayloadFields } from "@domains/factories";
 import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { attempt } from "@factorify/runtime";
-import { declaredAgents } from "../../workflows/arm-agents";
 import { countWaiting, letWaitingRunsGo } from "../../workflows/review-rule";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";

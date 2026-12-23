@@ -3,6 +3,7 @@ import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { controlPlaneSchema } from "./schema";
+import { pacingOff } from "@domains/bandit-arms/testing";
 import { makeWorkflowSchedules } from "@domains/factories";
 import { createWorkflowSchedulesFactory } from "@domains/factories/testing";
 import { openTestDb } from "../testing";
@@ -80,13 +81,13 @@ describe("control-plane Drizzle tables", () => {
     const db = await Effect.runPromise(openTestDb());
     const row = createWorkflowSchedulesFactory({ cron_expr: "0 7 * * *", status: "paused" });
     await db.orm.insert(controlPlaneSchema.workflowSchedules).values(row);
-    const read = await Effect.runPromise(makeWorkflowSchedules(db.orm).getSchedule(row.id));
+    const read = await Effect.runPromise(makeWorkflowSchedules(db.orm, pacingOff).getSchedule(row.id));
     expect(read).toMatchObject({ ...row, upcomingRuns: [] });
   });
 
   it("reports a duplicate schedule id as a conflict through Drizzle's query error", async () => {
     const db = await Effect.runPromise(openTestDb());
-    const schedules = makeWorkflowSchedules(db.orm);
+    const schedules = makeWorkflowSchedules(db.orm, pacingOff);
     const input = { id: "sch_dup", name: "Dup", factoryId: "example-editorial", cronExpr: "0 7 * * *" };
     await Effect.runPromise(schedules.createSchedule(input));
     const exit = await Effect.runPromiseExit(schedules.createSchedule(input));

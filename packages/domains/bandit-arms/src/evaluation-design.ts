@@ -16,37 +16,46 @@ export const computeBetaCredibleInterval95 = (alpha: number, beta: number): Beta
   };
 };
 
-/** Thompson sampling in which an arm below its minimum share of posts (10%) goes first, so none starves early. */
-export const selectOuterLoopArm = (params: {
+/** What the choice of an arm goes by. */
+export interface ArmSelection {
   readonly arms: ReadonlyArray<TwoLevelArmState>;
-  readonly minShareFloor?: number;
-  readonly seed?: number;
-}): { readonly arm: TwoLevelArmState; readonly reason: "floor" | "thompson"; readonly draw: number } | null => {
-  const active = params.arms.filter((a) => a.status === "active");
-  const [firstActive, ...restActive] = active;
-  if (firstActive === undefined) return null;
+  readonly minShareFloor?: number | undefined;
+  /** The same seed makes the same choice between the same arms. */
+  readonly seed?: number | undefined;
+  /** What the draws of arms are multiplied by, by their ids: 1 for one that is not here. An arm with 0 is left out while another can be chosen. */
+  readonly multipliers?: ReadonlyMap<string, number>;
+}
 
-  const requestedFloor =
-    params.minShareFloor !== undefined && Number.isFinite(params.minShareFloor) ? params.minShareFloor : 0.1;
-  const minShare = Math.max(0, Math.min(0.25, 1 / Math.max(1, active.length), requestedFloor));
+export interface SelectedArm {
+  readonly arm: TwoLevelArmState;
+  /** It was short of its share, or its draw was the highest. */
+  readonly reason: "floor" | "thompson";
+  readonly draw: number;
+}
+
+/** Thompson sampling in which an arm below its minimum share of posts (10%) goes first, so none starves early. */
+export const selectOuterLoopArm = ({ arms, minShareFloor = 0.1, seed = Date.now(), multipliers = new Map() }: ArmSelection): SelectedArm | null => {
+  const active = arms.filter((a) => a.status === "active");
+  // Queues never stop, so when every arm would be left out the choice is made as if nothing was multiplied.
+  const canChoose = active.some(({ id }) => multipliers.get(id) !== 0);
+  const multiplierOf = ({ id }: TwoLevelArmState): number => (canChoose ? (multipliers.get(id) ?? 1) : 1);
+  const [first, ...rest] = active.filter((arm) => multiplierOf(arm) > 0);
+  if (first === undefined) return null;
+
+  const requestedFloor = Number.isFinite(minShareFloor) ? minShareFloor : 0.1;
+  const minShare = Math.max(0, Math.min(0.25, 1 / active.length, requestedFloor));
+  // Those that are left out count here too: whether an arm is short of its share does not depend on them.
   const totalPosts = active.reduce((acc, a) => acc + a.windowPosts, 0);
+  if (totalPosts === 0) return { arm: first, reason: "floor", draw: 0.5 };
+  const [due] = [first, ...rest].filter((a) => a.windowPosts / totalPosts < minShare).sort((a, b) => a.windowPosts - b.windowPosts);
+  if (due !== undefined) return { arm: due, reason: "floor", draw: computeBetaCredibleInterval95(due.alpha, due.beta).mean };
 
-  if (totalPosts > 0) {
-    const [pick] = active
-      .filter((a) => a.windowPosts / totalPosts < minShare)
-      .sort((a, b) => a.windowPosts - b.windowPosts);
-    if (pick !== undefined) {
-      return { arm: pick, reason: "floor", draw: computeBetaCredibleInterval95(pick.alpha, pick.beta).mean };
-    }
-  } else {
-    return { arm: firstActive, reason: "floor", draw: 0.5 };
-  }
-
-  const rng = makePrng(params.seed ?? Date.now());
-  const { best, bestScore: bestDraw } = argMax(firstActive, restActive, (arm) =>
-    sampleBeta(arm.alpha, arm.beta, rng),
-  );
-  return { arm: best, reason: "thompson", draw: round3(bestDraw) };
+  // Every arm is drawn for, in order, before any is left out or multiplied: the same seed then means the same draws.
+  const rng = makePrng(seed);
+  const draws = new Map(active.map((arm) => [arm.id, sampleBeta(arm.alpha, arm.beta, rng)]));
+  const drawOf = ({ id }: TwoLevelArmState): number => draws.get(id) ?? 0;
+  const { best } = argMax(first, rest, (arm) => drawOf(arm) * multiplierOf(arm));
+  return { arm: best, reason: "thompson", draw: round3(drawOf(best)) };
 };
 
 /** How many runs an arm must have had before it may be retired. */

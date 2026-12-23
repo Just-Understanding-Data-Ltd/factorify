@@ -11,7 +11,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { resolveRunArm, seedFromKey } from "@domains/bandit-arms";
+import { currentPacing, type PacingSettings, resolveRunArm, seedFromKey } from "@domains/bandit-arms";
 import { factoryRefusal, insertQueuedRootRun } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
 import {
@@ -87,6 +87,7 @@ const ingestInTx = (
   tx: ControlPlaneSqlite,
   cipher: SecretsCipher,
   params: IngestDeliveryInput,
+  pacingSettings: PacingSettings,
 ): WebhookDeliveryOutcome | ControlPlaneError => {
   const now = new Date().toISOString();
   const trigger = selectTrigger(tx, params.triggerId);
@@ -165,7 +166,7 @@ const ingestInTx = (
 
   // 'auto' samples the factory's active arms the way schedules do, seeded by the delivery.
   // The arm's config travels with the run so the worker applies the arm's treatment.
-  const arm = resolveRunArm(tx, trigger.factory_id, trigger.arm_id, seedFromKey(`${trigger.id}:${deliveryKey}`));
+  const arm = resolveRunArm(tx, trigger.factory_id, trigger.arm_id, currentPacing(tx, pacingSettings), seedFromKey(`${trigger.id}:${deliveryKey}`));
 
   const runId = newHexId("whrun", 10);
   const title =
@@ -188,6 +189,7 @@ const ingestInTx = (
       runId,
       factoryId: trigger.factory_id,
       armId: arm.armId,
+      ...arm.why,
       inputSha256,
       trigger: { kind: "webhook", triggerId: trigger.id, deliveryKey },
       config: arm.config,
@@ -207,8 +209,8 @@ const ingestInTx = (
   return { status: "enqueued", runId, detail: `Enqueued run ${runId}` };
 };
 
-/** The webhook triggers service on the control-plane database. */
-export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCipher) => ({
+/** The webhook triggers service on the control-plane database. The settings of pacing are read for each delivery. */
+export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCipher, pacingSettings: () => PacingSettings) => ({
   listTriggers: (): Effect.Effect<ReadonlyArray<WebhookTriggerView>, ControlPlaneError> =>
     attempt("all", () =>
       db
@@ -306,7 +308,7 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
    * atomically.
    */
   ingestDelivery: (params: IngestDeliveryInput): Effect.Effect<WebhookDeliveryOutcome, ControlPlaneError> =>
-    inTransaction(db, (tx) => ingestInTx(tx, cipher, params)),
+    inTransaction(db, (tx) => ingestInTx(tx, cipher, params, pacingSettings())),
 });
 
 export type WebhookTriggers = ReturnType<typeof makeWebhookTriggers>;

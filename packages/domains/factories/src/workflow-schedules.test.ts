@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { pacingOff } from "@domains/bandit-arms/testing";
 import { ensureIntakeQueue, listQueues } from "@domains/queues";
 import { queues } from "@domains/queues/schema";
 import { factoryRuns } from "@domains/factory-runs/schema";
@@ -15,7 +16,7 @@ const openSchedulesDb = () => {
 
 it("a schedule makes the queue it names as any other work does", async () => {
   const { db } = openSchedulesDb();
-  await run(makeWorkflowSchedules(db).createSchedule({ name: "Nightly", factoryId: "f1", queueId: "a-schedule", cronExpr: "0 3 * * *" }));
+  await run(makeWorkflowSchedules(db, pacingOff).createSchedule({ name: "Nightly", factoryId: "f1", queueId: "a-schedule", cronExpr: "0 3 * * *" }));
   ensureIntakeQueue(db, { id: "b-other", updatedAt: "then" });
   const [scheduled, other] = listQueues(db).map((queue) => ({ ...queue, id: "", updated_at: "" }));
   expect(scheduled).toEqual(other);
@@ -23,7 +24,7 @@ it("a schedule makes the queue it names as any other work does", async () => {
 
 it("a change to a schedule keeps what a firing wrote just before it", async () => {
   const { db, raw } = openSchedulesDb();
-  const schedules = makeWorkflowSchedules(db);
+  const schedules = makeWorkflowSchedules(db, pacingOff);
   const { id } = await run(schedules.createSchedule({ name: "Nightly", factoryId: "f1", cronExpr: "0 3 * * *" }));
   const prepare = raw.prepare.bind(raw);
   const spy = vi.spyOn(raw, "prepare").mockImplementation((sql) => {
@@ -36,7 +37,7 @@ it("a change to a schedule keeps what a firing wrote just before it", async () =
 });
 
 it("a schedule that moves to another factory lets go of a variant of the old one", async () => {
-  const schedules = makeWorkflowSchedules(openSchedulesDb().db);
+  const schedules = makeWorkflowSchedules(openSchedulesDb().db, pacingOff);
   const { id } = await run(schedules.createSchedule({ name: "Nightly", factoryId: "f1", armId: "a1", cronExpr: "0 3 * * *" }));
   expect(await run(schedules.updateSchedule(id, { factoryId: "f1", name: "Every night" }))).toMatchObject({ factory_id: "f1", arm_id: "a1" });
   expect(await run(schedules.updateSchedule(id, { factoryId: "f2" }))).toMatchObject({ factory_id: "f2", arm_id: "auto" });
@@ -45,7 +46,7 @@ it("a schedule that moves to another factory lets go of a variant of the old one
 
 it("a refused schedule leaves nothing behind", async () => {
   const { db } = openSchedulesDb();
-  const schedules = makeWorkflowSchedules(db);
+  const schedules = makeWorkflowSchedules(db, pacingOff);
   const good = { id: "s1", name: "Nightly", factoryId: "f1", cronExpr: "0 3 * * *" };
   await run(schedules.createSchedule(good));
   const before = [db.select().from(workflowSchedules).all(), listQueues(db)];

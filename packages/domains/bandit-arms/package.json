@@ -11,9 +11,11 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@domains/agents": "workspace:*",
     "@domains/annotations": "workspace:*",
     "@domains/factory-runs": "workspace:*",
     "@factorify/optimizer": "workspace:*",
+    "@factorify/provider-core": "workspace:*",
     "@factorify/runtime": "workspace:*",
     "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",

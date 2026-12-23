@@ -1,13 +1,8 @@
 /** What an arm sets for its factory's agents, checked before a run is given that arm. */
 import type { PublicProviderView } from "@domains/agents";
 import { settingsFor } from "@factorify/provider-core/model";
-import { AgentSchema, choicesSetBy, type NamedAgent } from "@factorify/sdk/settings";
-import { Effect, Option, Schema } from "effect";
-
-const decodeAgents = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(AgentSchema)));
-
-/** The agents a factory's row declares. */
-export const declaredAgents = (agentsJson: string): ReadonlyArray<NamedAgent> => Option.getOrElse(decodeAgents(agentsJson), () => []);
+import { choicesSetBy, type NamedAgent } from "@factorify/sdk/settings";
+import { Effect, type Schema } from "effect";
 
 /**
  * Fails with why the arm cannot be used: it names an agent the factory does not declare, or a setting that

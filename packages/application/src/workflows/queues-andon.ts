@@ -1,7 +1,7 @@
 import { Effect, Option, type Schema } from "effect";
 import { closeWaitingMessages } from "@domains/agents";
 import { raiseAlert } from "@domains/audit";
-import { recordArmTrial, resolveRunArm } from "@domains/bandit-arms";
+import { currentPacing, recordArmTrial, resolveRunArm } from "@domains/bandit-arms";
 import type { FactorifyConfig } from "@factorify/config";
 import { hashRunConfig } from "@domains/factories";
 import { clearQueueFailures, countQueueFailure, ensureIntakeQueue } from "@domains/queues";
@@ -188,7 +188,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           if (refusal !== undefined) return refuse("bad_request", refusal);
           // The arm a push asks for, if it names one: another arm's run of the same input is other work.
           const { armId: armRef = "auto" } = body;
-          const namedArm = armRef === "auto" || armRef === "default" ? null : resolveRunArm(tx, body.factoryId, armRef).armId;
+          const pacing = currentPacing(tx, config().providerPacing);
+          const namedArm = armRef === "auto" || armRef === "default" ? null : resolveRunArm(tx, body.factoryId, armRef, pacing).armId;
           // A named runId is idempotent: the same factory, input and arm again is a duplicate, while any
           // other use of the id refuses the whole batch before anything is written.
           const namedInputs = new Map<string, string>();
@@ -232,7 +233,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             }
             const runId = item.runId ?? newId("run");
             // The arm's config travels with the run so the worker applies the arm's treatment.
-            const { armId, config: armConfig } = resolveRunArm(tx, body.factoryId, armRef);
+            const { armId, config: armConfig, why } = resolveRunArm(tx, body.factoryId, armRef, pacing);
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
               ...parseJsonObject(item.payloadJson),
@@ -246,6 +247,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               runId,
               factoryId: body.factoryId,
               armId,
+              ...why,
               inputSha256: hash,
               runConfig,
               runConfigSha256,
@@ -305,7 +307,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         }
         const at = new Date().toISOString();
         const { created, child } = yield* inTransaction(deps.db.orm, (tx) =>
-          spawnChildRun(tx, { ...input, parentRunId, at }, childSpawnContext(tx, config().runs, at)),
+          spawnChildRun(tx, { ...input, parentRunId, at }, childSpawnContext(tx, config(), at)),
         );
 
         // A repeated spawn created nothing, so there is nothing to announce.

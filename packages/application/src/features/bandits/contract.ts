@@ -1,5 +1,12 @@
 import { Schema } from "effect";
-import { ArmProposalSchema, BanditArmSchema, BetaCredibleIntervalSchema, ProposalRunSchema, TwoLevelArmStateSchema } from "@domains/bandit-arms/api";
+import {
+  ArmPacingSchema,
+  ArmProposalSchema,
+  BanditArmSchema,
+  BetaCredibleIntervalSchema,
+  ProposalRunSchema,
+  TwoLevelArmStateSchema,
+} from "@domains/bandit-arms/api";
 import {
   BanditArmStatusInputSchema,
   BanditDecayInputSchema,
@@ -69,14 +76,21 @@ export const createBanditArm = contract({
 
 export const selectBanditArm = contract({
   id: "bandits.select",
-  summary: "Select an active arm for a factory.",
-  details: "An arm with less than `minShareFloor` of the posts (10% unless told otherwise) goes first; otherwise the choice is by Thompson sampling.",
+  summary: "Select an active arm for a factory, as for a run that names none.",
+  details:
+    "An arm with less than `minShareFloor` of the runs (10% unless told otherwise) goes first; otherwise the choice is by Thompson sampling. While pacing is on (`[provider_pacing]`), what is left of the limits of each arm's agents counts too, and `pacing` says what that did.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/bandits/select" },
   input: BanditSelectInputSchema,
   output: Schema.Struct({
     ...Done.fields,
-    selected: Schema.Struct({ arm: TwoLevelArmStateSchema, reason: Schema.Literals(["floor", "thompson"]), draw: Schema.Finite }),
+    selected: Schema.Struct({
+      arm: TwoLevelArmStateSchema,
+      reason: Schema.Literals(["floor", "thompson"]),
+      draw: Schema.Finite,
+      /** Absent while pacing is off. */
+      pacing: Schema.optionalKey(ArmPacingSchema),
+    }),
   }),
   effects: WRITE,
 });

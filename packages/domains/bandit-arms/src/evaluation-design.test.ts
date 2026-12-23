@@ -43,3 +43,59 @@ describe("which arm the next run gets, and which arms to retire", () => {
     expect(pick?.reason).toBe("thompson");
   });
 });
+
+const arm = (id: string, alpha: number, beta: number, windowPosts = 10): TwoLevelArmState => ({
+  id,
+  slug: id,
+  role: "explore",
+  version: 1,
+  status: "active",
+  alpha,
+  beta,
+  windowPosts,
+});
+
+describe("a choice between arms whose draws are multiplied", () => {
+  const good = arm("good", 90, 10);
+  const fair = arm("fair", 60, 40);
+  const poor = arm("poor", 10, 90);
+  const arms = [good, fair, poor];
+  const chosen = (multipliers: Readonly<Record<string, number>>, among: ReadonlyArray<TwoLevelArmState> = arms, seed = 42) =>
+    selectOuterLoopArm({ arms: among, seed, multipliers: new Map(Object.entries(multipliers)) });
+
+  it("goes by the draw times what it is multiplied by, and says what was drawn", () => {
+    const plain = selectOuterLoopArm({ arms, seed: 42 });
+    expect(plain).toMatchObject({ arm: { id: "good" }, reason: "thompson" });
+    expect(chosen({})).toEqual(plain);
+    expect(chosen({ good: 1.8, fair: 1.8, poor: 1.8 })).toEqual(plain);
+    expect(chosen({ good: 0.25 })).toMatchObject({ arm: { id: "fair" }, reason: "thompson" });
+    expect(chosen({ good: 0.25, fair: 0.25, poor: 1.8 })?.arm.id).toBe("good");
+    expect(chosen({ fair: 1.8 })?.draw).toBeLessThan(1);
+  });
+
+  it("draws for every arm, so that one that is left out changes no draw of the others", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const without = selectOuterLoopArm({ arms: [arm("a", 20, 20), arm("b", 20, 20), arm("c", 1, 99)], seed });
+      expect(chosen({ c: 0 }, [arm("a", 20, 20), arm("b", 20, 20), arm("c", 1, 99)], seed)).toEqual(without);
+    }
+  });
+
+  it("leaves an arm out while another can be chosen, also one that is due for its share", () => {
+    expect(chosen({ good: 0 })?.arm.id).toBe("fair");
+    const starved = [good, fair, arm("poor", 10, 90, 1)];
+    expect(chosen({}, starved)).toMatchObject({ arm: { id: "poor" }, reason: "floor" });
+    expect(chosen({ poor: 0 }, starved)).toMatchObject({ arm: { id: "good" }, reason: "thompson" });
+    // One that gets less than usual still gets its share, or nobody would learn how it does.
+    expect(chosen({ poor: 0.25 }, starved)).toMatchObject({ arm: { id: "poor" }, reason: "floor" });
+    const fresh = [arm("a", 1, 1, 0), arm("b", 1, 1, 0)];
+    expect([chosen({}, fresh)?.arm.id, chosen({ a: 0 }, fresh)?.arm.id]).toEqual(["a", "b"]);
+  });
+
+  // @spec INV-DISPATCH-089
+  it("chooses as if nothing was multiplied when every arm would be left out", () => {
+    for (const among of [arms, [good, arm("late", 1, 1, 0)], [arm("a", 1, 1, 0), arm("b", 1, 1, 0)]]) {
+      const none = Object.fromEntries(among.map(({ id }) => [id, 0]));
+      expect(chosen(none, among)).toEqual(selectOuterLoopArm({ arms: among, seed: 42 }));
+    }
+  });
+});

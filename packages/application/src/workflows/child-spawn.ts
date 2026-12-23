@@ -1,6 +1,6 @@
 /** Starting a child run: what the spawn needs from other domains, and what is announced once it commits. */
 import { Effect } from "effect";
-import { resolveRunArm } from "@domains/bandit-arms";
+import { currentPacing, resolveRunArm } from "@domains/bandit-arms";
 import type { FactorifyConfig } from "@factorify/config";
 import type { ChildRunSpawnContext, SpawnedChildRun } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
@@ -9,10 +9,10 @@ import type { SqliteDb } from "../platform/db/sqlite";
 import type { Instrumentation } from "../platform/instrumentation";
 import type { ControlPlaneError } from "../platform/schemas";
 
-export const childSpawnContext = (orm: SqliteDb["orm"], runs: FactorifyConfig["runs"], at: string): ChildRunSpawnContext => ({
+export const childSpawnContext = (orm: SqliteDb["orm"], { runs, providerPacing }: FactorifyConfig, at: string): ChildRunSpawnContext => ({
   maxChildrenPerRun: runs.maxChildrenPerRun,
   defaultParentClosePolicy: runs.parentClosePolicy,
-  resolveArm: (factoryId, armRef) => resolveRunArm(orm, factoryId, armRef),
+  resolveArm: (factoryId, armRef) => resolveRunArm(orm, factoryId, armRef, currentPacing(orm, providerPacing, Date.parse(at))),
   ensureQueue: (queueId) => ensureIntakeQueue(orm, { id: queueId, updatedAt: at }),
 });
 

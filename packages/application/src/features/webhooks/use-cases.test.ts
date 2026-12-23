@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeAuditLog } from "@domains/audit";
+import { pacingOff } from "@domains/bandit-arms/testing";
 import { makeWebhookTriggers, signWebhookPayload } from "@domains/factories";
 import { addFactories } from "../../workflows/run-workflow/testing";
 import { createSecretsCipher } from "../../platform/db/secrets-crypto";
@@ -19,7 +20,7 @@ const setup = async () => {
   await Effect.runPromise(addFactories(testDb.db, "hook-fac"));
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
   const deps = {
-    webhooks: makeWebhookTriggers(testDb.db.orm, cipher),
+    webhooks: makeWebhookTriggers(testDb.db.orm, cipher, pacingOff),
     auditLog: makeAuditLog(testDb.db.orm),
     bus: testDb.bus,
   };

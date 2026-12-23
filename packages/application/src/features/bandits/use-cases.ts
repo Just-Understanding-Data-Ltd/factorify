@@ -4,20 +4,22 @@
  */
 import { Effect } from "effect";
 import {
+  chooseArm,
   computeBetaCredibleInterval95,
   computeParetoFrontier,
+  currentPacing,
+  declaredAgents,
   judgeArms,
   measureArms,
-  selectOuterLoopArm,
   stampArmConfig,
   toBanditState,
   type TwoLevelArmState,
 } from "@domains/bandit-arms";
 import { factoryPassMark } from "@domains/factory-runs";
 import { announceArmStatus } from "../../workflows/announce-arm-status";
-import { checkArmAgents, declaredAgents } from "../../workflows/arm-agents";
+import { checkArmAgents } from "../../workflows/arm-agents";
 import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf, toldNow } from "../../workflows/gepa";
-import { decodeJson, isJsonObject } from "@factorify/runtime";
+import { attempt, decodeJson, isJsonObject } from "@factorify/runtime";
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
@@ -112,28 +114,31 @@ export const createBanditArm = useCase({
     }),
 });
 
-/** Pick an arm for a factory: the outer-loop bandit applies its share floor, then Thompson sampling. */
+/** The arm that a run of this factory would get now, chosen as that of any run that names none. */
 export const selectBanditArm = useCase({
   ...contract.selectBanditArm,
-  deps: ["arms", "instrumentation"],
-  run: (deps, input) =>
+  deps: ["db", "configStore", "instrumentation"],
+  run: (deps, { factoryId, ...options }) =>
     Effect.gen(function* () {
-      const arms = (yield* deps.arms.list(input.factoryId)).map(toBanditState);
-      const selected = selectOuterLoopArm({
-        arms,
-        ...(input.minShareFloor !== undefined ? { minShareFloor: input.minShareFloor } : {}),
-        ...(input.seed !== undefined ? { seed: input.seed } : {}),
-      });
-      if (!selected) {
-        return yield* refuse("not_found", `No active bandit arms found for factory "${input.factoryId}"`);
+      const { orm } = deps.db;
+      const chosen = yield* attempt("all", () => chooseArm(orm, factoryId, currentPacing(orm, deps.configStore.getConfig().providerPacing), options));
+      if (!chosen) {
+        return yield* refuse("not_found", `No active bandit arms found for factory "${factoryId}"`);
       }
+      const { arm, reason, draw, pacing } = chosen;
       yield* deps.instrumentation.emit({
         eventType: "bandit_arm_selected",
         actor: "operator",
-        factoryId: input.factoryId,
-        payload: { armId: selected.arm.id, slug: selected.arm.slug, reason: selected.reason, draw: selected.draw },
+        factoryId,
+        payload: {
+          armId: arm.id,
+          slug: arm.slug,
+          reason,
+          draw,
+          ...(pacing ? { multiplier: pacing.multiplier, insteadOf: pacing.insteadOf ?? null } : {}),
+        },
       });
-      return { ok: true as const, selected };
+      return { ok: true as const, selected: { arm, reason, draw, ...(pacing ? { pacing } : {}) } };
     }),
 });
 

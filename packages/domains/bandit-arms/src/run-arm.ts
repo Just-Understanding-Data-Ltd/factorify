@@ -8,7 +8,10 @@ import { Schema } from "effect";
 import { inFlightRunsByArm } from "@domains/factory-runs";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
 import { ArmRoleSchema, type TwoLevelArmState } from "./arm-schema";
-import { selectOuterLoopArm } from "./evaluation-design";
+import { type ArmSelection, type SelectedArm, selectOuterLoopArm } from "./evaluation-design";
+import type { Pacing } from "./pacing";
+import type { ArmPacing } from "./pacing-schema";
+import { round3 } from "./sampling";
 import { banditArms } from "./schema";
 
 const ARM = {
@@ -63,16 +66,24 @@ const lookupPinnedArm = (
   return row ? { id: row.id, config: parseJsonObject(row.config_json) } : undefined;
 };
 
+interface ChosenArm extends SelectedArm {
+  readonly config: Schema.JsonObject;
+  /** Absent while pacing is off. */
+  readonly pacing?: ArmPacing;
+}
+
 /**
- * The arm an `auto` run uses: the factory's active arms sampled by the outer-loop bandit (share
- * floor, then Thompson sampling), or "default" when the factory has no active arm.
+ * The arm that a run of this factory gets when nobody names one, or null when it has no active arm: the
+ * outer-loop bandit (share floor, then Thompson sampling) among the active arms, under pacing when that is on.
+ * This is the only place where the control plane chooses an arm.
  */
-const pickAutoArm = (
+export const chooseArm = (
   db: ControlPlaneSqlite,
   factoryId: string,
-  seed?: number,
-): { readonly armId: string; readonly config: Schema.JsonObject; readonly reason: string } => {
-  const arms = db
+  pacing: Pacing,
+  { seed = Date.now(), ...options }: Pick<ArmSelection, "seed" | "minShareFloor"> = {},
+): ChosenArm | null => {
+  const rows = db
     .select(ARM)
     .from(banditArms)
     .where(and(eq(banditArms.factory_id, factoryId), eq(banditArms.status, "active")))
@@ -80,30 +91,53 @@ const pickAutoArm = (
   // Runs already handed out but not finished count toward each arm's share, so one batch (or
   // several ticks before anything completes) does not send every run to the same arm.
   const inFlight = inFlightRunsByArm(db, factoryId);
-  const states = arms.map((arm) => {
+  const arms = rows.map((arm) => {
     const state = toBanditState(arm);
     return { ...state, windowPosts: state.windowPosts + (inFlight.get(arm.id) ?? 0) };
   });
-  const sampled =
-    states.length > 0 ? selectOuterLoopArm({ arms: states, ...(seed !== undefined ? { seed } : {}) }) : null;
-  if (!sampled) return { armId: "default", config: {}, reason: "fallback-no-active-arms" };
-  const matched = arms.find((arm) => arm.id === sampled.arm.id);
-  return { armId: sampled.arm.id, config: parseJsonObject(matched?.config_json), reason: sampled.reason };
+  const usual = selectOuterLoopArm({ ...options, arms, seed });
+  if (!usual) return null;
+  const configOf = ({ arm: { id } }: SelectedArm) => parseJsonObject(rows.find((row) => row.id === id)?.config_json);
+  if (!pacing.isOn) return { ...usual, config: configOf(usual) };
+
+  const multipliers = new Map(rows.map((arm) => [arm.id, pacing.multiplierOf({ ...arm, factory_id: factoryId })]));
+  const selected = selectOuterLoopArm({ ...options, arms, seed, multipliers }) ?? usual;
+  const atReserve = arms.filter(({ id }) => multipliers.get(id) === 0).map(({ id }) => id);
+  const did: ArmPacing =
+    atReserve.length === arms.length
+      ? { multiplier: 1, leftOut: [], allAtReserve: true }
+      : {
+          multiplier: round3(multipliers.get(selected.arm.id) ?? 1),
+          leftOut: atReserve,
+          ...(selected.arm.id === usual.arm.id ? {} : { insteadOf: usual.arm.id }),
+        };
+  return { ...selected, config: configOf(selected), pacing: did };
 };
 
+/** The arm of a run, with its config. */
+export interface RunArm {
+  readonly armId: string;
+  readonly config: Schema.JsonObject;
+  /** Why it is this one, for the run's manifest. */
+  readonly why: { readonly armSelectionReason: string; readonly armPacing?: ArmPacing };
+}
+
 /**
- * The arm a new run uses, with its config, whichever way the run is created: "auto" samples the
- * factory's active arms, an id or slug pins that arm, and anything else is kept as it was given.
+ * The arm a new run uses, whichever way the run is created: "auto" leaves the choice to `chooseArm`, an id
+ * or slug pins that arm, which pacing never changes, and anything else is kept as it was given.
  */
-export const resolveRunArm = (
-  db: ControlPlaneSqlite,
-  factoryId: string,
-  armRef: string,
-  seed?: number,
-): { readonly armId: string; readonly config: Schema.JsonObject; readonly reason: string } => {
-  if (armRef === "auto") return pickAutoArm(db, factoryId, seed);
-  const pinned = lookupPinnedArm(db, factoryId, armRef);
-  return { armId: pinned?.id ?? armRef, config: pinned?.config ?? {}, reason: "pinned" };
+export const resolveRunArm = (db: ControlPlaneSqlite, factoryId: string, armRef: string, pacing: Pacing, seed?: number): RunArm => {
+  if (armRef !== "auto") {
+    const pinned = lookupPinnedArm(db, factoryId, armRef);
+    return { armId: pinned?.id ?? armRef, config: pinned?.config ?? {}, why: { armSelectionReason: "pinned" } };
+  }
+  const chosen = chooseArm(db, factoryId, pacing, { seed });
+  if (!chosen) return { armId: "default", config: {}, why: { armSelectionReason: "fallback-no-active-arms" } };
+  return {
+    armId: chosen.arm.id,
+    config: chosen.config,
+    why: { armSelectionReason: chosen.reason, ...(chosen.pacing ? { armPacing: chosen.pacing } : {}) },
+  };
 };
 
 /** Every arm of a factory with its live trials, by status (active, candidate, retired), then most tried first. */

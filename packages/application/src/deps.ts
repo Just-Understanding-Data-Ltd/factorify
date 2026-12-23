@@ -58,6 +58,7 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
   const dispatch = makeDispatch(db);
   const auditLog = makeAuditLog(db.orm);
   const instrumentation = makeInstrumentation(db, bus);
+  const pacingSettings = () => configStore.getConfig().providerPacing;
   const queueAndon = makeQueueAndonService({
     db,
     instrumentation,
@@ -90,8 +91,8 @@ export const makeControlPlaneDeps = (resources: ControlPlaneResources): ControlP
       artifactsRoot: resources.artifactsRoot,
       r2Config,
     }),
-    schedules: makeWorkflowSchedules(db.orm),
-    webhooks: makeWebhookTriggers(db.orm, secretsCipher),
+    schedules: makeWorkflowSchedules(db.orm, pacingSettings),
+    webhooks: makeWebhookTriggers(db.orm, secretsCipher, pacingSettings),
     providerCredentials: makeProviderCredentials(db.orm, secretsCipher),
     runtimeMetrics: makeRuntimeMetricsTracker(resources.dbPath, () => bus.subscriberCount()),
     bus,

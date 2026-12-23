@@ -74,10 +74,10 @@ export const pushCsvToQueue = useCase({
 
 export const proposeTopics = useCase({
   ...contract.proposeTopics,
-  deps: ["db", "auditLog", "instrumentation", "bus"],
+  deps: ["db", "configStore", "auditLog", "instrumentation", "bus"],
   run: (deps, { queueId, ...body }) =>
     Effect.gen(function* () {
-      const out = yield* proposeUniqueTopics(deps.db.orm, queueId, body);
+      const out = yield* proposeUniqueTopics(deps, queueId, body);
       for (const accepted of out.accepted) {
         yield* deps.instrumentation.emit({
           eventType: "run_created",

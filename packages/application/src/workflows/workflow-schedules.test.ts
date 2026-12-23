@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { defaultFactorifyConfig } from "@factorify/config";
+import { pacingOff } from "@domains/bandit-arms/testing";
 import { makeWorkflowSchedules } from "@domains/factories";
 import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { failureOf, must } from "@factorify/testing/testing";
@@ -24,7 +25,7 @@ type ScheduleFields = Omit<Parameters<ReturnType<typeof makeWorkflowSchedules>["
 const openSchedules = async () => {
   const db = await Effect.runPromise(openTestDb());
   await Effect.runPromise(addFactories(db, "example-editorial"));
-  const repo = makeWorkflowSchedules(db.orm);
+  const repo = makeWorkflowSchedules(db.orm, pacingOff);
   const tick = (at: string | Date) => Effect.runPromise(repo.tickDueSchedules(new Date(at), CATCH_UP_WINDOW_SEC));
   return {
     db,
@@ -76,6 +77,7 @@ describe("workflow schedules on the control-plane database", () => {
         db.raw.prepare(`UPDATE workflow_schedules SET status = 'paused' WHERE id = 'sch_paused'`).run();
         db.raw.prepare(`DELETE FROM workflow_schedules WHERE id = 'sch_deleted'`).run();
       }),
+      pacingOff,
     );
 
     const outcomes = await Effect.runPromise(
@@ -105,6 +107,7 @@ describe("workflow schedules on the control-plane database", () => {
       interleaved(db.orm, () => {
         firstOutcomes = Effect.runSync(first.tickDueSchedules(now, CATCH_UP_WINDOW_SEC));
       }),
+      pacingOff,
     );
 
     const secondOutcomes = await Effect.runPromise(second.tickDueSchedules(now, CATCH_UP_WINDOW_SEC));
@@ -118,7 +121,7 @@ describe("workflow schedules on the control-plane database", () => {
       skipped_runs: 0,
     });
 
-    const restarted = makeWorkflowSchedules(db.orm);
+    const restarted = makeWorkflowSchedules(db.orm, pacingOff);
     expect(
       await Effect.runPromise(restarted.tickDueSchedules(new Date("2026-12-21T09:01:30.000Z"), CATCH_UP_WINDOW_SEC)),
     ).toEqual([]);
