@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { NodeServices } from "@effect/platform-node";
 import { writeFiles } from "@factorify/testing/testing";
@@ -124,6 +124,35 @@ describe("systemd", () => {
       "journalctl --user --unit factorify.service --lines 15 --no-pager --output cat",
     ]);
     expect(manager.logCommand("factorify.service")).toBe("journalctl --user --follow --unit factorify.service");
+  });
+
+  // By default systemd sends SIGTERM to the agents too, so their steps fail before the worker can hand back its runs.
+  // @spec INV-DISPATCH-083
+  it("tells only the worker to stop, and ends what it leaves behind", async () => {
+    const { manager, home } = setup("linux", { systemctl: () => said() });
+    await attempt(manager.add("factorify-worker.service", spec(home)));
+    expect(readFileSync(manager.fileOf("factorify-worker.service"), "utf8").split("\n")).toContain("KillMode=mixed");
+  });
+
+  // @spec INV-DISPATCH-083
+  it("renews the unit of an older version when it restarts it, but not one that a person changed", async () => {
+    const { manager, home, ran } = setup("linux", { systemctl: () => said() });
+    const file = manager.fileOf("factorify-worker.service");
+    await attempt(manager.add("factorify-worker.service", { ...spec(home), node: '/opt/my "tools" 100%/node', path: "/opt/my tools:/usr/bin" }));
+    const unit = readFileSync(file, "utf8");
+    const older = unit.replace("KillMode=mixed\n", "");
+    const restartOf = async (text: string) => {
+      writeFileSync(file, text);
+      ran.length = 0;
+      await attempt(manager.restart("factorify-worker.service"));
+      return readFileSync(file, "utf8");
+    };
+    expect(await restartOf(older)).toBe(unit);
+    expect(ran).toEqual(["systemctl --user daemon-reload", manager.restartCommand("factorify-worker.service")]);
+    for (const text of [unit, older.replace("RestartSec=10", "RestartSec=30"), older.replace(/^# .*\n/, "")]) {
+      expect(await restartOf(text)).toBe(text);
+      expect(ran).toEqual([manager.restartCommand("factorify-worker.service")]);
+    }
   });
 
   it("leaves no file of a service that did not start", async () => {
