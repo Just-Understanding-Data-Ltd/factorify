@@ -276,7 +276,7 @@ defineFactory({ id: "films", review: { mode: "blind-comparison" } /* ... */ });
 
 The other choice is `"single"`. Anyone can switch under **Page settings** on the review page.
 
-- **A pair** is two results of the same title that wait at the same point. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side.
+- **A pair** is two results of the same title that wait at the same point, or that have both finished and nobody has judged. One without a partner is reviewed by itself. **Compare with...** puts any two runs of the factory side by side.
 - **The answer** is A, B or no difference, with a note and tags for each. Then the page says which was which, what each was made with and where they differed, and one more click keeps the better one and rejects the other. The answer alone decides nothing.
 - **To compare settings,** push the same items twice, each time with another `--armId`. The Annotations page counts how often each arm, and each version of the factory, was preferred over the other, and how often chance alone gives such a count.
 
