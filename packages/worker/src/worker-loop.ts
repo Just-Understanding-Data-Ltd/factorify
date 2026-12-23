@@ -317,7 +317,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
         };
         placingTimer = setTimeout(onPlaced, PLACING_TIMEOUT_MS);
         if (older) yield* Deferred.await(older.over);
-        const { outcome, owed, ended, unreadable } = yield* runWorkflowAttempt({
+        const { outcome, owed, used, ended, unreadable } = yield* runWorkflowAttempt({
           run: job,
           registry: opts.workflows,
           runWorkflow: opts.runWorkflow,
@@ -336,6 +336,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
 
         // What each part of the attempt still owes, by why the attempt is over.
         const attempt = { runId: job.id, attempt: job.attempts };
+        const tellUsed = owedSpend.tell([{ ...attempt, owed: used }], client);
         const reportOwed = (reason: AttemptAbortReason, parts: ReadonlyArray<ExecutionOutcome>) =>
           Effect.forEach(
             // The report of a replaced attempt may be taken for one of the new attempt, which then stops. As from a worker
@@ -344,7 +345,7 @@ export const startWorker = (opts: WorkerLoopOptions) =>
             completeWithRetry,
           ).pipe(
             // What it has not heard is told when this worker next starts.
-            Effect.map((heard) => heard.every(Boolean) && owedSpend.keep({ ...attempt, owed: [] })),
+            Effect.flatMap((heard) => (heard.every(Boolean) ? tellUsed : Effect.void)),
           );
 
         if (aborted.reason !== undefined) {
@@ -352,7 +353,11 @@ export const startWorker = (opts: WorkerLoopOptions) =>
           // A cancelled attempt still holds its lease: keep it until the cancellation is reported.
           if (reason !== "cancel_requested") stopRenewing();
           const parts = [...(outcome ? [outcome] : []), ...owed];
-          if (!parts.some((part) => abortedAttemptReport(attempt, part, reason) !== undefined)) return;
+          if (!parts.some((part) => abortedAttemptReport(attempt, part, reason) !== undefined)) {
+            // A worker that stops tells it when it next starts.
+            if (reason !== "shutdown") yield* tellUsed;
+            return;
+          }
           if (reason === "shutdown") {
             awaitingDeregister += 1;
             yield* Deferred.await(deregistered).pipe(Effect.ensuring(Effect.sync(() => { awaitingDeregister -= 1; })));

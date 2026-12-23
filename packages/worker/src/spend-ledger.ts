@@ -1,10 +1,11 @@
 import type { ClaimSpendLimits, PaidCallLimits } from "@factorify/application/control-plane/worker";
+import type { StepUsage } from "@factorify/sdk/protocol";
 import type { OwedSpend } from "./owed-spend";
 import type { Spend } from "./runtime-config";
 
 /**
- * What one attempt's steps have spent. Each step's cost reaches the control plane when the step
- * ends or is stopped; until then it is owed, and the worker must still report it if the attempt ends first.
+ * What one attempt's steps have spent, and what they used. Both reach the control plane when the step
+ * ends or is stopped; until then they are owed, and the worker must still report them if the attempt ends first.
  */
 export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void = () => undefined) => {
   // The control plane's total can hold a step's cost before the worker hears that it was taken. So what this
@@ -13,8 +14,8 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
   let settled = 0;
   let spendLimit: PaidCallLimits["spendLimit"];
   const unpriced = new Set<string>();
-  const owed = new Map<string, { readonly costMillicents: number; readonly providerId?: string | undefined }>();
-  const stillOwed = (): ReadonlyArray<OwedSpend> => [...owed].flatMap(([step, spend]) => (spend.costMillicents !== 0 ? [{ step, ...spend }] : []));
+  const owed = new Map<string, Omit<OwedSpend, "step">>();
+  const stillOwed = (): ReadonlyArray<OwedSpend> => [...owed].flatMap(([step, spend]) => (spend.costMillicents !== 0 || spend.usage ? [{ step, ...spend }] : []));
   const spent = (): number => [...owed.values()].reduce((sum, { costMillicents }) => sum + costMillicents, settled);
   const total = (): number => besides + spent();
   return {
@@ -27,16 +28,25 @@ export const makeSpendLedger = (onOwed: (owed: ReadonlyArray<OwedSpend>) => void
     namedNoPrice: (providerId: string): void => void unpriced.add(providerId),
     add: (step: string, { costMillicents = 0, providerId }: Spend): void => {
       const before = owed.get(step);
-      owed.set(step, { costMillicents: (before?.costMillicents ?? 0) + costMillicents, providerId: providerId ?? before?.providerId });
+      owed.set(step, { ...before, costMillicents: (before?.costMillicents ?? 0) + costMillicents, providerId: providerId ?? before?.providerId });
       onOwed(stillOwed());
     },
+    /** An answer or a program of the step has ended, and this is what it used. No limit counts it. */
+    used: (step: string, usage: StepUsage): void => {
+      const before = owed.get(step) ?? { costMillicents: 0 };
+      owed.set(step, { ...before, usage: [...(before.usage ?? []), usage] });
+      onOwed(stillOwed());
+    },
+    /** What the step used that the control plane has not been told, in the order it ended. */
+    usageOf: (step: string): ReadonlyArray<StepUsage> | undefined => owed.get(step)?.usage,
     /** The control plane could not be told what the step cost in all, so that is what is owed. */
     owe: (step: string, { costMillicents = 0, providerId }: Spend): void => {
-      if (costMillicents === 0) return;
-      owed.set(step, { costMillicents, providerId });
+      const usage = owed.get(step)?.usage;
+      if (costMillicents === 0 && usage === undefined) return;
+      owed.set(step, { costMillicents, providerId, ...(usage ? { usage } : {}) });
       onOwed(stillOwed());
     },
-    /** The control plane has been told that the step cost this. */
+    /** The control plane has been told that the step cost this, and what it used. */
     settle: (step: string, costMillicents = 0): void => {
       settled += costMillicents;
       if (owed.delete(step)) onOwed(stillOwed());

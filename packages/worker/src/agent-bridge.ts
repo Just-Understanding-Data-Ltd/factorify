@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { type PaidCallLimits, paidCallRefusal } from "@factorify/application/control-plane/worker";
 import { rateLimitSignature } from "@factorify/media-core";
 import { boundedTurn, makeTurnLog, type NormalizedStreamEvent, type TurnFailure, type TurnOutput, type TurnTool, untilAborted, type WantedSettings } from "@factorify/provider-core";
+import { tokensInAll } from "@factorify/provider-core/model";
 import { providerForProtocol } from "@factorify/provider-registry";
-import { Duration, Effect } from "effect";
+import type { StepUsage } from "@factorify/sdk/protocol";
+import { Duration, Effect, Exit } from "effect";
 import { conversationTotalOf, placeOf, saidUpTo, withConversation, withoutFailedTurns } from "./agent-threads";
 import { type AgentMessage, type AgentSession, type ClaimedRun, type ControlPlaneClient, type Conversations, isTransient, outcomeRetries, patiently } from "./client";
 import type { ExecutionOutcome, Spend } from "./runtime-config";
@@ -64,6 +66,8 @@ interface AgentTurn {
   readonly onSpend?: ((spend: Spend) => void) | undefined;
   /** Told the provider when its key paid for an answer that came without a price. */
   readonly onNoPrice?: ((providerId: string) => void) | undefined;
+  /** Told once what the turn used, however it ended and whoever pays. Not of a turn that came to nothing before it used anything. */
+  readonly onUsed?: ((usage: StepUsage) => void) | undefined;
   /** The step whose work the turn is. */
   readonly stage: WantedSettings & {
     /** Whether the step has the GPU, so that the agent's own commands need not wait for it. */
@@ -237,6 +241,20 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
     let log = makeTurnLog(onOutput);
     /** An agent also prices the turns its own sign-in pays for, and nobody is billed for those. */
     const costSoFar = () => (isPaid ? (log.facts().costMillicents ?? 0) : 0);
+    /** The one place where the price of a turn that nobody is billed for is told. */
+    const tellUsed = (ok: boolean): void => {
+      const { model = modelToUse, tokens, costMillicents: listPriceMillicents } = log.facts();
+      if (!ok && !didSomething && !listPriceMillicents && (tokens === undefined || tokensInAll(tokens) === 0)) return;
+      turn.onUsed?.({
+        providerId,
+        model,
+        authMode: isPaid && authMode !== "api_key" ? "none" : authMode,
+        ok,
+        ...(listPriceMillicents === undefined ? {} : { listPriceMillicents }),
+        ...(tokens ? { tokens } : {}),
+        durationMs: Date.now() - t0,
+      });
+    };
     const said = saidUpTo(conversations, sessionId, (asked[0] ?? latestMsg).turn_index - 1);
     const ask = (nativeId: string | undefined) => {
       const conversation =
@@ -272,7 +290,7 @@ export const runAgentTurn = (turn: AgentTurn): Effect.Effect<AgentTurnOutcome> =
         }),
       ),
       { timeoutMs: stage.timeoutMs, signal },
-    ).pipe(Effect.result);
+    ).pipe(Effect.onExit((exit) => Effect.sync(() => tellUsed(Exit.isSuccess(exit)))), Effect.result);
 
     if (signal.aborted) return leaseLost(costSoFar());
 

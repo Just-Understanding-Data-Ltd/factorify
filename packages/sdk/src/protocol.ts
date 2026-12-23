@@ -10,7 +10,7 @@
  * whose lease has moved on with a conflict, and the worker then drops the attempt.
  */
 import { isRateLimitSignature } from "@factorify/media-core";
-import { ReasoningLevelSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
+import { ReasoningLevelSchema, TokensByKindSchema, TurnSettingsSchema } from "@factorify/provider-core/model";
 import { Effect, Option, Schema } from "effect";
 import { AcceptedValueSchema } from "./accepted-value";
 
@@ -343,6 +343,28 @@ export const PublishedRefSchema = Schema.Struct({
 });
 export type PublishedRef = typeof PublishedRefSchema.Type;
 
+/**
+ * What one answer of an agent used, or one program that was to buy something and did not say what it paid. It is told
+ * whoever pays, so it is no cost of the run: that is `costMillicents`, and a cap counts nothing else.
+ */
+export const StepUsageSchema = Schema.Struct({
+  providerId: Schema.String,
+  /** The model that answered, or else the one that was asked. */
+  model: Schema.optionalKey(Schema.String),
+  /** A key is billed by use. `none` is a service that asks for nothing, and `unknown` a program that has its own way in. */
+  authMode: Schema.Literals(["api_key", "oauth", "none", "unknown"]),
+  /** Whether it ended well. One that did not may have been cut short before it named a price. */
+  ok: Schema.Boolean,
+  /** What it is worth by its provider's own word. Absent when it named no price, which does not make it free. */
+  listPriceMillicents: Schema.optionalKey(Schema.Finite),
+  tokens: Schema.optionalKey(TokensByKindSchema),
+  durationMs: Schema.Finite,
+});
+export type StepUsage = typeof StepUsageSchema.Type;
+
+/** In the order they ended. Absent from an older worker. */
+const Used = { usage: Schema.optional(Schema.Array(StepUsageSchema)) };
+
 export const FinishStepInputSchema = Schema.Struct({
   ...Lease,
   name: EntryNameSchema,
@@ -363,6 +385,7 @@ export const FinishStepInputSchema = Schema.Struct({
   /** For an eval step: its verdict on the run's work. */
   score: Schema.optional(Schema.Finite),
   blockers: Schema.optional(Schema.Finite),
+  ...Used,
 });
 export type FinishStepInput = typeof FinishStepInputSchema.Type;
 
@@ -383,6 +406,7 @@ export const StopStepInputSchema = Schema.Struct({
   name: EntryNameSchema,
   costMillicents: Schema.Finite,
   providerId: Schema.optional(Schema.String),
+  ...Used,
 });
 export type StopStepInput = typeof StopStepInputSchema.Type;
 /** `recorded` is false when this attempt's cost of the step was recorded before. */

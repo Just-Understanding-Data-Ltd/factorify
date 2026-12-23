@@ -497,12 +497,12 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(await run(askAgent({ instanceId: "claude", prompt: "two" }))).toMatchObject({ text: "Answer to: two" });
   });
 
-  // @spec INV-DISPATCH-016
+  // @spec INV-DISPATCH-016, INV-DUR-071
   it.each([
-    ["api_key", [{ step: "draft", costMillicents: 2_000, providerId: "claude" }]],
-    // Its own sign-in pays, so nobody is billed.
-    ["oauth", []],
-  ])("still owes what the agent had said it cost when the step is interrupted: %s", async (authMode, owed) => {
+    ["api_key", 2_000],
+    // Its own sign-in pays, so nobody is billed. What the answer is worth is told all the same.
+    ["oauth", 0],
+  ])("still owes what the agent had said it cost, and what it used, when the step is interrupted: %s", async (authMode, costMillicents) => {
     const mark = join(tempDir(), "priced");
     fakeClaude(`printf '{"type":"result","result":"Done","total_cost_usd":0.02}\\n'; touch "${mark}"; sleep 5`);
     fakeCredential(() => ({ providerId: "claude", authMode, apiKey: "a-test-key" }));
@@ -511,7 +511,8 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 4_000 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     await run(Fiber.interrupt(asking));
-    expect(ledger.owed()).toEqual(owed);
+    expect(ledger.owed()).toMatchObject([{ step: "draft", costMillicents, providerId: "claude", usage: [{ providerId: "claude", authMode, ok: false, listPriceMillicents: 2_000 }] }]);
+    expect(ledger.total()).toBe(costMillicents);
   });
 
   // What a key has paid for is not bought twice, whichever of the two limits ends the question.
@@ -551,13 +552,13 @@ describe("asking an agent", { timeout: 30_000 }, () => {
       onOwed: (owed) => makeOwedSpendStore("http://cp.test", `host-${process.pid}`).keep({ runId: "run_priced", attempt: 2, owed }),
     });
     const asking = Effect.runFork((await step("draft")).askAgent({ instanceId: "pi", prompt: "one" }));
-    const all = [{ step: "draft", costMillicents: 42, providerId: "pi" }];
+    const priced = { step: "draft", costMillicents: 42, providerId: "pi" };
     // As a worker finds it that starts after this one was killed.
-    await vi.waitFor(() => expect(kept(), runId).toEqual(all), { timeout: 8_000 });
+    await vi.waitFor(() => expect(kept(), runId).toEqual([priced]), { timeout: 8_000 });
     expect(costs).toEqual([]);
     await run(Fiber.interrupt(asking));
     expect(costs).toEqual([["draft", 42, "pi"]]);
-    expect(ledger.owed()).toEqual(all);
+    expect(ledger.owed()).toMatchObject([{ ...priced, usage: [{ providerId: "pi", authMode: "api_key", ok: false, listPriceMillicents: 42 }] }]);
     ledger.settle("draft", 42);
     expect(kept()).toEqual([]);
   });

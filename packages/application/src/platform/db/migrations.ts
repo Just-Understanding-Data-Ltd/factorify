@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { PLACE_SQL, retireStageRuns, TERMINAL_RUN_STATUSES } from "@domains/factory-runs";
+import { STEP_USAGE_DDL } from "@domains/spend";
 import { attempt, type ControlPlaneError, inTransaction } from "@factorify/runtime";
 import type { SqliteDb } from "./sqlite";
 
@@ -853,15 +854,17 @@ UPDATE factory_runs SET arm_reward = MIN(1, MAX(0, COALESCE(rubric_score, 100) /
   WHERE status = 'passed' AND published_at IS NOT NULL AND arm_reward IS NULL;
 `;
 
-/** Spend caps are worked out from these rows, so a correction is a row of its own. Made after the repair of old rows. */
-const SPEND_GUARDS = `
-CREATE TRIGGER IF NOT EXISTS trg_spend_no_update
-  BEFORE UPDATE ON spend_entries
-  BEGIN SELECT RAISE(ABORT, 'spend_entries is immutable'); END;
-CREATE TRIGGER IF NOT EXISTS trg_spend_no_delete
-  BEFORE DELETE ON spend_entries
-  BEGIN SELECT RAISE(ABORT, 'spend_entries is immutable'); END;
+const immutable = (table: string, name = table): string => `
+CREATE TRIGGER IF NOT EXISTS trg_${name}_no_update
+  BEFORE UPDATE ON ${table}
+  BEGIN SELECT RAISE(ABORT, '${table} is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_${name}_no_delete
+  BEFORE DELETE ON ${table}
+  BEGIN SELECT RAISE(ABORT, '${table} is immutable'); END;
 `;
+
+/** Spend caps and unit costs are worked out from these rows, so a correction is a row of its own. Made after the repair of old rows. */
+const SPEND_GUARDS = immutable("spend_entries", "spend") + immutable("step_usage");
 
 /**
  * Which tables this program knows, kept in the file as user_version. Raise it with every migration: a
@@ -872,7 +875,7 @@ export const SCHEMA_VERSION = 1;
 export const runMigrations = (db: SqliteDb): Effect.Effect<void, ControlPlaneError> =>
   Effect.gen(function* () {
     // One commit for them all: each commit waits for the disk, and a new database has some 150 statements.
-    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL));
+    yield* inTransaction(db.orm, () => db.raw.exec(DDL + SERVICE_ACCOUNTS_DDL + STEP_USAGE_DDL));
     yield* ensureColumns(db, "factory_runs", FACTORY_RUNS_EXTRA_COLUMNS);
     yield* notePrunedRuns(db);
     yield* ensureColumns(db, "queues", QUEUES_EXTRA_COLUMNS);

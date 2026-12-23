@@ -1,0 +1,99 @@
+/** What the steps of runs used, from a real worker to a real control plane. */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { boot } from "@factorify/control-plane/testing";
+import { fakeClaude } from "@factorify/provider-testing";
+import { agent, type AnyWorkflow, command, step, workflow } from "@factorify/sdk";
+import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
+import { must, run, tempDir } from "@factorify/testing/testing";
+import { Effect, Schema } from "effect";
+import { describe, expect, it, vi } from "vitest";
+import { makeControlPlaneClient } from "./client";
+import { makeOwedSpendStore } from "./owed-spend";
+import { makeQueueKeeper } from "./queue-keeper";
+import { fakeCredential, node } from "./testing";
+import { runWorkflowAttempt } from "./workflow-run";
+
+const Nothing = Schema.Struct({});
+const CAPABILITIES = ["agent:openai-compat", "agent:claude"];
+const RunRow = Schema.Struct({ status: Schema.String, last_error: Schema.NullOr(Schema.String), cost_millicents: Schema.Number });
+const UsageRow = Schema.Struct({
+  step: Schema.String,
+  provider_id: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  auth_mode: Schema.String,
+  ok: Schema.Number,
+  list_price_millicents: Schema.NullOr(Schema.Number),
+  cache_read_tokens: Schema.NullOr(Schema.Number),
+  output_tokens: Schema.NullOr(Schema.Number),
+});
+
+/** A control plane with these settings for spend, where runs are carried out one attempt at a time. */
+const openShop = async (spend: string) => {
+  const dir = tempDir();
+  writeFileSync(join(dir, "config.toml"), `[retry]\ninitial_interval_sec = 0\n[spend]\nenforced = true\n${spend}\n`);
+  const { srv, base } = await boot({ dir });
+  return {
+    srv,
+    push: (runId: string) =>
+      run(srv.queueAndon.pushBatch("default", { factoryId: "example-editorial", items: [{ runId, title: runId, payloadJson: JSON.stringify({ runId }) }] })),
+    view: (runId: string) => Schema.decodeUnknownSync(RunRow)(srv.db.raw.prepare("SELECT status, last_error, cost_millicents FROM factory_runs WHERE id = ?").get(runId)),
+    used: (runId: string) => Schema.decodeUnknownSync(Schema.Array(UsageRow))(srv.db.raw.prepare("SELECT * FROM step_usage WHERE run_id = ? ORDER BY rowid").all(runId)),
+    /** The next attempt at the next run, by a worker that has never heard of either. */
+    attempt: async (workerId: string, carriedOut: AnyWorkflow) => {
+      const client = makeControlPlaneClient({ baseUrl: base, bearerToken: "", workerId });
+      await run(client.register({ hostSlug: workerId, name: workerId, capabilities: CAPABILITIES, workflows: ["article@1"], maxConcurrency: 1 }));
+      const { job, spendLimits } = await run(client.claim({ available: CAPABILITIES }));
+      return run(
+        runWorkflowAttempt({
+          run: must(job ?? undefined, "a run to claim"),
+          registry: await run(workflowRegistry([carriedOut])),
+          runWorkflow,
+          client,
+          runtime: {},
+          queues: makeQueueKeeper([], { unlimited: CAPABILITIES }),
+          signal: new AbortController().signal,
+          spendLimits,
+          owedSpend: makeOwedSpendStore(base, workerId),
+          retryBaseMs: 1,
+          onPlaced: () => undefined,
+        }),
+      );
+    },
+  };
+};
+
+// @spec INV-DUR-071
+describe("what a step used", { timeout: 30_000 }, () => {
+  it("is kept with its list price when a subscription paid for it, and costs a run under a cap nothing", async () => {
+    const bin = tempDir();
+    const said = { type: "result", result: "Done", total_cost_usd: 0.02, usage: { output_tokens: 7 }, modelUsage: { "claude-sonnet-9": { cacheReadInputTokens: 60, outputTokens: 7 } } };
+    fakeClaude(bin, ["cat > /dev/null", `echo '${JSON.stringify(said)}'`]);
+    vi.stubEnv("PATH", `${bin}:${process.env["PATH"] ?? ""}`);
+    fakeCredential(() => ({ providerId: "claude", authMode: "oauth" }));
+    const asks = (name: string) => agent(name, { instanceId: "claude", prompt: name });
+    const shop = await openShop("per_run_max_millicents = 1000");
+    await shop.push("r1");
+    await shop.attempt("w1", workflow("article", { version: 1, input: Nothing }, () => Effect.as(Effect.andThen(asks("draft"), asks("fix")), "done")));
+    expect(shop.view("r1")).toEqual({ status: "passed", last_error: null, cost_millicents: 0 });
+    const answer = { provider_id: "claude", model: "sonnet", auth_mode: "oauth", ok: 1, list_price_millicents: 2_000, cache_read_tokens: 60, output_tokens: 7 };
+    expect(shop.used("r1")).toEqual([{ step: "draft", ...answer }, { step: "fix", ...answer }]);
+  });
+
+  // It had to buy something, so nothing said is not the same as nothing spent.
+  it("is kept without a price when a program that was to buy something does not say what it paid", async () => {
+    const print = (text: string) => node(`process.stdout.write(process.argv[1])`, text);
+    const shop = await openShop("");
+    await shop.push("r1");
+    const buys = Effect.all([
+      step("silent", command(print("bought"), { spends: "voice-shop" })),
+      step("priced", command(print('{"costMillicents":250}'), { spends: "voice-shop" })),
+      step("free", command(print("made here"))),
+    ]);
+    await shop.attempt("w1", workflow("article", { version: 1, input: Nothing }, () => Effect.as(buys, "done")));
+    expect(shop.view("r1")).toEqual({ status: "passed", last_error: null, cost_millicents: 250 });
+    expect(shop.used("r1")).toEqual([
+      { step: "silent", provider_id: "voice-shop", model: null, auth_mode: "unknown", ok: 1, list_price_millicents: null, cache_read_tokens: null, output_tokens: null },
+    ]);
+  });
+});

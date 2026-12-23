@@ -86,7 +86,7 @@ it("has another SCHEMA_VERSION when the tables have other columns", async () => 
     .prepare(`SELECT t.name || '.' || c.name AS col FROM sqlite_master t, pragma_table_info(t.name) c WHERE t.type = 'table' ORDER BY col`)
     .all()
     .map((row) => String(row["col"]));
-  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([1, "979031488fc7"]);
+  expect([SCHEMA_VERSION, createHash("sha256").update(columns.join()).digest("hex").slice(0, 12)]).toEqual([1, "3d618a6ce262"]);
 });
 
 // @spec INV-WF-041

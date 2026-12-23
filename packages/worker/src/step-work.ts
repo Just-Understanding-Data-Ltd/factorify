@@ -13,7 +13,7 @@ import {
 import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
-import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf } from "@factorify/sdk/protocol";
+import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf, type StepUsage } from "@factorify/sdk/protocol";
 import { choiceOf } from "@factorify/sdk/settings";
 import { Effect, Option, Schema } from "effect";
 import { runAgentTurn } from "./agent-bridge";
@@ -76,6 +76,8 @@ interface AgentQuestion extends WantedSettings {
   readonly onSpend?: ((spend: Spend) => void) | undefined;
   /** Told the provider when its key paid for an answer that came without a price. */
   readonly onNoPrice?: ((providerId: string) => void) | undefined;
+  /** Told once what the answer used, however it ended and whoever pays. */
+  readonly onUsed?: ((usage: StepUsage) => void) | undefined;
 }
 
 interface AgentAnswer {
@@ -196,6 +198,7 @@ export const askAgent = (site: WorkSite, question: AgentQuestion): Effect.Effect
         spendLimits: question.spendLimits,
         onSpend: question.onSpend,
         onNoPrice: question.onNoPrice,
+        onUsed: question.onUsed,
         stage: {
           holdsGpu: site.holdsGpu,
           timeoutMs: (question.timeoutSec ?? AGENT_TIMEOUT_SEC) * 1000,
@@ -238,7 +241,7 @@ const MAX_READ_CHARS = 16 * MAX_ENTRY_VALUE_CHARS;
 /** Run a command in the run's folder and answer what it printed. */
 export const runCommand = (
   site: WorkSite,
-  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort }: {
+  { command: [bin, ...args], stdin, timeoutSec = COMMAND_TIMEOUT_SEC, spends, onCutShort, onUsed }: {
     readonly command: readonly [string, ...ReadonlyArray<string>];
     readonly stdin?: string | undefined;
     readonly timeoutSec?: number | undefined;
@@ -246,10 +249,16 @@ export const runCommand = (
     readonly spends?: string | undefined;
     /** Told what the command had said it spent when it was stopped before its end. */
     readonly onCutShort?: ((spend: Spend) => Effect.Effect<void>) | undefined;
+    /** Told when the command was to buy something and has not said for how much, so that it does not pass for free. */
+    readonly onUsed?: ((usage: StepUsage) => void) | undefined;
   },
 ): Effect.Effect<Work<string>> =>
   Effect.gen(function* () {
     const { run, stageId, holdsGpu } = site;
+    const startedAt = Date.now();
+    const tellUnpriced = ({ costMillicents, providerId }: Spend, ok: boolean): void => {
+      if (spends !== undefined && costMillicents === undefined) onUsed?.({ providerId: providerId ?? spends, authMode: "unknown", ok, durationMs: Date.now() - startedAt });
+    };
     let output = "";
     const end = yield* runProcess({
       process: {
@@ -269,9 +278,17 @@ export const runCommand = (
       onStdout: (piece) => {
         if (output.length <= MAX_READ_CHARS) output += piece;
       },
-    }).pipe(Effect.onInterrupt(() => Effect.flatMap(reportedSpend(site, output, spends), (spend) => onCutShort?.(spend) ?? Effect.void)));
+    }).pipe(
+      Effect.onInterrupt(() =>
+        Effect.flatMap(reportedSpend(site, output, spends), (spend) => {
+          tellUnpriced(spend, false);
+          return onCutShort?.(spend) ?? Effect.void;
+        }),
+      ),
+    );
     if (end === null) return failed({ errorSignature: "lease_lost", errorMessage: "The attempt was stopped before the command started" });
     const spend = yield* reportedSpend(site, output, spends);
+    if (end.exitCode !== null) tellUnpriced(spend, end.exitCode === 0 && !end.timedOut);
     if (end.exitCode === 0 && !end.timedOut) {
       return output.length > MAX_ENTRY_VALUE_CHARS
         ? failed({ ...spend, errorSignature: "output_too_long", errorMessage: `The command printed over ${MAX_ENTRY_VALUE_CHARS} characters; keep large output in a file` })

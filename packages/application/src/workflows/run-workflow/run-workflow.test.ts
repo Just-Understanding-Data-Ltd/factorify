@@ -226,7 +226,7 @@ describe("a call that a worker sends again", () => {
   /** What the control plane keeps of r1. */
   const kept = () => [
     t.runRow("r1"),
-    ...["workflow_journal", "factory_events", "run_spans", "spend_entries", "workflow_signals", "approval_gates", "run_activities", "artifacts"].map((table) =>
+    ...["workflow_journal", "factory_events", "run_spans", "spend_entries", "step_usage", "workflow_signals", "approval_gates", "run_activities", "artifacts"].map((table) =>
       t.db.raw.prepare(`SELECT * FROM ${table} WHERE run_id = 'r1' ORDER BY rowid`).all(),
     ),
     t.db.raw.prepare(`SELECT id FROM factory_runs WHERE parent_run_id = 'r1'`).all(),
@@ -250,9 +250,10 @@ describe("a call that a worker sends again", () => {
     const started = { next: "run", runSpentMillicents: 0 };
     expect(yield* twice(run.startStep("write"))).toEqual([started, started]);
     const finished = { next: "continue", outcome: ok("one") };
-    expect(yield* twice(run.finishStep("write", ok("one"), { costMillicents: 40 }))).toEqual([finished, finished]);
+    const usage = [{ providerId: "claude", authMode: "oauth", ok: true, listPriceMillicents: 70, durationMs: 9 }] as const;
+    expect(yield* twice(run.finishStep("write", ok("one"), { costMillicents: 40, usage }))).toEqual([finished, finished]);
     yield* run.startStep("cut");
-    expect(yield* twice(run.stopStep("cut", 5))).toEqual([{ recorded: true }, { recorded: false }]);
+    expect(yield* twice(run.stopStep("cut", 5, { usage }))).toEqual([{ recorded: true }, { recorded: false }]);
     yield* t.send("r1", "go", "now");
     const waits = [{ kind: "child", name: "part", factoryId: "fac", title: "Part", input: {} }, { kind: "timer", name: "nap", durationMs: 60_000 }, { kind: "review", name: "ok" }] as const;
     for (const wait of waits) expect(yield* twice(run.ask(wait)), wait.kind).toEqual([{ state: "waiting" }, { state: "waiting" }]);

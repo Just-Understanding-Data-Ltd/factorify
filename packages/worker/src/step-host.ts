@@ -3,6 +3,7 @@ import { mkdirSync, utimesSync } from "node:fs";
 import { type ClaimSpendLimits, paidCallRefusal, runFolderPath } from "@factorify/application/control-plane/worker";
 import { isRateLimitSignature } from "@factorify/media-core";
 import { StepError, type StepHost, type HostTools } from "@factorify/sdk";
+import type { StepUsage } from "@factorify/sdk/protocol";
 import { agentCapability, choiceOf } from "@factorify/sdk/settings";
 import { Effect } from "effect";
 import { DEFAULT_AGENT_WORKSPACE_ROOT } from "./agent-bridge";
@@ -59,6 +60,7 @@ export const makeStepHost = (job: {
       return { keep, close, cutShort: Effect.suspend(() => close(kept)) };
     };
     const record = (spend: Spend) => openBill().close(spend);
+    const onUsed = (usage: StepUsage) => ledger.used(name, usage);
     /** Costs count whether or not the work succeeded. */
     const settle = <A>(work: Work<A>, record: (spend: Spend) => Effect.Effect<void>): Effect.Effect<A, StepError> => {
       if (work.ok) return Effect.as(record(work.spend), work.value);
@@ -96,6 +98,7 @@ export const makeStepHost = (job: {
             spendLimits: ledger.limits(spendLimits),
             onSpend: bill.keep,
             onNoPrice: ledger.namedNoPrice,
+            onUsed,
             answering,
           }).pipe(
             Effect.onInterrupt(() => bill.cutShort),
@@ -109,7 +112,7 @@ export const makeStepHost = (job: {
         Effect.suspend(() => {
           const refusal = spends === undefined ? undefined : paidCallRefusal(ledger.limits(spendLimits), { providerId: spends, estimatedMillicents: 1 });
           if (refusal) return new StepError({ signature: refusal.errorSignature, message: refusal.errorMessage, retryable: refusal.retryable });
-          return Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, spends, onCutShort: record }), (work) => settle(work, record));
+          return Effect.flatMap(runCommand(site, { command, stdin, timeoutSec, spends, onCutShort: record, onUsed }), (work) => settle(work, record));
         }),
       generateMedia: mediaTool({ runtime, run, client, step: name, folder, feedback, notes, spendLimits, ledger, onRateLimit }),
       publishFile: (path) =>

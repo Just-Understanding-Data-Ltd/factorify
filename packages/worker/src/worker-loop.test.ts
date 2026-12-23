@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { workerQueue } from "@factorify/application/control-plane/worker";
 import { memoryNotes } from "@factorify/media-core/testing";
 import { fakeClaude as putClaude } from "@factorify/provider-testing";
+import type { StepError } from "@factorify/sdk";
 import { runWorkflow, workflowRegistry } from "@factorify/sdk/engine";
 import { interceptFetch, isAlive, tempDir } from "@factorify/testing/testing";
 import { Effect, Logger } from "effect";
@@ -347,15 +348,16 @@ describe("telling how a run ended", () => {
 
 // @spec INV-DISPATCH-016
 describe("what a stopped step had cost", () => {
-  /** A step that cost 40 and was never saved, and then this end of the attempt. */
-  const owing =
-    (end: Engine): Engine =>
+  type Tools = Effect.Success<ReturnType<typeof toolsOf>>;
+  /** A step that did this and was never saved, and then this end of the attempt. */
+  const after =
+    (work: (tools: Tools) => Effect.Effect<void, StepError>, end: Engine): Engine =>
     (flow, machine) =>
-      Effect.gen(function* () {
-        const { addCost } = yield* toolsOf(machine);
-        yield* addCost({ millicents: 40 });
-        return yield* end(flow, machine);
-      }).pipe(Effect.catchTag("StepError", Effect.die));
+      toolsOf(machine).pipe(Effect.flatMap(work), Effect.andThen(Effect.suspend(() => end(flow, machine))), Effect.catchTag("StepError", Effect.die));
+  const owing = (end: Engine) => after(({ addCost }) => addCost({ millicents: 40 }), end);
+  /** Its program was to buy something, and did not say what it paid. */
+  const unpriced = (end: Engine) => after(({ runCommand }) => Effect.asVoid(runCommand({ command: ["true"], spends: "shop" })), end);
+  const untilStopped: Engine = () => Effect.never;
 
   it.each([
     ["the run was put down", putDown, []],
@@ -364,6 +366,39 @@ describe("what a stopped step had cost", () => {
     const { cp } = await shift({ jobs: [claimedRun("run_a")], engine: owing(end) });
     await until(() => expect(cp.sent("complete")).toMatchObject([...before, { stageId: "tea", costMillicents: 40 }]));
     await until(() => expect(makeOwedSpendStore(cp.url, "w1").kept()).toEqual([]));
+  });
+
+  // @spec INV-DUR-071
+  it.each([
+    ["the run was put down", putDown, {}, []],
+    ["the attempt broke", breaks, {}, ["worker_defect"]],
+    ["the lease was lost", untilStopped, { renewed: false }, []],
+    ["it was cancelled", untilStopped, { cancelRequested: true }, ["cancel_requested"]],
+  ])("is told with what the step used, though nobody was billed for it, when %s", async (_, end, renewal, failures) => {
+    let isUsed = false;
+    const { cp } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: unpriced((flow, machine) => {
+        isUsed = true;
+        return end(flow, machine);
+      }),
+      answers: (operation) => (operation === "renew-lease" ? { body: { renewed: true, leaseTtlSec: 0.6, ...(isUsed ? renewal : {}) } } : undefined),
+    });
+    await until(() => expect(cp.sent("stop-step")).toMatchObject([{ runId: "run_a", attempt: 2, name: "tea", costMillicents: 0, usage: [{ providerId: "shop", ok: true }] }]));
+    expect(cp.sent("complete")).toMatchObject(failures.map((errorSignature) => ({ errorSignature })));
+    await until(() => expect(makeOwedSpendStore(cp.url, "w1").kept()).toEqual([]));
+  });
+
+  // @spec INV-DUR-071
+  it("leaves what the step used for the worker's next start when it is stopped, for that holds nothing up", async () => {
+    const { cp, stop } = await shift({ jobs: [claimedRun("run_a")], engine: unpriced(untilStopped) });
+    const store = makeOwedSpendStore(cp.url, "w1");
+    await until(() => expect(store.kept()).toMatchObject([{ runId: "run_a", attempt: 2, owed: [{ step: "tea", costMillicents: 0, usage: [{ providerId: "shop", authMode: "unknown", ok: true }] }] }]));
+    await stop();
+    expect(cp.sent("stop-step")).toEqual([]);
+    await shift({ jobs: [], engine: finished, options: { controlPlaneUrl: cp.url, client: makeControlPlaneClient({ baseUrl: cp.url, bearerToken: "t", workerId: "w1" }) } });
+    await until(() => expect(cp.sent("stop-step")).toMatchObject([{ runId: "run_a", attempt: 2, name: "tea", usage: [{ providerId: "shop" }] }]));
+    await until(() => expect(store.kept()).toEqual([]));
   });
 
   it("is kept for the worker's next start when the control plane does not hear it", async () => {

@@ -448,10 +448,10 @@ describe("failures", () => {
         );
         const memory = makeRun(flow);
         const journal = memory.claim();
-        const told: Array<Schema.Json> = [];
+        const told: Array<Parameters<RunJournal["stopStep"]>[0]> = [];
         const listening: RunJournal = {
           ...journal,
-          stopStep: (stopped) => Effect.andThen(Effect.sync(() => told.push({ ...stopped, providerId: stopped.providerId ?? null })), journal.stopStep(stopped)),
+          stopStep: (stopped) => Effect.andThen(Effect.sync(() => told.push(stopped)), journal.stopStep(stopped)),
         };
         expect(yield* runWorkflow(flow, { journal: listening, host: testHost() })).toMatchObject({ end: "finished", status: "failed" });
         // One that had cost nothing has nothing to say.

@@ -65,6 +65,7 @@ import {
   type WorkflowRun,
 } from "@domains/factory-runs";
 import { someWorkerHas } from "@domains/hosts";
+import { recordStepUsage } from "@domains/spend";
 import {
   type AskWaitInput,
   type AskWaitReply,
@@ -242,9 +243,15 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       return reply;
     });
 
-  /** What an attempt spent on a step counts once, however often and in whichever way it is reported. */
-  const spendOn = (run: LeasedRun, { name, costMillicents, providerId }: Pick<FinishStepInput, "name" | "costMillicents" | "providerId">, at: string) =>
-    recordRunSpend(orm, { ...run, stageId: name, costMillicents, providerId }, at);
+  /** What an attempt spent on a step counts once, however often and in whichever way it is reported. So does what it used. */
+  const spendOn = (
+    run: LeasedRun,
+    { name, costMillicents, providerId, usage = [] }: Pick<FinishStepInput, "name" | "costMillicents" | "providerId" | "usage">,
+    at: string,
+  ) => {
+    recordStepUsage(orm, { ...run, step: name }, usage, at);
+    return recordRunSpend(orm, { ...run, stageId: name, costMillicents, providerId }, at);
+  };
   /** The lease has moved on, and the money is gone. Only an attempt the run reached can have spent anything. */
   const spendOnLost = (input: StopStepInput | FinishStepInput) => (run: LeasedRun, at: string) => {
     if (input.attempt >= 1 && input.attempt <= run.attempts) spendOn(run, input, at);

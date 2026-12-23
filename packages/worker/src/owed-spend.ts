@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StepUsageSchema } from "@factorify/sdk/protocol";
 import { Effect, Option, Schema } from "effect";
 import { type ControlPlaneClient, isTransient, patiently } from "./client";
 import { stateFolder } from "./machine-share";
@@ -10,7 +11,13 @@ import { stateFolder } from "./machine-share";
 /** Where older workers keep it. The system empties this folder, and one that was killed may still owe. */
 const OLDER_ROOT = join(tmpdir(), "factorify-owed-spend");
 
-const OwedSpendSchema = Schema.Struct({ step: Schema.String, costMillicents: Schema.Number, providerId: Schema.optional(Schema.String) });
+const OwedSpendSchema = Schema.Struct({
+  step: Schema.String,
+  costMillicents: Schema.Number,
+  providerId: Schema.optional(Schema.String),
+  /** What the step used, also when it cost nothing. */
+  usage: Schema.optional(Schema.Array(StepUsageSchema)),
+});
 export type OwedSpend = typeof OwedSpendSchema.Type;
 const AttemptSchema = Schema.Struct({ runId: Schema.String, attempt: Schema.Number, owed: Schema.Array(OwedSpendSchema) });
 type OwingAttempt = typeof AttemptSchema.Type;
@@ -45,7 +52,7 @@ export const makeOwedSpendStore = (controlPlaneUrl: string, workerId: string) =>
   };
   const kept = (): ReadonlyArray<OwingAttempt> => [...keptIn(folder), ...keptIn(older)];
 
-  /** Tell what earlier lives of this worker still owed. The control plane counts a step's cost once per attempt. */
+  /** Tell what is still owed, such as by earlier lives of this worker. The control plane counts what a step cost, and what it used, once per attempt. */
   const tell = (attempts: ReadonlyArray<OwingAttempt>, client: Pick<ControlPlaneClient, "stopStep">): Effect.Effect<void> =>
     Effect.forEach(
       attempts,

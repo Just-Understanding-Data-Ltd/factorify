@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ClaimSpendLimits, pendingOperatorTurn } from "@factorify/application/control-plane/worker";
 import { fakeClaude } from "@factorify/provider-testing";
+import type { StepUsage } from "@factorify/sdk/protocol";
 import { interceptFetch, must, tempDir } from "@factorify/testing/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
@@ -84,7 +85,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   const client = makeControlPlaneClient({ baseUrl: "http://cp.test", bearerToken: "t", workerId: "w1" });
   const run = { ...claimedRun("run_fake"), current_stage: "build", attempts: 1 };
   /** Answer the message that waits in the conversation. */
-  const answer = ({ timeoutMs = 180_000, ...options }: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits; readonly timeoutMs?: number } = {}): Promise<AgentTurnOutcome> =>
+  const answer = ({ timeoutMs = 180_000, ...options }: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits; readonly timeoutMs?: number; readonly onUsed?: (usage: StepUsage) => void } = {}): Promise<AgentTurnOutcome> =>
     Effect.runPromise(
       Effect.gen(function* () {
         const conversations = yield* client.getConversations(run.id);
@@ -128,6 +129,34 @@ describe("an agent's turn", () => {
     fakeCredential(() => ON_A_KEY);
     expect(await answer()).toMatchObject({ ok: true, costMillicents: 2_000 });
   });
+
+  // The price of a turn that a subscription pays for was thrown away, and nobody can ask for it again.
+  // @spec INV-DUR-071
+  it("says once what it used, whoever pays and however it ends, and nothing of one that came to nothing", async () => {
+    const used: Array<StepUsage> = [];
+    const onUsed = (usage: StepUsage) => void used.push(usage);
+    const priced = { type: "result", total_cost_usd: 0.02, usage: { input_tokens: 5, output_tokens: 7 }, modelUsage: { "claude-sonnet-9": { inputTokens: 5, cacheReadInputTokens: 60, outputTokens: 7 } } };
+    const says = (...lines: ReadonlyArray<object>) => lines.map((line) => `echo '${JSON.stringify(line)}'`);
+    const init = { type: "system", subtype: "init", model: "claude-sonnet-9", session_id: "native-1" };
+    const reads = "cat > /dev/null";
+    const facts = { providerId: "claude", model: "claude-sonnet-9", listPriceMillicents: 2_000, tokens: { input: 5, cacheRead: 60, cacheWrite: 0, output: 7 } };
+
+    const { answer } = fakeClaudeTurn([reads, ...says(init, { ...priced, result: "Done" })]);
+    expect(await answer({ onUsed })).toMatchObject({ ok: true, costMillicents: 0 });
+    expect(used.splice(0)).toMatchObject([{ ...facts, authMode: "oauth", ok: true }]);
+    fakeCredential(() => ON_A_KEY);
+    expect(await answer({ onUsed })).toMatchObject({ ok: true, costMillicents: 2_000 });
+    expect(used.splice(0)).toMatchObject([{ ...facts, authMode: "api_key", ok: true }]);
+
+    const broken = fakeClaudeTurn([reads, ...says(init, { ...priced, is_error: true, result: "It broke" })]);
+    expect(await broken.answer({ onUsed })).toMatchObject({ ok: false });
+    const slow = fakeClaudeTurn([reads, ...says(init, { ...priced, result: "Done" }), "sleep 30"]);
+    expect(await slow.answer({ onUsed, timeoutMs: 3_000 })).toMatchObject({ ok: false });
+    expect(used.splice(0)).toMatchObject([{ ...facts, ok: false }, { ...facts, ok: false }]);
+
+    expect(await fakeClaudeTurn([reads, "exit 3"]).answer({ onUsed })).toMatchObject({ ok: false, errorSignature: "agent_exit_3" });
+    expect(used).toEqual([]);
+  }, 20_000);
 
   // @spec INV-DUR-070
   it("goes by the last count of the conversation it goes on with, also when that turn failed for now", async () => {

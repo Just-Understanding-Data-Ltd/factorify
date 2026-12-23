@@ -49,6 +49,27 @@ describe("spend that is owed", () => {
     expect(store.kept()).toEqual([]);
   });
 
+  // @spec INV-DUR-071
+  it("goes with what the step used, which is owed by itself when nobody was billed for it", async () => {
+    const answer = { providerId: "claude", authMode: "oauth", ok: true, listPriceMillicents: 70, durationMs: 9 } as const;
+    const ledger = makeSpendLedger((owed) => store.keep({ ...attempt, owed }));
+    ledger.used("draft", answer);
+    ledger.add("voice", { costMillicents: 40, providerId: "voice" });
+    ledger.used("voice", answer);
+    ledger.used("draft", { ...answer, ok: false });
+    ledger.owe("voice", { costMillicents: 40, providerId: "voice" });
+    ledger.owe("draft", { costMillicents: 0 });
+    expect(store.kept()).toEqual([{ ...attempt, owed: [{ step: "draft", costMillicents: 0, usage: [answer, { ...answer, ok: false }] }, { ...voice, usage: [answer] }] }]);
+    expect(ledger.total()).toBe(40);
+    const told: Array<object> = [];
+    await Effect.runPromise(store.tell(store.kept(), { stopStep: (step) => Effect.sync(() => (told.push(step), { recorded: true })) }));
+    expect(told).toEqual([
+      { ...attempt, name: "draft", costMillicents: 0, usage: [answer, { ...answer, ok: false }] },
+      { ...attempt, name: "voice", costMillicents: 40, providerId: "voice", usage: [answer] },
+    ]);
+    expect(store.kept()).toEqual([]);
+  });
+
   // The system empties its folder for temporary files, on a restart among others.
   it("is kept in the user's own folder for state, and still found where earlier workers left it", () => {
     const state = tempDir();
