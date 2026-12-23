@@ -291,6 +291,21 @@ A waiting run holds no worker, and a restart does not lose the time that has pas
 pnpm factorify cp signals.send --runId <runId> --signalName reply --payloadJson '{"ok":true}'
 ```
 
+## Running on a schedule
+
+The workbench's Schedules page queues runs of a factory by a cron expression, in a time zone of your choice. Its overlap policy says what happens when the last run is still open:
+
+| Policy | When the last run is still open |
+| --- | --- |
+| `skip` | The slot is counted as skipped |
+| `buffer_one` | One slot waits until that run has ended. A further one is counted as skipped |
+| `cancel_other` | That run is cancelled, and the new one starts when it has stopped |
+| `allow` | The new run starts beside it |
+
+**A run that waits for a review is open.** A factory with a review skips every slot under `skip` until somebody has decided, so choose `allow` when its runs do not get in each other's way.
+
+After the control plane was off, a schedule fires its latest slot, once, if that is no older than `catch_up_window_sec` (an hour by default). The slots it did not fire are counted as skipped.
+
 ## Child runs
 
 ```ts

@@ -222,11 +222,13 @@ const triggerInTx = (
 
   // Automatic ticks honour the overlap policy against every earlier run still in flight.
   let cancelEvents: ReadonlyArray<FactoryEventEnvelope> = [];
-  if (!manual && activeRunIds.length > 0) {
+  if (!manual && activeRunIds.length > 0 && row.overlap_policy !== "allow") {
     if (row.overlap_policy === "skip") return settle("skipped", earlier + 1, {});
-    // One slot waits at most: a further one is counted.
-    if (row.overlap_policy === "buffer_one") return settle("buffered", earlier + row.buffered_pending, { buffered_pending: 1 });
     if (row.overlap_policy === "cancel_other") cancelEvents = cancelEarlierRuns(tx, activeRunIds, ts);
+    // A slot waits while a run is open: under cancel_other one that a worker still holds, until it has stopped. One waits at most.
+    if (activeScheduleRunIds(tx, row.id).length > 0) {
+      return settle("buffered", earlier + row.buffered_pending, { buffered_pending: 1 }, [], cancelEvents);
+    }
   }
 
   ensureIntakeQueue(tx, { id: row.queue_id, ...SCHEDULE_QUEUE, updatedAt: ts });
@@ -356,11 +358,9 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
           patch.payloadJson !== undefined ? yield* validatePayloadJson(patch.payloadJson) : existing.payload_json;
         const now = new Date();
         const ts = now.toISOString();
-        // A new cron or zone, or resuming a paused schedule, restarts the clock from now.
-        const recompute =
-          cronExpr !== existing.cron_expr ||
-          timezone !== existing.timezone ||
-          (existing.status === "paused" && patch.status === "active");
+        // A new cron or zone, or resuming a paused schedule, restarts the clock from now. A resumed one drops the slot it held.
+        const resumed = existing.status === "paused" && patch.status === "active";
+        const recompute = cronExpr !== existing.cron_expr || timezone !== existing.timezone || resumed;
         const nextRunAt = recompute
           ? (computeNextFireIso(cronExpr, timezone, now) ?? existing.next_run_at)
           : existing.next_run_at;
@@ -380,6 +380,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
               priority: patch.priority ?? existing.priority,
               payload_json: payloadJson,
               next_run_at: nextRunAt,
+              ...(resumed ? { buffered_pending: 0 } : {}),
               updated_at: ts,
             })
             .where(eq(workflowSchedules.id, id))
@@ -397,10 +398,10 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
       ),
 
     /**
-     * Fire every active schedule whose next_run_at has passed, plus buffer_one schedules holding
-     * a buffered fire whose earlier runs have all finished. Each candidate is checked again inside
-     * its firing transaction, and a slot older than `catchUpWindowSec` is skipped as missed. One
-     * that cannot be fired is logged and stays due; the others still fire.
+     * Fire every active schedule whose next_run_at has passed, plus those holding a buffered slot
+     * whose earlier runs have all finished. Each candidate is checked again inside its firing
+     * transaction, and a slot older than `catchUpWindowSec` is skipped as missed. One that cannot be
+     * fired is logged and stays due; the others still fire.
      */
     tickDueSchedules: (
       now: Date,

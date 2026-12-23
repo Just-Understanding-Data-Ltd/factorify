@@ -233,6 +233,7 @@ describe("workflow schedules on the control-plane database", () => {
     await Effect.runPromise(db.close());
   });
 
+  // @spec INV-DISPATCH-040
   it("enforces overlap policies (skip, buffer_one, cancel_other) and idempotent tick firing", async () => {
     const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);
@@ -336,7 +337,7 @@ describe("workflow schedules on the control-plane database", () => {
   });
 
   // @spec INV-DISPATCH-021
-  it("cancels a cancel_other schedule's open runs through run cancellation: queued and sleeping at once, running by request", async () => {
+  it("cancels a cancel_other schedule's open runs through run cancellation, and starts the new ones when the running one has ended", async () => {
     const { db, deps, events } = await Effect.runPromise(openFactoryTestDeps());
     await Effect.runPromise(
       deps.schedules.createSchedule({
@@ -366,8 +367,7 @@ describe("workflow schedules on the control-plane database", () => {
 
     makeDue(db, "sch_cancel", "2026-12-21T09:05:00.000Z");
     const [second] = await Effect.runPromise(tickSchedules(deps, new Date("2026-12-21T09:06:00.000Z")));
-    expect(second).toMatchObject({ outcome: "triggered" });
-    expect(must(second, "the second firing").createdRunIds).toHaveLength(3);
+    expect(second).toMatchObject({ outcome: "buffered", createdRunIds: [] });
 
     const statusOf = (runId: string) => db.raw.prepare(`SELECT status, leased_by_worker FROM factory_runs WHERE id = ?`).get(runId);
     expect(statusOf(must(queued, "a third run"))).toEqual({ status: "cancelled", leased_by_worker: null });
@@ -384,6 +384,9 @@ describe("workflow schedules on the control-plane database", () => {
     expect(logged("run_cancelled")).toEqual(
       [sleeping, queued].sort().map((runId) => [runId, "system:scheduler", "schedule_overlap"]),
     );
+    // The next slot finds the run still at it: the slot that waits is counted, and nobody is asked twice.
+    expect(await Effect.runPromise(tickSchedules(deps, new Date("2026-12-21T09:11:00.000Z")))).toMatchObject([{ outcome: "buffered" }]);
+    expect(scheduleRow(db, "sch_cancel")).toMatchObject({ total_runs: 3, skipped_runs: 1 });
     expect(logged("run_cancel_requested")).toEqual([[job.id, "system:scheduler", "schedule_overlap"]]);
     expect(
       db.raw.prepare(`SELECT sender, note, status FROM workflow_signals WHERE run_id = ? AND signal_name = '__cancel'`).all(job.id),
@@ -399,6 +402,10 @@ describe("workflow schedules on the control-plane database", () => {
     );
     expect(done.status).toBe("cancelled");
     expect(logged("run_cancelled")).toContainEqual([job.id, "system:scheduler", "schedule_overlap"]);
+    const [third] = await Effect.runPromise(tickSchedules(deps, new Date("2026-12-21T09:11:05.000Z")));
+    expect(third).toMatchObject({ outcome: "triggered" });
+    expect(must(third, "the third firing").createdRunIds).toHaveLength(3);
+    expect(await Effect.runPromise(tickSchedules(deps, new Date("2026-12-21T09:11:10.000Z")))).toEqual([]);
     await Effect.runPromise(db.close());
   });
 
@@ -422,6 +429,49 @@ describe("workflow schedules on the control-plane database", () => {
     await Effect.runPromise(db.close());
   });
 
+  // @spec INV-DISPATCH-040
+  it("starts a run beside one that waits for a person under allow, and counts the slot under skip", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    const outcomes: Array<ReadonlyArray<string>> = [];
+    for (const overlapPolicy of ["allow", "skip"] as const) {
+      const id = `sch_${overlapPolicy}`;
+      await Effect.runPromise(repo.createSchedule({ id, name: id, factoryId: "example-editorial", cronExpr: "0 * * * *", overlapPolicy }));
+      makeDue(db, id, "2026-12-21T09:00:00.000Z");
+      for (const time of ["09:01", "10:01"]) {
+        outcomes.push((await Effect.runPromise(repo.tickDueSchedules(new Date(`2026-12-21T${time}:00.000Z`), CATCH_UP_WINDOW_SEC))).map((o) => o.outcome));
+        db.raw.exec(`UPDATE factory_runs SET status = 'waiting-human-review'`);
+      }
+      db.raw.prepare(`UPDATE workflow_schedules SET status = 'paused' WHERE id = ?`).run(id);
+    }
+    expect(outcomes).toEqual([["triggered"], ["triggered"], ["triggered"], ["skipped"]]);
+    expect(scheduleRow(db, "sch_allow")).toMatchObject({ total_runs: 2, skipped_runs: 0 });
+    expect(scheduleRow(db, "sch_skip")).toMatchObject({ total_runs: 1, skipped_runs: 1 });
+    await Effect.runPromise(db.close());
+  });
+
+  // @spec INV-DISPATCH-041
+  it("fires nothing while paused, and goes on with the first slot after it is resumed", async () => {
+    const db = await openDb();
+    const repo = makeWorkflowSchedules(db.orm);
+    // Resuming reads the clock itself, so the slots lie around now, half an hour away from it.
+    const cronExpr = `${(new Date().getUTCMinutes() + 30) % 60} * * * *`;
+    const hourFromNow = (hours: number) => new Date(Date.now() + hours * 3_600_000);
+    const tick = async (hours: number) => (await Effect.runPromise(repo.tickDueSchedules(hourFromNow(hours), CATCH_UP_WINDOW_SEC))).map((o) => o.outcome);
+    await Effect.runPromise(repo.createSchedule({ id: "sch_pause", name: "Pause", factoryId: "example-editorial", cronExpr, overlapPolicy: "buffer_one" }));
+    makeDue(db, "sch_pause", hourFromNow(-5).toISOString());
+    expect([await tick(-5), await tick(-4)]).toEqual([["triggered"], ["buffered"]]);
+    await Effect.runPromise(repo.updateSchedule("sch_pause", { status: "paused" }));
+    db.raw.exec(`UPDATE factory_runs SET status = 'passed'`);
+    expect(await tick(-1)).toEqual([]);
+
+    await Effect.runPromise(repo.updateSchedule("sch_pause", { status: "active" }));
+    expect(await tick(0)).toEqual([]);
+    expect(scheduleRow(db, "sch_pause")).toMatchObject({ status: "active", total_runs: 1, skipped_runs: 0 });
+    expect(await tick(1)).toEqual(["triggered"]);
+    await Effect.runPromise(db.close());
+  });
+
   // @spec INV-DISPATCH-019
   it("fires a slot once even when it falls due again, and a run by hand leaves the clock alone", async () => {
     const db = await openDb();
@@ -442,7 +492,7 @@ describe("workflow schedules on the control-plane database", () => {
     await Effect.runPromise(db.close());
   });
 
-  // @spec INV-DISPATCH-019
+  // @spec INV-DISPATCH-019, INV-DISPATCH-040
   it("fires a buffered slot once, and only when the earlier runs have ended", async () => {
     const db = await openDb();
     const repo = makeWorkflowSchedules(db.orm);

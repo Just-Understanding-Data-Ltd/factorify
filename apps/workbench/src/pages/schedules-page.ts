@@ -47,7 +47,7 @@ const OVERLAP_POLICIES = [
   { value: "skip", label: "skip (ignore if previous still running)" },
   { value: "buffer_one", label: "buffer_one (run once previous finishes)" },
   { value: "allow", label: "allow (overlap concurrently)" },
-  { value: "cancel_other", label: "cancel_other (cancel active, start new)" },
+  { value: "cancel_other", label: "cancel_other (cancel active, start new once it has stopped)" },
 ] as const;
 const OverlapPolicy = Schema.Literals(OVERLAP_POLICIES.map(({ value }) => value));
 
@@ -418,6 +418,9 @@ export const SchedulesPage = Html.component({
                                 : `arm: ${allArms.find((a) => a.id === sched.arm_id)?.slug ?? sched.arm_id}`,
                             ),
                             h.span.children(`runs: ${sched.total_runs} (skipped: ${sched.skipped_runs})`),
+                            sched.status === "active" && sched.buffered_pending > 0
+                              ? h.span.class("text-amber-300").children("next run waits until the last one has ended")
+                              : null,
                             lastRunId
                               ? h.button
                                   .attr("type", "button")
