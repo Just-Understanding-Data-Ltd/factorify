@@ -91,6 +91,16 @@ describe("the schedules", () => {
       .expect(text('Delete "Moons"?')).toBeAbsent();
   });
 
+  it("say in the question why one was not deleted, until somebody tries again", () => {
+    open(tides).childEmit(...picked("sch-1", "delete")).click(button("Delete")).expect(button("Delete")).toBeDisabled()
+      .fail(DeleteScheduleCommand, busy).expect(role("alert")).toHaveText("It was not deleted. Busy").expectNone()
+      .click(button("Delete")).expect(role("alert")).toBeAbsent()
+      .resolve(DeleteScheduleCommand, { ok: true, deleted: true, scheduleId: "sch-1" }).expect(text('Delete "Tides"?')).toBeAbsent();
+    // Beside the list, when the question was closed by then.
+    open(tides).childEmit(...picked("sch-1", "delete")).click(button("Delete")).keepPending(DeleteScheduleCommand).childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+      .fail(DeleteScheduleCommand, busy).sent(ToastProvider, toast.error({ id: "schedule-error", title: "That did not work", description: "Busy" }));
+  });
+
   it("have one form to make and to change them, and examples to start from while there is none", () => {
     const form = (page: ReturnType<typeof open>) => page.childEmit(ScheduleForm, "schedule form", ScheduleFormEvents.Closed());
     form(open(tides).click(button("New schedule")));

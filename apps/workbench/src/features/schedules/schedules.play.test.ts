@@ -42,7 +42,8 @@ const stubStarters = (rows = factories) => {
   let schedule: WorkflowScheduleRow | undefined;
   let webhook: WebhookTriggerView | undefined;
   let calls: ReadonlyArray<WebhookCall> = [];
-  const answer = (request: string, body: string): object => {
+  /** Null for what is not there, or no longer. */
+  const answer = (request: string, body: string): object | null => {
     switch (request) {
       case "GET /v1/factories":
         return { factories: rows, rubrics: [] };
@@ -57,9 +58,11 @@ const stubStarters = (rows = factories) => {
       case "POST /v1/schedules/sch-1/trigger":
         schedule = schedule && { ...schedule, total_runs: 1, last_run_at: now, last_run_id: "run_1", lastRuns: [{ id: "run_1", status: "queued", created_at: now, updated_at: now }] };
         return { ok: true, scheduleId: "sch-1", scheduleName: schedule?.name, factoryId: schedule?.factory_id, queueId: "default", nextRunAt: next, outcome: "triggered", createdRunIds: ["run_1"] };
-      case "DELETE /v1/schedules/sch-1":
+      case "DELETE /v1/schedules/sch-1": {
+        const deleted = schedule !== undefined;
         schedule = undefined;
-        return { ok: true, deleted: true, scheduleId: "sch-1" };
+        return deleted ? { ok: true, deleted, scheduleId: "sch-1" } : null;
+      }
       case "GET /v1/webhooks":
         return { triggers: webhook === undefined ? [] : [webhook] };
       case "POST /v1/webhooks":
@@ -71,9 +74,11 @@ const stubStarters = (rows = factories) => {
         return { ok: true, status: "enqueued", runId: "run_2", detail: "Enqueued run run_2" };
       case "GET /v1/webhooks/wh-1/deliveries":
         return { deliveries: calls };
-      case "DELETE /v1/webhooks/wh-1":
+      case "DELETE /v1/webhooks/wh-1": {
+        const deleted = webhook !== undefined;
         webhook = undefined;
-        return { ok: true };
+        return deleted ? { ok: true } : null;
+      }
       default:
         return { ok: true };
     }
@@ -82,7 +87,8 @@ const stubStarters = (rows = factories) => {
     const request = `${init?.method ?? "GET"} ${new URL(url, "http://workbench").pathname}`;
     const body = typeof init?.body === "string" ? init.body : "";
     if (!request.startsWith("GET")) asked.push(request);
-    return Promise.resolve(Response.json(answer(request, body)));
+    const found = answer(request, body);
+    return Promise.resolve(found === null ? Response.json({ error: "Not found" }, { status: 404 }) : Response.json(found));
   });
   return asked;
 };
@@ -190,6 +196,35 @@ it("a webhook is made for what another app calls, shows its secret this once, is
       yield* play.click(button("Delete"));
       yield* play.expect(text("No webhooks yet")).toExist();
       expect(asked).toEqual(["POST /v1/webhooks", "POST /v1/webhooks/wh-1/test", "DELETE /v1/webhooks/wh-1"]);
+    }),
+  );
+});
+
+it("what somebody else has deleted meanwhile is deleted like any other", () => {
+  stubStarters();
+  const deletedElsewhere = (path: string) => Effect.promise(() => fetch(path, { method: "DELETE" }));
+  return inWorkbench("/schedules", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button(/^Every weekday morning/));
+      yield* play.type(label("Name"), "Tides");
+      yield* play.click(button("Create schedule"));
+      yield* play.click(button("Actions for Tides"));
+      yield* play.click(inMenu("Delete"));
+      yield* deletedElsewhere("/v1/schedules/sch-1");
+      yield* play.click(button("Delete"));
+      yield* play.expect(question('Delete "Tides"?')).toBeAbsent();
+      yield* play.expect(text("No schedules yet")).toExist();
+
+      yield* play.click(button("New webhook"));
+      yield* play.type(label("Name"), "Site");
+      yield* play.click(button("Create webhook"));
+      yield* play.click(button("Done"));
+      yield* play.click(button("Actions for Site"));
+      yield* play.click(inMenu("Delete"));
+      yield* deletedElsewhere("/v1/webhooks/wh-1");
+      yield* play.click(button("Delete"));
+      yield* play.expect(question('Delete "Site"?')).toBeAbsent();
+      yield* play.expect(text("No webhooks yet")).toExist();
     }),
   );
 });

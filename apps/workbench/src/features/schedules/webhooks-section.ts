@@ -32,8 +32,8 @@ const Opened = UiSchema.TaggedEnum({
   Test: { webhook: WebhookSchema },
   /** How to call it, with the secret of one that was just made. */
   Access: { webhook: WebhookSchema, secret: Schema.NullOr(Schema.String) },
-  /** Whether to delete it. */
-  Delete: { webhook: WebhookSchema },
+  /** Whether to delete it, and why it was not when somebody said so. */
+  Delete: { webhook: WebhookSchema, refusal: Schema.NullOr(Schema.String) },
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -89,6 +89,11 @@ export const WebhooksSection = Html.component({
   update: ($, message) => {
     const doing = (triggerId: string) => $.evolve({ menu: null, busy: [...$.model.busy, triggerId] });
     const done = (triggerId: string) => ({ busy: $.model.busy.filter((id) => id !== triggerId) });
+    /** The question whether to delete this one, while that is open. Nothing else can be done with it then. */
+    const questionOf = (triggerId: string) => {
+      const { opened } = $.model;
+      return opened?._tag === "Delete" && opened.webhook.id === triggerId ? opened : undefined;
+    };
     return Message.match(message, {
       Opens: ({ opened }) => $.evolve({ menu: null, opened }),
       Closed: () => $.evolve({ opened: null }),
@@ -97,11 +102,21 @@ export const WebhooksSection = Html.component({
       ToggledCalls: ({ triggerId }) => $.evolve({ calls: toggled($.model.calls, triggerId) }),
       Switched: ({ triggerId, on }) =>
         doing(triggerId).run(UpdateWebhookCommand.make({ triggerId, enabled: on }).pipe(endsFor(triggerId)(() => Message.Done({ triggerId, deleted: null })))),
-      Deleted: ({ webhook: { id, name } }) => doing(id).run(DeleteWebhookCommand.make({ triggerId: id }).pipe(endsFor(id)(() => Message.Done({ triggerId: id, deleted: name })))),
+      Deleted: ({ webhook }) => {
+        const { id, name } = webhook;
+        return doing(id).evolve({ opened: Opened.Delete({ webhook, refusal: null }) }).run(DeleteWebhookCommand.make({ triggerId: id }).pipe(endsFor(id)(() => Message.Done({ triggerId: id, deleted: name }))));
+      },
       Refreshed: () => $.run(refresh("all")),
       Done: ({ triggerId, deleted }) =>
-        deleted === null ? $.evolve(done(triggerId)) : $.send(ToastProvider, toast.success({ id: "webhook-done", title: `Deleted "${deleted}"` })).evolve({ ...done(triggerId), opened: null }),
-      Failed: ({ triggerId, why }) => $.send(ToastProvider, toast.error({ id: "webhook-error", title: "That did not work", description: why })).evolve(done(triggerId)),
+        deleted === null
+          ? $.evolve(done(triggerId))
+          : $.send(ToastProvider, toast.success({ id: "webhook-done", title: `Deleted "${deleted}"` })).evolve({ ...done(triggerId), ...(questionOf(triggerId) && { opened: null }) }),
+      Failed: ({ triggerId, why }) => {
+        const question = questionOf(triggerId);
+        return question
+          ? $.evolve({ ...done(triggerId), opened: Opened.Delete({ webhook: question.webhook, refusal: `It was not deleted. ${why}` }) })
+          : $.send(ToastProvider, toast.error({ id: "webhook-error", title: "That did not work", description: why })).evolve(done(triggerId));
+      },
     });
   },
   view: (h, { opened, menu, calls, busy }) => {
@@ -150,7 +165,7 @@ export const WebhooksSection = Html.component({
                                 ? Opened.Access({ webhook, secret: null })
                                 : action === "edit"
                                   ? Opened.Form({ saved: webhook })
-                                  : Opened.Delete({ webhook }),
+                                  : Opened.Delete({ webhook, refusal: null }),
                         }),
                       onSwitch: (on) => Message.Switched({ triggerId: id, on }),
                     });
@@ -178,12 +193,13 @@ export const WebhooksSection = Html.component({
                 returnTo: secret === null ? actionsId(webhook.id) : NEW_WEBHOOK,
                 onClose: Message.Closed(),
               }),
-            Delete: ({ webhook }) =>
+            Delete: ({ webhook, refusal }) =>
               AlertDialog(h, {
                 title: `Delete "${webhook.name}"?`,
                 text: whatStays(webhook),
                 action: "Delete",
                 busy: busy.includes(webhook.id),
+                refusal,
                 returnTo: busy.includes(webhook.id) ? NEW_WEBHOOK : actionsId(webhook.id),
                 onConfirm: Message.Deleted({ webhook }),
                 onCancel: Message.Closed(),

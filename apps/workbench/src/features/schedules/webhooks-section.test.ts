@@ -111,6 +111,22 @@ describe("the webhooks", () => {
       .expect(text('Delete "Contact form"?')).toBeAbsent();
   });
 
+  it("say in the question why one was not deleted, until somebody tries again", () => {
+    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).expect(button("Delete")).toBeDisabled()
+      .fail(DeleteWebhookCommand, busy).expect(role("alert")).toHaveText("It was not deleted. Busy").expectNone()
+      .click(button("Delete")).expect(role("alert")).toBeAbsent()
+      .resolve(DeleteWebhookCommand, { ok: true }).expect(text('Delete "Site"?')).toBeAbsent();
+    // Beside the list, when the question was closed by then.
+    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).keepPending(DeleteWebhookCommand).childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+      .fail(DeleteWebhookCommand, busy).sent(ToastProvider, toast.error({ id: "webhook-error", title: "That did not work", description: "Busy" }));
+  });
+
+  it("close nothing but the question once one is deleted: not a form that somebody has begun meanwhile", () => {
+    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).keepPending(DeleteWebhookCommand).childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+      .click(button("New webhook")).resolve(DeleteWebhookCommand, { ok: true }).sent(ToastProvider, toast.success({ id: "webhook-done", title: 'Deleted "Site"' }))
+      .childEmit(WebhookForm, "webhook form", WebhookFormEvents.Closed());
+  });
+
   it("are read again together with the factories that a new one needs", () => {
     HtmlScene.start(WebhooksSection, { now, origin: "" }).loadFailed("webhooks", busy).loadFailed("factories", busy)
       .expect(text("The webhooks could not be loaded")).toExist().click(button("Retry")).expectHas(refresh("all"));

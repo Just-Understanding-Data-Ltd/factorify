@@ -5,6 +5,9 @@ import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { DashboardTag, EventsTag, QueueTag, SchedulesTag, WebhooksTag, WorkflowsTag } from "@wb/lib/tags";
 
+/** Deletes one. It is as gone when somebody else has deleted it meanwhile. */
+const untilGone = <A>(deletion: Effect.Effect<A, WorkbenchApiError>, gone: A) => Effect.catchIf(deletion, ({ status }) => status === 404, () => Effect.succeed(gone));
+
 export class SchedulesQuery extends Query.Service<SchedulesQuery>()("workbench/Schedules", {
   success: cp.schedules.listSchedules.output,
   error: WorkbenchApiError,
@@ -70,7 +73,7 @@ export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer((schedule) => api.ask(cp.schedules.deleteSchedule, schedule));
+  static readonly layer = this.toLayer((schedule) => untilGone(api.ask(cp.schedules.deleteSchedule, schedule), { ok: true, deleted: true, scheduleId: schedule.scheduleId }));
 }
 
 export class WebhooksListQuery extends Query.Service<WebhooksListQuery>()("workbench/WebhooksList", {
@@ -118,7 +121,7 @@ export class DeleteWebhookCommand extends Command.Service<DeleteWebhookCommand>(
   error: WorkbenchApiError,
   invalidates: () => [WebhooksTag],
 }) {
-  static readonly layer = this.toLayer((trigger) => api.ask(cp.webhooks.deleteWebhook, trigger));
+  static readonly layer = this.toLayer((trigger) => untilGone(api.ask(cp.webhooks.deleteWebhook, trigger), { ok: true }));
 }
 
 export class TestWebhookCommand extends Command.Service<TestWebhookCommand>()("workbench/TestWebhook", {

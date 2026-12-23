@@ -63,6 +63,10 @@ export const Dialog = <Msg>(
     },
   });
 
+/** What stands beside the buttons at the foot of a dialog. On a phone it is over them, and they stay side by side. */
+const noteClass = "mr-auto min-w-0 flex-1 basis-full text-xs leading-relaxed wrap-anywhere sm:basis-52";
+const Refusal = <Msg>(h: Html.H<Msg>, why: View.Input<Msg>) => h.p.attr("role", "alert").class(cn(noteClass, "text-red-300")).children(why);
+
 /**
  * What a form in a dialog ends in, always in view: why it was not sent or what is still missing, what puts back how it
  * was at first, the way out, and the button that sends it.
@@ -82,11 +86,9 @@ export const FormFooter = <Msg>(
   },
 ) => {
   const { lacks, refusal = null, reset } = opts;
-  // On a phone it is over the buttons, which stay side by side.
-  const noteClass = "mr-auto min-w-0 flex-1 basis-full text-xs leading-relaxed wrap-anywhere sm:basis-52";
   return [
     refusal !== null
-      ? h.p.attr("role", "alert").class(cn(noteClass, "text-red-300")).children(refusal)
+      ? Refusal(h, refusal)
       : lacks === undefined
         ? null
         : h.p.class(cn(noteClass, "text-muted-foreground")).children(lacks),
@@ -105,6 +107,8 @@ export const AlertDialog = <Msg>(
     /** What the button does, such as "Delete". */
     readonly action: string;
     readonly busy: boolean;
+    /** Why it was not done, until somebody tries again. */
+    readonly refusal?: string | null;
     readonly onConfirm: Msg;
     readonly onCancel: Msg;
   },
@@ -119,6 +123,7 @@ export const AlertDialog = <Msg>(
           dialog.description(h.p.class("text-sm text-muted-foreground")).children(opts.text),
         ),
         h.div.class(footerClass).children(
+          opts.refusal ? Refusal(h, opts.refusal) : null,
           dialog.initialFocus(dialog.close(Button(h, { variant: "outline" }))).children("Cancel"),
           Button(h, { variant: "destructive", props: { disabled: opts.busy } }).on("click", () => opts.onConfirm).children(opts.action),
         ),

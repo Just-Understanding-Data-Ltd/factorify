@@ -89,8 +89,8 @@ export const SchedulesPage = Html.component({
     form: Schema.NullOr(Schema.Struct({ saved: Schema.NullOr(ScheduleSchema), timing: TimingChoiceSchema })),
     /** The schedule whose menu is open. */
     menu: Schema.NullOr(Schema.String),
-    /** The one that somebody is asked about before it is deleted. */
-    deleting: Schema.NullOr(ScheduleSchema),
+    /** The one that somebody is asked about before it is deleted, and why it was not when they said so. */
+    deleting: Schema.NullOr(Schema.Struct({ schedule: ScheduleSchema, refusal: Schema.NullOr(Schema.String) })),
     /** Those that something is being done with. */
     busy: Schema.Array(Schema.String),
   }),
@@ -126,16 +126,24 @@ export const SchedulesPage = Html.component({
         doing(scheduleId).run(UpdateScheduleCommand.make({ scheduleId, status: on ? "active" : "paused" }).pipe(endsFor(scheduleId)(() => Message.Done({ scheduleId, toast: null })))),
       RanNow: ({ schedule: { id, name } }) =>
         doing(id).run(TriggerScheduleCommand.make({ scheduleId: id }).pipe(endsFor(id)((outcome) => Message.Done({ scheduleId: id, toast: scheduleTriggerToast(name, outcome) })))),
-      AskedToDelete: ({ schedule }) => $.evolve({ menu: null, deleting: schedule }),
+      AskedToDelete: ({ schedule }) => $.evolve({ menu: null, deleting: { schedule, refusal: null } }),
       KeptIt: () => $.evolve({ deleting: null }),
-      Deleted: ({ schedule: { id, name } }) =>
-        doing(id).run(DeleteScheduleCommand.make({ scheduleId: id }).pipe(endsFor(id)(() => Message.Done({ scheduleId: id, toast: { tone: "success", message: `Deleted "${name}"` } })))),
+      Deleted: ({ schedule }) => {
+        const { id, name } = schedule;
+        return doing(id).evolve({ deleting: { schedule, refusal: null } })
+          .run(DeleteScheduleCommand.make({ scheduleId: id }).pipe(endsFor(id)(() => Message.Done({ scheduleId: id, toast: { tone: "success", message: `Deleted "${name}"` } }))));
+      },
       Done: ({ scheduleId, toast: said }) => {
-        const next = $.evolve({ ...done(scheduleId), ...($.model.deleting?.id === scheduleId ? { deleting: null } : {}) });
+        const next = $.evolve({ ...done(scheduleId), ...($.model.deleting?.schedule.id === scheduleId ? { deleting: null } : {}) });
         return said === null ? next : next.send(ToastProvider, toast[said.tone]({ id: "schedule-done", title: said.message }));
       },
-      Failed: ({ scheduleId, why }) =>
-        $.send(ToastProvider, toast.error({ id: "schedule-error", title: "That did not work", description: why })).evolve(done(scheduleId)),
+      Failed: ({ scheduleId, why }) => {
+        const { deleting } = $.model;
+        // Nothing else can be done with one while it is asked whether to delete it.
+        return deleting?.schedule.id === scheduleId
+          ? $.evolve({ ...done(scheduleId), deleting: { ...deleting, refusal: `It was not deleted. ${why}` } })
+          : $.send(ToastProvider, toast.error({ id: "schedule-error", title: "That did not work", description: why })).evolve(done(scheduleId));
+      },
     });
   },
   view: (h, { now, form, menu, deleting, busy }) => {
@@ -183,12 +191,13 @@ export const SchedulesPage = Html.component({
       deleting === null
         ? null
         : AlertDialog(h, {
-            title: `Delete "${deleting.name}"?`,
-            text: whatStays(deleting),
+            title: `Delete "${deleting.schedule.name}"?`,
+            text: whatStays(deleting.schedule),
             action: "Delete",
-            busy: busy.includes(deleting.id),
-            returnTo: busy.includes(deleting.id) ? NEW_SCHEDULE : actionsId(deleting.id),
-            onConfirm: Message.Deleted({ schedule: deleting }),
+            busy: busy.includes(deleting.schedule.id),
+            refusal: deleting.refusal,
+            returnTo: busy.includes(deleting.schedule.id) ? NEW_SCHEDULE : actionsId(deleting.schedule.id),
+            onConfirm: Message.Deleted({ schedule: deleting.schedule }),
             onCancel: Message.KeptIt(),
           }),
     );
