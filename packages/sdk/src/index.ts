@@ -1,9 +1,12 @@
 export { type GeneratedMedia, GeneratedMediaSchema } from "@factorify/media-core";
 export type { ReasoningLevel } from "@factorify/provider-core/model";
 export { Agent, agent, type AgentAnswer, type AgentOptions, type AgentQuestion, type Answered, type AnswerSchema, askAgent } from "./agent";
+export type { Setting, Settings } from "./arm-settings";
+export { type AnyFactory, type ArmConfig, defineFactory, type Factory, type FactoryDefinition, type OutputType } from "./factory";
 export type { Improve, LearnFrom, RewardFormula, RewardTerm } from "./factory-settings";
 export { StepFailed } from "./failure";
 export * from "./journal";
+export { FileOf, TextOf } from "./output";
 export * from "./plugin";
 export {
   type AgentChoice,
@@ -18,8 +21,8 @@ export {
   type ReviewValue,
   type WorkflowRef,
 } from "./protocol";
-export type { GivenCriteria, RubricCriterion } from "./rubric";
-export { type RunInfo, StepContext, type WorkflowRun } from "./runtime";
+export type { Criteria, Criterion, GivenCriteria, RubricCriterion } from "./rubric";
+export { type Run, type RunInfo, StepContext, type WorkflowRun } from "./runtime";
 export { AgentSettings, type WrittenSettings } from "./settings";
 export {
   command,

@@ -355,7 +355,7 @@ describe("types", () => {
     expectTypeOf<Takes<Workflow, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<Date>]>>().toEqualTypeOf<true>();
     expectTypeOf<Takes<Workflow, [string, Input, () => Effect.Effect<Date>]>>().toEqualTypeOf<false>();
     expectTypeOf<Takes<Workflow, [string, Input, () => Effect.Effect<{ run: () => number }>]>>().toEqualTypeOf<false>();
-    type WorkflowToDate = typeof workflow<typeof input, typeof input, Date, Date, never>;
+    type WorkflowToDate = typeof workflow<typeof input, typeof input, never, Date, Date>;
     expectTypeOf<Takes<WorkflowToDate, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<Date>]>>().toEqualTypeOf<true>();
     expectTypeOf<Takes<WorkflowToDate, [string, Input & { output: typeof Schema.Date }, () => Effect.Effect<string>]>>().toEqualTypeOf<false>();
   });

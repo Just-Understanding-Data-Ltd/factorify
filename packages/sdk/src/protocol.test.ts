@@ -1,5 +1,11 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { passesByRule, turnedDown } from "./protocol";
+import { OpenRunSchema, passesByRule, turnedDown } from "./protocol";
+
+it("reads a run that an older control plane gives, which does not say which arm it is", () => {
+  const older = { workflow: { name: "article", version: 1 }, title: "Tides", input: {}, arm: { tone: "dry" }, passMark: 80, finished: [] };
+  expect(Schema.decodeUnknownSync(OpenRunSchema)(older)).toEqual(older);
+});
 
 const scored = (score: number, blockers = 0) => ({ score, blockers });
 

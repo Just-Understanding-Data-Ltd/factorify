@@ -58,6 +58,8 @@ export interface MemoryRunOptions {
   readonly runId?: string;
   readonly title?: string;
   readonly arm?: Schema.JsonObject;
+  /** What the arm is called when it does not fit the workflow. */
+  readonly armId?: string;
   readonly rubric?: string;
   readonly passMark?: number;
   /** Who approves the work: a person by default, as in `defineFactory`. */
@@ -265,6 +267,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
           title: options.title ?? "Test run",
           input: options.input,
           arm: options.arm ?? {},
+          armId: options.armId,
           rubric: options.rubric,
           passMark,
           finished: inOrder().flatMap(({ name, kind, outcome }) => (outcome ? [{ name, kind, outcome }] : [])),

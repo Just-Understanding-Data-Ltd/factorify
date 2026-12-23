@@ -1,0 +1,72 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, expect, it } from "vitest";
+
+const root = join(import.meta.dirname, "../../..");
+const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin/tsc");
+
+const SETUP = `import { Effect, Schema } from "effect";
+import { Agent, type Criteria, defineFactory, runChild, workflow } from "../../src/index";
+const [Writer, Critic] = [Agent("writer"), Agent("critic")];
+const settings = { tone: Schema.Literals(["direct", "dry"]), words: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))) };
+const input = Schema.Struct({ audience: Schema.optionalKey(Schema.String) });
+export const article = workflow("article", { version: 1, input, agents: [Writer, Critic], settings }, (_, run) => Effect.succeed(run.settings.tone));
+const criteria = { length: { label: "300 words at most", blocker: true }, links: { label: "Every link works" } } satisfies Criteria;
+export const editorial = defineFactory({ workflow: article, rubric: { passMark: 85, criteria }, arms: { direct: { settings: { tone: "direct" } }, dry: { settings: { tone: "dry" } } } });
+const [title, workflow_] = ["A", { workflow: article }];
+`;
+const TONES = '{ readonly tone: "direct" | "dry"; readonly words?: number; }';
+
+/** Slips that an agent makes, and what the compiler has to say of each: which key is wrong, and which there are. */
+const SLIPS = {
+  "a setting that the workflow does not have": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tonne: "dry" } } } });', `'tonne' does not exist in type '${TONES}'. Did you mean to write 'tone'?`],
+  "a value that the setting does not have": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "bold" } } } });', `Type '"bold"' is not assignable to type '"direct" | "dry"'`],
+  "a setting without a default that is left out": ["defineFactory({ ...workflow_, arms: { dry: { settings: { words: 3 } } } });", `Property 'tone' is missing in type '{ words: number; }' but required in type '${TONES}'`],
+  "no settings at all": ['defineFactory({ ...workflow_, arms: { dry: { model: "small" } } });', `Property 'settings' is missing in type '{ model: string; }' but required in type`],
+  "an agent that the workflow does not have": [
+    'defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" }, agents: { wirter: { model: "small" } } } } });',
+    "'wirter' does not exist in type '{ readonly critic?: WrittenSettings; readonly writer?: WrittenSettings; }'. Did you mean to write 'writer'?",
+  ],
+  "an agent to improve that the workflow does not have": [
+    'defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, improve: { agents: ["editor"] } });',
+    `Type '"editor"' is not assignable to type '"critic" | "writer"'`,
+  ],
+  "a setting that is called what an arm calls something else": ['workflow("a", { version: 1, input, settings: { model: Schema.String } }, () => Effect.void);', `"model means something else in an arm: give this setting another name"`],
+  "a setting that the code reads and nobody declared": ['workflow("a", { version: 1, input, settings }, (_, run) => Effect.succeed(run.settings.tonne));', `Property 'tonne' does not exist on type '{ readonly tone: "direct" | "dry"; readonly words: number; }'. Did you mean 'tone'?`],
+  "an arm of a child run that its factory does not have": ['export const a = runChild("a", editorial, { title, input: {}, arm: "drry" });', `Type '"drry"' is not assignable to type '"direct" | "dry" | undefined'. Did you mean '"dry"'?`],
+  "an input that a child run does not take": ['export const b = runChild("b", editorial, { title, input: { audiense: "anglers" } });', "'audiense' does not exist in type '{ readonly audience?: string; }'. Did you mean to write 'audience'?"],
+  "a child's workflow without its factory": ['export const c = runChild("c", article, { title, input: {} });', "Property 'factoryId' is missing in type"],
+  "somebody who does not approve": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, approval: "never" });', `Type '"never"' is not assignable to type '"afterwards" | "auto" | "person" | { readonly from: number; }'`],
+  "what a criterion does not say": ['defineFactory({ ...workflow_, arms: { dry: { settings: { tone: "dry" } } }, rubric: { passMark: 85, criteria: { facts: { label: "True", hardBlocker: true } } } });', "'hardBlocker' does not exist in type 'Criterion'"],
+} as const;
+
+let folder: string;
+beforeAll(() => {
+  // In the package, so that the compiler finds what it imports.
+  const modules = join(import.meta.dirname, "../node_modules");
+  mkdirSync(modules, { recursive: true });
+  folder = mkdtempSync(join(modules, ".type-errors-"));
+});
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+it("say what is wrong with a factory where it is wrong, and what there is", () => {
+  const slips = Object.entries(SLIPS);
+  writeFileSync(join(folder, "tsconfig.json"), JSON.stringify({ extends: join(root, "tsconfig.json"), compilerOptions: { types: [], noEmit: false, declaration: true, emitDeclarationOnly: true, outDir: "out", rootDir: root }, include: ["slips.ts"], exclude: [] }));
+  writeFileSync(join(folder, "slips.ts"), SETUP + slips.map(([, [code]]) => code).join("\n"));
+  const { stdout } = spawnSync(process.execPath, [tsc, "--project", folder, "--pretty", "false"], { cwd: folder, encoding: "utf8" });
+  // Each error begins a line with its place, and what belongs to it is indented.
+  const errors = stdout.split(/^(?=\S)/m);
+  const first = SETUP.split("\n").length;
+  expect(errors.filter((error) => !error.startsWith("slips.ts(")), "errors of the SDK itself").toEqual([]);
+  const missed = slips.flatMap(([slip, [, says]], index) => {
+    const said = errors.filter((error) => error.startsWith(`slips.ts(${first + index},`)).join("") || "nothing";
+    return said.includes(says) ? [] : [`For ${slip} it must say:\n${says}\nIt says:\n${said}`];
+  });
+  expect(missed.join("\n")).toBe("");
+  // The types themselves are short enough to read where an editor shows them.
+  const types = readFileSync(join(folder, "out", folder.slice(root.length), "slips.d.ts"), "utf8").replace(/\s+/g, " ").replace(/import\("[^"]+"\)\./g, "");
+  expect(types).toContain(`article: Workflow<{ readonly audience?: string; }, Schema.Json, ${TONES}, "critic" | "writer">;`);
+  expect(types).toContain('editorial: Factory<{ readonly audience?: string; }, Schema.Json, "direct" | "dry">;');
+});

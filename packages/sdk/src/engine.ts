@@ -33,7 +33,7 @@ const valueOf = (step: string, outcome: EntryOutcome): Effect.Effect<Schema.Json
 /** Call the workflow, and answer once it ended or can go no further. By then everything it started has stopped. */
 const callOnce = (workflow: AnyWorkflow, open: OpenRun, machine: Machine): Effect.Effect<Ended | Stop, JournalError> => {
   const { runId } = machine.journal;
-  const info: RunInfo = { runId, title: open.title, arm: open.arm, rubric: open.rubric, passMark: open.passMark };
+  const info: RunInfo = { runId, title: open.title, arm: open.arm, armId: open.armId, rubric: open.rubric, passMark: open.passMark };
   const definition = EffectWorkflow.make(workflow.name, { payload: {}, idempotencyKey: () => runId });
   return Effect.acquireUseRelease(
     Effect.sync(() => ({

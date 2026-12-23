@@ -169,6 +169,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         title: run.title,
         input: runInput(run.manifest_json),
         arm: madeWith(run.manifest_json).settings,
+        armId: run.arm_id,
         ...(run.criteria_json === null ? {} : { rubric: run.criteria_json }),
         passMark: run.pass_threshold,
         finished: finishedEntries(liveEntries(orm, run.runId)).map(({ row, outcome }) => ({ name: row.activity_name, kind: row.kind, outcome })),

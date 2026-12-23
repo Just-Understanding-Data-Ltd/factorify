@@ -4,6 +4,14 @@ import { MEDIA_TYPE } from "./file-types";
 import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
 import { AgentSchema } from "./settings";
 
+/** An id or a key as people read it: `short-article` is "Short article". */
+export const inWords = (id: string): string =>
+  id
+    .replace(/([A-Z])/g, " $1")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/^./, (letter) => letter.toUpperCase());
+
 const Share = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
 
 /** The metric that is the run's own score, 0 to 100: recording it scores the run, whether or not a step did. */

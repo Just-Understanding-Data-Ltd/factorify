@@ -1,0 +1,261 @@
+/** A factory: a workflow, what its work is judged by, and the ways of doing it that are tried. Checked against the workflow, with everything filled in that it leaves out. */
+import type { ReasoningLevel } from "@factorify/provider-core/model";
+import { Schema } from "effect";
+import type { Agent } from "./agent";
+import { type ApprovalMode, type ArmStatus, type Improve, inWords, type RewardFormula } from "./factory-settings";
+import type { CommonFileType } from "./file-types";
+import { typesNamedBy } from "./output";
+import type { ReviewSettings } from "./protocol";
+import type { Criteria, Criterion, RubricCriterion } from "./rubric";
+import type { WrittenSettings } from "./settings";
+import type { AnyWorkflow, Workflow } from "./workflow";
+
+interface ArmItself {
+  /** What its runs are counted under: `<factory id>-<its name>` by default. Runs of before stay with the id they had. */
+  readonly id?: string;
+  /** "active", the default, is tried by new runs. A "candidate" waits for a person to make it active, and a "retired" one is not tried any more. */
+  readonly status?: ArmStatus;
+  /** The provider, by its id, of agents that name none. "claude" by default. */
+  readonly provider?: string;
+  /** The model of agents that name none. The provider's own by default. */
+  readonly model?: string;
+  /** How much agents think that do not say so themselves. */
+  readonly reasoning?: ReasoningLevel;
+}
+interface SetsAgents<AgentName extends string> {
+  /** What it changes of the workflow's agents: `{ writer: { reasoning: "low" } }`. The rest of each agent stays as it is. */
+  readonly agents?: { readonly [Name in AgentName]?: WrittenSettings };
+}
+interface SetsSettings<S> {
+  /** Its values for the workflow's `settings`. Those that have a default can be left out. */
+  readonly settings: S;
+}
+/** Nothing where the workflow has none, so that a setting or an agent it lacks is an error. */
+type SetsAgentsOf<AgentName extends string> = [AgentName] extends [never] ? Record<never, never> : SetsAgents<AgentName>;
+type SetsSettingsOf<S> = [keyof S] extends [never] ? Record<never, never> : Record<never, never> extends S ? Partial<SetsSettings<S>> : SetsSettings<S>;
+
+/**
+ * What a factory makes, as a media type. An editor suggests the common ones; any other `kind/format` will do too.
+ * It names the file that a workflow's text is kept in.
+ */
+export type OutputType = CommonFileType | "image/carousel" | "web/bundle" | (`${string}/${string}` & Record<never, never>);
+
+/** Only listed agents: without a list, `never`, no name will do. */
+type ReplacedAgents<Name extends string> = [Name] extends [never] ? { readonly [name: string]: never } : { readonly [N in Name]?: WrittenSettings };
+
+/** An arm's settings as they are stored, all beside each other: the ones named here change its agents, and the rest are the workflow's own. */
+export interface ArmConfig<Name extends string = string> {
+  /** The provider instance for agents that name none, "claude" by default, and its model and reasoning. */
+  readonly provider?: string;
+  readonly model?: string;
+  readonly reasoning?: ReasoningLevel;
+  /** Changes what these agents are set to: `{ writer: { reasoning: "low" } }`. */
+  readonly agents?: ReplacedAgents<Name>;
+  readonly [setting: string]: Schema.Json | ReplacedAgents<Name>;
+}
+/** An arm in the old form, in a list. */
+interface ListedArm<ArmName extends string, AgentName extends string> {
+  readonly slug: ArmName;
+  readonly id?: string;
+  readonly status?: ArmStatus;
+  readonly config: ArmConfig<AgentName>;
+}
+
+interface Rubric {
+  /** `<factory id>-rubric` by default. Two factories may give the same rubric, under one id. */
+  readonly id?: string;
+  /** `<factory name> rubric` by default. */
+  readonly name?: string;
+  readonly version?: string;
+  /** The score, 0 to 100, from which work passes. */
+  readonly passMark: number;
+  /**
+   * What the score is made of, each under its id. Only a judge that goes by criterion reads them: leave them out when
+   * the judge gives one score for the whole work, because nothing would check them.
+   */
+  readonly criteria?: Criteria | ReadonlyArray<RubricCriterion>;
+}
+
+/** What the old form said here, and the workflow or another field says now. It still counts where it is given. */
+interface OldFields<AgentName extends string> {
+  /** @deprecated The workflow says it, in its own `output`: `TextOf("text/csv")`. */
+  readonly outputType?: OutputType;
+  /** @deprecated The workflow lists its `agents`. */
+  readonly agents?: ReadonlyArray<Agent<AgentName>>;
+  /** @deprecated Say it as `approval`. */
+  readonly approvalMode?: ApprovalMode;
+  /** @deprecated Say it as `approval: { from: 90 }`. */
+  readonly autoApproveMinScore?: number;
+}
+
+interface FactoryItself<I, O, S extends object, AgentName extends string> extends OldFields<AgentName> {
+  /** Carries out its runs. It says what a run takes, what comes out, which agents it asks and what an arm may set. */
+  readonly workflow: Workflow<I, O, S, AgentName>;
+  /** Versions of the workflow that runs under way were made with. Workers go on carrying them out; new runs use `workflow`. Remove one when its runs have all ended. */
+  readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
+  /**
+   * What its runs, arms, schedules, webhooks and the page `review/<id>.ts` belong to. The workflow's name by default, so
+   * only a second factory for the same workflow needs one. When it changes, all of these are left with the old id.
+   */
+  readonly id?: string;
+  /** What people read. The id in words by default: `short-article` is "Short article". */
+  readonly name?: string;
+  /** Kept with every run, to tell results of before a change from those after it. "1.0.0" by default. */
+  readonly version?: string;
+  /**
+   * Who approves its work. "person", the default: every review waits for one. "auto": a review passes by itself unless the
+   * last verdict turned the work down, or with `{ from: 90 }` from that score on, and waits otherwise. "afterwards": no
+   * review waits and no verdict fails a run, and a person approves or rejects each result once it is there. Whoever runs
+   * the factory can choose another one in the workbench.
+   */
+  readonly approval?: "person" | "auto" | "afterwards" | { readonly from: number };
+  /** What its work is judged by. Without it, work passes from a score of 85. */
+  readonly rubric?: Rubric;
+  /** What a finished run earns its arm. By default its score, or everything when nothing scored it. */
+  readonly reward?: RewardFormula;
+  /** Lets Factorify propose better instructions for these agents, as arms that wait for a person to make them active. Nothing is proposed without it. */
+  readonly improve?: Omit<Improve, "agents"> & { readonly agents: ReadonlyArray<NoInfer<AgentName>> };
+  /** Settings of its review page, which people can change in the workbench. The page itself, when it has one of its own, is `review/<id>.ts`. */
+  readonly review?: Partial<ReviewSettings>;
+}
+interface HasArms<S, AgentName extends string, ArmName extends string> {
+  /**
+   * The ways of doing the work that are tried, by their names. More runs go to the arms that do better. Without any
+   * named here there is one, "baseline", that changes nothing. An arm that is stored keeps its settings, because results
+   * were counted for them: to change them, name another arm.
+   */
+  readonly arms:
+    | { readonly [Name in ArmName]: ArmItself & SetsAgentsOf<NoInfer<AgentName>> & SetsSettingsOf<NoInfer<S>> }
+    | ReadonlyArray<ListedArm<ArmName, NoInfer<AgentName>>>;
+}
+/** What `defineFactory` takes. Its arms can be left out when the workflow has no setting without a default. */
+export type FactoryDefinition<I, O, S extends object, AgentName extends string, ArmName extends string> = FactoryItself<I, O, S, AgentName> &
+  (Record<never, never> extends S ? Partial<HasArms<S, AgentName, ArmName>> : HasArms<S, AgentName, ArmName>);
+
+/** A factory with nothing left out. `definePlugin` also takes one that is written like this by hand, as factories were before `defineFactory` filled them in. */
+export interface AnyFactory {
+  readonly id: string;
+  readonly name: string;
+  readonly version?: string;
+  readonly outputType: OutputType;
+  readonly workflow: AnyWorkflow;
+  readonly agents?: ReadonlyArray<Agent>;
+  readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
+  readonly rubric: Omit<Rubric, "criteria"> & { readonly criteria: ReadonlyArray<RubricCriterion> };
+  readonly arms: ReadonlyArray<ListedArm<string, string>>;
+  readonly approvalMode?: ApprovalMode;
+  readonly autoApproveMinScore?: number;
+  readonly reward?: RewardFormula;
+  readonly improve?: Improve;
+  readonly review?: Partial<ReviewSettings>;
+}
+/** A factory, known by what a run of it takes, what it answers with, and its arms. `runChild`, `testFactory` and `definePlugin` take it. */
+export interface Factory<Input, Output, ArmName extends string> extends AnyFactory {
+  readonly version: string;
+  readonly workflow: Workflow<Input, Output>;
+  readonly agents: ReadonlyArray<Agent>;
+  readonly rubric: Required<AnyFactory["rubric"]>;
+  readonly arms: ReadonlyArray<Required<Omit<ListedArm<string, string>, "config">> & { readonly config: Schema.JsonObject }>;
+  readonly approvalMode: ApprovalMode;
+  /** For the type checker alone: the names of its arms. */
+  readonly "~arms"?: ArmName;
+}
+
+const FIRST_VERSION = "1.0.0";
+/** The score from which work passes when no rubric says so, in the control plane too. */
+const DEFAULT_PASS_MARK = 85;
+const APPROVAL = { person: "needs_human_approve", auto: "auto_approve", afterwards: "review_after" } as const;
+
+interface GivenArm extends ArmItself {
+  readonly settings?: object;
+  readonly agents?: object;
+}
+type GivenArms = { readonly [name: string]: GivenArm } | AnyFactory["arms"];
+/** Either form, once its types have been checked. */
+interface Given extends OldFields<string>, Pick<FactoryItself<never, never, never, string>, "id" | "name" | "version" | "approval" | "rubric" | "previousWorkflows" | "reward" | "review"> {
+  readonly improve?: Improve;
+  readonly arms?: GivenArms;
+}
+
+const isOutputType = Schema.is(Schema.TemplateLiteral([Schema.String, "/", Schema.String]));
+const readConfig = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
+
+/** An arm's settings all beside each other, as they are stored. */
+const flat = ({ id: _id, status: _status, settings, ...agents }: GivenArm) => ({ ...agents, ...settings });
+
+const armsOf = (factoryId: string, arms: GivenArms) =>
+  Object.entries<GivenArm | AnyFactory["arms"][number]>(arms).map(([name, arm]) => {
+    const { slug, id = `${factoryId}-${slug}`, status = "active", config } = "slug" in arm ? arm : { ...arm, slug: name, config: flat(arm) };
+    return { slug, id, status, config: readConfig(JSON.stringify(config)) };
+  });
+
+const criteriaOf = (criteria: Criteria | ReadonlyArray<RubricCriterion>): ReadonlyArray<RubricCriterion> =>
+  Object.entries<Criterion | RubricCriterion>(criteria).map(([id, given]) =>
+    "hardBlocker" in given ? given : { id, label: given.label, weight: given.weight ?? 1, hardBlocker: given.blocker ?? false },
+  );
+
+const approvalOf = ({ approval = "person", approvalMode, autoApproveMinScore }: Given) => {
+  const [mode, minScore] = typeof approval === "string" ? [APPROVAL[approval]] : [APPROVAL.auto, approval.from];
+  const from = autoApproveMinScore ?? minScore;
+  return { approvalMode: approvalMode ?? mode, ...(from === undefined ? {} : { autoApproveMinScore: from }) };
+};
+
+/** The type that a workflow's output names: of its text, which needs a file to be kept in, or else of its file. */
+const outputTypeOf = ({ schemas }: AnyWorkflow): OutputType | undefined => {
+  const output = schemas?.().output;
+  const { text = [], files = [] } = output ? typesNamedBy(output) : {};
+  return [...text, ...files].find(isOutputType);
+};
+
+/** Fill in what a factory leaves out. One that is complete stays as it is. */
+export const complete = <W extends AnyWorkflow>({ workflow, ...given }: Given & { readonly workflow: W }) => {
+  const { id = workflow.name, name = inWords(id), version = FIRST_VERSION, rubric = { passMark: DEFAULT_PASS_MARK }, arms = { baseline: {} } } = given;
+  // The factory's own list says more of an agent that both name.
+  const agents = new Map([...(workflow.agents ?? []), ...(given.agents ?? [])].map((agent) => [agent.name, agent]));
+  return {
+    id,
+    name,
+    version,
+    workflow,
+    previousWorkflows: given.previousWorkflows ?? [],
+    outputType: given.outputType ?? outputTypeOf(workflow) ?? "text/markdown",
+    agents: [...agents.values()],
+    rubric: {
+      id: rubric.id ?? `${id}-rubric`,
+      name: rubric.name ?? `${name} rubric`,
+      version: rubric.version ?? FIRST_VERSION,
+      passMark: rubric.passMark,
+      criteria: criteriaOf(rubric.criteria ?? {}),
+    },
+    arms: armsOf(id, arms),
+    ...approvalOf(given),
+    ...(given.reward ? { reward: given.reward } : {}),
+    ...(given.improve ? { improve: given.improve } : {}),
+    ...(given.review ? { review: given.review } : {}),
+  };
+};
+
+/**
+ * Define a factory: a workflow, what its work is judged by, and the ways of doing it that are tried.
+ *
+ * ```ts
+ * export const editorial = defineFactory({
+ *   workflow: article, // workflow("article", { version: 1, input, agents: [Writer, Critic], settings: { tone } }, ...)
+ *   rubric: {
+ *     passMark: 85,
+ *     criteria: { true: { label: "Every fact is true", weight: 3, blocker: true }, clear: { label: "Easy to follow" } },
+ *   },
+ *   arms: {
+ *     direct: { settings: { tone: "direct" } },
+ *     dry: { settings: { tone: "dry" }, agents: { writer: { reasoning: "high" } } },
+ *   },
+ * });
+ * ```
+ *
+ * The workflow says what only its code can know: what a run takes and answers, its agents, and the settings that an arm
+ * may vary. The types hold the factory to that. A test takes the factory with `testFactory`, another workflow runs it
+ * with `runChild`, and `definePlugin` puts it into a vertical.
+ */
+export const defineFactory = <I, O, S extends object, const AgentName extends string, const ArmName extends string = "baseline">(
+  factory: FactoryDefinition<I, O, S, AgentName, ArmName>,
+): Factory<I, O, ArmName> => complete(factory);

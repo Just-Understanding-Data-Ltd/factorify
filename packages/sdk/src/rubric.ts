@@ -3,6 +3,18 @@ import { Effect, Schema } from "effect";
 import { StepError } from "./journal";
 import { type CriterionResult, passes } from "./protocol";
 
+/** What a criterion says, under the id it has in `criteria`. */
+export interface Criterion {
+  /** What must be true of the work. The judge and people read it. */
+  readonly label: string;
+  /** How much its score counts beside the others. 1 by default. */
+  readonly weight?: number;
+  /** Failing it fails the work, whatever the score. False by default. */
+  readonly blocker?: boolean;
+}
+/** Criteria by their ids. */
+export type Criteria = { readonly [id: string]: Criterion };
+
 const RubricCriterionSchema = Schema.Struct({
   id: Schema.NonEmptyString,
   label: Schema.String,

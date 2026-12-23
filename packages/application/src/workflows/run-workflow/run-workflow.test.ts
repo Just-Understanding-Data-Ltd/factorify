@@ -26,6 +26,7 @@ describe("opening a run", () => {
       title: "r1",
       input: { topic: "tides" },
       arm: { tone: "dry" },
+      armId: "arm-1",
       rubric: '["clear"]',
       passMark: 80,
       finished: [],

@@ -1,5 +1,6 @@
 import { ARM_MARKS } from "@domains/bandit-arms/api";
 import { REASONING_LEVELS } from "@factorify/provider-core/model";
+import { inWords } from "@factorify/sdk/factory-settings";
 import { Option, Schema } from "effect";
 
 export const FactoryPayloadFieldSchema = Schema.Struct({
@@ -21,13 +22,6 @@ const AGENT_FIELDS: ReadonlyArray<FactoryPayloadField> = [
   { key: "reasoning", label: "Reasoning Effort", type: "enum", options: REASONING_LEVELS },
 ];
 
-const humanizeKey = (key: string): string =>
-  key
-    .replace(/([A-Z])/g, " $1")
-    .replace(/[_-]+/g, " ")
-    .replace(/^./, (c) => c.toUpperCase())
-    .trim();
-
 /** What a new arm of a factory can set: the settings for its agents, and every text, number or yes/no that its arms have already. */
 export const inferPayloadFields = (armConfigsJson: ReadonlyArray<string>): ReadonlyArray<FactoryPayloadField> => {
   const byKey = new Map(AGENT_FIELDS.map((field) => [field.key, field]));
@@ -36,7 +30,7 @@ export const inferPayloadFields = (armConfigsJson: ReadonlyArray<string>): Reado
     for (const [key, value] of Object.entries(Option.getOrElse(decodeArmConfig(configJson), () => ({})))) {
       if (ARM_MARKS.has(key) || byKey.has(key) || typeof value === "object") continue;
       const type = typeof value === "string" ? "string" : typeof value === "number" ? "number" : "boolean";
-      byKey.set(key, { key, label: humanizeKey(key), type, defaultValue: value });
+      byKey.set(key, { key, label: inWords(key), type, defaultValue: value });
     }
   }
   return [...byKey.values()];

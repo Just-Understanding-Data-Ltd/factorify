@@ -8,12 +8,20 @@ import type { Feedback, PublishedRef, Wait } from "./protocol";
 export interface RunInfo {
   readonly runId: string;
   readonly title: string;
-  /** The settings of the arm this run tries. */
+  /** Everything the arm this run tries is set to, as it is stored. A workflow that declares its `settings` reads them from `run.settings`. */
   readonly arm: Schema.JsonObject;
+  /** The id of that arm, when the control plane says it. */
+  readonly armId: string | undefined;
   /** The factory's criteria as they stood when the run was created, as JSON text. */
   readonly rubric: string | undefined;
   /** The score from which a verdict passes, as it stood when the run was created. */
   readonly passMark: number;
+}
+
+/** A run as the code of its workflow is given it. */
+export interface Run<Settings> extends RunInfo {
+  /** What its arm sets of the workflow's `settings`, checked, and with the defaults of the rest. */
+  readonly settings: Settings;
 }
 
 /** What a step's handler may use while it runs. */

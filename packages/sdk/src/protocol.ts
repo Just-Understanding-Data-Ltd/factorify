@@ -232,6 +232,8 @@ export const OpenRunSchema = Schema.Struct({
   title: Schema.String,
   input: Schema.Json,
   arm: Schema.JsonObject,
+  /** The id of that arm, or "default" for a run that has none. An older control plane leaves it out. */
+  armId: Schema.optional(Schema.String),
   /** The rubric's criteria, as the JSON text its factory gave. */
   rubric: Schema.optional(Schema.String),
   passMark: Schema.Finite,

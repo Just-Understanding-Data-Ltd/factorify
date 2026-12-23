@@ -1,86 +1,17 @@
 /** A vertical: the factories a deployment adds, each with its workflow, rubric and arms in one place. */
-import type { ReasoningLevel } from "@factorify/provider-core/model";
-import type { Schema } from "effect";
-import type { Agent } from "./agent";
-import type { ApprovalMode, ArmStatus, FactorifyVerticalPlugin, Improve, RewardFormula, VerticalFactorySpec } from "./factory-settings";
-import type { CommonFileType } from "./file-types";
-import type { ReviewSettings } from "./protocol";
-import type { RubricCriterion } from "./rubric";
-import type { AgentSchema, WrittenSettings } from "./settings";
+import { type AnyFactory, complete, type OutputType } from "./factory";
+import { type FactorifyVerticalPlugin, inWords, type VerticalFactorySpec } from "./factory-settings";
+import type { AgentSchema } from "./settings";
 import type { AnyWorkflow } from "./workflow";
 
-/**
- * What a factory makes, as a media type. An editor suggests the common ones; any other `kind/format` will do too.
- * It names the file that a workflow's text is kept in, and picks the settings that are offered for an arm.
- */
-export type OutputType = CommonFileType | "image/carousel" | "web/bundle" | (`${string}/${string}` & Record<never, never>);
-
-/** Only listed agents: without a list, `never`, no name will do. */
-type ReplacedAgents<Name extends string> = [Name] extends [never] ? { readonly [name: string]: never } : { readonly [N in Name]?: WrittenSettings };
-
-/** An arm's settings. The workflow reads its own as `run.arm`; the ones named here change its agents. */
-export interface ArmConfig<Name extends string = string> {
-  /** The provider instance for agents that name none, "claude" by default, and its model and reasoning. */
-  readonly provider?: string;
-  readonly model?: string;
-  readonly reasoning?: ReasoningLevel;
-  /** Changes what these agents are set to: `{ writer: { reasoning: "low" } }`. */
-  readonly agents?: ReplacedAgents<Name>;
-  readonly [setting: string]: Schema.Json | ReplacedAgents<Name>;
-}
-
-export interface FactoryDefinition<Name extends string = string> {
-  readonly id: string;
-  readonly name: string;
-  readonly outputType: OutputType;
-  readonly workflow: AnyWorkflow;
-  /** The workflow's named agents. Arms can change these and no others. */
-  readonly agents?: ReadonlyArray<Agent<Name>>;
-  /**
-   * Versions that runs under way were made with. Workers keep carrying them out; new runs use `workflow`.
-   * Remove one when its runs have all ended.
-   */
-  readonly previousWorkflows?: ReadonlyArray<AnyWorkflow>;
-  readonly rubric: {
-    /** `<factory id>-rubric` by default. Two factories may give the same rubric. */
-    readonly id?: string;
-    /** `<factory name> rubric` by default. */
-    readonly name?: string;
-    readonly version?: string;
-    /** The score, 0 to 100, from which work passes. */
-    readonly passMark: number;
-    readonly criteria: ReadonlyArray<RubricCriterion>;
-  };
-  /** The settings the bandit chooses between; `run.arm` is the chosen one's `config`. */
-  readonly arms: ReadonlyArray<{
-    readonly slug: string;
-    /** `<factory id>-<slug>` by default. */
-    readonly id?: string;
-    readonly status?: ArmStatus;
-    readonly config: ArmConfig<NoInfer<Name>>;
-  }>;
-  readonly version?: string;
-  /**
-   * Whether reviews wait for a person (the default), pass by themselves unless a verdict turned the work down
-   * ("auto_approve"), or never hold a run ("review_after"): then every run goes on to its end, whatever it scored,
-   * and a person approves or rejects what came out. Whoever runs the factory can choose another one in the workbench.
-   */
-  readonly approvalMode?: ApprovalMode;
-  /** The score a review needs to pass by itself under "auto_approve". Without it, a verdict needs the rubric's pass mark, and work without one passes. */
-  readonly autoApproveMinScore?: number;
-  /** What a finished run earns its arm. By default its score, or everything when nothing scored it. */
-  readonly reward?: RewardFormula;
-  /** Lets Factorify propose better instructions for these agents, as arms that wait for you to make them active. */
-  readonly improve?: Omit<Improve, "agents"> & { readonly agents: ReadonlyArray<NoInfer<Name>> };
-  /** Settings of the factory's review page. The page itself, when it has one of its own, is the vertical's `review/<factory id>.ts`. */
-  readonly review?: Partial<ReviewSettings>;
-}
-
 export interface PluginDefinition {
+  /** Which factories are this vertical's. Keep it: factories are stored with it. */
   readonly id: string;
-  readonly name: string;
+  /** What people read. The id in words by default. */
+  readonly name?: string;
   readonly version?: string;
-  readonly factories: ReadonlyArray<FactoryDefinition>;
+  /** Its factories, each made with `defineFactory`. */
+  readonly factories: ReadonlyArray<AnyFactory>;
 }
 
 /** What `definePlugin` makes: the shape the control plane and the worker load. */
@@ -96,55 +27,25 @@ export interface VerticalPlugin extends Omit<FactorifyVerticalPlugin, "factories
   >;
 }
 
-const FIRST_VERSION = "1.0.0";
-
-const rubricId = ({ id, rubric }: FactoryDefinition): string => rubric.id ?? `${id}-rubric`;
-
-/** A factory on its own, for a file that defines one; it only checks the types. */
-export const defineFactory = <const Name extends string = never>(factory: FactoryDefinition<Name>): FactoryDefinition<Name> => factory;
-
 /** The vertical's default export. */
-export const definePlugin = ({ id, name, version = FIRST_VERSION, factories }: PluginDefinition): VerticalPlugin => ({
-  id,
-  name,
-  version,
-  factories: factories.map((factory) => ({
-    id: factory.id,
-    name: factory.name,
-    version: factory.version ?? FIRST_VERSION,
-    outputType: factory.outputType,
-    defaultRubricId: rubricId(factory),
-    approvalMode: factory.approvalMode ?? "needs_human_approve",
-    ...(factory.autoApproveMinScore === undefined ? {} : { autoApproveMinScore: factory.autoApproveMinScore }),
-    ...(factory.reward ? { reward: factory.reward } : {}),
-    ...(factory.improve ? { improve: factory.improve } : {}),
-    ...(factory.review ? { review: factory.review } : {}),
-    workflow: factory.workflow,
-    agents: (factory.agents ?? []).map(({ tools, ...agent }) => ({ ...agent, ...(tools ? { tools: tools.map(({ name: tool }) => tool) } : {}) })),
-    ...(factory.previousWorkflows ? { previousWorkflows: factory.previousWorkflows } : {}),
-  })),
-  // A rubric that several factories share is listed once.
-  rubrics: [
-    ...new Map(
-      factories.map((factory) => [
-        rubricId(factory),
-        {
-          id: rubricId(factory),
-          name: factory.rubric.name ?? `${factory.name} rubric`,
-          version: factory.rubric.version ?? FIRST_VERSION,
-          passThreshold: factory.rubric.passMark,
-          criteriaJson: JSON.stringify(factory.rubric.criteria),
-        },
-      ]),
-    ).values(),
-  ],
-  arms: factories.flatMap((factory) =>
-    factory.arms.map((arm) => ({
-      id: arm.id ?? `${factory.id}-${arm.slug}`,
-      factoryId: factory.id,
-      slug: arm.slug,
-      status: arm.status ?? "active",
-      configJson: JSON.stringify(arm.config),
+export const definePlugin = ({ id, name = inWords(id), version = "1.0.0", factories }: PluginDefinition): VerticalPlugin => {
+  const whole = factories.map((factory) => complete(factory));
+  return {
+    id,
+    name,
+    version,
+    factories: whole.map(({ rubric, arms: _arms, agents, previousWorkflows, ...factory }) => ({
+      ...factory,
+      defaultRubricId: rubric.id,
+      agents: agents.map(({ tools, ...agent }) => ({ ...agent, ...(tools ? { tools: tools.map((tool) => tool.name) } : {}) })),
+      ...(previousWorkflows.length > 0 ? { previousWorkflows } : {}),
     })),
-  ),
-});
+    // A rubric that several factories share is listed once.
+    rubrics: [
+      ...new Map(
+        whole.map(({ rubric: { criteria, passMark, ...rubric } }) => [rubric.id, { ...rubric, passThreshold: passMark, criteriaJson: JSON.stringify(criteria) }]),
+      ).values(),
+    ],
+    arms: whole.flatMap((factory) => factory.arms.map(({ config, ...arm }) => ({ ...arm, factoryId: factory.id, configJson: JSON.stringify(config) }))),
+  };
+};

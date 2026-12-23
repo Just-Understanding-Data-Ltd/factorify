@@ -38,13 +38,15 @@ export const settled = (settings: typeof Settings.Type | typeof T3Settings.Type)
   return { ...rest, ...inT3(rest) };
 };
 
+const OwnSettings = Schema.Struct({ ...Settings.fields, type: Schema.optionalKey(Schema.Never) });
+
 /** How an agent is set: by its definition, and by an arm that changes it. `type: "t3"` is only a way to write it. */
-export const AgentSettings = Schema.Union([T3Settings, Schema.Struct({ ...Settings.fields, type: Schema.optionalKey(Schema.Never) })]).pipe(
+export const AgentSettings = Schema.Union([T3Settings, OwnSettings]).pipe(
   Schema.decodeTo(Settings, SchemaTransformation.transform({ decode: settled, encode: (settings) => settings })),
 );
 export type AgentSettings = typeof AgentSettings.Type;
-/** The settings as an author writes them. */
-export type WrittenSettings = typeof AgentSettings.Encoded;
+/** The settings as an author writes them. A name for the two, or a type error would spell them out. */
+export type WrittenSettings = typeof OwnSettings.Encoded | typeof T3Settings.Encoded;
 
 /** An agent with a name, which an arm can set differently. */
 export interface NamedAgent<Name extends string = string> extends AgentSettings {
