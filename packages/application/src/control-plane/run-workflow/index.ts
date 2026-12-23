@@ -31,7 +31,7 @@ import {
   openReviewGate,
   pendingCancelRequest,
   pinnedWorkflow,
-  recordAutoApproval,
+  recordDecidedGate,
   recordRunScore,
   recordRunSpend,
   recordStepOutput,
@@ -319,8 +319,9 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
         const row = startEntry(orm, entry);
         const gate = judgeReview(run);
         if (gate.action === "auto_approved") {
-          recordAutoApproval(orm, { runId, factoryId: run.factory_id, gateId: wait.name, reason: gate.reason, at });
-          finishEntry(orm, row, { outcome: { ok: true, value: { by: "system:auto_approve", note: gate.reason, automatic: true } }, at });
+          const said = { by: "system:auto_approve", note: gate.reason };
+          recordDecidedGate(orm, { runId, factoryId: run.factory_id, gateId: wait.name, decision: "approved", ...said, at });
+          finishEntry(orm, row, { outcome: { ok: true, value: { ...said, automatic: true } }, at });
         }
         return {};
       }

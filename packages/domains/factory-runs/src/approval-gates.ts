@@ -3,18 +3,17 @@
  * The approvals route and a human-approval signal both decide a gate through these functions. Every
  * one joins the caller's transaction.
  */
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { filledIn, insertAnnotation } from "@domains/annotations";
 import { type ControlPlaneError, type ControlPlaneSqlite, newId, refuse } from "@factorify/runtime";
 import { runAiPassed, runStatus } from "./control-plane-runs";
 import { type ApprovalDecision, humanApprovalSignalName } from "./human-approval";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { entryBefore, entryWait, findEntry, finishEntry, liveEntries, type RunEntryRow } from "./run-entries";
-import { recordDecidedGate } from "./run-progress";
 import { forgetPlanned, planRunReset, type RunResetPlan } from "./run-reset";
+import { insertSignal, supersedeApprovalGate, supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, transitionEvents, transitionRun } from "./run-state-machine";
-import { approvalGates, workflowSignals } from "./schema";
-import { supersedeApprovalGate, supersedePendingApprovals } from "./stale-run-work";
+import { approvalGates } from "./schema";
 
 export type ApprovalGate = typeof approvalGates.$inferSelect;
 
@@ -161,10 +160,6 @@ export interface ReviewGate {
   readonly at: string;
 }
 
-/** Record a gate that approved itself. */
-export const recordAutoApproval = (db: ControlPlaneSqlite, { reason, ...gate }: ReviewGate): void =>
-  recordDecidedGate(db, { ...gate, decision: "approved", by: "system:auto_approve", note: reason });
-
 export interface OpenedGate {
   readonly approvalId: string;
   readonly deferredToken: string;
@@ -177,12 +172,7 @@ export interface OpenedGate {
 export const openReviewGate = (db: ControlPlaneSqlite, gate: ReviewGate): OpenedGate => {
   const { runId, factoryId, gateId, reason, at } = gate;
   // A run woken while it was held comes back to its review with a new gate; the old one is spent.
-  const spent = db
-    .select({ id: approvalGates.id })
-    .from(approvalGates)
-    .where(and(eq(approvalGates.run_id, runId), eq(approvalGates.gate_id, gateId), eq(approvalGates.status, "pending")))
-    .all();
-  for (const { id } of spent) supersedeApprovalGate(db, id, at);
+  supersedePendingApprovals(db, runId, at, gateId);
   const approvalId = newId("apr");
   const deferredToken = `deferred:${runId}:${gateId}:${approvalId}`;
   db.insert(approvalGates)
@@ -197,20 +187,16 @@ export const openReviewGate = (db: ControlPlaneSqlite, gate: ReviewGate): Opened
       created_at: at,
     })
     .run();
-  db.insert(workflowSignals)
-    .values({
-      id: newId("sig"),
-      run_id: runId,
-      stage_id: gateId,
-      signal_name: humanApprovalSignalName(gateId),
-      deferred_token: deferredToken,
-      status: "waiting",
-      payload_json: "{}",
-      sender: "workflow",
-      note: reason,
-      approval_id: approvalId,
-      created_at: at,
-    })
-    .run();
+  insertSignal(db, {
+    run_id: runId,
+    stage_id: gateId,
+    signal_name: humanApprovalSignalName(gateId),
+    deferred_token: deferredToken,
+    status: "waiting",
+    sender: "workflow",
+    note: reason,
+    approval_id: approvalId,
+    created_at: at,
+  });
   return { approvalId, deferredToken };
 };

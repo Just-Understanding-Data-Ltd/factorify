@@ -17,8 +17,7 @@ import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import type { WorkflowSignal } from "./durable-workflow";
 import type { TerminalRunStatus } from "./run-status";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
-import { runActivities, workflowSignals } from "./schema";
-import { supersedePendingApprovals } from "./stale-run-work";
+import { approvalGates, runActivities, workflowSignals } from "./schema";
 
 /** How deep sub-workflows may nest below a root run, and how far a closing run's reach goes down. */
 export const MAX_WORKFLOW_DEPTH = 8;
@@ -47,6 +46,32 @@ export const timeOutWaitingSignals = (db: ControlPlaneSqlite, runId: string): vo
     .run();
 };
 
+/** Supersede the pending gates `which` selects, timing out their approval waiters with them. */
+const supersedeGates = (db: ControlPlaneSqlite, which: SQL | undefined, at: string): void => {
+  const pending = and(which, eq(approvalGates.status, "pending"));
+  db.update(workflowSignals)
+    .set({ status: "timed_out" })
+    .where(
+      and(
+        eq(workflowSignals.status, "waiting"),
+        inArray(workflowSignals.approval_id, db.select({ id: approvalGates.id }).from(approvalGates).where(pending)),
+      ),
+    )
+    .run();
+  db.update(approvalGates).set({ status: "superseded", resolved_at: at }).where(pending).run();
+};
+
+/**
+ * Supersede every pending gate of a run, or of one review of it: a resumed run no longer waits on them. Their
+ * approval waiters time out with them, so a reviewer's next signal reaches the gate the run waits on now.
+ */
+export const supersedePendingApprovals = (db: ControlPlaneSqlite, runId: string, at: string, gateId?: string): void =>
+  supersedeGates(db, and(eq(approvalGates.run_id, runId), gateId === undefined ? undefined : eq(approvalGates.gate_id, gateId)), at);
+
+/** Supersede one pending gate whose run no longer waits on it (INV-DUR-017), timing out its waiter. */
+export const supersedeApprovalGate = (db: ControlPlaneSqlite, approvalId: string, at: string): void =>
+  supersedeGates(db, eq(approvalGates.id, approvalId), at);
+
 /** The first signal sent to a run, of those whose name matches and that stand at `status`. */
 export const oldestSignal = (
   db: ControlPlaneSqlite,
@@ -67,15 +92,17 @@ export const consumeSignal = (db: ControlPlaneSqlite, signalId: string, at: stri
   db.update(workflowSignals).set({ status: "consumed", consumed_at: at }).where(eq(workflowSignals.id, signalId)).run();
 };
 
+type NewSignal = typeof workflowSignals.$inferInsert;
+
 /** Record a signal, or a waiter for one, and return its row. */
 export const insertSignal = (
   db: ControlPlaneSqlite,
-  signal: Omit<typeof workflowSignals.$inferInsert, "id" | "deferred_token">,
+  signal: Omit<NewSignal, "id" | "deferred_token"> & Partial<Pick<NewSignal, "id" | "deferred_token">>,
 ): WorkflowSignal => {
-  const id = newId("sig");
+  const { id = newId("sig") } = signal;
   return db
     .insert(workflowSignals)
-    .values({ id, deferred_token: `signal:${signal.run_id}:${signal.signal_name}:${id}`, ...signal })
+    .values({ deferred_token: `signal:${signal.run_id}:${signal.signal_name}:${id}`, ...signal, id })
     .returning()
     .get();
 };
@@ -132,22 +159,18 @@ export const recordCancelRequest = (
   if (existing) return { signal: existing, duplicate: true };
   const { runId, actor, reason, at } = request;
   const id = newId("sig");
-  const signal = db
-    .insert(workflowSignals)
-    .values({
-      id,
-      run_id: runId,
-      signal_name: CANCEL_SIGNAL_NAME,
-      deferred_token: `cancel:${runId}:${id}`,
-      status: "delivered",
-      payload_json: JSON.stringify({ reason: reason ?? null }),
-      sender: actor,
-      note: reason,
-      created_at: at,
-      delivered_at: at,
-    })
-    .returning()
-    .get();
+  const signal = insertSignal(db, {
+    id,
+    run_id: runId,
+    signal_name: CANCEL_SIGNAL_NAME,
+    deferred_token: `cancel:${runId}:${id}`,
+    status: "delivered",
+    payload_json: JSON.stringify({ reason: reason ?? null }),
+    sender: actor,
+    note: reason,
+    created_at: at,
+    delivered_at: at,
+  });
   const run = runHead(db, runId);
   const { event } = appendFactoryEvent(
     db,

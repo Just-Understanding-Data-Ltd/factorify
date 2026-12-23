@@ -26,13 +26,13 @@ import {
   MAX_WORKFLOW_DEPTH,
   recordCancelRequest,
   settleChildActivity,
+  supersedePendingApprovals,
   timeOutWaitingSignals,
   type ChildRunResult,
   type RunControlRequest,
 } from "./run-scope";
 import { forgetUnfinishedEntries, settleChildEntry } from "./run-entries";
 import { isRunStatus, isTerminalRunStatus, OPEN_RUN_STATUSES, PARENT_CLOSE_POLICIES, type ParentClosePolicy, type RunStatus } from "./run-status";
-import { supersedePendingApprovals } from "./stale-run-work";
 
 /** A run asked to cancel while no worker holds it ends cancelled at once. */
 const CANCEL_AT_ONCE: ReadonlyArray<RunStatus> = OPEN_RUN_STATUSES.filter((status) => status !== "running");

@@ -6,7 +6,7 @@ import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { finishEntry, startEntry } from "./run-entries";
 import { registerSignalWaiter, takeBufferedSignal } from "./run-waits";
-import { supersedePendingApprovals } from "./stale-run-work";
+import { supersedePendingApprovals } from "./run-scope";
 import {
   failureCode,
   holdAtReview,

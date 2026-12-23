@@ -10,7 +10,7 @@ import { ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { isNote } from "@factorify/sdk/protocol";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { entriesFrom, forgetEntries, lastVerdict, listRunEntries, liveEntries, type RunEntryRow } from "./run-entries";
-import { supersedePendingApprovals } from "./stale-run-work";
+import { supersedePendingApprovals } from "./run-scope";
 import { CLEAR_RUN_LEASE, isLegalRunTransition, transitionRun, type RunColumnPatch } from "./run-state-machine";
 import { isRunStatus, isTerminalRunStatus, type RunStatus } from "./run-status";
 import { pinnedWorkflow } from "./run-version-pin";

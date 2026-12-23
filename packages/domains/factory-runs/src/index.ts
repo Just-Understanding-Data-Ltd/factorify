@@ -17,7 +17,6 @@ export * from "./durable-workflow";
 export * from "./approval-gates";
 export * from "./run-entries";
 export * from "./run-waits";
-export * from "./stale-run-work";
 export * from "./run-metrics";
 export * from "./run-spans";
 export * from "./run-state-machine";
