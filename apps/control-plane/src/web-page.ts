@@ -43,7 +43,7 @@ const notBuilt = (folder: string): string => `<!doctype html>
 export const makeWebPage = (folder: string | undefined) => {
   const isBuilt = (): boolean => folder !== undefined && existsSync(join(folder, "index.html"));
 
-  /** Answers with a file of the page, or with the page itself for a path of the workbench. False when it is not ours to answer. */
+  /** Answers with a file of the page, or with the page itself for a path of the workbench. False when there is no such file or path. */
   const serve = (method: string, pathname: string, res: ServerResponse): boolean => {
     if (folder === undefined) return false;
     // API and health paths never fall back to the page: an unknown one is a JSON 404.
@@ -66,7 +66,7 @@ export const makeWebPage = (folder: string | undefined) => {
     if (candidate.startsWith(`${root}${sep}`) && existsSync(candidate) && statSync(candidate).isFile()) {
       const real = realpathSync(candidate);
       if (real.startsWith(`${root}${sep}`)) target = real;
-    }
+    } else if (decoded.startsWith("/assets/")) return false;
     return send(200, MIME_BY_EXT[extname(target)] ?? "application/octet-stream", readFileSync(target));
   };
 

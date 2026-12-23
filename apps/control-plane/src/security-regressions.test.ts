@@ -438,14 +438,15 @@ describe("control plane security regressions", () => {
     expect(manifest.runConfig.factoryId).toBe("example-editorial");
     expect(manifest.runConfig.topic).toBe("rivers");
   });
-  it("unknown API paths are a JSON 404, not the workbench page", async () => {
+  it("unknown API paths and files of the page that are gone are a JSON 404, not the workbench page", async () => {
     const dir = tempDir();
     const web = join(dir, "web");
     mkdirSync(web);
     writeFileSync(join(web, "index.html"), "<!doctype html><title>wb</title>");
     writeFileSync(join(web, "my file.txt"), "spaced");
     const { base } = await servers.boot({ dir, webDistDir: web });
-    for (const path of ["/v1/no-such-route", "/v1", "/health/extra"]) {
+    // An open page asks for a part of itself by the name it had before the page was built again.
+    for (const path of ["/v1/no-such-route", "/v1", "/health/extra", "/assets/review-B1x.js"]) {
       const res = await fetch(`${base}${path}`);
       expect(res.status, path).toBe(404);
       expect(res.headers.get("content-type") ?? "", path).toContain("application/json");
