@@ -63,5 +63,6 @@ export const WebhookUpdateInputSchema = Schema.Struct({
   queueId: Schema.optionalKey(Schema.String),
   armId: Schema.optionalKey(Schema.String),
   filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
+  payloadMap: Schema.optionalKey(Schema.Array(WebhookPayloadMapEntrySchema)),
 });
 export type UpdateWebhookTriggerInput = typeof WebhookUpdateInputSchema.Type;

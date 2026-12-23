@@ -146,6 +146,24 @@ describe("webhook triggers service", () => {
     expect(runOf(runId)).toMatchObject({ factory_id: "next-fac", queue_id: "hooks-q" });
   });
 
+  it("can be told later where in a call its values are, as long as the factory still gets what it needs", async () => {
+    const { db, webhooks, trigger, deliver, runOf } = await setup();
+    const change = (patch: Parameters<typeof webhooks.updateTrigger>[1]) => webhooks.updateTrigger(trigger.id, patch);
+    const payloadMap = [{ targetField: "topic", sourcePath: "post.name" }];
+    expect(await Effect.runPromise(change({ payloadMap }))).toMatchObject({ payloadMap, filterRules: trigger.filterRules });
+    expect(await Effect.runPromise(change({ name: "Renamed" }))).toMatchObject({ name: "Renamed", payloadMap });
+    const { runId = "" } = await deliver({ ...published, post: { name: "Tides" } });
+    expect(Schema.decodeUnknownSync(Manifest)(runOf(runId).manifest_json).payload).toEqual({ topic: "Tides" });
+
+    const input = { schema: { type: "object", properties: { topic: { type: "string" } }, required: ["topic"] }, definitions: {} };
+    db.raw.prepare("UPDATE factories SET payload_schema_json = ? WHERE id = 'hook-fac'").run(JSON.stringify({ input }));
+    const author = [{ targetField: "author", sourcePath: "post.by" }];
+    expect(await failureOf(change({ payloadMap: author }))).toMatchObject({ code: "bad_request", message: 'Its payload map gives no "topic", which "hook-fac" needs' });
+    expect((await Effect.runPromise(webhooks.listTriggers()))[0]).toMatchObject({ payloadMap });
+    // Without one the whole call is what a run is given.
+    expect(await Effect.runPromise(change({ payloadMap: [] }))).toMatchObject({ payloadMap: [], obstacle: null });
+  });
+
   // @spec INV-DISPATCH-029
   it("takes a signed body once, whatever delivery id an unsigned header claims", async () => {
     const { webhooks, trigger, deliver } = await setup();

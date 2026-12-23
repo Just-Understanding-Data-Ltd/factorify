@@ -14960,6 +14960,38 @@
               ],
               "additionalProperties": true
             }
+          },
+          "payloadMap": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "targetField": {
+                  "type": "string"
+                },
+                "sourcePath": {
+                  "type": "string"
+                },
+                "fallback": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "targetField",
+                "sourcePath"
+              ],
+              "additionalProperties": true
+            }
           }
         },
         "required": []
@@ -24916,8 +24948,8 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "Rename a trigger, pause or resume it, or change its factory, queue, arm or filters.",
-        "description": "Its address and its signing secret stay. Another factory lets go of a pinned arm, unless `armId` names a new one. For operators: needs the operator token when the control plane has one.",
+        "summary": "Rename a trigger, pause or resume it, or change its factory, queue, arm, filters or payload map.",
+        "description": "Its address and its signing secret stay. Another factory lets go of a pinned arm, unless `armId` names a new one. `payloadMap` takes the place of the whole map, and an empty one makes the whole body the input of a run. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []

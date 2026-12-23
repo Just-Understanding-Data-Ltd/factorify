@@ -85,8 +85,8 @@ export const listWebhookDeliveries = contract({
 
 export const updateWebhook = contract({
   id: "webhooks.update",
-  summary: "Rename a trigger, pause or resume it, or change its factory, queue, arm or filters.",
-  details: "Its address and its signing secret stay. Another factory lets go of a pinned arm, unless `armId` names a new one.",
+  summary: "Rename a trigger, pause or resume it, or change its factory, queue, arm, filters or payload map.",
+  details: "Its address and its signing secret stay. Another factory lets go of a pinned arm, unless `armId` names a new one. `payloadMap` takes the place of the whole map, and an empty one makes the whole body the input of a run.",
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/webhooks/:triggerId" },
   input: Schema.Struct({ ...TriggerIdInput.fields, ...WebhookUpdateInputSchema.fields }),

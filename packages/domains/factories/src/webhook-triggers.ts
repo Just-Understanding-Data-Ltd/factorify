@@ -277,14 +277,16 @@ export const makeWebhookTriggers = (db: ControlPlaneSqlite, cipher: SecretsCiphe
       const existing = selectTrigger(tx, id);
       if (!existing) return undefined;
       const target = targetAfter(existing, patch);
-      // One whose factory is gone can still be renamed, paused or moved, only not to another that cannot run.
-      const refusal = target.factory_id === existing.factory_id ? undefined : obstacleOf(tx, target.factory_id, payloadMapOf(existing));
+      // One whose factory is gone can still be renamed, paused or moved, only not to what cannot run.
+      const isAsBefore = target.factory_id === existing.factory_id && patch.payloadMap === undefined;
+      const refusal = isAsBefore ? undefined : obstacleOf(tx, target.factory_id, patch.payloadMap ?? payloadMapOf(existing));
       if (refusal !== undefined) return refuse("bad_request", refusal);
       tx.update(webhookTriggers)
         .set({
           name: patch.name?.trim() || existing.name,
           ...target,
           filter_rules_json: patch.filterRules ? JSON.stringify(patch.filterRules) : existing.filter_rules_json,
+          payload_map_json: patch.payloadMap ? JSON.stringify(patch.payloadMap) : existing.payload_map_json,
           enabled: patch.enabled ?? existing.enabled,
           updated_at: new Date().toISOString(),
         })
