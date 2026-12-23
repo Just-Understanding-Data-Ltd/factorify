@@ -142,24 +142,7 @@ describe("createWorker", () => {
             : undefined,
       options: { heartbeatIntervalMs: 30 },
     });
-    // As a control plane sends it that does not list what each agent offers.
-    const unset = { binaryPath: null, homePath: null, defaultModel: null, oauthAccount: null, activeOAuthFlow: null };
-    providers = [
-      {
-        ...unset,
-        providerId: "router",
-        displayName: "Router",
-        protocol: "openai-compat",
-        enabled: true,
-        authMode: "api_key",
-        hasApiKey: true,
-        keyHint: "sk-...ter",
-        baseUrl: "http://127.0.0.1:9",
-        isBuiltin: false,
-        oauthStatus: "unknown",
-        updatedAt: "1",
-      },
-    ];
+    providers = [{ providerId: "router", protocol: "openai-compat", enabled: true, binaryPath: null, updatedAt: "1" }];
     await until(() => expect(cp.sent("register")).toHaveLength(2));
     const [first, second] = cp.sent("register");
     expect(first).not.toHaveProperty("refresh");

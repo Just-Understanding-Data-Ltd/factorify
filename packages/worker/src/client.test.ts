@@ -35,6 +35,12 @@ describe("a worker's calls to its control plane", () => {
     expect(cp.calls.map(({ path }) => path)).toEqual(["/v1/runs/run%20a/messages", "/v1/sessions"]);
   });
 
+  it("find the agents of a control plane that describes them in a way this worker does not know", async () => {
+    const instance = { providerId: "router", protocol: "openai-compat", enabled: true, binaryPath: null, updatedAt: "1" };
+    const cp = await fake(() => ({ body: { providers: [{ ...instance, oauthStatus: "expired", offered: { models: [{ id: "m", options: [{ type: "slider" }] }] } }] } }));
+    expect(await run(clientOf(cp.url).listProviders())).toEqual([instance]);
+  });
+
   it("have all their time again on every try", async () => {
     let tries = 0;
     const cp = await fake(() => ({ status: (tries += 1) === 1 ? 503 : 200 }));

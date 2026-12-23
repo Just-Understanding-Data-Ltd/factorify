@@ -17,7 +17,7 @@ import {
   type StartStepInput,
   StartStepReplySchema,
 } from "@factorify/sdk/protocol";
-import { Data, Effect, Option, Schedule, Schema } from "effect";
+import { Data, Effect, Option, Schedule, Schema, Struct } from "effect";
 import {
   type AnswerOf,
   type ControlPlaneClientError,
@@ -131,8 +131,16 @@ export type AgentMessage = Conversations["messages"][number];
 export type AgentSession = Conversations["sessions"][number];
 
 export type ProviderCredential = AnswerOf<typeof providers.resolveWorkerCredentials>;
-/** The parts of a provider that a worker reads. */
-export type ProviderInstance = Pick<AnswerOf<typeof providers.listProviders>["providers"][number], "providerId" | "protocol" | "enabled" | "binaryPath" | "updatedAt">;
+/** Only the parts of a provider that a worker reads, so a newer control plane may describe the rest in ways that this worker does not know. */
+const listInstances = {
+  ...providers.listProviders,
+  output: Schema.Struct({
+    providers: Schema.Array(
+      providers.listProviders.output.fields.providers.value.mapFields(Struct.pick(["providerId", "protocol", "enabled", "binaryPath", "updatedAt"])),
+    ),
+  }),
+};
+export type ProviderInstance = AnswerOf<typeof listInstances>["providers"][number];
 export type ProviderInstanceRef = NonNullable<AnswerOf<typeof providers.pollOAuthFlows>["instances"]>[number];
 
 const RefusalSchema = Schema.fromJsonString(Schema.Struct({ error: Schema.String }));
@@ -278,7 +286,7 @@ export const makeControlPlaneClient = (cfg: {
 
     resolveProviderCredential: (providerId: string) => ask(providers.resolveWorkerCredentials, { providerId }),
 
-    listProviders: (): Effect.Effect<ReadonlyArray<ProviderInstance>, WorkerClientError> => Effect.map(ask(providers.listProviders, {}), (answer) => answer.providers),
+    listProviders: () => Effect.map(ask(listInstances, {}), (answer) => answer.providers),
 
     pollOAuthFlows: () => ask(providers.pollOAuthFlows, { workerId }),
 
