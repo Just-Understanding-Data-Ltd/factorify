@@ -114,7 +114,7 @@ describe("bandit use cases", () => {
     const created = await run(createBanditArm.run(deps, arm("f1", "only")));
     const selected = await run(selectBanditArm.run(deps, { factoryId: "f1", seed: 7 }));
     expect(selected.selected.arm.id).toBe(created.arm.id);
-    expect(await run(deps.instrumentation.countsByType())).toContainEqual({ event_type: "bandit_arm_selected", cnt: 1 });
+    expect((await run(deps.instrumentation.listEventsKeyset({ eventTypes: ["bandit_arm_selected"] }))).events).toHaveLength(1);
 
     await run(setBanditArmStatus.run(deps, { armId: created.arm.id, status: "retired" }));
     expect((await failureOf(selectBanditArm.run(deps, { factoryId: "f1" }))).message).toContain(

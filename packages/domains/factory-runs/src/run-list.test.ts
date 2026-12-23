@@ -157,34 +157,22 @@ describe("the review queue's buckets", () => {
 describe("the analytics", () => {
   it("are empty lists and zeros without a run", async () => {
     expect(await run(setup({ factory_id: PROPOSAL_FACTORY_ID }).list.analytics())).toEqual({
-      statusCounts: [],
-      stageCounts: [],
       bucketCounts: { "human-approval": 0, unjudged: 0, "in-flight": 0, queued: 0, paused: 0, passed: 0, all: 0 },
       scoreBuckets: [],
       hourlyThroughput: [],
     });
   });
 
-  it("count by status, step, score and hour", async () => {
+  it("count by score and hour", async () => {
     const hour = (n: number) => new Date(Date.UTC(2026, 0, 1, n, 30)).toISOString();
     const { list } = setup(
-      ...Array.from({ length: 26 }, (_, n) => ({ status: "passed", current_stage: "publish", created_at: hour(n) })),
-      { status: "rejected", current_stage: "render", rubric_score: 69.9, created_at: hour(25) },
-      { status: "queued", current_stage: "render", rubric_score: 90, created_at: hour(25) },
-      { status: "queued", current_stage: "", rubric_score: 70, created_at: hour(25) },
-      { status: "queued", current_stage: "publish", rubric_score: 100, created_at: hour(25) },
+      ...Array.from({ length: 26 }, (_, n) => ({ status: "passed", created_at: hour(n) })),
+      { status: "rejected", rubric_score: 69.9, created_at: hour(25) },
+      { status: "queued", rubric_score: 90, created_at: hour(25) },
+      { status: "queued", rubric_score: 70, created_at: hour(25) },
+      { status: "queued", rubric_score: 100, created_at: hour(25) },
     );
     const analytics = await run(list.analytics());
-    expect(analytics.statusCounts).toEqual([
-      { status: "passed", cnt: 26 },
-      { status: "queued", cnt: 3 },
-      { status: "rejected", cnt: 1 },
-    ]);
-    expect(analytics.stageCounts).toEqual([
-      { current_stage: "publish", cnt: 27 },
-      { current_stage: "render", cnt: 2 },
-      { current_stage: "", cnt: 1 },
-    ]);
     expect(analytics.scoreBuckets).toEqual([
       { bucket: "90-100", cnt: 2 },
       { bucket: "70-79", cnt: 1 },

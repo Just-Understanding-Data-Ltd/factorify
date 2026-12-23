@@ -28,14 +28,8 @@ export const getRuntimeMetrics = useCase({
 
 export const getAnalytics = useCase({
   ...contract.getAnalytics,
-  deps: ["runList", "instrumentation", "workerRegistry"],
-  run: (deps) =>
-    Effect.gen(function* () {
-      const analytics = yield* deps.runList.analytics();
-      const workerHistory = yield* deps.workerRegistry.heartbeatHistory();
-      const eventCounts = yield* deps.instrumentation.countsByType();
-      return { ...analytics, workerHistory, eventCounts };
-    }),
+  deps: ["runList"],
+  run: (deps) => deps.runList.analytics(),
 });
 
 export const listAudit = useCase({

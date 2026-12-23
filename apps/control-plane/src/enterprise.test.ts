@@ -89,14 +89,12 @@ describe("Enterprise Backend: keyset cursor pagination, audit immutability, W3C 
     const analytics = await readJson(
       fetch(`${base}/v1/analytics`),
       Schema.Struct({
-        statusCounts: Schema.Array(Schema.JsonObject),
+        bucketCounts: Schema.Struct({ all: Schema.Number }),
         scoreBuckets: Schema.Array(Schema.JsonObject),
-        workerHistory: Schema.Array(Schema.JsonObject),
       }),
     );
-    expect(analytics.statusCounts.length).toBeGreaterThan(0);
+    expect(analytics.bucketCounts.all).toBe(6);
     expect(analytics.scoreBuckets.length).toBe(1);
-    expect(analytics.workerHistory.length).toBe(1);
 
     // Immutable audit_log trigger blocks DELETE/UPDATE
     const auditPage = await readJson(

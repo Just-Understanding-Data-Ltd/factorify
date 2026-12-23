@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { minutesAgo, openTestDb, run } from "@factorify/testing/testing";
 import { workerHeartbeats, workers } from "./schema";
-import { createWorkerHeartbeatsFactory, createWorkersFactory } from "./testing";
+import { createWorkersFactory } from "./testing";
 import { makeWorkerRegistry, markWorkerOffline, removeWorker, staleWorkerIds } from "./worker-registry";
 
 const setup = () => {
@@ -66,9 +66,8 @@ describe("worker registry", () => {
     await run(registry.heartbeat("w1", { inFlight: 0 }));
     expect(statusOf("w1")).toBe("draining");
 
-    // A sample without a cwnd records 1, whatever the worker last reported.
-    const samples = db.select().from(workerHeartbeats).all();
-    expect(samples.map((s) => s.cwnd).sort()).toEqual([1, 1, 3]);
+    // The worker's own row is all that is kept of it.
+    expect(db.select().from(workerHeartbeats).all()).toEqual([]);
   });
 
   it("keeps a drained worker drained when it only changes what it offers, until it starts again", async () => {
@@ -118,48 +117,11 @@ describe("worker registry", () => {
   });
 
   it("refuses a heartbeat or drain from an unknown worker and records nothing", async () => {
-    const { db, registry, statusOf } = setup();
+    const { registry } = setup();
     expect(await run(registry.heartbeat("ghost", { inFlight: 0 }))).toBe(false);
     expect(await run(registry.drain("ghost"))).toBe(false);
     expect(await run(registry.resume("ghost"))).toBeUndefined();
-    expect(db.select().from(workerHeartbeats).all()).toEqual([]);
-    expect(statusOf("ghost")).toBeUndefined();
-  });
-
-  it("keeps the newest 120 samples of the beating worker and leaves other workers' samples alone", async () => {
-    const { db, registry } = setup();
-    await run(registry.register(register));
-    for (let i = 0; i < 125; i += 1) {
-      db.insert(workerHeartbeats)
-        .values(createWorkerHeartbeatsFactory({ id: `hb_w1_${i}`, worker_id: "w1", recorded_at: minutesAgo(200 - i) }))
-        .run();
-    }
-    for (let i = 0; i < 3; i += 1) {
-      db.insert(workerHeartbeats)
-        .values(createWorkerHeartbeatsFactory({ id: `hb_w2_${i}`, worker_id: "w2", recorded_at: minutesAgo(500 - i) }))
-        .run();
-    }
-
-    await run(registry.heartbeat("w1", { inFlight: 0 }));
-    const kept = db.select().from(workerHeartbeats).where(eq(workerHeartbeats.worker_id, "w1")).all();
-    expect(kept).toHaveLength(120);
-    // The six oldest seeded samples went; the new one stayed.
-    expect(kept.some((s) => s.id === "hb_w1_5")).toBe(false);
-    expect(kept.some((s) => s.id === "hb_w1_6")).toBe(true);
-    expect(db.select().from(workerHeartbeats).where(eq(workerHeartbeats.worker_id, "w2")).all()).toHaveLength(3);
-  });
-
-  it("charts the newest 60 samples across workers, oldest first", async () => {
-    const { db, registry } = setup();
-    for (let i = 0; i < 65; i += 1) {
-      db.insert(workerHeartbeats)
-        .values(createWorkerHeartbeatsFactory({ id: `hb_${i}`, worker_id: i % 2 ? "w1" : "w2", recorded_at: minutesAgo(100 - i) }))
-        .run();
-    }
-    const history = await run(registry.heartbeatHistory());
-    expect(history).toHaveLength(60);
-    expect(history[0]?.id).toBe("hb_5");
-    expect(history.at(-1)?.id).toBe("hb_64");
+    expect(await run(registry.list())).toEqual([]);
   });
 
   it("lists workers by status, then host, then id", async () => {
@@ -175,7 +137,7 @@ describe("worker registry", () => {
     expect((await run(registry.list())).map((w) => w.worker_id)).toEqual(["w0", "w1", "w2", "w3"]);
   });
 
-  it("finds live workers whose last beat is older than the cutoff, and removes a worker with its samples", async () => {
+  it("finds live workers whose last beat is older than the cutoff, and removes a worker", async () => {
     const { db, registry } = setup();
     const rows = [
       ["stale-online", "online", minutesAgo(10)],
@@ -185,16 +147,10 @@ describe("worker registry", () => {
     ] as const;
     for (const [worker_id, status, last_heartbeat_at] of rows) {
       db.insert(workers).values(createWorkersFactory({ worker_id, status, last_heartbeat_at })).run();
-      db.insert(workerHeartbeats).values(createWorkerHeartbeatsFactory({ worker_id })).run();
     }
     expect([...staleWorkerIds(db, minutesAgo(5))].sort()).toEqual(["stale-draining", "stale-online"]);
 
     removeWorker(db, "stale-online");
     expect((await run(registry.list())).map((w) => w.worker_id).sort()).toEqual(["fresh", "stale-draining", "stale-offline"]);
-    expect(db.select().from(workerHeartbeats).all().map((s) => s.worker_id).sort()).toEqual([
-      "fresh",
-      "stale-draining",
-      "stale-offline",
-    ]);
   });
 });

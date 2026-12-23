@@ -173,6 +173,8 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   db.raw.exec(`
     INSERT INTO agents (id, protocol, account_email, host_slug, default_model, updated_at)
       VALUES ('agent-read', 'acp', 'a@b.c', 'studio', 'auto', '2026-12-01T00:00:00Z');
+    INSERT INTO worker_heartbeats (id, worker_id, in_flight, cwnd, recorded_at)
+      VALUES ('hb-read', 'w-read', 0, 1, '2026-12-01T00:00:00Z');
     INSERT INTO agent_threads (id, session_id, turn_index, event_tag, payload_json, created_at)
       VALUES ('thread-read', 'sess-read', 0, 'turn', '{}', '2026-12-01T00:00:00Z');
     INSERT INTO eval_results (id, run_id, rubric_id, rubric_version, overall_score, passed, judge_model, created_at)

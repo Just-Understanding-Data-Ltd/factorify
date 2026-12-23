@@ -271,7 +271,8 @@ describe("event use cases", () => {
     expect((await run(eventLog.run(deps, { ...filter, limit: 1 }))).events).toHaveLength(1);
     const page = await run(eventLog.run(deps, { ...filter, limit: 50 }));
     expect(page.events).toHaveLength(3);
-    expect(page.countsByType).toContainEqual({ event_type: "ui_page_viewed", cnt: 3 });
+    // And nothing of the rest of the log, which only grows: to count it holds up everybody else.
+    expect(Object.keys(page).sort()).toEqual(["events", "hasMore", "nextCursor"]);
     await run(ingestEvent.run(deps, { ...envelope("workbench", "ui_verdict_clicked"), caller: "operator" }));
     expect((await run(eventLog.run(deps, { eventType: "ui_verdict_clicked, ui_page_viewed", limit: 50 }))).events).toHaveLength(4);
   });

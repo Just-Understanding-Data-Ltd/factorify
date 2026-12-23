@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { EventCountsSchema, FactoryEventEnvelopeSchema, FactoryEventRowSchema } from "@domains/factory-runs/api";
+import { FactoryEventEnvelopeSchema, FactoryEventRowSchema } from "@domains/factory-runs/api";
 import { contract, PageEndFields, QueryCursor, QueryText, QueryPageSize, WRITE } from "../../platform/contract";
 
 
@@ -25,7 +25,7 @@ export const eventLog = contract({
     cursor: QueryCursor,
     limit: QueryPageSize(50),
   }),
-  output: Schema.Struct({ events: Schema.Array(FactoryEventRowSchema), ...PageEndFields, countsByType: EventCountsSchema }),
+  output: Schema.Struct({ events: Schema.Array(FactoryEventRowSchema), ...PageEndFields }),
 });
 
 export const ingestEvent = contract({

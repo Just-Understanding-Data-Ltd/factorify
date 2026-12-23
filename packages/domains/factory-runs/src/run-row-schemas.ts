@@ -67,9 +67,6 @@ export const FactoryEventRowSchema = Schema.Struct({
   payload_json: Schema.String,
 }).annotate({ identifier: "FactoryEventRow" });
 
-/** How many events of each type the log holds. */
-export const EventCountsSchema = Schema.Array(Schema.Struct({ event_type: Schema.String, cnt: Schema.Finite }));
-
 export const RunEnrichmentSchema = Schema.Struct({
   id: Schema.String,
   run_id: Schema.String,

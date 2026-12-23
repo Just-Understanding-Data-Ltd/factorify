@@ -1,7 +1,5 @@
 import { Schema, Struct } from "effect";
 import { AlertSchema, AuditLogRowSchema } from "@domains/audit/api";
-import { EventCountsSchema } from "@domains/factory-runs/api";
-import { WorkerHeartbeatSchema } from "@domains/hosts/api";
 import { SpendSummarySchema } from "@domains/spend/api";
 import { ConfigWarningSchema, FactorifyConfigSchema } from "@factorify/config/schema";
 import { contract, PageEndFields, QueryCursor, QueryPageSize, WRITE_IDEMPOTENT } from "../../platform/contract";
@@ -45,20 +43,16 @@ export const getRuntimeMetrics = contract({
 
 export const getAnalytics = contract({
   id: "analytics.get",
-  summary: "Read the dashboard analytics with a count of every instrumentation event type.",
+  summary: "Count the runs for the dashboard: by bucket of the run list, by score and by hour.",
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/analytics" },
   input: Schema.Struct({}),
   output: Schema.Struct({
-    statusCounts: Schema.Array(Schema.Struct({ status: Schema.String, cnt: Schema.Finite })),
-    stageCounts: Schema.Array(Schema.Struct({ current_stage: Schema.String, cnt: Schema.Finite })),
     /** By the names that the run list takes as `bucket`, and `all`. */
     bucketCounts: Schema.Record(Schema.String, Schema.Finite),
     scoreBuckets: Schema.Array(Schema.Struct({ bucket: Schema.String, cnt: Schema.Finite })),
     /** The last 24 hours in which a run was created, the oldest first. */
     hourlyThroughput: Schema.Array(Schema.Struct({ hour: Schema.String, passed: Schema.Finite, failed: Schema.Finite, total: Schema.Finite })),
-    workerHistory: Schema.Array(WorkerHeartbeatSchema),
-    eventCounts: EventCountsSchema,
   }),
 });
 

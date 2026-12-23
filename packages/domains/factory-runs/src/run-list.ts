@@ -115,7 +115,7 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
         };
       }),
 
-    /** How the runs of all factories do, by status, step, bucket, score and hour. */
+    /** How the runs of all factories do, by bucket, score and hour. */
     analytics: () =>
       attempt("all", () => {
         const cnt = count();
@@ -126,14 +126,6 @@ export const makeRunList = (db: ControlPlaneSqlite) => {
           ELSE '<70' END`.mapWith(String);
         const hour = sql`substr(${factoryRuns.created_at}, 1, 13) || ':00'`.mapWith(String);
         return {
-          statusCounts: db.select({ status: factoryRuns.status, cnt }).from(factoryRuns).where(notAProposal).groupBy(factoryRuns.status).all(),
-          stageCounts: db
-            .select({ current_stage: factoryRuns.current_stage, cnt })
-            .from(factoryRuns)
-            .where(notAProposal)
-            .groupBy(factoryRuns.current_stage)
-            .orderBy(desc(cnt))
-            .all(),
           bucketCounts: db.select({ ...Record.map(BUCKETS, countIf), all: cnt }).from(factoryRuns).where(notAProposal).get() ?? {},
           scoreBuckets: db
             .select({ bucket: scoreBucket, cnt })

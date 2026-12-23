@@ -96,8 +96,6 @@ export const makeInstrumentation = (db: SqliteDb, bus: EventBus) => {
           nextCursor: hasMore && last ? encodeKeysetCursor(last.occurred_at, last.event_id) : null,
         };
       }),
-
-    countsByType: eventLog.countsByType,
   };
 };
 

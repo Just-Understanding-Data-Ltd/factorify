@@ -37,7 +37,7 @@ export const DashboardSnapshotDataSchema = Schema.Struct({
   factories: cp.factories.listFactories.output.fields.factories,
   alerts: cp.studio.listAlerts.output.fields.alerts,
   recentRuns: cp.runTelemetry.listRuns.output.fields.runs,
-  analytics: cp.studio.getAnalytics.output.mapFields(Struct.pick(["bucketCounts", "scoreBuckets", "hourlyThroughput"])),
+  analytics: cp.studio.getAnalytics.output,
   runtime: cp.studio.getRuntimeMetrics.output.fields.runtime,
   config: cp.studio.getConfig.output.fields.config.mapFields(Struct.pick(["alerts", "spend"])),
   configWarnings: cp.studio.getConfig.output.fields.warnings,

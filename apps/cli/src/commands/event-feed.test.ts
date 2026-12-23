@@ -49,7 +49,7 @@ describe("the feed", () => {
       const from = Number(searchParams.get("cursor") ?? 0);
       const newestFirst = [...log].sort((a, b) => b - a);
       const hasMore = from + 200 < log.length;
-      return Response.json({ events: newestFirst.slice(from, from + 200).map(inLog), hasMore, nextCursor: hasMore ? String(from + 200) : null, countsByType: [] });
+      return Response.json({ events: newestFirst.slice(from, from + 200).map(inLog), hasMore, nextCursor: hasMore ? String(from + 200) : null });
     };
     const plane = makeControlPlane({ baseUrl: "http://plane.example", workerToken: "", operatorToken: "", fetch });
     const feed = makeEventFeed(plane, { types: ["run_claimed"], runId: "r1" });

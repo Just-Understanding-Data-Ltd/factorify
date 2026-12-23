@@ -136,21 +136,8 @@ describe("factory event log", () => {
     expect(ids(await run(log.list({ limit: 0 })))).toEqual(["d"]);
   });
 
-  it("counts events per type, most frequent first", async () => {
-    const db = openDb();
-    await db.insert(factoryEvents).values([
-      createFactoryEventsFactory({ event_type: "run_created" }),
-      createFactoryEventsFactory({ event_type: "run_claimed" }),
-      createFactoryEventsFactory({ event_type: "run_claimed" }),
-    ]);
-    expect(await run(makeFactoryEventLog(db).countsByType())).toEqual([
-      { event_type: "run_claimed", cnt: 2 },
-      { event_type: "run_created", cnt: 1 },
-    ]);
-  });
-
   it("reports a database failure as a db_error", async () => {
-    const exit = await Effect.runPromiseExit(makeFactoryEventLog(openTestDb().db).countsByType());
+    const exit = await Effect.runPromiseExit(makeFactoryEventLog(openTestDb().db).list({}));
     expect(Exit.isFailure(exit)).toBe(true);
     expect(JSON.stringify(exit)).toContain('"code":"db_error"');
   });

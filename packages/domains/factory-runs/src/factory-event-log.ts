@@ -3,7 +3,7 @@
  * DDL reject UPDATE and DELETE), one row per event id, read back newest first by keyset paging.
  * Announcing a recorded event is the caller's job; `record` says whether the event was new.
  */
-import { and, count, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { FactoryEventEnvelope } from "./instrumentation-schema";
@@ -130,16 +130,4 @@ export const makeFactoryEventLog = (db: ControlPlaneSqlite) => ({
         .all(),
     ).pipe(Effect.map((rows) => ({ events: rows.slice(0, limit), hasMore: rows.length > limit })));
   },
-
-  /** The 20 most frequent event types with their counts, most frequent first. */
-  countsByType: (): Effect.Effect<ReadonlyArray<{ readonly event_type: string; readonly cnt: number }>, ControlPlaneError> =>
-    attempt("all", () =>
-      db
-        .select({ event_type: factoryEvents.event_type, cnt: count() })
-        .from(factoryEvents)
-        .groupBy(factoryEvents.event_type)
-        .orderBy(desc(count()))
-        .limit(20)
-        .all(),
-    ),
 });

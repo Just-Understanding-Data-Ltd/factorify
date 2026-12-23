@@ -53,17 +53,13 @@ export const eventLog = useCase({
   ...contract.eventLog,
   deps: ["instrumentation"],
   run: (deps, input) =>
-    Effect.gen(function* () {
-      const page = yield* deps.instrumentation.listEventsKeyset({
-        ...(input.eventType ? { eventTypes: input.eventType.split(",").map((type) => type.trim()) } : {}),
-        ...(input.runId ? { runId: input.runId } : {}),
-        ...(input.factoryId ? { factoryId: input.factoryId } : {}),
-        ...(input.workerId ? { workerId: input.workerId } : {}),
-        ...(input.cursor ? { cursor: input.cursor } : {}),
-        limit: input.limit,
-      });
-      const countsByType = yield* deps.instrumentation.countsByType();
-      return { ...page, countsByType };
+    deps.instrumentation.listEventsKeyset({
+      ...(input.eventType ? { eventTypes: input.eventType.split(",").map((type) => type.trim()) } : {}),
+      ...(input.runId ? { runId: input.runId } : {}),
+      ...(input.factoryId ? { factoryId: input.factoryId } : {}),
+      ...(input.workerId ? { workerId: input.workerId } : {}),
+      ...(input.cursor ? { cursor: input.cursor } : {}),
+      limit: input.limit,
     }),
 });
 

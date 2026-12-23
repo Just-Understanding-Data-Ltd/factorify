@@ -37,7 +37,7 @@ export const workers = sqliteTable("workers", {
   instance_id: text("instance_id"),
 });
 
-/** One heartbeat a worker sent, kept as a short rolling history per worker. */
+/** The heartbeats that older versions kept. Nothing writes, reads or prunes them any more, so the table goes with the next change of the tables. */
 export const workerHeartbeats = sqliteTable(
   "worker_heartbeats",
   {

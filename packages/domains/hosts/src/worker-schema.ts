@@ -25,16 +25,3 @@ export const WorkerSchema = Schema.Struct({
   load: Schema.NullOr(WorkerLoadSchema),
 });
 export type Worker = typeof WorkerSchema.Type;
-
-/** What a worker said of itself with one heartbeat. */
-export const WorkerHeartbeatSchema = Schema.Struct({
-  id: Schema.String,
-  worker_id: Schema.String,
-  in_flight: Schema.Finite,
-  cwnd: Schema.Finite,
-  ram_free_gb: Schema.NullOr(Schema.Finite),
-  swap_used_mb: Schema.NullOr(Schema.Finite),
-  disk_free_gb: Schema.NullOr(Schema.Finite),
-  recorded_at: Schema.String,
-});
-export type WorkerHeartbeat = typeof WorkerHeartbeatSchema.Type;
