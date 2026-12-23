@@ -22,7 +22,7 @@ const open = (over: Partial<WebhookTriggerView> = {}, fields: ReadonlyArray<Star
 
 describe("a test of a webhook", () => {
   it("starts from a call that the filter lets through, and leads to the run it started", () => {
-    const sent = open().expect(body).toHaveValue(example).expect(text("This should get through")).toExist().click(send).expect(send).toBeDisabled()
+    const sent = open().expect(body).toHaveValue(example).expect(text("This should get through")).toExist().click(send).expect(send).toHaveAttribute("aria-disabled", "true")
       .expectHas(TestWebhookCommand.make({ triggerId: "wh-1", rawBody: example }).pipe(anyAnswer));
     sent.resolve(TestWebhookCommand, { ok: true, status: "enqueued", runId: "run_1", detail: "Enqueued run run_1" })
       .expect(text("It started a run.")).toExist().expect(send).toBeDisabled(false)

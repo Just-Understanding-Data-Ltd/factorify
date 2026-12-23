@@ -270,7 +270,8 @@ export const WebhookForm = Html.component({
             refusal: refusal && `It was not saved. ${refusal}`,
             onCancel: Message.Closed(),
             send: deleted ? "Create it again" : isNew ? "Create webhook" : "Save",
-            canSend: factories !== null && answer.ok && !busy,
+            canSend: factories !== null && answer.ok,
+            busy,
           }),
         },
         h.div.class("space-y-5").children(

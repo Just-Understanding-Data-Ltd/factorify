@@ -83,9 +83,11 @@ export const FormFooter = <Msg>(
     /** What the button that sends it says. */
     readonly send: string;
     readonly canSend: boolean;
+    /** It is being sent. The focus stays on the button, for when that fails. */
+    readonly busy?: boolean;
   },
 ) => {
-  const { lacks, refusal = null, reset } = opts;
+  const { lacks, refusal = null, reset, busy = false } = opts;
   return [
     refusal !== null
       ? Refusal(h, refusal)
@@ -94,7 +96,7 @@ export const FormFooter = <Msg>(
         : h.p.class(cn(noteClass, "text-muted-foreground")).children(lacks),
     reset ? Button(h, { variant: "ghost", class: "mr-auto text-muted-foreground max-sm:h-9" }).on("click", () => reset.onReset).children(reset.label) : null,
     Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => opts.onCancel).children("Cancel"),
-    Button(h, { class: "max-sm:h-9", props: { disabled: !opts.canSend, type: "submit" } }).children(opts.send),
+    Button(h, { class: "max-sm:h-9", props: { disabled: busy || !opts.canSend, focusableWhenDisabled: busy, type: "submit" } }).children(opts.send),
   ];
 };
 
@@ -107,7 +109,7 @@ export const AlertDialog = <Msg>(
     /** What the button does, such as "Delete". */
     readonly action: string;
     readonly busy: boolean;
-    /** Why it was not done, until somebody tries again. */
+    /** Why it was not done, until somebody tries again: where that is said here, the focus stays on the button. */
     readonly refusal?: string | null;
     readonly onConfirm: Msg;
     readonly onCancel: Msg;
@@ -125,7 +127,7 @@ export const AlertDialog = <Msg>(
         h.div.class(footerClass).children(
           opts.refusal ? Refusal(h, opts.refusal) : null,
           dialog.initialFocus(dialog.close(Button(h, { variant: "outline" }))).children("Cancel"),
-          Button(h, { variant: "destructive", props: { disabled: opts.busy } }).on("click", () => opts.onConfirm).children(opts.action),
+          Button(h, { variant: "destructive", props: { disabled: opts.busy, focusableWhenDisabled: opts.refusal !== undefined }, onPress: opts.onConfirm }).children(opts.action),
         ),
       );
       return h.div.class("contents").children(

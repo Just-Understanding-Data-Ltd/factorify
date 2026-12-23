@@ -38,12 +38,15 @@ const buttonVariants = cva(
  * A button with shadcn/ui's variants and sizes, on the kit's `Button`.
  *
  * `Button(h, { variant: "outline" }).on("click", () => Message.ClickedSave()).children("Save")`
+ *
+ * One that is disabled while it works has `focusableWhenDisabled`, so that the focus is still on it when that failed.
+ * What it says is then given as `onPress`: it takes no `click`.
  */
 export const Button = <Msg>(
   h: { readonly button: ButtonElement<Msg> },
-  { variant, size, props, class: className }: VariantProps<typeof buttonVariants> & ClassOption & { readonly props?: ButtonProps | undefined } = {}
+  { variant, size, props, onPress, class: className }: VariantProps<typeof buttonVariants> & ClassOption & { readonly props?: ButtonProps | undefined; readonly onPress?: Msg } = {}
 ): ButtonElement<Msg> =>
-  ButtonPrimitive(h, { props })
+  ButtonPrimitive(h, { props, onPress })
     .class(cn(buttonVariants({ variant, size }), className))
     .attr("data-slot", "button")
 

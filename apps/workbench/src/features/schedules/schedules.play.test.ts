@@ -228,3 +228,29 @@ it("what somebody else has deleted meanwhile is deleted like any other", () => {
     }),
   );
 });
+
+it("the focus stays on the button when the control plane refuses, so that the same key tries again", () => {
+  stubStarters();
+  const { fetch: working } = globalThis;
+  const refusing = () => vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (init?.method ?? "GET") === "GET" ? working(url, init) : Promise.resolve(Response.json({ error: "The database is busy" }, { status: 500 })));
+  const answering = () => vi.stubGlobal("fetch", working);
+  return inWorkbench("/schedules", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button(/^Every weekday morning/));
+      yield* play.type(label("Name"), "Tides");
+      refusing();
+      yield* play.click(button("Create schedule"));
+      yield* play.expect(role("alert")).toHaveText("It was not saved. The database is busy");
+      yield* play.expect(button("Create schedule")).toBeFocused();
+      answering();
+      yield* play.click(button("Create schedule"));
+
+      yield* play.click(button("Actions for Tides"));
+      yield* play.click(inMenu("Delete"));
+      refusing();
+      yield* play.click(button("Delete"));
+      yield* play.expect(role("alert")).toHaveText("It was not deleted. The database is busy");
+      yield* play.expect(button("Delete")).toBeFocused();
+    }),
+  );
+});

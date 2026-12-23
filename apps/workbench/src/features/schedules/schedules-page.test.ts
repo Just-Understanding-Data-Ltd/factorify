@@ -92,7 +92,7 @@ describe("the schedules", () => {
   });
 
   it("say in the question why one was not deleted, until somebody tries again", () => {
-    open(tides).childEmit(...picked("sch-1", "delete")).click(button("Delete")).expect(button("Delete")).toBeDisabled()
+    open(tides).childEmit(...picked("sch-1", "delete")).click(button("Delete")).expect(button("Delete")).toHaveAttribute("aria-disabled", "true")
       .fail(DeleteScheduleCommand, busy).expect(role("alert")).toHaveText("It was not deleted. Busy").expectNone()
       .click(button("Delete")).expect(role("alert")).toBeAbsent()
       .resolve(DeleteScheduleCommand, { ok: true, deleted: true, scheduleId: "sch-1" }).expect(text('Delete "Tides"?')).toBeAbsent();

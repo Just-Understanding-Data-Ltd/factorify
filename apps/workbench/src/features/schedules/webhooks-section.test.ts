@@ -112,7 +112,7 @@ describe("the webhooks", () => {
   });
 
   it("say in the question why one was not deleted, until somebody tries again", () => {
-    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).expect(button("Delete")).toBeDisabled()
+    open([site]).childEmit(...picked("wh-1", "delete")).click(button("Delete")).expect(button("Delete")).toHaveAttribute("aria-disabled", "true")
       .fail(DeleteWebhookCommand, busy).expect(role("alert")).toHaveText("It was not deleted. Busy").expectNone()
       .click(button("Delete")).expect(role("alert")).toBeAbsent()
       .resolve(DeleteWebhookCommand, { ok: true }).expect(text('Delete "Site"?')).toBeAbsent();

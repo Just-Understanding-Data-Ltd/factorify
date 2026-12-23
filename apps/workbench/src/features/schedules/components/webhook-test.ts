@@ -86,7 +86,7 @@ export const WebhookTest = Html.component({
           onSubmit: Message.Sent(),
           footer: [
             Button(h, { variant: "outline", class: "max-sm:h-9" }).on("click", () => Message.Closed()).children(outcome === null ? "Cancel" : "Done"),
-            Button(h, { class: "max-sm:h-9", props: { disabled: busy || refused !== undefined || verdict.tone === "bad", type: "submit" } }).children(Icon(h, SendIcon, { class: "size-3.5" }), "Send"),
+            Button(h, { class: "max-sm:h-9", props: { disabled: busy || refused !== undefined || verdict.tone === "bad", focusableWhenDisabled: busy, type: "submit" } }).children(Icon(h, SendIcon, { class: "size-3.5" }), "Send"),
           ],
         },
         h.div.class("space-y-4").children(

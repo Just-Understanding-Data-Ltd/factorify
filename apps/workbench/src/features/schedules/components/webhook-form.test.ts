@@ -136,7 +136,7 @@ describe("the form of a webhook", () => {
   });
 
   it("stays open with what was typed when the control plane refuses, and says why until something is changed", () => {
-    const refused = open().type(box("Name"), "Alerts").click(create).expect(create).toBeDisabled().fail(CreateWebhookCommand, busy);
+    const refused = open().type(box("Name"), "Alerts").click(create).expect(create).toHaveAttribute("aria-disabled", "true").fail(CreateWebhookCommand, busy);
     refused.expect(role("alert")).toHaveText("It was not saved. Busy").expect(box("Name")).toHaveValue("Alerts").expect(create).toBeDisabled(false);
     refused.click(button("Add a condition")).resolve(...focused).expect(role("alert")).toBeAbsent();
   });
