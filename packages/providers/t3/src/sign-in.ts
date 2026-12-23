@@ -6,9 +6,9 @@
  * T3's approval page itself posts to when a person types such a code.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildSanitizedOAuthEnv, quickCommand } from "@factorify/provider-core/node";
+import { buildSanitizedOAuthEnv, quickCommand, writeKept } from "@factorify/provider-core/node";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 import { type Reply, send, T3Error, type T3Server } from "./server";
 
@@ -35,10 +35,7 @@ export const keptToken = (records: string): Effect.Effect<string | undefined> =>
 
 export const keepToken = (records: string, accessToken: string, expiresAt: number): void => {
   mkdirSync(records, { recursive: true, mode: 0o700 });
-  // Written beside it and moved there, so that nobody reads half a token.
-  const written = `${tokenFile(records)}.${randomUUID()}`;
-  writeFileSync(written, JSON.stringify({ accessToken, expiresAt }), { mode: 0o600 });
-  renameSync(written, tokenFile(records));
+  writeKept(tokenFile(records), JSON.stringify({ accessToken, expiresAt }), 0o600);
 };
 
 const failed = (message: string) => new T3Error({ kind: "denied", message: `Could not sign in to T3 Code: ${message}` });

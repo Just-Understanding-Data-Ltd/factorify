@@ -87,6 +87,11 @@ const MODELS = [
 const atLeast = (minimum: number) => Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(minimum)));
 const optional = Schema.optionalKey;
 const RUN = { threadId: Schema.String, runId: Schema.String };
+const ModelSelection = Schema.Struct({
+  instanceId: Schema.String,
+  model: Schema.String,
+  options: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))),
+});
 
 /** What T3 0.1.16 takes, from the rules it publishes for the tools Factorify calls. It refuses anything else. */
 const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
@@ -100,12 +105,12 @@ const INPUTS: Readonly<Record<string, Schema.Codec<object, Json>>> = {
     runtimeMode: Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"]),
     interactionMode: Schema.Literals(["default", "plan"]),
     workspaceStrategy: Schema.Struct({ type: Schema.Literal("root") }),
-    modelSelection: optional(
-      Schema.Struct({ instanceId: Schema.String, model: Schema.String, options: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))) }),
-    ),
+    modelSelection: optional(ModelSelection),
     message: Schema.String.pipe(Schema.check(Schema.isMaxLength(120_000))),
     clientRequestId: Schema.String,
   }),
+  // From the rules of 0.1.17.
+  t3_thread_configure: Schema.Struct({ threadId: Schema.String, modelSelection: ModelSelection }),
   t3_thread_send: Schema.Struct({ threadId: Schema.String, message: Schema.String, clientRequestId: Schema.String }),
   t3_thread_wait: Schema.Struct({ ...RUN, timeoutMs: Schema.Number, untilDelegatedWorkSettled: Schema.Boolean }),
   t3_thread_read: Schema.Struct({
@@ -182,6 +187,7 @@ export const fakeT3 = async (scene: Scene, dir: string, { looks = LOOKS[scene], 
     }),
     t3_project_delete: ({ projectId }) => ({ deleted: projects.delete(text(projectId)) }),
     t3_thread_launch: () => begin("thread-1"),
+    t3_thread_configure: () => ({}),
     t3_thread_send: ({ threadId }) => begin(text(threadId)),
     t3_thread_wait: ({ runId }) => {
       looked += 1;

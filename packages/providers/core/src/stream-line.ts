@@ -1,4 +1,5 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
+import type { TokenUsage } from "./contract";
 import { isRateLimitMsg } from "./failure";
 
 export interface NormalizedStreamEvent {
@@ -50,56 +51,6 @@ export interface TurnOutput extends LineEvents {
 export const lenient = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
 
-const RawUsage = Schema.Struct({
-  input_tokens: lenient(Schema.Number),
-  output_tokens: lenient(Schema.Number),
-  cache_read_input_tokens: lenient(Schema.Number),
-  cache_creation_input_tokens: lenient(Schema.Number),
-  thinking_tokens: lenient(Schema.Number),
-  cache_read_tokens: lenient(Schema.Number),
-  total_tokens: lenient(Schema.Number),
-});
-type RawUsage = typeof RawUsage.Type;
-
-const RawJsonObj = Schema.Struct({
-  type: lenient(Schema.String),
-  event: lenient(Schema.String),
-  conversation_id: lenient(Schema.String),
-  result: lenient(
-    Schema.Union([
-      Schema.String,
-      Schema.Struct({
-        conversation_id: lenient(Schema.String),
-        status: lenient(Schema.String),
-        response: lenient(Schema.String),
-        error: lenient(Schema.String),
-        usage: lenient(RawUsage),
-      }),
-    ]),
-  ),
-  step_update: lenient(
-    Schema.Struct({
-      conversation_id: lenient(Schema.String),
-      step_index: lenient(Schema.Number),
-      state: lenient(Schema.String),
-      step_type: lenient(Schema.String),
-      text_delta: lenient(Schema.String),
-      thought_delta: lenient(Schema.String),
-      tool_name: lenient(Schema.String),
-      usage: lenient(RawUsage),
-    }),
-  ),
-  error: lenient(Schema.Union([Schema.Struct({ message: lenient(Schema.String) }), Schema.String])),
-  text: lenient(Schema.String),
-  delta: lenient(Schema.String),
-  message: lenient(Schema.String),
-});
-
-export type AgentLine = typeof RawJsonObj.Type;
-
-const decodeRawLine = Schema.decodeOption(Schema.fromJsonString(Schema.Json));
-const decodeAgentLine = Schema.decodeUnknownOption(RawJsonObj);
-
 export const classifyToolType = (toolName: string): NormalizedStreamEvent["itemType"] => {
   const lower = toolName.toLowerCase();
   // Its name is its author's choice, and says nothing of its kind.
@@ -121,24 +72,20 @@ const MILLICENTS_PER_USD = 100_000;
 /** US dollars as whole millicents. A turn that cost something never comes out free. */
 export const millicentsOf = (usd: number): number => (usd > 0 ? Math.max(1, Math.round(usd * MILLICENTS_PER_USD)) : 0);
 
-/** The context a turn used, as an event; none when the line reports no usage. */
-export const usageEvents = (turnId: string, u: RawUsage | undefined): ReadonlyArray<NormalizedStreamEvent> => {
-  if (!u) return [];
-  const used =
-    u.total_tokens ??
-    (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? u.cache_read_tokens ?? 0) + (u.output_tokens ?? 0);
-  if (used <= 0) return [];
-  const cached = u.cache_read_input_tokens ?? u.cache_read_tokens;
-  const reasoning = u.thinking_tokens;
+/** The tokens a turn has used, as an event; none when they are not known. */
+export const usageEvents = (turnId: string, usage: TokenUsage | undefined): ReadonlyArray<NormalizedStreamEvent> => {
+  const { usedTokens = 0, maxTokens = 0, cachedTokens = 0, reasoningTokens = 0 } = usage ?? {};
+  if (!(usedTokens > 0)) return [];
   return [{
     itemId: `${turnId}_usage`,
     itemType: "token_usage",
     status: "completed",
     title: "Context usage",
     detailText: "",
-    usedTokens: used,
-    ...(cached !== undefined && cached > 0 ? { cachedTokens: cached } : {}),
-    ...(reasoning !== undefined && reasoning > 0 ? { reasoningTokens: reasoning } : {}),
+    usedTokens,
+    ...(maxTokens > 0 ? { maxTokens } : {}),
+    ...(cachedTokens > 0 ? { cachedTokens } : {}),
+    ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
   }];
 };
 
@@ -156,6 +103,16 @@ export const messageEvent = (
   appendDelta: options.append ?? false,
 });
 
+/** A thought of the model's: a piece of it (append), or all of it. */
+export const thoughtEvent = (itemId: string, text: string, { append = false, done = false }: { readonly append?: boolean; readonly done?: boolean } = {}): NormalizedStreamEvent => ({
+  itemId,
+  itemType: "reasoning",
+  status: done ? "completed" : "inProgress",
+  title: append ? "Thinking" : text.slice(0, 80).replace(/\s+/g, " "),
+  detailText: text,
+  appendDelta: append,
+});
+
 /** A failed turn, telling a provider's usage limit from any other error. */
 export const failureLine = (turnId: string, seq: number, message: string): LineEvents & { readonly errorMessage: string } => {
   const limited = isRateLimitMsg(message);
@@ -171,48 +128,5 @@ export const failureLine = (turnId: string, seq: number, message: string): LineE
         detailText: message,
       },
     ],
-  };
-};
-
-/** The provider's id for the conversation, under whichever name its lines give it. */
-const nativeSessionIdOf = (line: AgentLine): string | undefined =>
-  line.conversation_id ||
-  line.step_update?.conversation_id ||
-  (typeof line.result === "object" ? line.result.conversation_id : undefined) ||
-  undefined;
-
-const errorTextOf = ({ error, message }: AgentLine): string =>
-  (typeof error === "string" ? error : error?.message) || message || "Agent turn failed";
-
-/** A bare piece of text, for lines no provider claims. */
-const looseDelta = ({ text, delta = text }: AgentLine, turnId: string): LineEvents =>
-  delta ? { assistantDelta: delta, events: [messageEvent(turnId, delta, { append: true })] } : { events: [] };
-
-/**
- * Read one line of an agent CLI's NDJSON output as stream events. `readLine` knows the CLI's own
- * lines; errors, session ids and plain text mean the same for all of them.
- */
-export const readStreamLine = (
-  readLine: (line: AgentLine, turnId: string, seq: number) => LineEvents | undefined,
-  line: string,
-  turnId: string,
-  seq: number,
-): TurnOutput => {
-  const trimmed = line.trim();
-  if (!trimmed) return { events: [] };
-  const parsed = decodeRawLine(trimmed);
-  if (Option.isNone(parsed)) {
-    return { assistantDelta: `${trimmed}\n`, events: [messageEvent(turnId, `${trimmed}\n`, { append: true })] };
-  }
-  // Valid JSON that is not an object (null, a number, an array) carries no events.
-  const decoded = decodeAgentLine(parsed.value);
-  if (Option.isNone(decoded)) return { events: [] };
-  const agentLine = decoded.value;
-  const nativeSessionId = nativeSessionIdOf(agentLine);
-  const said =
-    agentLine.type === "error" ? failureLine(turnId, seq, errorTextOf(agentLine)) : readLine(agentLine, turnId, seq);
-  return {
-    ...(nativeSessionId ? { nativeSessionId } : {}),
-    ...(said && said.events.length > 0 ? said : looseDelta(agentLine, turnId)),
   };
 };

@@ -55,6 +55,10 @@ export interface AgentVariables {
 /** The key the operator configured, or undefined when it is blank. */
 export const configuredKey = ({ apiKey }: ProviderSetup): string | undefined => apiKey?.trim() || undefined;
 
+/** For a provider whose agent has no setting for another address: without this, a key meant for a gateway would go to the vendor. */
+export const noOtherAddress = (displayName: string, setup: ProviderSetup): string | undefined =>
+  configuredKey(setup) !== undefined && setup.baseUrl?.trim() ? `${displayName} uses its key at its vendor's own address only: remove the base URL` : undefined;
+
 const settingsFolder = ({ homeVariable }: Pick<AgentVariables, "homeVariable">, { homePath }: ProviderSetup) =>
   homePath && homeVariable ? { [homeVariable]: homePath } : {};
 

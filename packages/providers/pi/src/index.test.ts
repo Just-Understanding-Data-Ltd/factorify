@@ -177,6 +177,12 @@ describe("Pi's command", () => {
     expect(start({ setup: { apiKey: " user-key " } })).toContain("--api-key user-key");
     expect(start({ setup: { apiKey: "  " } })).not.toContain("--api-key");
   });
+
+  it("does not take its key to an address other than its own", () => {
+    expect(piProvider.missingSetup({ apiKey: "k", baseUrl: "https://gateway.test" })).toMatch(/remove the base URL/);
+    expect(piProvider.missingSetup({ apiKey: "k" })).toBeUndefined();
+    expect(piProvider.missingSetup({ baseUrl: "https://gateway.test" })).toBeUndefined();
+  });
 });
 
 describe("Pi's turn", { timeout: 30_000 }, () => {

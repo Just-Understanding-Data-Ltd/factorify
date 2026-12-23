@@ -7,6 +7,7 @@ import {
   messageEvent,
   millicentsOf,
   type NormalizedStreamEvent,
+  thoughtEvent,
   type TurnOutput,
   usageEvents,
 } from "@factorify/provider-core";
@@ -33,15 +34,13 @@ const toolEvent = ({ id, name, input: raw }: ToolUse): NormalizedStreamEvent => 
   };
 };
 
-const usedBy = (turnId: string, usage: SDKAssistantMessage["message"]["usage"] | SDKResultMessage["usage"] | undefined) =>
-  usage
-    ? usageEvents(turnId, {
-        input_tokens: usage.input_tokens,
-        output_tokens: usage.output_tokens,
-        cache_read_input_tokens: usage.cache_read_input_tokens ?? 0,
-        cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0,
-      })
-    : [];
+const usedBy = (turnId: string, usage: SDKAssistantMessage["message"]["usage"] | SDKResultMessage["usage"] | undefined) => {
+  if (!usage) return [];
+  const { input_tokens: input, output_tokens: output, cache_creation_input_tokens: written, cache_read_input_tokens: read } = usage;
+  const cachedTokens = read ?? 0;
+  // The program may leave any of them out, whatever the SDK's types say.
+  return usageEvents(turnId, { usedTokens: (input ?? 0) + (output ?? 0) + (written ?? 0) + cachedTokens, cachedTokens });
+};
 
 /** The end of a turn. One marked is_error has failed: its text is never the answer, whatever the program's exit code. */
 const readResult = (message: SDKResultMessage, turnId: string): LineEvents => {
@@ -76,8 +75,7 @@ export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOut
       return { assistantDelta: delta.text, events: [piece] };
     }
     if (delta.type !== "thinking_delta" || !delta.thinking) return NOTHING;
-    const thought = { itemId: `${turnId}_think_${thoughts}`, title: "Thinking", detailText: delta.thinking };
-    return { events: [{ ...thought, itemType: "reasoning", status: "inProgress", appendDelta: true }] };
+    return { events: [thoughtEvent(`${turnId}_think_${thoughts}`, delta.thinking, { append: true })] };
   };
 
   const readWhole = ({ message }: SDKAssistantMessage): LineEvents => {
@@ -85,8 +83,7 @@ export const messageReader = (turnId: string): ((message: SDKMessage) => TurnOut
     let finalAssistantText: string | undefined;
     for (const block of message.content) {
       if (block.type === "thinking" && block.thinking) {
-        const title = block.thinking.slice(0, 80).replace(/\s+/g, " ");
-        events.push({ itemId: `${turnId}_think_${thoughts}`, itemType: "reasoning", status: "completed", title, detailText: block.thinking });
+        events.push(thoughtEvent(`${turnId}_think_${thoughts}`, block.thinking, { done: true }));
         thoughts += 1;
       } else if (block.type === "tool_use") {
         events.push(toolEvent(block));

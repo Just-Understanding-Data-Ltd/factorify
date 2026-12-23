@@ -129,5 +129,6 @@ const receive = (line: string) => {
 const input = createInterface({ input: process.stdin });
 input.on("line", receive);
 input.on("close", () => {
+  note("seen", "input closed\n");
   if (plan.ends !== "never") process.exit(0);
 });

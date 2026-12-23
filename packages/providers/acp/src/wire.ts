@@ -23,7 +23,6 @@ export const decodeInitialized = Schema.decodeUnknownOption(
     agentCapabilities: lenient(
       Schema.Struct({
         loadSession: lenient(Schema.Boolean),
-        promptCapabilities: lenient(Schema.Struct({ image: lenient(Schema.Boolean) } satisfies Reads<acp.PromptCapabilities>)),
         sessionCapabilities: lenient(Schema.Struct({ resume: lenient(Schema.JsonObject) } satisfies Reads<acp.SessionCapabilities>)),
       } satisfies Reads<acp.AgentCapabilities>),
     ),

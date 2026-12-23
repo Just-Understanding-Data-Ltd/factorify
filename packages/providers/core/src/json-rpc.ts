@@ -1,9 +1,11 @@
 /** JSON-RPC over a program's standard input and output, one message a line. */
-import { Data, Effect, Option, Schema } from "effect";
-import type { TurnFailure } from "./contract";
-import type { ProcessInput } from "./process";
+import { Data, type Duration, Effect, Fiber, Option, Schema } from "effect";
+import { crashOf } from "./cli";
+import type { AgentProcess, TurnFailure } from "./contract";
+import { turnFailure } from "./failure";
+import { type ProcessInput, runProcess } from "./process";
 import { lenient } from "./stream-line";
-import { lineReader } from "./turn-log";
+import { lineReader, type TurnLog } from "./turn-log";
 
 const METHOD_NOT_FOUND = -32601;
 
@@ -117,3 +119,40 @@ export const makeRpcConnection = (listener: RpcListener, envelope: { readonly js
     },
   };
 };
+
+/** For an agent to stop by itself, and save its conversation, before its program is ended. */
+export const GOODBYE = "2 seconds";
+
+/** Run a program and use the connection to it. It is ended with `use`. */
+export const withConnection = <A>(
+  { displayName, process, cwd, log, link }: {
+    readonly displayName: string;
+    readonly process: AgentProcess;
+    readonly cwd: string;
+    readonly log: TurnLog;
+    readonly link: Pick<RpcConnection, "open" | "receive" | "end" | "lost">;
+  },
+  use: Effect.Effect<A, TurnFailure>,
+): Effect.Effect<A, TurnFailure> =>
+  Effect.acquireUseRelease(
+    Effect.forkChild(
+      runProcess({ process, cwd, onStart: link.open, onStdout: link.receive }).pipe(
+        Effect.tap((end) => Effect.sync(() => link.lost(crashOf(displayName, process.bin, end, log)))),
+      ),
+    ),
+    (program) => {
+      const goodbye = Effect.suspend(() => {
+        link.end();
+        return Fiber.await(program).pipe(Effect.timeoutOption(GOODBYE));
+      });
+      return use.pipe(
+        Effect.tap(() => goodbye),
+        Effect.tapError(() => goodbye),
+      );
+    },
+    (program) => Fiber.interrupt(program),
+  );
+
+/** Getting ready takes seconds. The turn's own time is for the prompt. */
+export const gettingReady = <A>(displayName: string, work: Effect.Effect<A, TurnFailure>, duration: Duration.Input = "60 seconds"): Effect.Effect<A, TurnFailure> =>
+  Effect.timeoutOrElse(work, { duration, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });

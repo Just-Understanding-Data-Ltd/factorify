@@ -1,15 +1,11 @@
 /** Codex: `codex app-server`, over the protocol its own apps use. */
 import { join } from "node:path";
 import {
-  type AgentProvider,
   chosenModel,
-  imagesRefused,
   makeTurnLog,
-  modelsPerInstance,
   type ProviderInstance,
   type ProviderModel,
   reasonOf,
-  settingsFor,
   type SignInStatus,
   type TurnFailure,
   turnFailure,
@@ -18,27 +14,22 @@ import {
   type TurnResult,
   type TurnSettings,
 } from "@factorify/provider-core";
-import { configuredKey, isInstalled, modelsFolder, programSignIn, readAuthFile, statusFromFile, type ToolServer, withTools } from "@factorify/provider-core/node";
+import { configuredKey, GOODBYE, gettingReady, modelsFolder, programProvider, readAuthFile, statusFromFile, type ToolServer } from "@factorify/provider-core/node";
 import { Deferred, Effect, type Option, type Schema } from "effect";
 import type { Connection, Method, ParamsOf } from "./connection";
 import { failureFrom, makeTurnReader, type TurnEnd, type TurnReader } from "./events";
 import { codexInfo } from "./info";
 import { EFFORT, readModels, SERVICE_TIER } from "./models";
-import { BIN, GOODBYE, HOME_VARIABLE, withCodex } from "./program";
+import { BIN, HOME_VARIABLE, withCodex } from "./program";
 import { decodeOpened, decodeTurnStarted } from "./protocol";
 
 const { displayName } = codexInfo;
 
-/** Getting ready takes seconds. The turn's own time is for the prompt. */
-const SETUP_TIMEOUT = "60 seconds";
 const LISTING_TIMEOUT = "20 seconds";
 
 type Opening = ParamsOf<"thread/start"> & ParamsOf<"thread/resume"> & ParamsOf<"thread/fork">;
 /** What holds in every conversation, new or opened again, whatever it or a file of settings said before. */
 const SAFEGUARDS: Pick<Opening, "sandbox" | "approvalPolicy"> = { sandbox: "read-only", approvalPolicy: "never" };
-
-const inTime = <A>(work: Effect.Effect<A, TurnFailure>, duration: typeof SETUP_TIMEOUT | typeof LISTING_TIMEOUT): Effect.Effect<A, TurnFailure> =>
-  Effect.timeoutOrElse(work, { duration, orElse: () => Effect.fail(turnFailure("crashed", `${displayName} did not answer while it was starting`)) });
 
 /** Codex's answer to a request; an error, or an answer it should not have, fails the turn. */
 const ask = <M extends Method>(link: Connection, method: M, params: ParamsOf<M>): Effect.Effect<Schema.Json, TurnFailure> =>
@@ -92,7 +83,7 @@ const outcomeOf = ({ status, error }: TurnEnd, log: TurnLog): TurnResult | TurnF
   return turnFailure(failure.reason, failure.message, { said: text || failure.message });
 };
 
-const runTurn = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
+const converse = (request: TurnRequest, settings: TurnSettings, tools: ToolServer | undefined): Effect.Effect<TurnResult, TurnFailure> =>
   Effect.gen(function* () {
     const log = makeTurnLog(request.onOutput);
     const ended = yield* Deferred.make<TurnEnd, TurnFailure>();
@@ -102,7 +93,7 @@ const runTurn = (request: TurnRequest, settings: TurnSettings, tools: ToolServer
       { cwd: () => request.workspacePath, log, tools, onNotice: reader.receive, onLost: (failure) => Deferred.doneUnsafe(ended, Effect.fail(failure)) },
       (link) =>
         Effect.gen(function* () {
-          const turn = yield* inTime(begin(link, request, settings, log), SETUP_TIMEOUT);
+          const turn = yield* gettingReady(displayName, begin(link, request, settings, log));
           reader.begin(turn.threadId, turn.turnId);
           const end = yield* Deferred.await(ended).pipe(
             // It ends the commands it runs, which may not be in its own process group.
@@ -119,7 +110,8 @@ const runTurn = (request: TurnRequest, settings: TurnSettings, tools: ToolServer
 
 const listModels = (instance: ProviderInstance): Effect.Effect<ReadonlyArray<ProviderModel>, TurnFailure> =>
   withCodex(instance, { cwd: () => modelsFolder(instance.host), log: makeTurnLog(() => undefined) }, (link) =>
-    inTime(
+    gettingReady(
+      displayName,
       Effect.gen(function* () {
         yield* greet(link, instance);
         return yield* readable("model/list", readModels(yield* ask(link, "model/list", {})));
@@ -133,23 +125,16 @@ const chosenCodexModel = (model: string): string | undefined => chosenModel(mode
 /** What `auth.json` holds for a sign-in with an account. */
 const ACCOUNT = ["tokens", "personal_access_token", "agent_identity"];
 
-const models = modelsPerInstance(listModels);
-
-export const codexProvider: AgentProvider = {
+export const codexProvider = programProvider({
   info: codexInfo,
-  capabilities: { resume: true, fork: true, images: false, models: true, tools: true },
-  models,
-  missingSetup: () => undefined,
-  isPresent: ({ setup, host }) => Effect.sync(() => isInstalled(setup.binaryPath || BIN, host.env)),
+  capabilities: { resume: true, fork: true, tools: true },
+  bin: BIN,
+  homeVariable: HOME_VARIABLE,
+  chosenModel: chosenCodexModel,
+  listModels,
   // No fallbackOptions: which levels there are depends on the model.
-  runTurn: (request) =>
-    Effect.gen(function* () {
-      const refused = imagesRefused(displayName, request.images);
-      if (refused) return yield* refused;
-      const settings = yield* settingsFor({ displayName, models: models(request) }, chosenCodexModel(request.model), request);
-      return yield* withTools(displayName, request.tools, (tools) => runTurn(request, settings, tools));
-    }),
-  signIn: programSignIn(BIN, HOME_VARIABLE, {
+  converse,
+  signIn: {
     loginArgs: ["login", "--device-auth"],
     hosts: ["auth.openai.com", "chatgpt.com", "openai.com"],
     command: "codex login",
@@ -161,5 +146,5 @@ export const codexProvider: AgentProvider = {
           ? { oauthStatus: "authenticated", oauthAccount: "An API key, which is billed" }
           : { oauthStatus: "unauthenticated", oauthAccount: null };
       }),
-  }),
-};
+  },
+});

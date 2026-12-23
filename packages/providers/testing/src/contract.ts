@@ -240,16 +240,6 @@ export const describeProvider = (
       expect(trial.seen()).toContain(OPERATOR_KEY);
     });
 
-    it("takes images only when it says so", async () => {
-      const path = join(temporaryFolder(), "photo.png");
-      writeFileSync(path, "pixels");
-      const trial = await attempt("answers", { images: [{ path, mimeType: "image/png" }] });
-      const ended = await trial.run();
-      expect(ended._tag).toBe(capabilities.images ? "Success" : "Failure");
-      expect(trial.seen().includes(Buffer.from("pixels").toString("base64"))).toBe(capabilities.images);
-      if (!capabilities.images) expect(trial.seen()).toBe("");
-    });
-
     const toolThat = (call: TurnTool["call"]): TurnTool => ({
       name: GIVEN_TOOL.name,
       description: "The price of a product",
@@ -408,7 +398,7 @@ export const describeProvider = (
     });
 
     it("knows whether its program is there without starting it", async () => {
-      const { trial } = { trial: await attempt("answers") };
+      const trial = await attempt("answers");
       const isPresent = (binaryPath: string | undefined) =>
         Effect.runPromise(provider.isPresent({ ...trial.instance, setup: { ...trial.instance.setup, binaryPath }, host: { ...trial.instance.host, env: { PATH: trial.home } } }));
       expect(await isPresent(trial.setup.binaryPath)).toBe(true);

@@ -84,7 +84,7 @@ const withOnly = (names: ReadonlyArray<string>, extension: string): ReadonlyArra
 
 export const piAgent: TalkingAgent = {
   info: piInfo,
-  capabilities: { resume: true, fork: true, models: true, tools: true },
+  capabilities: { resume: true, fork: true, tools: true },
   bin: "pi",
   homeVariable: "PI_CODING_AGENT_DIR",
   chosenModel: (model) => chosenModel(model, /^pi:/, "pi-default"),

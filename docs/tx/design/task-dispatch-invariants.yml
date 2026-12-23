@@ -139,7 +139,7 @@ invariants:
     rule: "If an attempt's abort signal fires before its agent process is spawned, then the worker runtime shall never spawn it and shall report the attempt as lease lost."
     enforcement: integration_test
     subsystem: worker-runtime
-    test_ref: packages/providers/core/src/stop.test.ts
+    test_ref: packages/providers/core/src/process.test.ts
   - id: INV-DISPATCH-016
     rule: "When an attempt is aborted after it incurred cost, the worker runtime shall still report one completion for that attempt carrying its costMillicents and attempt number, marked retryable when the lease was lost or the worker shut down (so a control plane that still holds the lease requeues the run rather than failing it), and shall treat the expected conflict as final."
     enforcement: integration_test

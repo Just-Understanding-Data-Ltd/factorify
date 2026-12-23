@@ -15,9 +15,6 @@ export type FakeFile =
   | "exitCode"
   /** There when it prints its lines and then never ends. */
   | "hangs"
-  /** Printed instead when it is started with the argument in `listingArgument`, to say which models it has. */
-  | "listing"
-  | "listingArgument"
   /** What a test wrote for a fake that speaks a protocol. */
   | "plan"
   // What a test wrote for fake-claude.ts, which also takes the lines of fake-cli.ts.

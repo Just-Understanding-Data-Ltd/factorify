@@ -1,5 +1,5 @@
 /** What Codex tells of a turn while it runs, as the output every provider hands on. */
-import { type LineEvents, failureLine, messageEvent, reasonOf, type TurnFailure, turnFailure, type TurnFailureReason, usageEvents } from "@factorify/provider-core";
+import { type LineEvents, failureLine, messageEvent, reasonOf, thoughtEvent, type TurnFailure, turnFailure, type TurnFailureReason, usageEvents } from "@factorify/provider-core";
 import { Option, Schema } from "effect";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { decodeNotice, type Item, type Notice, type TokenCounts, type TurnErrorRead } from "./protocol";
@@ -50,9 +50,7 @@ const readItem = (item: Item, itemId: (id: string) => string, turnId: string, st
   }
   if (item.type === "reasoning") {
     const thought = item.summary.join("\n");
-    return thought === ""
-      ? undefined
-      : { events: [{ itemId: itemId(item.id), itemType: "reasoning", status, title: thought.slice(0, 80).replace(/\s+/g, " "), detailText: thought }] };
+    return thought === "" ? undefined : { events: [thoughtEvent(itemId(item.id), thought, { done: status === "completed" })] };
   }
   if (item.type === "mcpToolCall") {
     return {
@@ -127,9 +125,7 @@ export const makeTurnReader = (
     if (method === "item/agentMessage/delta") {
       onOutput({ assistantDelta: params.delta, events: [messageEvent(turnId, params.delta, { append: true, itemId: itemId(params.itemId) })] });
     } else if (method === "item/reasoning/summaryTextDelta") {
-      onOutput({
-        events: [{ itemId: itemId(params.itemId), itemType: "reasoning", status: "inProgress", title: "Reasoning", detailText: params.delta, appendDelta: true }],
-      });
+      onOutput({ events: [thoughtEvent(itemId(params.itemId), params.delta, { append: true })] });
     } else if (method === "item/started" || method === "item/completed") {
       const output = readItem(params.item, itemId, turnId, method === "item/completed" ? "completed" : "inProgress");
       if (output) onOutput(output);
@@ -139,7 +135,7 @@ export const makeTurnReader = (
       const { status = "", error } = params.turn;
       if (error) fail(error);
       // Codex's cached tokens are among its input tokens.
-      onOutput({ events: usageEvents(turnId, { total_tokens: used.inputTokens + used.outputTokens, cache_read_tokens: used.cachedInputTokens }) });
+      onOutput({ events: usageEvents(turnId, { usedTokens: used.inputTokens + used.outputTokens, cachedTokens: used.cachedInputTokens }) });
       onEnd({ status, error: error ?? undefined });
     }
   };

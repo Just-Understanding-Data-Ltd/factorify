@@ -4,6 +4,9 @@ import { delimiter, join } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import type { ProviderHost, SignInStatus } from "./contract";
 
+/** Whether a path is a link into ~/Desktop. macOS asks the user before a program may read there, and nobody is there to answer. */
+export const leadsToDesktop = (path: string): boolean => lstatSync(path).isSymbolicLink() && readlinkSync(path).includes("/Desktop/");
+
 /**
  * Copy an optional settings file into an isolated home, skipping links into ~/Desktop.
  * The copy happens only when the isolated file is missing or older than the source: Codex and
@@ -13,7 +16,7 @@ import type { ProviderHost, SignInStatus } from "./contract";
 export const safeCopyIfNotDesktop = (src: string, dest: string): void => {
   try {
     if (!existsSync(src)) return;
-    if (lstatSync(src).isSymbolicLink() && readlinkSync(src).includes("/Desktop/")) return;
+    if (leadsToDesktop(src)) return;
     if (existsSync(dest) && statSync(dest).mtimeMs >= statSync(src).mtimeMs) return;
     copyFileSync(src, dest);
   } catch {
@@ -22,10 +25,10 @@ export const safeCopyIfNotDesktop = (src: string, dest: string): void => {
 };
 
 /** Write a file that turns running at the same time share, so that none reads half of it. */
-export const writeKept = (path: string, text: string): void => {
+export const writeKept = (path: string, text: string, mode?: number): void => {
   if (existsSync(path) && readFileSync(path, "utf8") === text) return;
   const draft = `${path}.${randomUUID()}`;
-  writeFileSync(draft, text);
+  writeFileSync(draft, text, { mode });
   renameSync(draft, path);
 };
 

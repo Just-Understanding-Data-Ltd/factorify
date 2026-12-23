@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { openCodeAgent, openCodeProvider } from "./index";
 
 const standIn = acpStandIn({
-  capabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {} } },
+  capabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
 });
 
 describeProvider(openCodeProvider, standIn, acpSetting);

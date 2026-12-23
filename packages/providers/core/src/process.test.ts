@@ -24,6 +24,23 @@ const started = async (dir: string, program: string, signal?: AbortSignal) => {
 };
 
 describe("runProcess", () => {
+  // @spec INV-DISPATCH-015
+  it("never starts a program once its signal has fired", async () => {
+    const dir = folder();
+    const args = ["-e", `require("fs").writeFileSync("up","")`];
+    const end = await Effect.runPromise(runProcess({ process: { bin: process.execPath, args, env: {} }, cwd: dir, signal: AbortSignal.abort(), onStdout: () => undefined }));
+    expect(end).toBeNull();
+    expect(existsSync(join(dir, "up"))).toBe(false);
+  });
+
+  // @spec INV-DISPATCH-015
+  it("ends a running program when its signal fires, with nobody interrupting it", async () => {
+    const abort = new AbortController();
+    const running = await started(folder(), `require("fs").writeFileSync("up","");setInterval(()=>{},1000)`, abort.signal);
+    abort.abort();
+    expect(await Effect.runPromise(Fiber.join(running))).toMatchObject({ exitCode: 143, timedOut: false });
+  });
+
   // Interrupting answered at once, so a run's next attempt could start beside the program it replaced.
   it("ends an interruption only once the program has gone", async () => {
     const dir = folder();
