@@ -185,6 +185,20 @@ describe("timers", () => {
     expect((yield* again.open()).finished.map(({ name }) => name)).toEqual(["write", "short", "long"]);
   })));
 
+  // @spec INV-WF-086
+  it("leaves the due timer of another run to wake that run", () => Effect.runPromise(Effect.gen(function* () {
+    const other = yield* t.begin("r2");
+    yield* other.ask(timer("nap", 1000));
+    yield* other.waitFor("nap");
+    const run = yield* t.begin("r1");
+    yield* run.ask(timer("nap", 1000));
+    later(2000);
+    expect(yield* run.ask(timer("nap", 1000))).toMatchObject({ state: "ready" });
+    expect(t.runRow("r2").status).toBe("sleeping");
+    yield* sweepControlPlane(t.deps, new Date());
+    expect(t.runRow("r2").status).toBe("queued");
+  })));
+
   it("finishes at once with no time to wait, and refuses a time that is not one", () => Effect.runPromise(Effect.gen(function* () {
     const run = yield* t.begin("r1");
     expect(yield* run.ask(timer("now", 0))).toMatchObject({ state: "ready" });

@@ -402,7 +402,7 @@ invariants:
     subsystem: waits
     test_ref: packages/application/src/control-plane/run-workflow/waits.test.ts
   - id: INV-WF-087
-    rule: "The events and the span of a step shall hold ids, states, times, costs, scores and error signatures, and never a prompt, an answer or an input. If one of them cannot be written, then the control plane shall log that, and the step shall start or keep its outcome as if it had been."
+    rule: "The events and the span of a step shall hold ids, states, times, costs, scores, error signatures and the address and hash of a file it made, and never a prompt, an answer or an input. If one of them cannot be written, then the control plane shall log that, and the step shall start or keep its outcome as if it had been."
     enforcement: integration_test
     subsystem: journal
     test_ref: packages/application/src/control-plane/run-workflow/run-workflow.test.ts

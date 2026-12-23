@@ -7,7 +7,7 @@ import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./te
 import type { ControlPlaneError } from "../schemas";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
 import { listRunEntries, resumeRun } from "../use-cases/runs";
-import { claimRun, listWorkers } from "../use-cases/workers";
+import { claimRun, completeStage, listWorkers } from "../use-cases/workers";
 
 useWorkflowTest();
 
@@ -598,6 +598,8 @@ describe("control of a run", () => {
       ["w", (r: typeof run) => r.waitFor("t")],
       ["e", (r: typeof run) => r.elsewhere("x", [])],
       ["f", (r: typeof run) => r.retry("x", { signature: "s", message: "m" })],
+      // How an older worker gives up an attempt whose wait was answered with "cancelled".
+      ["o", (r: typeof run) => completeStage.run(t.deps, { workerId: "w1", runId: r.runId, attempt: r.attempt, stageId: "x", ok: false, durationMs: 1, errorSignature: "journal_refused" }).pipe(Effect.map(({ status }) => status))],
     ] as const) {
       later(1000);
       yield* t.push(runId);

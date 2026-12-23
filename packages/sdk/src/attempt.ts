@@ -57,7 +57,7 @@ export interface Attempt {
   readonly claim: (name: string) => Effect.Effect<void>;
   readonly step: (step: NamedStep) => Effect.Effect<EntryOutcome>;
   readonly wait: (wait: Wait) => Effect.Effect<EntryOutcome>;
-  /** The signals whose wait was stopped before it had its answer. */
+  /** The signals the workflow has waited for and was not given. */
   readonly signalsGivenUp: () => ReadonlyArray<string>;
   /** Keep an outcome the workflow's code came to by itself, unless one is kept already. */
   readonly record: (name: string, outcome: EntryOutcome) => Effect.Effect<void>;
@@ -108,6 +108,14 @@ export const makeAttempt = Effect.fnUntraced(function* (
   // The workflow never asks for a step's notes.
   const unasked = new Set(open.finished.flatMap(({ name }, position) => (isNote(name) ? [] : [position])));
   const held = new Map<number, Deferred.Deferred<void>>();
+  /** The signals the workflow waited for, in this attempt or an earlier one. */
+  const signals = new Set(open.finished.flatMap(({ name, kind }) => (kind === "signal" ? [name] : [])));
+  /** The positions of what the workflow was given. */
+  const given = new Set<number>();
+  const give = ({ position, outcome }: { readonly position: number; readonly outcome: EntryOutcome }): Option.Option<EntryOutcome> => {
+    given.add(position);
+    return Option.some(outcome);
+  };
   /**
    * Opened when the workflow's code is back where it was. Nothing new starts before that, or a step that
    * lost a race, or was stopped by a sibling's failure, would start again only to be stopped again.
@@ -144,8 +152,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const [entry] = names.flatMap((name) => kept.get(name) ?? []).sort((a, b) => a.position - b.position);
       if (entry === undefined) return Option.none();
-      const { position, outcome } = entry;
-      if (!unasked.has(position)) return Option.some(outcome);
+      const { position } = entry;
+      if (!unasked.has(position)) return give(entry);
       const turn = held.get(position) ?? (yield* Deferred.make<void>());
       held.set(position, turn);
       stirred.openUnsafe();
@@ -158,7 +166,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
           return Deferred.succeed(turn, undefined);
         }),
       );
-      return Option.some(outcome);
+      return give(entry);
     });
 
   // Doing things.
@@ -439,8 +447,6 @@ export const makeAttempt = Effect.fnUntraced(function* (
       ),
     );
 
-  /** The signals the workflow asked for, and whether it was given each. */
-  const signals = new Map<string, boolean>();
   const wait: Attempt["wait"] = (asked) =>
     Effect.suspend(() => {
       const { name } = asked;
@@ -455,11 +461,10 @@ export const makeAttempt = Effect.fnUntraced(function* (
         unanswered.add(mine);
         return { blocked: { reason: "waiting", name } } satisfies Next;
       });
-      return Effect.onExit(answer(name, saving.withPermit(ask), Deferred.await(mine.told)), (exit) =>
-        Effect.sync(() => {
-          unanswered.delete(mine);
-          if (asked.kind === "signal") signals.set(name, signals.get(name) === true || Exit.isSuccess(exit));
-        }),
+      if (asked.kind === "signal") signals.add(name);
+      return answer(name, saving.withPermit(ask), Deferred.await(mine.told)).pipe(
+        Effect.tap(() => Effect.sync(() => Option.map(Option.fromUndefinedOr(kept.get(name)), give))),
+        Effect.ensuring(Effect.sync(() => unanswered.delete(mine))),
       );
     });
 
@@ -501,7 +506,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     }
   });
 
-  const signalsGivenUp = () => [...signals].flatMap(([name, used]) => (used ? [] : [name]));
+  const signalsGivenUp = () => [...signals].filter((name) => !given.has(kept.get(name)?.position ?? -1));
 
   return { claim, step, wait, signalsGivenUp, record, recall, fibers, stopped: Effect.raceFirst(Deferred.await(over), nothingLeftToDo) };
 });
