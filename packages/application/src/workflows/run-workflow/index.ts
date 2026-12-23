@@ -43,7 +43,6 @@ import {
   pinnedWorkflow,
   pinRunManifest,
   planRunReset,
-  recordDecidedGate,
   recordDivergence,
   recordExternalRefs,
   recordRunScore,
@@ -82,7 +81,6 @@ import {
   MAX_TIMER_MS,
   type OpenRun,
   type OpenRunInput,
-  passesByRule,
   type StartStepInput,
   type StartStepReply,
   stepOfEntry,
@@ -98,6 +96,7 @@ import type { EventBus } from "../../platform/adapters";
 import { storeRunText } from "../artifacts";
 import { runSpendLimit } from "../claim-rules";
 import { announceExternalRef } from "../announce-external-ref";
+import { approveByRule, judgeReview, ruleOf } from "../review-rule";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../../platform/db/sqlite";
 import type { Instrumentation } from "../../platform/instrumentation";
@@ -106,7 +105,6 @@ import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../../platform/schemas";
 import { adaptQueueLimit } from "../queue-limit";
 import { refuse } from "../../platform/use-case";
-import { counted } from "../../platform/words";
 import { isRefusedForToday } from "../worker-runtime";
 
 const DAY_MS = 86_400_000;
@@ -345,26 +343,6 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
       }).pipe(orLog);
     });
 
-  /** What the factory says of who approves this run's work, as it stands now. */
-  const ruleOf = ({ approval_mode: approvalMode, auto_approve_min_score: autoApproveMinScore, pass_threshold: passMark }: LeasedRun) => ({
-    approvalMode,
-    autoApproveMinScore,
-    passMark,
-  });
-
-  /** Whether the factory's rule passes a review of this run, and why, for the reviewer and for whoever looks back. */
-  const judgeReview = (run: LeasedRun): { readonly passed: boolean; readonly reason: string } => {
-    const rule = ruleOf(run);
-    const verdict = lastVerdict(liveEntries(orm, run.runId));
-    const passed = passesByRule(rule, verdict);
-    if (rule.approvalMode === "review_after") return { passed, reason: "Nobody was asked. A person approves or rejects this factory's work once it is done." };
-    if (rule.approvalMode !== "auto_approve") return { passed, reason: "A person decides on this factory's work" };
-    const scored = verdict
-      ? `It scored ${verdict.score} with ${counted(verdict.blockers, "hard blocker")}, and the rule asks for ${rule.autoApproveMinScore ?? rule.passMark} with none.`
-      : "Nothing scored it.";
-    return { passed, reason: `${passed ? "Approved" : "Not approved"} by the factory's rule. ${scored}` };
-  };
-
   /**
    * The child that a resumed run goes on with (INV-DUR-059). One that has ended is resumed, so what it did and paid for
    * stands, and one that passed since gives its value again. None when there is none, or it cannot go on.
@@ -406,13 +384,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     switch (wait.kind) {
       case "review": {
         const row = startEntry(orm, entry);
-        const gate = judgeReview(run);
-        if (gate.passed) {
-          const said = { by: "system:auto_approve", note: gate.reason };
-          recordDecidedGate(orm, { runId, factoryId: run.factory_id, gateId: wait.name, decision: "approved", ...said, at });
-          finishEntry(orm, row, { outcome: { ok: true, value: { ...said, automatic: true } }, at });
-        }
-        return {};
+        const { passed, reason: note } = judgeReview(orm, run);
+        return passed ? { events: approveByRule(orm, row, { factoryId: run.factory_id, note, at }) } : {};
       }
       case "timer": {
         if (!(wait.durationMs >= 0 && wait.durationMs <= MAX_TIMER_MS)) {
@@ -600,7 +573,7 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           });
           return { status: "sleeping", events: [...transitionEvents(asleep), ...close("suspended")], reviews: [] };
         }
-        const { reason } = judgeReview(run);
+        const { reason } = judgeReview(orm, run);
         const held = holdRunForReview(orm, runId, review.activity_name, at);
         const reviews = [review, ...otherReviews].map((row) => row.activity_name);
         for (const gateId of reviews) openReviewGate(orm, { runId, factoryId: run.factory_id, gateId, reason, at });

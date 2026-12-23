@@ -14,8 +14,8 @@ it("lists what people work with, without the built-in factory and its rubric or 
   const { factories, rubrics } = yield* listFactories.run(deps, {});
   expect(factories.map(({ id }) => id)).toEqual(["auto", "fac"]);
   expect(rubrics.map(({ id }) => id)).toEqual(["rb"]);
-  expect(factories[0]).toMatchObject({ approval_mode: "auto_approve", agents: [] });
-  expect(factories[0]).not.toHaveProperty("payload_schema_json");
+  expect(factories[0]).toMatchObject({ approval: { mode: "auto_approve", minScore: 90 }, agents: [] });
+  for (const column of ["payload_schema_json", "approval_mode", "chosen_approval_mode"]) expect(factories[0]).not.toHaveProperty(column);
 })));
 
 it("records that a factory's page was put back as it came", () => Effect.runPromise(Effect.gen(function* () {

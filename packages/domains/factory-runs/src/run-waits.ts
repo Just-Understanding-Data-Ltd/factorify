@@ -3,7 +3,7 @@
  * doing, and wakes the run only when it was put down for that wait, so an answer that comes while a
  * worker still holds the run is never lost. Every function joins the caller's transaction.
  */
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, ne, notInArray } from "drizzle-orm";
 import { Option } from "effect";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { type EntryOutcome, whyItDoesNotFit } from "@factorify/sdk/protocol";
@@ -12,7 +12,8 @@ import type { FactoryEventEnvelope } from "./instrumentation-schema";
 import { asEntryRow, entryWait, findEntry, finishEntry, type RunEntryRow } from "./run-entries";
 import { consumeSignal, insertSignal, oldestSignal, refuseSignal } from "./run-scope";
 import { wakeForAnswer } from "./run-state-machine";
-import { workflowJournal, workflowSignals } from "./schema";
+import { TERMINAL_RUN_STATUSES } from "./run-status";
+import { factoryRuns, workflowJournal, workflowSignals } from "./schema";
 
 /** Save a wait's answer and wake the run if it was put down for it. Returns the events recorded. */
 export const answerWait = (
@@ -23,6 +24,27 @@ export const answerWait = (
   if (!finishEntry(db, row, answer) || row.awaited !== 1) return [];
   return wakeForAnswer(db, { runId: row.run_id, actor: answer.actor, reason: answer.reason, at: answer.at });
 };
+
+/** The runs of a factory with a review open that nobody has answered, held for it or not yet, the oldest run first. */
+export const runsWithOpenReview = (db: ControlPlaneSqlite, factoryId: string): ReadonlyArray<string> =>
+  db
+    .select({ id: factoryRuns.id })
+    .from(factoryRuns)
+    .where(
+      and(
+        eq(factoryRuns.factory_id, factoryId),
+        notInArray(factoryRuns.status, [...TERMINAL_RUN_STATUSES]),
+        exists(
+          db
+            .select({ id: workflowJournal.id })
+            .from(workflowJournal)
+            .where(and(eq(workflowJournal.run_id, factoryRuns.id), eq(workflowJournal.kind, "review"), isNull(workflowJournal.finished_seq), ne(workflowJournal.status, "invalidated"))),
+        ),
+      ),
+    )
+    .orderBy(factoryRuns.created_at, factoryRuns.id)
+    .all()
+    .map(({ id }) => id);
 
 /** The timers of typed workflows that are due at `now`, or those of one run, in the order they came due. */
 const dueTimers = (db: ControlPlaneSqlite, now: string, runId?: string): ReadonlyArray<RunEntryRow> =>

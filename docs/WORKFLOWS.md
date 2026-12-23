@@ -214,6 +214,8 @@ Whether a run waits at all is the factory's `approvalMode`:
 
 With `"review_after"` every run goes on to its end, and you approve or reject what came out, under **Finished** on the Review page. So whatever the workflow does after its review, such as publishing, happens before anybody has looked.
 
+You can choose another one for a factory on the workbench's Approvals page, without touching its code. It counts from the next review on, and stays when the factory changes.
+
 ### A review page of your own
 
 Every factory has a review page: its film, sound, pictures or text, the scores, and the buttons. To make your own, write an Effect UI component in a file named after the factory, `verticals/<name>/review/<factory id>.ts`:

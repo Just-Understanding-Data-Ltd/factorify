@@ -8058,19 +8058,6 @@
                 "default_rubric_id": {
                   "type": "string"
                 },
-                "approval_mode": {
-                  "type": "string"
-                },
-                "auto_approve_min_score": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "plugin_id": {
                   "type": "string"
                 },
@@ -8116,6 +8103,67 @@
                       "type": "null"
                     }
                   ]
+                },
+                "approval": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "needs_human_approve",
+                        "auto_approve",
+                        "review_after"
+                      ]
+                    },
+                    "minScore": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "isChosen": {
+                      "type": "boolean"
+                    },
+                    "byCode": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "needs_human_approve",
+                            "auto_approve",
+                            "review_after"
+                          ]
+                        },
+                        "minScore": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "minScore"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "minScore",
+                    "isChosen",
+                    "byCode"
+                  ],
+                  "additionalProperties": true
                 },
                 "agents": {
                   "type": "array",
@@ -8250,14 +8298,13 @@
                 "version",
                 "output_type",
                 "default_rubric_id",
-                "approval_mode",
-                "auto_approve_min_score",
                 "plugin_id",
                 "updated_at",
                 "workflow_name",
                 "workflow_version",
                 "reward_json",
                 "improve_json",
+                "approval",
                 "agents",
                 "payloadFields"
               ],
@@ -8632,6 +8679,234 @@
           "ok",
           "factoryId",
           "settings"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesSetApprovalInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "needs_human_approve",
+              "auto_approve",
+              "review_after"
+            ]
+          },
+          "minScore": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "FactoriesSetApprovalOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "approval": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "needs_human_approve",
+                  "auto_approve",
+                  "review_after"
+                ]
+              },
+              "minScore": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "isChosen": {
+                "type": "boolean"
+              },
+              "byCode": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_human_approve",
+                      "auto_approve",
+                      "review_after"
+                    ]
+                  },
+                  "minScore": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "minScore"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "mode",
+              "minScore",
+              "isChosen",
+              "byCode"
+            ],
+            "additionalProperties": true
+          },
+          "waiting": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "approval",
+          "waiting"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesResetApprovalOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "approval": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "needs_human_approve",
+                  "auto_approve",
+                  "review_after"
+                ]
+              },
+              "minScore": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "isChosen": {
+                "type": "boolean"
+              },
+              "byCode": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_human_approve",
+                      "auto_approve",
+                      "review_after"
+                    ]
+                  },
+                  "minScore": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "minScore"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "mode",
+              "minScore",
+              "isChosen",
+              "byCode"
+            ],
+            "additionalProperties": true
+          },
+          "waiting": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "approval",
+          "waiting"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesApplyApprovalOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "wentOn": {
+            "type": "number"
+          },
+          "waiting": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "wentOn",
+          "waiting"
         ],
         "additionalProperties": true
       },
@@ -11121,6 +11396,7 @@
               "approval_resolved",
               "annotation_recorded",
               "review_settings_updated",
+              "approval_rule_updated",
               "annotation_view_updated",
               "metric_recorded",
               "external_ref_recorded",
@@ -19956,6 +20232,163 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FactoriesResetReviewSettingsOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/approval": {
+      "put": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Choose who approves a factory's work, over what its code says.",
+        "description": "With needs_human_approve, every review waits for a person. With auto_approve, a review passes by itself unless the last verdict turned the work down, and with a minScore only from that score on; otherwise it waits. With review_after nothing waits and no verdict fails a run: every run goes on to its end, and a person approves or rejects the result afterwards. The choice outlasts restarts, and counts for runs under way from their next review on. Runs that wait already go on waiting: factories.applyApproval lets them go. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FactoriesSetApprovalInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesSetApprovalOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/approval/reset": {
+      "post": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Go back to who approves a factory's work by its code.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesResetApprovalOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/factories/{factoryId}/approval/apply": {
+      "post": {
+        "tags": [
+          "Runs & DAG"
+        ],
+        "summary": "Let the runs of a factory go on that wait for a person already, where its rule as it stands now would not have asked.",
+        "description": "Answers how many went on and how many still wait. A run that goes on this way was approved by nobody: once it has passed, it is among the finished results that a person approves or rejects. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesApplyApprovalOutput"
                 }
               }
             }

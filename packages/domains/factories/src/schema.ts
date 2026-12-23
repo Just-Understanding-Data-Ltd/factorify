@@ -137,6 +137,9 @@ export const factories = sqliteTable("factories", {
   default_rubric_id: text("default_rubric_id").notNull(),
   approval_mode: text("approval_mode").notNull().default("needs_human_approve"),
   auto_approve_min_score: real("auto_approve_min_score").default(88),
+  /** Who a person wants to approve its work, over what the vertical says; null while they chose nothing. */
+  chosen_approval_mode: text("chosen_approval_mode"),
+  chosen_auto_approve_min_score: real("chosen_auto_approve_min_score"),
   plugin_id: text("plugin_id").notNull().default("core"),
   updated_at: text("updated_at").notNull(),
   payload_schema_json: text("payload_schema_json").notNull().default("[]"),

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
-import { FactoryPayloadFieldSchema, FactorySchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
+import { FactoryApprovalSchema, FactoryPayloadFieldSchema, FactorySchema, WorkflowDetailViewConfigSchema } from "@domains/factories/api";
 import { RubricSchema } from "@domains/rubrics/api";
+import { ApprovalModeSchema } from "@factorify/sdk/factory-settings";
 import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { AgentSchema } from "@factorify/sdk/settings";
 import { contract, DELETE, WRITE_IDEMPOTENT } from "../../platform/contract";
@@ -10,6 +11,9 @@ const WorkflowViewOutput = Schema.Struct({ factoryId: Schema.String, config: Sch
 const WorkflowViewChanged = Schema.Struct({ ok: Schema.Literal(true), ...WorkflowViewOutput.fields });
 const ReviewSettingsOutput = Schema.Struct({ factoryId: Schema.String, settings: Schema.toType(ReviewSettingsSchema) });
 const ReviewSettingsChanged = Schema.Struct({ ok: Schema.Literal(true), ...ReviewSettingsOutput.fields });
+/** How many of the factory's runs have a review open that nobody has answered. */
+const waiting = Schema.Finite;
+const ApprovalChanged = Schema.Struct({ ok: Schema.Literal(true), factoryId: Schema.String, approval: FactoryApprovalSchema, waiting });
 
 export const listFactories = contract({
   id: "factories.list",
@@ -21,6 +25,8 @@ export const listFactories = contract({
     factories: Schema.Array(
       Schema.Struct({
         ...FactorySchema.fields,
+        /** Who approves its work. */
+        approval: FactoryApprovalSchema,
         /** The agents that its workflow names. */
         agents: Schema.Array(AgentSchema),
         /** What a new arm can set. */
@@ -89,6 +95,44 @@ export const resetReviewSettings = contract({
   effects: DELETE,
 });
 
+export const setApproval = contract({
+  id: "factories.setApproval",
+  summary: "Choose who approves a factory's work, over what its code says.",
+  details:
+    "With needs_human_approve, every review waits for a person. With auto_approve, a review passes by itself unless the last verdict turned the work down, and with a minScore only from that score on; otherwise it waits. With review_after nothing waits and no verdict fails a run: every run goes on to its end, and a person approves or rejects the result afterwards. The choice outlasts restarts, and counts for runs under way from their next review on. Runs that wait already go on waiting: factories.applyApproval lets them go.",
+  auth: "tailscale-operator",
+  http: { method: "PUT", path: "/v1/factories/:factoryId/approval" },
+  input: Schema.Struct({
+    ...FactoryIdInput.fields,
+    mode: ApprovalModeSchema,
+    /** Only with auto_approve. Without it, work passes from the pass mark of the factory's rubric. */
+    minScore: Schema.optional(Schema.NullOr(Schema.Finite.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 }))))),
+  }),
+  output: ApprovalChanged,
+  effects: WRITE_IDEMPOTENT,
+});
+
+export const resetApproval = contract({
+  id: "factories.resetApproval",
+  summary: "Go back to who approves a factory's work by its code.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/factories/:factoryId/approval/reset" },
+  input: FactoryIdInput,
+  output: ApprovalChanged,
+  effects: DELETE,
+});
+
+export const applyApproval = contract({
+  id: "factories.applyApproval",
+  summary: "Let the runs of a factory go on that wait for a person already, where its rule as it stands now would not have asked.",
+  details: "Answers how many went on and how many still wait. A run that goes on this way was approved by nobody: once it has passed, it is among the finished results that a person approves or rejects.",
+  auth: "tailscale-operator",
+  http: { method: "POST", path: "/v1/factories/:factoryId/approval/apply" },
+  input: FactoryIdInput,
+  output: Schema.Struct({ ok: Schema.Literal(true), factoryId: Schema.String, wentOn: Schema.Finite, waiting }),
+  effects: WRITE_IDEMPOTENT,
+});
+
 export const contracts = [
   listFactories,
   getWorkflowView,
@@ -97,4 +141,7 @@ export const contracts = [
   getReviewSettings,
   saveReviewSettings,
   resetReviewSettings,
+  setApproval,
+  resetApproval,
+  applyApproval,
 ] as const;

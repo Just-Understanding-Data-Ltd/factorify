@@ -683,6 +683,9 @@ const FACTORIES_EXTRA_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   // Null for a factory that did not opt in: its reward is its score, and nothing proposes changes to it.
   ["reward_json", "TEXT"],
   ["improve_json", "TEXT"],
+  // Null while a person chose nothing, so that the vertical's rule counts.
+  ["chosen_approval_mode", "TEXT"],
+  ["chosen_auto_approve_min_score", "REAL"],
 ];
 
 /** Where a proposed arm came from, as ArmProposalSchema JSON; null for every other arm. */

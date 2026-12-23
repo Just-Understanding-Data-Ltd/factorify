@@ -26,6 +26,7 @@ export const LIVE_EVENT_NAMES = [
   "annotation.created",
   "review-settings.updated",
   "review-settings.reset",
+  "approval-rule.updated",
   "andon.triggered",
   "gepa.candidate_created",
   "gepa.updated",

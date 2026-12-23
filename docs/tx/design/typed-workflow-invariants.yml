@@ -516,6 +516,16 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/application/src/workflows/run-workflow/reward-formula.test.ts
+  - id: INV-WF-107
+    rule: "Who approves a factory's work shall be what a person chose last, or what its vertical says while they chose nothing. The choice shall outlast restarts and new versions of the vertical, and going back shall bring what the vertical says by then. A run shall go by the rule as it stands each time it asks for a review, and when it ends."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/features/factories/approval.test.ts
+  - id: INV-WF-108
+    rule: "A run that waits for a person already shall go on waiting when its factory's rule changes. Only when a person asks for it shall the open reviews of the factory's runs be looked at by the rule as it stands: where it passes the work, each open review of the run shall be finished as if it had been asked for then, and the run shall go on; any other run shall wait as before, and its review can still be decided. Such a run was approved by nobody, so it shall be among those that nobody has judged once it has passed."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/features/factories/approval.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

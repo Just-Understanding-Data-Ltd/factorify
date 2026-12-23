@@ -47,6 +47,7 @@
         "approval_resolved",
         "annotation_recorded",
         "review_settings_updated",
+        "approval_rule_updated",
         "annotation_view_updated",
         "metric_recorded",
         "external_ref_recorded",

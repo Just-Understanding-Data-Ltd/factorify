@@ -109,6 +109,9 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/factories/{factoryId}/review-settings` | operator | Read how a factory's work is reviewed: one result at a time or two side by side, the tags on offer, and whether films play and the next run comes up by themselves |
 | `PUT /v1/factories/{factoryId}/review-settings` | operator | Change how a factory's work is reviewed |
 | `POST /v1/factories/{factoryId}/review-settings/reset` | operator | Go back to the review settings the factory's vertical gives, or to the defaults when it gives none |
+| `PUT /v1/factories/{factoryId}/approval` | operator | Choose who approves a factory's work, over what its code says |
+| `POST /v1/factories/{factoryId}/approval/reset` | operator | Go back to who approves a factory's work by its code |
+| `POST /v1/factories/{factoryId}/approval/apply` | operator | Let the runs of a factory go on that wait for a person already, where its rule as it stands now would not have asked |
 | `GET /v1/runs/{runId}/enrichments` | operator | List the enrichments recorded for a run |
 | `POST /v1/runs/{runId}/enrichments` | worker | Record what an enricher found out about a run, such as tags or a transcript |
 | `GET /v1/runs` | operator | Page through runs, newest first, filtered by factory, status, bucket, step, parent or text |

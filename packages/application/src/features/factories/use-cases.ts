@@ -1,13 +1,16 @@
 /**
  * Factories as the workbench shows them: each with the settings a new arm can have, the layout of its
- * workflow detail page and the settings of its review page. An operator can change or reset both.
+ * workflow detail page, the settings of its review page and who approves its work. An operator can change or reset
+ * the last three.
  */
-import { Effect } from "effect";
-import { inferPayloadFields } from "@domains/factories";
-import { optimizerPlugin } from "@factorify/optimizer";
+import { Effect, Struct } from "effect";
+import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inferPayloadFields } from "@domains/factories";
+import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { attempt } from "@factorify/runtime";
 import { declaredAgents } from "../../workflows/arm-agents";
+import { countWaiting, letWaitingRunsGo } from "../../workflows/review-rule";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
-import { type ControlPlaneDeps, useCase } from "../../platform/use-case";
+import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
 export const listFactories = useCase({
@@ -18,9 +21,10 @@ export const listFactories = useCase({
       const factories = yield* deps.factoryDefinitions.list();
       const arms = yield* deps.arms.list();
       return {
-        factories: factories.map(({ agents_json, payload_schema_json: _unread, ...factory }) => ({
-          ...factory,
-          agents: declaredAgents(agents_json),
+        factories: factories.map((factory) => ({
+          ...Struct.pick(factory, Struct.keys(FactorySchema.fields)),
+          approval: approvalOf(factory),
+          agents: declaredAgents(factory.agents_json),
           payloadFields: inferPayloadFields(arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json)),
         })),
         rubrics: (yield* deps.rubrics.list()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
@@ -107,6 +111,57 @@ export const resetReviewSettings = useCase({
     }),
 });
 
+/** A factory that people work with: not the one of proposals, which is Factorify's own. */
+const findFactory = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, factoryId: string) =>
+  deps.factoryDefinitions
+    .find(factoryId)
+    .pipe(Effect.flatMap((factory) => (factory && factoryId !== PROPOSAL_FACTORY_ID ? Effect.succeed(factory) : refuse("not_found", `There is no factory "${factoryId}"`))));
+
+/** Keep who a person wants to approve a factory's work, or go back to what its code says. */
+const changeApproval = (
+  deps: Pick<ControlPlaneDeps, "db" | "factoryDefinitions" | "auditLog" | "instrumentation" | "bus">,
+  factoryId: string,
+  rule: ApprovalRule | undefined,
+) =>
+  Effect.gen(function* () {
+    yield* findFactory(deps, factoryId);
+    yield* attempt("run", () => chooseApproval(deps.db.orm, factoryId, rule));
+    const approval = approvalOf(yield* findFactory(deps, factoryId));
+    const change = rule ? "updated" : "reset";
+    const detail = { change, mode: approval.mode, minScore: approval.minScore };
+    yield* deps.auditLog.record({ actor: "operator", action: `approval-rule.${change}`, resourceType: "factory", resourceId: factoryId, detail });
+    yield* deps.instrumentation.emit({ eventType: "approval_rule_updated", actor: "operator", factoryId, payload: detail });
+    deps.bus.emit("approval-rule.updated", { factoryId });
+    return { ok: true as const, factoryId, approval, waiting: yield* countWaiting(deps, factoryId) };
+  });
+
+export const setApproval = useCase({
+  ...contract.setApproval,
+  deps: ["db", "factoryDefinitions", "auditLog", "instrumentation", "bus"],
+  run: (deps, { factoryId, mode, minScore = null }) =>
+    minScore !== null && mode !== "auto_approve"
+      ? refuse("bad_request", `A minScore is the score from which work passes by itself, so it goes with "auto_approve" and not with "${mode}"`)
+      : changeApproval(deps, factoryId, { mode, minScore }),
+});
+
+export const resetApproval = useCase({
+  ...contract.resetApproval,
+  deps: ["db", "factoryDefinitions", "auditLog", "instrumentation", "bus"],
+  run: (deps, { factoryId }) => changeApproval(deps, factoryId, undefined),
+});
+
+export const applyApproval = useCase({
+  ...contract.applyApproval,
+  deps: ["db", "factoryDefinitions", "auditLog", "instrumentation"],
+  run: (deps, { factoryId }) =>
+    Effect.gen(function* () {
+      yield* findFactory(deps, factoryId);
+      const { wentOn, waiting } = yield* letWaitingRunsGo(deps, factoryId);
+      yield* deps.auditLog.record({ actor: "operator", action: "approval-rule.applied", resourceType: "factory", resourceId: factoryId, detail: { wentOn, waiting } });
+      return { ok: true as const, factoryId, wentOn, waiting };
+    }),
+});
+
 export const factoryUseCases = [
   listFactories,
   getWorkflowView,
@@ -115,5 +170,8 @@ export const factoryUseCases = [
   getReviewSettings,
   saveReviewSettings,
   resetReviewSettings,
+  setApproval,
+  resetApproval,
+  applyApproval,
 ] as const;
 
