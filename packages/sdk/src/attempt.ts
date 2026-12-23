@@ -212,6 +212,8 @@ export const makeAttempt = Effect.fnUntraced(function* (
       if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
       const next = yield* during(Effect.catchTag(work, "JournalError", onJournalError));
       if ("blocked" in next) return yield* stayBlocked(next.blocked, unblocked);
+      // What was reported before may have been kept although no answer came, so only a replay knows what came first.
+      if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
       keep(name, next.outcome);
       return next.outcome;
     });
@@ -226,7 +228,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
    */
   const tellEarlier = (name: string): Effect.Effect<void, JournalError> =>
     Effect.gen(function* () {
-      if (unanswered.size === 0) return;
+      if (unanswered.size === 0 || broken) return;
       const { finished } = yield* journal.open;
       for (const earlier of finished) {
         if (earlier.name === name) return;

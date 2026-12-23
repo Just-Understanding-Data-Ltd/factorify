@@ -3,7 +3,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { DurableDeferred } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, humanReview, runChild, type RunJournal, sleep, step, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
+import { type AnyWorkflow, humanReview, JournalError, runChild, type RunJournal, sleep, step, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
 import { noteName } from "./protocol";
 import { type MemoryRun, memoryRun, testHost } from "./testing";
 
@@ -142,6 +142,25 @@ it("a wait whose answer is slow to arrive still comes before a step that was sav
       memory.answer("approve", approved);
       yield* attemptOf(flow, memory);
       expect(taken).toEqual(["early", "early"]);
+    }),
+  ));
+
+// @spec INV-WF-038
+it("a step loses no race to one that was saved after it when only the answer to its own save was lost", () =>
+  run(
+    Effect.gen(function* () {
+      const down = new JournalError({ reason: "unavailable", message: "down" });
+      const quick = (name: string, ms: number) => step(name, Effect.delay(Effect.succeed(name), ms));
+      const flow = workflow("w", options, () => Effect.raceFirst(quick("first", 1), quick("second", 20)));
+      const memory = makeRun(flow);
+      const journal = memory.claim();
+      const cutOff: RunJournal = {
+        ...journal,
+        finishStep: (finished) => Effect.flatMap(journal.finishStep(finished), (reply) => (finished.name === "first" ? down : Effect.succeed(reply))),
+      };
+      expect(yield* Effect.flip(attemptOf(flow, memory, cutOff))).toEqual(down);
+      yield* attemptOf(flow, memory);
+      expect(memory.outcome()).toEqual({ ok: true, value: "first" });
     }),
   ));
 
