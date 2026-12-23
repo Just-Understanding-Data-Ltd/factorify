@@ -30,8 +30,9 @@ describe("a mistake that the workflow's code swallows", () => {
   it.each<[string, (twice: Code) => Code]>([
     ["with Effect.exit", (twice) => Effect.exit(twice)],
     ["with Effect.catchCause", (twice) => Effect.catchCause(twice, () => Effect.succeed("caught"))],
-    ["as the loser of a race", (twice) => Effect.race(Effect.delay(twice, 1), Effect.delay(Effect.succeed("won"), 20))],
-    ["in a fiber nobody joins", (twice) => Effect.andThen(Effect.forkChild(twice), Effect.sleep(5))],
+    // The mistake cuts these waits short.
+    ["as the loser of a race", (twice) => Effect.race(twice, Effect.delay(Effect.succeed("won"), "1 minute"))],
+    ["in a fiber nobody joins", (twice) => Effect.andThen(Effect.forkChild(twice), Effect.sleep("1 minute"))],
   ])("ends the run all the same: %s", (_, swallow) =>
     Effect.runPromise(
       Effect.gen(function* () {

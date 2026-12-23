@@ -614,7 +614,7 @@ describe("the lease of a run", () => {
         if (operation === "renew-lease") return { status: 503 };
         if (operation !== "claim" || given) return undefined;
         given = true;
-        return { body: { job: claimedRun("run_a"), leaseTtlSec: 1 } };
+        return { body: { job: claimedRun("run_a"), leaseTtlSec: 3 } };
       },
     });
     await until(() => expect(claude.isUp()).toBe(true));
