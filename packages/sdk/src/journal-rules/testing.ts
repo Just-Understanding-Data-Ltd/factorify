@@ -6,7 +6,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
 import { type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "../memory-run";
-import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
+import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_LIVE_ENTRIES, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
 import { humanReview } from "../wait";
@@ -28,6 +28,8 @@ export interface JournalTrial {
   /** Run an ended run again, naming no step. */
   readonly rerun: Effect.Effect<void>;
   readonly requestCancel: Effect.Effect<void>;
+  /** Finish this many more steps under names of their own, however the journal can do that fast. */
+  readonly fill: (run: RunJournal, count: number) => Effect.Effect<void, JournalError>;
   /** What was recorded of entries that came instead of finished ones. */
   readonly diverged: Effect.Effect<ReturnType<MemoryRun["diverged"]>>;
 }
@@ -55,6 +57,7 @@ export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial
       rerun: Effect.sync(memory.rerun),
       requestCancel: Effect.sync(memory.requestCancel),
       diverged: Effect.sync(memory.diverged),
+      fill: (run, count) => Effect.forEach(Array.from({ length: count }, (_, n) => `fill-${n + 1}`), (name) => done(run, name), { discard: true }),
     };
   });
 
@@ -477,6 +480,29 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* trial.sendBack("ok", "charge", "again");
       yield* (yield* trial.claim).startStep({ name: "charge-cash", ...instead });
       same(yield* trial.diverged, found);
+    }),
+  },
+  {
+    rule: "a journal that is full starts nothing new, still answers and finishes what is in it, and has room again once the run is sent back",
+    check: Effect.fnUntraced(function* (open, same) {
+      const trial = yield* open();
+      const run = yield* trial.claim;
+      yield* done(run, "write");
+      yield* start(run, "draw");
+      yield* run.askWait(review("ok"));
+      yield* trial.fill(run, MAX_LIVE_ENTRIES - 4);
+      yield* done(run, noteName("draw", "job"));
+      same(yield* refusal(start(run, "more")), "refused");
+      same(yield* refusal(start(run, noteName("draw", "more"))), "refused");
+      same(yield* refusal(run.askWait(timer("nap", 1))), "refused");
+      same(yield* start(run, "write"), { next: "finished", outcome: ok("write") });
+      same(yield* start(run, "draw"), { next: "run", runSpentMillicents: 0 });
+      same(yield* finish(run, "draw", ok("drawn")), { next: "continue", outcome: ok("drawn") });
+      same(yield* run.askWait(review("ok")), { state: "waiting" });
+      yield* waitFor(run, "ok");
+      yield* trial.sendBack("ok", "write", "again");
+      const again = yield* trial.claim;
+      for (const name of ["write", "more"]) same(yield* start(again, name), { next: "run", runSpentMillicents: 0 }, name);
     }),
   },
   {

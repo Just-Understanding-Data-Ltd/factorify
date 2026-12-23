@@ -58,6 +58,15 @@ test("says when a changed workflow left out something the run had finished", () 
   ]);
 }));
 
+// @spec INV-WF-084
+test("says when its journal gets long", () => Effect.gen(function* () {
+  yield* t.begin("r1");
+  t.fill("r1", 998);
+  expect(yield* findings("r1")).toEqual([expect.objectContaining({ code: "between_steps" })]);
+  yield* t.attemptOf("r1", 1).step("one-more");
+  expect((yield* said("r1")).at(-1)).toEqual({ code: "long_journal", text: "Its journal has 1000 entries. With 5000 it can start nothing more, and fails." });
+}));
+
 describe("a queued run", () => {
   test("is next when nothing is in its way, and behind others otherwise", () => Effect.gen(function* () {
     yield* t.push("r1");

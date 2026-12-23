@@ -7,6 +7,6 @@ import { openTrial, trialConfig } from "./trial/testing";
 useWorkflowTest(() => trialConfig);
 
 describe("the control plane's journal", () => {
-  // @spec INV-WF-071, INV-WF-010
+  // @spec INV-WF-071, INV-WF-010, INV-WF-084
   it.each(journalRules)("$rule", ({ check }) => Effect.runPromise(check(openTrial, (actual, expected, about) => expect(actual, about).toEqual(expected))), 60_000);
 });

@@ -76,6 +76,8 @@ for (const [i, scene] of scenes.entries()) {
 
 The run keeps the GPU from one clip to the next, [whoever else waits for it](SETTINGS.md#how-a-worker-fills-the-machine).
 
+A run may have 5,000 steps, waits and notes, and fails at the next one. Give a loop an end, and do longer work in child runs.
+
 ### Code between steps runs again
 
 The worker calls your function from the top after every wait, retry or crash. Finished steps answer at once with what was saved, but the code between them runs again, so it must do the same each time. **Do these only inside a step:** read the clock, a file, a setting or the network, use randomness, write or send anything, spend money.

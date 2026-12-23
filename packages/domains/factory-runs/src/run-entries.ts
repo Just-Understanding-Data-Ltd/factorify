@@ -7,7 +7,7 @@
  * These functions write rows only, never a run's status, so the run state machine may use them.
  * Every one joins the caller's transaction.
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import { newHexId, type ControlPlaneSqlite } from "@factorify/runtime";
 import {
@@ -52,17 +52,24 @@ export const entryOutcome = (row: RunEntryRow): EntryOutcome | undefined =>
 /** What a wait was asked with. */
 export const entryWait = (row: RunEntryRow): Wait | undefined => Option.getOrUndefined(decodeWait(row.wait_json));
 
+const liveOf = (runId: string) =>
+  and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), ne(workflowJournal.status, "invalidated"));
+
 const entriesWhere = (db: ControlPlaneSqlite, runId: string, live: boolean): ReadonlyArray<RunEntryRow> =>
   db
     .select()
     .from(workflowJournal)
-    .where(and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind), live ? ne(workflowJournal.status, "invalidated") : undefined))
+    .where(live ? liveOf(runId) : and(eq(workflowJournal.run_id, runId), isNotNull(workflowJournal.kind)))
     .orderBy(asc(workflowJournal.started_seq), asc(sql`rowid`))
     .all()
     .flatMap((row) => asEntryRow(row) ?? []);
 
 /** A run's entries as they stand now, in the order they started. */
 export const liveEntries = (db: ControlPlaneSqlite, runId: string): ReadonlyArray<RunEntryRow> => entriesWhere(db, runId, true);
+
+/** How many entries a run has as it stands. */
+export const countLiveEntries = (db: ControlPlaneSqlite, runId: string): number =>
+  db.select({ n: count() }).from(workflowJournal).where(liveOf(runId)).get()?.n ?? 0;
 
 /** The finished entries among `entries`, in the order they finished. */
 export const finishedEntries = (

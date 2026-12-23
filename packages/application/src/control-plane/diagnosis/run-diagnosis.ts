@@ -4,6 +4,7 @@ import {
   attemptsUsed,
   attemptStartedAt,
   CLOSING_EVENTS,
+  countLiveEntries,
   endedAttempts,
   entryBefore,
   finishedEntries,
@@ -15,7 +16,7 @@ import {
 } from "@domains/factory-runs";
 import type { Worker } from "@domains/hosts";
 import { sqliteAttempt } from "@factorify/runtime";
-import { isNote, workflowKey } from "@factorify/sdk/protocol";
+import { isNote, MAX_LIVE_ENTRIES, workflowKey } from "@factorify/sdk/protocol";
 import type { RunRow } from "../db/rows";
 import { ControlPlaneError } from "../schemas";
 import type { Finding, RunDiagnosis } from "../schemas-diagnosis";
@@ -32,6 +33,9 @@ const attempt = sqliteAttempt((failure) => new ControlPlaneError(failure));
 
 /** A worker that has missed this many heartbeats is not just late. */
 const MISSED_HEARTBEATS = 3;
+
+/** From how many entries on a run's journal is long: most of the way is left to see why. */
+const LONG_JOURNAL = 1000;
 
 const resumeCommand = (runId: string, fromStep?: string): string =>
   `pnpm factorify cp runs.resume --runId ${runId}${fromStep === undefined ? "" : ` --fromStage ${fromStep}`}`;
@@ -242,20 +246,24 @@ const endedRun = Effect.fnUntraced(function* (deps: Deps, run: Run, now: number)
   }
 });
 
-/** What to know of a run whose workflow was changed while it was under way, in whatever state it is. */
-const wentAnotherWay = (deps: Deps, runId: string) =>
-  attempt("read whether a run went another way", (): ReadonlyArray<Finding> => {
-    const diverged = firstDivergence(deps.db.orm, runId);
-    if (!diverged) return [];
-    const { name, insteadOf, at } = diverged;
-    return [
-      {
+/** What a run's journal shows to be wrong, in whatever state the run is. */
+const inItsJournal = (deps: Deps, runId: string) =>
+  attempt("read what a run's journal shows", (): ReadonlyArray<Finding> => {
+    const { orm } = deps.db;
+    const findings: Array<Finding> = [];
+    const diverged = firstDivergence(orm, runId);
+    if (diverged) {
+      const { name, insteadOf, at } = diverged;
+      findings.push({
         code: "replay_diverged",
         text: `Its workflow was changed while it was under way: it started "${name}" and did not ask for "${insteadOf}", which the run had finished.`,
         todo: `See whether "${name}" did the work of "${insteadOf}" a second time. Raise the workflow's version for a change like this`,
         since: at,
-      },
-    ];
+      });
+    }
+    const entries = countLiveEntries(orm, runId);
+    if (entries >= LONG_JOURNAL) findings.push({ code: "long_journal", text: `Its journal has ${entries} entries. With ${MAX_LIVE_ENTRIES} it can start nothing more, and fails.` });
+    return findings;
   });
 
 export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
@@ -269,7 +277,7 @@ export const diagnoseRun = Effect.fnUntraced(function* (deps: Deps, run: Run) {
         : CLOSING_EVENTS[run.status] === undefined
           ? yield* waitingRun(deps, run, now)
           : [yield* endedRun(deps, run, now)];
-  const findings = [...state, ...(yield* wentAnotherWay(deps, run.id))];
+  const findings = [...state, ...(yield* inItsJournal(deps, run.id))];
   const workflow = pinnedWorkflow(run.manifest_json);
   return {
     run: {

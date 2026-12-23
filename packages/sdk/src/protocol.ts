@@ -17,6 +17,12 @@ export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */
 export const MAX_ENTRY_VALUE_CHARS = 262_144;
 
+/**
+ * The most entries a run may have, notes included and forgotten ones not. Every attempt is sent all of them, so a
+ * loop without an end would slow every run down.
+ */
+export const MAX_LIVE_ENTRIES = 5000;
+
 /** The longest a timer may last: ten years. One past this is a mistake, and its wake time would no longer compare as text. */
 export const MAX_TIMER_MS = 10 * 365 * 86_400_000;
 

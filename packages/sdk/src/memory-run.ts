@@ -9,6 +9,7 @@ import {
   type Feedback,
   isNote,
   MAX_ENTRY_VALUE_CHARS,
+  MAX_LIVE_ENTRIES,
   MAX_TIMER_MS,
   type OpenRun,
   passes,
@@ -188,7 +189,8 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
       spent += millicents;
       return true;
     };
-    const started = (name: string, kind: EntryKind, insteadOf?: string, wait?: Wait): MemoryEntry => {
+    const started = (name: string, kind: EntryKind, insteadOf?: string, wait?: Wait): MemoryEntry | JournalError => {
+      if (entries.size >= MAX_LIVE_ENTRIES) return refuse(`The run has ${MAX_LIVE_ENTRIES} entries, the most there may be`);
       // A run that was sent back or resumed may go another way.
       if (insteadOf !== undefined && forgotten.length === 0 && diverged.at(-1)?.attempt !== mine) diverged.push({ attempt: mine, name, insteadOf });
       const entry: MemoryEntry = {
@@ -222,6 +224,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
         leased(() => {
           if (cancelling) return { next: "cancel" };
           const entry = entries.get(name) ?? started(name, kind, insteadOf);
+          if (isRefusal(entry)) return entry;
           if (entry.kind !== kind) return refuse(`"${name}" is already a ${entry.kind}`);
           if (entry.outcome) return { next: "finished", outcome: entry.outcome };
           entry.attempt = mine;
@@ -263,6 +266,7 @@ export const memoryRun = (options: MemoryRunOptions): MemoryRun => {
             return refuse(`Timer "${wait.name}" lasts ${wait.durationMs} ms; use 0 to ${MAX_TIMER_MS}`);
           }
           const entry = asked ?? started(wait.name, wait.kind, insteadOf, wait);
+          if (isRefusal(entry)) return entry;
           if (!asked && wait.kind === "review" && passesByRule()) {
             finish(entry, { ok: true, value: { by: "system:auto_approve", note: "Auto-approved", automatic: true } });
           }

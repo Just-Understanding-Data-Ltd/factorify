@@ -12,6 +12,7 @@ import {
   attemptsUsed,
   CLEAR_RUN_LEASE,
   closeAttempt,
+  countLiveEntries,
   enterStage,
   entryOutcome,
   factoryPassMark,
@@ -62,6 +63,7 @@ import {
   type LeaveRunInput,
   type LeaveRunReply,
   MAX_ENTRY_VALUE_CHARS,
+  MAX_LIVE_ENTRIES,
   MAX_TIMER_MS,
   type OpenRun,
   type OpenRunInput,
@@ -166,6 +168,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     return { ...sentBack, ...(previous === undefined ? {} : { previous }) };
   };
 
+  /** Why the run may start nothing that its journal does not have yet, if so. */
+  const journalFull = (runId: string): ControlPlaneError | undefined =>
+    countLiveEntries(orm, runId) < MAX_LIVE_ENTRIES
+      ? undefined
+      : refuse("bad_request", `Run "${runId}" has ${MAX_LIVE_ENTRIES} entries, the most there may be. End its loop sooner, or do its parts in child runs`);
+
   const startStep = (workerId: string, input: StartStepInput): Effect.Effect<StartStepReply, ControlPlaneError> =>
     Effect.gen(function* () {
       const { runId, attempt, name, kind, insteadOf } = input;
@@ -178,6 +186,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           if (row && row.kind !== kind) return refuse("bad_request", `"${name}" is already a ${row.kind} in run "${runId}"`);
           const outcome = row && entryOutcome(row);
           if (outcome) return { reply: { next: "finished", outcome } };
+          const full = row ? undefined : journalFull(runId);
+          if (full) return full;
           if (row) restartEntry(orm, row, { attempt, workerId, at });
           else startEntry(orm, { runId, name, kind, attempt, workerId, at });
           enterStage(orm, { runId, stageId: stepOfEntry(name), at });
@@ -316,6 +326,8 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   /** Start a wait: set the timer, start the child run, or let the factory's rule approve the review. */
   const startWait = (run: LeasedRun, workerId: string, wait: Wait, at: string): { readonly child?: SpawnedChildRun } | ControlPlaneError => {
     const { runId, attempt } = run;
+    const full = journalFull(runId);
+    if (full) return full;
     const entry = { runId, name: wait.name, kind: wait.kind, attempt, workerId, at, wait };
     switch (wait.kind) {
       case "review": {

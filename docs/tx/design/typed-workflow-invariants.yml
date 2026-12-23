@@ -411,6 +411,11 @@ invariants:
     enforcement: integration_test
     subsystem: engine
     test_ref: packages/sdk/src/limits.test.ts
+  - id: INV-WF-084
+    rule: "When a run has 5,000 entries that were not forgotten, notes included, the journal shall refuse to start another, naming the limit, and shall still start, finish and answer the ones it has. From 1,000 on, the run's diagnosis shall say how many there are."
+    enforcement: integration_test
+    subsystem: journal
+    test_ref: packages/application/src/control-plane/run-workflow/conformance.test.ts
 
 failure_modes:
   - "A step calls a service that never answers: its worker renews the lease all the while, so only the step's timeout ends it (INV-WF-080)."
