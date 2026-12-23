@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
 import type { ModelInfo, SDKControlInitializeResponse, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderInstance, ProviderSetup } from "@factorify/provider-core";
+import { isAlive } from "@factorify/provider-core/node";
 import type { AcpPlan, WrittenPlan } from "./acp-plan";
 import type { FakeFile } from "./fake-record";
 import type { TalkPlan } from "./talk-plan";
@@ -43,14 +44,6 @@ export interface StandIn {
   /** Leaves what an earlier turn on the same machine would have, such as a sign-in that the provider keeps. */
   readonly prepare?: (instance: ProviderInstance) => void;
 }
-
-const isAlive = (pid: number): boolean => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-};
 
 /** A program at `dir`/`name` that runs a fake with what was written for it: one of those here, or another by its full path. */
 export const program = (dir: string, fake: string, files: Readonly<Partial<Record<FakeFile, string>>>, name = "agent"): StandIn => {

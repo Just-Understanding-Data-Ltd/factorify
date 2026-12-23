@@ -5,7 +5,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { basename } from "node:path";
-import { startGuard } from "@factorify/provider-core/guard";
+import { isAlive, startGuard } from "@factorify/provider-core/guard";
 import { ancestry, listProcesses } from "./servers.ts";
 
 export interface Command {
@@ -16,14 +16,6 @@ export interface Command {
 }
 
 const runsPnpm = (command: string): boolean => command.split(/\s+/, 2).some((word) => /^pnpm(\.[cm]?js)?$/.test(basename(word)));
-
-export const isAlive = (pid: number): boolean => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-};
 
 const ended = (child: ChildProcess): Promise<number | null> =>
   new Promise((resolve) => {

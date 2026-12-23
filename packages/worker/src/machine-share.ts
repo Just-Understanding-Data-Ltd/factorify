@@ -12,6 +12,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { othersQueue, type WorkerQueue } from "@factorify/application/control-plane/worker";
+import { isAlive } from "@factorify/provider-core/guard";
 import { Option, Schema } from "effect";
 
 const RENEW_EVERY_MS = 10_000;
@@ -91,16 +92,6 @@ export const programEnvironment = (holdsGpu: boolean): Environment => ({
   FACTORIFY_MACHINE_DIR: machineFolder(),
   FACTORIFY_HOLDS_GPU: holdsGpu ? "1" : undefined,
 });
-
-/** Whether a process is there, or with a negative number anything of a process group. */
-export const isAlive = (pid: number): boolean => {
-  try {
-    return process.kill(pid, 0);
-  } catch (error) {
-    // Whatever may not be asked is there.
-    return error instanceof Error && "code" in error && error.code === "EPERM";
-  }
-};
 
 const readIfThere = (path: string): string => {
   try {

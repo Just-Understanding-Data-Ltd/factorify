@@ -3,7 +3,8 @@ import { chmodSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { tempDir, writeFiles } from "@factorify/testing/testing";
-import { isAlive } from "./together.ts";
+// Not the one for tests: that waits for `ps`, and nothing that the servers say arrives meanwhile.
+import { isAlive } from "@factorify/provider-core/guard";
 
 const TOGETHER = new URL("./together.ts", import.meta.url).href;
 

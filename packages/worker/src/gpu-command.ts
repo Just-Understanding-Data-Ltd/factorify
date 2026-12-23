@@ -1,10 +1,10 @@
 /** A command of somebody's own, which runs when it is its turn on this machine's GPU. */
 import { spawn } from "node:child_process";
-import { startGuard } from "@factorify/provider-core/guard";
+import { isAlive, startGuard } from "@factorify/provider-core/guard";
 import { exitCodeOf, signalGroup } from "@factorify/provider-core/node";
 import { Clock, Data, Deferred, Effect, Exit, Queue } from "effect";
 import { takeGpu } from "./gpu-turn";
-import { isAlive, programEnvironment } from "./machine-share";
+import { programEnvironment } from "./machine-share";
 
 const LOOK_EVERY = "20 millis";
 /** For the system to clear away what was killed. */
