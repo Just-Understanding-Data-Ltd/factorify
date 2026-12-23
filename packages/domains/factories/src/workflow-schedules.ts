@@ -14,11 +14,10 @@ import {
   type FactoryEventEnvelope,
   factoryRefusal,
   insertQueuedRootRun,
-  RunCancellationError,
   runExistsForInput,
 } from "@domains/factory-runs";
 import { ensureIntakeQueue } from "@domains/queues";
-import { type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
+import { ControlPlaneError, type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
 import { computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import { workflowSchedules } from "./schema";
 
@@ -83,7 +82,7 @@ const cancelEarlierRuns = (
 ): ReadonlyArray<FactoryEventEnvelope> =>
   runIds.flatMap((runId) => {
     const cancelled = cancelRunInTransaction(tx, { runId, actor: SCHEDULER_ACTOR, reason: SCHEDULE_OVERLAP, at });
-    return cancelled instanceof RunCancellationError ? [] : cancelled.events;
+    return cancelled instanceof ControlPlaneError ? [] : cancelled.events;
   });
 
 /** Schedule-created intake queues start with these AIMD bounds. */
