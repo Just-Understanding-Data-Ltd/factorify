@@ -232,6 +232,7 @@ describe("GET use cases are read-only", () => {
     expect(results).toHaveLength(getEntries.length);
     await Effect.runPromise(db.close());
   });
+
   // @spec INV-DISPATCH-023
   it("answers every GET while another connection is writing", async () => {
     const folder = mkdtempSync(join(tmpdir(), "factorify-read-only-"));
