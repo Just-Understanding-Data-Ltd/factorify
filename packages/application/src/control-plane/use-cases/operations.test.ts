@@ -229,7 +229,7 @@ describe("event use cases", () => {
   // @spec INV-DISPATCH-030
   it("takes from nobody the events that record what the control plane did, which it reads back to decide by", async () => {
     const { deps, close } = await setup();
-    for (const eventType of ["run_reset", "run_history_pruned", "run_passed", "run_cancel_requested", "queue_limit_changed"] as const) {
+    for (const eventType of ["run_reset", "run_history_pruned", "run_passed", "run_cancel_requested", "replay_diverged", "queue_limit_changed"] as const) {
       expect(await run(failureCode(ingestEvent.run(deps, { ...envelope("cli", eventType), caller: "worker" }))), eventType).toBe("unauthorized");
     }
     expect((await run(eventLog.run(deps, {}))).events).toEqual([]);
