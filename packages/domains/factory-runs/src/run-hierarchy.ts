@@ -261,7 +261,7 @@ export const spawnChildRun = (
   return child(true, childRunId, activityId, "queued");
 };
 
-/** Show that a parent waits again for a child run it already has. What says how that one ended before stays. */
+/** Show that a parent waits again for a child run it already has. The activity that says how it ended before is kept. */
 export const awaitChildAgain = (
   db: ControlPlaneSqlite,
   { childRunId, ...wait }: { readonly runId: string; readonly stageId: string; readonly factoryId: string; readonly childRunId: string; readonly inputJson: string; readonly at: string },

@@ -82,7 +82,8 @@ const planAgain = (
   const unread = run.status === "failed" ? unreadSignal(db, run.runId, live) : undefined;
   const failed = isTerminalRunStatus(run.status) && run.status !== "passed" ? live.filter((entry) => entry.status === "failed" || entry === unread) : [];
   const again = new Set([...failed, ...(target ? (params.invalidateDownstream ? entriesFrom(live, target) : [target]) : [])]);
-  const sentBackTo = toStage ?? failed[0]?.activity_name;
+  // The run may have got over the failures before the last one.
+  const sentBackTo = toStage ?? failed.at(-1)?.activity_name;
   return { toStage: sentBackTo ?? run.currentStage, entries: live.filter((entry) => again.has(entry)), sentBackTo };
 };
 

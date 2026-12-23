@@ -5,6 +5,7 @@ import { sweepControlPlane } from "../maintenance";
 import { failed, later, NEVER_SLOWS, ok, reopen, t, useWorkflowTest } from "./testing";
 import { resolveApproval } from "../use-cases/approvals";
 import { cancelRun, terminateRun } from "../use-cases/run-control";
+import { resumeRun } from "../use-cases/runs";
 import { sendRunSignal } from "../use-cases/workflow-signals";
 
 useWorkflowTest();
@@ -681,6 +682,43 @@ describe("child runs", () => {
     yield* t.resume("r2", "write");
     yield* (yield* t.take("r2")).ask(child("part"));
     expect(yield* lastChildOf("r2", "part")).not.toBe(third);
+  })));
+
+  // @spec INV-DUR-059
+  it.each([
+    ["goes on when a resume has a note and names no step, though the workflow had got over a failed step before it", undefined, true],
+    ["is another one when a resume names a step before it that had failed", "check", false],
+  ] as const)("%s", (_, fromStage, isSame) => Effect.runPromise(Effect.gen(function* () {
+    yield* reopen(NEVER_SLOWS);
+    const run = yield* t.begin("r1");
+    yield* run.startStep("check");
+    yield* run.finishStep("check", failed("off"));
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const first = yield* lastChildOf("r1", "part");
+    yield* (yield* t.take(first)).finish(failed("no_key"));
+    yield* (yield* t.take("r1")).finish(failed("no_key"));
+    later(1000);
+    yield* resumeRun.run(t.deps, { runId: "r1", note: "The key is there", ...(fromStage ? { fromStage } : {}) });
+    const again = yield* t.take("r1");
+    yield* again.step("check");
+    yield* again.ask(child("part"));
+    expect((yield* lastChildOf("r1", "part")) === first).toBe(isSame);
+  })));
+
+  // @spec INV-DUR-059
+  it("is another one when a reviewer sends the run back past a child whose failure the workflow got over", () => Effect.runPromise(Effect.gen(function* () {
+    const run = yield* t.begin("r1");
+    yield* run.ask(child("part"));
+    yield* run.waitFor("part");
+    const first = yield* lastChildOf("r1", "part");
+    yield* (yield* t.take(first)).finish(failed("no_key"));
+    const told = yield* t.take("r1");
+    yield* told.ask(child("part"));
+    yield* told.ask(review("ok"));
+    yield* told.waitFor("ok");
+    yield* t.decide("r1", "ok", "rewind", { rewindToStage: "write", note: "again" });
+    expect(yield* childAgain(1)).not.toBe(first);
   })));
 
   // @spec INV-DUR-059
