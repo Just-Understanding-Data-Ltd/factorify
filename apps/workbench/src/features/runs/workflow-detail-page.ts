@@ -1,13 +1,8 @@
 import { type WorkflowViewTabId, WorkflowViewTabIdSchema } from "@factorify/application/control-plane/schemas";
-import { Schedule, Schema, Stream } from "effect";
-import { Head, Subscription } from "effect/ui";
+import { Schema } from "effect";
+import { Head } from "effect/ui";
 import { Html } from "effect/ui/html";
-import {
-  AgentSessionDrawer,
-  type AgentDrawerState,
-  AgentDrawerStateSchema,
-  initialAgentDrawerState,
-} from "@wb/features/runs/components/agent-session-drawer";
+import { AgentConversation } from "@wb/features/runs/components/agent-conversation";
 import { QueryView } from "@wb/components/shared/query-view";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { ChildRuns } from "@wb/features/runs/components/child-runs";
@@ -41,16 +36,13 @@ import { WorkflowSummaryHeader } from "@wb/features/runs/components/workflow-sum
 import { showRow } from "@wb/features/runs/components/history-table";
 import { currentEntries, entryKey, entrySignals, isUnfinished } from "@wb/lib/run-entries";
 import { describeWaits } from "@wb/features/runs/run-waiting";
-import { turnProtocolField } from "@wb/features/runs/agent-turn";
 import { buildCompactGroups, entryTimelineItems } from "@wb/features/runs/workflow-history";
 import { toggled } from "@wb/lib/utils";
-import { SubmitReviewCommand } from "@wb/features/review/queries";
 import {
   ResetWorkflowViewCommand,
   ResumeRunCommand,
   SaveWorkflowViewCommand,
   SendWorkflowSignalCommand,
-  UploadAttachmentsCommand,
   WorkflowHierarchyQuery,
 } from "@wb/features/runs/queries";
 import { refresh } from "@wb/lib/queries";
@@ -65,7 +57,6 @@ const ends = (action: DetailAction, message: string) => answeredBy(failed(action
 /** What it says first when the action failed, before why. */
 const NOT_DONE: Readonly<Record<DetailAction, string>> = {
   rewind: "The run did not go back",
-  send: "Nothing was sent to the agent",
   signal: "The signal was not sent",
   view: "What this page shows was not saved",
 };
@@ -91,24 +82,20 @@ const DetailModel = Schema.Struct({
   notes: Schema.Record(Schema.String, Schema.String),
   /** The key of the entry that the run is being sent back to. */
   goingBackTo: NullableString,
-  drawer: AgentDrawerStateSchema,
+  /** The step whose conversation is open, and which one of its conversations. */
+  drawer: Schema.NullOr(Schema.Struct({ stageId: Schema.String, sessionId: NullableString })),
   signalModal: SignalModalStateSchema,
   customizeView: CustomizeViewModalStateSchema,
   userPickedTab: Schema.Boolean,
 });
 
-/**
- * The page once an action has ended. Only a turn that was sent clears the composer (DrawerTurnSent),
- * so no other action throws away what the operator is writing.
- */
+/** The page once an action has ended. */
 const afterAction = (model: typeof DetailModel.Type, action: DetailAction, error: string | null): Partial<typeof DetailModel.Type> => {
   switch (action) {
     case "rewind": {
       const notes = Object.fromEntries(Object.entries(model.notes).filter(([key]) => error !== null || key !== model.goingBackTo));
       return { goingBackTo: null, notes };
     }
-    case "send":
-      return { drawer: { ...model.drawer, submitting: false, error } };
     case "signal":
       return { signalModal: { ...model.signalModal, sending: false, error, ...(error ? {} : { note: "" }) } };
     case "view":
@@ -129,10 +116,7 @@ export const WorkflowDetailPage = Html.component({
   queries: {
     hierarchy: {
       query: WorkflowHierarchyQuery,
-      args: ({ props, model }) => ({
-        runId: props.runId,
-        ...(model.drawer.sessionId ? { sessionId: model.drawer.sessionId } : props.session ? { sessionId: props.session } : {}),
-      }),
+      args: ({ props }) => ({ runId: props.runId }),
       onChange: (result) => (result._tag === "Success" && !result.waiting ? DetailMsg.Loaded() : undefined),
     },
   },
@@ -161,32 +145,12 @@ export const WorkflowDetailPage = Html.component({
       signalModal: initialSignalModalState,
       customizeView: initialCustomizeViewState,
       userPickedTab: Boolean(tab),
-      drawer: $.props.session
-        ? {
-            ...initialAgentDrawerState,
-            open: true,
-            runId: $.props.runId,
-            stageId: $.props.stage ?? "",
-            sessionId: $.props.session,
-          }
-        : { ...initialAgentDrawerState, runId: $.props.runId },
+      drawer: $.props.session ? { stageId: $.props.stage ?? "", sessionId: $.props.session } : null,
     };
   },
   head: ({ props, queries }) => [Head.title(`${loadedOr(queries.hierarchy, null)?.run.title || props.runId} · Workflows · Factorify`)],
-  subscriptions: ({ model }) =>
-    model.drawer.open
-      ? [
-          Subscription.make(
-            "workbench/AgentDrawerLivePoll",
-            Stream.fromSchedule(Schedule.spaced("2 seconds")).pipe(
-              Stream.map(() => DetailMsg.Refresh()),
-            ),
-          ),
-        ]
-      : [],
   update: ($, message) => {
     const hierarchy = loadedOr($.queries.hierarchy, null);
-    const drawer = (change: Partial<AgentDrawerState>) => $.evolve({ drawer: { ...$.model.drawer, ...change } });
     const signalModal = (change: Partial<SignalModalState>) => $.evolve({ signalModal: { ...$.model.signalModal, ...change } });
     const customizeView = (change: Partial<CustomizeViewModalState>) => $.evolve({ customizeView: { ...$.model.customizeView, ...change } });
     /** Opens an entry in the list and brings it into view. What was open there makes room, so that it stays near the graph. */
@@ -235,72 +199,8 @@ export const WorkflowDetailPage = Html.component({
       EventSearchChanged: ({ value }) => $.evolve({ eventSearch: value }),
       ToggleEventSort: () => $.evolve({ eventSortDesc: !$.model.eventSortDesc }),
       ToggleEventRow: ({ eventId }) => $.evolve({ expandedEventIds: toggled($.model.expandedEventIds, eventId) }),
-      OpenAgentDrawer: ({ stageId, sessionId }) =>
-        $.evolve({
-          drawer: {
-            ...initialAgentDrawerState,
-            open: true,
-            runId: $.props.runId,
-            stageId,
-            sessionId,
-          },
-        }),
-      CloseAgentDrawer: () => drawer({ open: false, dragActive: false }),
-      DrawerSelectSession: ({ sessionId }) => drawer({ sessionId, protocolChosen: false }),
-      DrawerProtocolChanged: ({ protocol }) => drawer({ protocol, protocolChosen: true }),
-      DrawerToggleWorkGroup: ({ groupId }) => drawer({ expandedGroupIds: toggled($.model.drawer.expandedGroupIds, groupId) }),
-      DrawerToggleWorkItem: ({ itemId }) => drawer({ expandedItemIds: toggled($.model.drawer.expandedItemIds, itemId) }),
-      DrawerResolveApproval: ({ approvalId, decision }) => {
-        if (hierarchy === null || $.model.drawer.submitting) return $.model;
-        const verdict = ({ approve: "good", reject: "bad", rewind: "rewind" } as const)[decision];
-        return drawer({ submitting: true }).run(
-          SubmitReviewCommand.make({ runId: $.props.runId, factoryId: hierarchy.run.factory_id, approvalId, verdict }).pipe(ends("send", `Approval ${decision} resolved`)),
-        );
-      },
-      DrawerPromptChanged: ({ value }) => drawer({ prompt: value, error: null }),
-      DrawerDragChanged: ({ active }) => drawer({ dragActive: active }),
-      DrawerFilesPicked: ({ files }) => {
-        if (files.length === 0) return drawer({ dragActive: false });
-        return drawer({ uploading: true, dragActive: false, error: null }).run(
-          UploadAttachmentsCommand.make({ runId: $.props.runId, files }).pipe(
-            answeredBy((why) => DetailMsg.DrawerUploadFailed({ message: why }))((uploaded) => DetailMsg.DrawerFilesUploaded({ uploaded })),
-          ),
-        );
-      },
-      DrawerFilesUploaded: ({ uploaded }) => drawer({ uploading: false, attachments: [...$.model.drawer.attachments, ...uploaded] }),
-      DrawerUploadFailed: ({ message: errMsg }) => drawer({ uploading: false, error: errMsg }),
-      DrawerRemoveAttachment: ({ artifactId }) => drawer({ attachments: $.model.drawer.attachments.filter((a) => a.artifactId !== artifactId) }),
-      DrawerSelectForkTurn: ({ turnIndex }) => drawer({ forkFromTurn: turnIndex }),
-      DrawerSubmit: ({ mode }) => {
-        const d = $.model.drawer;
-        if (d.submitting || d.uploading) return $.model;
-        if (!d.prompt.trim() && d.attachments.length === 0) {
-          return drawer({ error: "Enter steering instructions or attach an image/video first." });
-        }
-        return drawer({ submitting: true, error: null }).run(
-          ResumeRunCommand.make({
-            runId: $.props.runId,
-            ...(d.stageId ? { fromStage: d.stageId } : {}),
-            invalidateDownstream: true,
-            mode,
-            ...(d.prompt.trim() ? { prompt: d.prompt.trim() } : {}),
-            ...(d.attachments.length > 0 ? { attachmentIds: d.attachments.map((a) => a.artifactId) } : {}),
-            ...(d.sessionId ? { sessionId: d.sessionId } : {}),
-            ...turnProtocolField(d),
-            ...(mode === "fork" && d.forkFromTurn !== null ? { forkFromTurn: d.forkFromTurn } : {}),
-          }).pipe(
-            answeredBy(failed("send"))((res) =>
-              DetailMsg.DrawerTurnSent({
-                sessionId: res.sessionId ?? d.sessionId,
-                message:
-                  mode === "fork"
-                    ? "Sent to a new branch of the thread. The run carries on from there."
-                    : "Sent to the agent. The run carries on from there.",
-              }),
-            ),
-          ),
-        );
-      },
+      OpenAgentDrawer: ({ stageId, sessionId }) => $.evolve({ drawer: { stageId, sessionId } }),
+      CloseAgentDrawer: () => $.evolve({ drawer: null }),
       OpenSignalModal: ({ name }) => {
         const entries = hierarchy?.workflowRun?.entries;
         const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries), name);
@@ -345,18 +245,6 @@ export const WorkflowDetailPage = Html.component({
           ResetWorkflowViewCommand.make({ factoryId }).pipe(ends("view", "This page shows what it did at first")),
         );
       },
-      DrawerTurnSent: ({ sessionId, message: text }) =>
-        $.send(ToastProvider, toast.success({ id: `wf-turn-${sessionId ?? "new"}`, title: text })).evolve({
-          drawer: {
-            ...$.model.drawer,
-            sessionId: sessionId ?? $.model.drawer.sessionId,
-            submitting: false,
-            prompt: "",
-            attachments: [],
-            forkFromTurn: null,
-            error: null,
-          },
-        }),
       ActionSucceeded: ({ action, message: text }) =>
         $.send(ToastProvider, toast.success({ id: `wf-${text}`, title: text })).evolve(afterAction($.model, action, null)),
       ActionFailed: ({ action, message: text }) =>
@@ -374,7 +262,6 @@ export const WorkflowDetailPage = Html.component({
         const { workflowRun } = data;
         const waits = describeWaits(data);
         const entries = workflowRun?.entries;
-        const historyDeleted = data.run.history_pruned_at != null;
         const groups = entries ? [] : buildCompactGroups(data);
         const entryActions: EntryActions<typeof DetailMsg.Type> = {
           runStatus: data.run.status,
@@ -501,27 +388,9 @@ export const WorkflowDetailPage = Html.component({
                   onToggleEvent: (eventId) => DetailMsg.ToggleEventRow({ eventId }),
                 }),
 
-          AgentSessionDrawer(h, {
-            state: model.drawer,
-            sessions: data.sessions,
-            messages: data.agentThread,
-            streamItems: data.streamItems,
-            pendingApprovals: data.pendingApprovals,
-            readOnly: workflowRun === undefined || historyDeleted,
-            readOnlyBecause: historyDeleted ? "The history of this run was deleted, so it cannot be resumed. Queue its input again as a new run." : undefined,
-            onClose: DetailMsg.CloseAgentDrawer(),
-            onSelectSession: (sessionId) => DetailMsg.DrawerSelectSession({ sessionId }),
-            onProtocolChange: (protocol) => DetailMsg.DrawerProtocolChanged({ protocol }),
-            onToggleWorkGroup: (groupId) => DetailMsg.DrawerToggleWorkGroup({ groupId }),
-            onToggleWorkItem: (itemId) => DetailMsg.DrawerToggleWorkItem({ itemId }),
-            onResolveApproval: (approvalId, decision) => DetailMsg.DrawerResolveApproval({ approvalId, decision }),
-            onPromptInput: (value) => DetailMsg.DrawerPromptChanged({ value }),
-            onPickFiles: (files) => DetailMsg.DrawerFilesPicked({ files }),
-            onRemoveAttachment: (artifactId) => DetailMsg.DrawerRemoveAttachment({ artifactId }),
-            onSetDragActive: (active) => DetailMsg.DrawerDragChanged({ active }),
-            onSelectForkTurn: (turnIndex) => DetailMsg.DrawerSelectForkTurn({ turnIndex }),
-            onSubmit: (mode) => DetailMsg.DrawerSubmit({ mode }),
-          }),
+          model.drawer === null
+            ? null
+            : AgentConversation(h, { props: { runId: data.run.id, ...model.drawer }, onEmit: { Closed: () => DetailMsg.CloseAgentDrawer() } }),
 
           SendSignalModal(h, {
             state: model.signalModal,

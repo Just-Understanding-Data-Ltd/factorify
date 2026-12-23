@@ -13,13 +13,13 @@ describe("live events", () => {
     expect(refreshScopeForEvent("provider.updated")).toBe("providers");
     expect(refreshScopeForEvent("webhook.updated")).toBe("webhooks");
     // agent.stream fires for every streamed chunk; refetching every query each time stalls the UI.
-    expect(refreshScopeForEvent("agent.stream")).toBe("run-detail");
+    expect(refreshScopeForEvent("agent.stream")).toBe("conversation");
     expect(refreshScopeForEvent("run.created")).toBe("all");
   });
 
   it("refreshes each part once for many events", () => {
     expect(staleScopes(["run.message", "run.message", "run.message"])).toEqual(["all"]);
-    expect(staleScopes(["agent.stream", "worker.heartbeat", "agent.stream"])).toEqual(["run-detail", "dashboard"]);
+    expect(staleScopes(["agent.stream", "worker.heartbeat", "agent.stream"])).toEqual(["conversation", "dashboard"]);
     expect(staleScopes(["agent.stream", "run.created", "worker.heartbeat"])).toEqual(["all"]);
     expect(staleScopes([])).toEqual([]);
   });

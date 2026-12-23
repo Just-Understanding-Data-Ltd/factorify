@@ -26,5 +26,5 @@ it("asks for one refresh for all the events of a second", async () => {
     return yield* Fiber.join(listening);
   }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
 
-  expect(heard).toEqual([{ _tag: "Connected" }, { _tag: "Stale", scope: "all" }, { _tag: "Stale", scope: "run-detail" }, { _tag: "Stale", scope: "dashboard" }]);
+  expect(heard).toEqual([{ _tag: "Connected" }, { _tag: "Stale", scope: "all" }, { _tag: "Stale", scope: "conversation" }, { _tag: "Stale", scope: "dashboard" }]);
 });

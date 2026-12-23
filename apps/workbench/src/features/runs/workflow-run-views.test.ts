@@ -2,8 +2,6 @@ import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
-import { toast, ToastProvider } from "../../components/ui/sonner";
-import { WorkbenchApiError } from "../../lib/errors";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
@@ -130,52 +128,6 @@ describe("a run's page", () => {
       .expectExact(rewind("draft-1"));
   });
 
-  // Any action that ended made the button ready again, and a second press sent the turn twice.
-  it("does not offer to send a turn again while it is being sent, whatever else ends", () => {
-    const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
-    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
-      .loaded("hierarchy", waitingRun)
-      .click(button("Change what this page shows")).click(button("Save"))
-      .keepPending(SaveWorkflowViewCommand)
-      .type(prompt, "Shorter")
-      .click(button("Resume"))
-      .keepPending(ResumeRunCommand)
-      .fail(SaveWorkflowViewCommand, new WorkbenchApiError({ status: 500, message: "No room left", path: "/" }))
-      .expect(button("Sending...")).toBeDisabled();
-  });
-
-  // Every action that went well once cleared what was typed for the agent.
-  it("keeps what is typed for the agent until the turn is sent, whatever else ends", () => {
-    const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
-    const saved = "Saved what this page shows";
-    const sent = "Sent to the agent. The run carries on from there.";
-    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
-      .loaded("hierarchy", waitingRun)
-      .type(prompt, "Shorter")
-      .click(button("Change what this page shows")).click(button("Save"))
-      .resolve(SaveWorkflowViewCommand, { ok: true, factoryId: "factory", config: waitingRun.workflowViewConfig })
-      .sent(ToastProvider, toast.success({ id: `wf-${saved}`, title: saved }))
-      .expect(prompt).toHaveValue("Shorter")
-      .click(button("Resume"))
-      // Without a protocol, because nobody picked one: the thread goes on with its own.
-      .expectHas(ResumeRunCommand.make({ runId: "run_1", fromStage: "draft-1", invalidateDownstream: true, mode: "resume", prompt: "Shorter", sessionId: "s1" }).pipe(anyAnswer))
-      .resolve(ResumeRunCommand, {
-        ok: true, runId: "run_1", fromStage: "draft-1", status: "queued", mode: "resume",
-        sessionId: "s1", parentSessionId: null, nativeSessionId: null, messageId: "msg_1", attachmentCount: 0,
-      })
-      .sent(ToastProvider, toast.success({ id: "wf-turn-s1", title: sent }))
-      .expect(prompt).toHaveValue("");
-  });
-
-  // @spec INV-DUR-050
-  it("says why a run whose history was deleted cannot be resumed, where the button would be", () => {
-    const at = (history_pruned_at: string | null) =>
-      HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" }).loaded("hierarchy", workflowRunData([], { run: { status: "failed", history_pruned_at } }));
-    const why = text("The history of this run was deleted, so it cannot be resumed. Queue its input again as a new run.");
-    at("2026-12-21T07:00:00Z").expect(button("Resume")).toBeAbsent().expect(why).toExist();
-    at(null).expect(button("Resume")).toExist().expect(why).toBeAbsent();
-  });
-
   it("speaks of steps and child runs, never of stages or of what workflows are built on", () => {
     const shown = open(workflowRunData(article, { run: { status: "sleeping", current_stage: "approve" } }));
     for (const tab of ["compact", "timeline", "history"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
@@ -299,36 +251,5 @@ describe("the page of a run from before workflows were code", () => {
     for (const words of ["CREATED", "write", "operator", " tides "]) search(words).expect(text("run.created")).toExist().expect(text("run.passed")).toBeAbsent();
     search("nothing").expect(text("No event matches.")).toExist();
     open(olderRunData(), { tab: "history" }).expect(text("This run has recorded no events.")).toExist();
-  });
-
-  const message: WorkflowHierarchyData["agentThread"][number] = {
-    id: "m1", session_id: "s1", run_id: "run_1", stage_id: "write", turn_index: 0, role: "assistant", mode: "normal", content_text: "A draft",
-    attachments_json: "[]", metadata_json: "{}", created_at: "2026-12-21T07:00:00Z",
-  };
-
-  it("shows the thread of the step that is opened, and every message when that step has none", () => {
-    const data = olderRunData({}, { agentThread: [message, { ...message, id: "m2", session_id: "s2", stage_id: "judge", content_text: "A score" }] });
-    const thread = (stage: string) => HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "none", stage }).loaded("hierarchy", data);
-    thread("judge").expect(text("A score")).toExist().expect(text("A draft")).toBeAbsent();
-    thread("render").expect(text("A score")).toExist().expect(text("A draft")).toExist();
-  });
-
-  it("still shows where an old conversation was marked as compacted, and takes no token figures from it", () => {
-    const usage = {
-      id: "i1", run_id: "run_1", session_id: "s1", stage_id: "write", protocol: "claude-agent-rpc", turn_index: 0, item_type: "token_usage", status: "completed", title: "", detail_text: "",
-      payload_json: "{}", duration_ms: null, used_tokens: 92_000, max_tokens: 200_000, cached_tokens: null, reasoning_tokens: null,
-      created_at: "2026-12-21T07:00:00Z", updated_at: "2026-12-21T07:00:00Z",
-    };
-    const compaction = { ...usage, id: "i2", item_type: "context_compaction", title: "Context compacted", used_tokens: 28_000, max_tokens: 100_000 };
-    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1" })
-      .loaded("hierarchy", olderRunData({}, { streamItems: [usage, compaction] }))
-      .expect(text("Context compacted")).toExist()
-      .expect(text("92k / 200k (46%)")).toExist();
-  });
-
-  it("says that an agent did not report its token usage, and makes up no figure", () => {
-    HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1" })
-      .loaded("hierarchy", olderRunData({}, { agentThread: [message] }))
-      .expect(attr("data-t3-context-bar", "true")).toHaveText("claude-agent-rpcToken usage not reported");
   });
 });

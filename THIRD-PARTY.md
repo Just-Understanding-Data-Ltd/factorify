@@ -4,7 +4,7 @@ Factorify is its own project. It is not made or endorsed by anyone named here.
 
 | From | What is used | Where |
 | --- | --- | --- |
-| [T3 Code](https://github.com/pingdotgg/t3code) | How the thread of an agent and the pages of settings look (their HTML classes and measures), and the drawings of most agents' marks | `apps/workbench/src/features/runs/components/`, `apps/workbench/src/components/shared/`, `apps/workbench/src/lib/provider-logos.ts` |
+| [T3 Code](https://github.com/pingdotgg/t3code) | How the thread of an agent and the pages of settings look (their HTML classes and measures), how the steps of a turn are folded and put into words, and the drawings of most agents' marks | `apps/workbench/src/features/runs/components/`, `apps/workbench/src/features/runs/agent-work.ts`, `apps/workbench/src/features/runs/thread-rows.ts`, `apps/workbench/src/components/shared/`, `apps/workbench/src/lib/provider-logos.ts` |
 | [lobe-icons](https://github.com/lobehub/lobe-icons) | The drawing of Antigravity's mark | `apps/workbench/src/lib/provider-logos.ts` |
 
 The marks of the agents belong to their makers, and are shown only to say which agent is meant.

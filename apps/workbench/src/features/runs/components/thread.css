@@ -1,0 +1,20 @@
+/* What an agent does right now: a light that passes over its words, as in T3 Code's threads (see THIRD-PARTY.md). */
+@layer components {
+  .thread-live {
+    @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+      background: linear-gradient(to right, transparent, var(--foreground), transparent) 0 0 / 4.5rem 100% no-repeat var(--muted-foreground);
+      background-clip: text;
+      color: transparent;
+      animation: thread-live 2.2s steps(30) infinite;
+    }
+  }
+}
+
+@keyframes thread-live {
+  from {
+    background-position-x: -4.5rem;
+  }
+  to {
+    background-position-x: calc(100% + 4.5rem);
+  }
+}
