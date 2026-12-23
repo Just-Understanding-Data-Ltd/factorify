@@ -93,7 +93,7 @@ export const runWorkflowAttempt = (job: {
       reason === "lease_lost"
         ? result(null, "lease_lost")
         : // What only this worker cannot read must use up none of the run's tries, so it is given back as by a worker that stops.
-          result(failure(unreadable ? SHUTDOWN_SIGNATURE : `journal_${reason}`, `The control plane did not take the run on: ${message}`, reason === "unavailable"));
+          result(failure(unreadable && reason === "unavailable" ? SHUTDOWN_SIGNATURE : `journal_${reason}`, `The control plane did not take the run on: ${message}`, reason === "unavailable"));
 
     // The loser's steps have stopped by the time the race answers.
     return Effect.raceFirst(job.runWorkflow(workflow, machine), Effect.as(untilAborted(signal), "aborted" as const)).pipe(

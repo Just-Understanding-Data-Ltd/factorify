@@ -451,6 +451,17 @@ describe("an answer that the worker cannot read", () => {
     expect(cp.sent("claim")).toHaveLength(1);
   }, 30_000);
 
+  it("about a run does not hide that the control plane then refuses the run", async () => {
+    const { cp, over } = await shift({
+      jobs: [claimedRun("run_a")],
+      engine: (_, { journal }) => Effect.andThen(Effect.ignore(journal.stopStep({ name: "draft", costMillicents: 0 })), Effect.andThen(journal.open, Effect.never)),
+      answers: (operation) => (operation === "stop-step" ? { body: { stopped: "maybe" } } : operation === "open-run" ? { status: 400, body: { error: "no such run" } } : undefined),
+      options: { pollIntervalMs: 10, heartbeatIntervalMs: 100 },
+    });
+    await until(() => expect(over()).toContain("newer than this worker"));
+    expect(cp.sent("complete")).toMatchObject([{ runId: "run_a", errorSignature: "journal_refused" }]);
+  }, 30_000);
+
   // @spec INV-DISPATCH-075
   it("has the worker give back the run of a claim that is answered after it, however long the others go on", async () => {
     let answerSecond: (given: FakeAnswer) => void = () => undefined;
