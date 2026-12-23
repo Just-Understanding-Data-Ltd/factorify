@@ -88,35 +88,6 @@ export const RunEnrichmentSchema = Schema.Struct({
   updated_at: Schema.String,
 }).annotate({ identifier: "RunEnrichment" });
 
-/** One entry of a run's journal. The columns from `kind` on are set only on a named entry of a typed workflow. */
-export const JournalEntrySchema = Schema.Struct({
-  id: Schema.String,
-  run_id: Schema.String,
-  activity_name: Schema.String,
-  idempotency_key: Schema.String,
-  status: Schema.String,
-  result_json: NullableText,
-  wake_at: NullableText,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-  kind: Schema.NullOr(Schema.Literals(["step", "eval", "review", "timer", "signal", "child"])),
-  started_seq: NullableNumber,
-  finished_seq: NullableNumber,
-  started_at: NullableText,
-  finished_at: NullableText,
-  attempt: NullableNumber,
-  worker_id: NullableText,
-  duration_ms: NullableNumber,
-  cost_millicents: NullableNumber,
-  score: NullableNumber,
-  blockers: NullableNumber,
-  artifact_json: NullableText,
-  agents_json: NullableText,
-  child_run_id: NullableText,
-  wait_json: NullableText,
-  awaited: NullableNumber,
-}).annotate({ identifier: "JournalEntry" });
-
 /** A review a run waits at, or waited at. */
 export const ApprovalGateSchema = Schema.Struct({
   id: Schema.String,

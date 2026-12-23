@@ -1,24 +1,29 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { asc, eq } from "drizzle-orm";
 import type { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import type { ControlPlaneSqlite } from "@factorify/runtime";
 import { run } from "@factorify/testing/testing";
 import { makeDurableWorkflow } from "./durable-workflow";
 import { cancelRunInTransaction } from "./run-cancellation";
 import { entryOutcome, findEntry, finishEntry, forgetEntries, forgottenValue, liveEntries, markAwaited, startEntry } from "./run-entries";
+import { workflowJournal } from "./schema";
 import { openDurableWorkflowDb, runState, seedRun } from "./testing";
 
 const AT = "2026-12-21T00:00:00.000Z";
 const LATER = "2026-12-21T01:00:00.000Z";
 const started = { runId: "r1", kind: "step", attempt: 1, workerId: "w1", at: AT } as const;
 const value = (json: Schema.Json) => ({ ok: true, value: json }) as const;
+/** Every row of a run's journal, oldest first. */
+const journalOf = (db: ControlPlaneSqlite, runId: string) =>
+  db.select().from(workflowJournal).where(eq(workflowJournal.run_id, runId)).orderBy(asc(workflowJournal.created_at)).all();
 
 describe("durable journal results", () => {
   // @spec INV-WF-001
-  it("keeps the first outcome when the same step is finished again, whatever the second one says", async () => {
+  it("keeps the first outcome when the same step is finished again, whatever the second one says", () => {
     const { db } = openDurableWorkflowDb();
-    const workflow = makeDurableWorkflow(db);
     const row = startEntry(db, { ...started, name: "voice" });
     expect(entryOutcome(row)).toBeUndefined();
 
@@ -29,8 +34,7 @@ describe("durable journal results", () => {
 
     const kept = findEntry(db, "r1", "voice");
     expect(kept && entryOutcome(kept)).toEqual(value({ cost: 2 }));
-    const journal = await run(workflow.listJournalForRun("r1"));
-    expect(journal.map((entry) => [entry.status, entry.finished_at])).toEqual([["completed", AT]]);
+    expect(journalOf(db, "r1").map((entry) => [entry.status, entry.finished_at])).toEqual([["completed", AT]]);
   });
 
   // @spec INV-WF-001
@@ -44,16 +48,15 @@ describe("durable journal results", () => {
 
 describe("durable journal invalidation", () => {
   // @spec INV-DUR-020
-  it("marks forgotten entries invalidated and keeps them, freeing their names so the steps run again", async () => {
+  it("marks forgotten entries invalidated and keeps them, freeing their names so the steps run again", () => {
     const { db } = openDurableWorkflowDb();
-    const workflow = makeDurableWorkflow(db);
     for (const name of ["script", "render", "publish"]) finishEntry(db, startEntry(db, { ...started, name }), { outcome: value(name), at: AT });
-    const originalKeys = new Map((await run(workflow.listJournalForRun("r1"))).map((entry) => [entry.id, entry.idempotency_key]));
+    const originalKeys = new Map(journalOf(db, "r1").map((entry) => [entry.id, entry.idempotency_key]));
     const named = (...names: ReadonlyArray<string>) => liveEntries(db, "r1").filter((entry) => names.includes(entry.activity_name));
 
     expect(forgetEntries(db, named("render", "publish"), LATER)).toEqual(["step:r1:render", "step:r1:publish"]);
 
-    const journal = await run(workflow.listJournalForRun("r1"));
+    const journal = journalOf(db, "r1");
     expect(journal).toHaveLength(3);
     const invalidated = journal.filter((entry) => entry.status === "invalidated");
     expect(invalidated).toHaveLength(2);
@@ -72,7 +75,7 @@ describe("durable journal invalidation", () => {
 
     // Forgetting it once more re-keys only the live row; the one forgotten before keeps its history.
     expect(forgetEntries(db, named("render"), LATER)).toEqual(["step:r1:render"]);
-    const after = await run(workflow.listJournalForRun("r1"));
+    const after = journalOf(db, "r1");
     expect(after).toHaveLength(4);
     expect(after.filter((entry) => entry.status === "invalidated")).toHaveLength(3);
   });
@@ -120,7 +123,7 @@ describe("durable clocks", () => {
     const runs = ["overdue", "on-time", "later", "busy", "cancelled"];
     expect(runs.map((id) => runState(raw, id).status)).toEqual(["queued", "queued", "sleeping", "running", "cancelled"]);
     expect(runState(raw, "overdue").leased_by_worker).toBeNull();
-    const timers = (await Promise.all(runs.map((id) => run(workflow.listJournalForRun(id))))).flat();
+    const timers = runs.flatMap((id) => journalOf(db, id));
     expect(timers.map((entry) => [entry.status, entry.finished_at])).toEqual([
       ["completed", now], ["completed", now], ["sleeping", null], ["completed", now], ["invalidated", null],
     ]);

@@ -34,10 +34,9 @@ import { listRunEntries } from "./run-entries";
 import type { ApprovalDecision, SendWorkflowSignalInput } from "./run-requests";
 import { insertSignal, oldestSignal } from "./run-scope";
 import { answerWithSignal, misfit, openSignalWait, ringDueTimers } from "./run-waits";
-import { approvalGates, workflowJournal, workflowSignals } from "./schema";
+import { approvalGates, workflowSignals } from "./schema";
 
 export type WorkflowSignal = typeof workflowSignals.$inferSelect;
-export type JournalEntry = typeof workflowJournal.$inferSelect;
 
 /** How much signal state one run may hold (config [runs]). */
 export interface SignalLimits {
@@ -365,17 +364,6 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
         .run();
       return { approvalId, runId: gate.run_id, ...applyApprovalDecision(tx, gate, decision, rewind, at) };
     }),
-
-  /** A run's journal, oldest first. */
-  listJournalForRun: (runId: string): Effect.Effect<ReadonlyArray<JournalEntry>, ControlPlaneError> =>
-    attempt("all", () =>
-      db
-        .select()
-        .from(workflowJournal)
-        .where(eq(workflowJournal.run_id, runId))
-        .orderBy(asc(workflowJournal.created_at))
-        .all(),
-    ),
 
   /** Every entry of a run's typed workflow, forgotten ones included, in the order they started. */
   listEntriesForRun: (runId: string): Effect.Effect<ReadonlyArray<RunEntry>, ControlPlaneError> =>

@@ -28,7 +28,7 @@ describe("run use cases", () => {
     expect((await send({ signalName: 1 })).code).toBe("bad_request");
   });
 
-  it("shows a child run and its activity in the run's hierarchy, grouped by stage", async () => {
+  it("shows a child run and its activity in the run's hierarchy", async () => {
     const { db, deps } = await setup();
     const child = await run(
       spawnChildRun.run(deps, {
@@ -50,7 +50,7 @@ describe("run use cases", () => {
     // The child's own review is on the child's page.
     expect(hierarchy.pendingApprovals.map(({ id }) => id)).toEqual(["gate_of_run_root"]);
     // Spawning the child recorded a child_workflow activity on the same stage.
-    expect(hierarchy.activitiesByStage["generate"]?.map((a) => a.activity_kind)).toEqual(["child_workflow"]);
+    expect(hierarchy.activities.map(({ stage_id, activity_kind }) => [stage_id, activity_kind])).toEqual([["generate", "child_workflow"]]);
 
     const detail = await run(getRun.run(deps, { runId: "run_child" }));
     expect(detail.run.id).toBe("run_child");
@@ -169,7 +169,6 @@ describe("run use cases", () => {
     const { output } = await run(execute(deps, "runs.hierarchy", { runId: "run_root" }));
     expect(output).toMatchObject({
       run: rowsOf("factory_runs")[0],
-      journal: rowsOf("workflow_journal"),
       signals: rowsOf("workflow_signals"),
       pendingApprovals: rowsOf("approval_gates"),
     });

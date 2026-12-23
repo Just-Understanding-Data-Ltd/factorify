@@ -13,7 +13,6 @@ it("names every column of a table that is served, but for the token that answers
     factory_runs: [rows.FactoryRunRowSchema, tables.factoryRuns],
     factory_events: [rows.FactoryEventRowSchema, tables.factoryEvents],
     run_enrichments: [rows.RunEnrichmentSchema, tables.runEnrichments],
-    workflow_journal: [rows.JournalEntrySchema, tables.workflowJournal],
     approval_gates: [rows.ApprovalGateSchema, tables.approvalGates],
     workflow_signals: [rows.WorkflowSignalSchema, tables.workflowSignals],
     run_activities: [rows.RunActivitySchema, tables.runActivities],

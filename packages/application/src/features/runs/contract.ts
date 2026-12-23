@@ -6,7 +6,6 @@ import {
   ChildWorkflowNodeSchema,
   ChildWorkflowSpawnInputSchema,
   FactoryEventRowSchema,
-  JournalEntrySchema,
   RUN_STATUSES,
   RunActivitySchema,
   RunArtifactSchema,
@@ -23,7 +22,6 @@ import { contract, DELETE, QueryText, QueryWholeNumber, RunIdInput, SPENDS } fro
 
 const RunWithPassMarkSchema = Schema.Struct({ ...RunFields, pass_threshold: Schema.Finite }).annotate({ identifier: "RunWithPassMark" });
 const Activities = Schema.Array(RunActivitySchema);
-const ActivityFields = { activities: Activities, activitiesByStage: Schema.Record(Schema.String, Activities) };
 const FromStatus = Schema.Literals(RUN_STATUSES);
 
 export const getRun = contract({
@@ -47,7 +45,7 @@ export const getRun = contract({
 
 export const getRunHierarchy = contract({
   id: "runs.hierarchy",
-  summary: "Read a run's sub-workflow tree, breadcrumb, journal, activities, events, transcript, signals and pending approvals.",
+  summary: "Read a run's sub-workflow tree, breadcrumb, activities, events, transcript, signals and pending approvals.",
   details: "`childrenTree` holds at most 200 runs, the nearest and oldest first, and `signals` the newest 200.",
   auth: "tailscale-operator",
   alsoFor: "workers",
@@ -61,8 +59,7 @@ export const getRunHierarchy = contract({
     run: RunWithPassMarkSchema,
     breadcrumb: Schema.Array(RunBreadcrumbNode),
     childrenTree: Schema.Array(ChildWorkflowNodeSchema),
-    journal: Schema.Array(JournalEntrySchema),
-    ...ActivityFields,
+    activities: Activities,
     spans: Schema.Array(RunSpanSchema),
     events: Schema.Array(FactoryEventRowSchema),
     /** Whether the run has older events than these. Absent from an older control plane. */
@@ -74,7 +71,6 @@ export const getRunHierarchy = contract({
     streamItems: Schema.Array(AgentStreamItemSchema),
     signals: Schema.Array(WorkflowSignalSchema),
     workflowViewConfig: WorkflowDetailViewConfigSchema,
-    attachments: Schema.Array(RunArtifactSchema),
     pendingApprovals: Schema.Array(ApprovalGateSchema),
   }),
 });
@@ -147,7 +143,7 @@ export const listRunActivities = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/activities" },
   input: Schema.Struct({ runId: Schema.String, stageId: QueryText("Only those of this step.") }),
-  output: Schema.Struct({ runId: Schema.String, ...ActivityFields }),
+  output: Schema.Struct({ runId: Schema.String, activities: Activities }),
 });
 
 export const listRunAttachments = contract({

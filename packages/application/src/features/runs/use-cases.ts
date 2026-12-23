@@ -4,7 +4,7 @@
  * activities; an operator spawns children, uploads attachments and resumes.
  */
 import { Effect } from "effect";
-import { artifactUrl, firstDivergence, type RunActivity } from "@domains/factory-runs";
+import { artifactUrl, firstDivergence } from "@domains/factory-runs";
 import { newHexId } from "@factorify/runtime";
 import type { ReviewSubject } from "@factorify/sdk/protocol";
 import { storeRunBytes } from "../../workflows/artifacts";
@@ -14,14 +14,6 @@ import type { ControlPlaneError } from "../../platform/schemas";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import { resumeRunFromStage } from "../../workflows/workflow-engine";
 import * as contract from "./contract";
-
-const groupActivitiesByStage = (
-  activities: ReadonlyArray<RunActivity>,
-): Readonly<Record<string, ReadonlyArray<RunActivity>>> => {
-  const grouped: Record<string, Array<RunActivity>> = {};
-  for (const activity of activities) (grouped[activity.stage_id] ??= []).push(activity);
-  return grouped;
-};
 
 export const getRun = useCase({
   ...contract.getRun,
@@ -71,7 +63,6 @@ export const getRunHierarchy = useCase({
       const breadcrumb = yield* deps.runHierarchy.breadcrumb(runId);
       const childrenTree = yield* deps.runHierarchy.childrenTree(runId);
       const activities = yield* deps.runHierarchy.listActivities(runId);
-      const journal = yield* deps.workflow.listJournalForRun(runId);
       const spans = yield* deps.runSpans.listForRun(runId);
       const { events, hasMore: moreEvents } = yield* deps.instrumentation.listEventsKeyset({ runId, limit });
       const diverged = firstDivergence(deps.db.orm, runId);
@@ -80,15 +71,12 @@ export const getRunHierarchy = useCase({
       const streamItems = yield* deps.agentTranscripts.listStreamItems(runId, filter);
       const signals = yield* deps.workflow.listSignalsForRun(runId);
       const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id);
-      const attachments = yield* deps.runHierarchy.listAttachments(runId);
       const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
       return {
         run,
         breadcrumb,
         childrenTree,
-        journal,
         activities,
-        activitiesByStage: groupActivitiesByStage(activities),
         spans,
         events,
         moreEvents,
@@ -98,7 +86,6 @@ export const getRunHierarchy = useCase({
         streamItems,
         signals,
         workflowViewConfig,
-        attachments,
         pendingApprovals,
       };
     }),
@@ -154,7 +141,7 @@ export const listRunActivities = useCase({
   run: (deps, { runId, stageId }) =>
     deps.runHierarchy
       .listActivities(runId, stageId)
-      .pipe(Effect.map((activities) => ({ runId, activities, activitiesByStage: groupActivitiesByStage(activities) }))),
+      .pipe(Effect.map((activities) => ({ runId, activities }))),
 });
 
 export const listRunAttachments = useCase({

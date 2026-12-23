@@ -200,9 +200,7 @@ export const olderRunData = (over: Partial<WorkflowHierarchyData["run"]> = {}, d
   run: { ...RUN, pass_threshold: 85, ...over },
   breadcrumb: [],
   childrenTree: [],
-  journal: [],
   activities: [],
-  activitiesByStage: {},
   spans: [],
   events: [],
   sessions: [],
@@ -210,7 +208,6 @@ export const olderRunData = (over: Partial<WorkflowHierarchyData["run"]> = {}, d
   streamItems: [],
   signals: [],
   workflowViewConfig: defaultWorkflowDetailViewConfig("articles"),
-  attachments: [],
   pendingApprovals: [],
   ...did,
 });
