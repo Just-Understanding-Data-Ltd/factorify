@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import type { BanditArmRow, GepaState } from "../../lib/types";
-import { SetBanditArmStatusCommand, TriggerGepaCommand } from "./queries";
+import { CreateProposalCommand, SetBanditArmStatusCommand } from "./queries";
 import { BanditsPage } from "./bandits-page";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import { anyAnswer, button } from "../../testing";
@@ -32,15 +32,17 @@ describe("GEPA in the workbench", () => {
   });
 
   it("asks for a proposal for a factory that opted in", () => {
-    page({}).expect(text("frontier")).toExist().click(button("Propose for articles")).expectHas(TriggerGepaCommand.make({ factoryId: "articles" }).pipe(anyAnswer));
+    page({}).expect(text("frontier")).toExist().click(button("Propose for articles")).expectHas(CreateProposalCommand.make({ factoryId: "articles" }).pipe(anyAnswer));
   });
 
   it("links to the last proposal, and says when no worker can carry it out", () => {
-    const proposal = { runId: "run_gepa_9", status: "queued", instanceId: "codex", underWay: true, notice: 'No online worker can ask "codex"' };
+    const proposal = { runId: "run_gepa_9", status: "queued" as const, instanceId: "codex", underWay: true, notice: 'No online worker can ask "codex"' };
     page({ factories: [{ factoryId: "articles", agents: ["writer"], proposal }] })
       .expect(text('No online worker can ask "codex"')).toExist()
       .click(button("Last proposal: run_gepa_9 (queued)"))
       .expectHas(navigatePush(WorkbenchRoute.WorkflowDetail({ params: { runId: "run_gepa_9" }, search: {} })));
+    const answered = { ...proposal, status: "awaiting_decision" as const, underWay: false, notice: null };
+    page({ factories: [{ factoryId: "articles", agents: ["writer"], proposal: answered }] }).expect(button("Last proposal: run_gepa_9 (awaiting decision)")).toExist();
   });
 
   it("shows why and what a candidate changes, and lets a person activate or retire it", () => {

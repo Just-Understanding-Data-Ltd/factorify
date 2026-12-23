@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@domains/factory-runs": "workspace:*",
+    "@factorify/optimizer": "workspace:*",
     "@factorify/runtime": "workspace:*",
     "@factorify/sdk": "workspace:*",
     "drizzle-orm": "catalog:",

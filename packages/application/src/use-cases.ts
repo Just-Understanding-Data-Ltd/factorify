@@ -13,6 +13,7 @@ import { comparisonUseCases } from "./features/comparisons/use-cases";
 import { enrichmentUseCases } from "./features/enrichments/use-cases";
 import { eventUseCases } from "./features/events/use-cases";
 import { factoryUseCases } from "./features/factories/use-cases";
+import { proposalUseCases } from "./features/proposals/use-cases";
 import { providerUseCases } from "./features/providers/use-cases";
 import { queueUseCases } from "./features/queues/use-cases";
 import { serviceAccountUseCases } from "./features/service-accounts/use-cases";
@@ -52,6 +53,7 @@ export const controlPlaneUseCases: ReadonlyArray<RegisteredUseCase> = [
   ...annotationUseCases,
   ...comparisonUseCases,
   ...banditUseCases,
+  ...proposalUseCases,
   ...serviceAccountUseCases,
   ...enrichmentUseCases,
   ...runTelemetryUseCases,

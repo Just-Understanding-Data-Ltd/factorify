@@ -104,14 +104,6 @@ export type TopicProposalInput = typeof TopicProposalInputSchema.Type;
 
 export * from "./schemas-execution";
 
-export const GepaTriggerInputSchema = Schema.Struct({
-  factoryId: Schema.String,
-  /** The arm to improve; by default the best one that is active. */
-  parentArmId: Schema.optional(Schema.String),
-  /** One of the factory's `improve.agents`; by default they take turns. */
-  agent: Schema.optional(Schema.String),
-});
-
 export const BanditSelectInputSchema = Schema.Struct({
   factoryId: Schema.String,
   minShareFloor: Schema.optional(Schema.Finite),

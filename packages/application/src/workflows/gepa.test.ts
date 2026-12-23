@@ -1,8 +1,8 @@
 /** Proposals on a real control plane: what they learn from, what limits them, and the arm they end as. */
-import { defaultFactorifyConfig, mergeFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import { defaultFactorifyConfig } from "@factorify/config";
 import { pruneClosedRunHistory } from "@domains/factory-runs";
 import { failureCode } from "@domains/factory-runs/testing";
-import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, ProposalInput, reflectionPrompt } from "@factorify/optimizer";
+import { ACCEPTED_STEP, promptChars, PROPOSAL_FACTORY_ID, reflectionPrompt } from "@factorify/optimizer";
 import { Effect, Result, Schema } from "effect";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,92 +11,18 @@ import { runMigrations } from "../platform/db/migrations";
 import { requestProposal, sweepProposals } from "./gepa";
 import { registerVerticalPlugin } from "./plugins";
 import { proposeUniqueTopics } from "./propose-topics";
-import { factory, failed, ok, openWorkflowTest } from "./run-workflow/testing";
+import { factory, failed, ok } from "./run-workflow/testing";
+import { agents, news, NOW } from "./testing";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
-import { listBandits, setBanditArmStatus, triggerGepa } from "../features/bandits/use-cases";
+import { listBandits, setBanditArmStatus } from "../features/bandits/use-cases";
 import { createAnnotation } from "../features/annotations/use-cases";
 import { resolveApproval } from "../features/approvals/use-cases";
 import { listFactories } from "../features/factories/use-cases";
+import { createProposal } from "../features/proposals/use-cases";
 import { recordRunMetric } from "../features/run-telemetry/use-cases";
 import type { ControlPlaneDeps } from "../platform/use-case";
 import { cancelRun } from "../features/runs/run-control";
 import { getRun, resumeRun, spawnChildRun } from "../features/runs/use-cases";
-
-const NOW = new Date();
-
-const agents = [{ name: "writer", instructions: "Write in Markdown." }, { name: "critic" }];
-
-/** The factory `news`, whose writer may be improved, with one active arm. */
-const news = async (gepa: Partial<FactorifyConfig["gepa"]> = { enabled: true }, over: Partial<VerticalFactorySpec> = {}, dbPath?: string) => {
-  const test = await run(openWorkflowTest(mergeFactorifyConfig({ gepa, alerts: { andonConsecutiveFailures: 100 } }), dbPath));
-  const load = (more: Partial<VerticalFactorySpec> = over) =>
-    run(
-      registerVerticalPlugin(test.db, {
-        id: "news",
-        name: "News",
-        version: "1",
-        rubrics: [{ id: "news-rubric", name: "R", version: "1", passThreshold: 80, criteriaJson: JSON.stringify([{ id: "clear", label: "Clear to read", weight: 1, hardBlocker: false }]) }],
-        factories: [factory("news", { defaultRubricId: "news-rubric", approvalMode: "auto_approve", agents, improve: { agents: ["writer"], keep: ["Name every source"] }, ...more })],
-        arms: [{ id: "base", factoryId: "news", slug: "base", status: "active", configJson: '{"tone":"dry","agents":{"critic":{"reasoning":"low"}}}' }],
-      }),
-    );
-  await load();
-
-  /** A run of `news` in which the writer answers `text` and a judge gives its verdict. */
-  const article = async (runId: string, score: number, more: { readonly evidence?: string; readonly text?: string; readonly error?: string; readonly blockers?: number; readonly factoryId?: string } = {}) => {
-    await run(test.push(runId, more.factoryId ?? "news"));
-    const attempt = await run(test.take(runId));
-    await run(attempt.startStep("draft"));
-    await run(
-      attempt.finishStep("draft", ok({ value: more.text ?? `Text of ${runId}`, thread: { instanceId: "claude", sessionId: "s", turn: 1 } }), {
-        agents: [{ agent: "writer", instanceId: "claude" }],
-      }),
-    );
-    if (more.error !== undefined) {
-      await run(attempt.startStep("shoot"));
-      await run(attempt.finishStep("shoot", failed(more.error)));
-      await run(attempt.finish(failed(more.error)));
-      return;
-    }
-    const { blockers = 0 } = more;
-    const passed = score >= 80 && blockers === 0;
-    const criteria = [
-      { id: "clear", score, passed, evidence: more.evidence ?? `Evidence of ${runId}` },
-      { id: "short", score: 100, passed: true, evidence: "It is short" },
-    ];
-    await run(attempt.startStep("check", "eval"));
-    await run(attempt.finishStep("check", ok({ score, blockers, note: "A note", passed, criteria }), { kind: "eval", score, blockers }));
-    await run(attempt.finish());
-  };
-  const ask = (more: { readonly parentArmId?: string; readonly agent?: string } = {}, now = NOW) =>
-    run(Effect.result(requestProposal(test.deps, { factoryId: "news", actor: "operator", now, ...more })));
-  const refused = async (more?: Parameters<typeof ask>[0], now?: Date) => {
-    const asked = await ask(more, now);
-    return Result.isFailure(asked) ? asked.failure.message : `asked: ${asked.success.runId}`;
-  };
-  const asked = async (more?: Parameters<typeof ask>[0], now?: Date) => {
-    const made = await ask(more, now);
-    if (Result.isFailure(made)) throw new Error(made.failure.message);
-    return made.success;
-  };
-  const inputOf = (runId: string) =>
-    Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ payload: ProposalInput, runConfigSha256: Schema.String })))(test.runRow(runId).manifest_json);
-  /** Carry a proposal run out, with this answer. */
-  const answer = async (runId: string, instructions = "Write in Markdown. Lead with the point.") => {
-    await run(test.register("gepa", { workflows: ["factorify-gepa@1"] }));
-    const attempt = await run(test.take(runId, "gepa"));
-    const proposal = { diagnosis: "The point comes late", instructions };
-    await run(attempt.step(ACCEPTED_STEP, proposal));
-    expect(await run(attempt.finish(ok(proposal)))).toBe("passed");
-  };
-  const sweep = (now = NOW) => run(sweepProposals(test.deps, now));
-  const arms = () => test.db.raw.prepare(`SELECT * FROM bandit_arms WHERE factory_id = 'news' ORDER BY rowid`).all();
-  const proposals = () => Number(test.db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs WHERE factory_id = ?`).get(PROPOSAL_FACTORY_ID)?.["n"]);
-  /** How many factories and queues GEPA has made for itself. */
-  const own = () => test.db.raw.prepare(`SELECT (SELECT COUNT(*) FROM factories WHERE id = ?1) AS factories, (SELECT COUNT(*) FROM queues WHERE id = ?1) AS queues`).get(PROPOSAL_FACTORY_ID);
-  const events = (type: string) => test.db.raw.prepare(`SELECT run_id, factory_id, payload_json FROM factory_events WHERE event_type = ? ORDER BY rowid`).all(type);
-  return { ...test, load, article, ask, asked, refused, inputOf, answer, sweep, arms, proposals, own, events };
-};
 
 /** A control plane that is held up once it has read all it needs, just before it writes, until `meanwhile` is over on another one. */
 const heldUp = (deps: ControlPlaneDeps, meanwhile: () => Promise<void>): ControlPlaneDeps => {
@@ -190,7 +116,17 @@ describe("asking for a proposal", () => {
     await test.article("good", 95, { text: "Short and clear" });
     await run(test.register("able", { workflows: ["factorify-gepa@1"], capabilities: ["agent:claude"] }));
     const { runId, ...made } = await test.asked();
-    expect(made).toEqual({ factoryId: "news", parentArmId: "base", agent: "writer", learntFromRuns: 1, notice: null });
+    expect(made).toEqual({
+      proposalId: runId,
+      status: "queued",
+      factoryId: "news",
+      parentArmId: "base",
+      agent: "writer",
+      learntFromRuns: 1,
+      cohortSize: 2,
+      created: true,
+      notice: null,
+    });
     const { payload, runConfigSha256 } = test.inputOf(runId);
     expect(payload).toEqual({
       targetFactoryId: "news",
@@ -633,8 +569,8 @@ describe("the bandit list and the operator's request", () => {
     const { arms, gepa } = await run(listBandits.run(test.deps, { factoryId: "news" }));
     expect(arms).toMatchObject([{ id: "base", onFrontier: true, proposal_json: null }]);
     expect(gepa).toEqual({ enabled: true, howToEnable: null, factories: [{ factoryId: "news", agents: ["writer"], proposal: null }] });
-    const made = await run(triggerGepa.run(test.deps, { factoryId: "news" }));
-    expect(made).toMatchObject({ ok: true, agent: "writer" });
+    const made = await run(createProposal.run(test.deps, { factoryId: "news" }));
+    expect(made).toMatchObject({ ok: true, agent: "writer", status: "queued" });
     expect(made.runId).toMatch(/^run_gepa_/);
   });
 
@@ -660,7 +596,7 @@ describe("the bandit list and the operator's request", () => {
 
 describe("proposals among everything else", () => {
   // @spec INV-GEPA-005
-  it("shows its runs among the runs, and its factory, rubric and runs nowhere people work with their own", async () => {
+  it("shows its factory, rubric and runs nowhere among those that people work with, only to whoever asks for them", async () => {
     const test = await news();
     await test.article("bad", 40);
     await run(createAnnotation.run(test.deps, { runId: "bad", factoryId: "news", verdict: "bad", reviewer: "sam", note: "Dull" }));
@@ -683,7 +619,7 @@ describe("proposals among everything else", () => {
     await test.answer(runId);
     await test.sweep();
     expect(await seen()).toEqual(before);
-    expect((await run(test.deps.runList.page({ limit: 50 }))).runs.map(({ id }) => id)).toContain(runId);
+    expect((await run(test.deps.runList.page({ limit: 50 }))).runs.map(({ id }) => id)).not.toContain(runId);
     expect((await run(test.deps.runList.page({ factoryId: PROPOSAL_FACTORY_ID, limit: 50 }))).runs.map(({ id }) => id)).toEqual([runId]);
     expect((await run(getRun.run(test.deps, { runId }))).run.id).toBe(runId);
   });

@@ -12,6 +12,7 @@ import * as comparisons from "./features/comparisons/contract";
 import * as enrichments from "./features/enrichments/contract";
 import * as events from "./features/events/contract";
 import * as factories from "./features/factories/contract";
+import * as proposals from "./features/proposals/contract";
 import * as providers from "./features/providers/contract";
 import * as queues from "./features/queues/contract";
 import * as serviceAccounts from "./features/service-accounts/contract";
@@ -37,6 +38,7 @@ export const controlPlaneContracts = {
   annotations,
   comparisons,
   bandits,
+  proposals,
   serviceAccounts,
   enrichments,
   runTelemetry,

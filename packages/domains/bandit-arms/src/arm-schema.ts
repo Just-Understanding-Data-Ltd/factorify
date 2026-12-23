@@ -60,9 +60,14 @@ export const ArmProposalSchema = Schema.Struct({
 });
 export type ArmProposal = typeof ArmProposalSchema.Type;
 
+/** What becomes of a proposal: it is made, `collecting` until its answer is looked at, and decided on by a person unless no arm can be made of it. */
+export const PROPOSAL_STATUSES = ["queued", "running", "collecting", "awaiting_decision", "activated", "retired", "refused", "failed", "cancelled"] as const;
+export const ProposalStatusSchema = Schema.Literals(PROPOSAL_STATUSES);
+export type ProposalStatus = typeof ProposalStatusSchema.Type;
+
 export const ProposalRunSchema = Schema.Struct({
   runId: Schema.String,
-  status: Schema.String,
+  status: ProposalStatusSchema,
   /** The provider instance that proposes. */
   instanceId: Schema.String,
   /** Not finished yet, or its answer has not been looked at. */

@@ -341,6 +341,9 @@ importers:
       '@domains/factory-runs':
         specifier: workspace:*
         version: link:../factory-runs
+      '@factorify/optimizer':
+        specifier: workspace:*
+        version: link:../../optimizer
       '@factorify/runtime':
         specifier: workspace:*
         version: link:../../runtime

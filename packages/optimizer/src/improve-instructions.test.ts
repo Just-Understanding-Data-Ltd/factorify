@@ -1,7 +1,8 @@
 import { testWorkflow } from "@factorify/sdk/testing";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { improveInstructions, optimizerPlugin, ProposalInput, reflectionPrompt } from "./improve-instructions";
+import { improveInstructions, optimizerPlugin, reflectionPrompt } from "./improve-instructions";
+import { ProposalInput } from "./proposal";
 
 const input: ProposalInput = {
   targetFactoryId: "articles",

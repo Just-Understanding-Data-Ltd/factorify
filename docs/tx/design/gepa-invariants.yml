@@ -57,7 +57,7 @@ invariants:
     subsystem: limits
     test_ref: packages/application/src/workflows/gepa.test.ts
   - id: INV-GEPA-005
-    rule: "Proposal runs shall count for no factory's bandit, and the factory that carries them out shall never be improved itself. That factory and its runs shall stay out of the factory list, the review and annotation queues and the dashboard's figures."
+    rule: "Proposal runs shall count for no factory's bandit, and the factory that carries them out shall never be improved itself. That factory and its runs shall stay out of the ordinary factory and run lists, the review and annotation queues and the dashboard's figures."
     enforcement: integration_test
     subsystem: isolation
     test_ref: packages/application/src/workflows/gepa.test.ts
@@ -106,6 +106,26 @@ invariants:
     enforcement: integration_test
     subsystem: evidence
     test_ref: packages/application/src/workflows/gepa.test.ts
+  - id: INV-GEPA-015
+    rule: "A proposal's status shall be derived purely and exhaustively from its run status, candidate arm status, and candidate refusal event, yielding exactly one of queued, running, collecting, awaiting_decision, activated, retired, refused, failed, or cancelled."
+    enforcement: integration_test
+    subsystem: candidates
+    test_ref: packages/domains/bandit-arms/src/proposals.test.ts
+  - id: INV-GEPA-016
+    rule: "`proposals.preview` shall run the exact same planning logic and limits as `proposals.create` and automatic sweeps, and shall write nothing and spend nothing."
+    enforcement: integration_test
+    subsystem: limits
+    test_ref: packages/application/src/features/proposals/use-cases.test.ts
+  - id: INV-GEPA-017
+    rule: "`proposals.create` with an `idempotencyKey` shall return the first proposal for matching input, refuse with conflict for a different input under the same key, and create strictly one run under concurrent calls."
+    enforcement: integration_test
+    subsystem: limits
+    test_ref: packages/application/src/features/proposals/use-cases.test.ts
+  - id: INV-GEPA-018
+    rule: "`proposals.decide` shall activate or retire only a proposal awaiting decision, shall be idempotent when repeated with the same decision (writing no duplicate events), and shall refuse with conflict on a different decision afterwards."
+    enforcement: integration_test
+    subsystem: candidates
+    test_ref: packages/application/src/features/proposals/use-cases.test.ts
 
 failure_modes:
   - "The control plane stops between the end of a proposal run and the sweep: the next sweep adds the arm (INV-GEPA-003)."

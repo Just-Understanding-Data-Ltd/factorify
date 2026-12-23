@@ -15165,7 +15165,18 @@
                               "type": "string"
                             },
                             "status": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": [
+                                "queued",
+                                "running",
+                                "collecting",
+                                "awaiting_decision",
+                                "activated",
+                                "retired",
+                                "refused",
+                                "failed",
+                                "cancelled"
+                              ]
                             },
                             "instanceId": {
                               "type": "string"
@@ -15610,13 +15621,14 @@
         ],
         "additionalProperties": true
       },
-      "BanditsTriggerGepaInput": {
+      "ProposalsCreateInput": {
         "type": "object",
         "properties": {
           "factoryId": {
             "type": "string"
           },
           "parentArmId": {
+            "description": "The arm to improve. By default the best one that is active.",
             "anyOf": [
               {
                 "type": "string"
@@ -15627,6 +15639,18 @@
             ]
           },
           "agent": {
+            "description": "One of the factory's `improve.agents`. By default they take turns.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idempotencyKey": {
+            "description": "Text of your own that stands for this request.",
             "anyOf": [
               {
                 "type": "string"
@@ -15641,7 +15665,7 @@
           "factoryId"
         ]
       },
-      "BanditsTriggerGepaOutput": {
+      "ProposalsCreateOutput": {
         "type": "object",
         "properties": {
           "ok": {
@@ -15650,8 +15674,25 @@
               true
             ]
           },
+          "proposalId": {
+            "type": "string"
+          },
           "runId": {
             "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "collecting",
+              "awaiting_decision",
+              "activated",
+              "retired",
+              "refused",
+              "failed",
+              "cancelled"
+            ]
           },
           "factoryId": {
             "type": "string"
@@ -15664,6 +15705,19 @@
           },
           "learntFromRuns": {
             "type": "number"
+          },
+          "cohortSize": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created": {
+            "type": "boolean"
           },
           "notice": {
             "anyOf": [
@@ -15678,12 +15732,879 @@
         },
         "required": [
           "ok",
+          "proposalId",
           "runId",
+          "status",
           "factoryId",
           "parentArmId",
           "agent",
           "learntFromRuns",
+          "cohortSize",
+          "created",
           "notice"
+        ],
+        "additionalProperties": true
+      },
+      "ProposalsPreviewInput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "parentArmId": {
+            "description": "The arm to improve. By default the best one that is active.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "description": "One of the factory's `improve.agents`. By default they take turns.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "factoryId"
+        ]
+      },
+      "ProposalsPreviewOutput": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "canPropose": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "factoryId": {
+                "type": "string"
+              },
+              "parentArmId": {
+                "type": "string"
+              },
+              "agent": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "score",
+                  "reward"
+                ]
+              },
+              "traces": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "problem": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        }
+                      ]
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "output": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "title",
+                    "problem",
+                    "findings",
+                    "notes"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "goodExamples": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "output": {
+                      "type": "string"
+                    },
+                    "feedback": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "title",
+                    "output"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "keep": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "instructions": {
+                "type": "string"
+              },
+              "proposer": {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "type": "string"
+                  },
+                  "instanceId": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "reasoning": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "minimal",
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max"
+                    ]
+                  },
+                  "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "instanceId"
+                ],
+                "additionalProperties": true
+              },
+              "cohortSize": {
+                "type": "number"
+              },
+              "notice": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "canPropose",
+              "factoryId",
+              "parentArmId",
+              "agent",
+              "mode",
+              "traces",
+              "goodExamples",
+              "keep",
+              "instructions",
+              "proposer",
+              "cohortSize",
+              "notice"
+            ],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "canPropose": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ]
+              },
+              "refusal": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "bad_request",
+                      "not_found",
+                      "conflict"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "later": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "later"
+                ],
+                "additionalProperties": true
+              },
+              "cohortSize": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "canPropose",
+              "refusal",
+              "cohortSize"
+            ],
+            "additionalProperties": true
+          }
+        ]
+      },
+      "ProposalsListOutput": {
+        "type": "object",
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "proposalId": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "collecting",
+                    "awaiting_decision",
+                    "activated",
+                    "retired",
+                    "refused",
+                    "failed",
+                    "cancelled"
+                  ]
+                },
+                "factoryId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "agent": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "parentArmId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "triggeredBy": {
+                  "type": "string"
+                },
+                "costMillicents": {
+                  "type": "number"
+                },
+                "notice": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "candidateArmId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "candidateArmStatus": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "proposalId",
+                "status",
+                "factoryId",
+                "agent",
+                "parentArmId",
+                "triggeredBy",
+                "costMillicents",
+                "notice",
+                "createdAt",
+                "updatedAt",
+                "candidateArmId",
+                "candidateArmStatus"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "proposals",
+          "hasMore",
+          "nextCursor"
+        ],
+        "additionalProperties": true
+      },
+      "ProposalsGetOutput": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "collecting",
+              "awaiting_decision",
+              "activated",
+              "retired",
+              "refused",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "factoryId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parentArmId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "triggeredBy": {
+            "type": "string"
+          },
+          "costMillicents": {
+            "type": "number"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "score",
+                      "reward"
+                    ]
+                  },
+                  "traces": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "problem": {
+                          "type": "string"
+                        },
+                        "score": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "Infinity",
+                                "-Infinity",
+                                "NaN"
+                              ]
+                            }
+                          ]
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "output": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "title",
+                        "problem",
+                        "findings",
+                        "notes"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "goodExamples": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "runId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "output": {
+                          "type": "string"
+                        },
+                        "feedback": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "runId",
+                        "title",
+                        "output"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "keep": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "mode",
+                  "traces",
+                  "goodExamples",
+                  "keep"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instructionsBefore": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instructionsAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidateArm": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "parentArmId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "trials": {
+                    "type": "number"
+                  },
+                  "successes": {
+                    "type": "number"
+                  },
+                  "rewardSum": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "slug",
+                  "status",
+                  "parentArmId",
+                  "trials",
+                  "successes",
+                  "rewardSum"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusalReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "journalPruned": {
+            "type": "boolean"
+          },
+          "prunedFields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "journal",
+                "diagnosis",
+                "instructionsAfter"
+              ]
+            }
+          }
+        },
+        "required": [
+          "proposalId",
+          "status",
+          "factoryId",
+          "agent",
+          "parentArmId",
+          "triggeredBy",
+          "costMillicents",
+          "notice",
+          "createdAt",
+          "updatedAt",
+          "evidence",
+          "diagnosis",
+          "instructionsBefore",
+          "instructionsAfter",
+          "candidateArm",
+          "refusalReason",
+          "lastError",
+          "journalPruned",
+          "prunedFields"
+        ],
+        "additionalProperties": true
+      },
+      "ProposalsCancelInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
+      "ProposalsCancelOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "proposalId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "running"
+            ]
+          },
+          "cancelStatus": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "cancel_requested"
+            ]
+          },
+          "duplicate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "proposalId",
+          "status",
+          "cancelStatus",
+          "duplicate"
+        ],
+        "additionalProperties": true
+      },
+      "ProposalsDecideInput": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "activate",
+              "retire"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "ProposalsDecideOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "proposalId": {
+            "type": "string"
+          },
+          "armId": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "activate",
+              "retire"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "activated",
+              "retired"
+            ]
+          },
+          "unchanged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "proposalId",
+          "armId",
+          "decision",
+          "status",
+          "unchanged"
         ],
         "additionalProperties": true
       },
@@ -18637,7 +19558,7 @@
             "description": "There is no such record"
           },
           "409": {
-            "description": "A worker holds the run, or it is a proposal of bandits.triggerGepa, which is never resumed"
+            "description": "A worker holds the run, or it is a proposal of `proposals.create`, which is never resumed"
           }
         }
       }
@@ -22685,13 +23606,13 @@
         }
       }
     },
-    "/v1/bandits/gepa/trigger": {
+    "/v1/proposals": {
       "post": {
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm.",
-        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. No run uses the candidate until it is activated. It is refused when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
+        "summary": "Ask an agent for better instructions for one of a factory's agents, learnt from its runs. Answers with the proposal, which becomes a candidate arm.",
+        "description": "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. No run uses the candidate until it is activated. It is refused when there is nothing to learn from. `notice` says when it waits because no online worker can ask the provider. Asked again with the same `idempotencyKey`, the same request gets the first proposal. Can start work that costs money. For operators: needs the operator token when the control plane has one.",
         "security": [
           {
             "operatorBearer": []
@@ -22706,18 +23627,28 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BanditsTriggerGepaInput"
+                "$ref": "#/components/schemas/ProposalsCreateInput"
               }
             }
           }
         },
         "responses": {
+          "200": {
+            "description": "The same request was made before with this key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsCreateOutput"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BanditsTriggerGepaOutput"
+                  "$ref": "#/components/schemas/ProposalsCreateOutput"
                 }
               }
             }
@@ -22732,7 +23663,304 @@
             "description": "There is no such record"
           },
           "409": {
-            "description": "One is under way already, or the day's limit is reached"
+            "description": "One is under way already, the day's limit is reached, too few runs were measured, or the key belongs to another request"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "List proposals of better instructions, the newest first.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "factoryId",
+            "in": "query",
+            "required": false,
+            "description": "Only proposals for this factory.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only proposals with this status.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "`nextCursor` of the page before.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, up to 200. By default 25.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsListOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/proposals/preview": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Show what a proposal would be made from now, or why it would be refused, without making one.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalsPreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsPreviewOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposalId}": {
+      "get": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Read a proposal: what it was made from, what went wrong, the instructions before and after, its cost and its candidate arm.",
+        "description": "For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsGetOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposalId}/cancel": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Cancel a proposal that is queued or running.",
+        "description": "One that a worker carries out stays `running` until its attempt ends; `cancelStatus` is then `cancel_requested`. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalsCancelInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsCancelOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "It is neither queued nor running"
+          }
+        }
+      }
+    },
+    "/v1/proposals/{proposalId}/decide": {
+      "post": {
+        "tags": [
+          "Sessions, Bandits & Admin"
+        ],
+        "summary": "Activate or retire the candidate arm of a proposal that awaits a decision.",
+        "description": "The same decision again changes nothing. Another one is refused: from then on it is an arm like any other, which `bandits.setArmStatus` switches on and off. For operators: needs the operator token when the control plane has one.",
+        "security": [
+          {
+            "operatorBearer": []
+          },
+          {
+            "operatorBasic": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalsDecideInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsDecideOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid"
+          },
+          "401": {
+            "description": "No token, or one that may not call this"
+          },
+          "404": {
+            "description": "There is no such record"
+          },
+          "409": {
+            "description": "It has no candidate yet, or something else was decided"
           }
         }
       }

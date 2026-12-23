@@ -193,7 +193,12 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/bandits/select` | operator | Select an active arm for a factory |
 | `POST /v1/bandits/decay` | operator | Decay the evidence of active arms (default factor 0.95), for one factory or all |
 | `POST /v1/bandits/{armId}/status` | operator | Activate, park as candidate, or retire a bandit arm |
-| `POST /v1/bandits/gepa/trigger` | operator | Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm |
+| `POST /v1/proposals` | operator | Ask an agent for better instructions for one of a factory's agents, learnt from its runs. Answers with the proposal, which becomes a candidate arm |
+| `POST /v1/proposals/preview` | operator | Show what a proposal would be made from now, or why it would be refused, without making one |
+| `GET /v1/proposals` | operator | List proposals of better instructions, the newest first |
+| `GET /v1/proposals/{proposalId}` | operator | Read a proposal: what it was made from, what went wrong, the instructions before and after, its cost and its candidate arm |
+| `POST /v1/proposals/{proposalId}/cancel` | operator | Cancel a proposal that is queued or running |
+| `POST /v1/proposals/{proposalId}/decide` | operator | Activate or retire the candidate arm of a proposal that awaits a decision |
 | `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
 | `POST /v1/service-accounts` | operator | Create a named operator or worker token. The token is in this answer only |
 | `DELETE /v1/service-accounts/{accountId}` | operator | Revoke a service account, so its token stops working at once |

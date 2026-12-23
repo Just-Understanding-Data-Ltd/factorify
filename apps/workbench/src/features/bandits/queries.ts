@@ -42,13 +42,13 @@ export class CreateBanditArmCommand extends Command.Service<CreateBanditArmComma
   static readonly layer = this.toLayer((arm) => api.ask(cp.bandits.createBanditArm, arm));
 }
 
-export class TriggerGepaCommand extends Command.Service<TriggerGepaCommand>()("workbench/TriggerGepa", {
-  args: cp.bandits.triggerGepa.input.fields,
-  success: cp.bandits.triggerGepa.output,
+export class CreateProposalCommand extends Command.Service<CreateProposalCommand>()("workbench/CreateProposal", {
+  args: cp.proposals.createProposal.input.fields,
+  success: cp.proposals.createProposal.output,
   error: WorkbenchApiError,
   invalidates: () => [BanditsTag, EventsTag],
 }) {
-  static readonly layer = this.toLayer((proposal) => api.ask(cp.bandits.triggerGepa, proposal));
+  static readonly layer = this.toLayer((proposal) => api.ask(cp.proposals.createProposal, proposal));
 }
 
 export class SetBanditArmStatusCommand extends Command.Service<SetBanditArmStatusCommand>()("workbench/SetBanditArmStatus", {
@@ -65,6 +65,6 @@ export const BanditsQueriesLayer = Layer.mergeAll(
   SampleBanditCommand.layer,
   DecayBanditsCommand.layer,
   CreateBanditArmCommand.layer,
-  TriggerGepaCommand.layer,
+  CreateProposalCommand.layer,
   SetBanditArmStatusCommand.layer,
 );

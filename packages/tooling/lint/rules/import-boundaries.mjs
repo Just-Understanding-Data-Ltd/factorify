@@ -22,6 +22,8 @@ const PUBLIC_ENTRIES = new Set([
   "@factorify/sdk/factory-settings",
   // The built-in workflow that proposes better instructions, for the control plane that asks and the worker that does it.
   "@factorify/optimizer",
+  // What a proposal is made from and answers with. Schemas only.
+  "@factorify/optimizer/proposal",
   // Models that make images, video and audio, and the machine side of asking them.
   "@factorify/media-core",
   "@factorify/media-core/node",

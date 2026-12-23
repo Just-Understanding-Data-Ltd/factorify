@@ -16,7 +16,7 @@ import { decodeStrings, type ControlPlaneSqlite } from "@factorify/runtime";
 import type { ResolvedLearnFrom, RewardFormula } from "@factorify/sdk/factory-settings";
 import { answerIn, CriterionResultSchema, type RunEntry } from "@factorify/sdk/protocol";
 import { type ArmObjectives, harvestGoldenFewShots } from "./gepa";
-import { endedAt } from "./proposals";
+import { ENDING_EVENTS } from "./proposals";
 
 /**
  * The most characters of one text, of one run, of all runs that went wrong, and of those and the good examples
@@ -37,6 +37,9 @@ const RECENT_RUNS = 100;
 /** Runs that may hold a lesson are read a page at a time, and no further back than this many. */
 const PAGE_RUNS = 25;
 const MOST_RUNS_READ = 250;
+
+/** When the run in scope last ended. Its row does not say: a later annotation or score changes `updated_at`. */
+const endedAt = sql`(SELECT MAX(e.occurred_at) FROM factory_events e WHERE e.run_id = r.id AND e.event_type IN ${ENDING_EVENTS})`;
 
 type EvidenceTrace = {
   readonly runId: string;

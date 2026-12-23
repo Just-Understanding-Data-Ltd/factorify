@@ -61,6 +61,7 @@ describe("control-plane catalog", () => {
       "signals.send",
       "factories.resetWorkflowView",
       "factories.resetReviewSettings",
+      "proposals.cancel",
       "approvals.resolve",
     ]);
     expect(having("spends")).toEqual([
@@ -70,7 +71,7 @@ describe("control-plane catalog", () => {
       "runs.spawnChild",
       "runs.resume",
       "signals.send",
-      "bandits.triggerGepa",
+      "proposals.create",
       "workers.askWait",
       "queues.push",
       "queues.pushCsv",

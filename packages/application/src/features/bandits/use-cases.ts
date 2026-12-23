@@ -1,7 +1,7 @@
 /**
  * Bandit arms: the treatments a factory's runs are split across. An operator creates arms, reads
  * each arm's credible interval with the kill-and-spawn verdict, selects an arm, decays old
- * evidence, retires arms and asks for a GEPA proposal.
+ * evidence and retires arms.
  */
 import { Effect } from "effect";
 import {
@@ -15,8 +15,9 @@ import {
   type TwoLevelArmState,
 } from "@domains/bandit-arms";
 import { factoryPassMark } from "@domains/factory-runs";
+import { announceArmStatus } from "../../workflows/announce-arm-status";
 import { checkArmAgents, declaredAgents } from "../../workflows/arm-agents";
-import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, PROPOSAL_DEPS, proposalOf, requestProposal } from "../../workflows/gepa";
+import { HOW_TO_ENABLE_GEPA, improvedAgents, lastProposalFor, proposalOf } from "../../workflows/gepa";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { decodeJson, isJsonObject } from "@factorify/runtime";
 import { refuse, useCase } from "../../platform/use-case";
@@ -176,26 +177,9 @@ export const setBanditArmStatus = useCase({
       if (!(yield* deps.arms.setStatus(armId, status))) {
         return yield* refuse("not_found", `Bandit arm "${armId}" not found`);
       }
-      yield* deps.auditLog.record({
-        actor: "operator",
-        action: "bandit.status_updated",
-        resourceType: "bandit",
-        resourceId: armId,
-        detail: { status },
-      });
-      yield* deps.instrumentation.emit({
-        eventType: "bandit_arm_status_changed",
-        actor: "operator",
-        payload: { armId, status },
-      });
+      yield* announceArmStatus(deps, { armId, status });
       return { ok: true as const, armId, status };
     }),
-});
-
-export const triggerGepa = useCase({
-  ...contract.triggerGepa,
-  deps: PROPOSAL_DEPS,
-  run: (deps, input) => Effect.map(requestProposal(deps, { ...input, actor: "operator", now: new Date() }), (asked) => ({ ok: true as const, ...asked })),
 });
 
 export const banditUseCases = [
@@ -204,5 +188,4 @@ export const banditUseCases = [
   selectBanditArm,
   decayBandits,
   setBanditArmStatus,
-  triggerGepa,
 ] as const;

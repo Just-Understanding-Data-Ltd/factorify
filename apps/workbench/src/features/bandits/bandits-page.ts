@@ -20,7 +20,7 @@ import {
   DecayBanditsCommand,
   SampleBanditCommand,
   SetBanditArmStatusCommand,
-  TriggerGepaCommand,
+  CreateProposalCommand,
 } from "@wb/features/bandits/queries";
 import { ProvidersListQuery } from "@wb/features/providers/queries";
 import { AnnotationsQuery } from "@wb/features/review/queries";
@@ -86,7 +86,7 @@ export const BanditsPage = Html.component({
         ),
       ProposeInstructions: ({ factoryId }) =>
         $.evolve({ busy: true }).run(
-          TriggerGepaCommand.make({ factoryId }).pipe(ends(({ runId, agent, notice }) => did(notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}`))),
+          CreateProposalCommand.make({ factoryId }).pipe(ends(({ runId, agent, notice }) => did(notice ? `Run ${runId} is queued. ${notice}` : `Run ${runId} works on the instructions of ${agent}`))),
         ),
       DecideCandidate: ({ armId, slug, status }) =>
         $.evolve({ busy: true }).run(

@@ -5,10 +5,9 @@ import {
   BanditArmStatusInputSchema,
   BanditDecayInputSchema,
   BanditSelectInputSchema,
-  GepaTriggerInputSchema,
 } from "../../platform/schemas";
 import { BanditArmCreateInputSchema } from "../../platform/schemas-execution";
-import { contract, QueryText, SPENDS, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
+import { contract, QueryText, WRITE, WRITE_IDEMPOTENT } from "../../platform/contract";
 
 const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
@@ -101,29 +100,4 @@ export const setBanditArmStatus = contract({
   effects: WRITE_IDEMPOTENT,
 });
 
-export const triggerGepa = contract({
-  id: "bandits.triggerGepa",
-  summary: "Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm.",
-  details: "Off by default: it needs `enabled = true` under `[gepa]` in config.toml, and `improve` on the factory. No run uses the candidate until it is activated. It is refused when there is nothing to learn from. `notice` says when the run waits because no online worker can ask the provider.",
-  auth: "tailscale-operator",
-  http: {
-    method: "POST",
-    path: "/v1/bandits/gepa/trigger",
-    successStatus: 201,
-    otherStatuses: { 409: "One is under way already, or the day's limit is reached" },
-  },
-  input: GepaTriggerInputSchema,
-  output: Schema.Struct({
-    ...Done.fields,
-    runId: Schema.String,
-    factoryId: Schema.String,
-    parentArmId: Schema.String,
-    agent: Schema.String,
-    learntFromRuns: Schema.Finite,
-    /** Why the run waits, when no worker can carry it out now. */
-    notice: Schema.NullOr(Schema.String),
-  }),
-  effects: SPENDS,
-});
-
-export const contracts = [listBandits, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus, triggerGepa] as const;
+export const contracts = [listBandits, createBanditArm, selectBanditArm, decayBandits, setBanditArmStatus] as const;

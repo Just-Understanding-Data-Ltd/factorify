@@ -110,10 +110,9 @@ describe("a page of runs", () => {
     expect((await ids({ onlyDisagreements: true })).sort()).toEqual(["bad-passed", "default-mark", "good-blocked", "good-failed"]);
   });
 
-  it("leaves Factorify's own runs out of what people review, unless that factory is asked for", async () => {
+  it("leaves Factorify's own runs out, unless that factory is asked for", async () => {
     const { ids } = setup({ id: "theirs", status: "passed" }, { id: "ours", factory_id: "own", status: "passed" });
-    for (const filter of [{ bucket: "all" }, { bucket: "passed" }, { unannotatedOnly: true }] as const) expect(await ids(filter)).toEqual(["theirs"]);
-    expect((await ids({})).sort()).toEqual(["ours", "theirs"]);
+    for (const filter of [{}, { bucket: "all" }, { bucket: "passed" }, { unannotatedOnly: true }] as const) expect(await ids(filter)).toEqual(["theirs"]);
     expect(await ids({ factoryId: "own", bucket: "unjudged" })).toEqual(["ours"]);
   });
 

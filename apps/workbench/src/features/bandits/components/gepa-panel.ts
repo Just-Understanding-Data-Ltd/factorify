@@ -60,7 +60,7 @@ export const GepaPanel = <Msg>(
                     .on("click", () => opts.onPropose(factoryId))
                     .children(`Propose for ${factoryId}`),
                   ...(proposal
-                    ? [openRun(`Last proposal: ${proposal.runId} (${proposal.status})`, proposal.runId), ...(proposal.notice ? [h.span.class("text-amber-300").children(proposal.notice)] : [])]
+                    ? [openRun(`Last proposal: ${proposal.runId} (${proposal.status.replace("_", " ")})`, proposal.runId), ...(proposal.notice ? [h.span.class("text-amber-300").children(proposal.notice)] : [])]
                     : []),
                 ),
               ),

@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
+import { insertRuns } from "@domains/factory-runs/testing";
+import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { closeWithTest, tempDir } from "@factorify/testing/testing";
 import { controlPlaneCatalog } from "./catalog";
 import type { SqliteDb } from "./platform/db/sqlite";
@@ -193,7 +195,10 @@ const seedDatabase = async (deps: ControlPlaneDeps, db: SqliteDb): Promise<Reado
   db.raw
     .prepare(`UPDATE provider_oauth_flows SET created_at = '2026-01-01T00:00:00Z', updated_at = '2026-01-01T00:00:00Z'`)
     .run();
-  return { ...IDS, comparisonId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
+  const proposalId = "run_gepa_read";
+  const payload = { targetFactoryId: IDS.factoryId, parentArmId: "arm-read", agent: "writer", instructions: "", keep: [], traces: [], goodExamples: [], proposer: { instanceId: "claude" } };
+  insertRuns(db.orm, { id: proposalId, factory_id: PROPOSAL_FACTORY_ID, manifest_json: JSON.stringify({ payload }) });
+  return { ...IDS, comparisonId, proposalId, suiteId: suite.id, triggerId: trigger.id, flowId: flow.flowId };
 };
 
 describe("GET use cases are read-only", () => {

@@ -5,11 +5,10 @@
  * durable request its attempt's completion honours (202).
  */
 import { Effect } from "effect";
-import { requestRunCancel, terminateRun as terminateDomainRun } from "@domains/factory-runs";
+import { terminateRun as terminateDomainRun } from "@domains/factory-runs";
 import * as contract from "./contract";
 import { useCase } from "../../platform/use-case";
-
-const now = () => new Date().toISOString();
+import { cancelRunFor } from "../../workflows/cancel-run";
 
 const actorOf = (actor: string | undefined): string => actor?.trim() || "operator";
 
@@ -17,22 +16,7 @@ export const cancelRun = useCase({
   ...contract.cancelRun,
   deps: ["db", "auditLog", "instrumentation"],
   run: (deps, { runId, actor, reason }) =>
-    Effect.gen(function* () {
-      const by = actorOf(actor);
-      const out = yield* requestRunCancel(deps.db.orm, { runId, actor: by, reason, at: now() });
-      for (const event of out.events) deps.instrumentation.announce(event);
-      const duplicate = out.status === "cancel_requested" && out.duplicate;
-      if (!duplicate) {
-        yield* deps.auditLog.record({
-          actor: by,
-          action: out.status === "cancelled" ? "run.cancelled" : "run.cancel_requested",
-          resourceType: "run",
-          resourceId: runId,
-          detail: { fromStatus: out.fromStatus, reason: reason ?? null },
-        });
-      }
-      return { ok: true as const, runId, status: out.status, fromStatus: out.fromStatus, duplicate };
-    }),
+    Effect.map(cancelRunFor(deps, { runId, actor: actorOf(actor), reason, resourceType: "run" }), (cancelled) => ({ ok: true as const, runId, ...cancelled })),
 });
 
 export const terminateRun = useCase({
@@ -41,7 +25,7 @@ export const terminateRun = useCase({
   run: (deps, { runId, actor, reason }) =>
     Effect.gen(function* () {
       const by = actorOf(actor);
-      const out = yield* terminateDomainRun(deps.db.orm, { runId, actor: by, reason, at: now() });
+      const out = yield* terminateDomainRun(deps.db.orm, { runId, actor: by, reason, at: new Date().toISOString() });
       for (const event of out.events) deps.instrumentation.announce(event);
       yield* deps.auditLog.record({
         actor: by,

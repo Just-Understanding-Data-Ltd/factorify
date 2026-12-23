@@ -168,7 +168,7 @@ export const resumeRun = contract({
   http: {
     method: "POST",
     path: "/v1/runs/:runId/resume",
-    otherStatuses: { 409: "A worker holds the run, or it is a proposal of bandits.triggerGepa, which is never resumed" },
+    otherStatuses: { 409: "A worker holds the run, or it is a proposal of `proposals.create`, which is never resumed" },
   },
   input: Schema.Struct({ ...RunResumeInputSchema.fields, ...RunIdInput.fields }),
   output: Schema.Struct({

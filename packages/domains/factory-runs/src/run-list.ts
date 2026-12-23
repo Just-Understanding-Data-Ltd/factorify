@@ -67,12 +67,8 @@ export const makeRunList = (db: ControlPlaneSqlite, proposalFactoryId: string) =
   const filtered = (filter: RunListFilter): SQL | undefined => {
     const search = filter.search?.trim();
     return and(
-      filter.factoryId
-        ? eq(factoryRuns.factory_id, filter.factoryId)
-        : // What the review queue and the annotation pages ask for.
-          filter.bucket || filter.unannotatedOnly || filter.onlyDisagreements
-          ? notAProposal
-          : undefined,
+      // Proposals are listed by themselves, or as the runs of their factory.
+      filter.factoryId ? eq(factoryRuns.factory_id, filter.factoryId) : notAProposal,
       filter.status ? eq(factoryRuns.status, filter.status) : undefined,
       filter.bucket && filter.bucket !== "all" ? BUCKETS[filter.bucket] : undefined,
       filter.stage ? eq(factoryRuns.current_stage, filter.stage) : undefined,
