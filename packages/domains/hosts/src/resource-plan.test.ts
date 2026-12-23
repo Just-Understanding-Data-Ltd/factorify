@@ -96,11 +96,13 @@ const machine = (...workers: ReadonlyArray<ReadonlyArray<WorkerQueue>>) => {
       look: (given: HostLoad = view.load, afterMs = LOOK_MS, rateLimited = false) => {
         clock.atMs += afterMs;
         view.load = given;
-        const onGpu = others().flatMap(({ tasks }) => tasks.running.filter((task) => task.queues.some(({ resource }) => resource === "gpu")));
+        const onGpu = (tasks: ReadonlyArray<Task>) => tasks.filter((task) => task.queues.some(({ resource }) => resource === "gpu"));
+        const othersOnGpu = onGpu(others().flatMap(({ tasks }) => tasks.running));
+        const lastStartMs = Math.max(...[...onGpu(running), ...othersOnGpu].map(({ startedMs = 0 }) => startedMs));
         for (const [key, resource] of resources) {
           const held = own().running.filter((queue) => resource.queues.includes(queue)).length;
-          const othersSinceMs = key === "gpu" ? onGpu.map(({ startedMs = 0 }) => startedMs) : [];
-          resource.state = nextResourceState(resource.queues, resource.state, { running: held, othersSinceMs, load: view.load, rateLimited, atMs: clock.atMs });
+          const beside = key === "gpu" ? { othersRunning: othersOnGpu.length, lastStartMs } : {};
+          resource.state = nextResourceState(resource.queues, resource.state, { running: held, ...beside, load: view.load, rateLimited, atMs: clock.atMs });
         }
         startAll();
       },
@@ -154,6 +156,18 @@ describe("two GPU queues on one GPU", () => {
     expect(running()).toEqual(["film 1", "thumb 1"]);
     look();
     expect(running()).toEqual(["film 1", "thumb 1", "film 2"]);
+  });
+
+  // @spec INV-WF-065
+  it("let none in by a reading from before the last task could show in it, also when that is the worker's own", () => {
+    const { ask, look, running } = worker(film, thumb);
+    ask("film 1", film);
+    ask("thumb 1", thumb);
+    // Its model is still loading: the GPU looks idle.
+    look(idle, SHOWN_AFTER_MS - 1);
+    expect(running()).toEqual(["film 1"]);
+    look(idle, 1);
+    expect(running()).toEqual(["film 1", "thumb 1"]);
   });
 
   // @spec INV-WF-032, INV-WF-060
@@ -364,6 +378,19 @@ describe("a resource that is full", () => {
     expect(desk.running()).toHaveLength(3);
   });
 
+  // @spec INV-WF-032, INV-WF-060
+  it("follows on the GPU what runs there, once the minute is over: one more when there is room, and no more when there is not", () => {
+    const next = (state: ResourceState, running: number, load: HostLoad, atMs: number) => nextResourceState([gpu], state, { running, load, rateLimited: false, atMs });
+    const halved = next({ limit: 5, holdUntilMs: 0 }, 4, { ...withGpu, gpuMemoryFull: 0.97 }, 0);
+    expect(halved).toEqual({ limit: 2, holdUntilMs: BACK_OFF_MS });
+    expect(next(halved, 4, withGpu, BACK_OFF_MS - 1)).toEqual(halved);
+    const after = next(halved, 4, withGpu, BACK_OFF_MS);
+    expect(after.limit).toBe(5);
+    // Falling to what runs is not being full, so it holds nothing back.
+    expect(next(after, 1, { ...withGpu, gpuBusy: 0.9 }, BACK_OFF_MS)).toEqual({ limit: 1, holdUntilMs: BACK_OFF_MS });
+    expect(next(after, 8, withGpu, BACK_OFF_MS).limit).toBe(8);
+  });
+
   // @spec INV-WF-032
   it("rises one at a time for the processor, only while every place is taken, and falls when it is full", () => {
     const desk = worker(render, cut);
@@ -452,6 +479,24 @@ describe("a GPU that several workers of one machine share", () => {
     expect([one.waiting(), two.running(), two.waiting()]).toEqual([["few 2"], ["many 2"], ["many 3"]]);
     one.end("few 1");
     expect([one.running(), two.running()]).toEqual([["few 2"], ["many 2"]]);
+  });
+
+  // @spec INV-WF-065
+  it("goes by the larger number of slots only while a task of the worker that has it runs there", () => {
+    const [few, many] = [workerQueue("still", { slots: 1, resource: "gpu" }), workerQueue("still", { slots: 2, resource: "gpu" })];
+    const { desk } = machine([few], [many], [few]);
+    const [one, two, three] = [desk(0), desk(1), desk(2)];
+    one.ask("one 1", few);
+    three.ask("three 1", few);
+    // The second worker has nothing to do, so nobody can know of its two slots.
+    for (let n = 0; n < 2; n += 1) three.look();
+    expect(three.running()).toEqual([]);
+    two.ask("two 1", many);
+    two.look();
+    expect(two.running()).toEqual(["two 1"]);
+    one.end("one 1");
+    three.look();
+    expect([two.running(), three.running()]).toEqual([["two 1"], ["three 1"]]);
   });
 
   // @spec INV-WF-065

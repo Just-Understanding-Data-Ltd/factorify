@@ -106,7 +106,8 @@ export const makeQueueKeeper = (
   /** The tasks of the machine's other workers, as last read. */
   let others = machine.others();
 
-  const ownQueues = () => [...holding.keys()].flatMap((step) => step.queues);
+  const ownTasks = () => [...holding].map(([{ queues }, sinceMs]) => ({ queues, sinceMs }));
+  const ownQueues = () => ownTasks().flatMap((task) => task.queues);
   const othersQueues = () => others.running.flatMap((task) => task.queues);
   const now = () => ({ running: [...ownQueues(), ...othersQueues()], limitOf, load, atMs: clock() });
   const ownLine = (): ReadonlyArray<WaitingTask> => (passedOver && takesRuns ? [...waiting, passedOver] : waiting);
@@ -134,7 +135,7 @@ export const makeQueueKeeper = (
       started.push(step);
     }
     machine.tell({
-      running: [...holding].map(([{ queues }, sinceMs]) => ({ queues, sinceMs })),
+      running: ownTasks(),
       // Also a run that waits on the control plane: this worker takes it as soon as there is room.
       waiting: ownLine().filter((task) => hasOwnRoom(task.queues, now())),
     });
@@ -337,11 +338,14 @@ export const makeQueueKeeper = (
       load = { ...reading, gpuMemoryTotalGb: reading.gpuMemoryTotalGb ?? load?.gpuMemoryTotalGb };
       others = machine.others();
       const running = ownQueues();
-      const othersSinceMs = others.running.flatMap(({ queues, sinceMs }) => queues.filter(isOnGpu).map(() => sinceMs));
+      const onGpu = {
+        othersRunning: othersQueues().filter(isOnGpu).length,
+        lastStartMs: Math.max(...[...ownTasks(), ...others.running].flatMap(({ queues, sinceMs }) => (queues.some(isOnGpu) ? [sinceMs] : []))),
+      };
       for (const [key, resource] of resources) {
         const { state, rateLimited } = resource;
         const taken = running.filter((queue) => resourceKey(queue) === key).length;
-        resource.state = nextResourceState(resource.queues, state, { running: taken, othersSinceMs, load, rateLimited, atMs });
+        resource.state = nextResourceState(resource.queues, state, { running: taken, ...onGpu, load, rateLimited, atMs });
         resource.rateLimited = false;
         if (resource.state.holdUntilMs !== state.holdUntilMs && resource.state.limit < state.limit) onBackOff(key, state.limit, resource.state.limit);
       }
