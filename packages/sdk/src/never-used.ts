@@ -1,8 +1,8 @@
 /** What a factory says and nothing uses, as the runs of its tests show: criteria that no judge scores, settings that no code reads. */
 import { Schema, Struct } from "effect";
 import { fieldsOf } from "./accepted-value";
-import { ARM_WORDS } from "./arm-settings";
 import type { AnyFactory } from "./factory";
+import { ARM_WORDS } from "./factory-settings";
 import type { MemoryEntry } from "./memory-run";
 import type { Shown } from "./runtime";
 import type { AnyWorkflow } from "./workflow";
@@ -100,7 +100,7 @@ const unread = ({ id, workflow, arms }: AnyFactory, { had, read }: Seen): Readon
   }
   const settings = workflow.schemas?.().settings;
   // One that no arm sets is there by its default, or not at all.
-  for (const name of settings ? fieldsOf(settings) : []) if (!setBy.has(name) && had.has(name)) setBy.set(name, []);
+  for (const { name } of settings ? fieldsOf(settings) : []) if (!setBy.has(name) && had.has(name)) setBy.set(name, []);
   return [...setBy].flatMap(([name, slugs]) => {
     if (read.has(name)) return [];
     const [first = ""] = slugs;

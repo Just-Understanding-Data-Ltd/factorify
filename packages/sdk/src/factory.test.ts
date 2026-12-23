@@ -125,6 +125,24 @@ describe("defineFactory", () => {
   });
 });
 
+describe("a factory as data", () => {
+  // @spec INV-WF-124
+  it("says what its workflow takes, what it answers with and what an arm can set, where the workflow does", () => {
+    const [said] = loaded(editorial).factories;
+    expect(said?.schemas?.input).toEqual({ schema: { type: "object", properties: { audience: { type: "string" } }, additionalProperties: true }, definitions: {} });
+    expect(said?.schemas?.settings?.schema).toMatchObject({ properties: { tone: { type: "string", enum: ["direct", "dry"] }, words: { type: "integer" } }, required: ["tone"] });
+    expect(said?.schemas?.output).toBeUndefined();
+    const table = workflow("table", { version: 1, input: Schema.Null, output: TextOf("text/csv") }, () => Effect.succeed("a,b"));
+    expect(loaded(defineFactory({ workflow: table })).factories[0]?.schemas).toEqual({
+      input: { schema: { type: "null" }, definitions: {} },
+      output: { schema: { type: "string", contentMediaType: "text/csv" }, definitions: {} },
+    });
+    // A workflow made with an older copy of the SDK says nothing.
+    const { schemas: _schemas, ...before } = plain;
+    expect(loaded(defineFactory({ workflow: before })).factories[0]).not.toHaveProperty("schemas");
+  });
+});
+
 describe("a factory in the old form", () => {
   const criteria = [{ id: "facts", label: "Facts are right", weight: 0, hardBlocker: true }];
   const old = defineFactory({

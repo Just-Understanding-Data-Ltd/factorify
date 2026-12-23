@@ -41,12 +41,14 @@ export const definePlugin = ({ id, name = inWords(id), version = "1.0.0", factor
     if (first) for (const factory of [first, second]) sharing.set(factory, sharedId(second.id, called(first), called(second)));
   }
   const whole = factories.map((factory) => complete(factory));
+  const schemasOf = ({ schemas }: AnyWorkflow) => (schemas ? { schemas: schemas() } : {});
   return {
     id,
     name,
     version,
     factories: whole.map(({ rubric, arms: _arms, agents, previousWorkflows, ...factory }) => ({
       ...factory,
+      ...schemasOf(factory.workflow),
       defaultRubricId: rubric.id,
       agents: agents.map(({ tools, ...agent }) => ({ ...agent, ...(tools ? { tools: tools.map((tool) => tool.name) } : {}) })),
       ...(previousWorkflows.length > 0 ? { previousWorkflows } : {}),

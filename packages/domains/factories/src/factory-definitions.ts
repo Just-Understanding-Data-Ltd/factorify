@@ -10,7 +10,7 @@ import { factories } from "./schema";
 export type FactoryRow = typeof factories.$inferSelect;
 
 /** What is not the vertical's to change. */
-type NotDeclared = "payload_schema_json" | "chosen_approval_mode" | "chosen_auto_approve_min_score";
+type NotDeclared = "chosen_approval_mode" | "chosen_auto_approve_min_score";
 
 /**
  * Store a factory as its vertical declares it. Joins the caller's transaction. Every column has to be

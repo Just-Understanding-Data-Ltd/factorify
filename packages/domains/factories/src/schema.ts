@@ -142,6 +142,7 @@ export const factories = sqliteTable("factories", {
   chosen_auto_approve_min_score: real("chosen_auto_approve_min_score"),
   plugin_id: text("plugin_id").notNull().default("core"),
   updated_at: text("updated_at").notNull(),
+  /** What its workflow says of its runs and arms, as WorkflowSchemas JSON. "[]" until a vertical was loaded that says it. */
   payload_schema_json: text("payload_schema_json").notNull().default("[]"),
   /** Its runs' workflow; both null for a factory whose vertical has yet to be loaded with one. */
   workflow_name: text("workflow_name"),

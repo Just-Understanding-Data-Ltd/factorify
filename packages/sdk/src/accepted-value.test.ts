@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { acceptedBy, whyItDoesNotFit } from "./accepted-value";
+import { acceptedBy, fieldsOf, inPart, whyItDoesNotFit } from "./accepted-value";
 
 interface Tree {
   readonly name: string;
@@ -66,8 +66,42 @@ describe("what a signal's wait accepts", () => {
   // @spec INV-DUR-052
   it("says why a value does not fit", () => {
     expect(waitsFor("whole", Schema.Int).why("seven")).toBe("Expected number");
-    expect(waitsFor("page", Page).why({ b: 1 })).toContain('at ["a"]');
+    expect(waitsFor("page", Page).why({ b: 1 })).toBe('Missing key at ["a"]');
     expect(waitsFor("tree", Tree).why({ name: "x", under: [{ name: 1, under: [] }] })).toContain('at ["under"][0]["name"]');
     expect(waitsFor("big", Schema.BigInt).why(12)).toBe("Expected string");
+  });
+
+  it("says all that is wrong at once, but no more of it than anybody reads", () => {
+    expect(waitsFor("page", Page).why({ b: "two" })).toBe('Missing key at ["a"], Expected number at ["b"]');
+    expect(waitsFor("maybe", Schema.NullOr(Schema.Number)).why(true)).toBe("Expected number | null");
+    const list = waitsFor("list", Schema.Array(Schema.Number)).why(Array.from({ length: 40 }, () => "x"));
+    expect(list).toMatch(/^Expected number at \[0\], .* at \[4\], and 35 more$/);
+  });
+});
+
+describe("the fields of an object", () => {
+  const accepted = <A, I>(schema: Schema.Codec<A, I>) => acceptedBy(schema) ?? { schema: {}, definitions: {} };
+  const Topic = Schema.Struct({ topic: Schema.String, words: Schema.optionalKey(Schema.Finite) });
+
+  it("are named with what each takes, also when the object has a name of its own", () => {
+    const fields = [
+      { name: "topic", schema: { type: "string" }, isRequired: true },
+      { name: "words", schema: { type: "number" }, isRequired: false },
+    ];
+    expect(fieldsOf(accepted(Topic))).toEqual(fields);
+    expect(fieldsOf(accepted(Topic.annotate({ identifier: "Topic" })))).toEqual(fields);
+    // Whatever else is accepted has no fields that anybody could name.
+    for (const schema of [Schema.String, Schema.Json, Schema.Struct({}), Schema.Record(Schema.String, Schema.String), Schema.Union([Topic, Schema.String])]) {
+      expect(fieldsOf(accepted(schema))).toEqual([]);
+    }
+  });
+
+  it("can be asked about before all of them are there", () => {
+    for (const whole of [accepted(Topic), accepted(Topic.annotate({ identifier: "Topic" }))]) {
+      expect(whyItDoesNotFit(whole, {})).toBe('Missing key at ["topic"]');
+      expect(whyItDoesNotFit(inPart(whole), {})).toBeUndefined();
+      expect(whyItDoesNotFit(inPart(whole), { words: "many" })).toBe('Expected number at ["words"]');
+    }
+    expect(whyItDoesNotFit(inPart(accepted(Schema.String)), 3)).toBe("Expected string");
   });
 });

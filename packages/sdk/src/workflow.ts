@@ -1,7 +1,7 @@
 /** Defining a workflow: ordinary Effect code whose named steps and waits are remembered. */
 import { Effect, Exit, identity, Predicate, Schema, type Scope } from "effect";
 import { Workflow as EffectWorkflow, type WorkflowEngine } from "effect/workflow";
-import { type AcceptedValue, acceptedBy } from "./accepted-value";
+import { acceptedBy, type WorkflowSchemas } from "./accepted-value";
 import type { Agent } from "./agent";
 import { readSettings, type Settings } from "./arm-settings";
 import { describeFailure } from "./failure";
@@ -16,13 +16,6 @@ type EngineServices = WorkflowRun | WorkflowEngine.WorkflowEngine | WorkflowEngi
 
 /** What a workflow's code may require: the run, and what `effect/workflow` itself uses. */
 export type WorkflowServices = EngineServices | Scope.Scope;
-
-/** What a run takes and answers with, and what an arm may set, as data. Undefined where nothing says it, or where JSON Schema cannot. */
-export interface WorkflowSchemas {
-  readonly input: AcceptedValue | undefined;
-  readonly output: AcceptedValue | undefined;
-  readonly settings: AcceptedValue | undefined;
-}
 
 /** A workflow whose input and output are not known, as a registry holds it. */
 export interface AnyWorkflow extends WorkflowRef {

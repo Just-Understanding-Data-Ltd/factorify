@@ -1,8 +1,9 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeReviewSettings } from "@domains/annotations";
+import { acceptedBy } from "@factorify/sdk/protocol";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
 import { tempDir } from "@factorify/testing/testing";
 import { importPluginFiles } from "./plugin-files";
@@ -183,7 +184,6 @@ describe("vertical plugin loading", () => {
     expect(row("factories")).toMatchObject({ version: "1.0.0", auto_approve_min_score: 90, reward_json: null, improve_json: null, agents_json: "[]" });
 
     db.raw.exec(`UPDATE bandit_arms SET status = 'retired', config_json = '{"tone":"dry"}', trials = 7`);
-    db.raw.exec(`UPDATE factories SET payload_schema_json = '["kept"]'`);
     const arm = row("bandit_arms");
     await Effect.runPromise(registerVerticalPlugin(db, {
       ...plugin,
@@ -197,10 +197,73 @@ describe("vertical plugin loading", () => {
     expect(row("factories")).toMatchObject({
       version: "2",
       auto_approve_min_score: null,
-      payload_schema_json: '["kept"]',
       improve_json: '{"agents":["writer"]}',
       agents_json: '[{"name":"writer"}]',
     });
+  });
+
+  /** What the workflow of a factory says of its arms. */
+  const settings = acceptedBy(Schema.Struct({ tone: Schema.Literals(["direct", "dry"]), words: Schema.optionalKey(Schema.Int) }));
+  const armOf = (slug: string, config: object) => ({ id: `f-${slug}`, factoryId: "f", slug, status: "active", configJson: JSON.stringify(config) }) as const;
+
+  // @spec INV-WF-124
+  it("stores what a workflow says of its runs and arms, as the vertical said it last", async () => {
+    const db = await Effect.runPromise(openTestDb());
+    const load = (over: object) => Effect.runPromise(registerVerticalPlugin(db, { id: "v", name: "V", version: "1", rubrics: [], arms: [], factories: [factory("f", over)] }));
+    const stored = () => db.raw.prepare(`SELECT payload_schema_json FROM factories`).get();
+    const schemas = { input: acceptedBy(Schema.Struct({ topic: Schema.String })), settings };
+    await load({ schemas });
+    expect(stored()).toEqual({ payload_schema_json: JSON.stringify(schemas) });
+    // Its next version says less.
+    await load({});
+    expect(stored()).toEqual({ payload_schema_json: "{}" });
+  });
+
+  it("keeps a factory whose schemas make no sense, without them, and says why", () => {
+    const checked = (schemas: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [], factories: [{ ...factory("f"), schemas }] });
+    expect(checked({ settings }).plugin?.factories[0]?.schemas).toEqual({ settings });
+    const { plugin, warnings } = checked({ input: "a topic" });
+    expect(plugin?.factories).toEqual([factory("f")]);
+    expect(warnings).toEqual([expect.stringMatching(/^news: factory f has schemas that cannot be read \(.* at \["input"\]\); what its runs and arms are given is not checked$/)]);
+  });
+
+  // @spec INV-WF-125
+  it("leaves out an arm that its workflow cannot read, and hints at a setting that the workflow does not have", () => {
+    const arms = [armOf("direct", { tone: "direct", model: "sonnet", agents: {} }), armOf("bold", { tone: "bold" }), armOf("bare", {}), armOf("dry", { tone: "dry", tonne: "dry", wrods: 3 })];
+    const checked = (schemas: object) => checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms, factories: [{ ...factory("f"), schemas }] });
+    const { plugin, warnings, hints } = checked({ settings });
+    expect(plugin?.arms.map(({ slug }) => slug)).toEqual(["direct", "dry"]);
+    expect(warnings).toEqual([
+      'news: arm f-bold was skipped: its settings do not fit its workflow: Expected "direct" | "dry" at ["tone"]',
+      'news: arm f-bare was skipped: its settings do not fit its workflow: Missing key at ["tone"]',
+    ]);
+    expect(hints).toEqual(['news: arm f-dry sets "tonne" and "wrods", which its workflow does not have. It has: tone, words']);
+    // While nobody knows what the workflow takes, an arm may say anything.
+    expect(checked({})).toMatchObject({ plugin: { arms: arms.map(({ id }) => ({ id })) }, warnings: [], hints: [] });
+  });
+
+  it("warns of a setting whose name means something else in an arm", () => {
+    const schemas = { settings: acceptedBy(Schema.Struct({ model: Schema.optionalKey(Schema.String), tone: Schema.optionalKey(Schema.String) })) };
+    const { plugin, warnings } = checkVerticalPlugin("news", { id: "p", name: "P", version: "1", rubrics: [], arms: [armOf("a", { model: "small" })], factories: [{ ...factory("f"), schemas }] });
+    expect(plugin?.arms).toHaveLength(1);
+    expect(warnings).toEqual(['news: the workflow of factory f has the setting "model", which means something else in an arm: give this setting another name']);
+  });
+
+  // @spec INV-WF-125
+  it("says which stored arms a new version of the workflow can no longer read", async () => {
+    const db = await Effect.runPromise(openTestDb());
+    const load = async (name: string, schemas: object, arms: ReadonlyArray<ReturnType<typeof armOf>>) => {
+      const root = tempDir();
+      writeVertical(root, name, `export default ${JSON.stringify({ id: "v", name: "V", version: "1", rubrics: [], arms, factories: [{ ...factory("f"), schemas }] })}`);
+      const [loaded] = await Effect.runPromise(loadVerticalPluginsFromDir(db, root));
+      return loaded?.warnings;
+    };
+    expect(await load("before", {}, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "warm" }), armOf("old", { tone: "warm" })])).toEqual([]);
+    db.raw.exec(`UPDATE bandit_arms SET status = 'retired' WHERE slug = 'old'`);
+    // The code has a tone that fits by now, but the stored arm keeps the one that its results were counted for.
+    expect(await load("after", { settings }, [armOf("direct", { tone: "direct" }), armOf("warm", { tone: "dry" })])).toEqual([
+      'verticals/after: the stored arm f-warm no longer fits the workflow of f, so its runs will fail: Expected "direct" | "dry" at ["tone"]. An arm keeps its settings, because results were counted for them: retire this one, and give an arm with another name those that fit',
+    ]);
   });
 
   // Earlier versions are code that only workers use, and code need not fit into JSON.

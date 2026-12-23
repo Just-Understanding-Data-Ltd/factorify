@@ -1,5 +1,6 @@
 /** What a vertical says about its factories, rubrics and arms, and what a factory may opt in to: a reward made of metrics, and agents whose instructions may be improved. */
 import { Result, Schema } from "effect";
+import type { WorkflowSchemas } from "./accepted-value";
 import { MEDIA_TYPE } from "./file-types";
 import { type ReviewSettings, WorkflowRefSchema } from "./protocol";
 import { AgentSchema } from "./settings";
@@ -15,6 +16,11 @@ export const inWords = (id: string): string =>
 /** What to say of two factories that have one id. */
 export const sharedId = (id: string, first: string, second: string): string =>
   `${second} has the id "${id}", which ${first} has too. They become one factory, with the arms of both and all else from the last one. Give one an id of its own: defineFactory({ id: "${id}-2", ... })`;
+
+/** What an arm says of itself rather than of how its runs are done: Factorify notes it there. */
+export const ARM_MARKS = ["role", "configHash", "createdBy"] as const;
+/** Words that mean something in every arm, so that no setting can have them: what it changes of the agents, and its marks. */
+export const ARM_WORDS = ["provider", "model", "reasoning", "agents", ...ARM_MARKS] as const;
 
 const Share = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
 
@@ -111,7 +117,7 @@ export type ApprovalMode = typeof ApprovalModeSchema.Type;
 export const ArmStatusSchema = Schema.Literals(["active", "candidate", "retired"]);
 export type ArmStatus = typeof ArmStatusSchema.Type;
 
-/** A vertical factory without its review settings, reward and improve, which are checked on their own. */
+/** A vertical factory without its schemas, review settings, reward and improve, which are checked on their own. */
 export const VerticalFactoryCoreSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -128,6 +134,8 @@ export const VerticalFactoryCoreSchema = Schema.Struct({
 });
 
 export type VerticalFactorySpec = typeof VerticalFactoryCoreSchema.Type & {
+  /** What its workflow says of runs and arms. Absent from a vertical that was made with an older SDK. */
+  readonly schemas?: WorkflowSchemas;
   readonly review?: Partial<ReviewSettings>;
   /** Opt-in: what a run earns its arm, from its score and from metrics. */
   readonly reward?: RewardFormula;

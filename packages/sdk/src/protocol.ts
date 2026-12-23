@@ -16,7 +16,7 @@ import { AcceptedValueSchema } from "./accepted-value";
 
 /** How the failure is called of an agent or a media provider that has no room now. Its id follows. */
 export { NO_ROOM } from "@factorify/media-core";
-export { acceptedBy, whyItDoesNotFit } from "./accepted-value";
+export { acceptedBy, type AcceptedValue, fieldsOf, inPart, whyItDoesNotFit, type WorkflowSchemas, WorkflowSchemasSchema } from "./accepted-value";
 export { MEDIA_TYPE, mimeTypeOf, textFileOf } from "./file-types";
 
 /** The most characters one entry's value may hold as JSON. Larger output belongs in a file. */

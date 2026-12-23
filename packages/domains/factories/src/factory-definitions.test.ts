@@ -1,12 +1,11 @@
-import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { openTestDb, run } from "@factorify/testing/testing";
 import { approvalOf, chooseApproval, makeFactoryDefinitions, upsertFactory } from "./factory-definitions";
 import { factories } from "./schema";
 
-/** What a vertical does not say: what a person chose, and what nothing writes. */
-const notDeclared = { payload_schema_json: "[]", chosen_approval_mode: null, chosen_auto_approve_min_score: null };
+/** What a vertical does not say: what a person chose. */
+const notDeclared = { chosen_approval_mode: null, chosen_auto_approve_min_score: null };
 
 const declared = {
   id: "news",
@@ -20,6 +19,7 @@ const declared = {
   workflow_name: "write",
   workflow_version: 1,
   agents_json: `[{"name":"writer"}]`,
+  payload_schema_json: `{"input":{}}`,
   reward_json: "{}",
   improve_json: "{}",
   updated_at: "then",
@@ -41,18 +41,17 @@ describe("a factory that a vertical declares", () => {
   });
 
   // @spec INV-WF-107
-  it("replaces all of what it was but its payload schema and what a person chose, and no other factory", async () => {
+  it("replaces all of what it was but what a person chose, and no other factory", async () => {
     const { db, definitions } = setup();
     upsertFactory(db, declared);
     upsertFactory(db, { ...declared, id: "other" });
-    db.update(factories).set({ payload_schema_json: `[{"key":"topic"}]` }).where(eq(factories.id, "news")).run();
     expect(chooseApproval(db, "news", { mode: "auto_approve", minScore: 70 })).toBe(true);
     const next = {
       id: "news", name: "Nieuws", version: "2", output_type: "page", default_rubric_id: "short", approval_mode: "needs_human_approve", auto_approve_min_score: null,
-      plugin_id: "desk", workflow_name: null, workflow_version: null, agents_json: "[]", reward_json: null, improve_json: null, updated_at: "later",
+      plugin_id: "desk", workflow_name: null, workflow_version: null, agents_json: "[]", payload_schema_json: "{}", reward_json: null, improve_json: null, updated_at: "later",
     };
     upsertFactory(db, next);
-    expect(await run(definitions.find("news"))).toEqual({ ...next, payload_schema_json: `[{"key":"topic"}]`, chosen_approval_mode: "auto_approve", chosen_auto_approve_min_score: 70 });
+    expect(await run(definitions.find("news"))).toEqual({ ...next, chosen_approval_mode: "auto_approve", chosen_auto_approve_min_score: 70 });
     expect(await run(definitions.find("other"))).toEqual({ ...declared, ...notDeclared, id: "other" });
   });
 });

@@ -1,10 +1,10 @@
 /** What a workflow lets an arm vary, and what an arm says of it. */
-import { Effect, Result, Schema, SchemaIssue } from "effect";
+import { Effect, Result, Schema } from "effect";
+import { faultsOf } from "./accepted-value";
+import type { ARM_WORDS } from "./factory-settings";
 import { StepFailed } from "./failure";
 import type { RunInfo } from "./runtime";
 
-/** Words that mean something in every arm: what it changes of the agents, and what Factorify notes about the arm itself. */
-export const ARM_WORDS = ["provider", "model", "reasoning", "agents", "role", "configHash", "createdBy"] as const;
 type ArmWord = (typeof ARM_WORDS)[number];
 
 /** The schema of one setting. An arm is kept as JSON, so that is what the schema reads. */
@@ -13,14 +13,6 @@ export type Setting = Schema.Top & { readonly Encoded: Schema.Json | undefined; 
 type SettingsByName = { readonly [name: string]: Setting };
 /** Settings by their names. */
 export type Settings = SettingsByName & { readonly [Word in ArmWord]?: `${Word} means something else in an arm: give this setting another name` };
-
-const places = SchemaIssue.makeFormatterStandardSchemaV1();
-
-/** What a schema says is wrong with a value, on one line. */
-const faultsOf = ({ issue }: Schema.SchemaError): string =>
-  places(issue)
-    .issues.map(({ message, path = [] }) => `${message}${path.length > 0 ? ` at [${path.map((key) => JSON.stringify(key)).join("][")}]` : ""}`)
-    .join(", ");
 
 /** The most characters of a value that a message repeats. */
 const MAX_SHOWN = 80;

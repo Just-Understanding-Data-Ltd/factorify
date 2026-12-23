@@ -1,7 +1,7 @@
 import { Effect, Option, Result, Schema, Struct } from "effect";
 import type { PublicProviderView } from "@domains/agents";
 import { applyVerticalReviewSettings } from "@domains/annotations";
-import { addArm } from "@domains/bandit-arms";
+import { addArm, armMisfit, makeArms, reservedNames, settingNames, strayNames } from "@domains/bandit-arms";
 import { upsertFactory } from "@domains/factories";
 import { upsertRubric } from "@domains/rubrics";
 import {
@@ -17,12 +17,13 @@ import {
   type VerticalFactorySpec,
   VerticalRubricSpecSchema,
 } from "@factorify/sdk/factory-settings";
-import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
+import { ReviewSettingsSchema, WorkflowSchemasSchema } from "@factorify/sdk/protocol";
 import { checkArmAgents } from "./arm-agents";
 import { inTransaction, isJsonObject, parseJsonObject } from "@factorify/runtime";
 import type { SqliteDb } from "../platform/db/sqlite";
 import { ControlPlaneError } from "../platform/schemas";
 import { refuse } from "../platform/use-case";
+import { listed, oneLine } from "../platform/words";
 import { importPluginFiles } from "./plugin-files";
 
 const PluginHeaderSchema = Schema.fromJsonString(
@@ -40,6 +41,7 @@ const decodeFactory = Schema.decodeUnknownResult(VerticalFactoryCoreSchema);
 /** Only what the vertical says: a setting it leaves out is no choice of its own, so nothing is filled in. */
 const decodeReview = Schema.decodeUnknownResult(ReviewSettingsSchema.mapFields(Struct.map(Schema.toType)).mapFields(Struct.map(Schema.optionalKey)), { onExcessProperty: "error" });
 const decodeReward = Schema.decodeUnknownResult(RewardFormulaSchema);
+const decodeSchemas = Schema.decodeUnknownResult(WorkflowSchemasSchema);
 const decodeRubric = Schema.decodeUnknownResult(VerticalRubricSpecSchema);
 const decodeArm = Schema.decodeUnknownResult(VerticalArmSpecSchema);
 
@@ -97,6 +99,30 @@ const readImprove = (
   return Result.map(measuredLearning(improve.success, reward), () => improve.success);
 };
 
+const quoted = (names: ReadonlyArray<string>): string => listed(names.map((name) => `"${name}"`));
+
+/** The arms that their workflows can read, as far as these say what an arm can set, and what to say of the rest. */
+const readableArms = (source: string, factories: FactorifyVerticalPlugin["factories"], arms: FactorifyVerticalPlugin["arms"]) => {
+  const warnings: Array<string> = [];
+  const hints: Array<string> = [];
+  const schemasOf = new Map(factories.map(({ id, schemas = {} }) => [id, schemas]));
+  for (const [id, schemas] of schemasOf) {
+    const reserved = reservedNames(schemas);
+    if (reserved.length > 0) warnings.push(`${source}: the workflow of factory ${id} has the setting ${quoted(reserved)}, which means something else in an arm: give this setting another name`);
+  }
+  const readable = arms.filter(({ id, factoryId, configJson }) => {
+    const [schemas, config] = [schemasOf.get(factoryId) ?? {}, parseJsonObject(configJson)];
+    const why = armMisfit(schemas, config);
+    if (why !== undefined) warnings.push(`${source}: arm ${id} was skipped: its settings do not fit its workflow: ${why}`);
+    const stray = strayNames(schemas, config);
+    if (why === undefined && stray.length > 0) {
+      hints.push(`${source}: arm ${id} sets ${quoted(stray)}, which its workflow does not have. It has: ${settingNames(schemas).join(", ") || "none"}`);
+    }
+    return why === undefined;
+  });
+  return { arms: readable, warnings, hints };
+};
+
 interface CheckedVertical {
   readonly plugin: FactorifyVerticalPlugin | null;
   /** What had to be left out, and why. */
@@ -142,8 +168,9 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
         };
         const reward = optIn("reward", (given) => Result.mapError(decodeReward(given), ({ message }) => `has an invalid reward (${message})`), "its arms earn by score alone");
         const improve = optIn("improve", (given) => readImprove(given, core.agents, reward), "nothing will propose improvements to it");
+        const schemas = optIn("schemas", (given) => Result.mapError(decodeSchemas(given), ({ message }) => `has schemas that cannot be read (${oneLine(message)})`), "what its runs and arms are given is not checked");
         const review = optIn("review", (given) => Result.mapError(decodeReview(given), ({ message }) => `has an invalid review (${message})`), "its review page has the default settings");
-        return { ...core, ...(improve ? { improve } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}) };
+        return { ...core, ...(schemas ? { schemas } : {}), ...(improve ? { improve } : {}), ...(reward ? { reward } : {}), ...(review ? { review } : {}) };
       }),
     (item, index, why) =>
       jsonField(item, "workflow") === undefined
@@ -163,15 +190,16 @@ export const checkVerticalPlugin = (source: string, candidate: object | undefine
     (item, index, why) => `${source}: arm ${itemId(item, index)} is not a valid arm and was skipped: ${why}`,
     warnings,
   );
-  const hints = checkedFactories.flatMap((factory) => {
+  const readable = readableArms(source, checkedFactories, checkedArms);
+  const shared = checkedFactories.flatMap((factory) => {
     const first = taken.get(factory.id);
     taken.set(factory.id, `"${factory.name}" in ${source}`);
     return first === undefined ? [] : [`${source}: ${sharedId(factory.id, first, `"${factory.name}"`)}`];
   });
   return {
-    plugin: { id, name, version, factories: checkedFactories, rubrics: checkedRubrics, arms: checkedArms },
-    warnings,
-    hints,
+    plugin: { id, name, version, factories: checkedFactories, rubrics: checkedRubrics, arms: readable.arms },
+    warnings: [...warnings, ...readable.warnings],
+    hints: [...shared, ...readable.hints],
   };
 };
 
@@ -194,6 +222,7 @@ export const writeVerticalPlugin = (db: SqliteDb, plugin: FactorifyVerticalPlugi
       workflow_name: f.workflow.name,
       workflow_version: f.workflow.version,
       agents_json: JSON.stringify(f.agents ?? []),
+      payload_schema_json: JSON.stringify(f.schemas ?? {}),
       reward_json: f.reward ? JSON.stringify(f.reward) : null,
       improve_json: f.improve ? JSON.stringify(f.improve) : null,
       updated_at: at,
@@ -244,6 +273,22 @@ const withoutUnusableArms = (
     return { plugin: { ...plugin, arms }, warnings };
   });
 
+/** What to say of the arms stored earlier that a new version of their workflow cannot read. */
+const outdatedArms = (db: SqliteDb, source: string, { factories }: FactorifyVerticalPlugin): Effect.Effect<ReadonlyArray<string>, ControlPlaneError> =>
+  Effect.gen(function* () {
+    const found: Array<string> = [];
+    for (const { id, schemas = {} } of factories) {
+      for (const arm of yield* makeArms(db.orm).list(id)) {
+        const why = arm.status === "retired" ? undefined : armMisfit(schemas, parseJsonObject(arm.config_json));
+        if (why === undefined) continue;
+        found.push(
+          `${source}: the stored arm ${arm.id} no longer fits the workflow of ${id}, so its runs will fail: ${why}. An arm keeps its settings, because results were counted for them: retire this one, and give an arm with another name those that fit`,
+        );
+      }
+    }
+    return found;
+  });
+
 /** `providers` says which models and settings each provider offers, to check the arms with. */
 export const loadVerticalPluginsFromDir = (
   db: SqliteDb,
@@ -262,7 +307,11 @@ export const loadVerticalPluginsFromDir = (
       const usable = checked.plugin ? yield* withoutUnusableArms(source, checked.plugin, providers) : undefined;
       const warnings = [...checked.warnings, ...(usable?.warnings ?? [])];
       for (const warning of [...warnings, ...hints]) yield* Effect.logWarning(warning);
-      if (usable) loaded.push({ ...(yield* registerVerticalPlugin(db, usable.plugin)), warnings, hints });
+      if (!usable) continue;
+      const stored = yield* registerVerticalPlugin(db, usable.plugin);
+      const outdated = yield* outdatedArms(db, source, usable.plugin);
+      for (const warning of outdated) yield* Effect.logWarning(warning);
+      loaded.push({ ...stored, warnings: [...warnings, ...outdated], hints });
     }
     return loaded;
   });

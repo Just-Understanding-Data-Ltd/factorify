@@ -546,6 +546,16 @@ invariants:
     enforcement: integration_test
     subsystem: checks
     test_ref: packages/sdk/src/testing.test.ts
+  - id: INV-WF-124
+    rule: "The control plane shall keep with each factory what its workflow says of a run's input, of its output and of an arm's settings, as the vertical said it when it was last loaded. What a workflow does not say, or no JSON Schema can, is not known, and nothing shall be refused or warned of for its sake."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/plugins.test.ts
+  - id: INV-WF-125
+    rule: "An arm whose settings its workflow cannot read shall not be stored when its vertical is loaded, and the reason shall name the arm, the setting and what is allowed. An arm that was stored before and no longer fits shall be named each time, and keep its settings. A setting that the workflow does not have shall be hinted at, and the arm works as before."
+    enforcement: integration_test
+    subsystem: checks
+    test_ref: packages/application/src/workflows/plugins.test.ts
   - id: INV-WF-072
     rule: "While its steps have tries left and nobody sends it back or cancels it, a run shall end with the status and the value it has undisturbed (which branch wins a race aside), whatever worker dies or loses its lease at whatever moment, whichever call to the control plane is lost or repeated, and however early, late or often its waits are answered; and it shall end after a bounded number of claims."
     enforcement: integration_test

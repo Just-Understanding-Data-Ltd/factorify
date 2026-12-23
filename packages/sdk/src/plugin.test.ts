@@ -30,6 +30,7 @@ describe("definePlugin", () => {
           defaultRubricId: "essay-rubric",
           approvalMode: "needs_human_approve",
           workflow: article,
+          schemas: { input: { schema: { type: "null" }, definitions: {} } },
           agents: [{ name: "writer", instanceId: "codex-main" }],
         },
       ],
