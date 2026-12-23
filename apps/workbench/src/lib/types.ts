@@ -72,6 +72,13 @@ export const WorkflowHierarchyDataSchema = Schema.Struct({
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;
 
+/** What was said in a conversation with an agent, and what the agent did. */
+export const AgentConversationSchema = Schema.Struct({
+  messages: cp.runTranscripts.listRunMessages.output.fields.messages,
+  items: cp.runTranscripts.listRunStreamItems.output.fields.items,
+});
+export type AgentConversation = typeof AgentConversationSchema.Type;
+
 export type AuditRow = AnswerOf<typeof cp.studio.listAudit>["items"][number];
 
 export type WorkflowScheduleRow = AnswerOf<typeof cp.schedules.listSchedules>["schedules"][number];

@@ -12,7 +12,7 @@ import type { Remarks, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { pinnedWorkflow } from "@wb/lib/run-entries";
 import { attachmentUploadRequest } from "@wb/lib/upload";
-import type { DashboardSnapshotData, LatestWorkflowRun, WorkflowHierarchyData } from "@wb/lib/types";
+import type { AgentConversation, DashboardSnapshotData, LatestWorkflowRun, WorkflowHierarchyData } from "@wb/lib/types";
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
@@ -141,6 +141,30 @@ export const getWorkflowHierarchy = (p: Input<typeof cp.runs.getRunHierarchy>) =
     const read = yield* Effect.all({ entries: listRunEntries(p.runId), findings }, { concurrency: "unbounded" });
     return { ...data, workflowRun: { workflow, ...read } };
   });
+
+const transcript = (filter: Input<typeof cp.runTranscripts.listRunMessages>) =>
+  Effect.all({ said: ask(cp.runTranscripts.listRunMessages, filter), did: ask(cp.runTranscripts.listRunStreamItems, filter) }, { concurrency: "unbounded" }).pipe(
+    Effect.map(({ said: { messages }, did: { items } }): AgentConversation => ({ messages, items })),
+  );
+/**
+ * One conversation: what was said in it, beginning with the one it was copied from, and what the agent did. When its
+ * session is not known, it is all that the step said, or all of the run when the step said nothing.
+ */
+export const getConversation = ({ runId, sessionId, stageId }: { readonly runId: string; readonly sessionId?: string | undefined; readonly stageId?: string | undefined }) =>
+  Effect.gen(function* () {
+    if (!sessionId) {
+      const ofStep = yield* transcript({ runId, stageId });
+      return ofStep.messages.length > 0 || ofStep.items.length > 0 ? ofStep : yield* transcript({ runId });
+    }
+    const { messages, items } = yield* transcript({ runId, sessionId });
+    const lastKept = new Map(messages.map(({ session_id, turn_index }) => [session_id, turn_index]));
+    lastKept.delete(sessionId);
+    const before = yield* Effect.forEach(lastKept, ([of, turn]) => Effect.map(ask(cp.runTranscripts.listRunStreamItems, { runId, sessionId: of }), (did) => did.items.filter((item) => item.turn_index < turn)), {
+      concurrency: "unbounded",
+    });
+    return { messages, items: [...before.flat(), ...items] };
+  });
+
 /** The newest run of a factory with its entries, or null when that one is from before workflows were code. */
 export const getLatestWorkflowRun = (factoryId: string) =>
   Effect.gen(function* () {

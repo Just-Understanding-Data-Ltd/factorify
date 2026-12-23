@@ -5,8 +5,8 @@ import { Command, Query } from "effect/ui";
 import * as api from "@wb/lib/api-client";
 import { WorkbenchApiError } from "@wb/lib/errors";
 import { optBool, optNum, optStr } from "@wb/lib/field-schemas";
-import { AnnotateTag, DashboardTag, EventsTag, FactoriesTag, QueueTag, RunDetailTag, SessionsTag, WorkflowsTag } from "@wb/lib/tags";
-import { WorkflowHierarchyDataSchema } from "@wb/lib/types";
+import { AnnotateTag, ConversationTag, DashboardTag, EventsTag, FactoriesTag, QueueTag, RunDetailTag, SessionsTag, WorkflowsTag } from "@wb/lib/tags";
+import { AgentConversationSchema, WorkflowHierarchyDataSchema } from "@wb/lib/types";
 
 export class RunsListQuery extends Query.Service<RunsListQuery>()("workbench/RunsList", {
   args: {
@@ -39,6 +39,23 @@ export class WorkflowHierarchyQuery extends Query.Service<WorkflowHierarchyQuery
 ) {
   static readonly layer = this.toLayer(api.getWorkflowHierarchy);
 }
+
+/** One conversation of a run with an agent. It is read again for each piece that the agent says, and the run is not. */
+export class ConversationQuery extends Query.Service<ConversationQuery>()("workbench/Conversation", {
+  args: { runId: Schema.String, sessionId: optStr, stageId: optStr },
+  success: AgentConversationSchema,
+  error: WorkbenchApiError,
+  staleTime: "5 seconds",
+  tags: [ConversationTag, RunDetailTag],
+}) {
+  static readonly layer = this.toLayer(api.getConversation);
+}
+/** The same conversation is asked for in the same way wherever it is read, so that it is read once. */
+export const conversationArgs = ({ runId, sessionId, stageId }: { readonly runId: string; readonly sessionId: string | null; readonly stageId: string }) => ({
+  runId,
+  ...(sessionId === null ? {} : { sessionId }),
+  ...(stageId === "" ? {} : { stageId }),
+});
 
 export class ResumeRunCommand extends Command.Service<ResumeRunCommand>()("workbench/ResumeRun", {
   args: cp.runs.resumeRun.input.fields,
@@ -112,6 +129,7 @@ export class FoldGraphCommand extends Command.Service<FoldGraphCommand>()("workb
 export const RunsQueriesLayer = Layer.mergeAll(
   RunsListQuery.layer,
   WorkflowHierarchyQuery.layer,
+  ConversationQuery.layer,
   ResumeRunCommand.layer,
   SendWorkflowSignalCommand.layer,
   UploadAttachmentsCommand.layer,

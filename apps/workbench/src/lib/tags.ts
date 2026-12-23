@@ -4,6 +4,7 @@ import { Query } from "effect/ui";
 export const DashboardTag = Query.Tag("dashboard");
 export const WorkflowsTag = Query.Tag("workflows");
 export const RunDetailTag = Query.Tag("run-detail");
+export const ConversationTag = Query.Tag("conversation");
 export const QueueTag = Query.Tag("queue");
 export const AnnotateTag = Query.Tag("annotate");
 export const BanditsTag = Query.Tag("bandits");
@@ -20,6 +21,7 @@ const SCOPE_TAGS = {
   dashboard: DashboardTag,
   workflows: WorkflowsTag,
   "run-detail": RunDetailTag,
+  conversation: ConversationTag,
   queue: QueueTag,
   annotate: AnnotateTag,
   bandits: BanditsTag,

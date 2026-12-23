@@ -4,8 +4,9 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it, vi } from "vitest";
 import { inWorkbench } from "../testing";
+import { answered, asked as question, ran } from "../testing/conversation";
 import { article, factoryRow, olderRunData, paused, runRow, waitingRun, workflowRunData } from "../testing/fixtures";
-import { getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./api-client";
+import { getConversation, getLatestWorkflowRun, getWorkflowHierarchy, listFactories } from "./api-client";
 import type { WorkflowHierarchyData } from "./types";
 
 const { attr, text } = Locator;
@@ -88,5 +89,39 @@ describe("the control plane client", () => {
     expect(data.workflowRun).toBeUndefined();
     expect(asked).toEqual(["/v1/runs/run_1/hierarchy"]);
     expect(await Effect.runPromise(getLatestWorkflowRun("clips"))).toEqual({ latest: null });
+  });
+
+  describe("one conversation", () => {
+    /** Answers with what is said and done of the whole run, or of the conversation or the step that is asked for. */
+    const holds = (rows: Pick<WorkflowHierarchyData, "agentThread" | "streamItems">) =>
+      vi.stubGlobal("fetch", (url: string) => {
+        const { pathname, searchParams } = new URL(url, "http://workbench");
+        const [session, step] = [searchParams.get("sessionId"), searchParams.get("stageId")];
+        const ofWhole = (row: { readonly session_id: string; readonly stage_id: string }) => (step === null || row.stage_id === step) && (session === null || row.session_id === session);
+        if (pathname.endsWith("/stream-events")) return Promise.resolve(Response.json({ runId: "run_1", items: rows.streamItems.filter(ofWhole) }));
+        // The messages of a copy begin with those it was copied from.
+        const messages = session === "copy" ? rows.agentThread.filter((row) => row.session_id === "copy" || row.turn_index <= 1) : rows.agentThread.filter(ofWhole);
+        return Promise.resolve(Response.json({ runId: "run_1", messages }));
+      });
+
+    it("has the work of the one it was copied from, up to where it was copied", async () => {
+      const agentThread = [
+        question("Write", 0, { turn_index: 0 }), answered("Done", 9, { turn_index: 1 }), question("Shorter", 20, { turn_index: 2 }), answered("Done", 29, { turn_index: 3 }),
+        question("Longer", 40, { turn_index: 2, session_id: "copy" }),
+      ];
+      const streamItems = [ran("ls", 1, 2), ran("pnpm test", 21, 22, "", { turn_index: 2 }), ran("wc notes.md", 41, null, "", { turn_index: 2, session_id: "copy" })];
+      holds({ agentThread, streamItems });
+      const { messages, items } = await Effect.runPromise(getConversation({ runId: "run_1", sessionId: "copy" }));
+      expect(messages.map(({ content_text }) => content_text)).toEqual(["Write", "Done", "Longer"]);
+      expect(items.map(({ title }) => title)).toEqual(["ls", "wc notes.md"]);
+    });
+
+    it("is all that a step said when its conversation is not known, and all of the run when the step said nothing", async () => {
+      holds({ agentThread: [question("Write", 0), question("Judge", 5, { session_id: "s2", stage_id: "judge" })], streamItems: [] });
+      const said = async (stageId: string) => (await Effect.runPromise(getConversation({ runId: "run_1", stageId }))).messages.map(({ content_text }) => content_text);
+      expect(await said("judge")).toEqual(["Judge"]);
+      expect(await said("render")).toEqual(["Write", "Judge"]);
+      expect(await said("")).toEqual(["Write", "Judge"]);
+    });
   });
 });
