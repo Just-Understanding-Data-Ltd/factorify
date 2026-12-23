@@ -39,7 +39,7 @@ import {
   type SpawnedChildRun,
   transitionRun,
 } from "@domains/factory-runs";
-import { type ControlPlaneError, decodeJson, newId, parseJsonObject, refuse } from "@factorify/runtime";
+import { type ControlPlaneError, decodeJson, inTransaction, newId, parseJsonObject, refuse } from "@factorify/runtime";
 import type { AlertNotifier, EventBus } from "./adapters";
 import { announceChildSpawn, childSpawnContext } from "./child-spawn";
 import type { Instrumentation } from "./instrumentation";
@@ -171,12 +171,12 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         const priority = body.priority ?? "normal";
 
         const items = body.items.map((item) => ({ ...item, hash: sha256Hex(`${body.factoryId}::${item.title}::${item.payloadJson}`) }));
-        const result = yield* deps.db.withImmediateTx(() => {
-          const refusal = factoryRefusal(deps.db.orm, body.factoryId);
-          if (refusal !== undefined) return { kind: "refused" as const, message: refusal };
+        const result = yield* inTransaction(deps.db.orm, (tx) => {
+          const refusal = factoryRefusal(tx, body.factoryId);
+          if (refusal !== undefined) return refuse("bad_request", refusal);
           // The arm a push asks for, if it names one: another arm's run of the same input is other work.
           const { armId: armRef = "auto" } = body;
-          const namedArm = armRef === "auto" || armRef === "default" ? null : resolveRunArm(deps.db.orm, body.factoryId, armRef).armId;
+          const namedArm = armRef === "auto" || armRef === "default" ? null : resolveRunArm(tx, body.factoryId, armRef).armId;
           // A named runId is idempotent: the same factory, input and arm again is a duplicate, while any
           // other use of the id refuses the whole batch before anything is written.
           const namedInputs = new Map<string, string>();
@@ -186,25 +186,25 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           for (const item of items) {
             if (item.runId === undefined) continue;
             const named = namedInputs.get(item.runId);
-            const existing = findRunInput(deps.db.orm, item.runId);
+            const existing = findRunInput(tx, item.runId);
             const clashes =
               (named !== undefined && named !== item.hash) ||
               (existing !== undefined &&
                 (existing.factory_id !== body.factoryId || existing.input_sha256 !== item.hash || (namedArm !== null && existing.arm_id !== namedArm)));
             if (clashes) {
-              return { kind: "conflict" as const, message: `Run "${item.runId}" already exists with another factory, input or arm; nothing in this batch was queued` };
+              return refuse("conflict", `Run "${item.runId}" already exists with another factory, input or arm; nothing in this batch was queued`);
             }
             const inBatch = byFoldedId.get(item.runId.toLowerCase()) ?? item.runId;
-            const twin = existing ? undefined : inBatch === item.runId ? findTwin(deps.db.orm, item.runId) : inBatch;
-            if (twin !== undefined) return { kind: "conflict" as const, message: twinRefusal(item.runId, twin) };
+            const twin = existing ? undefined : inBatch === item.runId ? findTwin(tx, item.runId) : inBatch;
+            if (twin !== undefined) return refuse("conflict", twinRefusal(item.runId, twin));
             byFoldedId.set(item.runId.toLowerCase(), item.runId);
             namedInputs.set(item.runId, item.hash);
             if (existing !== undefined) takenIds.add(item.runId);
           }
 
           // Only here, because a refusal that is returned keeps what was written before it.
-          ensureIntakeQueue(deps.db.orm, { id: queueId, updatedAt: ts });
-          const findInput = inputFinder(deps.db.orm, { factoryId: body.factoryId, armId: namedArm });
+          ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
+          const findInput = inputFinder(tx, { factoryId: body.factoryId, armId: namedArm });
           const enqueued: Array<{ readonly runId: string; readonly title: string; readonly runConfigSha256: string; readonly armId: string }> = [];
           const duplicateRunIds: Array<string> = [];
 
@@ -220,7 +220,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             }
             const runId = item.runId ?? newId("run");
             // The arm's config travels with the run so the worker applies the arm's treatment.
-            const { armId, config: armConfig } = resolveRunArm(deps.db.orm, body.factoryId, armRef);
+            const { armId, config: armConfig } = resolveRunArm(tx, body.factoryId, armRef);
             // Payload fields first: the run's own factory, arm and priority always win.
             const runConfig = {
               ...parseJsonObject(item.payloadJson),
@@ -240,7 +240,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               config: armConfig,
               payload: parseJsonObject(item.payloadJson),
             });
-            insertQueuedRootRun(deps.db.orm, {
+            insertQueuedRootRun(tx, {
               id: runId,
               factoryId: body.factoryId,
               queueId,
@@ -254,10 +254,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             });
             enqueued.push({ runId, title: item.title, runConfigSha256, armId });
           }
-          return { kind: "ok" as const, enqueued, duplicateRunIds };
+          return { enqueued, duplicateRunIds };
         });
-        if (result.kind === "refused") return yield* refuse("bad_request", result.message);
-        if (result.kind === "conflict") return yield* refuse("conflict", result.message);
         const skippedDuplicates = result.duplicateRunIds.length;
 
         for (const item of result.enqueued) {
@@ -294,14 +292,14 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           return yield* refuse("bad_request", "payloadJson must be JSON that can be read");
         }
         const at = new Date().toISOString();
-        const res = yield* deps.db.withImmediateTx(() =>
-          spawnChildRun(deps.db.orm, { ...input, parentRunId, at }, childSpawnContext(deps.db.orm, config().runs, at)),
-        );
-        if (!res.ok) return yield* refuse(res.code, res.message);
+        const { created, child } = yield* inTransaction(deps.db.orm, (tx) => {
+          const spawned = spawnChildRun(tx, { ...input, parentRunId, at }, childSpawnContext(tx, config().runs, at));
+          return spawned.ok ? spawned : refuse(spawned.code, spawned.message);
+        });
 
         // A repeated spawn created nothing, so there is nothing to announce.
-        if (res.created) yield* announceChildSpawn(deps, res.child, input.factoryId);
-        return res.child;
+        if (created) yield* announceChildSpawn(deps, child, input.factoryId);
+        return child;
       }),
 
     completeWorkerRun: (
@@ -321,18 +319,18 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
         const andonThreshold = Math.max(1, alerts.andonConsecutiveFailures);
         const ts = new Date().toISOString();
 
-        const outcome = yield* deps.db.withImmediateTx(() => {
-          const run = findCompletingRun(deps.db.orm, input.runId);
-          if (!run) return { kind: "not_found" as const };
+        const { status, event, relatedEvents, attemptClosed, andon } = yield* inTransaction(deps.db.orm, (tx) => {
+          const run = findCompletingRun(tx, input.runId);
+          if (!run) return refuse("not_found", `Run "${input.runId}" not found`);
           // A run asked to cancel while this attempt ran ends cancelled, whatever it reports (INV-DUR-007).
-          const cancelRequest = pendingCancelRequest(deps.db.orm, input.runId);
+          const cancelRequest = pendingCancelRequest(tx, input.runId);
           // A failure the worker calls retryable goes back on its queue after the retry backoff
           // while the run has attempts left; any other failure, or the last attempt's, fails it.
           // A worker that was stopped, and could not deregister, hands the run back like one that did.
           const mayRetry = cancelRequest === undefined && !input.ok && input.retryable === true;
           const isReleased = mayRetry && input.errorSignature === SHUTDOWN_SIGNATURE;
-          const paid = !input.ok && hadCost(deps.db.orm, input);
-          const { used, made } = attemptsUsed(deps.db.orm, input.runId, { at: ts, signature: input.errorSignature, paid });
+          const paid = !input.ok && hadCost(tx, input);
+          const { used, made } = attemptsUsed(tx, input.runId, { at: ts, signature: input.errorSignature, paid });
           const retryAt = mayRetry && !isReleased && used < retry.maxAttempts ? nextNotBefore(made, retry, new Date(ts)) : null;
           const nextStatus =
             cancelRequest !== undefined ? "cancelled" : input.ok ? "passed" : isReleased || retryAt !== null ? "queued" : "failed";
@@ -343,15 +341,15 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           const score = input.rubricScore0to100 ?? run.rubric_score;
           const armReward =
             nextStatus === "passed"
-              ? rewardForPassing(deps.db.orm, { runId: input.runId, factoryId: run.factory_id, score, endedAt: ts })
+              ? rewardForPassing(tx, { runId: input.runId, factoryId: run.factory_id, score, endedAt: ts })
               : nextStatus === "failed" && failureKind === "stage"
                 ? 0
                 : null;
           const artifactUri =
             input.artifactUri && input.artifactSha256
-              ? currentAddress(deps.db.orm, { uri: input.artifactUri, sha256: input.artifactSha256 })
+              ? currentAddress(tx, { uri: input.artifactUri, sha256: input.artifactSha256 })
               : input.artifactUri;
-          const transition = transitionRun(deps.db.orm, {
+          const transition = transitionRun(tx, {
             runId: input.runId,
             from: ["running"],
             to: nextStatus,
@@ -400,7 +398,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               detail: {
                 outcome: isReleased ? "released" : nextStatus === "queued" ? "requeued" : nextStatus,
                 // A workflow's own end does not say how long its attempt took.
-                durationMs: input.durationMs || Date.parse(ts) - Date.parse(attemptStartedAt(deps.db.orm, input.runId, input.attempt) ?? ts),
+                durationMs: input.durationMs || Date.parse(ts) - Date.parse(attemptStartedAt(tx, input.runId, input.attempt) ?? ts),
                 costMillicents: input.costMillicents ?? 0,
                 artifactSha256: input.artifactSha256 ?? null,
                 errorSignature: input.errorSignature ?? null,
@@ -412,13 +410,13 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           });
           // A step may have reported the same cost already, and a paid call happened even when the lease
           // has moved on: it counts once, for an attempt the run has actually reached.
-          if (input.attempt >= 1 && input.attempt <= run.attempts) recordRunSpend(deps.db.orm, { ...input, ...run }, ts);
+          if (input.attempt >= 1 && input.attempt <= run.attempts) recordRunSpend(tx, { ...input, ...run }, ts);
 
-          if (!transition.ok) return { kind: "conflict" as const };
+          if (!transition.ok) return refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${input.runId}"`);
 
           if (input.artifactUri && input.artifactSha256) {
             recordStepOutput(
-              deps.db.orm,
+              tx,
               {
                 runId: input.runId,
                 uri: input.artifactUri,
@@ -430,7 +428,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             );
           }
 
-          const attemptClosed = closeAttempt(deps.db.orm, {
+          const attemptClosed = closeAttempt(tx, {
             runId: input.runId,
             factoryId: run.factory_id,
             queueId: run.queue_id,
@@ -446,17 +444,17 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             at: ts,
           });
           // The workflow ran to its end, so no step will read what an operator wrote. One that failed may still, when it is resumed.
-          if (options?.value !== undefined) closeWaitingMessages(deps.db.orm, input.runId, ts);
+          if (options?.value !== undefined) closeWaitingMessages(tx, input.runId, ts);
           // After the attempt record, which closing the run's scope would otherwise cancel without its outcome.
-          if (cancelRequest !== undefined) closeRunScope(deps.db.orm, input.runId, ts);
+          if (cancelRequest !== undefined) closeRunScope(tx, input.runId, ts);
 
-          recordArmTrial(deps.db.orm, { factoryId: run.factory_id, armId: run.arm_id, armReward, passed: nextStatus === "passed", at: ts });
+          recordArmTrial(tx, { factoryId: run.factory_id, armId: run.arm_id, armReward, passed: nextStatus === "passed", at: ts });
 
           // One stopped from outside, or refused its spend, says nothing about how much room there is.
           const saysHowMuch = nextStatus !== "cancelled" && (failureKind === undefined || failureKind === "stage");
           const signal =
             adaptiveQueues.enabled && saysHowMuch && !input.ok
-              ? overloadSignal(deps.db.orm, {
+              ? overloadSignal(tx, {
                   runId: input.runId,
                   signature: input.errorSignature,
                   message: input.errorMessage,
@@ -466,7 +464,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
 
           let andon: ReturnType<typeof raiseAndon> | undefined;
           if (input.ok) {
-            clearQueueFailures(deps.db.orm, run.queue_id, ts);
+            clearQueueFailures(tx, run.queue_id, ts);
           } else if (nextStatus === "queued" && signal !== undefined) {
             // The queue runs less at once and tries this again. Several runs meet one rate limit together, so
             // counting them would slow the queue to one run before that can help. The last try of each still counts.
@@ -475,14 +473,14 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             // failure, so it never slows the queue. Repeated spend refusals do: each would fail the
             // next run too, and one run at a time keeps the rest of the queue from burning down.
             const signature = `${input.stageId}:${input.errorSignature ?? input.errorMessage ?? "unknown"}`;
-            const failures = countQueueFailure(deps.db.orm, { queueId: run.queue_id, signature, at: ts });
+            const failures = countQueueFailure(tx, { queueId: run.queue_id, signature, at: ts });
             // The queue goes on, one run at a time (queueLimit), so this says it again as the failures go on.
             if (failures % andonThreshold === 0) {
               andon = raiseAndon({ queueId: run.queue_id, factoryId: run.factory_id, runId: input.runId, signature, failures });
             }
           }
           const limitChanged = saysHowMuch
-            ? adaptQueueLimit(deps.db.orm, adaptiveQueues, {
+            ? adaptQueueLimit(tx, adaptiveQueues, {
                 runId: input.runId,
                 attempt: input.attempt,
                 factoryId: run.factory_id,
@@ -495,7 +493,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               })
             : [];
           return {
-            kind: "ok" as const,
             status: nextStatus,
             event: transition.event,
             relatedEvents: [...transition.relatedEvents, ...limitChanged],
@@ -504,14 +501,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           };
         });
 
-        if (outcome.kind === "not_found") {
-          return yield* refuse("not_found", `Run "${input.runId}" not found`);
-        }
-        if (outcome.kind === "conflict") {
-          return yield* refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${input.runId}"`);
-        }
-
-        const { status, event, relatedEvents, attemptClosed, andon } = outcome;
         const andonTriggered = andon !== undefined;
         deps.instrumentation.announce(attemptClosed);
         // The parent's child settlement, the children's parent-close and a new queue limit were recorded with the transition.
