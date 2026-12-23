@@ -91,8 +91,6 @@ export class WebhookTriggerError extends Data.TaggedError("WebhookTriggerError")
   readonly message: string;
 }> {}
 
-/** Webhook-created intake queues start with these AIMD bounds. */
-const WEBHOOK_QUEUE = { maxConcurrency: 3, cwnd: 1, ssthresh: 3 } as const;
 const DELIVERY_LIST_MAX = 100;
 
 const decodeFilterRules = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(WebhookFilterRuleSchema)));
@@ -227,7 +225,7 @@ const ingestInTx = (
   const inputSha256 = sha256(JSON.stringify(mapped));
 
   // Claim only takes runs whose queue row exists, so make sure the trigger's queue does.
-  ensureIntakeQueue(tx, { id: trigger.queue_id, ...WEBHOOK_QUEUE, updatedAt: now });
+  ensureIntakeQueue(tx, { id: trigger.queue_id, updatedAt: now });
   insertQueuedRootRun(tx, {
     id: runId,
     factoryId: trigger.factory_id,

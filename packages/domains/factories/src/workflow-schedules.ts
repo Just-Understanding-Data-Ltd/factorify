@@ -86,8 +86,6 @@ const cancelEarlierRuns = (
     return cancelled instanceof RunCancellationError ? [] : cancelled.events;
   });
 
-/** Schedule-created intake queues start with these AIMD bounds. */
-const SCHEDULE_QUEUE = { maxConcurrency: 4, cwnd: 2, ssthresh: 4 } as const;
 const MAX_BATCH = 50;
 const DUE_SWEEP_LIMIT = 50;
 
@@ -205,7 +203,7 @@ const triggerInTx = (
     if (row.overlap_policy === "cancel_other") cancelEvents = cancelEarlierRuns(tx, activeRunIds, ts);
   }
 
-  ensureIntakeQueue(tx, { id: row.queue_id, ...SCHEDULE_QUEUE, updatedAt: ts });
+  ensureIntakeQueue(tx, { id: row.queue_id, updatedAt: ts });
 
   const scheduledKey = manual ? ts : slotDue ? row.next_run_at : `buffered:${ts}`;
   const count = clampBatch(row.batch_size);
@@ -304,7 +302,7 @@ export const makeWorkflowSchedules = (db: ControlPlaneSqlite) => {
         const id = input.id?.trim() || newId("sch");
         const queueId = input.queueId?.trim() || "default";
         return yield* inTransaction((tx) => {
-          ensureIntakeQueue(tx, { id: queueId, ...SCHEDULE_QUEUE, updatedAt: ts });
+          ensureIntakeQueue(tx, { id: queueId, updatedAt: ts });
           tx.insert(workflowSchedules)
             .values({
               id,
