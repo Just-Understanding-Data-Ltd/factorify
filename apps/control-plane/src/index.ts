@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Cause, Effect, Fiber, Option } from "effect";
-import { codeVersion, CONTROL_PLANE_DEFAULTS } from "@factorify/config";
+import { codeVersion, CONTROL_PLANE_DEFAULTS, missingR2Settings, r2FromEnv } from "@factorify/config";
 import {
   configWarnings,
   type ControlPlaneError,
@@ -345,11 +345,10 @@ if (isMain) {
   const dbPath = process.env.FACTORIFY_SQLITE_PATH ?? CONTROL_PLANE_DEFAULTS.sqlitePath;
   const verticalsDir = process.env.FACTORIFY_VERTICALS_DIR ?? resolve(process.cwd(), "verticals");
   const webDistDir = process.env.FACTORIFY_WEB_DIST_DIR ?? resolve(process.cwd(), "apps/workbench/dist");
-  const r2Access = process.env.R2_ACCESS_KEY_ID;
-  const r2Secret = process.env.R2_SECRET_ACCESS_KEY;
-  const r2AccountId = process.env.R2_ACCOUNT_ID;
-  if (r2Access && r2Secret && !r2AccountId) {
-    process.stderr.write("R2 keys are set but R2_ACCOUNT_ID is not: database backups and R2 artifacts are off until it is.\n");
+  const r2Config = r2FromEnv(process.env);
+  const missing = missingR2Settings(process.env);
+  if (missing.length > 0) {
+    process.stderr.write(`R2 is off: ${missing.join(", ")} not set. The database is not copied to R2, and finished files stay on this computer.\n`);
   }
 
   void Effect.runPromise(
@@ -368,16 +367,7 @@ if (isMain) {
         ? { allowedHosts: process.env.FACTORIFY_ALLOWED_HOSTS.split(",").filter((h) => h.trim().length > 0) }
         : {}),
       ...(process.env.RESEND_API_KEY ? { resendApiKey: process.env.RESEND_API_KEY } : {}),
-      ...(r2Access && r2Secret && r2AccountId
-        ? {
-            r2Config: {
-              accountId: r2AccountId,
-              bucket: process.env.R2_BUCKET ?? CONTROL_PLANE_DEFAULTS.r2Bucket,
-              accessKeyId: r2Access,
-              secretAccessKey: r2Secret,
-            },
-          }
-        : {}),
+      ...(r2Config ? { r2Config } : {}),
     }).pipe(
       Effect.tap((srv) =>
         Effect.sync(() => {

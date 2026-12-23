@@ -135,7 +135,6 @@ export const CONTROL_PLANE_DEFAULTS = {
   port: 4310,
   sqlitePath: "~/.local/state/factorify/factorify.db",
   configPath: "~/.config/factorify/config.toml",
-  r2Bucket: "factorify-artifacts",
 } as const;
 
 export const defaultFactorifyConfig: FactorifyConfig = {

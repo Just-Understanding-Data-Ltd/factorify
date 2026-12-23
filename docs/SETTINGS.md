@@ -138,7 +138,7 @@ Then press **Propose** on the workbench's Bandits page, or run `pnpm factorify c
 
 They go through the control plane into its artifacts folder, each of up to `worker_upload_max_mb` (2048).
 
-To keep them in Cloudflare R2 instead, give both the control plane and the workers `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+To keep them in Cloudflare R2 instead, give both the control plane and the workers `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. R2 stays off unless all four are set.
 
 Files made before you set up R2, or by workers that share the folder, stay on the control plane's disk. To move them to R2 as well, and free the disk:
 
