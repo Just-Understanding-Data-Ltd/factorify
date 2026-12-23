@@ -237,11 +237,14 @@ describe("child runs", () => {
     expect(t.db.raw.prepare(`SELECT COUNT(*) AS n FROM factory_runs WHERE parent_run_id = 'r1'`).get()?.["n"]).toBe(1);
     expect(yield* run.waitFor("part")).toBe("sleeping");
     const part = yield* t.take(childId);
+    later(7000);
     expect((yield* part.open()).input).toEqual({ n: 1 });
     expect(yield* part.finish(ok({ body: "text" }))).toBe("passed");
     expect(t.runRow("r1").status).toBe("queued");
     const again = yield* t.take("r1");
     expect(yield* again.ask(child("part"))).toEqual({ state: "ready", outcome: ok({ body: "text" }) });
+    const activities = yield* t.deps.runHierarchy.listActivities("r1", "part");
+    expect(activities.find(({ child_run_id }) => child_run_id === childId)?.duration_ms).toBe(7000);
   })));
 
   // @spec INV-WF-018

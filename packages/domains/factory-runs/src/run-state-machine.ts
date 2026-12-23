@@ -326,7 +326,6 @@ const closeChildren = (
       if (visited.has(child.id)) continue;
       visited.add(child.id);
       reached += 1;
-      const closeOwnScope = () => closeRunScope(db, child.id, parent.at);
       switch (policyOf(child)) {
         case "abandon":
           counts.abandonedRuns += 1;
@@ -343,7 +342,7 @@ const closeChildren = (
               reason: PARENT_CLOSED,
               set: CLEAR_RUN_LEASE,
               at: parent.at,
-              sideWrites: closeOwnScope,
+              sideWrites: () => closeRunScope(db, child.id, parent.at, "terminated"),
             },
             "within_parent_close",
           );
@@ -356,7 +355,7 @@ const closeChildren = (
           const step = cancelWithin(
             db,
             { runId: child.id, actor: parent.actor, reason: PARENT_CLOSED, at: parent.at },
-            closeOwnScope,
+            () => closeRunScope(db, child.id, parent.at),
             "within_parent_close",
           );
           if (step.kind === "refused") continue;

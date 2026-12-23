@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { settleRunVerdict } from "./control-plane-runs";
+import { endedAttempts, openAttempt } from "./run-attempts";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
 import { makeRunHierarchy, spawnChildRun, type ChildRunSpawn, type ChildRunSpawnResult } from "./run-hierarchy";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
@@ -220,6 +221,7 @@ const putIn = (raw: DatabaseSync, runId: string, status: string): void => {
 const ChildActivityRow = Schema.Struct({
   status: Schema.String,
   completed_at: Schema.NullOr(Schema.String),
+  duration_ms: Schema.NullOr(Schema.Number),
   output_json: Schema.NullOr(Schema.String),
   failure_json: Schema.NullOr(Schema.String),
 });
@@ -228,7 +230,7 @@ const activityOf = (raw: DatabaseSync, childRunId: string) =>
   Schema.decodeUnknownSync(ChildActivityRow)(
     raw
       .prepare(
-        `SELECT status, completed_at, output_json, failure_json FROM run_activities
+        `SELECT status, completed_at, duration_ms, output_json, failure_json FROM run_activities
          WHERE child_run_id = ? AND activity_kind = 'child_workflow'`,
       )
       .get(childRunId),
@@ -329,12 +331,14 @@ describe("child settlement", () => {
       kind: "complete",
       actor: "worker:w1",
       at: CLOSED_AT,
-      childResult: { outputJson: '{"artifactUri":"r2://out.mp4"}', durationMs: 42 },
+      childResult: { outputJson: '{"artifactUri":"r2://out.mp4"}' },
     });
     const settled = activityOf(raw, child.childRunId);
     expect(settled).toEqual({
       status: "completed",
       completed_at: CLOSED_AT,
+      // From when the child was asked for, its time in the queue and its waits included.
+      duration_ms: Date.parse(CLOSED_AT) - Date.parse(AT),
       output_json: '{"artifactUri":"r2://out.mp4"}',
       failure_json: null,
     });
@@ -449,6 +453,20 @@ describe("parent-close policy", () => {
       cancelRequestedRuns: 1,
       abandonedRuns: 1,
     });
+  });
+
+  // @spec INV-DUR-008
+  it("records the attempt of a running child that its parent's end terminates as terminated", () => {
+    const { raw, db } = openDb();
+    seedParent(raw, { id: "run_p" });
+    const { childRunId: runId } = childOf(spawn(db, spawnOf({ parentClosePolicy: "terminate" })));
+    putIn(raw, runId, "running");
+    openAttempt(db, { runId, attempt: 1, workerId: "w1", stageId: "draft", at: AT });
+
+    complete(db, "run_p", "passed");
+
+    expect(runState(raw, runId).status).toBe("terminated");
+    expect(endedAttempts(db, runId)).toMatchObject([{ outcome: "terminated" }]);
   });
 
   // @spec INV-DUR-026

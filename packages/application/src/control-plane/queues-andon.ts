@@ -7,6 +7,7 @@ import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config"
 import { hashRunConfig } from "@domains/factories";
 import {
   attemptsUsed,
+  attemptStartedAt,
   factoryRefusal,
   recordRunSpend,
   insertQueuedRootRun,
@@ -23,6 +24,7 @@ import {
   SAFE_RUN_ID_RULE,
   sha256Hex,
   spawnChildRun,
+  type SpawnedChildRun,
   transitionRun,
   UNSUCCESSFUL_RUN_STATUSES,
 } from "@domains/factory-runs";
@@ -277,18 +279,7 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
     spawnChildWorkflow: (
       parentRunId: string,
       input: ChildWorkflowSpawnInput,
-    ): Effect.Effect<
-      {
-        readonly childRunId: string;
-        readonly parentRunId: string;
-        readonly parentStageId: string;
-        readonly rootRunId: string;
-        readonly depth: number;
-        readonly activityId: string;
-        readonly status: string;
-      },
-      ControlPlaneError
-    > =>
+    ): Effect.Effect<SpawnedChildRun, ControlPlaneError> =>
       Effect.gen(function* () {
         if (input.runId !== undefined && !isSafeRunId(input.runId)) {
           return yield* new ControlPlaneError({
@@ -381,7 +372,6 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
             // For a child run, what its parent's child_workflow activity records once the run ends.
             childResult: {
               value: options?.value,
-              durationMs: input.durationMs,
               outputJson: JSON.stringify({ artifactUri: input.artifactUri ?? null, rubricScore: score }),
               failureJson: JSON.stringify({
                 signature: input.errorSignature ?? "error",
@@ -394,7 +384,8 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
               // The attempt's outcome, and for a failure what failed and whether it may be retried.
               detail: {
                 outcome: nextStatus === "queued" ? "requeued" : nextStatus,
-                durationMs: input.durationMs,
+                // A workflow's own end does not say how long its attempt took.
+                durationMs: input.durationMs || Date.parse(ts) - Date.parse(attemptStartedAt(deps.db.orm, input.runId, input.attempt) ?? ts),
                 costMillicents: input.costMillicents ?? 0,
                 artifactSha256: input.artifactSha256 ?? null,
                 errorSignature: input.errorSignature ?? null,

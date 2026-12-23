@@ -169,8 +169,6 @@ export interface ChildRunResult {
   readonly outputJson?: string | null | undefined;
   /** Recorded when the child failed; any other ending records why it ended. */
   readonly failureJson?: string | null | undefined;
-  /** How long the child took; by default the time since its activity started, or was scheduled. */
-  readonly durationMs?: number | undefined;
   /** What the child's typed workflow returned, for a parent workflow that waits on it. */
   readonly value?: Schema.Json | undefined;
 }
@@ -212,9 +210,7 @@ export const settleChildActivity = (
     .set({
       status: activityStatus,
       completed_at: at,
-      duration_ms:
-        result?.durationMs ??
-        sql`CAST(ROUND((julianday(${at}) - julianday(COALESCE(${runActivities.started_at}, ${runActivities.scheduled_at}))) * 86400000) AS INTEGER)`,
+      duration_ms: sql`CAST(ROUND((julianday(${at}) - julianday(COALESCE(${runActivities.started_at}, ${runActivities.scheduled_at}))) * 86400000) AS INTEGER)`,
       output_json: activityStatus === "completed" ? (result?.outputJson ?? null) : null,
       failure_json: activityStatus === "completed" ? null : activityStatus === "failed" ? (result?.failureJson ?? why) : why,
       updated_at: at,
