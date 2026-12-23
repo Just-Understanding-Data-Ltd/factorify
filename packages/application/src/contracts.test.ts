@@ -64,6 +64,7 @@ describe("control-plane catalog", () => {
       "signals.send",
       "factories.resetWorkflowView",
       "factories.resetReviewSettings",
+      "factories.resetApproval",
       "proposals.cancel",
       "approvals.resolve",
     ]);

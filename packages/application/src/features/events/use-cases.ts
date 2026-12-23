@@ -7,7 +7,7 @@ import { buildInstrumentationJsonSchema, type FactoryEventType } from "@domains/
 import { refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 
-/** What the control plane did to a run, a queue's limit or a proposal, what was measured of a run, and when it last pruned or backed up: it reads some of these back to decide by. */
+/** What the control plane did to a run, a queue's limit, a proposal or who approves a factory's work, what was measured of a run, and when it last pruned or backed up: it reads some of these back to decide by. */
 const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "run_claimed",
   "run_passed",
@@ -28,6 +28,7 @@ const CONTROL_PLANE_EVENTS: ReadonlySet<FactoryEventType> = new Set([
   "metric_recorded",
   "run_history_pruned",
   "queue_limit_changed",
+  "approval_rule_updated",
   "local_files_moved",
   "backup_completed",
   "gepa_candidate_created",
