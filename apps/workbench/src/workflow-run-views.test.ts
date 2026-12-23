@@ -434,7 +434,7 @@ describe("the factories card", () => {
   it("names a factory's workflow and version, or says that it has none", () => {
     card([
       factoryRow("articles", { workflow_name: "article", workflow_version: 2 }),
-      factoryRow("clips", { workflow_name: null, workflow_version: null }),
+      factoryRow("clips"),
     ])
       .expect(attr("data-factory", "articles")).toHaveText(/workflow article@2/)
       .expect(attr("data-factory", "clips")).toHaveText(/No workflow, so it can take no runs/);
@@ -483,9 +483,9 @@ describe("the control plane client", () => {
 
   it("reads the answers of a control plane that still sends stages and of one that no longer does", async () => {
     const run = { ...olderRunData(), stagesJson: '[{"id":"write"}]', journal: [], activitiesByStage: {} };
-    const factory = { id: "clips", name: "Clips", version: "1", output_type: "video/mp4", workflow_name: null, workflow_version: null };
+    const factory = factoryRow("clips");
     for (const [hierarchy, row] of [[run, { ...factory, stages_json: "[]" }], [olderRunData(), factory]] as const) {
-      vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row] } : hierarchy)));
+      vi.stubGlobal("fetch", (url: string) => Promise.resolve(Response.json(url.includes("/factories") ? { factories: [row], rubrics: [] } : hierarchy)));
       expect(await Effect.runPromise(getWorkflowHierarchy({ runId: "run_1" }))).toEqual(olderRunData());
       expect(await Effect.runPromise(listFactories())).toEqual([factory]);
     }

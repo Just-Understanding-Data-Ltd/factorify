@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import type { AuditLog } from "@domains/audit";
 import { deleteR2Object, listR2Objects, putR2File, type R2S3Config, selectExpiredSqliteBackups, sha256OfFile } from "@domains/factory-runs";
+import type { backupDatabase } from "./catalog/admin";
+import type { AnswerOf } from "./catalog/contract";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { ControlPlaneError } from "./schemas";
@@ -29,16 +31,8 @@ const keepLocalSnapshot = (snapshot: string, backupsDir: string, name: string): 
     catch: (err) => new ControlPlaneError({ code: "external_error", message: `Local backup failed: ${String(err)}` }),
   });
 
-interface BackupResult {
-  readonly ok: true;
-  readonly integrityOk: true;
-  readonly r2Key: string | null;
-  readonly localPath: string | null;
-  readonly prunedCount: number;
-}
-
 /** Snapshot the SQLite database (one at a time), keep it in R2 or locally, prune old copies, and audit it. */
-export type BackupRunner = (actor: string) => Effect.Effect<BackupResult, ControlPlaneError>;
+export type BackupRunner = (actor: string) => Effect.Effect<AnswerOf<typeof backupDatabase>, ControlPlaneError>;
 
 export const makeBackupRunner = (deps: {
   readonly db: SqliteDb;

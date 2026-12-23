@@ -18,7 +18,7 @@ import { makeOwedSpendStore } from "./owed-spend";
 import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
-import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support";
+import { claimedRun, type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support";
 import { node } from "./testing";
 
 const { boot, tempDir } = testServers();
@@ -61,7 +61,7 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   const ledger = makeSpendLedger(options.onOwed);
   const abort = new AbortController();
   const host = makeStepHost({
-    run: { id: runId, factory_id: "example-editorial", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts },
+    run: { ...claimedRun(runId), factory_id: "example-editorial", attempts },
     client,
     runtime: { ...(options.artifactsRoot ? { artifactsRoot } : {}), ...(options.r2 ? { r2: fakeR2Config } : {}) },
     queues,
@@ -283,7 +283,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
       return run(
         askAgentOf(
           {
-            run: { id: "run_a", factory_id: "f", queue_id: "default", arm_id: "a", title: "Tea", current_stage: "", manifest_json: "{}", attempts: 1 },
+            run: { ...claimedRun("run_a"), attempts: 1 },
             stageId: "draft",
             holdsGpu: false,
             folder: tempDir(),

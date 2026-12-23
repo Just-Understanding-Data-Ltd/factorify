@@ -1,6 +1,6 @@
 /** `factorify diagnose`: why one run is where it is, or whether everything is set up. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { counted, type Finding, type RunDiagnosis, SystemDiagnosisSchema } from "@factorify/application/control-plane/schemas";
+import { counted, type Finding, type RunDiagnosis } from "@factorify/application/control-plane/schemas";
 import { Effect } from "effect";
 import { type Command, printed } from "./command";
 import { doing, findRun, isOver } from "./runs";
@@ -39,7 +39,7 @@ export const diagnose: Command = {
       const { text, value } = yield* findRun(plane, typed);
       return printed(switches.has("json") ? text : describeRun(value));
     }
-    const { text, value } = yield* plane.ask(cp.admin.diagnoseSystem, {}, SystemDiagnosisSchema);
+    const { text, value } = yield* plane.ask(cp.admin.diagnoseSystem, {});
     const todos = value.checks.filter(({ todo }) => todo !== undefined).length;
     const exitCode = todos > 0 ? 1 : 0;
     if (switches.has("json")) return printed(text, exitCode);

@@ -1,11 +1,5 @@
 import { Cron, Result } from "effect";
-
-export interface CronPreset {
-  readonly id: string;
-  readonly label: string;
-  readonly cronExpr: string;
-  readonly description: string;
-}
+import type { CronPreset } from "./schedule-schema";
 
 export const CRON_PRESETS: ReadonlyArray<CronPreset> = [
   { id: "every-15m", label: "Every 15 min", cronExpr: "*/15 * * * *", description: "Runs every 15 minutes" },

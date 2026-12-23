@@ -1,7 +1,8 @@
 /** `factorify watch`: what happens to a run until it is over, or everything that happens. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { CLOSING_EVENTS, type RunDiagnosis, RunDiagnosisSchema } from "@factorify/application/control-plane/schemas";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
+import { tooOld } from "../control-plane";
 import { type Command, type CommandContext, type CommandResult, printed } from "./command";
 import { describeFindings, headOf } from "./diagnose";
 import { makeEventFeed, type PlaneEvent } from "./event-feed";
@@ -44,7 +45,7 @@ const watchRun = Effect.fnUntraced(function* (typed: string, { plane, print }: C
     toldLast = where;
     print(`\n${where}\n`);
   };
-  const ask = Effect.map(plane.ask(cp.runs.diagnoseRun, { runId: run.id }, RunDiagnosisSchema), ({ value }) => value);
+  const ask = Effect.map(plane.askAs(cp.runs.diagnoseRun, { runId: run.id }, RunDiagnosisSchema), ({ value }) => value);
   const ifOver = (now: RunDiagnosis): Option.Option<RunDiagnosis> => (isOver(now.run) ? Option.some(now) : Option.none());
 
   if (!json) print(headOf(run));
@@ -74,7 +75,9 @@ const watchRun = Effect.fnUntraced(function* (typed: string, { plane, print }: C
 });
 
 const watchEverything = Effect.fnUntraced(function* ({ plane, print }: CommandContext, json: boolean) {
-  yield* plane.ask(cp.admin.checkHealth, {}, Schema.Struct({ version: Schema.String }));
+  const { version } = (yield* plane.ask(cp.admin.checkHealth, {})).value;
+  // One that cannot say its version is too old to be followed.
+  if (version === undefined) return yield* tooOld(plane.baseUrl);
   const feed = makeEventFeed(plane, { types: ALL_EVENTS });
   yield* feed.passOver;
   if (!json) print(`Following everything at ${plane.baseUrl}. Ctrl-C ends that.`);
@@ -84,7 +87,7 @@ const watchEverything = Effect.fnUntraced(function* ({ plane, print }: CommandCo
   const titleOf = (runId: string, { payload }: PlaneEvent) =>
     Effect.gen(function* () {
       const known = titles.get(runId) ?? payload["title"];
-      const title = typeof known === "string" ? known : (yield* plane.ask(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema)).value.run.title;
+      const title = typeof known === "string" ? known : (yield* plane.askAs(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema)).value.run.title;
       titles.set(runId, title);
       return `  "${title}"`;
     }).pipe(Effect.orElseSucceed(() => ""));

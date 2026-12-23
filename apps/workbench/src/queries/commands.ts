@@ -1,3 +1,4 @@
+import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { AgentProtocolSchema } from "@factorify/application/control-plane/schemas";
 import { PreferenceSchema, RemarksSchema, ReviewSettingsSchema, ReviewVerdictSchema } from "@factorify/sdk/protocol";
 import { Effect, Layer, Schema } from "effect";
@@ -9,7 +10,6 @@ import {
   CreateBanditArmResponseSchema,
   GepaAskedSchema,
   ResumeRunResponseSchema,
-  ScheduleTriggerResponseSchema,
   WorkflowDetailViewConfigSchema,
 } from "@wb/domain/types";
 import * as api from "@wb/lib/api-client";
@@ -33,62 +33,49 @@ import { optBool, optNum, optStr } from "@wb/domain/field-schemas";
 export class CreateScheduleCommand extends Command.Service<CreateScheduleCommand>()(
   "workbench/CreateSchedule",
   {
-    args: {
-      name: Schema.String,
-      factoryId: Schema.String,
-      queueId: optStr,
-      armId: optStr,
-      cronExpr: Schema.String,
-      timezone: optStr,
-      overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
-      batchSize: optNum,
-      payloadJson: optStr,
-    },
-    success: ApiAckResponseSchema,
+    args: cp.schedules.createSchedule.input.fields,
+    success: cp.schedules.createSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(api.createSchedule);
+  static readonly layer = this.toLayer((schedule) => api.ask(cp.schedules.createSchedule, schedule));
 }
 
 export class UpdateScheduleCommand extends Command.Service<UpdateScheduleCommand>()(
   "workbench/UpdateSchedule",
   {
-    args: {
-      scheduleId: Schema.String,
-      status: Schema.Literals(["active", "paused"]),
-    },
-    success: ApiAckResponseSchema,
+    args: cp.schedules.updateSchedule.input.fields,
+    success: cp.schedules.updateSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer(api.updateSchedule);
+  static readonly layer = this.toLayer((changes) => api.ask(cp.schedules.updateSchedule, changes));
 }
 
 export class TriggerScheduleCommand extends Command.Service<TriggerScheduleCommand>()(
   "workbench/TriggerSchedule",
   {
-    args: { scheduleId: Schema.String },
-    success: ScheduleTriggerResponseSchema,
+    args: cp.schedules.triggerSchedule.input.fields,
+    success: cp.schedules.triggerSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, WorkflowsTag, QueueTag, DashboardTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer((args) => api.triggerSchedule(args.scheduleId));
+  static readonly layer = this.toLayer((schedule) => api.ask(cp.schedules.triggerSchedule, schedule));
 }
 
 export class DeleteScheduleCommand extends Command.Service<DeleteScheduleCommand>()(
   "workbench/DeleteSchedule",
   {
-    args: { scheduleId: Schema.String },
-    success: ApiAckResponseSchema,
+    args: cp.schedules.deleteSchedule.input.fields,
+    success: cp.schedules.deleteSchedule.output,
     error: WorkbenchApiError,
     invalidates: () => [SchedulesTag, EventsTag],
   },
 ) {
-  static readonly layer = this.toLayer((args) => api.deleteSchedule(args.scheduleId));
+  static readonly layer = this.toLayer((schedule) => api.ask(cp.schedules.deleteSchedule, schedule));
 }
 
 export class RefreshTagsCommand extends Command.Service<RefreshTagsCommand>()("workbench/RefreshTags", {
@@ -115,67 +102,61 @@ export class UploadAttachmentsCommand extends Command.Service<UploadAttachmentsC
 }
 
 export class CreateQueueCommand extends Command.Service<CreateQueueCommand>()("workbench/CreateQueue", {
-  args: {
-    id: Schema.String,
-    kind: Schema.Literals(["intake", "resource"]),
-    maxConcurrency: Schema.Number,
-  },
-  success: ApiAckResponseSchema,
+  args: cp.queues.createQueue.input.fields,
+  success: cp.queues.createQueue.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(api.createQueue);
+  static readonly layer = this.toLayer((queue) => api.ask(cp.queues.createQueue, queue));
 }
+
+const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
 
 export class QueueActionCommand extends Command.Service<QueueActionCommand>()("workbench/QueueAction", {
   args: {
     queueId: Schema.String,
     action: Schema.Literals(["pause", "resume", "drain"]),
   },
-  success: ApiAckResponseSchema,
+  success: cp.queues.pauseQueue.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(({ queueId, action }) => api.queueAction(queueId, action));
+  static readonly layer = this.toLayer(({ queueId, action }) => api.ask(QUEUE_ACTIONS[action], { queueId }));
 }
 
 export class PushCsvCommand extends Command.Service<PushCsvCommand>()("workbench/PushCsv", {
-  args: {
-    queueId: Schema.String,
-    factoryId: Schema.String,
-    csvText: Schema.String,
-  },
-  success: ApiAckResponseSchema,
+  args: cp.queues.pushCsvToQueue.input.fields,
+  success: cp.queues.pushCsvToQueue.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, WorkflowsTag, QueueTag],
 }) {
-  static readonly layer = this.toLayer(({ queueId, factoryId, csvText }) => api.pushCsv(queueId, factoryId, csvText));
+  static readonly layer = this.toLayer((rows) => api.ask(cp.queues.pushCsvToQueue, rows, { headers: { "Content-Type": "text/csv" } }));
 }
 
 export class DrainWorkerCommand extends Command.Service<DrainWorkerCommand>()("workbench/DrainWorker", {
-  args: { workerId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.workers.drainWorker.input.fields,
+  success: cp.workers.drainWorker.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag],
 }) {
-  static readonly layer = this.toLayer(({ workerId }) => api.drainWorker(workerId));
+  static readonly layer = this.toLayer((worker) => api.ask(cp.workers.drainWorker, worker));
 }
 
 export class AckAlertCommand extends Command.Service<AckAlertCommand>()("workbench/AckAlert", {
-  args: { alertId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.studio.acknowledgeAlert.input.fields,
+  success: cp.studio.acknowledgeAlert.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag],
 }) {
-  static readonly layer = this.toLayer(({ alertId }) => api.ackAlert(alertId));
+  static readonly layer = this.toLayer((alert) => api.ask(cp.studio.acknowledgeAlert, alert));
 }
 
 export class BackupDbCommand extends Command.Service<BackupDbCommand>()("workbench/BackupDb", {
-  success: ApiAckResponseSchema,
+  success: cp.admin.backupDatabase.output,
   error: WorkbenchApiError,
   invalidates: () => [DashboardTag, AuditTag],
 }) {
-  static readonly layer = this.toLayer(api.backupDb);
+  static readonly layer = this.toLayer(() => api.ask(cp.admin.backupDatabase, {}));
 }
 
 export class SaveWorkflowViewCommand extends Command.Service<SaveWorkflowViewCommand>()(
@@ -264,17 +245,17 @@ export class SubmitReviewCommand extends Command.Service<SubmitReviewCommand>()(
 
 /** Puts two results side by side for the reviewer. */
 export class OpenComparisonCommand extends Command.Service<OpenComparisonCommand>()("workbench/OpenComparison", {
-  args: { runId: Schema.String, withRunId: Schema.String },
-  success: Schema.Struct({ comparisonId: Schema.String }),
+  args: cp.comparisons.openComparison.input.fields,
+  success: cp.comparisons.openComparison.output,
   error: WorkbenchApiError,
 }) {
-  static readonly layer = this.toLayer(api.openComparison);
+  static readonly layer = this.toLayer((runs) => api.ask(cp.comparisons.openComparison, runs));
 }
 
 /** Says which of two results is better, and what the reviewer thinks of each. */
 export class AnswerComparisonCommand extends Command.Service<AnswerComparisonCommand>()("workbench/AnswerComparison", {
   args: { comparisonId: Schema.String, better: PreferenceSchema, a: Schema.optional(RemarksSchema), b: Schema.optional(RemarksSchema) },
-  success: ApiAckResponseSchema,
+  success: cp.comparisons.answerComparison.output,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag, RunDetailTag],
 }) {
@@ -295,20 +276,20 @@ export class DecideComparedCommand extends Command.Service<DecideComparedCommand
 
 export class SaveReviewSettingsCommand extends Command.Service<SaveReviewSettingsCommand>()("workbench/SaveReviewSettings", {
   args: { factoryId: Schema.String, settings: ReviewSettingsSchema },
-  success: ApiAckResponseSchema,
+  success: cp.factories.saveReviewSettings.output,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId, settings }) => api.saveReviewSettings(factoryId, settings));
+  static readonly layer = this.toLayer(({ factoryId, settings }) => api.ask(cp.factories.saveReviewSettings, { ...settings, factoryId }));
 }
 
 export class ResetReviewSettingsCommand extends Command.Service<ResetReviewSettingsCommand>()("workbench/ResetReviewSettings", {
-  args: { factoryId: Schema.String },
-  success: ApiAckResponseSchema,
+  args: cp.factories.resetReviewSettings.input.fields,
+  success: cp.factories.resetReviewSettings.output,
   error: WorkbenchApiError,
   invalidates: () => [AnnotateTag],
 }) {
-  static readonly layer = this.toLayer(({ factoryId }) => api.resetReviewSettings(factoryId));
+  static readonly layer = this.toLayer((factory) => api.ask(cp.factories.resetReviewSettings, factory));
 }
 
 export class SampleBanditCommand extends Command.Service<SampleBanditCommand>()("workbench/SampleBandit", {

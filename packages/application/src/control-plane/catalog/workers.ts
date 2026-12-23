@@ -1,18 +1,42 @@
 import { Schema } from "effect";
+import { FactoryRunRowSchema } from "@domains/factory-runs/api";
+import { WorkerSchema } from "@domains/hosts/api";
+import { ClaimSpendLimitsSchema } from "@domains/spend/api";
 import {
   ArtifactSchema,
   AskWaitInputSchema,
+  AskWaitReplySchema,
   FinishRunInputSchema,
+  FinishRunReplySchema,
   FinishStepInputSchema,
+  FinishStepReplySchema,
   LeaveRunInputSchema,
+  LeaveRunReplySchema,
   OpenRunInputSchema,
+  OpenRunSchema,
   StartStepInputSchema,
+  StartStepReplySchema,
   StopStepInputSchema,
+  StopStepReplySchema,
 } from "@factorify/sdk/protocol";
 import { WorkerClaimInputSchema, WorkerCompleteInputSchema, WorkerHeartbeatInputSchema, WorkerRegisterInputSchema, WorkerRenewLeaseInputSchema } from "../schemas";
 import { contract, SPENDS, WRITE } from "./contract";
 
 const WorkerIdInput = Schema.Struct({ workerId: Schema.String });
+
+/** An older control plane says neither what a worker carries nor which runs it holds. */
+const ListedWorkerSchema = Schema.Struct({
+  ...WorkerSchema.fields,
+  load: Schema.optionalKey(WorkerSchema.fields.load),
+  holds: Schema.optionalKey(Schema.Array(Schema.Struct({ runId: Schema.String, title: Schema.String, step: Schema.String }))),
+});
+
+/** An older control plane leaves out what is optional here. */
+const ClaimedRunSchema = Schema.Struct({
+  ...FactoryRunRowSchema.fields,
+  required_capabilities: Schema.optionalKey(FactoryRunRowSchema.fields.required_capabilities),
+  arm_reward: Schema.optionalKey(FactoryRunRowSchema.fields.arm_reward),
+});
 
 const NOT_HELD = { 409: "The worker does not hold this attempt, or its lease has run out" };
 const NOT_HELD_OR_TOO_LARGE = { ...NOT_HELD, 413: "The value is too large to keep: publish a file instead" };
@@ -25,6 +49,7 @@ export const listWorkers = contract({
   alsoFor: "workers",
   http: { method: "GET", path: "/v1/workers" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ workers: Schema.Array(ListedWorkerSchema) }),
 });
 
 export const registerWorker = contract({
@@ -34,6 +59,7 @@ export const registerWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/register" },
   input: WorkerRegisterInputSchema,
+  output: Schema.Struct({ ok: Schema.Literal(true), workerId: Schema.String }),
   effects: WRITE,
 });
 
@@ -44,6 +70,7 @@ export const heartbeatWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/heartbeat" },
   input: Schema.Struct({ ...WorkerHeartbeatInputSchema.fields, ...WorkerIdInput.fields }),
+  output: Schema.Struct({ ok: Schema.Literal(true) }),
   effects: WRITE,
 });
 
@@ -54,6 +81,13 @@ export const renewWorkerLease = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/renew-lease" },
   input: Schema.Struct({ ...WorkerRenewLeaseInputSchema.fields, ...WorkerIdInput.fields }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    renewed: Schema.Boolean,
+    leaseTtlSec: Schema.Finite,
+    leaseExpiresAt: Schema.NullOr(Schema.String),
+    cancelRequested: Schema.Boolean,
+  }),
   effects: WRITE,
 });
 
@@ -64,6 +98,7 @@ export const drainWorker = contract({
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/drain" },
   input: WorkerIdInput,
+  output: Schema.Struct({ ok: Schema.Literal(true), status: Schema.Literal("draining") }),
   effects: WRITE,
 });
 
@@ -74,6 +109,7 @@ export const resumeWorker = contract({
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/workers/:workerId/resume" },
   input: WorkerIdInput,
+  output: Schema.Struct({ ok: Schema.Literal(true), status: WorkerSchema.fields.status }),
   effects: WRITE,
 });
 
@@ -84,6 +120,13 @@ export const deregisterWorker = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/deregister" },
   input: WorkerIdInput,
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    deregistered: Schema.String,
+    releasedRuns: Schema.Finite,
+    deadLetteredRuns: Schema.Finite,
+    cancelledRuns: Schema.Finite,
+  }),
   effects: WRITE,
 });
 
@@ -94,6 +137,11 @@ export const claimRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/claim" },
   input: Schema.Struct({ ...WorkerClaimInputSchema.fields, ...WorkerIdInput.fields }),
+  output: Schema.Struct({
+    job: Schema.NullOr(ClaimedRunSchema),
+    passedOver: Schema.optionalKey(Schema.Array(Schema.String)),
+    spendLimits: Schema.optionalKey(ClaimSpendLimitsSchema),
+  }),
   effects: WRITE,
 });
 
@@ -108,6 +156,7 @@ export const completeStage = contract({
     otherStatuses: NOT_HELD,
   },
   input: Schema.Struct({ ...WorkerCompleteInputSchema.fields, ...WorkerIdInput.fields }),
+  output: Schema.Struct({ ok: Schema.Literal(true), status: Schema.String, andonTriggered: Schema.Boolean }),
   effects: WRITE,
 });
 
@@ -117,6 +166,7 @@ export const openRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/open-run", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...OpenRunInputSchema.fields, ...WorkerIdInput.fields }),
+  output: OpenRunSchema,
   effects: WRITE,
 });
 
@@ -126,6 +176,7 @@ export const startStep = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/start-step", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...StartStepInputSchema.fields, ...WorkerIdInput.fields }),
+  output: StartStepReplySchema,
   effects: WRITE,
 });
 
@@ -135,6 +186,7 @@ export const finishStep = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/finish-step", otherStatuses: NOT_HELD_OR_TOO_LARGE },
   input: Schema.Struct({ ...FinishStepInputSchema.fields, ...WorkerIdInput.fields }),
+  output: FinishStepReplySchema,
   effects: WRITE,
 });
 
@@ -144,6 +196,7 @@ export const stopStep = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/stop-step", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...StopStepInputSchema.fields, ...WorkerIdInput.fields }),
+  output: StopStepReplySchema,
   effects: WRITE,
 });
 
@@ -153,6 +206,7 @@ export const recordFile = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/record-file", otherStatuses: NOT_HELD },
   input: Schema.Struct({ runId: Schema.String, attempt: Schema.Number, ...ArtifactSchema.fields, ...WorkerIdInput.fields }),
+  output: Schema.Struct({ ok: Schema.Literal(true) }),
   effects: WRITE,
 });
 
@@ -162,6 +216,7 @@ export const askWait = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/ask-wait", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...AskWaitInputSchema.fields, ...WorkerIdInput.fields }),
+  output: AskWaitReplySchema,
   effects: SPENDS,
 });
 
@@ -171,6 +226,7 @@ export const leaveRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/leave-run", otherStatuses: NOT_HELD },
   input: Schema.Struct({ ...LeaveRunInputSchema.fields, ...WorkerIdInput.fields }),
+  output: LeaveRunReplySchema,
   effects: WRITE,
 });
 
@@ -180,6 +236,7 @@ export const finishRun = contract({
   auth: "worker-bearer",
   http: { method: "POST", path: "/v1/workers/:workerId/finish-run", otherStatuses: NOT_HELD_OR_TOO_LARGE },
   input: Schema.Struct({ ...FinishRunInputSchema.fields, ...WorkerIdInput.fields }),
+  output: FinishRunReplySchema,
   effects: WRITE,
 });
 

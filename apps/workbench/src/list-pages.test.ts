@@ -1,11 +1,11 @@
 /** The pages that list things: what a row says, and that search, order and page live in the address. */
 import { describe, expect, it } from "vitest";
-import type { Contest } from "@factorify/sdk/protocol";
+import type { Annotation, Contest } from "@factorify/sdk/protocol";
 import { Command } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { WorkbenchApiError } from "./domain/errors";
-import type { AnnotationsPageData, AuditRow, BanditsPageData, FactoryEventRow, SessionRow } from "./domain/types";
+import type { AuditRow, BanditsPageData, FactoryEventRow, SessionRow } from "./domain/types";
 import { AnnotationsPage } from "./pages/annotations-page";
 import { BanditsPage } from "./pages/bandits-page";
 import { AuditPage, EventsPage, SessionsPage } from "./pages/ops-pages";
@@ -14,7 +14,7 @@ import { WorkflowsPage } from "./pages/workflows-page";
 import { PushCsvCommand, RefreshTagsCommand, SampleBanditCommand } from "./queries";
 import { navigatePush, navigateReplace, openComparisonPage, WorkbenchRoute } from "./routes";
 import { anyAnswer, button, choice } from "./testing";
-import { armRow, factoryRow, runRow } from "./testing/fixtures";
+import { armRow, factoryRow, nobodySaidAnything, runRow } from "./testing/fixtures";
 
 const { inside, tag, text } = Locator;
 const { placeholder } = HtmlLocator;
@@ -74,7 +74,7 @@ describe("the queue", () => {
   });
 
   describe("take a batch", () => {
-    const pushed = (factoryId: string) => PushCsvCommand.make({ queueId: "default", factoryId, csvText: "title\nOne" }).pipe(anyAnswer);
+    const pushed = (factoryId: string) => PushCsvCommand.make({ queueId: "default", factoryId, csv: "title\nOne" }).pipe(anyAnswer);
     const typed = (props: Partial<typeof later> = {}) => open(props).click(button("Bulk CSV Push")).type(tag("textarea"), "title\nOne");
 
     it("for the factory that is picked", () => {
@@ -121,12 +121,12 @@ describe("the workflows", () => {
 });
 
 describe("what people said about runs", () => {
-  const said = (id: string, over: Partial<AnnotationsPageData["annotations"][number]>): AnnotationsPageData["annotations"][number] => ({
+  const said = (id: string, over: Partial<Annotation>): Annotation => ({
     id, runId: "run_1", runTitle: "Tides", factoryId: "articles", verdict: "good", reviewer: "operator", note: null, tags: [], review: null, comparison: null, data: {},
     judgePassed: null, createdAt: "2026-12-21T07:00:00Z", ...over,
   });
-  const page = (annotations: AnnotationsPageData["annotations"]): AnnotationsPageData => ({
-    annotations, total: 40, hasMore: true, nextCursor: "c2", alignment: { totalPairs: 8, agreementRate: 0.75 },
+  const page = (annotations: ReadonlyArray<Annotation>) => ({
+    annotations, total: 40, hasMore: true, nextCursor: "c2", alignment: { ...nobodySaidAnything.alignment, totalPairs: 8, agreementRate: 0.75 },
   });
   const article = said("a1", { note: "Clear", tags: ["great"], data: { clarity: 4, faults: ["filler"] }, judgePassed: false });
   const clip = said("a2", { runId: "run_2", runTitle: "Moons", factoryId: "clips", verdict: "rewind", review: "cut", data: { likeness: 2 }, judgePassed: true });
@@ -207,7 +207,7 @@ describe("the logs", () => {
     id, actor: "operator", action: "queue.pause", resource_type: "queue", resource_id: "default", detail_json: "{}", created_at: "2026-12-21T07:00:00Z", ...over,
   });
   const more = { nextCursor: "c2", hasMore: true };
-  const events = { events: [event("e1", {}), event("e2", { event_type: "worker.online", actor: "studio", run_id: null })], ...more };
+  const events = { events: [event("e1", {}), event("e2", { event_type: "worker.online", actor: "studio", run_id: null })], ...more, countsByType: [] };
   const audits = { items: [audit("a1", {}), audit("a2", { action: "run.create", resource_type: "run", resource_id: "run_1" })], ...more };
   const at = { q: "RUN", cursor: "c1" };
 
@@ -264,7 +264,7 @@ describe("the arms", () => {
     arms: [armRow(), armRow({ id: "arm-2", slug: "warm", role: "explore", reward_sum: 3 })],
     gepa: { enabled: false, howToEnable: null, factories: [] },
   };
-  const said = { annotations: [], total: 8, hasMore: false, nextCursor: null, alignment: { cohensKappa: 0.61, totalPairs: 8, agreementRate: 0.75 } };
+  const said = { ...nobodySaidAnything, total: 8, alignment: { ...nobodySaidAnything.alignment, cohensKappa: 0.61, totalPairs: 8, agreementRate: 0.75 } };
   const open = (props: { readonly factory?: string | undefined; readonly q?: string; readonly page?: string } = {}) =>
     HtmlScene.start(BanditsPage, { factory: "articles", ...props }).loaded("data", data).loaded("factories", factories).loaded("annotations", said).loaded("providers", []);
 

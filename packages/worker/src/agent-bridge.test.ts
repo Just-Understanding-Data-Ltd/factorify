@@ -8,7 +8,7 @@ import { Effect, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AgentTurnOutcome, runAgentTurn } from "./agent-bridge";
 import { makeControlPlaneClient } from "./client";
-import { fakeProgram } from "./test-support";
+import { claimedRun, fakeProgram } from "./test-support";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,7 +74,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
     return delay > 0 ? new Promise<Response>((resolve) => setTimeout(() => resolve(record()), delay)) : Promise.resolve(record());
   });
   const client = makeControlPlaneClient({ baseUrl: "http://cp.test", bearerToken: "t", workerId: "w1" });
-  const run = { id: "run_fake", factory_id: "f", queue_id: "default", arm_id: "default", title: "t", current_stage: "build", manifest_json: "{}", attempts: 1 };
+  const run = { ...claimedRun("run_fake"), current_stage: "build", attempts: 1 };
   /** Answer the message that waits in the conversation. */
   const answer = ({ timeoutMs = 180_000, ...options }: { readonly signal?: AbortSignal; readonly spendLimits?: ClaimSpendLimits; readonly timeoutMs?: number } = {}): Promise<AgentTurnOutcome> =>
     Effect.runPromise(

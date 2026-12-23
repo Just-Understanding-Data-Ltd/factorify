@@ -1,7 +1,7 @@
 /** `factorify update` on this machine: the checkout and the services that run from it, brought to another version. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { counted, listed } from "@factorify/application/control-plane/schemas";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result } from "effect";
 import type { CommandLine } from "../flags";
 import { buildPage, installPackages, moveTo, tablesAt, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
@@ -30,11 +30,9 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
   }
 });
 
-const Copy = Schema.Struct({ localPath: Schema.optionalKey(Schema.NullOr(Schema.String)), r2Key: Schema.optionalKey(Schema.NullOr(Schema.String)) });
-
 /** Has a control plane copy its database, and answers where the copy is. */
 const copyDatabase = ({ plane }: Running) =>
-  Effect.map(plane.ask(cp.admin.backupDatabase, {}, Copy), ({ value: { localPath, r2Key } }) => localPath ?? r2Key ?? "the control plane's backups");
+  Effect.map(plane.ask(cp.admin.backupDatabase, {}), ({ value: { localPath, r2Key } }) => localPath ?? r2Key ?? "the control plane's backups");
 
 /** Restarts these services: control planes first, as the workers ask them for work, and then all others at once. */
 const restartAll = Effect.fnUntraced(function* (parts: ReadonlyArray<Part>, { machine, print }: CommandContext, isBack: (part: Part) => void) {

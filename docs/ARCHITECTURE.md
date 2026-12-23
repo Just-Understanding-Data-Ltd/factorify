@@ -43,7 +43,9 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 
 ## One operation, every surface
 
-A use case is a contract (its name, input, output, who may call it, whether it changes, removes or spends anything, its HTTP route and what a caller has to know) and a function. The contracts are the *catalog*, which is safe to load in a browser. From it come the HTTP routes, the MCP tools, `factorify cp <name>`, the typed client the workbench and CLI use, and the [API reference](WORKER-API.md). Adding an operation means adding one use case, and nothing about it is written anywhere else but an example answer in `apps/control-plane/src/api-docs-responses.ts`.
+A use case is a contract (its name, input, output, who may call it, whether it changes, removes or spends anything, its HTTP route and what a caller has to know) and a function. The contracts are the *catalog*, which is safe to load in a browser. From it come the HTTP routes, the MCP tools, `factorify cp <name>`, the typed client the workbench and CLI use, and the [API reference](WORKER-API.md). Adding an operation means adding one use case, and nothing about it is written anywhere else.
+
+The contract declares the answer as well as the input. The type of what the function returns has to fit it, only declared fields leave the control plane, and an answer that is not as declared fails with an error that names the operation and the field. Clients call `ask` with a contract, and get its answer decoded and typed. Not every area declares its answers yet: `catalog.test.ts` counts the operations that do not, and those have an example answer in `apps/control-plane/src/api-docs-responses.ts` instead.
 
 Most use cases call one or two domains and are written in one place, in `use-cases/`. What several of them share, or what one transaction does to several domains, is in a module beside that folder, in `packages/application/src/control-plane`:
 

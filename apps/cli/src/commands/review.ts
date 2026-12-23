@@ -1,6 +1,6 @@
 /** `factorify review`, and the decisions that answer it: `approve`, `reject` and `send-back`. */
 import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { counted, duration, listed, type WaitingReview, WaitingReviewsSchema } from "@factorify/application/control-plane/schemas";
+import { counted, duration, listed, type WaitingReview } from "@factorify/application/control-plane/schemas";
 import { Clock, Effect, Schema } from "effect";
 import { type Command, misuse, printed, refuse } from "./command";
 import { doing, findRun, isOver, nameOf } from "./runs";
@@ -26,7 +26,7 @@ export const review: Command = {
   takes: { words: [0, 0], values: ["factory"], switches: ["json"] },
   run: Effect.fnUntraced(function* ({ values, switches }, { plane }) {
     const factoryId = values.get("factory");
-    const { text, value } = yield* plane.ask(cp.runs.listWaitingReviews, factoryId === undefined ? {} : { factoryId }, WaitingReviewsSchema);
+    const { text, value } = yield* plane.ask(cp.runs.listWaitingReviews, factoryId === undefined ? {} : { factoryId });
     if (switches.has("json")) return printed(text);
     const { reviews } = value;
     if (reviews.length === 0) return printed(`Nothing${factoryId === undefined ? "" : ` of "${factoryId}"`} waits for a person.`);
@@ -66,7 +66,7 @@ const decision = (verb: "approve" | "reject" | "send-back", does: string, more: 
     if (verb === "send-back" && note === undefined) return yield* misuse("Say what to change with --note: the step it goes back to is told.");
     const { value } = yield* findRun(plane, typed);
     const { run, findings } = value;
-    const waiting = yield* plane.ask(cp.runs.listWaitingReviews, { factoryId: run.factoryId }, WaitingReviewsSchema);
+    const waiting = yield* plane.ask(cp.runs.listWaitingReviews, { factoryId: run.factoryId });
     const reviews = waiting.value.reviews.filter(({ runId }) => runId === run.id);
     if (reviews.length === 0) {
       const does = [...(isOver(run) ? [] : [doing(run)]), ...findings.map((finding) => finding.text)].join(" ");
@@ -79,7 +79,7 @@ const decision = (verb: "approve" | "reject" | "send-back", does: string, more: 
       if (target === null) return yield* refuse(`Name the step it goes back to with --to: ${steps.join(", ")}.`);
       if (to !== undefined && !steps.includes(to)) return yield* refuse(`It cannot go back to "${to}". It may go back to: ${steps.join(", ")}.`);
     }
-    const { text } = yield* plane.ask(
+    const { text } = yield* plane.askAs(
       cp.approvals.resolveApproval,
       {
         approvalId,

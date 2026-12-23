@@ -17,7 +17,7 @@ const RunsPage = Schema.Struct({
 
 /** The one run with this id, or whose id begins with it, and where it is. */
 export const findRun = Effect.fnUntraced(function* (plane: ControlPlane, typed: string) {
-  const diagnose = (runId: string) => plane.ask(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema);
+  const diagnose = (runId: string) => plane.askAs(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema);
   const whole = yield* diagnose(typed).pipe(
     Effect.map(Option.some),
     Effect.catchIf(({ code }) => code === "not_found", () => Effect.succeedNone),
@@ -26,7 +26,7 @@ export const findRun = Effect.fnUntraced(function* (plane: ControlPlane, typed: 
   const found: Array<typeof RunsPage.Type["runs"][number]> = [];
   let cursor: string | null | undefined;
   while (cursor !== null && found.length <= SHOWN) {
-    const { value } = yield* plane.ask(cp.runTelemetry.listRuns, { search: typed, limit: "200", ...(cursor ? { cursor } : {}) }, RunsPage);
+    const { value } = yield* plane.askAs(cp.runTelemetry.listRuns, { search: typed, limit: "200", ...(cursor ? { cursor } : {}) }, RunsPage);
     // The search looks at titles and steps too.
     found.push(...value.runs.filter(({ id }) => id.startsWith(typed)));
     cursor = value.nextCursor;

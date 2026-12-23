@@ -106,7 +106,7 @@ export const QueuePage = Html.component({
         const factory = chosenFactory($.model.csvFactoryId || $.props.factory, lastLoaded($.queries.factories) ?? []);
         if (!factory) return $;
         return $.evolve({ pushing: true }).run(
-          PushCsvCommand.make({ queueId: "default", factoryId: factory.id, csvText: $.model.csvDraft }).pipe(
+          PushCsvCommand.make({ queueId: "default", factoryId: factory.id, csv: $.model.csvDraft }).pipe(
             ends(() => QueueMsg.ActionSucceeded({ message: "CSV batch pushed to default queue" })),
           ),
         );

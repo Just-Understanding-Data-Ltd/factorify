@@ -1,37 +1,14 @@
 /** `factorify status`: the control plane, each machine with its version, and the queues. */
-import { controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
 import { ago, BUILD_PAGE, listed, workerName } from "@factorify/application/control-plane/schemas";
 import { Clock, Effect, Option, Schema } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { type Command, printed } from "./command";
 import { table } from "./table";
 
-/** An older control plane says neither. */
-const Health = Schema.Struct({ version: Schema.optionalKey(Schema.String), pageBuilt: Schema.optionalKey(Schema.Boolean) });
-
-const Worker = Schema.Struct({
-  worker_id: Schema.String,
-  host_slug: Schema.String,
-  status: Schema.String,
-  version: Schema.NullOr(Schema.String),
-  in_flight: Schema.Number,
-  max_concurrency: Schema.Number,
-  workflows_json: Schema.String,
-  last_heartbeat_at: Schema.String,
-});
-
-const Queue = Schema.Struct({
-  id: Schema.String,
-  status: Schema.String,
-  running: Schema.Number,
-  queued: Schema.optionalKey(Schema.Number),
-  limit: Schema.Number,
-  max_concurrency: Schema.Number,
-});
-
 const decodeNames = Schema.decodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
-const workerRow = (worker: typeof Worker.Type, version: string | undefined, now: number): ReadonlyArray<string> => {
+const workerRow = (worker: AnswerOf<typeof cp.workers.listWorkers>["workers"][number], version: string | undefined, now: number): ReadonlyArray<string> => {
   const theirs = worker.version ?? "unknown version";
   const differs = version !== undefined && worker.version !== version;
   const workflows = Option.getOrElse(decodeNames(worker.workflows_json), () => []);
@@ -44,7 +21,7 @@ const workerRow = (worker: typeof Worker.Type, version: string | undefined, now:
   ];
 };
 
-const queueRow = ({ id, status, running, queued, limit, max_concurrency }: typeof Queue.Type): ReadonlyArray<string> => [
+const queueRow = ({ id, status, running, queued, limit, max_concurrency }: AnswerOf<typeof cp.queues.listQueues>["queues"][number]): ReadonlyArray<string> => [
   id,
   status,
   `${running} of ${limit} running${limit < max_concurrency ? `, lowered from ${max_concurrency}` : ""}`,
@@ -53,8 +30,8 @@ const queueRow = ({ id, status, running, queued, limit, max_concurrency }: typeo
 
 /** A control plane and its workers, each with its machine and its version, as lines. */
 export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
-  const { version, pageBuilt } = (yield* plane.ask(cp.admin.checkHealth, {}, Health)).value;
-  const { workers } = (yield* plane.ask(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Worker) }))).value;
+  const { version, pageBuilt } = (yield* plane.ask(cp.admin.checkHealth, {})).value;
+  const { workers } = (yield* plane.ask(cp.workers.listWorkers, {})).value;
   const now = yield* Clock.currentTimeMillis;
   const page = pageBuilt === undefined ? "" : pageBuilt ? " The workbench's page is built." : ` The workbench's page is not built: ${BUILD_PAGE}`;
   return [
@@ -86,7 +63,7 @@ export const status: Command = {
       return printed(answers.map(({ line }) => line).join("\n"), answers.every(({ ok }) => ok) ? 0 : 1);
     }
     const fleet = yield* describeFleet(plane);
-    const { queues } = (yield* plane.ask(cp.queues.listQueues, {}, Schema.Struct({ queues: Schema.Array(Queue) }))).value;
+    const { queues } = (yield* plane.ask(cp.queues.listQueues, {})).value;
     return printed([...fleet, "", "Queues", ...table(queues.map(queueRow))].join("\n"));
   }),
 };

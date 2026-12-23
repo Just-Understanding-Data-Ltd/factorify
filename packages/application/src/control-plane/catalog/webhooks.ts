@@ -1,5 +1,12 @@
 import { Schema } from "effect";
-import { WebhookCreateInputSchema, type WebhookDeliveryStatus, WebhookUpdateInputSchema } from "@domains/factories/api";
+import {
+  WebhookCreateInputSchema,
+  WebhookDeliveryOutcomeSchema,
+  WebhookDeliverySchema,
+  type WebhookDeliveryStatus,
+  WebhookTriggerViewSchema,
+  WebhookUpdateInputSchema,
+} from "@domains/factories/api";
 import { contract, DELETE, SPENDS, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 const TriggerIdInput = Schema.Struct({ triggerId: Schema.String });
@@ -20,6 +27,7 @@ export const listWebhooks = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/webhooks" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ triggers: Schema.Array(WebhookTriggerViewSchema) }),
 });
 
 export const createWebhook = contract({
@@ -28,6 +36,7 @@ export const createWebhook = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/webhooks", successStatus: 201 },
   input: WebhookCreateInputSchema,
+  output: Schema.Struct({ trigger: WebhookTriggerViewSchema, signingSecretOnce: Schema.String }),
   effects: WRITE,
 });
 
@@ -49,6 +58,8 @@ export const ingestWebhook = contract({
     rawBody: Schema.String,
     headers: Schema.Record(Schema.String, Schema.String),
   }),
+  /** `ok` is absent when the delivery was refused. */
+  output: Schema.Struct({ ok: Schema.optionalKey(Schema.Literal(true)), ...WebhookDeliveryOutcomeSchema.fields }),
   effects: SPENDS,
 });
 
@@ -58,6 +69,7 @@ export const testWebhook = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/webhooks/:triggerId/test", rawBodyField: "rawBody" },
   input: Schema.Struct({ ...TriggerIdInput.fields, rawBody: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Literal(true), ...WebhookDeliveryOutcomeSchema.fields }),
   effects: SPENDS,
 });
 
@@ -67,6 +79,7 @@ export const listWebhookDeliveries = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/webhooks/:triggerId/deliveries" },
   input: TriggerIdInput,
+  output: Schema.Struct({ deliveries: Schema.Array(WebhookDeliverySchema) }),
 });
 
 export const updateWebhook = contract({
@@ -75,6 +88,7 @@ export const updateWebhook = contract({
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/webhooks/:triggerId" },
   input: Schema.Struct({ ...TriggerIdInput.fields, ...WebhookUpdateInputSchema.fields }),
+  output: Schema.Struct({ trigger: WebhookTriggerViewSchema }),
   effects: WRITE_IDEMPOTENT,
 });
 
@@ -84,6 +98,7 @@ export const deleteWebhook = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/webhooks/:triggerId" },
   input: TriggerIdInput,
+  output: Schema.Struct({ ok: Schema.Literal(true) }),
   effects: DELETE,
 });
 

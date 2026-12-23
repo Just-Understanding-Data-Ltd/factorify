@@ -26,6 +26,7 @@ export {
   type WorkerResource,
 } from "@domains/hosts/api";
 export type { WorkerOAuthReport } from "@domains/agents";
+export type { ClaimSpendLimits } from "@domains/spend/api";
 export {
   buildR2SignedRequest,
   type FactoryEventPayloadValue,
@@ -41,8 +42,6 @@ export {
 export {
   abortedAttemptReport,
   type AttemptAbortReason,
-  type ClaimSpendLimits,
-  ClaimSpendLimitsSchema,
   isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,

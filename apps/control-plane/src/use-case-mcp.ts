@@ -30,13 +30,14 @@ const HOP_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "c
 
 const decodeJsonObjectText = Schema.decodeOption(Schema.fromJsonString(Schema.JsonObject));
 
-/** A tool result carrying the JSON body and status the HTTP route would answer with. */
+/** A tool result carrying the JSON body and status the HTTP route would answer with. A client holds structured content to the tool's output schema, so a failure is text alone. */
 const toolResult = (httpStatus: number, body: object): CallToolResult => {
   const text = JSON.stringify(body);
+  const isError = httpStatus >= 400;
   return {
     content: [{ type: "text", text }],
-    ...Option.match(decodeJsonObjectText(text), { onNone: () => ({}), onSome: (json) => ({ structuredContent: json }) }),
-    isError: httpStatus >= 400,
+    ...(isError ? {} : Option.match(decodeJsonObjectText(text), { onNone: () => ({}), onSome: (json) => ({ structuredContent: json }) })),
+    isError,
     _meta: { httpStatus },
   };
 };
@@ -95,11 +96,12 @@ export const makeUseCaseMcp = (
   const serve = async (ctx: HttpCtx): Promise<void> => {
     const server = new Server({ name: "factorify-control-plane", version: "0.1.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: tools.map(({ name, title, description, inputSchema, annotations }) => ({
+      tools: tools.map(({ name, title, description, inputSchema, outputSchema, annotations }) => ({
         name,
         title,
         description,
         inputSchema,
+        ...(outputSchema === undefined ? {} : { outputSchema }),
         annotations,
       })),
     }));

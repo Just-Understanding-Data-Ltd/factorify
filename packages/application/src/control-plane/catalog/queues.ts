@@ -1,8 +1,18 @@
+import { QueueSchema } from "@domains/queues/api";
 import { Schema } from "effect";
 import { QueueCreateInputSchema, QueuePushBodySchema, TopicProposalInputSchema } from "../schemas";
 import { contract, QueryText, SPENDS, WRITE } from "./contract";
 
 const QueueIdInput = Schema.Struct({ queueId: Schema.String });
+const QueueStatusChanged = Schema.Struct({ ok: Schema.Literal(true), queueId: Schema.String, status: Schema.Literals(["active", "paused", "draining"]) });
+const RunsPushed = Schema.Struct({
+  ok: Schema.Literal(true),
+  /** The ids of the new runs. */
+  enqueued: Schema.Array(Schema.String),
+  skippedDuplicates: Schema.Finite,
+  /** The existing run each skipped item matched, in item order. */
+  duplicateRunIds: Schema.Array(Schema.String),
+});
 
 export const listQueues = contract({
   id: "queues.list",
@@ -11,6 +21,19 @@ export const listQueues = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/queues" },
   input: Schema.Struct({}),
+  output: Schema.Struct({
+    queues: Schema.Array(
+      Schema.Struct({
+        ...QueueSchema.fields,
+        running: Schema.Finite,
+        /** Absent from an older control plane. */
+        queued: Schema.optionalKey(Schema.Finite),
+        adapting: Schema.Boolean,
+        /** How many may run at once now: `max_concurrency`, or less while the limit adapts or the same failure keeps coming back. */
+        limit: Schema.Finite,
+      }),
+    ),
+  }),
 });
 
 export const createQueue = contract({
@@ -20,6 +43,13 @@ export const createQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues", successStatus: 201 },
   input: QueueCreateInputSchema,
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    queue: QueueSchema,
+    configSynced: Schema.Literal(true),
+    /** The file it was written to. */
+    configPath: Schema.String,
+  }),
   effects: WRITE,
 });
 
@@ -34,6 +64,7 @@ export const pushToQueue = contract({
     otherStatuses: { 409: "A `runId` exists already with another factory, input or arm. Nothing was queued" },
   },
   input: Schema.Struct({ ...QueuePushBodySchema.fields, ...QueueIdInput.fields }),
+  output: RunsPushed,
   effects: SPENDS,
 });
 
@@ -49,6 +80,7 @@ export const pushCsvToQueue = contract({
     factoryId: Schema.String.annotate({ description: "The factory to make runs of." }),
     armId: QueryText("The arm the runs use. By default one is chosen for each run."),
   }),
+  output: RunsPushed,
   effects: SPENDS,
 });
 
@@ -59,6 +91,19 @@ export const proposeTopics = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/propose-topics" },
   input: Schema.Struct({ ...TopicProposalInputSchema.fields, ...QueueIdInput.fields }),
+  output: Schema.Struct({
+    ok: Schema.Literal(true),
+    queueId: Schema.String,
+    accepted: Schema.Array(Schema.Struct({ runId: Schema.String, title: Schema.String, topicHash: Schema.String })),
+    rejected: Schema.Array(
+      Schema.Struct({
+        title: Schema.String,
+        reason: Schema.Literals(["duplicate_existing", "duplicate_in_batch"]),
+        /** The run that has it, unless it is in the same list twice. */
+        existingRunId: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  }),
   effects: SPENDS,
 });
 
@@ -68,6 +113,7 @@ export const pauseQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/pause" },
   input: QueueIdInput,
+  output: QueueStatusChanged,
   effects: WRITE,
 });
 
@@ -77,6 +123,7 @@ export const resumeQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/resume" },
   input: QueueIdInput,
+  output: QueueStatusChanged,
   effects: WRITE,
 });
 
@@ -86,6 +133,7 @@ export const drainQueue = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/queues/:queueId/drain" },
   input: QueueIdInput,
+  output: QueueStatusChanged,
   effects: WRITE,
 });
 

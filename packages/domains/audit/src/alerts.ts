@@ -6,9 +6,8 @@
 import { and, desc, eq, gt } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { newId, sqliteAttempt, type ControlPlaneSqlite } from "@factorify/runtime";
+import type { Alert } from "./api";
 import { alerts } from "./schema";
-
-export type Alert = typeof alerts.$inferSelect;
 
 export interface AlertRaise {
   readonly dedupeKey: string;

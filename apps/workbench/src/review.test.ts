@@ -129,13 +129,14 @@ describe("the settings of a factory's page", () => {
   const goesOn = Locator.make("whether it goes on by itself", (root) => Locator.all(root, Locator.attr("type", "checkbox")).slice(1, 2));
 
   it("are saved as they were changed, and the form closes", () => {
+    const changed = { factoryId: "films", settings: { mode: "blind-comparison", quickTags: ["too long", "great hook"], autoPlay: true, autoAdvance: false } } as const;
     open()
       .change(choice("blind-comparison"), "blind-comparison")
       .click(goesOn)
       .type(tags, " too long, great hook,, too long ")
       .click(button("Save"))
-      .expectHas(SaveReviewSettingsCommand.make({ factoryId: "films", settings: { mode: "blind-comparison", quickTags: ["too long", "great hook"], autoPlay: true, autoAdvance: false } }).pipe(anyAnswer))
-      .resolve(SaveReviewSettingsCommand, { ok: true })
+      .expectHas(SaveReviewSettingsCommand.make(changed).pipe(anyAnswer))
+      .resolve(SaveReviewSettingsCommand, { ok: true, ...changed })
       .emitted(ReviewSettingsFormEvents.Closed());
   });
 

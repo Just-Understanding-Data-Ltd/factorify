@@ -1,4 +1,6 @@
 import { Schema } from "effect";
+import { ReviewSubjectSchema } from "@factorify/sdk/protocol";
+import { WaitingReviewsSchema } from "../schemas-diagnosis";
 import {
   ChildWorkflowSpawnInputSchema,
   RunControlInputSchema,
@@ -43,6 +45,7 @@ export const reviewRun = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/runs/:runId/review" },
   input: RunIdInput,
+  output: Schema.toType(ReviewSubjectSchema),
 });
 
 export const diagnoseRun = contract({
@@ -59,6 +62,7 @@ export const listWaitingReviews = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/reviews" },
   input: Schema.Struct({ factoryId: QueryText("Only the runs of this factory.") }),
+  output: WaitingReviewsSchema,
 });
 
 export const spawnChildRun = contract({

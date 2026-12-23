@@ -6,7 +6,6 @@ import { Locator, Story } from "effect/ui/testing";
 import type { BenchmarkComparisonMatrix } from "@factorify/application/control-plane/schemas";
 import { toast, ToastProvider } from "./components/ui/sonner";
 import { WorkbenchApiError } from "./domain/errors";
-import type { WorkerLoad } from "./domain/rows";
 import type { BanditsPageData, DashboardSnapshotData, WebhookTriggerView, WorkerRow, WorkflowScheduleRow } from "./domain/types";
 import { BenchmarksPage } from "./pages/benchmarks-page";
 import { DashboardPage } from "./pages/dashboard-page";
@@ -76,7 +75,7 @@ describe("the schedules", () => {
     const first = (name: string) => Locator.make(`the first ${name}`, (root) => Locator.all(root, button(name)).slice(0, 1));
     const skipped = '"Daily" skipped: its previous runs are still active';
     open().expect(text("arm: warm")).toExist().click(first("Trigger Now")).expectHas(triggered)
-      .resolve(TriggerScheduleCommand, { outcome: "skipped", createdRunIds: [] })
+      .resolve(TriggerScheduleCommand, { ok: true, scheduleId: "sch-1", scheduleName: "Daily", factoryId: "articles", queueId: "default", outcome: "skipped", createdRunIds: [], nextRunAt: at })
       .sent(ToastProvider, toast.warning({ id: `sched-${skipped}`, title: skipped }));
     open().click(button("Pause")).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-1", status: "paused" }).pipe(anyAnswer));
     open().click(button("Resume")).expectHas(UpdateScheduleCommand.make({ scheduleId: "sch-2", status: "active" }).pipe(anyAnswer));
@@ -133,21 +132,21 @@ describe("the schedules", () => {
 describe("the signed webhooks", () => {
   const webhook: WebhookTriggerView = {
     id: "wh-1", name: "CMS", factoryId: "articles", queueId: "default", armId: "auto", secretHint: "..ab", signatureHeader: "X-Signature", idempotencyHeader: "X-Id",
-    filterRules: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: null, ingestPath: "/v1/hooks/wh-1", createdAt: at, updatedAt: at,
+    filterRules: [], payloadMap: [], enabled: true, totalDeliveries: 4, matchedDeliveries: 2, lastDeliveryAt: null, ingestPath: "/v1/hooks/wh-1", createdAt: at, updatedAt: at,
   };
   const open = () => HtmlScene.start(WebhooksSection, {}).loaded("webhooks", [webhook]).loaded("factories", factories);
 
   it("are tested, paused and deleted", () => {
-    open().expect(text("deliveries: 2/4")).toExist().click(button("Test")).expectHas(TestWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
-    open().click(button("Pause")).expectHas(ToggleWebhookCommand.make({ id: "wh-1", enabled: false }).pipe(anyAnswer));
-    open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ id: "wh-1" }).pipe(anyAnswer));
+    open().expect(text("deliveries: 2/4")).toExist().click(button("Test")).expectHas(TestWebhookCommand.make({ triggerId: "wh-1" }).pipe(anyAnswer));
+    open().click(button("Pause")).expectHas(ToggleWebhookCommand.make({ triggerId: "wh-1", enabled: false }).pipe(anyAnswer));
+    open().click(button("Delete webhook")).expectHas(DeleteWebhookCommand.make({ triggerId: "wh-1" }).pipe(anyAnswer));
   });
 
   it("say how a test went, and warn when it queued nothing", () => {
     const tested = () => open().click(button("Test"));
     tested().resolve(TestWebhookCommand, { ok: true, status: "enqueued", detail: "Enqueued run r1" })
       .sent(ToastProvider, toast.success({ id: "wh-Enqueued run r1", title: "Enqueued run r1" }));
-    tested().resolve(TestWebhookCommand, { ok: false, status: "disabled", detail: "Webhook trigger is paused" })
+    tested().resolve(TestWebhookCommand, { ok: true, status: "disabled", detail: "Webhook trigger is paused" })
       .sent(ToastProvider, toast.warning({ id: "wh-Webhook trigger is paused", title: "Webhook trigger is paused" }));
   });
 
@@ -295,19 +294,22 @@ describe("the benchmarks", () => {
 describe("the dashboard", () => {
   const queue = {
     id: "default", kind: "intake", status: "active", min_concurrency: 1, max_concurrency: 4, cwnd: 2, ssthresh: 3,
-    consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, updated_at: at, running: 1, limit: 4, adapting: false, last_signal: null,
+    rtt_ewma_ms: null, consecutive_failures: 0, last_failure_sig: null, spend_cap_millicents: null, healthy_streak: 0, shrunk_at: null, updated_at: at, running: 1, limit: 4, adapting: false, last_signal: null,
   };
   const snapshot: DashboardSnapshotData = {
     queues: [queue, { ...queue, id: "gpu", status: "paused" }],
     workers: [worker("studio-1"), worker("studio-2", { status: "draining" })],
     factories: [],
-    alerts: [{ id: "alert-1", kind: "budget", severity: "high", title: "Over budget", detail: "Stop", from_address: "", acknowledged: 0, created_at: at }],
-    approvals: [],
+    alerts: [{ id: "alert-1", dedupe_key: "budget", kind: "budget", severity: "high", title: "Over budget", detail: "Stop", from_address: "", acknowledged: 0, created_at: at }],
     recentRuns: [runRow({ title: "Tides" })],
-    totalRuns: 42,
-    analytics: { scoreBuckets: [{ bucket: "0-50", count: 1 }, { bucket: "50-100", cnt: 4 }], hourlyThroughput: [] },
-    runtime: null,
-    config: { alerts: { andonConsecutiveFailures: 3 }, spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000 } },
+    analytics: { bucketCounts: { all: 42, "human-approval": 7 }, scoreBuckets: [{ bucket: "<70", cnt: 1 }, { bucket: "70-79", cnt: 4 }], hourlyThroughput: [] },
+    runtime: {
+      uptimeSec: 60, totalRequests: 9, error4xxCount: 0, error5xxCount: 2, p50LatencyMs: 1, p95LatencyMs: 4.2, p99LatencyMs: 9, rssMb: 60, heapUsedMb: 30, sqliteDbBytes: 1, sqliteWalBytes: 1, sseSubscribers: 1,
+    },
+    config: {
+      alerts: { fromAddress: "", toAddress: "", dedupeCooldownMinutes: 30, andonConsecutiveFailures: 3 },
+      spend: { enforced: true, perRunMaxMillicents: null, dailyUtcMaxMillicents: 500_000, allowedBilledProviders: [] },
+    },
     configWarnings: [],
     version: "0.1.0+154221e",
     spendTodayMillicents: 100_000,
@@ -315,7 +317,7 @@ describe("the dashboard", () => {
   const open = () => HtmlScene.start(DashboardPage, {}).loaded("snapshot", snapshot);
 
   it("counts runs, workers and spend", () => {
-    for (const words of ["42", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
+    for (const words of ["42", "7", "p95 4.2ms · 2 5xx", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
   });
 
   it("lists the last runs, and opens the one that is clicked", () => {
@@ -360,7 +362,7 @@ describe("the dashboard", () => {
   });
 
   describe("on a worker", () => {
-    const load: WorkerLoad = {
+    const load: WorkerRow["load"] = {
       queues: [
         { name: "agent", resource: "provider", limit: 4, slots: 4, running: 1, waiting: 0 },
         { name: "gpu:light", resource: "gpu", limit: 2, slots: 3, running: 2, waiting: 5 },
@@ -448,11 +450,11 @@ describe("the dashboard", () => {
       .click(button("New Queue"))
       .type(id, "renders")
       .click(button("Acknowledge"))
-      .resolve(AckAlertCommand, { ok: true })
+      .resolve(AckAlertCommand, { ok: true, id: "alert-1" })
       .sent(ToastProvider, toast.success({ id: "dash-Alert acknowledged", title: "Alert acknowledged" }))
       .expect(id).toHaveValue("renders")
       .click(button("Create"))
-      .resolve(CreateQueueCommand, { ok: true })
+      .resolve(CreateQueueCommand, { ok: true, queue, configSynced: true, configPath: "config.toml" })
       .sent(ToastProvider, toast.success({ id: `dash-${made}`, title: made }))
       .expect(id).toBeAbsent();
   });

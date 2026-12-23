@@ -1,8 +1,8 @@
-import { Schema } from "effect";
+import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
+import { Schema, Struct } from "effect";
 import {
   AttachmentRefSchema,
   BenchmarkComparisonMatrix,
-  WebhookFilterRuleSchema,
   WorkflowDetailViewConfigSchema,
   WorkflowViewSectionIdSchema,
   WorkflowViewTabIdSchema,
@@ -12,8 +12,8 @@ import {
   type WorkflowViewTabId,
 } from "@factorify/application/control-plane/schemas";
 import { OptionDescriptorSchema, ProviderModelSchema } from "@factorify/provider-core/model";
-import { AnnotationSchema, RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
-import { FactoryRowSchema, QueueRowSchema, RunRowSchema, WorkerRowSchema } from "./rows";
+import { RunEntrySchema, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { RunRowSchema } from "./rows";
 import { NullableNumber, NullableString } from "./field-schemas";
 
 /**
@@ -236,28 +236,6 @@ const FactoryEventRowSchema = Schema.Struct({
 });
 export type FactoryEventRow = typeof FactoryEventRowSchema.Type;
 
-export const AlertRowSchema = Schema.Struct({
-  id: Schema.String,
-  kind: Schema.String,
-  severity: Schema.String,
-  title: Schema.String,
-  detail: Schema.String,
-  from_address: Schema.String,
-  acknowledged: Schema.Number,
-  created_at: Schema.String,
-});
-
-const AuditRowSchema = Schema.Struct({
-  id: Schema.String,
-  actor: Schema.String,
-  action: Schema.String,
-  resource_type: Schema.String,
-  resource_id: Schema.String,
-  detail_json: Schema.String,
-  created_at: Schema.String,
-});
-export type AuditRow = typeof AuditRowSchema.Type;
-
 export const BanditArmRowSchema = Schema.Struct({
   id: Schema.String,
   factory_id: Schema.String,
@@ -288,69 +266,16 @@ export const CreateBanditArmResponseSchema = Schema.Struct({
   configHash: Schema.String,
 });
 
-export const DashboardAnalyticsSchema = Schema.Struct({
-  scoreBuckets: Schema.Array(
-    Schema.Struct({ bucket: Schema.String, count: Schema.optionalKey(Schema.Number), cnt: Schema.optionalKey(Schema.Number) }),
-  ),
-  hourlyThroughput: Schema.Array(
-    Schema.Struct({ hour: Schema.String, total: Schema.Number, passed: Schema.Number, failed: Schema.Number }),
-  ),
-  bucketCounts: Schema.optionalKey(
-    Schema.Struct({
-      all: Schema.Number,
-      "human-approval": Schema.optionalKey(Schema.Number),
-      humanApproval: Schema.optionalKey(Schema.Number),
-      "in-flight": Schema.optionalKey(Schema.Number),
-      inFlight: Schema.optionalKey(Schema.Number),
-      queued: Schema.Number,
-      paused: Schema.Number,
-      passed: Schema.Number,
-    }),
-  ),
-});
-
-export const RuntimeMetricsSchema = Schema.Struct({
-  uptimeSec: Schema.Number,
-  totalRequests: Schema.Number,
-  error5xxCount: Schema.Number,
-  p50LatencyMs: Schema.Number,
-  p95LatencyMs: Schema.Number,
-  p99LatencyMs: Schema.Number,
-  rssMb: Schema.Number,
-  sqliteWalBytes: Schema.Number,
-  sseSubscribers: Schema.Number,
-});
-
-const ControlPlaneConfigSnapshotSchema = Schema.Struct({
-  /** After how many identical failures in a row a queue is slowed to one run at a time. */
-  alerts: Schema.Struct({ andonConsecutiveFailures: Schema.Number }),
-  spend: Schema.Struct({
-    enforced: Schema.Boolean,
-    perRunMaxMillicents: NullableNumber,
-    dailyUtcMaxMillicents: NullableNumber,
-  }),
-});
-
-/** A setting in `config.toml` that does not count as it is written, and what does. */
-const ConfigWarningSchema = Schema.Struct({ line: Schema.Number, setting: Schema.String, message: Schema.String });
-export const ConfigResponseSchema = Schema.Struct({
-  config: ControlPlaneConfigSnapshotSchema,
-  // Absent from a control plane that is older than this page.
-  warnings: Schema.optionalKey(Schema.Array(ConfigWarningSchema)),
-});
-
 export const DashboardSnapshotDataSchema = Schema.Struct({
-  queues: Schema.Array(QueueRowSchema),
-  workers: Schema.Array(WorkerRowSchema),
-  factories: Schema.Array(FactoryRowSchema),
-  alerts: Schema.Array(AlertRowSchema),
-  approvals: Schema.Array(ApprovalRowSchema),
+  queues: cp.queues.listQueues.output.fields.queues,
+  workers: cp.workers.listWorkers.output.fields.workers,
+  factories: cp.factories.listFactories.output.fields.factories,
+  alerts: cp.studio.listAlerts.output.fields.alerts,
   recentRuns: Schema.Array(RunRowSchema),
-  totalRuns: Schema.Number,
-  analytics: Schema.NullOr(DashboardAnalyticsSchema),
-  runtime: Schema.NullOr(RuntimeMetricsSchema),
-  config: Schema.NullOr(ControlPlaneConfigSnapshotSchema),
-  configWarnings: Schema.Array(ConfigWarningSchema),
+  analytics: cp.studio.getAnalytics.output.mapFields(Struct.pick(["bucketCounts", "scoreBuckets", "hourlyThroughput"])),
+  runtime: cp.studio.getRuntimeMetrics.output.fields.runtime,
+  config: cp.studio.getConfig.output.fields.config.mapFields(Struct.pick(["alerts", "spend"])),
+  configWarnings: cp.studio.getConfig.output.fields.warnings,
   /** The version of the control plane; null when it is too old to say. */
   version: NullableString,
   spendTodayMillicents: Schema.Number,
@@ -375,7 +300,7 @@ export const ResumeRunResponseSchema = Schema.Struct({
 const WorkflowRunSchema = Schema.Struct({
   workflow: WorkflowRefSchema,
   entries: Schema.Array(RunEntrySchema),
-  workers: Schema.Array(WorkerRowSchema),
+  workers: cp.workers.listWorkers.output.fields.workers,
 });
 export type WorkflowRun = typeof WorkflowRunSchema.Type;
 
@@ -408,28 +333,6 @@ export const WorkflowHierarchyDataSchema = Schema.Struct({
 });
 export type WorkflowHierarchyData = typeof WorkflowHierarchyDataSchema.Type;
 
-export const AnnotationAlignmentSchema = Schema.Struct({
-  cohensKappa: Schema.optionalKey(Schema.Number),
-  kappa: Schema.optionalKey(Schema.Number),
-  agreementRate: Schema.optionalKey(Schema.Number),
-  agreementPct: Schema.optionalKey(Schema.Number),
-  totalPairs: Schema.optionalKey(Schema.Number),
-  sampleCount: Schema.optionalKey(Schema.Number),
-  falsePositiveRate: Schema.optionalKey(Schema.Number),
-  falseNegativeRate: Schema.optionalKey(Schema.Number),
-});
-
-/** GET /v1/annotations. */
-export const AnnotationsPageSchema = Schema.Struct({
-  annotations: Schema.Array(AnnotationSchema),
-  /** How many match, on all pages. */
-  total: Schema.Number,
-  hasMore: Schema.Boolean,
-  nextCursor: NullableString,
-  alignment: AnnotationAlignmentSchema,
-});
-export type AnnotationsPageData = typeof AnnotationsPageSchema.Type;
-
 /** Whether GEPA is on, how to switch it on when it is not, and the factories that opted in. */
 export const GepaStateSchema = Schema.Struct({
   enabled: Schema.Boolean,
@@ -454,50 +357,12 @@ export const BanditsPageDataSchema = Schema.Struct({
 });
 export type BanditsPageData = typeof BanditsPageDataSchema.Type;
 
-/** POST /v1/schedules/:id/trigger: only "triggered" with runs enqueued anything. */
-export const ScheduleTriggerResponseSchema = Schema.Struct({
-  ok: Schema.optionalKey(Schema.Boolean),
-  outcome: Schema.optionalKey(Schema.Literals(["triggered", "skipped", "buffered", "duplicate"])),
-  createdRunIds: Schema.optionalKey(Schema.Array(Schema.String)),
-});
 export const ApiAckResponseSchema = Schema.Struct({ ok: Schema.optionalKey(Schema.Boolean) });
-const CronPresetSchema = Schema.Struct({
-  id: Schema.String,
-  label: Schema.String,
-  cronExpr: Schema.String,
-  description: Schema.String,
-});
 
-const WorkflowScheduleRowSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  factory_id: Schema.String,
-  queue_id: Schema.String,
-  arm_id: Schema.String,
-  cron_expr: Schema.String,
-  timezone: Schema.String,
-  status: Schema.Literals(["active", "paused"]),
-  overlap_policy: Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"]),
-  batch_size: Schema.Number,
-  priority: Schema.Literals(["high", "normal", "low"]),
-  payload_json: Schema.String,
-  next_run_at: Schema.String,
-  last_run_at: NullableString,
-  last_run_id: NullableString,
-  total_runs: Schema.Number,
-  skipped_runs: Schema.Number,
-  buffered_pending: Schema.Number,
-  last_error: NullableString,
-  created_at: Schema.String,
-  updated_at: Schema.String,
-  upcomingRuns: Schema.Array(Schema.String),
-});
-export type WorkflowScheduleRow = typeof WorkflowScheduleRowSchema.Type;
+export type AuditRow = AnswerOf<typeof cp.studio.listAudit>["items"][number];
 
-export const SchedulesListDataSchema = Schema.Struct({
-  schedules: Schema.Array(WorkflowScheduleRowSchema),
-  presets: Schema.Array(CronPresetSchema),
-});
+export type WorkflowScheduleRow = AnswerOf<typeof cp.schedules.listSchedules>["schedules"][number];
+
 const ProviderOAuthFlowViewSchema = Schema.Struct({
   flowId: Schema.String,
   providerId: Schema.String,
@@ -543,25 +408,7 @@ export const ProviderCredentialViewSchema = Schema.Struct({
 });
 export type ProviderCredentialView = typeof ProviderCredentialViewSchema.Type;
 
-export const WebhookTriggerViewSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  factoryId: Schema.String,
-  queueId: Schema.String,
-  armId: Schema.String,
-  secretHint: Schema.String,
-  signatureHeader: Schema.String,
-  idempotencyHeader: Schema.String,
-  filterRules: Schema.Array(WebhookFilterRuleSchema),
-  enabled: Schema.Boolean,
-  totalDeliveries: Schema.Number,
-  matchedDeliveries: Schema.Number,
-  lastDeliveryAt: NullableString,
-  ingestPath: Schema.String,
-  createdAt: Schema.String,
-  updatedAt: Schema.String,
-});
-export type WebhookTriggerView = typeof WebhookTriggerViewSchema.Type;
+export type WebhookTriggerView = AnswerOf<typeof cp.webhooks.listWebhooks>["triggers"][number];
 
 const BenchmarkSuiteSchema = Schema.Struct({
   id: Schema.String,
@@ -608,33 +455,10 @@ export const BenchmarkSuiteDetailViewSchema = Schema.Struct({
     }),
   ),
 });
-export const EventsPageSchema = Schema.Struct({
-  events: Schema.Array(FactoryEventRowSchema),
-  nextCursor: NullableString,
-  hasMore: Schema.Boolean,
-});
-export type EventsPage = typeof EventsPageSchema.Type;
-
-export const AuditPageSchema = Schema.Struct({
-  items: Schema.Array(AuditRowSchema),
-  nextCursor: NullableString,
-  hasMore: Schema.Boolean,
-});
-export type AuditPage = typeof AuditPageSchema.Type;
 
 export const ProviderResponseSchema = Schema.Struct({ provider: ProviderCredentialViewSchema });
 export const ProviderOAuthFlowResponseSchema = Schema.Struct({ flow: ProviderOAuthFlowViewSchema });
-export const WebhookResponseSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema });
-/** POST /v1/webhooks: the signing secret is shown once, here, and never again. */
-export const WebhookCreatedSchema = Schema.Struct({ trigger: WebhookTriggerViewSchema, signingSecretOnce: Schema.String });
-export type WebhookCreated = typeof WebhookCreatedSchema.Type;
 
-export const WebhookTestResultSchema = Schema.Struct({
-  ok: Schema.Boolean,
-  status: Schema.String,
-  runId: Schema.optionalKey(Schema.String),
-  detail: Schema.String,
-});
 const BenchmarkSuiteRefSchema = Schema.Struct({ id: Schema.String, name: Schema.String });
 
 export const BenchmarkSuiteCreatedSchema = Schema.Struct({ suite: BenchmarkSuiteRefSchema });

@@ -1,8 +1,9 @@
 import { Schema } from "effect";
-import { PreferenceSchema, RemarksSchema } from "@factorify/sdk/protocol";
+import { ComparisonSchema, ContestSchema, PreferenceSchema, RemarksSchema } from "@factorify/sdk/protocol";
 import { contract, QueryText, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 const ComparisonIdInput = Schema.Struct({ comparisonId: Schema.String });
+const ComparisonOutput = Schema.toType(ComparisonSchema);
 
 export const openComparison = contract({
   id: "comparisons.open",
@@ -15,6 +16,7 @@ export const openComparison = contract({
     otherStatuses: { 201: "The two are side by side for the first time", 409: "One of the runs has nothing to compare yet" },
   },
   input: Schema.Struct({ runId: Schema.String, withRunId: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Literal(true), comparisonId: Schema.String, created: Schema.Boolean }),
   effects: WRITE_IDEMPOTENT,
 });
 
@@ -24,6 +26,7 @@ export const getComparison = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/comparisons/:comparisonId" },
   input: ComparisonIdInput,
+  output: ComparisonOutput,
 });
 
 export const answerComparison = contract({
@@ -42,6 +45,7 @@ export const answerComparison = contract({
     reviewer: Schema.String,
     ...ComparisonIdInput.fields,
   }),
+  output: Schema.Struct({ ok: Schema.Literal(true), comparison: ComparisonOutput }),
   effects: WRITE,
 });
 
@@ -51,6 +55,7 @@ export const tallyComparisons = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/comparisons" },
   input: Schema.Struct({ factoryId: QueryText("Only comparisons of this factory.") }),
+  output: Schema.Struct({ contests: Schema.Array(ContestSchema) }),
 });
 
 export const contracts = [openComparison, getComparison, answerComparison, tallyComparisons] as const;

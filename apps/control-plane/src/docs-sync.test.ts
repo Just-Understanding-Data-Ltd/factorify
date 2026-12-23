@@ -78,8 +78,16 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     });
   });
 
-  it("gives a response example only for operations there are", () => {
-    const ids = new Set(controlPlaneCatalog.map(({ id }) => id));
+  it("shows the answer that a contract declares, with every status that sends it", () => {
+    const spec = buildOpenApiSpec();
+    const answer = { content: { "application/json": { schema: { $ref: "#/components/schemas/ComparisonsOpenOutput" } } } };
+    expect(spec.paths["/v1/comparisons"]).toMatchObject({ post: { responses: { 200: answer, 201: answer } } });
+    expect(spec.paths["/v1/comparisons"]).not.toHaveProperty("post.responses.409.content");
+    expect(spec.components.schemas["ComparisonsOpenOutput"]).toHaveProperty("required", ["ok", "comparisonId", "created"]);
+  });
+
+  it("gives a response example only for operations that do not declare their answer", () => {
+    const ids = new Set(controlPlaneCatalog.filter(({ output }) => output === undefined).map(({ id }) => id));
     expect(Object.keys(RESPONSE_EXAMPLES).filter((id) => !ids.has(id))).toEqual([]);
   });
 });

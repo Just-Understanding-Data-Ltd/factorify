@@ -1,6 +1,9 @@
 import { Schema } from "effect";
-import { FactoryEventEnvelopeSchema } from "@domains/factory-runs/api";
-import { contract, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
+import { FactoryEventEnvelopeSchema, FactoryEventRowSchema } from "@domains/factory-runs/api";
+import { contract, PageEndFields, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
+
+/** How many events of each type the log holds. */
+export const EventCountsSchema = Schema.Array(Schema.Struct({ event_type: Schema.String, cnt: Schema.Finite }));
 
 export const eventSchema = contract({
   id: "events.schema",
@@ -8,6 +11,7 @@ export const eventSchema = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/events/schema" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ schema: Schema.JsonObject }),
 });
 
 export const eventLog = contract({
@@ -23,6 +27,7 @@ export const eventLog = contract({
     cursor: QueryCursor,
     limit: QueryWholeNumber(50, "How many, up to 200."),
   }),
+  output: Schema.Struct({ events: Schema.Array(FactoryEventRowSchema), ...PageEndFields, countsByType: EventCountsSchema }),
 });
 
 export const ingestEvent = contract({
@@ -33,6 +38,7 @@ export const ingestEvent = contract({
   alsoFor: "workers",
   http: { method: "POST", path: "/v1/events/ingest", successStatus: 201 },
   input: FactoryEventEnvelopeSchema,
+  output: Schema.Struct({ ok: Schema.Literal(true), eventId: Schema.String }),
   effects: WRITE,
 });
 

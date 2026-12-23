@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
-import { checkPaidCall } from "@domains/spend";
+import { checkPaidCall, type ClaimSpendLimits } from "@domains/spend";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
@@ -168,17 +168,6 @@ export const abortedAttemptReport = (
     ...ABORT_SIGNATURE[reason],
   };
 };
-
-/** The spend limits a claim carries while [spend] enforced = true; absent when nothing is enforced. */
-export const ClaimSpendLimitsSchema = Schema.Struct({
-  /** [spend] per_run_max_millicents; null for no cap. */
-  perRunMaxMillicents: Schema.NullOr(Schema.Number),
-  /** [spend] allowed_billed_providers; empty allows every provider. */
-  allowedBilledProviders: Schema.Array(Schema.String),
-  /** What the run had already cost, over every earlier attempt, when it was claimed. */
-  runSpentMillicents: Schema.Number,
-});
-export type ClaimSpendLimits = typeof ClaimSpendLimitsSchema.Type;
 
 /**
  * Why a worker must not make a paid provider call, or undefined when it may. Checked before the

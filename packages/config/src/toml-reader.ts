@@ -1,14 +1,6 @@
 /** Reading the settings of a config.toml, and saying which of them do nothing. */
+import type { ConfigWarning } from "./factorify-config.ts";
 import type { TomlDocument, TomlSetting, TomlTable, TomlValue } from "./toml.ts";
-
-export interface ConfigWarning {
-  /** The line of config.toml it is about, from 1. */
-  readonly line: number;
-  /** As in "storage.r2_bucket", or only the name of a table. */
-  readonly setting: string;
-  /** What does nothing, or what is used instead of what is written. */
-  readonly message: string;
-}
 
 const shown = (value: TomlValue): string => {
   const text = typeof value === "string" || Array.isArray(value) ? JSON.stringify(value) : String(value);

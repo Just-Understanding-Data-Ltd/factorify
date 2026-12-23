@@ -127,7 +127,7 @@ export const BanditsPage = Html.component({
         const targetFactoryId = h.props.factory ?? factories[0]?.id ?? null;
         const alignment = lastLoaded(h.queries.annotations)?.alignment;
         const agreement = alignment
-          ? `${(alignment.cohensKappa ?? 0).toFixed(2)} (${alignment.totalPairs ?? 0} paired annotations, ${Math.round((alignment.agreementRate ?? 0) * 100)}% agreement)`
+          ? `${alignment.cohensKappa.toFixed(2)} (${alignment.totalPairs} paired annotations, ${Math.round(alignment.agreementRate * 100)}% agreement)`
           : "-";
 
         const armColumns: ReadonlyArray<DataTableColumn<BanditArmRow, typeof BanditsMsg.Type>> = [
@@ -177,7 +177,7 @@ export const BanditsPage = Html.component({
               const factory = factories.find(({ id }) => id === a.factory_id);
               // Only a typed workflow has agents that an arm sets by these names.
               if (!factory?.workflow_name) return "-";
-              const line = armAgentsLine(parseJsonSafe(Schema.JsonObject, a.config_json, {}), factory.agents ?? []) ?? "as declared";
+              const line = armAgentsLine(parseJsonSafe(Schema.JsonObject, a.config_json, {}), factory.agents) ?? "as declared";
               return h.div.class("flex items-center gap-1.5").children(
                 h.span.class("font-mono text-xs text-muted-foreground truncate max-w-[240px]").attr("title", line).children(line),
                 Button(h, { variant: "ghost", size: "xs" })

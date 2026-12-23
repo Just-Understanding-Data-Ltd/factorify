@@ -133,6 +133,20 @@ describe("control-plane client against the HTTP adapter", () => {
     expect(sent).toEqual([]);
   });
 
+  it("gives the answer an operation declares, with only the fields it knows", async () => {
+    const { base } = await boot();
+    const { value, text } = await Effect.runPromise(makeControlPlaneClient({ baseUrl: base }).ask(cp.factories.getReviewSettings, { factoryId: "example-editorial" }));
+    expect(value.settings.mode).toBe("single");
+    expect(JSON.stringify(value)).toBe(text);
+
+    const answering = (answer: object) => makeControlPlaneClient({ baseUrl: base, fetch: async () => Response.json(answer) });
+    const tally = { factoryId: "f", by: "arm", one: "a", other: "b", oneBetter: 2, otherBetter: 1, same: 0, chance: 1 };
+    const newer = await Effect.runPromise(answering({ contests: [{ ...tally, addedLater: 1 }] }).ask(cp.comparisons.tallyComparisons, {}));
+    expect(newer.value).toEqual({ contests: [tally] });
+    const other = await failureOf(answering({ hello: true }).ask(cp.comparisons.tallyComparisons, {}));
+    expect(other).toMatchObject({ reason: "decode", status: 200, body: { hello: true }, message: 'comparisons.tally: the answer is not as declared: Missing key\n  at ["contests"]' });
+  });
+
   it("reports a control plane that does not answer as a transport failure", async () => {
     const { base, close } = await boot();
     await close();

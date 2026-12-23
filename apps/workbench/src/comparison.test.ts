@@ -30,7 +30,7 @@ describe("a run whose page shows two at once", () => {
   const blind: TestReview = { run: { title: "Tides", status: "waiting-human-review" }, compareWith: "run_9", settings: { mode: "blind-comparison" } };
   const open = (over: TestReview = {}, others: ReadonlyArray<string> = ["run_9", "run_2"]) =>
     HtmlScene.start(RunReview, { runId: "run_1", place: "1 of 3", others }).loaded("subject", reviewProps({ ...blind, ...over }));
-  const paired = (over?: TestReview, others?: ReadonlyArray<string>) => open(over, others).resolve(OpenComparisonCommand, { comparisonId: "cmp_1" });
+  const paired = (over?: TestReview, others?: ReadonlyArray<string>) => open(over, others).resolve(OpenComparisonCommand, { ok: true, comparisonId: "cmp_1", created: true });
   /** The run is on its own page: what is pressed there counts. */
   const shownAlone = (scene: ReturnType<typeof open>) => scene.childEmit(standardPage.component, "0", ReviewEvents.Skipped()).emitted(RunReviewEvents.WentOn({ runId: "run_9" }));
 
@@ -40,7 +40,7 @@ describe("a run whose page shows two at once", () => {
       .expect(Locator.tag("header")).toHaveText(/^Tidesfactory1 of 3/)
       .expect(button("Open the run")).toBeAbsent()
       .expect(text("Your verdict")).toBeAbsent()
-      .resolve(OpenComparisonCommand, { comparisonId: "cmp_1" })
+      .resolve(OpenComparisonCommand, { ok: true, comparisonId: "cmp_1", created: false })
       .childEmit(RunComparison, "cmp_1", RunComparisonEvents.WentOn())
       // Not to the other of the two, which would open the same comparison again.
       .emitted(RunReviewEvents.WentOn({ runId: "run_2" }));
@@ -80,7 +80,7 @@ describe("two results side by side", () => {
     open()
       .childEmit(page, answered)
       .expectHas(AnswerComparisonCommand.make({ comparisonId: "cmp_1", better: "a", b: { note: "Odd hands" } }).pipe(anyAnswer))
-      .resolve(AnswerComparisonCommand, { ok: true })
+      .resolve(AnswerComparisonCommand, { ok: true, comparison: comparison({ outcome: outcome() }) })
       .loaded("comparison", comparison({ outcome: outcome() }))
       .childEmit(ComparisonResult, ComparisonResultEvents.Done())
       .emitted(RunComparisonEvents.WentOn());
@@ -164,7 +164,7 @@ describe("picking another run to compare with", () => {
     scene.expect(button("Compare")).toBeDisabled()
       .change(choice("tides"), "tides").click(button("Compare"))
       .expectHas(OpenComparisonCommand.make({ runId: "run_1", withRunId: "tides" }).pipe(anyAnswer))
-      .resolve(OpenComparisonCommand, { comparisonId: "cmp_7" })
+      .resolve(OpenComparisonCommand, { ok: true, comparisonId: "cmp_7", created: true })
       .expectHas(openComparisonPage("cmp_7"));
   });
 

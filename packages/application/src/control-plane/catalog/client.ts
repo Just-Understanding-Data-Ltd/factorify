@@ -16,7 +16,7 @@ export class ControlPlaneClientError extends Data.TaggedError("ControlPlaneClien
    * - `input`: refused before sending, because the server would refuse it too.
    * - `transport`: nothing answered (refused connection, timeout).
    * - `status`: the control plane answered with a failure status.
-   * - `decode`: it answered with success but the body is not JSON.
+   * - `decode`: it answered with success but the body is not JSON, or not the answer that `ask` expects.
    */
   readonly reason: "input" | "transport" | "status" | "decode";
   readonly useCaseId: string;
@@ -34,6 +34,12 @@ export interface ControlPlaneReply {
   readonly status: number;
   readonly text: string;
   readonly body: Schema.Json;
+}
+
+/** The answer an operation declares, and the body as sent. */
+export interface ControlPlaneAnswer<A> {
+  readonly text: string;
+  readonly value: A;
 }
 
 export interface ControlPlaneClientOptions {
@@ -158,6 +164,7 @@ const prepare = (
 /**
  * A client for the control plane at `baseUrl`. `call` resolves with the JSON a use case answered
  * with, or fails with a `ControlPlaneClientError` that keeps the status and the server's body.
+ * `ask` also reads that JSON as the answer the contract declares, without the fields it does not know.
  */
 export const makeControlPlaneClient = (options: ControlPlaneClientOptions) => {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
@@ -211,7 +218,20 @@ export const makeControlPlaneClient = (options: ControlPlaneClientOptions) => {
       if (Option.isNone(body)) return yield* fail("decode", status, text, `${entry.id}: the answer is not JSON`);
       return { status, text, body: body.value };
     });
-  return { call };
+  const ask = <C extends UseCaseContract, A extends object>(
+    entry: C & { readonly output: Schema.Codec<A, object> },
+    input: C["input"]["Encoded"],
+    callOptions?: ControlPlaneCallOptions,
+  ): Effect.Effect<ControlPlaneAnswer<A>, ControlPlaneClientError> =>
+    Effect.flatMap(call<C>(entry, input, callOptions), ({ text, body, status }) =>
+      Schema.decodeUnknownEffect(entry.output)(body).pipe(
+        Effect.map((value) => ({ text, value })),
+        Effect.mapError(
+          (error) => new ControlPlaneClientError({ reason: "decode", useCaseId: entry.id, status, text, body, message: `${entry.id}: the answer is not as declared: ${error.message}` }),
+        ),
+      ),
+    );
+  return { call, ask };
 };
 
 export type ControlPlaneClient = ReturnType<typeof makeControlPlaneClient>;

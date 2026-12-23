@@ -21,27 +21,16 @@ import {
 import { ensureIntakeQueue } from "@domains/queues";
 import { ControlPlaneError, type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
 import { computeDueSlots, computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
+import type { ScheduleFiringSchema, WorkflowScheduleView } from "./schedule-schema";
 import { workflowSchedules } from "./schema";
 import type { CreateScheduleInput, UpdateScheduleInput } from "./trigger-inputs";
 
 export type WorkflowSchedule = typeof workflowSchedules.$inferSelect;
 
-export interface WorkflowScheduleView extends WorkflowSchedule {
-  readonly upcomingRuns: ReadonlyArray<string>;
-}
-
-export interface ScheduleTriggerOutcome {
-  readonly scheduleId: string;
-  readonly scheduleName: string;
-  readonly factoryId: string;
-  readonly queueId: string;
-  /** `missed`: a tick found every due slot older than the catch-up window and skipped them. */
-  readonly outcome: "triggered" | "skipped" | "missed" | "buffered" | "duplicate";
-  readonly createdRunIds: ReadonlyArray<string>;
-  readonly nextRunAt: string;
+export type ScheduleTriggerOutcome = typeof ScheduleFiringSchema.Type & {
   /** What a tick recorded (the runs it cancelled under cancel_other, then its own outcome), for the caller to announce after commit. */
   readonly events: ReadonlyArray<FactoryEventEnvelope>;
-}
+};
 
 export class WorkflowScheduleError extends Data.TaggedError("WorkflowScheduleError")<{
   readonly code: "bad_request" | "not_found" | "conflict" | "db_error";

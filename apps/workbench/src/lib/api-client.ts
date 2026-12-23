@@ -6,17 +6,14 @@ import {
   makeControlPlaneClient,
   type UseCaseContract,
 } from "@factorify/application/control-plane/catalog";
-import { ComparisonSchema, ContestSchema, type Remarks, type ReviewSettings, ReviewSubjectSchema, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
+import { type Remarks, type ReviewVerdictSchema, RunEntrySchema } from "@factorify/sdk/protocol";
 import { WorkbenchApiError } from "@wb/domain/errors";
 import { pinnedWorkflow } from "@wb/domain/run-entries";
 import { attachmentUploadRequest } from "@wb/domain/upload";
 import {
-  AlertRowSchema,
-  AnnotationsPageSchema,
   ApiAckResponseSchema,
   ApprovalRowSchema,
   AttachmentRefSchema,
-  AuditPageSchema,
   BanditsPageDataSchema,
   BenchmarkCaseAddedSchema,
   BenchmarkPromoteResultSchema,
@@ -24,28 +21,15 @@ import {
   BenchmarkSuiteCreatedSchema,
   BenchmarkSuiteDetailViewSchema,
   BenchmarkSuiteSummarySchema,
-  ConfigResponseSchema,
   CreateBanditArmResponseSchema,
-  DashboardAnalyticsSchema,
-  EventsPageSchema,
-  FactoryRowSchema,
   GepaAskedSchema,
   ProviderCredentialViewSchema,
   ProviderOAuthFlowResponseSchema,
   ProviderResponseSchema,
-  QueueRowSchema,
   ResumeRunResponseSchema,
   RunHierarchyResponseSchema,
   RunsPageDataSchema,
-  RuntimeMetricsSchema,
-  ScheduleTriggerResponseSchema,
-  SchedulesListDataSchema,
   SessionRowSchema,
-  WebhookCreatedSchema,
-  WebhookResponseSchema,
-  WebhookTestResultSchema,
-  WebhookTriggerViewSchema,
-  WorkerRowSchema,
   type AttachmentRef,
   type DashboardSnapshotData,
   type LatestWorkflowRun,
@@ -53,13 +37,8 @@ import {
   type WorkflowHierarchyData,
 } from "@wb/domain/types";
 
-const FactoriesResponse = Schema.Struct({ factories: Schema.Array(FactoryRowSchema) });
 const ApprovalsResponse = Schema.Struct({ approvals: Schema.Array(ApprovalRowSchema) });
-const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerRowSchema) });
 const EntriesResponse = Schema.Struct({ entries: Schema.Array(RunEntrySchema) });
-const SpendResponse = Schema.Struct({ summary: Schema.Struct({ dailyUtcMillicents: Schema.Number }) });
-/** Without a version from a control plane that is older than this page. */
-const HealthResponse = Schema.Struct({ version: Schema.optionalKey(Schema.String) });
 
 /** `call` leaves out what is undefined, so an optional field may be given as undefined. */
 type UndefinedToo<T> = { readonly [K in keyof T]: Partial<Pick<T, K>> extends Pick<T, K> ? T[K] | undefined : T[K] };
@@ -72,25 +51,35 @@ const toWorkbenchError = (path: string) => (error: ControlPlaneClientError) =>
     path,
   });
 
+/** The fields of a call, without those that are undefined and, for a read, the empty filters. */
+const filled = (entry: UseCaseContract, input: object) =>
+  Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && !(entry.http.method === "GET" && value === "")));
+
+/** Looked up per call: tests, and the browser's own instrumentation, replace the global fetch. */
+const controlPlane = () => makeControlPlaneClient({ baseUrl: "", fetch: (url, init) => fetch(url, init) });
+
 /**
- * Call a use case and decode its answer with `schema`. The route, method and input type come from
- * the control plane's own catalog, so a call the server would refuse does not compile. Fields that
- * are undefined, and empty filters of a read, are left out.
+ * Call a use case and give the answer that its contract declares. The route, method and input come from
+ * the control plane's own catalog too, so a call the server would refuse does not compile.
  */
+export const ask = <C extends UseCaseContract, A extends object>(
+  entry: C & { readonly output: Schema.Codec<A, object> },
+  input: Input<C> & object,
+  options?: ControlPlaneCallOptions,
+): Effect.Effect<A, WorkbenchApiError> =>
+  controlPlane()
+    .ask<UseCaseContract, A>(entry, filled(entry, input), options)
+    .pipe(Effect.mapError(toWorkbenchError(entry.http.path)), Effect.map(({ value }) => value));
+
+/** The same for a contract that does not declare its answer yet: `schema` says what it is. */
 const call = <C extends UseCaseContract, A>(
   schema: Schema.Decoder<A>,
   entry: C,
   input: Input<C> & object,
-  options?: ControlPlaneCallOptions,
 ): Effect.Effect<A, WorkbenchApiError> => {
-  const isRead = entry.http.method === "GET";
-  const sent = Object.fromEntries(
-    Object.entries(input).filter(([, value]) => value !== undefined && !(isRead && value === "")),
-  );
   const path = entry.http.path;
-  // Looked up per call: tests, and the browser's own instrumentation, replace the global fetch.
-  return makeControlPlaneClient({ baseUrl: "", fetch: (url, init) => fetch(url, init) })
-    .call<UseCaseContract>(entry, sent, options)
+  return controlPlane()
+    .call<UseCaseContract>(entry, filled(entry, input))
     .pipe(
       Effect.mapError(toWorkbenchError(path)),
       Effect.flatMap(({ status, body }) =>
@@ -149,28 +138,25 @@ export interface ReviewAnswer extends Remarks {
 const REVIEWER = "operator";
 const DECISIONS = { good: "approved", bad: "rejected", rewind: "rewind" } as const;
 
-const QUEUE_ACTIONS = { pause: cp.queues.pauseQueue, resume: cp.queues.resumeQueue, drain: cp.queues.drainQueue } as const;
-
-export const listFactories = () => call(FactoriesResponse, cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
+export const listFactories = () => ask(cp.factories.listFactories, {}).pipe(Effect.map((r) => r.factories));
 export const listApprovals = () => call(ApprovalsResponse, cp.approvals.listApprovals, {}).pipe(Effect.map((r) => r.approvals));
 
-const listWorkers = () => call(WorkersResponse, cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
+const listWorkers = () => ask(cp.workers.listWorkers, {}).pipe(Effect.map((r) => r.workers));
 const listRunEntries = (runId: string) => call(EntriesResponse, cp.runs.listRunEntries, { runId }).pipe(Effect.map((r) => r.entries));
 
 export const loadDashboard = () =>
   Effect.all(
     {
-      queues: call(Schema.Struct({ queues: Schema.Array(QueueRowSchema) }), cp.queues.listQueues, {}),
+      queues: ask(cp.queues.listQueues, {}),
       workers: listWorkers(),
       factories: listFactories(),
-      alerts: call(Schema.Struct({ alerts: Schema.Array(AlertRowSchema) }), cp.studio.listAlerts, {}),
-      approvals: listApprovals(),
+      alerts: ask(cp.studio.listAlerts, {}),
       runs: call(RunsPageDataSchema, cp.runTelemetry.listRuns, { limit: "12" }),
-      analytics: call(DashboardAnalyticsSchema, cp.studio.getAnalytics, {}),
-      runtime: call(Schema.Struct({ runtime: Schema.NullOr(RuntimeMetricsSchema) }), cp.studio.getRuntimeMetrics, {}),
-      config: call(ConfigResponseSchema, cp.studio.getConfig, {}),
-      spend: call(SpendResponse, cp.studio.getSpend, {}),
-      health: call(HealthResponse, cp.admin.checkHealth, {}),
+      analytics: ask(cp.studio.getAnalytics, {}),
+      runtime: ask(cp.studio.getRuntimeMetrics, {}),
+      config: ask(cp.studio.getConfig, {}),
+      spend: ask(cp.studio.getSpend, {}),
+      health: ask(cp.admin.checkHealth, {}),
     },
     { concurrency: "unbounded" },
   ).pipe(
@@ -179,13 +165,11 @@ export const loadDashboard = () =>
       workers: r.workers,
       factories: r.factories,
       alerts: r.alerts.alerts,
-      approvals: r.approvals,
       recentRuns: r.runs.runs,
-      totalRuns: r.runs.totalCount,
       analytics: r.analytics,
       runtime: r.runtime.runtime,
       config: r.config.config,
-      configWarnings: r.config.warnings ?? [],
+      configWarnings: r.config.warnings,
       version: r.health.version ?? null,
       spendTodayMillicents: r.spend.summary.dailyUtcMillicents,
     })),
@@ -227,20 +211,10 @@ export const resumeRun = (p: Input<typeof cp.runs.resumeRun>) =>
   });
 export const sendWorkflowSignal = (p: Input<typeof cp.workflowSignals.sendRunSignal>) => call(ApiAckResponseSchema, cp.workflowSignals.sendRunSignal, p);
 
-export const createQueue = (p: Input<typeof cp.queues.createQueue>) => call(ApiAckResponseSchema, cp.queues.createQueue, p);
-export const queueAction = (queueId: string, action: keyof typeof QUEUE_ACTIONS) => call(ApiAckResponseSchema, QUEUE_ACTIONS[action], { queueId });
-export const pushCsv = (queueId: string, factoryId: string, csv: string) =>
-  call(ApiAckResponseSchema, cp.queues.pushCsvToQueue, { queueId, factoryId, csv }, { headers: { "Content-Type": "text/csv" } });
-export const drainWorker = (workerId: string) => call(ApiAckResponseSchema, cp.workers.drainWorker, { workerId });
-export const ackAlert = (alertId: string) => call(ApiAckResponseSchema, cp.studio.acknowledgeAlert, { alertId });
-export const backupDb = () => call(ApiAckResponseSchema, cp.admin.backupDatabase, {});
-
-export const getReview = (runId: string) => call(ReviewSubjectSchema, cp.runs.reviewRun, { runId });
-export const listAnnotations = (p: Input<typeof cp.annotations.listAnnotations>) => call(AnnotationsPageSchema, cp.annotations.listAnnotations, p);
 /** A verdict answers the review that waits. A note does not, and without a review either is a remark on the run. */
 export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...remarks }: ReviewAnswer) => {
   if (verdict === "note" || (approvalId === null && verdict !== "rewind")) {
-    return call(ApiAckResponseSchema, cp.annotations.createAnnotation, { runId, factoryId, verdict, reviewer: REVIEWER, ...remarks });
+    return ask(cp.annotations.createAnnotation, { runId, factoryId, verdict, reviewer: REVIEWER, ...remarks });
   }
   const { resolveApproval } = cp.approvals;
   if (approvalId === null) {
@@ -248,25 +222,13 @@ export const submitReview = ({ runId, factoryId, approvalId, verdict, to, ...rem
   }
   return call(ApiAckResponseSchema, resolveApproval, { approvalId, decision: DECISIONS[verdict], reviewer: REVIEWER, rewindToStage: to, ...remarks });
 };
-/** Puts two results side by side, or finds where they are already. */
-export const openComparison = (runs: Input<typeof cp.comparisons.openComparison>) => call(Schema.Struct({ comparisonId: Schema.String }), cp.comparisons.openComparison, runs);
-export const getComparison = (comparisonId: string) => call(ComparisonSchema, cp.comparisons.getComparison, { comparisonId });
 export const answerComparison = (answer: Omit<Input<typeof cp.comparisons.answerComparison>, "reviewer">) =>
-  call(ApiAckResponseSchema, cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER });
-export const listContests = (factoryId?: string) => call(Schema.Struct({ contests: Schema.Array(ContestSchema) }), cp.comparisons.tallyComparisons, { factoryId }).pipe(Effect.map((r) => r.contests));
-export const saveReviewSettings = (factoryId: string, settings: ReviewSettings) => call(ApiAckResponseSchema, cp.factories.saveReviewSettings, { ...settings, factoryId });
-export const resetReviewSettings = (factoryId: string) => call(ApiAckResponseSchema, cp.factories.resetReviewSettings, { factoryId });
+  ask(cp.comparisons.answerComparison, { ...answer, reviewer: REVIEWER });
 
-export const listSchedules = () => call(SchedulesListDataSchema, cp.schedules.listSchedules, {});
-export const createSchedule = (p: Input<typeof cp.schedules.createSchedule>) => call(ApiAckResponseSchema, cp.schedules.createSchedule, p);
-export const updateSchedule = (p: Input<typeof cp.schedules.updateSchedule>) => call(ApiAckResponseSchema, cp.schedules.updateSchedule, p);
-export const triggerSchedule = (scheduleId: string) => call(ScheduleTriggerResponseSchema, cp.schedules.triggerSchedule, { scheduleId });
-export const deleteSchedule = (scheduleId: string) => call(ApiAckResponseSchema, cp.schedules.deleteSchedule, { scheduleId });
-
-export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => call(EventsPageSchema, cp.events.eventLog, { ...filters, limit: "40" });
+export const listEvents = (filters: Omit<Input<typeof cp.events.eventLog>, "limit">) => ask(cp.events.eventLog, { ...filters, limit: "40" });
 export const listSessions = (runId?: string) =>
   call(Schema.Struct({ sessions: Schema.Array(SessionRowSchema) }), cp.sessions.listSessions, { runId }).pipe(Effect.map((r) => r.sessions));
-export const listAudit = (cursor?: string) => call(AuditPageSchema, cp.studio.listAudit, { cursor, limit: "30" });
+export const listAudit = (cursor?: string) => ask(cp.studio.listAudit, { cursor, limit: "30" });
 
 export const loadBandits = (factoryId?: string) => call(BanditsPageDataSchema, cp.bandits.listBandits, { factoryId });
 export const sampleBanditArm = (p: Input<typeof cp.bandits.selectBanditArm>) => call(ApiAckResponseSchema, cp.bandits.selectBanditArm, p);
@@ -289,14 +251,6 @@ export const submitProviderOAuthCode = (providerId: string, flowId: string, code
   call(ProviderOAuthFlowResponseSchema, cp.providers.submitProviderOAuthCode, { providerId, flowId, code });
 export const cancelProviderOAuth = (providerId: string, flowId: string) =>
   call(ProviderOAuthFlowResponseSchema, cp.providers.cancelProviderOAuth, { providerId, flowId });
-
-export const listWebhooks = () =>
-  call(Schema.Struct({ triggers: Schema.Array(WebhookTriggerViewSchema) }), cp.webhooks.listWebhooks, {}).pipe(Effect.map((r) => r.triggers));
-export const createWebhook = (p: Input<typeof cp.webhooks.createWebhook>) => call(WebhookCreatedSchema, cp.webhooks.createWebhook, p);
-export const updateWebhook = (triggerId: string, p: Omit<Input<typeof cp.webhooks.updateWebhook>, "triggerId">) =>
-  call(WebhookResponseSchema, cp.webhooks.updateWebhook, { ...p, triggerId });
-export const deleteWebhook = (triggerId: string) => call(ApiAckResponseSchema, cp.webhooks.deleteWebhook, { triggerId });
-export const testWebhook = (triggerId: string) => call(WebhookTestResultSchema, cp.webhooks.testWebhook, { triggerId, rawBody: "{}" });
 
 export const listBenchmarks = () =>
   call(Schema.Struct({ suites: Schema.Array(BenchmarkSuiteSummarySchema) }), cp.benchmarks.listBenchmarks, {}).pipe(Effect.map((r) => r.suites));

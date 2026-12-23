@@ -1,8 +1,9 @@
 import { Schema } from "effect";
-import { ScheduleCreateInputSchema, ScheduleUpdateInputSchema } from "@domains/factories/api";
+import { CronPresetSchema, ScheduleCreateInputSchema, ScheduleFiringSchema, ScheduleUpdateInputSchema, WorkflowScheduleViewSchema } from "@domains/factories/api";
 import { contract, DELETE, SPENDS } from "./contract";
 
 const ScheduleIdInput = Schema.Struct({ scheduleId: Schema.String });
+const SavedSchedule = Schema.Struct({ ok: Schema.Literal(true), schedule: WorkflowScheduleViewSchema });
 
 export const listSchedules = contract({
   id: "schedules.list",
@@ -10,6 +11,7 @@ export const listSchedules = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/schedules" },
   input: Schema.Struct({}),
+  output: Schema.Struct({ schedules: Schema.Array(WorkflowScheduleViewSchema), presets: Schema.Array(CronPresetSchema) }),
 });
 
 export const createSchedule = contract({
@@ -19,6 +21,7 @@ export const createSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/schedules", successStatus: 201 },
   input: ScheduleCreateInputSchema,
+  output: SavedSchedule,
   effects: SPENDS,
 });
 
@@ -29,6 +32,7 @@ export const triggerSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/schedules/:scheduleId/trigger" },
   input: ScheduleIdInput,
+  output: Schema.Struct({ ok: Schema.Literal(true), ...ScheduleFiringSchema.fields }),
   effects: SPENDS,
 });
 
@@ -38,6 +42,7 @@ export const getSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/schedules/:scheduleId" },
   input: ScheduleIdInput,
+  output: Schema.Struct({ schedule: WorkflowScheduleViewSchema }),
 });
 
 export const updateSchedule = contract({
@@ -46,6 +51,7 @@ export const updateSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "PATCH", path: "/v1/schedules/:scheduleId" },
   input: Schema.Struct({ ...ScheduleUpdateInputSchema.fields, ...ScheduleIdInput.fields }),
+  output: SavedSchedule,
   effects: SPENDS,
 });
 
@@ -55,6 +61,7 @@ export const deleteSchedule = contract({
   auth: "tailscale-operator",
   http: { method: "DELETE", path: "/v1/schedules/:scheduleId" },
   input: ScheduleIdInput,
+  output: Schema.Struct({ ok: Schema.Literal(true), deleted: Schema.Literal(true), scheduleId: Schema.String }),
   effects: DELETE,
 });
 
