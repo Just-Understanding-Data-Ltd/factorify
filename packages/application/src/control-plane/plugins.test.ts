@@ -6,7 +6,8 @@ import { makeReviewSettings } from "@domains/annotations";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
 import { tempDir } from "@factorify/testing/testing";
 import { importPluginFiles } from "./plugin-files";
-import { checkVerticalPlugin, loadVerticalPluginsFromDir } from "./plugins";
+import { checkVerticalPlugin, loadVerticalPluginsFromDir, registerVerticalPlugin } from "./plugins";
+import { factory } from "./run-workflow/testing";
 import { openTestDb } from "./use-cases/testing";
 
 /** A vertical with one factory whose review settings hold a mistake, one that is fine, and a broken arm. */
@@ -105,6 +106,42 @@ describe("vertical plugin loading", () => {
     expect(await Effect.runPromise(settings.get("fac-tagged"))).toEqual({ mode: "single", quickTags: ["hands"], autoPlay: false, autoAdvance: true });
     const arms = db.raw.prepare(`SELECT id FROM bandit_arms WHERE factory_id = 'fac-ok' ORDER BY id`).all();
     expect(arms.map((a) => String(a["id"]))).toEqual(["arm-ok"]);
+    await Effect.runPromise(db.close());
+  });
+
+  it("changes a factory that is loaded again, but not an arm that is there", async () => {
+    const plugin = {
+      id: "v",
+      name: "V",
+      version: "1",
+      rubrics: [{ id: "rb", name: "Rubric", version: "1", passThreshold: 80, criteriaJson: "[]" }],
+      factories: [factory("f", { autoApproveMinScore: 90 })],
+      arms: [{ id: "a", factoryId: "f", slug: "a", status: "active", configJson: "{}" }],
+    } as const;
+    const db = await Effect.runPromise(openTestDb());
+    const row = (table: string) => db.raw.prepare(`SELECT * FROM ${table}`).get();
+    await Effect.runPromise(registerVerticalPlugin(db, plugin));
+    expect(row("factories")).toMatchObject({ version: "1.0.0", auto_approve_min_score: 90, reward_json: null, improve_json: null, agents_json: "[]" });
+
+    db.raw.exec(`UPDATE bandit_arms SET status = 'retired', config_json = '{"tone":"dry"}', trials = 7`);
+    db.raw.exec(`UPDATE factories SET payload_schema_json = '["kept"]'`);
+    const arm = row("bandit_arms");
+    await Effect.runPromise(registerVerticalPlugin(db, {
+      ...plugin,
+      rubrics: [{ ...plugin.rubrics[0], passThreshold: 60 }],
+      factories: [factory("f", { version: "2", improve: { agents: ["writer"] }, agents: [{ name: "writer" }] })],
+      arms: [{ ...plugin.arms[0], configJson: '{"tone":"warm"}' }],
+    }));
+    expect(row("bandit_arms")).toEqual(arm);
+    expect(row("rubrics")).toMatchObject({ pass_threshold: 60 });
+    // A setting that the vertical takes back is gone: the column's own default (88) is for old rows only.
+    expect(row("factories")).toMatchObject({
+      version: "2",
+      auto_approve_min_score: null,
+      payload_schema_json: '["kept"]',
+      improve_json: '{"agents":["writer"]}',
+      agents_json: '[{"name":"writer"}]',
+    });
     await Effect.runPromise(db.close());
   });
 
