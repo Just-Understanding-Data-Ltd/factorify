@@ -1,41 +1,53 @@
 import type { Html } from "effect/ui/html";
-import { JsonViewer } from "@wb/features/runs/components/json-viewer";
-import type { RunWait } from "@wb/features/runs/run-waiting";
-import { cn } from "@wb/lib/utils";
+import { SettingsRow, SettingsSection } from "@wb/components/shared/settings-section";
+import { Button } from "@wb/components/ui/button";
+import { WaitingReview } from "@wb/features/runs/components/waiting-review";
+import type { Obstacle, RunWait, RunWaits } from "@wb/features/runs/run-waiting";
+import { Icon } from "@wb/lib/icon";
+import { CopyIcon } from "@wb/lib/icons";
+import { entryKey } from "@wb/lib/run-entries";
+import { copyText } from "@wb/lib/utils";
 
-/** What a run waits for, a line each. Nothing for a run that waits for nothing. */
+/** What to type in a terminal, to copy from. */
+const CommandLine = <Msg>(h: Html.H<Msg>, command: string) =>
+  h.div.class("flex max-w-full items-center gap-1").children(
+    h.code.class("min-w-0 overflow-x-auto rounded-md bg-muted/60 px-2 py-1 font-mono text-xs whitespace-nowrap").children(command),
+    Button(h, { variant: "ghost", size: "icon-xs" })
+      .attrs({ title: "Copy the command", "aria-label": "Copy the command" })
+      .on("click", () => copyText(command))
+      .children(Icon(h, CopyIcon, { class: "size-3" })),
+  );
+
+/** What a run waits for, a row each, with what a person can do about it. Nothing for a run that waits for nothing. */
 export const RunWaitsPanel = <Msg>(
   h: Html.H<Msg>,
   opts: {
-    readonly waits: ReadonlyArray<RunWait>;
+    readonly runId: string;
+    readonly waits: RunWaits;
     readonly onOpenRun: (runId: string) => Msg;
-    readonly onSelectEntry: (name: string) => Msg;
+    readonly onSendSignal: (name: string) => Msg;
   },
 ) => {
-  if (opts.waits.length === 0) return null;
-  const stuck = opts.waits.some((wait) => wait.stuck);
-  const link = (label: string, message: Msg) =>
-    h.button.attr("type", "button").class("text-sky-400 hover:underline").on("click", () => message).children(label);
-  return h.div
-    .attrs({ "data-run-waits": "true", role: "status" })
-    .class(
-      cn(
-        "rounded-lg border px-3 py-2 text-xs space-y-1",
-        stuck ? "border-rose-500/40 bg-rose-950/20" : "border-amber-500/35 bg-amber-950/15",
-      ),
-    )
-    .children(
-      h.div.class("text-[10px] font-medium uppercase tracking-wider text-muted-foreground").children("Waiting for"),
-      opts.waits.map(({ text, stuck: needsHelp, entryName, childRunId, show }) =>
-        h.div.key(text).class("flex flex-wrap items-center gap-2").children(
-          h.span.class(needsHelp ? "text-rose-200" : "text-foreground").children(text),
-          childRunId !== undefined
-            ? link("Open", opts.onOpenRun(childRunId))
-            : entryName !== undefined
-              ? link("Show", opts.onSelectEntry(entryName))
-              : null,
-          show === undefined ? null : JsonViewer(h, "To review", show, { class: "basis-full" }),
+  const { reviews, others, obstacles } = opts.waits;
+  const action = (label: string, message: Msg) => Button(h, { variant: "outline", size: "sm" }).on("click", () => message).children(label);
+  const other = ({ title, text, signal, childRunId }: RunWait) =>
+    SettingsRow(h, {
+      title,
+      text,
+      control: signal !== undefined ? action("Send the signal", opts.onSendSignal(signal)) : childRunId !== undefined ? action("Open the child run", opts.onOpenRun(childRunId)) : null,
+    }).key(title);
+  const obstacle = ({ title, text, command }: Obstacle) => SettingsRow(h, { title, text }, command === undefined ? null : CommandLine(h, command)).key(title);
+
+  if (reviews.length + others.length + obstacles.length === 0) return null;
+  return h.div.attr("data-run-waits", "true").class("space-y-4").children(
+    obstacles.length === 0 ? null : SettingsSection(h, { title: "What is in its way" }, obstacles.map(obstacle)),
+    reviews.length + others.length === 0
+      ? null
+      : SettingsSection(
+          h,
+          { title: "Waiting for" },
+          reviews.map((entry) => WaitingReview(h, { key: entryKey(entry), props: { runId: opts.runId, entry } })),
+          others.map(other),
         ),
-      ),
-    );
+  );
 };

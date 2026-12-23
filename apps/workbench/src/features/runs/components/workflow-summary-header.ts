@@ -27,7 +27,8 @@ export const WorkflowSummaryHeader = <Msg>(
     readonly data: WorkflowHierarchyData;
     readonly onBack: Msg;
     readonly onRefresh: Msg;
-    readonly onOpenReview: Msg;
+    /** Null while the run waits for a review: that has a button of its own. */
+    readonly onOpenReview: Msg | null;
     readonly onSelectBreadcrumb: (runId: string) => Msg;
     readonly onOpenAgentDrawer: (stageId: string, sessionId: string | null) => Msg;
     readonly onOpenSignalModal: Msg;
@@ -36,7 +37,7 @@ export const WorkflowSummaryHeader = <Msg>(
   },
 ) => {
   const { run, breadcrumb, sessions } = opts.data;
-  const waitingSignalsCount = opts.data.signals.filter((s) => s.status === "waiting").length;
+  const { onOpenReview } = opts;
   const { actions, customMetadataFields } = opts.viewConfig;
   const manifest = parseJsonSafe(Schema.Json, run.manifest_json, null);
   const elapsedMs = runDurationMs(run);
@@ -81,7 +82,7 @@ export const WorkflowSummaryHeader = <Msg>(
 
       h.div.class("flex flex-wrap items-center gap-1.5").children(
         actions.agentThread && agentStage !== null
-          ? Button(h, { variant: "default", size: "xs" })
+          ? Button(h, { variant: "outline", size: "xs" })
               .on("click", () => opts.onOpenAgentDrawer(agentStage, primarySession?.session_id ?? null))
               .children(Icon(h, BotIcon, { class: "size-3.5" }), "Agent Thread")
           : null,
@@ -89,20 +90,11 @@ export const WorkflowSummaryHeader = <Msg>(
         actions.sendSignal && workflowRun
           ? Button(h, { variant: "outline", size: "xs" })
               .on("click", () => opts.onOpenSignalModal)
-              .children(
-                Icon(h, WavesIcon, { class: "size-3.5" }),
-                "Signal",
-                waitingSignalsCount > 0
-                  ? Badge(h, {
-                      variant: "outline",
-                      class: "ml-0.5 h-4 px-1 text-[10px] font-mono bg-amber-500/15 text-amber-300 border-amber-500/40",
-                    }).children(String(waitingSignalsCount))
-                  : null,
-              )
+              .children(Icon(h, WavesIcon, { class: "size-3.5" }), "Signal")
           : null,
-        actions.annotate
+        actions.annotate && onOpenReview !== null
           ? Button(h, { variant: "outline", size: "xs" })
-              .on("click", () => opts.onOpenReview)
+              .on("click", () => onOpenReview)
               .children(Icon(h, BadgeCheckIcon, { class: "size-3.5" }), "Review")
           : null,
         Button(h, { variant: "ghost", size: "icon-xs" })

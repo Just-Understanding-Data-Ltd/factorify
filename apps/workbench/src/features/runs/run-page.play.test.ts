@@ -1,11 +1,12 @@
 /** A run's page, with the workbench as it runs. */
 import { Effect } from "effect";
 import { Locator } from "effect/ui/testing";
-import { it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { button, inWorkbench, stubControlPlane } from "../../testing";
 
 const { attr, text } = Locator;
 const step = (name: string) => attr("data-graph-node", name);
+const row = (key: string) => attr("data-entry", key);
 const graph = button("Graph");
 
 const tides = { run: { id: "tides", title: "Tides", factoryId: "letters" }, review: { name: "approve", steps: ["research", "draft"] }, show: "The moon pulls the sea." };
@@ -19,9 +20,40 @@ it("opens a step from the graph, and marks in the graph what is opened in the li
       yield* play.click(step("draft"));
       yield* play.expect(text("draft done")).toExist();
       yield* play.expect(step("draft")).toHaveAttribute("aria-pressed", "true");
-      yield* play.click(attr("data-entry", "research@1"));
+      yield* play.click(row("research@1"));
       yield* play.expect(step("research")).toHaveAttribute("aria-pressed", "true");
       yield* play.expect(step("draft")).toHaveAttribute("aria-pressed", "false");
+    }),
+  );
+});
+
+const review = button("Review it");
+
+it("leads to the review that a run waits for, and back to the run once that is answered", () => {
+  const sent = stubControlPlane([tides]);
+  return inWorkbench("/workflows/tides", (play) =>
+    Effect.gen(function* () {
+      yield* play.expect(text("Your review of the text")).toExist();
+      yield* play.expect(text("The moon pulls the sea.")).toExist();
+      yield* play.click(review);
+      yield* play.expect(text("Review approve")).toExist();
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(row("draft@3")).toExist();
+      yield* play.expect(review).toBeAbsent();
+      expect(sent.map(({ path }) => path)).toEqual(["/v1/approvals/appr_tides/resolve"]);
+    }),
+  );
+});
+
+it("goes on to the next run that waits, when there is one", () => {
+  stubControlPlane([tides, moons]);
+  return inWorkbench("/workflows/tides", (play) =>
+    Effect.gen(function* () {
+      yield* play.click(review);
+      yield* play.expect(text("The moon pulls the sea.")).toExist();
+      yield* play.click(button(/^Approve/));
+      yield* play.expect(text("Dear moon")).toExist();
+      yield* play.expect(button(/^Approve/)).toExist();
     }),
   );
 });

@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { CustomizeViewModalStateSchema } from "@wb/features/runs/components/customize-workflow-view-modal";
 import { SignalModalStateSchema } from "@wb/features/runs/components/send-signal-modal";
+import { optStr } from "@wb/lib/field-schemas";
 
 /** What was under way when an action ends, so that it ends nothing else. */
 const DetailAction = Schema.Literals(["rewind", "send", "signal", "view"]);
@@ -14,7 +15,8 @@ export const DetailMsg = UiSchema.TaggedEnum({
   /** The run has been read, for the first time or again. */
   Loaded: {},
   GoBack: {},
-  GoReview: {},
+  /** To judge the run: with `entry`, by the review of that name that waits. */
+  GoReview: { entry: optStr },
   GoWorkflow: { runId: Schema.String },
   SetTab: { tab: WorkflowViewTabIdSchema },
   ToggleInputResults: {},
@@ -47,7 +49,8 @@ export const DetailMsg = UiSchema.TaggedEnum({
   DrawerRemoveAttachment: { artifactId: Schema.String },
   DrawerSelectForkTurn: { turnIndex: Schema.NullOr(Schema.Number) },
   DrawerSubmit: { mode: Schema.Literals(["resume", "fork"]) },
-  OpenSignalModal: {},
+  /** With `name`, to send the signal of that name that the run waits for. */
+  OpenSignalModal: { name: optStr },
   CloseSignalModal: {},
   SignalChanged: { state: SignalModalStateSchema },
   SubmitSignal: {},

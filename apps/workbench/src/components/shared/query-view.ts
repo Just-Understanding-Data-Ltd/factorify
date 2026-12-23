@@ -1,4 +1,3 @@
-import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -9,6 +8,7 @@ import { Skeleton } from "@wb/components/ui/skeleton";
 import type { WorkbenchApiError } from "@wb/lib/errors";
 import { Icon } from "@wb/lib/icon";
 import { AlertCircleIcon, RefreshCcwIcon } from "@wb/lib/icons";
+import { whyNotLoaded } from "@wb/lib/results";
 
 export function QueryView<A, Msg, R = never>(
   h: Html.H<Msg>,
@@ -31,14 +31,12 @@ export function QueryView<A, Msg, R = never>(
   }
   if (AsyncResult.isFailure(result)) {
     const { onRetry } = opts;
-    const errOpt = Cause.findErrorOption(result.cause);
-    const msg = errOpt._tag === "Some" ? errOpt.value.message : Cause.pretty(result.cause);
     return Alert(h, { variant: "destructive" }).children(
       Icon(h, AlertCircleIcon),
       AlertTitle(h).children(opts.errorTitle ?? "Failed to load data"),
       AlertDescription(h).children(
         h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-          h.span.children(msg),
+          h.span.children(whyNotLoaded(result)),
           onRetry
             ? Button(h, { variant: "outline", size: "xs" })
                 .on("click", () => onRetry)

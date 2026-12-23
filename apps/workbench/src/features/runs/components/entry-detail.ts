@@ -1,18 +1,29 @@
-import { artifactUrl, listed } from "@factorify/application/control-plane/schemas";
-import { isNote, type RunEntry } from "@factorify/sdk/protocol";
+import { artifactUrl, isTerminalRunStatus, listed } from "@factorify/application/control-plane/schemas";
+import { isNote, type ReviewFile, type RunEntry } from "@factorify/sdk/protocol";
+import { Value } from "@factorify/sdk/review";
+import type { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 import { ProviderLogo } from "@wb/components/shared/provider-logo";
 import { JsonViewer } from "@wb/features/runs/components/json-viewer";
+import { ReviewItButton } from "@wb/features/runs/components/waiting-review";
+import { artifactsIn } from "@wb/features/runs/run-waiting";
 import { Button } from "@wb/components/ui/button";
 import { Textarea } from "@wb/components/ui/textarea";
 import { choiceDetails } from "@wb/lib/arm-agents";
-import { canRewindTo, criteriaOf, doneAgainWith, entryDurationMs, entryKey, entryKindLabel, outcomeText, valueText } from "@wb/lib/run-entries";
+import { canRewindTo, criteriaOf, doneAgainWith, entryDurationMs, entryKey, entryKindLabel, outcomeText } from "@wb/lib/run-entries";
 import { fmtBytes, fmtDateTime, fmtDuration, fmtUsd } from "@wb/lib/format";
 import { Icon } from "@wb/lib/icon";
 import { BotIcon, CheckIcon, FileIcon, GitBranchIcon, RotateCcwIcon, XIcon } from "@wb/lib/icons";
 
 /** The name a file was stored under: the end of its storage URI. */
 const storedFilename = (uri: string): string => uri.slice(uri.lastIndexOf("/") + 1);
+
+/** The files that a review shows, as links to them. */
+const shownFiles = (runId: string, show: Schema.Json): ReadonlyArray<ReviewFile> =>
+  artifactsIn(show).map(({ uri, mimeType, bytes }) => {
+    const name = storedFilename(uri);
+    return { name, url: artifactUrl(runId, name), mimeType, bytes, step: null, width: null, height: null, seconds: null };
+  });
 
 /** What can be done with an entry. */
 export interface EntryActions<Msg> {
@@ -24,6 +35,8 @@ export interface EntryActions<Msg> {
   readonly onNote: (entry: RunEntry, value: string) => Msg;
   readonly onRewind: (entry: RunEntry) => Msg;
   readonly onOpenRun: (runId: string) => Msg;
+  /** To where a review that waits is answered. */
+  readonly onReview: (entry: RunEntry) => Msg;
   /** The agent session of an entry, when it had one. */
   readonly sessionOf: (name: string) => string | null;
   readonly onOpenAgent: (name: string, sessionId: string) => Msg;
@@ -134,7 +147,14 @@ export const EntryDetail = <Msg>(
         )
       : null,
 
-    entry.show === undefined ? null : JsonViewer(h, "To review", valueText(entry.show)),
+    entry.kind === "review" && entry.status === "waiting" && !isTerminalRunStatus(actions.runStatus) ? ReviewItButton(h, actions.onReview(entry)) : null,
+
+    entry.show === undefined
+      ? null
+      : h.div.class("space-y-1 text-sm").children(
+          h.h4.class("text-xs text-muted-foreground").children("Shown to the reviewer"),
+          h.div.attr("tabindex", "0").class("max-h-56 overflow-y-auto").children(Value(h, entry.show, shownFiles(opts.runId, entry.show))),
+        ),
 
     output !== null && outcome !== null
       ? outcome.ok

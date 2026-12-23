@@ -202,7 +202,7 @@ With `by: "criterion"` the judge scores each criterion of the rubric and says wh
 yield* humanReview("approve", { rewindTo: "draft-1", show: draft.value });
 ```
 
-The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. Sending it back to a step forgets that step and everything that started after it finished. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
+The run waits, without holding a worker, until someone approves it, rejects it or sends it back with a note, on the workbench's Review page. `show` is what they are to judge: a film, a picture, a text, or an object with several of those and a question. The run's own page has it too, with a button that leads to that review, one for each when a run waits for several. Sending it back to a step forgets that step and everything that started after it finished. `agent` adds what the reviewer said to its prompt by itself, and a handler of your own finds it in `StepContext`'s `feedback`.
 
 Whether a run waits at all is the factory's `approvalMode`:
 

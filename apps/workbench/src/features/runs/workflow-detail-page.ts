@@ -202,7 +202,7 @@ export const WorkflowDetailPage = Html.component({
         return showEntry(wantedStep, { wantedStep: null, ...($.props.tab ? {} : { activeTab: "compact", userPickedTab: true }) });
       },
       GoBack: () => $.run(navigatePush(WorkbenchRoute.Workflows({ search: {} }))),
-      GoReview: () => $.run(reviewRun($.props.runId)),
+      GoReview: ({ entry }) => $.run(reviewRun($.props.runId, entry)),
       GoWorkflow: ({ runId }) => $.run(openRun(runId)),
       SetTab: ({ tab }) => $.evolve({ activeTab: tab, userPickedTab: true }),
       ToggleInputResults: () => $.evolve({ inputResultsExpanded: !$.model.inputResultsExpanded }),
@@ -298,9 +298,9 @@ export const WorkflowDetailPage = Html.component({
           ),
         );
       },
-      OpenSignalModal: () => {
+      OpenSignalModal: ({ name }) => {
         const entries = hierarchy?.workflowRun?.entries;
-        const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries));
+        const draft = signalDraftFor($.model.signalModal, entries && entrySignals(entries), name);
         return $.evolve({ signalModal: { ...draft, open: true, error: null } });
       },
       CloseSignalModal: () => signalModal({ open: false, sending: false, error: null }),
@@ -369,6 +369,7 @@ export const WorkflowDetailPage = Html.component({
       render: (data) => {
         // A run is shown by its journal's entries. One from before workflows were code has none, only what it did.
         const { workflowRun } = data;
+        const waits = describeWaits(data);
         const entries = workflowRun?.entries;
         const historyDeleted = data.run.history_pruned_at != null;
         const groups = entries ? [] : buildCompactGroups(data);
@@ -379,6 +380,7 @@ export const WorkflowDetailPage = Html.component({
           onNote: (entry, value) => DetailMsg.NoteChanged({ key: entryKey(entry), value }),
           onRewind: (entry) => DetailMsg.RewindTo({ key: entryKey(entry), name: entry.name }),
           onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),
+          onReview: (entry) => DetailMsg.GoReview({ entry: entry.name }),
           sessionOf: (name) => data.sessions.find((session) => session.stage_id === name)?.session_id ?? null,
           onOpenAgent: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
         };
@@ -402,21 +404,20 @@ export const WorkflowDetailPage = Html.component({
             data,
             onBack: DetailMsg.GoBack(),
             onRefresh: DetailMsg.Refresh(),
-            onOpenReview: DetailMsg.GoReview(),
+            onOpenReview: waits.reviews.length === 0 ? DetailMsg.GoReview({}) : null,
             onSelectBreadcrumb: (runId) => DetailMsg.GoWorkflow({ runId }),
             onOpenAgentDrawer: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
-            onOpenSignalModal: DetailMsg.OpenSignalModal(),
+            onOpenSignalModal: DetailMsg.OpenSignalModal({}),
             onOpenCustomizeView: DetailMsg.OpenCustomizeView(),
             viewConfig: viewCfg,
           }),
 
-          workflowRun
-            ? RunWaitsPanel(h, {
-                waits: describeWaits(data.run, workflowRun),
-                onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),
-                onSelectEntry: (name) => DetailMsg.ShowEntry({ name }),
-              })
-            : null,
+          RunWaitsPanel(h, {
+            runId: data.run.id,
+            waits,
+            onOpenRun: (runId) => DetailMsg.GoWorkflow({ runId }),
+            onSendSignal: (name) => DetailMsg.OpenSignalModal({ name }),
+          }),
 
           RunDivergedNotice(h, data.diverged),
 

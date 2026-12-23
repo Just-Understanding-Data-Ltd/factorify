@@ -1,5 +1,4 @@
 import { defaultWorkflowDetailViewConfig } from "@factorify/application/control-plane/schemas";
-import type { Schema } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, it } from "vitest";
@@ -8,7 +7,7 @@ import { WorkbenchApiError } from "../../lib/errors";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { article, entry, olderRunData, paused, runRow, waitingRun, workflowRunData } from "../../testing/fixtures";
+import { article, entry, olderRunData, runRow, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
@@ -113,14 +112,6 @@ describe("a run's page", () => {
       .expect(button("Go back to draft-1")).toBeAbsent();
   });
 
-  it("says what the run waits for", () => {
-    const panel = attr("data-run-waits");
-    open(waitingRun)
-      .expect(panel).toHaveText(/The child run clip \(run_2\).*A review: approve/);
-    open(workflowRunData([], { run: { status: "queued" }, findings: [paused] })).expect(panel).toHaveText(/Its queue "default" is paused\. Resume it/);
-    open(workflowRunData([], { run: { status: "running" } })).expect(panel).toBeAbsent();
-  });
-
   it("goes back to the entry a person picks", () => {
     const rewound = open(waitingRun).click(row("draft-1@5")).click(button("Go back to draft-1"));
     rewound.expectHas(rewind("draft-1"));
@@ -196,15 +187,6 @@ describe("a run's page", () => {
     for (const tab of ["compact", "timeline", "history"]) shown.click(attr("data-workflow-tab", tab)).expect(machinery).toBeAbsent();
     shown.click(button(/^Signal/)).expect(role("dialog", { name: "Send a signal" })).toExist().expect(machinery).toBeAbsent();
     open(waitingRun).click(button(/^Customize/)).expect(role("dialog", { name: "Customize Workflow Detail View" })).toExist().expect(machinery).toBeAbsent();
-  });
-
-  it("shows a reviewer what the workflow asks them to look at, beside the wait and in the entry", () => {
-    const review = (show: Schema.Json) => workflowRunData([entry("approve", 1, null, { kind: "review", status: "waiting", show })]);
-    open(review("The draft to approve"))
-      .expect(attr("data-run-waits")).toHaveText(/A review: approve.*To review.*The draft to approve/)
-      .click(row("approve@1"))
-      .expect(row("approve@1")).toExist();
-    open(review({ score: 91 })).expect(attr("data-run-waits")).toHaveText(/"score": 91/);
   });
 
   it("saves the layout with what a person changed of it, and keeps what else it says", () => {

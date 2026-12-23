@@ -60,8 +60,9 @@ const entrySignalPresets = ({ awaited, awaitsReview }: EntrySignals): ReadonlyAr
   ...(awaitsReview ? [APPROVE] : []),
 ];
 
-/** The draft to open the form with: the first signal the run waits for, unless something was typed already. */
-export const signalDraftFor = (state: SignalModalState, signals: EntrySignals | undefined): SignalModalState => {
+/** The draft to open the form with: the signal that was `wanted`, or else the first one the run waits for unless something was typed already. */
+export const signalDraftFor = (state: SignalModalState, signals: EntrySignals | undefined, wanted?: string): SignalModalState => {
+  if (wanted !== undefined) return state.signalName === wanted ? state : { ...state, signalName: wanted, payloadJson: "{}", wakeRun: true };
   const first = signals && signals.awaited.length > 0 ? entrySignalPresets(signals)[0] : undefined;
   const untouched =
     state.signalName === initialSignalModalState.signalName && state.payloadJson === initialSignalModalState.payloadJson;
