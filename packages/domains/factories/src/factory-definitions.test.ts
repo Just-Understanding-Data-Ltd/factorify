@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
+import { BUILT_IN_FACTORIES } from "@domains/factory-runs";
 import { openTestDb, run } from "@factorify/testing/testing";
 import { approvalOf, chooseApproval, makeFactoryDefinitions, upsertFactory } from "./factory-definitions";
 import { factories } from "./schema";
@@ -84,11 +84,12 @@ describe("who approves a factory's work", () => {
   });
 });
 
-it("lists every factory but the one of proposals by id, and finds one by exactly its id", async () => {
+it("lists every factory but Factorify's own by id, and finds one by exactly its id", async () => {
   const { db, definitions } = setup();
   expect(await run(definitions.list())).toEqual([]);
-  for (const id of ["b", PROPOSAL_FACTORY_ID, "a_", "é", "ab"]) upsertFactory(db, { ...declared, id });
+  for (const id of ["b", ...BUILT_IN_FACTORIES, "a_", "é", "ab"]) upsertFactory(db, { ...declared, id });
   expect((await run(definitions.list())).map(({ id }) => id)).toEqual(["a_", "ab", "b", "é"]);
+  for (const id of BUILT_IN_FACTORIES) expect(chooseApproval(db, id, { mode: "review_after", minScore: null })).toBe(false);
   expect((await run(definitions.find("a_")))?.id).toBe("a_");
   expect(await run(definitions.find("a%"))).toBeUndefined();
 });

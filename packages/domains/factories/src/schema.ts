@@ -172,8 +172,10 @@ export const factoryStops = sqliteTable(
     stopped_at: text("stopped_at").notNull(),
     started_by: text("started_by", { enum: ["operator", "supervisor"] }),
     started_at: text("started_at"),
-    /** What was changed while it was stopped, in words for a person. */
+    /** What was changed in its code while it was stopped, in words for a person, one change below the other. */
     changed: text("changed"),
+    /** The run that is made again since the last of these changes, to show that it holds. */
+    trial_run_id: text("trial_run_id"),
   },
   (t) => [
     uniqueIndex("idx_factory_stops_open").on(t.factory_id).where(sql`started_at IS NULL`),
@@ -186,12 +188,12 @@ export const supervisors = sqliteTable("supervisors", {
   factory_id: text("factory_id").primaryKey(),
   /** False while a person keeps it away. */
   is_on: integer("is_on", { mode: "boolean" }).notNull().default(true),
+  /** Since when it looks after the factory, which its first news begin with. */
+  first_seen_at: text("first_seen_at").notNull(),
   /** When it is started next, unless it is at work then. */
   next_look_at: text("next_look_at").notNull(),
-  /** Up to when it was told what happened; null before its first run. */
-  told_until: text("told_until"),
-  /** Its last run, whose conversation the next one carries on. */
-  last_run_id: text("last_run_id"),
+  /** Its launch that is under way, or whose end has yet to be dealt with. */
+  launch_id: text("launch_id"),
   /** Why it was not started when it was last due; null when it was. */
   not_started: text("not_started"),
   updated_at: text("updated_at").notNull(),

@@ -1,5 +1,5 @@
 /** What a person writes to an agent: the draft, what is sent of it, and why nobody answers any more. */
-import { AgentProtocolSchema, AttachmentRefSchema, PROPOSAL_FACTORY_ID } from "@factorify/application/control-plane/schemas";
+import { AgentProtocolSchema, AttachmentRefSchema, PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@factorify/application/control-plane/schemas";
 import { Schema } from "effect";
 import type { RunRow } from "@wb/lib/types";
 
@@ -41,5 +41,6 @@ export const whyClosed = (run: Pick<RunRow, "history_pruned_at" | "factory_id">,
   if (run.history_pruned_at != null) return "The history of this run was deleted, so it cannot be resumed. Queue its input again as a new run.";
   if (older) return "This run is of an older kind that no agent can go on with. Queue its input again as a new run.";
   if (run.factory_id === PROPOSAL_FACTORY_ID) return "A proposal is made only once, so this conversation ends here. Ask for a new one instead.";
+  if (run.factory_id === SUPERVISOR_FACTORY_ID) return "A supervisor goes on with this conversation the next time it looks. Write to it on the page of its factory.";
   return null;
 };

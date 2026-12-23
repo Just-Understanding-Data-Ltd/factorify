@@ -1,6 +1,6 @@
 /** Runs, as a person names them and as a command speaks of them. */
 import { type AnswerOf, controlPlaneContracts as cp } from "@factorify/application/control-plane/catalog";
-import { isTerminalRunStatus, PROPOSAL_FACTORY_ID, type RunDiagnosis } from "@factorify/application/control-plane/schemas";
+import { BUILT_IN_FACTORIES, isTerminalRunStatus, type RunDiagnosis } from "@factorify/application/control-plane/schemas";
 import { Effect, Option } from "effect";
 import type { ControlPlane } from "../control-plane";
 import { refuse } from "./command";
@@ -19,8 +19,8 @@ export const findRun = Effect.fnUntraced(function* (plane: ControlPlane, typed: 
   );
   if (Option.isSome(whole)) return whole.value;
   const found: Array<AnswerOf<typeof cp.runTelemetry.listRuns>["runs"][number]> = [];
-  // A list that names no factory leaves proposals out.
-  for (const where of [{}, { factoryId: PROPOSAL_FACTORY_ID }]) {
+  // A list that names no factory leaves the runs of Factorify's own out.
+  for (const where of [{}, ...BUILT_IN_FACTORIES.map((factoryId) => ({ factoryId }))]) {
     let cursor: string | null | undefined;
     while (cursor !== null && found.length <= SHOWN) {
       const { value } = yield* plane.ask(cp.runTelemetry.listRuns, { ...where, search: typed, limit: "200", ...(cursor ? { cursor } : {}) });

@@ -24,18 +24,26 @@ const farFrom = (at: string): string => new Date(Date.parse(at) + 86_400_000).to
 /** Whether a run with this `not_before` still waits for its retry at `at`, by the rule that a claim follows. */
 export const waitsForRetry = (notBefore: string, at: string): boolean => notBefore > at && notBefore <= farFrom(at);
 
-const notOf = (factoryIds: ReadonlyArray<string>): SQL =>
-  factoryIds.length === 0 ? sql`` : sql` AND r.factory_id NOT IN (${sql.join(factoryIds.map((id) => sql`${id}`), sql`, `)})`;
+/** A factory that is stopped. Its queued runs stay where they are, but for one and those that it started. */
+interface StoppedFactory {
+  readonly factoryId: string;
+  readonly butFor: string | null;
+}
+
+const heldBy = ({ factoryId, butFor }: StoppedFactory): SQL =>
+  butFor === null ? sql`r.factory_id = ${factoryId}` : sql`(r.factory_id = ${factoryId} AND r.id <> ${butFor} AND COALESCE(r.root_run_id, '') <> ${butFor})`;
+
+const notHeldBy = (stopped: ReadonlyArray<StoppedFactory>): SQL => (stopped.length === 0 ? sql`` : sql` AND NOT (${sql.join(stopped.map(heldBy), sql` OR `)})`);
 
 /**
- * The runs that may be claimed at `at` on the queues that are active, by priority and then by age, but those of the
- * factories that are `stopped`. A run without a workflow is never claimed. Each row is decoded when it is reached, as a
+ * The runs that may be claimed at `at` on the queues that are active, by priority and then by age, but those that the
+ * stop of their factory holds. A run without a workflow is never claimed. Each row is decoded when it is reached, as a
  * claim mostly takes one of the first.
  *
  * SQL text, because the runs belong to factory-runs and the order of runs of the same moment is the one
  * SQLite finds them in, which another statement could change.
  */
-export function* queuedRuns(db: ControlPlaneSqlite, at: string, stopped: ReadonlyArray<string> = []): Generator<typeof QueuedRunRow.Type> {
+export function* queuedRuns(db: ControlPlaneSqlite, at: string, stopped: ReadonlyArray<StoppedFactory> = []): Generator<typeof QueuedRunRow.Type> {
   const rows = db.all(sql`SELECT r.id, r.queue_id, r.current_stage, r.attempts,
       json_extract(r.manifest_json, '$.workflow.name') AS workflow_name,
       json_extract(r.manifest_json, '$.workflow.version') AS workflow_version,
@@ -43,7 +51,7 @@ export function* queuedRuns(db: ControlPlaneSqlite, at: string, stopped: Readonl
     FROM factory_runs r
     JOIN queues q ON q.id = r.queue_id
     WHERE r.status = 'queued' AND q.status = 'active' AND (r.not_before IS NULL OR r.not_before <= ${at} OR r.not_before > ${farFrom(at)})
-      AND workflow_name IS NOT NULL AND workflow_version IS NOT NULL${notOf(stopped)}
+      AND workflow_name IS NOT NULL AND workflow_version IS NOT NULL${notHeldBy(stopped)}
     ORDER BY
       CASE r.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,
       r.created_at ASC`);

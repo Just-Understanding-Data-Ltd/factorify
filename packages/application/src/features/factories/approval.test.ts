@@ -1,4 +1,4 @@
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
+import { BUILT_IN_FACTORIES } from "@domains/factory-runs/api";
 import type { VerticalFactorySpec } from "@factorify/sdk/factory-settings";
 import type { Wait } from "@factorify/sdk/protocol";
 import { Effect } from "effect";
@@ -55,7 +55,7 @@ describe("who approves a factory's work", () => {
   })));
 
   it("is chosen for a factory that people work with", () => Effect.runPromise(Effect.gen(function* () {
-    for (const factoryId of ["nobody", PROPOSAL_FACTORY_ID]) {
+    for (const factoryId of ["nobody", ...BUILT_IN_FACTORIES]) {
       expect(yield* failureCode(setApproval.run(t.deps, { factoryId, mode: "review_after" })), factoryId).toBe("not_found");
       expect(yield* failureCode(resetApproval.run(t.deps, { factoryId })), factoryId).toBe("not_found");
       expect(yield* failureCode(apply(t.deps, { factoryId })), factoryId).toBe("not_found");

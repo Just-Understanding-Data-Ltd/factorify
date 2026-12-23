@@ -5,5 +5,5 @@ export * from "./platform/schemas-diagnosis";
 export * from "./platform/words";
 export * from "./platform/calendar";
 export * from "./platform/live-event-names";
-export { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
+export { BUILT_IN_FACTORIES, PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "@domains/factory-runs/api";
 export { waitsForYou } from "@domains/audit/api";

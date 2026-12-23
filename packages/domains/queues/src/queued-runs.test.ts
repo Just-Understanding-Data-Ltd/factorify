@@ -58,6 +58,22 @@ describe("the runs in line", () => {
     ]);
   });
 
+  // @spec INV-DISPATCH-095
+  it("are those of factories that run, and of one that is stopped the run that is let through, with what it started", () => {
+    const { db, add } = setup();
+    add("theirs", { factory_id: "news" });
+    add("film-1", { factory_id: "films", root_run_id: "film-1" });
+    add("clip-1", { factory_id: "films", root_run_id: "film-1" });
+    add("film-2", { factory_id: "films", root_run_id: "film-2" });
+    add("older", { factory_id: "films" });
+    add("tune", { factory_id: "music", root_run_id: "tune" });
+    const inLine = (...stopped: ReadonlyArray<readonly [factoryId: string, butFor: string | null]>) =>
+      [...queuedRuns(db, AT, stopped.map(([factoryId, butFor]) => ({ factoryId, butFor })))].map(({ id }) => id);
+    expect(inLine(["films", null])).toEqual(["theirs", "tune"]);
+    expect(inLine(["films", "film-1"], ["music", null])).toEqual(["theirs", "film-1", "clip-1"]);
+    expect(inLine(["other", null])).toHaveLength(6);
+  });
+
   it("are read one by one, so that a broken one behind the first does not hold it up", () => {
     const { db, add } = setup();
     add("first", { priority: "high" });

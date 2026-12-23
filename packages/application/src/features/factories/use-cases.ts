@@ -7,14 +7,19 @@ import { Effect, Struct } from "effect";
 import { declaredAgents } from "@domains/bandit-arms";
 import { approvalOf, type ApprovalRule, chooseApproval, FactorySchema, inputFieldsOf, openStop, payloadFieldsOf, stopOf, stoppedFactories } from "@domains/factories";
 import { declaredSchemas } from "@domains/factory-runs";
-import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { optimizerPlugin } from "@factorify/optimizer";
 import { attempt } from "@factorify/runtime";
+import { supervisorPlugin } from "@factorify/supervisor";
 import { startFactoryFor, stopFactoryFor } from "../../workflows/factory-stops";
+import { findFactory } from "../../workflows/find-factory";
 import { countWaiting, letWaitingRunsGo } from "../../workflows/review-rule";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, refuse, useCase } from "../../platform/use-case";
 import * as contract from "./contract";
 import { factoryDocument } from "./factory-document";
+
+/** The rubrics of Factorify's own factories, which nobody judges by. */
+const OUR_OWN = new Set([...optimizerPlugin.rubrics, ...supervisorPlugin.rubrics].map(({ id }) => id));
 
 export const listFactories = useCase({
   ...contract.listFactories,
@@ -37,16 +42,10 @@ export const listFactories = useCase({
             inputFields: inputFieldsOf(schemas),
           };
         }),
-        rubrics: (yield* deps.rubrics.list()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
+        rubrics: (yield* deps.rubrics.list()).filter(({ id }) => !OUR_OWN.has(id)),
       };
     }),
 });
-
-/** A factory that people work with: not the one of proposals, which is Factorify's own. */
-const findFactory = (deps: Pick<ControlPlaneDeps, "factoryDefinitions">, factoryId: string) =>
-  deps.factoryDefinitions
-    .find(factoryId)
-    .pipe(Effect.flatMap((factory) => (factory && factoryId !== PROPOSAL_FACTORY_ID ? Effect.succeed(factory) : refuse("not_found", `There is no factory "${factoryId}"`))));
 
 export const getFactory = useCase({
   ...contract.getFactory,

@@ -1,13 +1,16 @@
 /** What each factory is, as its vertical declares it, and who a person wants to approve its work. */
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
+import { BUILT_IN_FACTORIES } from "@domains/factory-runs/api";
 import { attempt, type ControlPlaneError, type ControlPlaneSqlite } from "@factorify/runtime";
 import { ApprovalModeSchema, type Improve, ImproveSchema, type RewardFormula, RewardFormulaSchema, SupervisorSchema, type SupervisorSettings } from "@factorify/sdk/factory-settings";
 import type { ApprovalRule, FactoryApproval } from "./factory-schema";
 import { factories } from "./schema";
 
 export type FactoryRow = typeof factories.$inferSelect;
+
+/** A factory that people work with, and not one of Factorify's own. */
+const isTheirs = notInArray(factories.id, [...BUILT_IN_FACTORIES]);
 
 /** What is not the vertical's to change. */
 type NotDeclared = "chosen_approval_mode" | "chosen_auto_approve_min_score";
@@ -54,14 +57,14 @@ export const chooseApproval = (db: ControlPlaneSqlite, factoryId: string, rule: 
     db
       .update(factories)
       .set({ chosen_approval_mode: rule?.mode ?? null, chosen_auto_approve_min_score: rule?.minScore ?? null })
-      .where(and(eq(factories.id, factoryId), ne(factories.id, PROPOSAL_FACTORY_ID)))
+      .where(and(eq(factories.id, factoryId), isTheirs))
       .run().changes,
   ) > 0;
 
 export const makeFactoryDefinitions = (db: ControlPlaneSqlite) => ({
-  /** Every factory that people work with: not the one of proposals, which is Factorify's own. */
+  /** Every factory that people work with. */
   list: (): Effect.Effect<ReadonlyArray<FactoryRow>, ControlPlaneError> =>
-    attempt("all", () => db.select().from(factories).where(ne(factories.id, PROPOSAL_FACTORY_ID)).orderBy(factories.id).all()),
+    attempt("all", () => db.select().from(factories).where(isTheirs).orderBy(factories.id).all()),
 
   find: (id: string): Effect.Effect<FactoryRow | undefined, ControlPlaneError> =>
     attempt("get", () => db.select().from(factories).where(eq(factories.id, id)).get()),

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { failureOf, run } from "@factorify/testing/testing";
+import { BUILT_IN_FACTORIES, PROPOSAL_FACTORY_ID, SUPERVISOR_FACTORY_ID } from "./built-in";
 import { runAiPassed } from "./control-plane-runs";
 import { findRun, findRunRow, isRunBucket, makeRunList, RUN_BUCKETS, type RunListFilter } from "./run-list";
 import { RUN_STATUSES } from "./run-status";
@@ -174,9 +174,9 @@ describe("a page of runs", () => {
   });
 
   it("leaves Factorify's own runs out, unless that factory is asked for", async () => {
-    const { ids } = setup({ id: "theirs", status: "passed" }, { id: "ours", factory_id: PROPOSAL_FACTORY_ID, status: "passed" });
+    const { ids } = setup({ id: "theirs", status: "passed" }, ...BUILT_IN_FACTORIES.map((factory_id) => ({ id: `of ${factory_id}`, factory_id, status: "passed" })));
     for (const filter of [{}, { bucket: "all" }, { bucket: "passed" }, { unannotatedOnly: true }] as const) expect(await ids(filter)).toEqual(["theirs"]);
-    expect(await ids({ factoryId: PROPOSAL_FACTORY_ID, bucket: "unjudged" })).toEqual(["ours"]);
+    for (const factoryId of BUILT_IN_FACTORIES) expect(await ids({ factoryId, bucket: "unjudged" })).toEqual([`of ${factoryId}`]);
   });
 
   it("narrows by status, step, parent and roots at once", async () => {
@@ -200,7 +200,7 @@ describe("the review queue's buckets", () => {
   });
 
   it("list the runs that they count", async () => {
-    const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "sent-back", status: "passed", human_verdict: "rewind" }, { id: "half", status: "running" }, { id: "ours", factory_id: PROPOSAL_FACTORY_ID });
+    const { db, ids, list } = setup(...RUN_STATUSES.map((status) => ({ id: status, status })), { id: "judged", status: "passed", human_verdict: "good" }, { id: "sent-back", status: "passed", human_verdict: "rewind" }, { id: "half", status: "running" }, { id: "ours", factory_id: SUPERVISOR_FACTORY_ID });
     db.insert(approvalGates).values({ id: "ap1", run_id: "half", factory_id: "f1", gate_id: "g", mode: "m", status: "pending", deferred_token: "t", created_at: "now" }).run();
     const { bucketCounts } = await run(list.analytics());
     const listed = Object.fromEntries(await Promise.all(RUN_BUCKETS.map(async (bucket) => [bucket, (await ids({ bucket })).sort()] as const)));
@@ -249,6 +249,7 @@ describe("what came of the runs of a time", () => {
       ["run_claimed", 9],
       ["run_passed", 10, { factory_id: "f2" }],
       ["run_passed", 11, { factory_id: PROPOSAL_FACTORY_ID }],
+      ["run_failed", 12, { factory_id: SUPERVISOR_FACTORY_ID }],
       // The end of the time is not in it.
       ["run_passed", 30],
     );
@@ -288,7 +289,7 @@ describe("what came of the runs of a time", () => {
   });
 
   it("begins with the first run that is somebody's own", async () => {
-    const { list } = setup({ created_at: at(5) }, { created_at: at(3) }, { created_at: at(1), factory_id: PROPOSAL_FACTORY_ID });
+    const { list } = setup({ created_at: at(5) }, { created_at: at(3) }, { created_at: at(1), factory_id: SUPERVISOR_FACTORY_ID });
     expect(await run(list.firstRunAt())).toBe(at(3));
     expect(await run(setup().list.firstRunAt())).toBeNull();
   });

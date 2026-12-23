@@ -28,6 +28,7 @@
     "@factorify/runtime": "workspace:*",
     "@factorify/sdk": "workspace:*",
     "@domains/spend": "workspace:*",
+    "@factorify/supervisor": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

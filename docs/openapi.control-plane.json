@@ -8810,12 +8810,34 @@
                         },
                         "at": {
                           "type": "string"
+                        },
+                        "changed": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "trialRunId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "by",
                         "reason",
-                        "at"
+                        "at",
+                        "changed",
+                        "trialRunId"
                       ],
                       "additionalProperties": true
                     },
@@ -9529,12 +9551,34 @@
                   },
                   "at": {
                     "type": "string"
+                  },
+                  "changed": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "trialRunId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "by",
                   "reason",
-                  "at"
+                  "at",
+                  "changed",
+                  "trialRunId"
                 ],
                 "additionalProperties": true
               },
@@ -10426,12 +10470,34 @@
               },
               "at": {
                 "type": "string"
+              },
+              "changed": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "trialRunId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "by",
               "reason",
-              "at"
+              "at",
+              "changed",
+              "trialRunId"
             ],
             "additionalProperties": true
           }

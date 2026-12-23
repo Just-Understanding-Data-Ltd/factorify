@@ -9,9 +9,9 @@
  */
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
-import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer/proposal";
 import { type ControlPlaneSqlite, decodeJson } from "@factorify/runtime";
 import { workflowKey, type WorkflowRef, WorkflowRefSchema } from "@factorify/sdk/protocol";
+import { builtInRefusal } from "./built-in";
 import { OPEN_RUN_STATUSES } from "./run-status";
 import { factoryRuns } from "./schema";
 
@@ -65,14 +65,14 @@ export const factoryPassMark = (db: ControlPlaneSqlite, factoryId: string): numb
 
 /**
  * Why nobody may start a run of this factory, or undefined when they may: no worker could ever carry it
- * out, or it would be a proposal outside the limits on those (INV-GEPA-004). Every creator of runs asks
- * first, except the one that makes proposals.
+ * out, or it is one of Factorify's own, such as a proposal outside the limits on those (INV-GEPA-004). Every
+ * creator of runs asks first, except those that make our own.
  */
 export const factoryRefusal = (db: ControlPlaneSqlite, factoryId: string): string | undefined => {
   const factory = liveFactory(db, factoryId);
   if (!factory) return `There is no factory "${factoryId}"`;
-  if (factoryId === PROPOSAL_FACTORY_ID) return `Runs of "${factoryId}" are started by asking for a proposal`;
-  return factory.workflow ? undefined : `Factory "${factoryId}" has no workflow, so its runs cannot be carried out. Give it one and load it again`;
+  const noWorkflow = `Factory "${factoryId}" has no workflow, so its runs cannot be carried out. Give it one and load it again`;
+  return builtInRefusal(factoryId) ?? (factory.workflow ? undefined : noWorkflow);
 };
 
 /**

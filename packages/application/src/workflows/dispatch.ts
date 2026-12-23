@@ -27,7 +27,7 @@ import {
   type RetryPolicy,
   transitionRun,
 } from "@domains/factory-runs";
-import { type FactoryStopRow, openStop, stoppedFactories } from "@domains/factories";
+import { type FactoryStopRow, isHeldBy, letThrough, openStop, stoppedFactories } from "@domains/factories";
 import { workflowKey } from "@factorify/sdk/protocol";
 import { capabilitiesWithRoom, hasCapabilities, markWorkerOffline, registeredByAnother, removeWorker, staleWorkerIds, workerClaimProfile } from "@domains/hosts";
 import { attempt, type ControlPlaneError, decodeStrings, inTransaction, refuse, utcDayStart } from "@factorify/runtime";
@@ -49,7 +49,7 @@ export interface RunClaim {
 
 /** Why a queued run is not claimed. With nothing set, no run ahead of it and a worker without a stop or a lack, the next claim takes it. */
 export interface ClaimExplanation {
-  /** The stop that its factory is in. */
+  /** The stop of its factory, when that holds it. */
   readonly stopped: FactoryStopRow | undefined;
   /** It waits until then before its next attempt. */
   readonly retryAt: string | undefined;
@@ -86,9 +86,10 @@ export const makeDispatch = (db: SqliteDb) => {
   /** A run with its pass mark, so a reader can tell whether its score passes. */
   const getRun = (id: string) => attempt("get", () => findRun(db.orm, id));
 
-  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those of a stopped factory are in none (INV-DISPATCH-095). */
+  /** The runs in line at `at`, in the order they are claimed, with what each asks of a worker. Those that the stop of their factory holds are in none (INV-DISPATCH-095). */
   function* inLine(at: string): Generator<QueuedRun> {
-    for (const run of queuedRuns(db.orm, at, [...stoppedFactories(db.orm).keys()])) {
+    const stopped = [...stoppedFactories(db.orm).values()].map((stop) => ({ factoryId: stop.factory_id, butFor: letThrough(stop) }));
+    for (const run of queuedRuns(db.orm, at, stopped)) {
       yield {
         id: run.id,
         queueId: run.queue_id,
@@ -238,7 +239,7 @@ export const makeDispatch = (db: SqliteDb) => {
 
     /** Why no claim takes this queued run now, by the rules `claimNextRun` follows for these workers. Changes nothing. */
     explainClaim: (
-      run: Pick<FactoryRunRow, "id" | "factory_id" | "queue_id" | "manifest_json" | "required_capabilities" | "not_before">,
+      run: Pick<FactoryRunRow, "id" | "factory_id" | "root_run_id" | "queue_id" | "manifest_json" | "required_capabilities" | "not_before">,
       workerIds: ReadonlyArray<string>,
       limits: ClaimLimits & { readonly now: Date },
     ): Effect.Effect<ClaimExplanation, ControlPlaneError> =>
@@ -247,7 +248,8 @@ export const makeDispatch = (db: SqliteDb) => {
         const pinned = pinnedWorkflow(run.manifest_json);
         const workflow = pinned && workflowKey(pinned);
         const needs = needsOf(run.required_capabilities);
-        const stopped = openStop(db.orm, run.factory_id);
+        const stop = openStop(db.orm, run.factory_id);
+        const stopped = stop && isHeldBy(stop, run) ? stop : undefined;
         const refusalOf = queueRefusals(limits);
         const queue = refusalOf(run.queue_id);
         const retryAt = run.not_before !== null && waitsForRetry(run.not_before, at) ? run.not_before : undefined;
@@ -262,7 +264,7 @@ export const makeDispatch = (db: SqliteDb) => {
           profile?.status === "online" && workers[index]?.lack === undefined ? [profile] : [],
         );
         let ahead = 0;
-        // A run of a stopped factory, on a queue that is not active, or whose retry is not due, is in no line.
+        // A run that the stop of its factory holds, on a queue that is not active, or whose retry is not due, is in no line.
         if (workflow !== undefined && stopped === undefined && retryAt === undefined && (queue === undefined || queue.reason === "full" || queue.reason === "spent")) {
           for (const other of inLine(at)) {
             if (other.id === run.id) break;

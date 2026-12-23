@@ -1,21 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { insertRuns } from "@domains/factory-runs/testing";
+import { factoryRuns } from "@domains/factory-runs/schema";
 import { openTestDb } from "@factorify/testing/testing";
-import { listStops, openStop, startFactory, stopFactory, stoppedFactories } from "./factory-stops";
+import { eq } from "drizzle-orm";
+import { isHeldBy, listStops, noteChange, openStop, startFactory, stopFactory, stoppedFactories, tryAgainWith } from "./factory-stops";
 import { factoryStops } from "./schema";
 
-const setup = () => openTestDb(factoryStops).db;
+const setup = () => openTestDb(factoryStops, factoryRuns).db;
 
 const bySupervisor = { by: "supervisor", runId: "look-1" } as const;
 
 describe("a factory that is stopped", () => {
-  it("is stopped until it is started, and says why, by whom and what was changed meanwhile", () => {
+  it("is stopped until it is started, and says why and by whom", () => {
     const db = setup();
     expect(openStop(db, "films")).toBeUndefined();
     expect(stopFactory(db, { factoryId: "films", reason: "Captions split a number", ...bySupervisor, at: "10:00" })).toMatchObject({ isNew: true });
     expect(openStop(db, "films")).toMatchObject({ factory_id: "films", reason: "Captions split a number", stopped_by: "supervisor", stopped_by_run: "look-1", stopped_at: "10:00", started_at: null });
     expect([...stoppedFactories(db).keys()]).toEqual(["films"]);
 
-    expect(startFactory(db, { factoryId: "films", ...bySupervisor, changed: "Numbers stay together", at: "10:20" })).toMatchObject({ started: { started_by: "supervisor", started_at: "10:20", changed: "Numbers stay together" } });
+    expect(startFactory(db, { factoryId: "films", ...bySupervisor, at: "10:20" })).toMatchObject({ started: { started_by: "supervisor", started_at: "10:20", changed: null } });
     expect(openStop(db, "films")).toBeUndefined();
     expect(stoppedFactories(db).size).toBe(0);
     expect(startFactory(db, { factoryId: "films", by: "operator", at: "10:21" })).toEqual({ refused: "not_stopped" });
@@ -54,5 +57,77 @@ describe("a factory that is stopped", () => {
       if (started !== undefined) startFactory(db, { factoryId: "films", by: "operator", at: started });
     }
     expect(listStops(db, "films", 2).map(({ reason, started_at }) => [reason, started_at])).toEqual([["At 12:00", null], ["At 11:00", "11:10"]]);
+  });
+});
+
+describe("the code of a stopped factory that was changed", () => {
+  const changed = () => {
+    const db = setup();
+    insertRuns(db, { id: "film-1", factory_id: "films", status: "queued" }, { id: "film-2", factory_id: "films", status: "queued" });
+    stopFactory(db, { factoryId: "films", reason: "Captions split a number", ...bySupervisor, at: "10:00" });
+    const turns = (runId: string, status: string) => db.update(factoryRuns).set({ status }).where(eq(factoryRuns.id, runId)).run();
+    const start = (at = "10:30") => startFactory(db, { factoryId: "films", ...bySupervisor, at });
+    return { db, turns, start };
+  };
+
+  it("is told with the stop, one change below the other, and no change is of a factory that runs", () => {
+    const { db } = changed();
+    expect(noteChange(db, "films", "Numbers stay together")).toBe(true);
+    expect(noteChange(db, "films", "Dates as well")).toBe(true);
+    expect(openStop(db, "films")?.changed).toBe("Numbers stay together\nDates as well");
+    expect(noteChange(db, "other", "Nothing")).toBe(false);
+    // Whoever stopped it sees what was done meanwhile.
+    stopFactory(db, { factoryId: "films", reason: "Not tonight", by: "operator", at: "10:10" });
+    expect(openStop(db, "films")?.changed).toBe("Numbers stay together\nDates as well");
+  });
+
+  // @spec INV-DISPATCH-097
+  it("has to hold in a run that is made again before its supervisor may start it, and every later change in another", () => {
+    const { db, turns, start } = changed();
+    noteChange(db, "films", "Numbers stay together");
+    expect(start()).toEqual({ refused: "not_tried" });
+    tryAgainWith(db, "films", "film-1");
+    for (const status of ["queued", "running", "sleeping"]) {
+      turns("film-1", status);
+      expect(start(), status).toEqual({ refused: "still_tried", trial: { runId: "film-1", status } });
+    }
+    for (const status of ["failed", "rejected", "cancelled"]) {
+      turns("film-1", status);
+      expect(start(), status).toEqual({ refused: "did_not_hold", trial: { runId: "film-1", status } });
+    }
+    turns("film-1", "passed");
+    noteChange(db, "films", "Dates as well");
+    expect(start()).toEqual({ refused: "not_tried" });
+    tryAgainWith(db, "films", "film-2");
+    turns("film-2", "waiting-human-review");
+    expect(start("10:40")).toMatchObject({ started: { started_at: "10:40", changed: "Numbers stay together\nDates as well" } });
+  });
+
+  // @spec INV-DISPATCH-097
+  it("is no matter to a person, who starts it when they like", () => {
+    const { db } = changed();
+    noteChange(db, "films", "Numbers stay together");
+    expect(startFactory(db, { factoryId: "films", by: "operator", at: "10:20" })).toMatchObject({ started: { started_by: "operator", changed: "Numbers stay together" } });
+  });
+
+  // @spec INV-DISPATCH-098
+  it("lets the run through that is made again, and what that starts, for as long as the stop is its supervisor's", () => {
+    const { db } = changed();
+    const run = { id: "film-1", factory_id: "films", root_run_id: "film-1" };
+    const held = (of: Partial<typeof run> = {}) => {
+      const stop = openStop(db, "films");
+      return stop !== undefined && isHeldBy(stop, { ...run, ...of });
+    };
+    expect(held()).toBe(true);
+    tryAgainWith(db, "films", "film-1");
+    expect([held(), held({ id: "clip-1" }), held({ id: "film-2", root_run_id: "film-2" })]).toEqual([false, false, true]);
+    expect(stoppedFactories(db).get("films")?.trial_run_id).toBe("film-1");
+    stopFactory(db, { factoryId: "films", reason: "Leave it", by: "operator", at: "10:20" });
+    expect(held()).toBe(true);
+    // None is made again in a factory that a person stopped, or that runs.
+    tryAgainWith(db, "films", "film-2");
+    expect(held({ id: "film-2", root_run_id: "film-2" })).toBe(true);
+    tryAgainWith(db, "other", "film-2");
+    expect(openStop(db, "other")).toBeUndefined();
   });
 });

@@ -3,17 +3,25 @@ import { describe, expect, it } from "vitest";
 import { defaultWorkflowDetailViewConfig } from "@domains/factories/api";
 import { factories, workflowViews } from "@domains/factories/schema";
 import { createWorkflowViewsFactory } from "@domains/factories/testing";
-import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
+import { BUILT_IN_FACTORIES } from "@domains/factory-runs/api";
+import { optimizerPlugin } from "@factorify/optimizer";
 import { Agent, ArtifactSchema, defineFactory, definePlugin, FileOf, TextOf, workflow } from "@factorify/sdk";
 import { DEFAULT_REVIEW_SETTINGS } from "@factorify/sdk/protocol";
+import { supervisorPlugin } from "@factorify/supervisor";
 import { failureCode } from "../../platform/testing";
 import { registerVerticalPlugin } from "../../workflows/plugins";
 import { factory, openWorkflowTest } from "../../workflows/run-workflow/testing";
 import { getFactory, getWorkflowView, listFactories, resetWorkflowView, saveWorkflowView } from "./use-cases";
 
-it("lists what people work with, without the built-in factory and its rubric or a column that nothing reads", () => Effect.runPromise(Effect.gen(function* () {
-  const { db, deps } = yield* openWorkflowTest();
-  yield* registerVerticalPlugin(db, optimizerPlugin);
+/** A control plane that has made the factories of its own. */
+const withBuiltIn = Effect.gen(function* () {
+  const test = yield* openWorkflowTest();
+  for (const plugin of [optimizerPlugin, supervisorPlugin]) yield* registerVerticalPlugin(test.db, plugin);
+  return test;
+});
+
+it("lists what people work with, without the built-in factories and their rubrics or a column that nothing reads", () => Effect.runPromise(Effect.gen(function* () {
+  const { deps } = yield* withBuiltIn;
   const { factories: listed, rubrics } = yield* listFactories.run(deps, {});
   expect(listed.map(({ id }) => id)).toEqual(["auto", "fac"]);
   expect(rubrics.map(({ id }) => id)).toEqual(["rb"]);
@@ -177,9 +185,8 @@ describe("one factory as one document", () => {
     expect(yield* getFactory.run(deps, { factoryId: "films" })).toMatchObject({ output: { types: ["video/mp4"], schema: null }, rubric: null, arms: [] });
   })));
 
-  it.each(["nowhere", PROPOSAL_FACTORY_ID])("is not there for %s", (factoryId) => Effect.runPromise(Effect.gen(function* () {
-    const { db, deps } = yield* openWorkflowTest();
-    yield* registerVerticalPlugin(db, optimizerPlugin);
+  it.each(["nowhere", ...BUILT_IN_FACTORIES])("is not there for %s", (factoryId) => Effect.runPromise(Effect.gen(function* () {
+    const { deps } = yield* withBuiltIn;
     expect(yield* failureCode(getFactory.run(deps, { factoryId }))).toBe("not_found");
   })));
 });

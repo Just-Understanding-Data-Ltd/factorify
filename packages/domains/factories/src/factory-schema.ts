@@ -25,6 +25,10 @@ export const FactoryStopSchema = Schema.Struct({
   /** Why, in words for a person; empty when a person gave none. */
   reason: Schema.String,
   at: Schema.String,
+  /** What was changed in its code since, one change on each line. Null while nothing was. */
+  changed: Schema.NullOr(Schema.String),
+  /** The run that is made again to show that the last change holds. It starts although the factory is stopped. */
+  trialRunId: Schema.NullOr(Schema.String),
 });
 export type FactoryStop = typeof FactoryStopSchema.Type;
 
