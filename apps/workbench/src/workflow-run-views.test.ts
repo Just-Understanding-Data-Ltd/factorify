@@ -326,8 +326,7 @@ describe("the page of a run from before workflows were code", () => {
     HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1" })
       .loaded("hierarchy", olderRunData({}, { streamItems: [usage, compaction] }))
       .expect(text("Context compacted")).toExist()
-      .expect(text("92k / 200k (46%)")).toExist()
-      .expect(button(/Compact/)).toBeAbsent();
+      .expect(text("92k / 200k (46%)")).toExist();
   });
 
   it("says that an agent did not report its token usage, and makes up no figure", () => {

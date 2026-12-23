@@ -287,6 +287,7 @@ export const CreateBanditArmResponseSchema = Schema.Struct({
   arm: BanditArmRowSchema,
   configHash: Schema.String,
 });
+
 export const DashboardAnalyticsSchema = Schema.Struct({
   scoreBuckets: Schema.Array(
     Schema.Struct({ bucket: Schema.String, count: Schema.optionalKey(Schema.Number), cnt: Schema.optionalKey(Schema.Number) }),
