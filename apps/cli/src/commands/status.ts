@@ -53,8 +53,8 @@ const queueRow = ({ id, status, running, queued, limit, max_concurrency }: typeo
 
 /** A control plane and its workers, each with its machine and its version, as lines. */
 export const describeFleet = Effect.fnUntraced(function* (plane: ControlPlane) {
-  const { version, pageBuilt } = (yield* plane.ask(cp.admin.checkHealth, {}, Health)).value;
-  const { workers } = (yield* plane.ask(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Worker) }))).value;
+  const { version, pageBuilt } = (yield* plane.askAs(cp.admin.checkHealth, {}, Health)).value;
+  const { workers } = (yield* plane.askAs(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Worker) }))).value;
   const now = yield* Clock.currentTimeMillis;
   const page = pageBuilt === undefined ? "" : pageBuilt ? " The workbench's page is built." : ` The workbench's page is not built: ${BUILD_PAGE}`;
   return [
@@ -86,7 +86,7 @@ export const status: Command = {
       return printed(answers.map(({ line }) => line).join("\n"), answers.every(({ ok }) => ok) ? 0 : 1);
     }
     const fleet = yield* describeFleet(plane);
-    const { queues } = (yield* plane.ask(cp.queues.listQueues, {}, Schema.Struct({ queues: Schema.Array(Queue) }))).value;
+    const { queues } = (yield* plane.askAs(cp.queues.listQueues, {}, Schema.Struct({ queues: Schema.Array(Queue) }))).value;
     return printed([...fleet, "", "Queues", ...table(queues.map(queueRow))].join("\n"));
   }),
 };

@@ -1,6 +1,8 @@
 /** The control plane, as the CLI talks to it. */
 import * as Undici from "@effect/platform-node/Undici";
 import {
+  type ControlPlaneAnswer,
+  type ControlPlaneCallOptions,
   type ControlPlaneClientError,
   controlPlaneContracts,
   type ControlPlaneFetch,
@@ -28,12 +30,6 @@ const patientFetch: ControlPlaneFetch = (url, init) => {
   const options = { ...init, ...patient };
   return fetch(url, options);
 };
-
-export interface Answered<A> {
-  /** As the control plane sent it. */
-  readonly text: string;
-  readonly value: A;
-}
 
 const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String) }));
 
@@ -69,25 +65,34 @@ export const makeControlPlane = (options: {
   /** The token a use case asks for; an operator's call without an operator token sends the worker's, if any. */
   const authFor = (auth: UseCaseContract["auth"]) => bearer(auth === "worker-bearer" ? workerToken : operatorToken || workerToken);
 
+  /** Its token, and its timeout, which starts at once. */
+  const optionsOf = ({ id, auth }: UseCaseContract): ControlPlaneCallOptions => ({
+    headers: authFor(auth),
+    signal: AbortSignal.timeout(id === controlPlaneContracts.admin.backupDatabase.id ? BACKUP_TIMEOUT_MS : CALL_TIMEOUT_MS),
+  });
+
   const call = <C extends UseCaseContract>(
     entry: C,
     input: C["input"]["Encoded"],
     headers: Readonly<Record<string, string>> = {},
   ): Effect.Effect<ControlPlaneReply, ControlPlaneClientError> =>
     Effect.suspend(() => {
-      const signal = AbortSignal.timeout(entry.id === controlPlaneContracts.admin.backupDatabase.id ? BACKUP_TIMEOUT_MS : CALL_TIMEOUT_MS);
-      return client.call(entry, input, { headers: { ...authFor(entry.auth), ...headers }, signal });
+      const options = optionsOf(entry);
+      return client.call(entry, input, { ...options, headers: { ...options.headers, ...headers } });
     });
 
   return {
     baseUrl,
     call,
-    /** A call whose answer is shown to a person: as text and decoded, or why there is none in words. */
-    ask: <C extends UseCaseContract, A, I>(
+    /** A call whose answer is shown to a person: as text and as its contract declares it, or why there is none in words. */
+    ask: <C extends UseCaseContract, A extends object>(entry: C & { readonly output: Schema.Codec<A, object> }, input: C["input"]["Encoded"]): Effect.Effect<ControlPlaneAnswer<A>, CommandFailure> =>
+      Effect.suspend(() => client.ask<C, A>(entry, input, optionsOf(entry))).pipe(Effect.mapError((error) => inWords(baseUrl, error))),
+    /** The same for a contract that does not declare its answer yet: `answer` says what it is. */
+    askAs: <C extends UseCaseContract, A, I>(
       entry: C,
       input: C["input"]["Encoded"],
       answer: Schema.Codec<A, I>,
-    ): Effect.Effect<Answered<A>, CommandFailure> =>
+    ): Effect.Effect<ControlPlaneAnswer<A>, CommandFailure> =>
       call(entry, input).pipe(
         Effect.mapError((error) => inWords(baseUrl, error)),
         Effect.flatMap(({ text, body }) =>

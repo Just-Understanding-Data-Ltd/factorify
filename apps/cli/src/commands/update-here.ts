@@ -33,7 +33,7 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
 const Copy = Schema.Struct({ localPath: Schema.optionalKey(Schema.NullOr(Schema.String)), r2Key: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
 const copyDatabase = ({ plane }: Running, print: CommandContext["print"]) =>
-  Effect.map(plane.ask(cp.admin.backupDatabase, {}, Copy), ({ value: { localPath, r2Key } }) =>
+  Effect.map(plane.askAs(cp.admin.backupDatabase, {}, Copy), ({ value: { localPath, r2Key } }) =>
     print(`Copied the database to ${localPath ?? r2Key ?? "the control plane's backups"}`),
   );
 

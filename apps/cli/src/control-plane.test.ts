@@ -24,8 +24,10 @@ it.each<[string, () => Promise<Response>, string, string | undefined]>([
   ],
   ["one that refuses", async () => Response.json({ error: "Run not found", code: "not_found" }, { status: 404 }), "Run not found.", "not_found"],
 ])("says so when what answers is %s", async (_, answer, message, code) => {
-  const failure = await run(Effect.flip(answering(answer).ask(cp.admin.checkHealth, {}, Health)));
+  const failure = await run(Effect.flip(answering(answer).askAs(cp.admin.checkHealth, {}, Health)));
   expect({ message: failure.message, code: failure.code }).toEqual({ message, code });
+  const declared = await run(Effect.flip(answering(answer).ask(cp.runs.listWaitingReviews, {})));
+  expect({ message: declared.message, code: declared.code }).toEqual({ message, code });
 });
 
 it("tells apart live events that will be back from those it may not have", async () => {

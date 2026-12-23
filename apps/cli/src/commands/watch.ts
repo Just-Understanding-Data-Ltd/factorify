@@ -44,7 +44,7 @@ const watchRun = Effect.fnUntraced(function* (typed: string, { plane, print }: C
     toldLast = where;
     print(`\n${where}\n`);
   };
-  const ask = Effect.map(plane.ask(cp.runs.diagnoseRun, { runId: run.id }, RunDiagnosisSchema), ({ value }) => value);
+  const ask = Effect.map(plane.askAs(cp.runs.diagnoseRun, { runId: run.id }, RunDiagnosisSchema), ({ value }) => value);
   const ifOver = (now: RunDiagnosis): Option.Option<RunDiagnosis> => (isOver(now.run) ? Option.some(now) : Option.none());
 
   if (!json) print(headOf(run));
@@ -74,7 +74,7 @@ const watchRun = Effect.fnUntraced(function* (typed: string, { plane, print }: C
 });
 
 const watchEverything = Effect.fnUntraced(function* ({ plane, print }: CommandContext, json: boolean) {
-  yield* plane.ask(cp.admin.checkHealth, {}, Schema.Struct({ version: Schema.String }));
+  yield* plane.askAs(cp.admin.checkHealth, {}, Schema.Struct({ version: Schema.String }));
   const feed = makeEventFeed(plane, { types: ALL_EVENTS });
   yield* feed.passOver;
   if (!json) print(`Following everything at ${plane.baseUrl}. Ctrl-C ends that.`);
@@ -84,7 +84,7 @@ const watchEverything = Effect.fnUntraced(function* ({ plane, print }: CommandCo
   const titleOf = (runId: string, { payload }: PlaneEvent) =>
     Effect.gen(function* () {
       const known = titles.get(runId) ?? payload["title"];
-      const title = typeof known === "string" ? known : (yield* plane.ask(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema)).value.run.title;
+      const title = typeof known === "string" ? known : (yield* plane.askAs(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema)).value.run.title;
       titles.set(runId, title);
       return `  "${title}"`;
     }).pipe(Effect.orElseSucceed(() => ""));

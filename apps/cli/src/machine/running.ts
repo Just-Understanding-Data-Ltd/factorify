@@ -73,7 +73,7 @@ const Row = Schema.Struct({
 });
 
 const rowOf = ({ plane, workerId }: RunningWorker) =>
-  Effect.map(plane.ask(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Row) })), ({ value }) => value.workers.find(({ worker_id }) => worker_id === workerId));
+  Effect.map(plane.askAs(cp.workers.listWorkers, {}, Schema.Struct({ workers: Schema.Array(Row) })), ({ value }) => value.workers.find(({ worker_id }) => worker_id === workerId));
 
 export interface Sign {
   /** Undefined when it does not say, as older ones do not. */
@@ -87,14 +87,14 @@ export interface Sign {
 export const signOf = (running: Running) =>
   running.role === "worker"
     ? Effect.map(rowOf(running), (row): Sign | undefined => row && { version: row.version ?? undefined, status: row.status, at: row.last_heartbeat_at })
-    : Effect.map(running.plane.ask(cp.admin.checkHealth, {}, Health), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
+    : Effect.map(running.plane.askAs(cp.admin.checkHealth, {}, Health), ({ value: { version } }): Sign | undefined => ({ version, status: "online", at: undefined }));
 
 const Done = Schema.Struct({ ok: Schema.Literal(true) });
 
 /** Lets a worker finish what it holds, and take nothing new. */
-export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.drainWorker, { workerId }, Done));
+export const drain = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.askAs(cp.workers.drainWorker, { workerId }, Done));
 /** Lets a worker that was drained take runs again. */
-export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.ask(cp.workers.resumeWorker, { workerId }, Done));
+export const resume = ({ plane, workerId }: RunningWorker) => Effect.asVoid(plane.askAs(cp.workers.resumeWorker, { workerId }, Done));
 
 /** Takes a drain back, and says so when that does not work. A worker that its control plane does not have takes nothing anyway. */
 export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) =>
@@ -102,7 +102,7 @@ export const giveBack = (worker: RunningWorker, print: CommandContext["print"]) 
 
 /** What a worker does for a run now, in the words of the diagnosis when it may be asked for that. */
 const doingFor = ({ plane, workerId }: RunningWorker, runId: string, step: string) =>
-  plane.ask(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema).pipe(
+  plane.askAs(cp.runs.diagnoseRun, { runId }, RunDiagnosisSchema).pipe(
     Effect.map(({ value }) => value.findings[0]?.text),
     Effect.orElseSucceed(() => undefined),
     Effect.map((text) => text ?? `${workerId} is at "${step}".`),

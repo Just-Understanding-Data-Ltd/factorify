@@ -68,7 +68,7 @@ export const makeEventFeed = (plane: ControlPlane, { types, runId }: { readonly 
   /** Newest first, as the log pages. */
   const page = (cursor?: string) =>
     plane
-      .ask(
+      .askAs(
         cp.events.eventLog,
         { eventType: types.join(","), limit: "200", ...(runId === undefined ? {} : { runId }), ...(cursor === undefined ? {} : { cursor }) },
         LogPage,

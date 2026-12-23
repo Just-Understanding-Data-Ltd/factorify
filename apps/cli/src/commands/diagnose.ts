@@ -39,7 +39,7 @@ export const diagnose: Command = {
       const { text, value } = yield* findRun(plane, typed);
       return printed(switches.has("json") ? text : describeRun(value));
     }
-    const { text, value } = yield* plane.ask(cp.admin.diagnoseSystem, {}, SystemDiagnosisSchema);
+    const { text, value } = yield* plane.askAs(cp.admin.diagnoseSystem, {}, SystemDiagnosisSchema);
     const todos = value.checks.filter(({ todo }) => todo !== undefined).length;
     const exitCode = todos > 0 ? 1 : 0;
     if (switches.has("json")) return printed(text, exitCode);
