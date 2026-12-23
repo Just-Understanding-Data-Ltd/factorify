@@ -217,7 +217,7 @@ Each call about a run names it and the `attempt`, which is the `attempts` of the
 | `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
 | `POST /v1/service-accounts` | operator | Create a named operator or worker token. The token is in this answer only |
 | `DELETE /v1/service-accounts/{accountId}` | operator | Revoke a service account, so its token stops working at once |
-| `GET /v1/sessions` | operator or worker | List agent sessions, optionally for one run |
+| `GET /v1/sessions` | operator or worker | List agent sessions, optionally for one run, each with what its run makes and how long the agent worked |
 | `POST /v1/sessions` | worker | Record or update an agent session a worker opened, with the agent's own id for it |
 | `GET /v1/sessions/{sessionId}` | operator | Read an agent session |
 | `GET /health` | anyone | Report liveness with the version, whether the workbench is built, online workers, queue count and live event subscribers |

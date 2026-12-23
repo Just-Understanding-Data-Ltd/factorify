@@ -17870,13 +17870,170 @@
         ],
         "additionalProperties": true
       },
+      "ListedAgentSession": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "native_session_id": {
+            "type": "string"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parent_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forked_from_turn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "run_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What its run makes. Null when it is of no run, or that is gone."
+          },
+          "run_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its run stands. Null as `run_title` is."
+          },
+          "worked_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the agent worked on its answers so far. Null before the first."
+          },
+          "working_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when it works on the next answer. It stays after a worker that stopped in the middle, so see `run_status` too."
+          },
+          "used_tokens": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much the agent said last that it has in mind. Null when it never said."
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much it can have in mind. Null when it never said."
+          }
+        },
+        "required": [
+          "session_id",
+          "run_id",
+          "stage_id",
+          "protocol",
+          "provider_id",
+          "native_session_id",
+          "workspace_path",
+          "parent_session_id",
+          "forked_from_turn",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": true
+      },
       "SessionsListOutput": {
         "type": "object",
         "properties": {
           "sessions": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AgentSession"
+              "$ref": "#/components/schemas/ListedAgentSession"
             }
           }
         },
@@ -25799,7 +25956,7 @@
         "tags": [
           "Sessions, Bandits & Admin"
         ],
-        "summary": "List agent sessions, optionally for one run.",
+        "summary": "List agent sessions, optionally for one run, each with what its run makes and how long the agent worked.",
         "description": "For operators: needs the operator token when the control plane has one. Workers may call it too, with their own token.",
         "security": [
           {
