@@ -31,20 +31,32 @@ const decodeStreamEvent = Schema.decodeSync(
 const requestUrl = (input: string | URL | Request): string => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
 
 const message = (session_id: string, turn_index: number, role: string, content_text: string, extra: Readonly<Record<string, string>> = {}) => ({
+  id: `${session_id}-${turn_index}`,
   session_id,
+  run_id: "run_fake",
   stage_id: "build",
   turn_index,
   role,
   mode: "normal",
   content_text,
   attachments_json: "[]",
+  metadata_json: "{}",
+  created_at: "2026-12-21T07:00:00Z",
   ...extra,
 });
 const session = (session_id: string, protocol: string, extra: Readonly<Record<string, string | number | null>> = {}) => ({
   session_id,
   protocol,
   provider_id: protocol === "claude-agent-rpc" ? "claude" : protocol,
-  native_session_id: null,
+  run_id: "run_fake",
+  stage_id: "build",
+  native_session_id: "",
+  workspace_path: null,
+  parent_session_id: null,
+  forked_from_turn: null,
+  status: "active",
+  created_at: "2026-12-21T07:00:00Z",
+  updated_at: "2026-12-21T07:00:00Z",
   ...extra,
 });
 
@@ -63,7 +75,7 @@ const fakeClaudeTurn = (script: ReadonlyArray<string>, conversation: Conversatio
   const { sessions = [], messages = [message("s1", 1, "user", "Do it")] } = conversation;
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
     const { pathname: path } = new URL(requestUrl(input));
-    if (init?.method === "GET") return Promise.resolve(Response.json(path.endsWith("/sessions") ? { sessions } : { messages }));
+    if (init?.method === "GET") return Promise.resolve(Response.json(path.endsWith("/sessions") ? { sessions } : { runId: "run_fake", messages }));
     if (path.endsWith("/credentials/resolve")) return Promise.resolve(Response.json({ providerId: "claude", authMode: "oauth" }));
     const body = typeof init?.body === "string" ? init.body : "";
     const record = () => {

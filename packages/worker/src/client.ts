@@ -19,6 +19,7 @@ import {
 } from "@factorify/sdk/protocol";
 import { Data, Effect, Option, Schedule, Schema } from "effect";
 import {
+  type AnswerOf,
   type ControlPlaneClientError,
   controlPlaneContracts,
   makeControlPlaneClient as makeCatalogClient,
@@ -95,37 +96,8 @@ const READ_FILE_TIMEOUT_MS = 5 * 60_000;
 /** The slowest upload worth waiting for, on top of the usual timeout. */
 const MIN_UPLOAD_BYTES_PER_MS = 500;
 
-/** What the agent bridge reads of a run's sessions. */
-const SessionsSchema = Schema.Struct({
-  sessions: Schema.Array(
-    Schema.Struct({
-      session_id: Schema.String,
-      protocol: Schema.String,
-      provider_id: Schema.String,
-      native_session_id: Schema.NullOr(Schema.String),
-      parent_session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      forked_from_turn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-    }),
-  ),
-});
-
-const MessagesSchema = Schema.Struct({
-  messages: Schema.Array(
-    Schema.Struct({
-      session_id: Schema.String,
-      stage_id: Schema.String,
-      turn_index: Schema.Number,
-      role: Schema.String,
-      mode: Schema.String,
-      content_text: Schema.String,
-      attachments_json: Schema.String,
-      metadata_json: Schema.optionalKey(Schema.String),
-    }),
-  ),
-});
-
 /** A run's conversations: every message, and the session each belongs to. */
-export type Conversations = typeof SessionsSchema.Type & typeof MessagesSchema.Type;
+export type Conversations = Pick<AnswerOf<typeof sessions.listSessions>, "sessions"> & Pick<AnswerOf<typeof runTranscripts.listRunMessages>, "messages">;
 export type AgentMessage = Conversations["messages"][number];
 export type AgentSession = Conversations["sessions"][number];
 
@@ -210,6 +182,10 @@ export const makeControlPlaneClient = (cfg: {
   const call = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs = 15_000) =>
     // The clock of the timeout starts anew when the call is tried again.
     Effect.suspend(() => catalog.call(entry, input, { signal: AbortSignal.timeout(timeoutMs) })).pipe(Effect.mapError(asWorkerError));
+
+  /** For a contract that declares its answer. */
+  const ask = <C extends UseCaseContract, A extends object>(entry: C & { readonly output: Schema.Codec<A, object> }, input: C["input"]["Encoded"]): Effect.Effect<A, WorkerClientError> =>
+    Effect.suspend(() => catalog.ask<C, A>(entry, input, { signal: AbortSignal.timeout(15_000) })).pipe(Effect.mapError(asWorkerError), Effect.map(({ value }) => value));
 
   /** For an answer that the worker does not read. */
   const send = <C extends UseCaseContract>(entry: C, input: C["input"]["Encoded"], timeoutMs?: number): Effect.Effect<void, WorkerClientError> =>
@@ -299,8 +275,8 @@ export const makeControlPlaneClient = (cfg: {
 
     /** The messages first: the session of each is then among those read after them. */
     getConversations: (runId: string): Effect.Effect<Conversations, WorkerClientError> =>
-      read(MessagesSchema, runTranscripts.listRunMessages, { runId }).pipe(
-        Effect.flatMap(({ messages }) => Effect.map(read(SessionsSchema, sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
+      ask(runTranscripts.listRunMessages, { runId }).pipe(
+        Effect.flatMap(({ messages }) => Effect.map(ask(sessions.listSessions, { runId }), (listed) => ({ ...listed, messages }))),
       ),
 
     postStreamEvent: (runId: string, item: AgentStreamItemUpsertInput) => send(runTranscripts.recordRunStreamItem, { ...item, runId }),

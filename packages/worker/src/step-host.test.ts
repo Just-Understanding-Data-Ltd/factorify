@@ -247,7 +247,7 @@ describe("asking an agent", { timeout: 30_000 }, () => {
     expect(busy).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: true } });
     expect(refused).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: false } });
     expect(misshapen).toMatchObject({ ok: false, failure: { errorSignature: "agent_session_unavailable", retryable: false } });
-    expect(misshapen.ok ? "" : misshapen.failure.errorMessage).toContain("Invalid response");
+    expect(misshapen.ok ? "" : misshapen.failure.errorMessage).toContain("the answer is not as declared");
     expect(existsSync(calls)).toBe(false);
   }, 20_000);
 
