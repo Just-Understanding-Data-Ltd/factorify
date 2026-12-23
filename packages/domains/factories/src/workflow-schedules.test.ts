@@ -41,7 +41,7 @@ it("a refused schedule leaves nothing behind", async () => {
   });
   expect(await failureOf(schedules.createSchedule({ ...good, name: " " }))).toMatchObject({ code: "bad_request", message: "name and factoryId are required" });
   expect(await failureOf(schedules.updateSchedule("s1", { cronExpr: "61 * * * *" }))).toMatchObject({ code: "bad_request" });
-  expect(await failureOf(schedules.updateSchedule("s1", { payloadJson: "{" }))).toMatchObject({ code: "bad_request", message: "payloadJson must be valid JSON" });
+  expect(await failureOf(schedules.updateSchedule("s1", { payloadJson: "{" }))).toMatchObject({ code: "bad_request", message: 'payloadJson must be a JSON object that can be read, such as {"topic":"tea"}' });
   expect(await failureOf(schedules.updateSchedule("s2", {}))).toMatchObject({ code: "not_found", message: 'Schedule "s2" not found' });
   expect(await failureOf(schedules.triggerScheduleNow("s2"))).toMatchObject({ code: "not_found", message: 'Schedule "s2" not found' });
   expect([db.select().from(workflowSchedules).all(), listQueues(db)]).toEqual(before);
