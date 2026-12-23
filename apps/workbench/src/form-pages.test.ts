@@ -316,6 +316,12 @@ describe("the dashboard", () => {
     for (const words of ["42", "7", "p95 4.2ms · 2 5xx", "1 / 2", "$1.0000", "Cap: $5.0000", "Spend Caps: ON"]) open().expect(text(words)).toExist();
   });
 
+  it("says how many of all runs it lists, or that there is none", () => {
+    const listed = (recentRuns: DashboardSnapshotData["recentRuns"]) => HtmlScene.start(DashboardPage, {}).loaded("snapshot", { ...snapshot, recentRuns });
+    open().expect(text("Recent Workflow Runs (1 of 42)")).toExist().expect(text("Latest 1 of 42 runs")).toExist();
+    listed([]).expect(text("No runs yet")).toExist();
+  });
+
   it("lists the last runs, and opens the one that is clicked", () => {
     const run = Locator.tag("tr").pipe(Locator.inside(Locator.tag("tbody")));
     open().expect(run).toHaveText(/run_1.*Tides/).click(run).expectHas(openRun("run_1"));

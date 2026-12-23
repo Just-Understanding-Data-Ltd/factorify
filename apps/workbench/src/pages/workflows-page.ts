@@ -5,7 +5,7 @@ import { Head, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { QueryView } from "@wb/components/shell/query-view";
 import { FactoryFilter } from "@wb/components/shared/factory-filter";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -97,19 +97,17 @@ export const WorkflowsPage = Html.component({
     const rootsOnly = h.props.rootsOnly === "true";
 
     return h.div.class("space-y-4").children(
-      h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-        PageTitle(h, {
-          title: "Workflows",
-          text: "Every run. Open one to see its steps, what it waits for, its events and what its agents said.",
-          icon: GitBranchIcon,
-        }),
-        h.div.class("flex items-center gap-1.5").children(
+      PageHeader(h, {
+        title: "Workflows",
+        text: "Every run. Open one to see its steps, what it waits for, its events and what its agents said.",
+        icon: GitBranchIcon,
+        onRefresh: WorkflowsMsg.Refresh(),
+        actions: [
           Button(h, { variant: model.autoRefresh ? "secondary" : "outline", size: "xs" })
             .on("click", () => WorkflowsMsg.ToggleAutoRefresh())
             .children(model.autoRefresh ? "Auto 5s: On" : "Auto 5s: Off"),
-          RefreshButton(h, WorkflowsMsg.Refresh()),
-        ),
-      ),
+        ],
+      }),
 
       Card(h, { size: "sm", class: "bg-zinc-950/80" }).children(
         CardContent(h, { class: "flex flex-wrap items-center gap-2" }).children(

@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import { chosenFactory } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { FactoryFilter, factoryOptions } from "@wb/components/shared/factory-filter";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
@@ -130,15 +130,16 @@ export const QueuePage = Html.component({
     const csvFactory = chosenFactory(model.csvFactoryId || h.props.factory, factories);
 
     return h.div.class("space-y-4").children(
-      h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-        PageTitle(h, { title: "Queue", text: "Runs by where they stand. Opens on those that wait for a person." }),
-        h.div.class("flex items-center gap-2").children(
+      PageHeader(h, {
+        title: "Queue",
+        text: "Runs by where they stand. Opens on those that wait for a person.",
+        onRefresh: QueueMsg.Refresh(),
+        actions: [
           Button(h, { variant: "outline", size: "xs" })
             .on("click", () => QueueMsg.ToggleCsvPush())
             .children(Icon(h, UploadIcon, { class: "size-3.5" }), "Bulk CSV Push"),
-          RefreshButton(h, QueueMsg.Refresh()),
-        ),
-      ),
+        ],
+      }),
 
       model.showCsv
         ? Card(h, { size: "sm", class: "bg-zinc-950/90 border-sky-500/30" }).children(

@@ -1,6 +1,6 @@
+import { counted } from "@factorify/application/control-plane/schemas";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent } from "@wb/components/ui/card";
 import { Input } from "@wb/components/ui/input";
@@ -110,8 +110,11 @@ export const DataTable = <Row, Msg>(
   const cursorFooter = ({ history, page, onTurn }: CursorPages<Msg>) =>
     footer(
       [
-        h.span.children(page.totalCount === undefined ? `Showing ${found.length} rows` : `Showing ${found.length} of ${page.totalCount}`),
-        Badge(h, { variant: "outline", class: "text-[10px] font-mono" }).children("keyset"),
+        h.span.children(
+          page.totalCount === undefined
+            ? `${counted(found.length, "row")} on this page${page.hasMore ? ", and there are more pages" : ""}`
+            : `Showing ${found.length} of ${page.totalCount}`,
+        ),
       ],
       [back("Previous", history.length === 0, onTurn(null)), next(!page.hasMore || !page.nextCursor, onTurn(page.nextCursor))],
     );
@@ -179,7 +182,7 @@ export const DataTable = <Row, Msg>(
 
       shown.length === 0
         ? h.div.class("rounded-md border border-dashed border-border/60 py-10 px-4 text-center space-y-1").children(
-            h.div.class("text-sm font-medium text-foreground").children(opts.emptyTitle ?? "No records match"),
+            h.div.class("text-sm font-medium text-foreground").children(cursor?.page.hasMore ? "Nothing on this page matches" : (opts.emptyTitle ?? "No records match")),
           )
         : RowsTable(h, { ...opts, rows: shown, containerClass: opts.maxHeightClass ?? "lg:max-h-[calc(100vh-300px)]", head }),
 

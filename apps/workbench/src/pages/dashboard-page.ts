@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import { FactoriesCard } from "@wb/components/shared/factories-card";
 import { FactoryFloorGrid } from "@wb/components/shared/factory-floor-grid";
 import { QueryView } from "@wb/components/shell/query-view";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { runColumns } from "@wb/components/shared/run-columns";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { WorkerLoadView } from "@wb/components/shared/worker-load";
@@ -13,6 +13,7 @@ import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@wb/components/ui/card";
 import { RowsTable } from "@wb/components/ui/data-table";
+import { EmptyNote } from "@wb/components/ui/empty";
 import { Input } from "@wb/components/ui/input";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
@@ -61,12 +62,11 @@ const renderHourlyBars = <Msg>(
   h: Html.H<Msg>,
   series: DashboardSnapshotData["analytics"]["hourlyThroughput"],
 ) => {
-  const slice = series.slice(-16);
-  const maxVal = Math.max(1, ...slice.map((s) => s.total));
+  const maxVal = Math.max(1, ...series.map((s) => s.total));
   return h.div.class("flex items-end gap-1.5 h-28 pt-2").children(
-    slice.length === 0
+    series.length === 0
       ? h.div.class("text-xs text-muted-foreground m-auto").children("No hourly run series yet")
-      : slice.map((pt) => {
+      : series.map((pt) => {
           const pct = Math.max(8, Math.round((pt.total / maxVal) * 100));
           const passPct = pt.total > 0 ? Math.round((pt.passed / pt.total) * 100) : 0;
           return h.div
@@ -147,9 +147,11 @@ const renderDashboardContent = (
   const small = (text: string) => h.div.class("text-[11px] font-mono text-muted-foreground").children(text);
 
   return h.div.class("space-y-5").children(
-    h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-      PageTitle(h, { title: "Dashboard", text: "Fleet health, queues, worker saturation, and workflow run throughput." }),
-      h.div.class("flex flex-wrap items-center gap-2").children(
+    PageHeader(h, {
+      title: "Dashboard",
+      text: "Fleet health, queues, worker saturation, and workflow run throughput.",
+      onRefresh: DashboardMsg.Refresh(),
+      actions: [
         data.version === null
           ? null
           : Badge(h, { variant: "outline", class: "font-mono text-[10px]" }).children(`Version ${data.version}`),
@@ -159,9 +161,8 @@ const renderDashboardContent = (
         Button(h, { variant: "outline", size: "xs", props: { disabled: model.busy } })
           .on("click", () => DashboardMsg.BackupDb())
           .children("Backup DB"),
-        RefreshButton(h, DashboardMsg.Refresh()),
-      ),
-    ),
+      ],
+    }),
 
     activeAlerts.length > 0
       ? h.div.class("space-y-2").children(
@@ -365,26 +366,28 @@ const renderDashboardContent = (
     Card(h, { size: "sm", class: "bg-zinc-950/90" }).children(
       CardHeader(h).children(
         h.div.class("flex items-center justify-between gap-2").children(
-          CardTitle(h, { class: "text-sm" }).children("Recent Workflow Runs"),
+          CardTitle(h, { class: "text-sm" }).children(`Recent Workflow Runs (${data.recentRuns.length} of ${totalRuns})`),
           Button(h, { variant: "outline", size: "xs" })
             .on("click", () => DashboardMsg.GoWorkflows())
             .children("View All Workflows", Icon(h, ArrowRightIcon, { class: "size-3" })),
         ),
       ),
       CardContent(h).children(
-        RowsTable(h, {
-          rows: data.recentRuns,
-          rowKey: (r) => r.id,
-          onRowClick: (r) => DashboardMsg.GoRun({ runId: r.id }),
-          columns: [
-            { id: "id", header: "Run ID", cellClass: "font-mono text-xs text-sky-400", render: (r) => r.id },
-            { id: "title", header: "Title", cellClass: "text-xs max-w-[240px] truncate", render: (r) => r.title },
-            factory,
-            step,
-            status,
-            { id: "duration", header: "Duration", cellClass: "font-mono text-xs text-muted-foreground", render: (r) => fmtDuration(runDurationMs(r)) },
-          ],
-        }),
+        data.recentRuns.length === 0
+          ? EmptyNote(h, "No runs yet")
+          : RowsTable(h, {
+              rows: data.recentRuns,
+              rowKey: (r) => r.id,
+              onRowClick: (r) => DashboardMsg.GoRun({ runId: r.id }),
+              columns: [
+                { id: "id", header: "Run ID", cellClass: "font-mono text-xs text-sky-400", render: (r) => r.id },
+                { id: "title", header: "Title", cellClass: "text-xs max-w-[240px] truncate", render: (r) => r.title },
+                factory,
+                step,
+                status,
+                { id: "duration", header: "Duration", cellClass: "font-mono text-xs text-muted-foreground", render: (r) => fmtDuration(runDurationMs(r)) },
+              ],
+            }),
       ),
     ),
   );

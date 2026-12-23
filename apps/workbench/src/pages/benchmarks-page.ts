@@ -3,7 +3,7 @@ import { Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
 import { ChoiceCard } from "@wb/components/shared/choice-card";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { chosenFactory, factoryChoices } from "@wb/domain/factory-choice";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Badge } from "@wb/components/ui/badge";
@@ -155,19 +155,17 @@ export const BenchmarksPage = Html.component({
         const factory = chosenFactory(model.factoryId, factories);
 
         return h.div.class("space-y-5").children(
-          h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            PageTitle(h, {
-              title: "Benchmarks",
-              text: "Keep past runs as cases and compare arms on them. The scores are estimates from past results: no arm is run.",
-              icon: SparklesIcon,
-            }),
-            h.div.class("flex items-center gap-2").children(
-              RefreshButton(h, BenchMsg.Refresh()),
+          PageHeader(h, {
+            title: "Benchmarks",
+            text: "Keep past runs as cases and compare arms on them. The scores are estimates from past results: no arm is run.",
+            icon: SparklesIcon,
+            onRefresh: BenchMsg.Refresh(),
+            actions: [
               Button(h, { size: "xs" })
                 .on("click", () => BenchMsg.OpenCreate())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "New Suite"),
-            ),
-          ),
+            ],
+          }),
 
           h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
             ChoiceCard(h, {

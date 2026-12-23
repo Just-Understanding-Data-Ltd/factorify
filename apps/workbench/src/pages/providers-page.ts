@@ -4,7 +4,7 @@ import { Head, Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TextField, SelectField, FormActions } from "@wb/components/ui/form-field";
 import { ChoiceCard } from "@wb/components/shared/choice-card";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { QueryView } from "@wb/components/shell/query-view";
 import { Badge } from "@wb/components/ui/badge";
 import { Button } from "@wb/components/ui/button";
@@ -304,20 +304,18 @@ export const ProvidersPage = Html.component({
             );
 
         return h.div.class("space-y-5").children(
-          h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-            PageTitle(h, {
-              title: "Providers & Authentication",
-              text: "Sign in with 1-click OAuth (like T3 Code) or optionally store separate encrypted BYOK API keys per provider.",
-              icon: LockKeyholeIcon,
-              iconClass: "text-emerald-400",
-            }),
-            h.div.class("flex items-center gap-2").children(
-              RefreshButton(h, ProvidersMsg.RefreshNow()),
-              Button(h, { variant: "default", size: "xs" })
+          PageHeader(h, {
+            title: "Providers & Authentication",
+            text: "Sign in with 1-click OAuth (like T3 Code) or optionally store separate encrypted BYOK API keys per provider.",
+            icon: LockKeyholeIcon,
+            iconClass: "text-emerald-400",
+            onRefresh: ProvidersMsg.RefreshNow(),
+            actions: [
+              Button(h, { size: "xs" })
                 .on("click", () => ProvidersMsg.OpenAddModal())
                 .children(Icon(h, PlusIcon, { class: "size-3.5" }), "Add Provider"),
-            ),
-          ),
+            ],
+          }),
 
           h.div.class("grid grid-cols-1 lg:grid-cols-12 gap-4 items-start").children(
             ChoiceCard(h, {

@@ -7,7 +7,7 @@ import { Html } from "effect/ui/html";
 import { Contests } from "@wb/components/review/contests";
 import { QueryView } from "@wb/components/shell/query-view";
 import { FactoryFilter } from "@wb/components/shared/factory-filter";
-import { PageTitle, RefreshButton } from "@wb/components/shared/page-title";
+import { PageHeader } from "@wb/components/shared/page-title";
 import { StatusBadge } from "@wb/components/shared/status-badge";
 import { Button } from "@wb/components/ui/button";
 import { DataTable, type DataTableColumn } from "@wb/components/ui/data-table";
@@ -168,10 +168,7 @@ export const AnnotationsPage = Html.component({
     };
 
     return h.div.class("space-y-4").children(
-      h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-        PageTitle(h, { title: "Annotations", text: "What people said about runs, of every factory. Each review page adds fields of its own." }),
-        RefreshButton(h, Message.Refreshed()),
-      ),
+      PageHeader(h, { title: "Annotations", text: "What people said about runs, of every factory. Each review page adds fields of its own.", onRefresh: Message.Refreshed() }),
       h.div.class("flex flex-wrap items-center gap-2").children(
         Input(h, { class: "h-8 min-w-[180px] flex-1 text-xs", props: { value: q ?? "" }, onUpdate: ({ value }) => Message.SearchChanged({ value }) }).attrs({
           "aria-label": "Search annotations",
