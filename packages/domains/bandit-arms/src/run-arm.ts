@@ -1,15 +1,14 @@
 /**
  * The arm a generated run (schedule, webhook, queue push, child run) uses, and the config it
- * carries so the worker applies that arm's treatment, plus the arm reads and the promotion that
- * benchmarks need. Takes the caller's Drizzle handle to join its transaction. The bandit_arms
- * table has no Drizzle definition yet, so rows are read with parameterised Drizzle `sql` and
- * decoded with a schema.
+ * carries so the worker applies that arm's treatment, what a run counts for its arm, and the arm reads
+ * and the change of status that benchmarks need. Takes the caller's Drizzle handle to join its transaction.
  */
-import { sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { inFlightRunsByArm } from "@domains/factory-runs";
 import { type ControlPlaneSqlite, parseJsonObject } from "@factorify/runtime";
 import { selectOuterLoopArm, type ArmRole, type TwoLevelArmState } from "./evaluation-design";
+import { banditArms } from "./schema";
 
 const ArmRow = Schema.Struct({
   id: Schema.String,
@@ -125,9 +124,9 @@ export const findArmFactoryId = (db: ControlPlaneSqlite, armId: string): string 
   Schema.decodeUnknownSync(ArmFactoryRows)(db.all(sql`SELECT factory_id FROM bandit_arms WHERE id = ${armId}`))[0]
     ?.factory_id;
 
-/** Put an arm into the live rotation. Whether a row changed: false when there is no such arm. */
-export const activateArm = (db: ControlPlaneSqlite, armId: string, at: string): boolean =>
-  Number(db.run(sql`UPDATE bandit_arms SET status = 'active', updated_at = ${at} WHERE id = ${armId}`).changes) > 0;
+/** Only an active arm is in the live rotation. Whether a row changed: false when there is no such arm. */
+export const setArmStatus = (db: ControlPlaneSqlite, armId: string, status: TwoLevelArmState["status"], at: string): boolean =>
+  Number(db.update(banditArms).set({ status, updated_at: at }).where(eq(banditArms.id, armId)).run().changes) > 0;
 
 /** Put right the reward an arm (by id or slug) was given for a run that more is known of since it passed. */
 export const correctArmReward = (
@@ -138,14 +137,34 @@ export const correctArmReward = (
     WHERE factory_id = ${run.factoryId} AND (id = ${run.armId} OR slug = ${run.armId})`);
 };
 
+/** What a run that ended counts for its arm (by id or slug). */
+interface ArmTrial {
+  readonly factoryId: string;
+  readonly armId: string;
+  /** From 0 to 1; null for a run that is no trial of its arm. */
+  readonly armReward: number | null;
+  readonly passed: boolean;
+  readonly at: string;
+}
+
+/** Count a run that ended for its arm. One that is no trial only says when the arm was last used. */
+export const recordArmTrial = (db: ControlPlaneSqlite, run: ArmTrial): void => {
+  db.update(banditArms)
+    .set({
+      trials: sql`${banditArms.trials} + ${run.armReward === null ? 0 : 1}`,
+      successes: sql`${banditArms.successes} + ${run.passed ? 1 : 0}`,
+      reward_sum: sql`${banditArms.reward_sum} + ${run.armReward ?? 0}`,
+      updated_at: run.at,
+    })
+    .where(and(eq(banditArms.factory_id, run.factoryId), or(eq(banditArms.id, run.armId), eq(banditArms.slug, run.armId))))
+    .run();
+};
+
 /**
  * Take back what a run counted for its arm, because the run is done again: it is one trial, by how it
  * last ended. A run that was no trial takes nothing, and decay may have left less than it counted.
  */
-export const takeBackArmTrial = (
-  db: ControlPlaneSqlite,
-  run: { readonly factoryId: string; readonly armId: string; readonly armReward: number | null; readonly passed: boolean; readonly at: string },
-): void => {
+export const takeBackArmTrial = (db: ControlPlaneSqlite, run: ArmTrial): void => {
   if (run.armReward === null) return;
   db.run(sql`UPDATE bandit_arms SET trials = MAX(0, trials - 1),
       successes = MIN(MAX(0, trials - 1), MAX(0, successes - ${run.passed ? 1 : 0})),
