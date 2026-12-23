@@ -19,6 +19,7 @@ import {
 import { PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { newHexId } from "@factorify/runtime";
 import type { SqliteDb } from "./db/sqlite";
+import type { RunResumeInput } from "./schemas-execution";
 import { refuse } from "./use-case";
 
 /** `signalLimits` reads the configured signal bounds (config [runs]) at each send. */
@@ -38,27 +39,14 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
     /** Finish the timers that are due at `now` and re-queue the runs that sleep on them. */
     sweepDueDurableClocks: (now: string) => durable.wakeDueClocks({ now }),
 
-    resumeRunFromStage: (params: {
-      readonly runId: string;
-      /** Without one the run carries on where it failed. */
-      readonly fromStage?: string;
-      readonly invalidateDownstream?: boolean;
-      readonly note?: string;
-      readonly mode?: "resume" | "fork";
-      readonly prompt?: string;
-      readonly attachmentIds?: ReadonlyArray<string>;
-      readonly sessionId?: string;
-      readonly forkFromTurn?: number;
-      readonly protocol?: string;
-      readonly providerId?: string;
-    }) =>
+    /** Without a `fromStage` the run carries on where it failed. */
+    resumeRunFromStage: (params: RunResumeInput & { readonly runId: string; readonly invalidateDownstream: boolean }) =>
       Effect.gen(function* () {
         const outcome = yield* db.withImmediateTx(() => {
           const ts = new Date().toISOString();
-          const invalidateDownstream = params.invalidateDownstream ?? true;
           // Re-queueing a run a worker holds lets a second worker claim it while the first is
           // still running, which pays for the same paid steps twice: the plan refuses it.
-          const planned = planRunReset(db.orm, { runId: params.runId, toStage: params.fromStage, invalidateDownstream });
+          const planned = planRunReset(db.orm, { runId: params.runId, toStage: params.fromStage, invalidateDownstream: params.invalidateDownstream });
           if (!planned.ok) return { kind: planned.code, message: planned.message };
           const { toStage } = planned.plan;
           // It would pay again outside the limits on proposals, and its answer is looked at only once.
@@ -98,7 +86,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
               : latestRunSession(db.orm, params.runId, toStage);
 
             const protocol = params.protocol ?? existingSession?.protocol ?? "claude-agent-rpc";
-            const providerId = params.providerId ?? existingSession?.provider_id ?? "agent-bridge";
+            const providerId = params.providerId || (existingSession?.provider_id ?? "agent-bridge");
 
             if (existingSession && mode === "resume") {
               sessionId = existingSession.session_id;
@@ -141,7 +129,7 @@ export const makeSqliteWorkflowOrchestrator = (db: SqliteDb, signalLimits: () =>
                 mode,
                 content_text: params.prompt?.trim() ?? "",
                 attachments_json: JSON.stringify(resolvedAttachments),
-                metadata_json: JSON.stringify({ note: params.note ?? null, forkedFromTurn }),
+                metadata_json: JSON.stringify({ note: params.note || null, forkedFromTurn }),
                 created_at: ts,
               });
             }

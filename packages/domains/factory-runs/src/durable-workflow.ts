@@ -61,13 +61,13 @@ const reservedNameError = (signalName: string): DurableWorkflowError | undefined
 export interface SendSignalParams {
   readonly runId: string;
   readonly signalName: string;
-  readonly payloadJson?: string;
-  readonly sender?: string;
-  readonly note?: string;
-  readonly stageId?: string;
-  readonly wakeRun?: boolean;
+  readonly payloadJson?: string | undefined;
+  readonly sender?: string | undefined;
+  readonly note?: string | undefined;
+  readonly stageId?: string | undefined;
+  readonly wakeRun?: boolean | undefined;
   /** The sender's id for this send: a repeat with the same id on the same run returns the first signal. */
-  readonly requestId?: string;
+  readonly requestId?: string | undefined;
   readonly limits: SignalLimits;
 }
 
@@ -310,13 +310,13 @@ export const makeDurableWorkflow = (db: ControlPlaneSqlite) => ({
       ).pipe(Effect.flatMap(failOnRefusal));
     }),
 
-  /** Gates waiting for a reviewer, oldest first. */
-  listPendingApprovals: (): Effect.Effect<ReadonlyArray<ApprovalGate>, DurableWorkflowError> =>
+  /** Gates waiting for a reviewer, oldest first: of one run, or of all of them. */
+  listPendingApprovals: (runId?: string): Effect.Effect<ReadonlyArray<ApprovalGate>, DurableWorkflowError> =>
     attempt("all", () =>
       db
         .select()
         .from(approvalGates)
-        .where(eq(approvalGates.status, "pending"))
+        .where(and(eq(approvalGates.status, "pending"), runId === undefined ? undefined : eq(approvalGates.run_id, runId)))
         .orderBy(asc(approvalGates.created_at))
         .all(),
     ),
