@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { git, writeFiles } from "@factorify/testing/testing";
 import { describe, expect, it } from "vitest";
 import { CommandFailure } from "../commands/command";
-import { buildPage, findTarget, installPackages, isPageBuilt, moveTo, readCheckout, usePage } from "./checkout";
+import { buildPage, findTarget, installPackages, isPageBuilt, moveTo, readCheckout, tablesAt, usePage } from "./checkout";
 import { attempt, factorifyRemote, makeMachine, said, type StandInProgram } from "./testing";
 
 const setup = (programs: Readonly<Record<string, StandInProgram>> = {}) => {
@@ -35,6 +35,13 @@ describe("where an update goes", () => {
     expect([existsSync(join(folder, "b.ts")), git(folder, "branch", "--show-current")]).toEqual([false, "main"]);
     // It is still on its branch, so the next update goes forward again.
     expect(await target()).toMatchObject({ commit: newest, behind: 2 });
+  });
+
+  it("knows from a commit which tables of the database it knows", async () => {
+    const { machine, first } = setup();
+    expect(await attempt(tablesAt(machine, first))).toBeUndefined();
+    // Here it is the real file, so that this fails when the number is written elsewhere or in another way.
+    expect(await attempt(tablesAt({ ...machine, checkout: join(import.meta.dirname, "../../../..") }, "HEAD"))).toBeGreaterThan(0);
   });
 
   it("goes back without a connection, to a commit that is here", async () => {

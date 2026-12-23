@@ -131,6 +131,7 @@ describe("a machine", () => {
     expect(files()).toEqual(expect.arrayContaining(["worker.env", "control-plane.env", "factorify.db"]));
   }, 120_000);
 
+  // @spec INV-DISPATCH-058
   it("is put back when an update is stopped, and updated to the end when only its terminal is gone", async () => {
     const { first, publish, folder, start, factorify, head, hold, port } = await setup();
     await factorify("install", "control-plane");

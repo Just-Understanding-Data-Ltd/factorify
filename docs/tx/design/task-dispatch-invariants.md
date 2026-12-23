@@ -40,6 +40,8 @@ In packages/application/src/control-plane:
   packages/worker follows (INV-DISPATCH-012 to 018).
 - maintenance.ts: the periodic work: due schedules, lost leases, clocks, timeouts and retention.
 
+In apps/cli/src/commands, update-here.ts brings a machine to another version (INV-DISPATCH-058).
+
 In packages/domains:
 - queues/src/control-plane-queues.ts: whether a queue admits another run, and its adaptive limit, which
   moves by the rules in adaptive.ts (INV-DISPATCH-008, 031 to 035).
@@ -115,6 +117,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | INV-DISPATCH-041 | While a schedule is paused the control plane shall fire none of its slots. When it is resumed, the next to fire shall be the first slot after that moment; those in between, and one that was waiting when it was paused, shall be neither fired nor counted. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
 | INV-DISPATCH-042 | When two control planes have one database open, each slot of a schedule shall be fired once and each run leased to one worker at a time. (schedules) | integration_test | packages/application/src/control-plane/maintenance.test.ts |
 | INV-DISPATCH-057 | When the next slot of an active schedule lies later than its first slot after now, as after a clock that was ahead was put right, the control plane shall put it back to that slot, or to the first one after it that it has not fired yet. When the clock has jumped ahead by two days or more, retention shall delete nothing for an hour, and a retention pass dated later than now shall not hold up the next. (schedules) | integration_test | packages/application/src/control-plane/db/workflow-schedules.test.ts |
+| INV-DISPATCH-058 | When Factorify is updated without --now, no service shall be restarted until every worker that is to be restarted has been drained and holds no run and, when a control plane is to be restarted, its database has been copied. When a step before the first restart fails or is stopped, those workers shall take work again, the checkout shall be put back, and nothing shall have been restarted. (updates) | integration_test | apps/cli/src/commands/update.test.ts |
 
 ## Failure Modes
 
@@ -128,6 +131,7 @@ A completion may say `retryable`, which is false by default (INV-DISPATCH-010).
 | - | The worker retries a 400 or 401 completion for a minute and keeps scratch it should have freed. Prevented by INV-DISPATCH-012. | - |
 | - | Renewal runs every 30 seconds against a 15 second TTL and the lease lapses during a step. Prevented by INV-DISPATCH-013. | - |
 | - | launchd kills the worker before it deregisters, so its runs wait for the reaper TTL. Prevented by INV-DISPATCH-014. | - |
+| - | An update fails half way and leaves workers that take no work, or a checkout that is neither the old version nor the new one. Prevented by INV-DISPATCH-058. | - |
 | - | A paused schedule fires once more because the ticker read it before the pause. Prevented by INV-DISPATCH-019. | - |
 | - | After a weekend outage a schedule fires a stale Friday slot on Monday, or leaves out Monday's because Friday's was too old. Prevented by INV-DISPATCH-020. | - |
 | - | A cancel_other schedule starts its new run while the cancelled one is still publishing, and both write to one place. Prevented by INV-DISPATCH-021. | - |

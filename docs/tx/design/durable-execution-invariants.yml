@@ -253,6 +253,11 @@ invariants:
     enforcement: integration_test
     subsystem: import
     test_ref: packages/application/src/control-plane/import/import.test.ts
+  - id: INV-DUR-054
+    rule: "Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given."
+    enforcement: integration_test
+    subsystem: storage
+    test_ref: apps/cli/src/commands/update.test.ts
 
 failure_modes:
   - "A late reviewer decision revives a cancelled or timed-out run. Prevented by INV-DUR-002 and INV-DUR-017."
@@ -266,6 +271,7 @@ failure_modes:
   - "A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022."
   - "The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034."
   - "An operator puts an older version back after an update, and it writes to tables it does not know. Prevented by INV-DUR-035."
+  - "An operator goes back to an older version, which then refuses the database, and nothing runs until somebody finds out why. Prevented by INV-DUR-054."
 
 edge_cases:
   - "Two signals of one name sent in the same millisecond are consumed in send order (rowid tiebreak)."

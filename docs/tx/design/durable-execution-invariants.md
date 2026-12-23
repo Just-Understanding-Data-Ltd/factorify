@@ -112,6 +112,7 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | INV-DUR-042 | An import shall never write to the database file or the files of the control plane that it takes from. It shall read a copy of the database with its write-ahead log, and shall refuse one that is damaged, that no control plane made, or that a newer version made. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
 | INV-DUR-043 | The same import a second time shall take nothing, write nothing and add nothing to what an arm has earned. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
 | INV-DUR-044 | A run that was brought in shall go on from its last finished step: a decision, a due timer or the end of a lost lease moves it as it does any run, and the files that its journal names under the other control plane's folder shall be found under this one's. (import) | integration_test | packages/application/src/control-plane/import/import.test.ts |
+| INV-DUR-054 | Before an update restarts a control plane that answers, it shall have had it make a whole copy of its database and shall have said where that is, and shall restart nothing when the copy fails. Going back to an earlier version shall keep the database as it is. When the earlier version knows only older tables, the update shall say, before it stops anything, that the copy has to be put back first, and shall change nothing unless --now is given. (storage) | integration_test | apps/cli/src/commands/update.test.ts |
 
 ## Failure Modes
 
@@ -128,6 +129,7 @@ A reset writes run_reset with { fromStatus, fromStage, toStage, mode, invalidate
 | - | A runaway parent spawns unbounded children or a client floods a run with signals. Prevented by INV-DUR-015 and INV-DUR-022. | - |
 | - | The power goes after a paid step was answered as stored, and the step is paid for again. Prevented by INV-DUR-034. | - |
 | - | An operator puts an older version back after an update, and it writes to tables it does not know. Prevented by INV-DUR-035. | - |
+| - | An operator goes back to an older version, which then refuses the database, and nothing runs until somebody finds out why. Prevented by INV-DUR-054. | - |
 
 ## Edge Cases
 

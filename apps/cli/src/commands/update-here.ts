@@ -3,7 +3,7 @@ import { controlPlaneContracts as cp } from "@factorify/application/control-plan
 import { counted, listed } from "@factorify/application/control-plane/schemas";
 import { Effect, Result, Schema } from "effect";
 import type { CommandLine } from "../flags";
-import { buildPage, installPackages, moveTo, usePage } from "../machine/checkout";
+import { buildPage, installPackages, moveTo, tablesAt, usePage } from "../machine/checkout";
 import { lastWords } from "../machine/machine";
 import { bringUp, drain, giveBack, type Running, type RunningWorker, untilIdle } from "../machine/running";
 import { serviceManager } from "../machine/services";
@@ -32,10 +32,9 @@ const compareVerticals = Effect.fnUntraced(function* ({ machine, print }: Comman
 
 const Copy = Schema.Struct({ localPath: Schema.optionalKey(Schema.NullOr(Schema.String)), r2Key: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
-const copyDatabase = ({ plane }: Running, print: CommandContext["print"]) =>
-  Effect.map(plane.ask(cp.admin.backupDatabase, {}, Copy), ({ value: { localPath, r2Key } }) =>
-    print(`Copied the database to ${localPath ?? r2Key ?? "the control plane's backups"}`),
-  );
+/** Has a control plane copy its database, and answers where the copy is. */
+const copyDatabase = ({ plane }: Running) =>
+  Effect.map(plane.ask(cp.admin.backupDatabase, {}, Copy), ({ value: { localPath, r2Key } }) => localPath ?? r2Key ?? "the control plane's backups");
 
 /** Restarts these services: control planes first, as the workers ask them for work, and then all others at once. */
 const restartAll = Effect.fnUntraced(function* (parts: ReadonlyArray<Part>, { machine, print }: CommandContext, isBack: (part: Part) => void) {
@@ -74,7 +73,10 @@ const describeFleets = Effect.fnUntraced(function* (parts: ReadonlyArray<Part>) 
   return fleets.flatMap((lines) => ["", ...lines]);
 });
 
-const wayBack = (commit: string): string => `To go back: pnpm factorify update --to ${commit.slice(0, 12)}`;
+const HOW_TO_RESTORE = "docs/ARCHITECTURE.md#going-back-after-an-update";
+
+/** Whether a version refuses a database that a newer one has used. One from before the tables had a number refuses none. */
+const isTooOldFor = (older: number | undefined, newer: number | undefined): boolean => older !== undefined && newer !== undefined && older < newer;
 
 export const updateHere = Effect.fnUntraced(function* (line: CommandLine, context: CommandContext) {
   const { machine, print } = context;
@@ -97,12 +99,30 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
       if (Result.isFailure(runs)) return yield* refuse(`${service.id} cannot be asked what it holds: ${runs.failure.message} Put that right, or restart it all the same: --now`);
     }
   }
+  const [tables, nextTables] = yield* Effect.all([tablesAt(machine, target.from), tablesAt(machine, target.commit)]);
+  if (isTooOldFor(nextTables, tables) && restarts.some(({ running }) => running?.role === "control-plane")) {
+    const why = `${next} knows the tables of the database up to version ${nextTables}, and those that this one uses are of version ${tables}, so its control plane would not start. Put back the copy of the database from before the update first: ${HOW_TO_RESTORE}`;
+    if (isPatient) return yield* refuse(`${why}\nTo restart it all the same: --now`);
+    print(why);
+  }
   if (isNew) print(`From ${version} to ${next}${target.behind > 0 ? `: ${counted(target.behind, "commit")} from ${target.name}` : ""}.`);
   if (restarts.length > 0) print(`Services to restart: ${listed(restarts.map(({ service }) => service.id))}.`);
   for (const { id, why } of others) print(`Left alone: ${id}, which ${why}.`);
 
   const workers = restarts.flatMap(({ running }) => (running?.role === "worker" ? [running] : []));
   const draining = makeDrain(print);
+  const copies: Array<string> = [];
+  const wayBack = (...more: ReadonlyArray<string>): ReadonlyArray<string> => [
+    ["To go back: pnpm factorify update --to", target.from.slice(0, 12), ...more].join(" "),
+    ...(copies.length === 0
+      ? []
+      : isTooOldFor(tables, nextTables)
+        ? [
+            "The older version cannot open the database once it has been used with this one, so put back the copy from before this update first.",
+            `The copy: ${listed(copies)}. How: ${HOW_TO_RESTORE}`,
+          ]
+        : [`That keeps the database as it is. The copy from before this update: ${listed(copies)}`]),
+  ];
   const before = readVerticals((yield* askVerticals(machine)).stdout);
   const prepare = Effect.gen(function* () {
     if (isNew) yield* moveTo(machine, target.commit);
@@ -119,8 +139,13 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
     }
     for (const { running, runs } of restarts) {
       if (running?.role !== "control-plane") continue;
-      if (Result.isSuccess(runs)) yield* copyDatabase(running, print);
-      else print(`No copy of the database was made: ${runs.failure.message}`);
+      if (Result.isFailure(runs)) {
+        print(`No copy of the database was made: ${runs.failure.message}`);
+        continue;
+      }
+      const copy = yield* copyDatabase(running);
+      copies.push(copy);
+      print(`Copied the database to ${copy}`);
     }
   });
   const putBack = Effect.gen(function* () {
@@ -137,7 +162,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
 
   yield* restartAll(restarts, context, ({ running }) => running?.role === "worker" && draining.wasRestarted(running)).pipe(
     Effect.onError(() => draining.undo),
-    Effect.mapError(({ message }) => refuse(isNew ? `${message}\n\n${wayBack(target.from)} --now` : message)),
+    Effect.mapError(({ message }) => refuse(isNew ? [message, "", ...wayBack("--now")].join("\n") : message)),
   );
   yield* forgetVerticals(machine);
   return printed(
@@ -145,7 +170,7 @@ export const updateHere = Effect.fnUntraced(function* (line: CommandLine, contex
       isNew ? `Updated to ${next}.` : restarts.length > 0 ? `Restarted with ${next}.` : "Built the workbench's page.",
       ...(restarts.length === 0 && isNew ? ["Nothing was restarted, as no service here runs from this checkout."] : []),
       ...(yield* describeFleets(parts)),
-      ...(isNew ? ["", wayBack(target.from)] : []),
+      ...(isNew ? ["", ...wayBack()] : []),
     ].join("\n"),
   );
 });
