@@ -81,6 +81,36 @@ describe("control-plane catalog", () => {
     ]);
   });
 
+  it("declares what it answers, but for these many operations of each area, which may only become fewer", () => {
+    const undeclared: Record<string, number> = {};
+    for (const { area, output } of controlPlaneCatalog) if (output === undefined) undeclared[area] = (undeclared[area] ?? 0) + 1;
+    expect(undeclared).toEqual({
+      schedules: 6,
+      runs: 14,
+      transcripts: 4,
+      signals: 2,
+      config: 1,
+      metrics: 1,
+      analytics: 1,
+      audit: 1,
+      spend: 1,
+      alerts: 2,
+      factories: 4,
+      bandits: 6,
+      serviceAccounts: 3,
+      enrichments: 2,
+      sessions: 3,
+      admin: 3,
+      events: 3,
+      workers: 16,
+      queues: 8,
+      approvals: 2,
+      providers: 12,
+      webhooks: 7,
+      benchmarks: 8,
+    });
+  });
+
   it("takes every parameter in a route's path as an input", () => {
     for (const { id, http, input } of controlPlaneCatalog) {
       const parameters = Array.from(http.path.matchAll(/:([A-Za-z]+)/g), (match) => match[1]);

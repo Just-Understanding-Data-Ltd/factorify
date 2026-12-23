@@ -4,6 +4,8 @@ import { ReviewSettingsSchema } from "@factorify/sdk/protocol";
 import { contract, DELETE, WRITE_IDEMPOTENT } from "./contract";
 
 export const FactoryIdInput = Schema.Struct({ factoryId: Schema.String });
+const ReviewSettingsOutput = Schema.Struct({ factoryId: Schema.String, settings: Schema.toType(ReviewSettingsSchema) });
+const ReviewSettingsChanged = Schema.Struct({ ok: Schema.Literal(true), ...ReviewSettingsOutput.fields });
 
 export const listFactories = contract({
   id: "factories.list",
@@ -45,6 +47,7 @@ export const getReviewSettings = contract({
   auth: "tailscale-operator",
   http: { method: "GET", path: "/v1/factories/:factoryId/review-settings" },
   input: FactoryIdInput,
+  output: ReviewSettingsOutput,
 });
 
 export const saveReviewSettings = contract({
@@ -53,6 +56,7 @@ export const saveReviewSettings = contract({
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/factories/:factoryId/review-settings" },
   input: Schema.Struct({ ...ReviewSettingsSchema.fields, ...FactoryIdInput.fields }),
+  output: ReviewSettingsChanged,
   effects: WRITE_IDEMPOTENT,
 });
 
@@ -62,6 +66,7 @@ export const resetReviewSettings = contract({
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/factories/:factoryId/review-settings/reset" },
   input: FactoryIdInput,
+  output: ReviewSettingsChanged,
   effects: DELETE,
 });
 

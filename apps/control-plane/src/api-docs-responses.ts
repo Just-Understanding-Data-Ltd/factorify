@@ -1,4 +1,4 @@
-/** An example answer of each operation, by use case id, for the web page of the reference. Long answers are cut short. */
+/** An example answer of each operation that does not declare its answer yet, by use case id, for the web page of the reference. Long answers are cut short. */
 export const RESPONSE_EXAMPLES: Readonly<Record<string, string>> = {
   "schedules.list":
     '{"schedules":[{"id":"sch_1","name":"Morning Batch","cron_expr":"0 7 * * *","timezone":"Europe/London","status":"active","upcomingRuns":["2026-12-22T07:00:00.000Z"]}]}',

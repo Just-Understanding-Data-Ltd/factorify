@@ -1867,6 +1867,725 @@
         },
         "required": []
       },
+      "RunsReviewOutput": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "factoryId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "ended": {
+                "type": "boolean"
+              },
+              "armId": {
+                "type": "string"
+              },
+              "input": {},
+              "score": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "Infinity",
+                      "-Infinity",
+                      "NaN"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "factoryId",
+              "title",
+              "status",
+              "ended",
+              "armId",
+              "input",
+              "score",
+              "createdAt"
+            ],
+            "additionalProperties": true
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show": {},
+          "review": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "approvalId": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "sendsBackTo": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "approvalId",
+                  "name",
+                  "steps",
+                  "sendsBackTo"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "step",
+                    "eval",
+                    "review",
+                    "timer",
+                    "signal",
+                    "child"
+                  ]
+                },
+                "value": {},
+                "error": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "signature": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "signature",
+                        "message"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "score": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "blockers": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "score": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "passed": {
+                        "type": "boolean"
+                      },
+                      "evidence": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "score",
+                      "passed",
+                      "evidence"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "value",
+                "error",
+                "score",
+                "blockers",
+                "criteria"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "bytes": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    }
+                  ]
+                },
+                "step": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "width": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "height": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "seconds": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "url",
+                "mimeType",
+                "bytes",
+                "step",
+                "width",
+                "height",
+                "seconds"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "main": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "bytes": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    }
+                  ]
+                },
+                "step": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "width": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "height": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "seconds": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "url",
+                "mimeType",
+                "bytes",
+                "step",
+                "width",
+                "height",
+                "seconds"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "compareWith": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stillMaking": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "annotations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": "string"
+                },
+                "runTitle": {
+                  "type": "string"
+                },
+                "factoryId": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "bad",
+                    "rewind",
+                    "note",
+                    "better",
+                    "worse",
+                    "same"
+                  ]
+                },
+                "reviewer": {
+                  "type": "string"
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "review": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "data": {
+                  "type": "object"
+                },
+                "judgePassed": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "comparison": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "runId",
+                "runTitle",
+                "factoryId",
+                "verdict",
+                "reviewer",
+                "note",
+                "tags",
+                "review",
+                "data",
+                "judgePassed",
+                "comparison",
+                "createdAt"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "single",
+                  "blind-comparison"
+                ]
+              },
+              "quickTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "autoPlay": {
+                "type": "boolean"
+              },
+              "autoAdvance": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "quickTags",
+              "autoPlay",
+              "autoAdvance"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "run",
+          "page",
+          "show",
+          "review",
+          "steps",
+          "files",
+          "main",
+          "compareWith",
+          "stillMaking",
+          "annotations",
+          "settings"
+        ],
+        "additionalProperties": true
+      },
+      "RunsReviewsOutput": {
+        "type": "object",
+        "properties": {
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "approvalId": {
+                  "type": "string"
+                },
+                "review": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "factoryId": {
+                  "type": "string"
+                },
+                "score": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "passMark": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    }
+                  ]
+                },
+                "since": {
+                  "type": "string"
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "goesBackTo": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "approvalId",
+                "review",
+                "runId",
+                "title",
+                "factoryId",
+                "score",
+                "passMark",
+                "since",
+                "steps",
+                "goesBackTo"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "reviews"
+        ],
+        "additionalProperties": true
+      },
       "RunsSpawnChildInput": {
         "type": "object",
         "properties": {
@@ -2675,6 +3394,50 @@
           "customPanels"
         ]
       },
+      "FactoriesGetReviewSettingsOutput": {
+        "type": "object",
+        "properties": {
+          "factoryId": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "single",
+                  "blind-comparison"
+                ]
+              },
+              "quickTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "autoPlay": {
+                "type": "boolean"
+              },
+              "autoAdvance": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "quickTags",
+              "autoPlay",
+              "autoAdvance"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "factoryId",
+          "settings"
+        ],
+        "additionalProperties": true
+      },
       "FactoriesSaveReviewSettingsInput": {
         "type": "object",
         "properties": {
@@ -2703,6 +3466,108 @@
           "autoPlay",
           "autoAdvance"
         ]
+      },
+      "FactoriesSaveReviewSettingsOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "single",
+                  "blind-comparison"
+                ]
+              },
+              "quickTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "autoPlay": {
+                "type": "boolean"
+              },
+              "autoAdvance": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "quickTags",
+              "autoPlay",
+              "autoAdvance"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "settings"
+        ],
+        "additionalProperties": true
+      },
+      "FactoriesResetReviewSettingsOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "single",
+                  "blind-comparison"
+                ]
+              },
+              "quickTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "autoPlay": {
+                "type": "boolean"
+              },
+              "autoAdvance": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "quickTags",
+              "autoPlay",
+              "autoAdvance"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "ok",
+          "factoryId",
+          "settings"
+        ],
+        "additionalProperties": true
       },
       "EnrichmentsUpsertInput": {
         "type": "object",
@@ -2867,6 +3732,166 @@
           "source"
         ]
       },
+      "AnnotationsListOutput": {
+        "type": "object",
+        "properties": {
+          "annotations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": "string"
+                },
+                "runTitle": {
+                  "type": "string"
+                },
+                "factoryId": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "good",
+                    "bad",
+                    "rewind",
+                    "note",
+                    "better",
+                    "worse",
+                    "same"
+                  ]
+                },
+                "reviewer": {
+                  "type": "string"
+                },
+                "note": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "review": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "data": {
+                  "type": "object"
+                },
+                "judgePassed": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "comparison": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "runId",
+                "runTitle",
+                "factoryId",
+                "verdict",
+                "reviewer",
+                "note",
+                "tags",
+                "review",
+                "data",
+                "judgePassed",
+                "comparison",
+                "createdAt"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alignment": {
+            "type": "object",
+            "properties": {
+              "totalPairs": {
+                "type": "number"
+              },
+              "agreementRate": {
+                "type": "number"
+              },
+              "falsePositiveRate": {
+                "type": "number"
+              },
+              "falseNegativeRate": {
+                "type": "number"
+              },
+              "cohensKappa": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "totalPairs",
+              "agreementRate",
+              "falsePositiveRate",
+              "falseNegativeRate",
+              "cohensKappa"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "annotations",
+          "total",
+          "hasMore",
+          "nextCursor",
+          "alignment"
+        ],
+        "additionalProperties": true
+      },
       "AnnotationsCreateInput": {
         "type": "object",
         "properties": {
@@ -2928,6 +3953,29 @@
           "reviewer"
         ]
       },
+      "AnnotationsCreateOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "id",
+          "createdAt"
+        ],
+        "additionalProperties": true
+      },
       "ComparisonsOpenInput": {
         "type": "object",
         "properties": {
@@ -2942,6 +3990,424 @@
           "runId",
           "withRunId"
         ]
+      },
+      "ComparisonsOpenOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "comparisonId": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "comparisonId",
+          "created"
+        ],
+        "additionalProperties": true
+      },
+      "ComparisonsGetOutput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input": {},
+          "a": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "url",
+                    "mimeType"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "show": {}
+            },
+            "required": [
+              "files",
+              "show"
+            ],
+            "additionalProperties": true
+          },
+          "b": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "url",
+                    "mimeType"
+                  ],
+                  "additionalProperties": true
+                }
+              },
+              "show": {}
+            },
+            "required": [
+              "files",
+              "show"
+            ],
+            "additionalProperties": true
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "single",
+                  "blind-comparison"
+                ]
+              },
+              "quickTags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "autoPlay": {
+                "type": "boolean"
+              },
+              "autoAdvance": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "quickTags",
+              "autoPlay",
+              "autoAdvance"
+            ],
+            "additionalProperties": true
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "better": {
+                    "type": "string",
+                    "enum": [
+                      "a",
+                      "b",
+                      "same"
+                    ]
+                  },
+                  "reviewer": {
+                    "type": "string"
+                  },
+                  "answeredAt": {
+                    "type": "string"
+                  },
+                  "a": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "ended": {
+                        "type": "boolean"
+                      },
+                      "armId": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "score": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "costMillicents": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      },
+                      "approvalId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "verdict": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "ended",
+                      "armId",
+                      "version",
+                      "score",
+                      "costMillicents",
+                      "createdAt",
+                      "approvalId",
+                      "verdict"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "b": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "ended": {
+                        "type": "boolean"
+                      },
+                      "armId": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "score": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "costMillicents": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      },
+                      "approvalId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "verdict": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "ended",
+                      "armId",
+                      "version",
+                      "score",
+                      "costMillicents",
+                      "createdAt",
+                      "approvalId",
+                      "verdict"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "differences": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "a": {},
+                        "b": {}
+                      },
+                      "required": [
+                        "name",
+                        "a",
+                        "b"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "toJudge": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "better",
+                  "reviewer",
+                  "answeredAt",
+                  "a",
+                  "b",
+                  "differences",
+                  "toJudge"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "factoryId",
+          "title",
+          "page",
+          "input",
+          "a",
+          "b",
+          "settings",
+          "outcome"
+        ],
+        "additionalProperties": true
       },
       "ComparisonsAnswerInput": {
         "type": "object",
@@ -3054,6 +4520,491 @@
           "better",
           "reviewer"
         ]
+      },
+      "ComparisonsAnswerOutput": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "comparison": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "factoryId": {
+                "type": "string"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "page": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "input": {},
+              "a": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "mimeType": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "url",
+                        "mimeType"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "show": {}
+                },
+                "required": [
+                  "files",
+                  "show"
+                ],
+                "additionalProperties": true
+              },
+              "b": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "mimeType": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "url",
+                        "mimeType"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "show": {}
+                },
+                "required": [
+                  "files",
+                  "show"
+                ],
+                "additionalProperties": true
+              },
+              "settings": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "single",
+                      "blind-comparison"
+                    ]
+                  },
+                  "quickTags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "autoPlay": {
+                    "type": "boolean"
+                  },
+                  "autoAdvance": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "mode",
+                  "quickTags",
+                  "autoPlay",
+                  "autoAdvance"
+                ],
+                "additionalProperties": true
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "better": {
+                        "type": "string",
+                        "enum": [
+                          "a",
+                          "b",
+                          "same"
+                        ]
+                      },
+                      "reviewer": {
+                        "type": "string"
+                      },
+                      "answeredAt": {
+                        "type": "string"
+                      },
+                      "a": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "ended": {
+                            "type": "boolean"
+                          },
+                          "armId": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "score": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "costMillicents": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "approvalId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "verdict": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "status",
+                          "ended",
+                          "armId",
+                          "version",
+                          "score",
+                          "costMillicents",
+                          "createdAt",
+                          "approvalId",
+                          "verdict"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "b": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "ended": {
+                            "type": "boolean"
+                          },
+                          "armId": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "score": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "costMillicents": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "approvalId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "verdict": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "status",
+                          "ended",
+                          "armId",
+                          "version",
+                          "score",
+                          "costMillicents",
+                          "createdAt",
+                          "approvalId",
+                          "verdict"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "differences": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "a": {},
+                            "b": {}
+                          },
+                          "required": [
+                            "name",
+                            "a",
+                            "b"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "toJudge": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "better",
+                      "reviewer",
+                      "answeredAt",
+                      "a",
+                      "b",
+                      "differences",
+                      "toJudge"
+                    ],
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "factoryId",
+              "title",
+              "page",
+              "input",
+              "a",
+              "b",
+              "settings",
+              "outcome"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "ok",
+          "comparison"
+        ],
+        "additionalProperties": true
+      },
+      "ComparisonsTallyOutput": {
+        "type": "object",
+        "properties": {
+          "contests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "factoryId": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": "string",
+                  "enum": [
+                    "arm",
+                    "version"
+                  ]
+                },
+                "one": {
+                  "type": "string"
+                },
+                "other": {
+                  "type": "string"
+                },
+                "oneBetter": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "otherBetter": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "same": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "chance": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "Infinity",
+                        "-Infinity",
+                        "NaN"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "factoryId",
+                "by",
+                "one",
+                "other",
+                "oneBetter",
+                "otherBetter",
+                "same",
+                "chance"
+              ],
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "contests"
+        ],
+        "additionalProperties": true
       },
       "ApprovalsResolveInput": {
         "type": "object",
@@ -6088,7 +8039,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsReviewOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -6173,7 +8131,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsReviewsOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7082,7 +9047,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesGetReviewSettingsOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7132,7 +9104,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesSaveReviewSettingsOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7174,7 +9153,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactoriesResetReviewSettingsOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7709,7 +9695,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationsListOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7749,7 +9742,14 @@
         },
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationsCreateOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7794,10 +9794,24 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonsOpenOutput"
+                }
+              }
+            }
           },
           "201": {
-            "description": "The two are side by side for the first time"
+            "description": "The two are side by side for the first time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonsOpenOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7841,7 +9855,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonsTallyOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7883,7 +9904,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonsGetOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"
@@ -7935,7 +9963,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonsAnswerOutput"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is not valid"

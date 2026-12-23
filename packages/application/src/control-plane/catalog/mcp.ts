@@ -1,11 +1,13 @@
 /**
  * MCP tools derived from the catalog: one per use case, named after its id, described by its
- * summary and notes and taking its input as a JSON Schema. The transport (apps/control-plane) serves them
+ * summary and notes and taking its input, and declaring its answer, as a JSON Schema. The transport (apps/control-plane) serves them
  * and runs each call through the same path as the HTTP route.
  */
 import { Effect, Option, Schema } from "effect";
 import { ControlPlaneError } from "../schemas";
 import { type ControlPlaneCatalogEntry, controlPlaneCatalog, useCaseNotes } from "./catalog";
+
+type ObjectJsonSchema = Schema.JsonObject & { readonly type: "object" };
 
 export interface ControlPlaneMcpTool {
   /** The use case id with dots as underscores, e.g. `schedules_create`. */
@@ -14,7 +16,9 @@ export interface ControlPlaneMcpTool {
   /** The HTTP route it mirrors, e.g. `POST /v1/schedules`. */
   readonly title: string;
   readonly description: string;
-  readonly inputSchema: Schema.JsonObject & { readonly type: "object" };
+  readonly inputSchema: ObjectJsonSchema;
+  /** What a call that succeeds answers, for a use case that declares it. */
+  readonly outputSchema?: ObjectJsonSchema;
   readonly annotations: {
     readonly title: string;
     readonly readOnlyHint: boolean;
@@ -29,11 +33,11 @@ export const mcpToolName = (useCaseId: string): string => useCaseId.replaceAll("
 const decodeJsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
 
 /**
- * The input's JSON Schema, with its definitions under `$defs`. An input with no fields accepts any
- * object, which Effect writes as "not null"; MCP needs an object schema, so that becomes one.
+ * An input's or answer's JSON Schema, with its definitions under `$defs`. An input with no fields accepts
+ * any object, which Effect writes as "not null"; MCP needs an object schema, so that becomes one.
  */
-const inputJsonSchema = (entry: ControlPlaneCatalogEntry): ControlPlaneMcpTool["inputSchema"] => {
-  const document = Schema.toJsonSchemaDocument(entry.input);
+const objectJsonSchema = (declared: Schema.Top): ObjectJsonSchema => {
+  const document = Schema.toJsonSchemaDocument(declared);
   const schema = Option.filter(decodeJsonObject(document.schema), (candidate) => candidate.type === "object");
   const definitions = Option.filter(decodeJsonObject(document.definitions), (defs) => Object.keys(defs).length > 0);
   return {
@@ -52,7 +56,8 @@ export const deriveControlPlaneMcpTools = (): ReadonlyArray<ControlPlaneMcpTool>
       useCaseId: entry.id,
       title,
       description: `${entry.summary} ${useCaseNotes(entry)}`,
-      inputSchema: inputJsonSchema(entry),
+      inputSchema: objectJsonSchema(entry.input),
+      ...(entry.output === undefined ? {} : { outputSchema: objectJsonSchema(entry.output) }),
       annotations: {
         title,
         readOnlyHint: entry.effects.readOnly,

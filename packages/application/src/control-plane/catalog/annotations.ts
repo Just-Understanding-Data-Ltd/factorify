@@ -1,7 +1,8 @@
 import { Schema } from "effect";
-import { AnnotationVerdictSchema } from "@factorify/sdk/protocol";
+import { JudgeAlignmentSchema } from "@domains/rubrics/api";
+import { AnnotationSchema, AnnotationVerdictSchema } from "@factorify/sdk/protocol";
 import { AnnotationCreateInputSchema } from "../schemas";
-import { contract, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
+import { contract, PageEndFields, QueryCursor, QueryText, QueryWholeNumber, WRITE } from "./contract";
 
 export const listAnnotations = contract({
   id: "annotations.list",
@@ -19,6 +20,14 @@ export const listAnnotations = contract({
     cursor: QueryCursor,
     limit: QueryWholeNumber(50, "How many, up to 200."),
   }),
+  output: Schema.Struct({
+    annotations: Schema.Array(AnnotationSchema),
+    /** How many match, on all pages. */
+    total: Schema.Finite,
+    ...PageEndFields,
+    /** Of everything that matches, not of this page. */
+    alignment: JudgeAlignmentSchema,
+  }),
 });
 
 export const createAnnotation = contract({
@@ -32,6 +41,7 @@ export const createAnnotation = contract({
     otherStatuses: { 409: "A verdict on a run that has not ended. If it waits for a review, answer that" },
   },
   input: AnnotationCreateInputSchema,
+  output: Schema.Struct({ ok: Schema.Literal(true), id: Schema.String, createdAt: Schema.String }),
   effects: WRITE,
 });
 

@@ -9,6 +9,7 @@ const ListedTools = Schema.Struct({
       Schema.Struct({
         name: Schema.String,
         inputSchema: Schema.Struct({ type: Schema.Literal("object") }),
+        outputSchema: Schema.optionalKey(Schema.Struct({ type: Schema.Literal("object"), required: Schema.Array(Schema.String) })),
         annotations: Schema.Struct({ readOnlyHint: Schema.Boolean, destructiveHint: Schema.Boolean, idempotentHint: Schema.Boolean }),
       }),
     ),
@@ -19,6 +20,7 @@ const ListedTools = Schema.Struct({
 const CalledTool = Schema.Struct({
   result: Schema.Struct({
     content: Schema.Tuple([Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })]),
+    structuredContent: Schema.optionalKey(Schema.Json),
     isError: Schema.Boolean,
     _meta: Schema.Struct({ httpStatus: Schema.Number }),
   }),
@@ -71,6 +73,20 @@ describe("control-plane MCP endpoint", () => {
         idempotentHint: entry.effects.idempotent,
       });
     }
+  });
+
+  it("declares what a tool answers, and sends that as data. A failure is text alone, as a client holds data to the declared shape", async () => {
+    const { base } = await boot();
+    const { tools } = (await readJson(rpc(base, "tools/list", {}), ListedTools)).result;
+    const tool = (name: string) => tools.find((listed) => listed.name === name);
+    expect(tool("comparisons_open")?.outputSchema?.required).toEqual(["ok", "comparisonId", "created"]);
+
+    const call = async (name: string, args: object) => (await readJson(rpc(base, "tools/call", { name, arguments: args }), CalledTool)).result;
+    const tally = await call("comparisons_tally", {});
+    expect(tally).toMatchObject({ structuredContent: { contests: [] }, isError: false });
+    const missing = await call("comparisons_get", { comparisonId: "missing" });
+    expect(missing).toMatchObject({ isError: true, _meta: { httpStatus: 404 } });
+    expect(missing).not.toHaveProperty("structuredContent");
   });
 
   it("answers a tool call with what the HTTP route answers", async () => {

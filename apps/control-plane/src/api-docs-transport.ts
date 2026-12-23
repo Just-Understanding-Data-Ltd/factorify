@@ -27,6 +27,13 @@ export interface EndpointSpec extends Pick<ControlPlaneCatalogEntry, "auth" | "a
     readonly schemaName?: string;
     readonly schema: object;
   };
+  /** The answer of a use case that declares it. */
+  readonly response?: {
+    readonly schemaName: string;
+    readonly schema: object;
+    /** What the schema refers to by name. */
+    readonly definitions: Readonly<Record<string, object>>;
+  };
   readonly curlExample: string;
   readonly responseExample?: string;
 }

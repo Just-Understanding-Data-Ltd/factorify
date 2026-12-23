@@ -1,22 +1,16 @@
+import type { JudgeAlignment } from "./judge-alignment-schema";
+
 export interface AlignmentPair {
   readonly runId: string;
   readonly aiPass: boolean;
   readonly humanPass: boolean;
 }
 
-export interface JudgeAlignmentMetrics {
-  readonly totalPairs: number;
-  readonly agreementRate: number;
-  readonly falsePositiveRate: number; // AI says pass, human says bad
-  readonly falseNegativeRate: number; // AI says fail, human says good
-  readonly cohensKappa: number;
-}
-
 const round3 = (value: number): number => Math.round(value * 1000) / 1000;
 
 export const computeJudgeAlignment = (
   pairs: ReadonlyArray<AlignmentPair>,
-): JudgeAlignmentMetrics => {
+): JudgeAlignment => {
   const n = pairs.length;
   if (n === 0) {
     return {

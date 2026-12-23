@@ -28,18 +28,16 @@ const responses = (endpoint: EndpointSpec): Record<string, object> => {
     ...("security" in security(endpoint) ? { 401: "No token, or one that may not call this" } : {}),
     ...endpoint.otherStatuses,
   };
-  return {
-    [String(endpoint.successStatus ?? 200)]: { description: "Success" },
-    ...Object.fromEntries(Object.entries(others).map(([status, description]) => [status, { description }])),
-  };
+  const answer = endpoint.response && { content: { "application/json": { schema: { $ref: `#/components/schemas/${endpoint.response.schemaName}` } } } };
+  return Object.fromEntries(
+    Object.entries({ [endpoint.successStatus ?? 200]: "Success", ...others }).map(([status, description]) => [status, { description, ...(status.startsWith("2") ? answer : {}) }]),
+  );
 };
 
 export const buildOpenApiSpec = () => {
-  const schemas: Record<string, object> = {};
   const paths: Record<string, Record<string, object>> = {};
   for (const endpoint of CONTROL_PLANE_ENDPOINTS) {
     const { method, path, tag, summary, description, queryParams = [], requestBody } = endpoint;
-    if (requestBody?.schemaName !== undefined) schemas[requestBody.schemaName] = requestBody.schema;
     const parameters = [
       ...extractPathParams(path),
       ...queryParams.map((query) => ({
@@ -75,6 +73,13 @@ export const buildOpenApiSpec = () => {
       },
     };
   }
+
+  const schemas: Readonly<Record<string, object>> = Object.fromEntries(
+    CONTROL_PLANE_ENDPOINTS.flatMap(({ requestBody, response }) => [
+      ...(requestBody?.schemaName === undefined ? [] : [[requestBody.schemaName, requestBody.schema] as const]),
+      ...(response === undefined ? [] : [...Object.entries(response.definitions), [response.schemaName, response.schema] as const]),
+    ]),
+  );
 
   return {
     openapi: "3.1.0",
@@ -192,7 +197,8 @@ const escHtml = (s: string): string =>
 
 export const renderInteractiveDocsHtml = (): string => {
   const cards = CONTROL_PLANE_ENDPOINTS.map((ep) => {
-    const { schemaName, schema } = ep.requestBody ?? {};
+    const schemaDetails = (kind: string, { schemaName, schema }: { readonly schemaName?: string; readonly schema?: object } = {}) =>
+      schemaName ? `<details><summary>${kind} Schema: ${escHtml(schemaName)}</summary><pre class="code">${escHtml(JSON.stringify(schema, null, 2))}</pre></details>` : "";
     const badgeColor =
       ep.method === "GET"
         ? "color:#34d399;border-color:#065f46"
@@ -209,8 +215,9 @@ export const renderInteractiveDocsHtml = (): string => {
       <h3>${escHtml(ep.summary)}</h3>
       <p>${escHtml(ep.description)}</p>
       <div class="code-wrap"><button type="button" class="copy-curl" data-copy-curl="1">Copy</button><pre class="code">${escHtml(ep.curlExample)}</pre></div>
-      ${schemaName ? `<details><summary>Request Schema: ${escHtml(schemaName)}</summary><pre class="code">${escHtml(JSON.stringify(schema, null, 2))}</pre></details>` : ""}
+      ${schemaDetails("Request", ep.requestBody)}
       <div class="resp">Response (${ep.successStatus ?? 200})${ep.responseExample ? `: <code>${escHtml(ep.responseExample)}</code>` : ""}</div>
+      ${schemaDetails("Response", ep.response)}
     </section>`;
   }).join("\n");
 

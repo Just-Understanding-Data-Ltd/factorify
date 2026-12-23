@@ -1,8 +1,16 @@
 /**
  * What every surface knows about a control-plane use case without running it: its id, who may call
- * it, where HTTP serves it and the input it takes. This module and the area files beside it import
- * only `effect` and browser-safe schemas, so a CLI, a browser or an MCP client can read the catalog
- * without the SQLite store, the repositories or Node.
+ * it, where HTTP serves it, the input it takes and the answer it gives. This module and the area files
+ * beside it import only `effect` and browser-safe schemas, so a CLI, a browser or an MCP client can read
+ * the catalog without the SQLite store, the repositories or Node.
+ *
+ * `output` declares the answer as the JSON that travels: what a domain owns comes from that domain's /api
+ * (or from the SDK's /protocol), where the domain takes its own type from the same schema, and the contract
+ * only puts such parts together. Wrap a schema that fills in defaults in `Schema.toType`, write a field that
+ * may be absent with `Schema.optionalKey`, and use the wide type (`Schema.String`) for a column that old rows
+ * may fill with anything, because an answer that is not as declared is refused. Fields that are not declared
+ * do not leave the control plane. The CLI and the workers may be newer than the control plane they ask, so a
+ * field added to an answer that they read is `optionalKey` until no control plane without it is left.
  */
 import { Option, Schema, SchemaGetter } from "effect";
 
@@ -75,20 +83,31 @@ export interface UseCaseContract {
    * field on the server; it is never part of the contract.
    */
   readonly input: Schema.Decoder<object>;
+  /** The answer of a call that succeeds. Absent for an area whose answers are not declared yet. */
+  readonly output?: Schema.Codec<object, object>;
   /** What it does to the world, which `contract` asks of everything but a GET: a GET only reads. */
   readonly effects?: UseCaseEffects;
 }
 
+/** Asks for an output that reads as it is written: a client is told what is sent, so there is nothing to turn it into. */
+type PlainOutput<C> = C extends { readonly output: Schema.Codec<infer A, infer E> } ? ([E] extends [A] ? object : { readonly output: Schema.Codec<A, A> }) : object;
+
 /** Declare a use case's contract; the literal types (its id, method and path) are kept. */
 export const contract = <const C extends UseCaseContract>(
-  spec: C & (C["http"]["method"] extends "GET" ? object : { readonly effects: UseCaseEffects }),
+  spec: C & (C["http"]["method"] extends "GET" ? object : { readonly effects: UseCaseEffects }) & PlainOutput<C>,
 ): C => spec;
+
+/** What an operation that declares its answer answers with. */
+export type AnswerOf<C extends { readonly output: Schema.Top }> = C["output"]["Type"];
 
 /** The area of an id: `schedules` for `schedules.create`. */
 export const useCaseArea = (id: string): string => id.split(".")[0] ?? id;
 
 /** An optional text field of a query, and what it does. */
 export const QueryText = (description: string) => Schema.optional(Schema.String).annotate({ description });
+
+/** The end of a page: whether there is another, and the cursor that asks for it. */
+export const PageEndFields = { hasMore: Schema.Boolean, nextCursor: Schema.NullOr(Schema.String) };
 
 export const QueryCursor = QueryText("`nextCursor` of the page before.");
 
