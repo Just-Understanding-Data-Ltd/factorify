@@ -109,13 +109,16 @@ export const makeAttempt = Effect.fnUntraced(function* (
   /**
    * Opened when the workflow's code is back where it was. Nothing new starts before that, or a step that
    * lost a race, or was stopped by a sibling's failure, would start again only to be stopped again.
+   * Closed again when something new is asked for before all that finished was: a step that a resumed run
+   * tries again can come before a race that is long decided.
    */
   const caughtUp = yield* Latch.make(unasked.size === 0);
   let replaying = unasked.size > 0;
 
   /**
-   * The next one to answer: the earliest there is. When the workflow waits for nothing else and has not
-   * asked for that, it no longer will, for example after a rerun took another path.
+   * The next one to answer: the earliest there is. When the workflow waits for nothing else, it is the
+   * earliest that was asked for: a step that was tried again finished after what follows it, and a run that
+   * took another path no longer asks for all there is.
    */
   const nextHeld = (idle: boolean): number | undefined => {
     const [earliest] = unasked;
@@ -126,7 +129,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
     Effect.suspend(() => {
       const turn = held.get(position);
       held.delete(position);
-      for (const each of unasked) if (each <= position) unasked.delete(each);
+      unasked.delete(position);
       return turn === undefined ? Effect.void : Effect.asVoid(Deferred.succeed(turn, undefined));
     });
 
@@ -201,11 +204,17 @@ export const makeAttempt = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const before = yield* recall(name);
       if (Option.isSome(before)) return before.value;
-      if (replaying) stirred.openUnsafe();
+      if (unasked.size > 0) {
+        replaying = true;
+        caughtUp.closeUnsafe();
+        stirred.openUnsafe();
+      }
       yield* Effect.interruptible(caughtUp.await);
       if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
       const next = yield* during(Effect.catchTag(work, "JournalError", onJournalError));
       if ("blocked" in next) return yield* stayBlocked(next.blocked, unblocked);
+      // What was reported before may have been kept although no answer came, so only a replay knows what came first.
+      if (broken) return yield* stayBlocked({ reason: "broken", error: broken });
       keep(name, next.outcome);
       return next.outcome;
     });
@@ -220,7 +229,7 @@ export const makeAttempt = Effect.fnUntraced(function* (
    */
   const tellEarlier = (name: string): Effect.Effect<void, JournalError> =>
     Effect.gen(function* () {
-      if (unanswered.size === 0) return;
+      if (unanswered.size === 0 || broken) return;
       const { finished } = yield* journal.open;
       for (const earlier of finished) {
         if (earlier.name === name) return;

@@ -253,6 +253,27 @@ describe("a race between waits", () => {
       }),
     ));
 
+  // @spec INV-WF-011
+  it("does not start the loser again when a resumed run first tries an earlier step again", () =>
+    run(
+      Effect.gen(function* () {
+        const { lines, work } = makeLog();
+        const flow = workflow("w", options, () =>
+          Effect.gen(function* () {
+            yield* Effect.ignore(failing("caught"));
+            yield* Effect.raceFirst(work("loser", 1000), work("winner"));
+            return yield* failing("last");
+          }),
+        );
+        const memory = makeRun(flow);
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "failed" });
+        memory.rerun();
+        lines.length = 0;
+        expect(yield* attemptOf(flow, memory)).toEqual({ end: "finished", status: "failed" });
+        expect(lines).toEqual([]);
+      }),
+    ));
+
   it("can race a step, whose finish frees the run from the wait", () =>
     run(
       Effect.gen(function* () {

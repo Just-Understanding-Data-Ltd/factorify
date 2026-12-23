@@ -5,7 +5,7 @@
 import { Deferred, Effect, Schema } from "effect";
 import { runWorkflow } from "../engine";
 import { type JournalError, type RunJournal, StepError } from "../journal";
-import type { MemoryRunOptions, MemoryRunStatus } from "../memory-run";
+import { type MemoryRun, memoryRun, type MemoryRunOptions, type MemoryRunStatus } from "../memory-run";
 import { type EntryOutcome, MAX_ENTRY_VALUE_CHARS, MAX_TIMER_MS, noteName, type OpenRun } from "../protocol";
 import { judge, step } from "../step";
 import { testHost } from "../testing";
@@ -14,11 +14,13 @@ import { type AnyWorkflow, workflow } from "../workflow";
 
 /** One queued run in the journal that is tried, and what happens to it from outside. */
 export interface JournalTrial {
-  /** Take up the queued run. When an attempt still holds it, its worker has died. */
+  /** Take up the queued run. When an attempt still holds it, its worker has died. If that ended the run, the journal is refused everything. */
   readonly claim: Effect.Effect<RunJournal>;
   readonly status: Effect.Effect<MemoryRunStatus>;
   readonly passTime: (ms: number) => Effect.Effect<void>;
   readonly signal: (name: string, value: string) => Effect.Effect<void>;
+  /** End a child run that the workflow asked for, with what it produced. */
+  readonly finishChild: (name: string, value: string) => Effect.Effect<void>;
   /** Approve a review that the run was put down for, as "ann". */
   readonly approve: (review: string) => Effect.Effect<void>;
   /** Answer a review that the run was put down for by sending the run back. */
@@ -33,6 +35,25 @@ export const TRIAL = { workflow: { name: "trial", version: 1 }, passMark: 80, ma
 
 /** The factory's rule for reviews, which only a person passes when it is left out. */
 export type ApprovalRule = Pick<MemoryRunOptions, "approvalMode" | "autoApproveMinScore">;
+
+/** The run in memory, as a trial. */
+export const openMemoryTrial = (rule?: ApprovalRule): Effect.Effect<JournalTrial & { readonly memory: MemoryRun }> =>
+  Effect.sync(() => {
+    const memory = memoryRun({ ...TRIAL, input: null, ...rule });
+    const answer = (name: string, value: Schema.Json) => Effect.sync(() => memory.answer(name, { ok: true, value }));
+    return {
+      memory,
+      claim: Effect.sync(memory.claim),
+      status: Effect.sync(memory.status),
+      passTime: (ms) => Effect.sync(() => memory.passTime(ms)),
+      signal: (name, value) => Effect.sync(() => memory.signal(name, value)),
+      finishChild: answer,
+      approve: (review) => answer(review, { by: "ann", automatic: false }),
+      sendBack: (_, to, note) => Effect.sync(() => memory.rewind(to, note)),
+      rerun: Effect.sync(memory.rerun),
+      requestCancel: Effect.sync(memory.requestCancel),
+    };
+  });
 
 export interface JournalRule {
   readonly rule: string;
@@ -219,6 +240,21 @@ export const journalRules: ReadonlyArray<JournalRule> = [
     }),
   },
   {
+    rule: "a worker that dies with the last try, or while the run is to be cancelled, ends the run",
+    check: Effect.fnUntraced(function* (open, same) {
+      for (const status of ["failed", "cancelled"] as const) {
+        const trial = yield* open();
+        const tries = status === "failed" ? TRIAL.maxAttempts : 1;
+        for (let attempt = 0; attempt < tries; attempt += 1) yield* start(yield* trial.claim, "write");
+        if (status === "cancelled") yield* trial.requestCancel;
+        same(yield* refusal(start(yield* trial.claim, "write")), "lease_lost", status);
+        same(yield* trial.status, status);
+        yield* trial.rerun;
+        same(yield* start(yield* trial.claim, "write"), { next: "run", runSpentMillicents: 0 }, status);
+      }
+    }),
+  },
+  {
     rule: "a run whose last verdict is below the pass mark or has a blocker ends failed, unless it was approved since",
     check: Effect.fnUntraced(function* (open, same) {
       const cases: ReadonlyArray<readonly [score: number, blockers: number, approved: boolean, status: MemoryRunStatus]> = [
@@ -380,7 +416,8 @@ export const journalRules: ReadonlyArray<JournalRule> = [
       yield* finish(run, "send", failed("no_address"));
       yield* run.finish({ outcome: failed("no_address") });
       same(yield* trial.status, "failed");
-      yield* trial.passTime(50_000);
+      // The timers of an ended run went with it, also when their time comes.
+      yield* trial.passTime(70_000);
       yield* trial.rerun;
       same(yield* trial.status, "queued");
       const again = yield* trial.claim;

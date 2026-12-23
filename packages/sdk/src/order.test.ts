@@ -3,7 +3,7 @@ import { Deferred, Effect, Schema } from "effect";
 import { DurableDeferred } from "effect/workflow";
 import { describe, expect, it } from "vitest";
 import { runWorkflow } from "./engine";
-import { type AnyWorkflow, humanReview, runChild, type RunJournal, sleep, step, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
+import { type AnyWorkflow, humanReview, JournalError, runChild, type RunJournal, sleep, step, type StepFailed, waitForSignal, workflow, type WorkflowServices } from "./index";
 import { noteName } from "./protocol";
 import { type MemoryRun, memoryRun, testHost } from "./testing";
 
@@ -142,6 +142,42 @@ it("a wait whose answer is slow to arrive still comes before a step that was sav
       memory.answer("approve", approved);
       yield* attemptOf(flow, memory);
       expect(taken).toEqual(["early", "early"]);
+    }),
+  ));
+
+// @spec INV-WF-038
+it("a step loses no race to one that was saved after it when only the answer to its own save was lost", () =>
+  run(
+    Effect.gen(function* () {
+      const down = new JournalError({ reason: "unavailable", message: "down" });
+      const quick = (name: string, ms: number) => step(name, Effect.delay(Effect.succeed(name), ms));
+      const flow = workflow("w", options, () => Effect.raceFirst(quick("first", 1), quick("second", 20)));
+      const memory = makeRun(flow);
+      const journal = memory.claim();
+      const cutOff: RunJournal = {
+        ...journal,
+        finishStep: (finished) => Effect.flatMap(journal.finishStep(finished), (reply) => (finished.name === "first" ? down : Effect.succeed(reply))),
+      };
+      expect(yield* Effect.flip(attemptOf(flow, memory, cutOff))).toEqual(down);
+      yield* attemptOf(flow, memory);
+      expect(memory.outcome()).toEqual({ ok: true, value: "first" });
+    }),
+  ));
+
+// @spec INV-WF-038
+it("a race has the winner it had when a step before it was tried again, and so finished after it", () =>
+  run(
+    Effect.gen(function* () {
+      const quick = (name: string) => step(name, Effect.succeed(name));
+      const flow = workflow("w", options, () => Effect.andThen(quick("again"), Effect.raceFirst(quick("late"), quick("early"))));
+      const memory = makeRun(flow);
+      const resumed = memory.claim();
+      for (const name of ["early", "late", "again"]) {
+        yield* resumed.startStep({ name, kind: "step" });
+        yield* resumed.finishStep({ name, kind: "step", outcome: { ok: true, value: name }, durationMs: 1 });
+      }
+      yield* attemptOf(flow, memory);
+      expect(memory.outcome()).toEqual({ ok: true, value: "early" });
     }),
   ));
 
