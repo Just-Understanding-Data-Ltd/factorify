@@ -10,7 +10,7 @@ import {
   putR2File,
   sha256OfFile,
 } from "@factorify/application/control-plane/worker";
-import { buildSanitizedOAuthEnv, runProcess } from "@factorify/provider-core/node";
+import { buildSanitizedOAuthEnv, exitCodeOf, runProcess } from "@factorify/provider-core/node";
 import { providerById, providerForProtocol } from "@factorify/provider-registry";
 import type { TurnTool, WantedSettings } from "@factorify/provider-core";
 import { type AgentChoice, type AgentThread, type Artifact, MAX_ENTRY_VALUE_CHARS, mimeTypeOf } from "@factorify/sdk/protocol";
@@ -26,6 +26,8 @@ const AGENT_TIMEOUT_SEC = 900;
 const COMMAND_TIMEOUT_SEC = 3600;
 /** sysexits EX_TEMPFAIL: the command failed for now, and the same work is worth another try. */
 const EXIT_TRY_AGAIN = 75;
+/** What ends a program from outside: a person, a service manager, or the system when memory runs out. */
+const FROM_OUTSIDE = ["SIGHUP", "SIGINT", "SIGKILL", "SIGTERM"] as const;
 
 /** Whose work it is, and where it is done. */
 export interface WorkSite {
@@ -274,11 +276,14 @@ export const runCommand = (
         : { ok: true as const, value: output.trim(), spend };
     }
     const why = end.stderr.trim() || output.trim().slice(-1000);
+    const signal = end.timedOut ? undefined : FROM_OUTSIDE.find((each) => exitCodeOf(null, each) === end.exitCode);
+    const stopped = end.timedOut ? `was stopped after ${timeoutSec} s` : signal && `was ended by ${signal}`;
+    const mayHavePaid = spends !== undefined || Boolean(spend.costMillicents);
     return failed({
       ...spend,
-      ...(end.exitCode === EXIT_TRY_AGAIN ? { retryable: true } : {}),
+      ...(end.exitCode === EXIT_TRY_AGAIN || (signal && !mayHavePaid) ? { retryable: true } : {}),
       errorSignature: end.exitCode === null ? "command_not_started" : end.timedOut ? "command_timeout" : `command_exit_${end.exitCode}`,
-      errorMessage: end.timedOut ? `${bin} was stopped after ${timeoutSec} s. ${why}` : `${bin}: ${why}`,
+      errorMessage: stopped ? `${bin} ${stopped}. ${why}`.trim() : `${bin}: ${why || `it ended with ${end.exitCode} and did not say why`}`,
     });
   });
 

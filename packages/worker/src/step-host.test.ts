@@ -843,7 +843,28 @@ describe("running a command", () => {
     expect(refused.message).toContain("no paper");
     expect(refused.retryable).toBeUndefined();
     expect(await failureOf(runCommand({ command: node(`setInterval(()=>{},1000)`), timeoutSec: 0.3 }))).toMatchObject({ signature: "command_timeout" });
-    expect(await failureOf(runCommand({ command: node(`process.kill(process.pid,"SIGKILL")`) }))).toMatchObject({ signature: "command_exit_137" });
+    const silent = await failureOf(runCommand({ command: node(`process.exit(3)`) }));
+    expect(silent.message).toMatch(/: it ended with 3 and did not say why$/);
+  });
+
+  // Such as the system, when memory runs out, or systemd, when it stops everything at once.
+  // @spec INV-WF-104
+  it("may be tried again when something else ended it, unless it buys something", async () => {
+    const { step } = await claimed();
+    const { runCommand } = await step("make");
+    const endedBy = (signal: string, spends?: string) => failureOf(runCommand({ command: node(`process.stderr.write("half way");process.kill(process.pid,"${signal}");setInterval(()=>{},1000)`), spends }));
+    const killed = await endedBy("SIGKILL");
+    expect(killed).toMatchObject({ signature: "command_exit_137", retryable: true });
+    expect(killed.message).toMatch(/node was ended by SIGKILL\. half way$/);
+    expect(await endedBy("SIGTERM")).toMatchObject({ signature: "command_exit_143", retryable: true });
+    // A shell says it with its exit code when a program of its script was ended so.
+    expect(await failureOf(runCommand({ command: ["sh", "-c", "exit 137"] }))).toMatchObject({ message: "sh was ended by SIGKILL.", retryable: true });
+    // It broke by itself, and would again.
+    expect((await endedBy("SIGSEGV")).retryable).toBeUndefined();
+    // It may have paid already.
+    expect((await endedBy("SIGKILL", "voice")).retryable).toBeUndefined();
+    const saidItsCost = node(`process.stdout.write('{"costMillicents":250}',()=>process.kill(process.pid,"SIGKILL"));setInterval(()=>{},1000)`);
+    expect((await failureOf(runCommand({ command: saidItsCost }))).retryable).toBeUndefined();
   });
 
   // @spec INV-WF-096

@@ -397,7 +397,7 @@ ElevenLabs is the only provider so far. A worker offers it when it has `ELEVENLA
 
 ## When a step fails
 
-- **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. An agent fails for now when its service is away or has no room, when its program crashed, and when it ran out of time. When a key pays for the agent, only a service that is away or has no room is tried again, and not one that ran out of time or stopped in the middle of its answer: the key would pay twice. An answer that cannot be stored, because the control plane is away for over a minute, is asked for again too. The step is tried again later, 5 times by default.
+- **For now:** fail with `new StepError({ signature, message, retryable: true })`, or let a command exit with 75. A command fails for now too when something else ended it, such as the system when memory runs out, unless it buys something. An agent does when its service is away or has no room, when its program crashed, and when it ran out of time. When a key pays for the agent, only a service that is away or has no room is tried again, and not one that ran out of time or stopped in the middle of its answer: the key would pay twice. An answer that cannot be stored, because the control plane is away for over a minute, is asked for again too. The step is tried again later, 5 times by default.
 - **No room:** when an agent or a media provider says that you have reached its limit, such as the usage limit of a subscription, the run waits and asks again every 10 minutes or so. That uses up no tries for 24 hours, but a try that cost something always counts. A step of your own does the same when its `signature` starts with `provider_rate_limit_`, followed by a name.
 - **A spend limit of the day:** when the cap of the day or of its queue refuses a paid call, the run waits until midnight UTC. That uses up no try, unless the step had already paid for something.
 - **For good:** anything else, or the last retry, is a `StepFailed`. The run fails unless you catch it: `Effect.catchTag("StepFailed", ...)`.
@@ -486,7 +486,7 @@ RestartSec=10
 KillMode=mixed
 ```
 
-`KillMode=mixed` tells only the worker to stop, so that it can hand back its runs. Without it systemd stops the agents and commands at the same moment, and the steps they work on fail.
+`KillMode=mixed` tells only the worker to stop, so that it can hand back its runs. Without it systemd stops the agents and commands at the same moment, and the steps they work on fail and use up a try.
 
 With launchd, use the same command with `KeepAlive` and `RunAtLoad`. `PATH` must have the agents' programs. Restart it always: it ends with 1 when it cannot start, also when the control plane is not up yet. Stop it with SIGTERM. Set `FACTORIFY_WORKER_ID` when the machine's name may change.
 
