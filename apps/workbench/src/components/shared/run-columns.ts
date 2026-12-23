@@ -3,7 +3,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { CopyIdButton } from "@wb/components/shared/copyable-id";
 import { StatusBadge } from "@wb/components/shared/status-badge";
-import { DayAndTime } from "@wb/components/shared/when";
+import { DayAndTime, FromNow } from "@wb/components/shared/when";
 import type { DataTableColumn } from "@wb/components/ui/data-table";
 import { currentStep, RUN_WAITING_FOR_HUMAN, statusWords, stepWords } from "@wb/lib/run-status";
 import type { FactoryRow, RunRow } from "@wb/lib/types";
@@ -19,14 +19,17 @@ export const RunLink = <Msg>(h: Html.H<Msg>, { id, title }: Pick<RunRow, "id" | 
     .class("rounded-sm text-[13px] font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring")
     .children(title || id);
 
-/** What a run makes, with a way to copy its id, and under it whose work it is: its factory, and the arm it was made with. */
+/**
+ * What a run makes, with a way to copy its id, and under it whose work it is: its factory, and the arm it was made with.
+ * It is as high as a status with its step under it, so that a run that goes on or ends moves none of the rows below it.
+ */
 export const RunTitle = <Msg>(
   h: Html.H<Msg>,
   run: Pick<RunRow, "id" | "title" | "factory_id">,
   factories: ReadonlyArray<FactoryRow>,
   { arm, below, link = RunLink(h, run) }: { readonly arm?: string | undefined; readonly below?: View.Content<Msg> | null; readonly link?: View.Content<Msg> } = {},
 ) =>
-  h.div.children(
+  h.div.class("@min-[44rem]/table:min-h-11").children(
     link,
     CopyIdButton(h, run.id, "-my-1 ml-0.5 align-middle opacity-60 hover:opacity-100 focus-visible:opacity-100"),
     h.div.class("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground").children(
@@ -47,6 +50,9 @@ const RunStanding = <Msg>(h: Html.H<Msg>, run: RunRow, review: View.Content<Msg>
   );
 };
 
+/** When a worker took a run up. One whose history was cleaned up says only when it was made. */
+const beganAt = ({ attempts, created_at: made, started_at: began = null }: RunRow): string | null => began ?? (attempts > 0 ? made : null);
+
 /** The columns that more than one list of runs has. */
 export const runColumns = <Msg>(h: Html.H<Msg>, factories: ReadonlyArray<FactoryRow> = []) => {
   const column = (col: DataTableColumn<RunRow, Msg>) => col;
@@ -65,6 +71,17 @@ export const runColumns = <Msg>(h: Html.H<Msg>, factories: ReadonlyArray<Factory
       sortValue: (r) => r.rubric_score,
       render: (r) => (r.rubric_score === null ? null : `${r.rubric_score}/100`),
     }),
+    started: (now: number | null) =>
+      column({
+        id: "started",
+        header: "Started",
+        sortValue: (r) => beganAt(r) ?? r.created_at,
+        cellClass: "text-muted-foreground",
+        render: (r) => {
+          const began = beganAt(r);
+          return began === null ? h.span.children("Queued ", FromNow(h, r.created_at, now)) : FromNow(h, began, now);
+        },
+      }),
     updated: column({
       id: "updated",
       header: "Updated",

@@ -1,12 +1,11 @@
 import type { Html } from "effect/ui/html";
 import { runColumns } from "@wb/components/shared/run-columns";
-import { FromNow } from "@wb/components/shared/when";
-import { type DataTableColumn, RowsTable } from "@wb/components/ui/data-table";
+import { RowsTable } from "@wb/components/ui/data-table";
 import { PageLink } from "@wb/features/dashboard/components/page-link";
 import { Section } from "@wb/features/dashboard/components/section";
 import { fmtNumber } from "@wb/lib/format";
 import { WorkbenchRoute, type WorkbenchRouteValue } from "@wb/lib/routes";
-import type { DashboardSnapshotData, RunRow } from "@wb/lib/types";
+import type { DashboardSnapshotData } from "@wb/lib/types";
 
 /** The runs that came last, and the way to all of them. */
 export const LatestRuns = <Msg>(
@@ -19,23 +18,7 @@ export const LatestRuns = <Msg>(
   },
 ) => {
   const { factories, now, onGo, recentRuns: runs, total } = opts;
-  const { rubric, standing, title } = runColumns(h, factories);
-  const columns: ReadonlyArray<DataTableColumn<RunRow, Msg>> = [
-    // No row is lower than a status with its step under it, so that a run that goes on or ends moves nothing below it.
-    { ...title, render: (run) => h.div.class("@min-[44rem]/table:min-h-11").children(title.render(run)) },
-    standing(),
-    rubric,
-    {
-      id: "started",
-      header: "Started",
-      cellClass: "text-muted-foreground",
-      render: ({ attempts, created_at: made, started_at: began = null }) => {
-        // One whose history was cleaned up says only when it was made.
-        const since = began ?? (attempts > 0 ? made : null);
-        return since === null ? h.span.children("Queued ", FromNow(h, made, now)) : FromNow(h, since, now);
-      },
-    },
-  ];
+  const { rubric, standing, started, title } = runColumns<Msg>(h, factories);
   const all = PageLink(h, WorkbenchRoute.Workflows({ search: {} }), onGo).class("text-xs text-muted-foreground");
   return Section(
     h,
@@ -49,7 +32,7 @@ export const LatestRuns = <Msg>(
           rows: runs,
           rowKey: ({ id }) => id,
           onRowClick: ({ id }) => onGo(WorkbenchRoute.WorkflowDetail({ params: { runId: id }, search: {} })),
-          columns,
+          columns: [title, standing(), rubric, started(now)],
         }),
   );
 };
