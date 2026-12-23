@@ -177,9 +177,9 @@ export const SendSignalModal = <Msg>(
             h.ul.class("max-h-48 divide-y divide-border/60 overflow-y-auto text-xs").children(
               signals.map((sig) =>
                 h.li.key(sig.id).class("space-y-1 py-2").children(
-                  h.div.class("flex items-center gap-2").children(
+                  h.div.class("flex flex-wrap items-center gap-x-2 gap-y-1").children(
                     StatusBadge(h, sig.status, "shrink-0"),
-                    h.span.class("min-w-0 truncate font-mono font-medium").children(sig.signal_name),
+                    h.span.class("min-w-0 font-mono font-medium wrap-anywhere").children(sig.signal_name),
                     sig.status === "waiting"
                       ? Button(h, { variant: "outline", size: "xs" })
                           .on("click", () =>
@@ -189,7 +189,7 @@ export const SendSignalModal = <Msg>(
                       : null,
                     h.span.class("ml-auto shrink-0 text-muted-foreground tabular-nums").children(fmtShortTime(sig.delivered_at ?? sig.created_at)),
                   ),
-                  sig.payload_json && sig.payload_json !== "{}" ? h.pre.class("truncate font-mono text-[11px] text-muted-foreground").children(sig.payload_json) : null,
+                  sig.payload_json && sig.payload_json !== "{}" ? h.pre.class("font-mono text-[11px] whitespace-pre-wrap text-muted-foreground wrap-anywhere").children(sig.payload_json) : null,
                 ),
               ),
             ),

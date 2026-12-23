@@ -83,9 +83,9 @@ export const CompactHistoryTable = <Msg>(
               .key(id)
               .children(
                 opener().children(RowArrow(h, open, g.name)),
-                opener("max-w-[44cqw] font-mono @2xl:max-w-[260px]").children(
-                  h.div.class("truncate font-medium").attr("title", g.name).children(g.name),
-                  g.stageId === g.name ? null : h.div.class("truncate text-[11px] text-muted-foreground").children(g.stageId),
+                opener("max-w-[44cqw] font-mono whitespace-normal wrap-anywhere @2xl:max-w-[260px]").children(
+                  h.div.class("font-medium").children(g.name),
+                  g.stageId === g.name ? null : h.div.class("text-[11px] text-muted-foreground").children(g.stageId),
                 ),
                 cell(cn(ROOMY, "text-muted-foreground")).children(kindOf(g.category)),
                 cell().children(StatusBadge(h, g.status)),

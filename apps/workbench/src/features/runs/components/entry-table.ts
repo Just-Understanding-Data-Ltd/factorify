@@ -98,7 +98,7 @@ export const EntryTable = <Msg>(
           .on("click", () => opts.onToggleRow(id))
           .children(
             cell().children(RowArrow(h, open, entry.name)),
-            cell("max-w-[44cqw] truncate font-mono font-medium @2xl:max-w-[260px]").attr("title", entry.name).children(entry.name),
+            cell("max-w-[44cqw] font-mono font-medium whitespace-normal wrap-anywhere @2xl:max-w-[260px]").children(entry.name),
             cell(cn(ROOMY, "text-muted-foreground")).children(entryKindLabel(entry.kind)),
             cell().children(StatusBadge(h, entry.status)),
             cell(cn(WIDE, entry.attempt > 1 ? "text-amber-300" : "text-muted-foreground")).children(String(entry.attempt)),

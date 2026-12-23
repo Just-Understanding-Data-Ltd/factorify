@@ -49,7 +49,7 @@ export const TimelineWaterfall = <Msg>(
               .children(
                 h.div.class("flex items-center gap-2 min-w-0").children(
                   StatusBadge(h, item.status, "shrink-0"),
-                  h.span.class("font-mono text-xs truncate text-foreground").children(label),
+                  h.span.class("min-w-0 font-mono text-xs text-foreground wrap-anywhere").children(label),
                 ),
                 h.div.class("relative h-5 rounded-md bg-zinc-900/90 border border-border/50 overflow-hidden").children(
                   h.div
