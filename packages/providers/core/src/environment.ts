@@ -124,14 +124,12 @@ export const programSignIn = (bin: string, homeVariable: string | undefined, sig
 };
 
 /** For a program with no harmless way to ask whether it is signed in: a working one is installed, no more. */
-export const installedStatus =
-  (bin: string): ProgramSignIn["status"] =>
-  (_host, run) =>
-    run(["--version"]).pipe(
-      Effect.map(
-        ({ code, stdout }): SignInStatus =>
-          code === 0
-            ? { oauthStatus: "unknown", oauthAccount: `${bin} ${stdout.trim()} installed (sign-in not checked)` }
-            : { oauthStatus: "unauthenticated", oauthAccount: null },
-      ),
-    );
+export const installedStatus: ProgramSignIn["status"] = (_host, run) =>
+  run(["--version"]).pipe(
+    Effect.map(
+      ({ code, stdout }): SignInStatus =>
+        code === 0
+          ? { oauthStatus: "unknown", oauthAccount: `version ${stdout.trim()}, sign-in not checked` }
+          : { oauthStatus: "unauthenticated", oauthAccount: null },
+    ),
+  );
