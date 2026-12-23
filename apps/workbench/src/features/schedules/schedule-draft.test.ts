@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowScheduleRow } from "../../lib/types";
 import { factories } from "../../testing/fixtures";
-import { changesIn, draftOf, fieldsIn, freeName, newDraft, readDraft, restInWords, type ScheduleDraft, withFactory } from "./schedule-draft";
+import { changesIn, freeName, withFactory } from "./run-target";
+import { draftOf, fieldsIn, newDraft, readDraft, restInWords, type ScheduleDraft } from "./schedule-draft";
 import { startOf, withField, withText, withWay } from "./start-values";
 import { NEW_TIMING, repeating } from "./timing-choice";
 
@@ -51,9 +52,9 @@ describe("the form of a schedule", () => {
   });
 
   it("lets go of a variant that another factory does not have, and finds it again with its own", () => {
-    const elsewhere = withFactory(draftOf(saved), "clips", saved);
+    const elsewhere = withFactory(draftOf(saved), "clips", draftOf(saved));
     expect(elsewhere).toMatchObject({ factoryId: "clips", armId: "auto", queueId: "slow" });
-    expect(withFactory(elsewhere, "articles", saved)).toEqual(draftOf(saved));
+    expect(withFactory(elsewhere, "articles", draftOf(saved))).toEqual(draftOf(saved));
     expect(withFactory(newDraft(NEW_TIMING, "UTC"), "clips", null)).toMatchObject({ factoryId: "clips", armId: "auto" });
   });
 

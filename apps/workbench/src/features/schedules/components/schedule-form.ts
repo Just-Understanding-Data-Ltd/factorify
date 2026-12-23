@@ -7,31 +7,17 @@ import { Button } from "@wb/components/ui/button";
 import { Dialog } from "@wb/components/ui/dialog";
 import { Fold } from "@wb/components/ui/fold";
 import { Input } from "@wb/components/ui/input";
-import { LabelledField } from "@wb/components/ui/labelled-field";
+import { controlClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { ToastProvider, toast } from "@wb/components/ui/sonner";
 import { BanditsQuery } from "@wb/features/bandits/queries";
-import { actionsId } from "@wb/features/schedules/components/schedule-row";
+import { actionsId } from "@wb/features/schedules/components/list-row";
+import { armName, FactoryField, QueueField, VariantField } from "@wb/features/schedules/components/run-fields";
 import { StartValuesFields } from "@wb/features/schedules/components/start-values-fields";
-import { controlClass, WhenFields } from "@wb/features/schedules/components/when-fields";
+import { WhenFields } from "@wb/features/schedules/components/when-fields";
 import { CreateScheduleCommand, IntakeQueuesQuery, SchedulesQuery, UpdateScheduleCommand } from "@wb/features/schedules/queries";
-import {
-  ANY_ARM,
-  changesIn,
-  DEFAULT_QUEUE,
-  draftOf,
-  fieldsIn,
-  freeName,
-  isTaken,
-  newDraft,
-  OVERLAPS,
-  readDraft,
-  restInWords,
-  type ScheduleDraft,
-  ScheduleDraftSchema,
-  whatBatchLacks,
-  withFactory,
-} from "@wb/features/schedules/schedule-draft";
+import { changesIn, freeName, isTaken, withFactory } from "@wb/features/schedules/run-target";
+import { draftOf, fieldsIn, newDraft, OVERLAPS, readDraft, restInWords, type ScheduleDraft, ScheduleDraftSchema, whatBatchLacks } from "@wb/features/schedules/schedule-draft";
 import { nextInWords } from "@wb/features/schedules/schedule-row-words";
 import { ownZone } from "@wb/features/schedules/time-zones";
 import { TimingChoiceSchema } from "@wb/features/schedules/timing-choice";
@@ -39,8 +25,7 @@ import { chosenFactory } from "@wb/lib/factory-choice";
 import { capitalised } from "@wb/lib/format";
 import { FactoriesQuery } from "@wb/lib/queries";
 import { answeredBy, lastLoaded } from "@wb/lib/results";
-import { WorkbenchRoute } from "@wb/lib/routes";
-import type { BanditArmRow, FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
+import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
 
 const ScheduleSchema = cp.schedules.listSchedules.output.fields.schedules.value;
 
@@ -57,25 +42,6 @@ const change = (changed: Partial<ScheduleDraft>) => Message.Changed({ change: ch
 const ends = answeredBy((why) => Message.NotSaved({ why }));
 
 export const ScheduleFormEvents = UiSchema.TaggedEnum({ Closed: {} });
-
-const GONE = "(gone)";
-type Choice = { readonly value: string; readonly label: string };
-/** The choices, with the chosen one also when there is none of it any more. */
-const withChosen = (choices: ReadonlyArray<Choice>, chosen: string): ReadonlyArray<Choice> =>
-  choices.some(({ value }) => value === chosen) ? choices : [...choices, { value: chosen, label: `${chosen} ${GONE}` }];
-
-const factoryOptions = (factories: ReadonlyArray<FactoryRow>): ReadonlyArray<Choice> =>
-  factories.map(({ id, name }) => ({ value: id, label: factories.some((other) => other.id !== id && other.name === name) ? `${name} (${id})` : name }));
-
-const queueOptions = (queues: ReadonlyArray<string>): ReadonlyArray<Choice> => [...new Set([DEFAULT_QUEUE, ...queues])].map((id) => ({ value: id, label: id }));
-
-/** The variants that a schedule of this factory can stay with. A retired one is only shown to who has it. */
-const armOptions = (arms: ReadonlyArray<BanditArmRow>, factoryId: string, chosen: string): ReadonlyArray<Choice> => [
-  { value: ANY_ARM, label: "Let Factorify choose" },
-  ...arms
-    .filter(({ id, factory_id, status }) => factory_id === factoryId && (status !== "retired" || id === chosen))
-    .map(({ id, slug, status }) => ({ value: id, label: status === "active" ? slug : `${slug} (${status})` })),
-];
 
 /** What the form is about, from what it was given, what is filled in and what is loaded. */
 const subject = (
@@ -119,7 +85,7 @@ export const ScheduleForm = Html.component({
   init: ({ props: { saved, timing } }) => ({ draft: saved === null ? newDraft(timing, ownZone()) : draftOf(saved), restOpen: false, busy: false }),
   update: {
     Changed: ($, { change: changed }) => $.evolve({ draft: { ...$.model.draft, ...changed } }),
-    PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved) }),
+    PickedFactory: ($, { factoryId }) => $.evolve({ draft: withFactory($.model.draft, factoryId, $.props.saved && draftOf($.props.saved)) }),
     ToggledRest: ($, { open }) => $.evolve({ restOpen: open }),
     Submitted: ($) => {
       const { saved } = $.props;
@@ -150,7 +116,7 @@ export const ScheduleForm = Html.component({
     const { factory, names, suggestedName, answer, deleted, changedSince } = subject({ saved, draft }, { factories: factories ?? [], schedules: lastLoaded(h.queries.schedules)?.schedules });
     const factoryId = draft.factoryId || (factory?.id ?? "");
     const name = draft.name ?? suggestedName;
-    const variants = withChosen(armOptions(lastLoaded(h.queries.bandits)?.arms ?? [], factoryId, draft.armId), draft.armId);
+    const arms = lastLoaded(h.queries.bandits)?.arms ?? [];
     const notice = deleted
       ? "This schedule was deleted while the form was open. You can create it again from what is here."
       : changedSince
@@ -180,13 +146,7 @@ export const ScheduleForm = Html.component({
         h.div.class("space-y-5").children(
           notice === undefined ? null : h.p.class("rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200").children(notice),
           h.div.class("grid gap-4 sm:grid-cols-2").children(
-            LabelledField(
-              h,
-              { label: "Factory" },
-              NativeSelect(h, { class: `w-full ${controlClass}`, value: factoryId, onChange: ({ value }) => Message.PickedFactory({ factoryId: value }) }).children(
-                nativeSelectOptions(h, factories === null || factoryId === "" ? [] : withChosen(factoryOptions(factories), factoryId)),
-              ),
-            ),
+            FactoryField(h, { factories, factoryId, onPick: (picked) => Message.PickedFactory({ factoryId: picked }) }),
             LabelledField(
               h,
               { label: "Name", hint: isTaken(name, names) ? "Another schedule has this name too" : undefined },
@@ -198,7 +158,7 @@ export const ScheduleForm = Html.component({
             h,
             {
               label: "More options",
-              summary: restInWords(draft, draft.armId === ANY_ARM ? undefined : variants.find(({ value }) => value === draft.armId)?.label),
+              summary: restInWords(draft, armName(arms, { factoryId, armId: draft.armId })),
               open: restOpen,
               onToggle: ({ open }) => Message.ToggledRest({ open }),
             },
@@ -217,27 +177,8 @@ export const ScheduleForm = Html.component({
                   onChange: ({ value }) => change({ overlapPolicy: OVERLAPS.find((overlap) => overlap.value === value)?.value ?? "skip" }),
                 }).children(nativeSelectOptions(h, OVERLAPS)),
               ),
-              LabelledField(
-                h,
-                { label: "Queue", hint: "Where its runs wait for a worker" },
-                NativeSelect(h, { class: `w-full ${controlClass}`, value: draft.queueId, onChange: ({ value }) => change({ queueId: value }) }).children(
-                  nativeSelectOptions(h, withChosen(queueOptions(lastLoaded(h.queries.queues) ?? [draft.queueId]), draft.queueId)),
-                ),
-              ),
-              LabelledField(
-                h,
-                {
-                  label: "Variant",
-                  hint: [
-                    "The settings its runs are made with. ",
-                    h.a
-                      .attrs({ href: WorkbenchRoute.print(WorkbenchRoute.Bandits({ search: { factory: factoryId } })), target: "_blank", rel: "noopener" })
-                      .class("text-foreground underline underline-offset-4 hover:no-underline")
-                      .children("Compare or make variants"),
-                  ],
-                },
-                NativeSelect(h, { class: `w-full ${controlClass}`, value: draft.armId, onChange: ({ value }) => change({ armId: value }) }).children(nativeSelectOptions(h, variants)),
-              ),
+              QueueField(h, { queues: lastLoaded(h.queries.queues), queueId: draft.queueId, onPick: (queueId) => change({ queueId }) }),
+              VariantField(h, { arms, factoryId, armId: draft.armId, onPick: (armId) => change({ armId }) }),
             ),
             StartValuesFields(h, { start: draft.start, fields: factory?.payloadFields ?? [], onChange: (start) => change({ start }) }),
           ),

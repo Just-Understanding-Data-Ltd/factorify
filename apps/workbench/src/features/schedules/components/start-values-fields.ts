@@ -2,11 +2,10 @@
 import type { FactoryPayloadField } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
 import { Input } from "@wb/components/ui/input";
-import { fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
+import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Textarea } from "@wb/components/ui/textarea";
 import { Segmented } from "@wb/components/ui/toggle-group";
-import { controlClass } from "@wb/features/schedules/components/when-fields";
 import { fieldLabel, fieldText, othersIn, type StartValues, valuesIn, withField, withText, withWay, wrongIn } from "@wb/features/schedules/start-values";
 
 const listed = new Intl.ListFormat("en-GB");

@@ -1,8 +1,9 @@
 /** What the form of a schedule holds: what a saved one fills it in with, what has to be put right in it, and what is sent. */
 import { counted, MAX_BATCH_SIZE, parseCronExpression } from "@factorify/application/control-plane/schemas";
-import { Schema, Struct } from "effect";
+import { Schema } from "effect";
 import { capitalised } from "@wb/lib/format";
 import type { FactoryRow, WorkflowScheduleRow } from "@wb/lib/types";
+import { ANY_ARM, DEFAULT_QUEUE } from "./run-target";
 import { fieldLabel, type StartValues, startOf, StartValuesSchema, valuesIn, wrongIn } from "./start-values";
 import { cronOf, type TimingChoice, TimingChoiceSchema, timingOf, whatTimingLacks } from "./timing-choice";
 
@@ -14,10 +15,6 @@ export const OVERLAPS = [
   { value: "cancel_other", label: "Stop it, and start the new one" },
 ] as const;
 export const OverlapSchema = Schema.Literals(OVERLAPS.map(({ value }) => value));
-
-/** The queue and the variant of a schedule for which nobody chose one. */
-export const DEFAULT_QUEUE = "default";
-export const ANY_ARM = "auto";
 
 export const ScheduleDraftSchema = Schema.Struct({
   /** Empty until one is picked, which means the first. */
@@ -57,20 +54,6 @@ export const draftOf = (saved: WorkflowScheduleRow): ScheduleDraft => ({
   armId: saved.arm_id,
   start: startOf(saved.payload_json),
 });
-
-/** For another factory, which has other variants. */
-export const withFactory = (draft: ScheduleDraft, factoryId: string, saved: WorkflowScheduleRow | null): ScheduleDraft => ({
-  ...draft,
-  factoryId,
-  armId: saved?.factory_id === factoryId ? saved.arm_id : ANY_ARM,
-});
-
-const alike = (name: string): string => name.trim().toLowerCase();
-export const isTaken = (name: string, taken: ReadonlyArray<string>): boolean => taken.some((other) => alike(other) === alike(name));
-
-/** The name, or the first of "name 2", "name 3" and so on that no other has. */
-export const freeName = (name: string, taken: ReadonlyArray<string>): string =>
-  [name, ...taken.map((_, index) => `${name} ${index + 2}`)].find((free) => !isTaken(free, taken)) ?? name;
 
 /** What a schedule is made of, as it is sent. */
 export interface ScheduleFields {
@@ -142,10 +125,6 @@ export const readDraft = (
     fields: { name: draft.name?.trim() || suggestedName, factoryId, cronExpr, timezone, batchSize, overlapPolicy, queueId, armId, payloadJson: draft.start.text.trim() || "{}" },
   };
 };
-
-/** The fields that are not as they were. */
-export const changesIn = (was: ScheduleFields, now: ScheduleFields): Partial<ScheduleFields> =>
-  Struct.omit(now, Struct.keys(now).filter((key) => was[key] === now[key]));
 
 const WHILE_GOING: Readonly<Record<ScheduleDraft["overlapPolicy"], (last: string, are: string) => string>> = {
   skip: (last, are) => `none while ${last} ${are} still going`,

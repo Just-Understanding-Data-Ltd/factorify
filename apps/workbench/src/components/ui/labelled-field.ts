@@ -7,6 +7,8 @@ import { type ClassOption, cn } from "@wb/lib/utils";
 export const fieldLabelClass = "block text-sm font-medium text-foreground";
 /** What is said under it. */
 export const fieldHintClass = "text-xs leading-relaxed text-muted-foreground";
+/** A control that is easy to touch on a phone, where text that is smaller than this makes the page zoom in. */
+export const controlClass = "h-9 text-base sm:h-8 md:text-sm";
 
 /** One thing to fill in: its name over the control, and under the control what it is for and what is wrong with it. */
 export const LabelledField = <Msg, B extends View.PartTarget<"button" | "input" | "select" | "textarea">>(

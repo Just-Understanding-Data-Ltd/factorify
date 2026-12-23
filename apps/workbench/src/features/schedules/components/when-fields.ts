@@ -2,16 +2,13 @@
 import { computeUpcomingFireIsos, parseCronExpression } from "@factorify/application/control-plane/schemas";
 import type { Html } from "effect/ui/html";
 import { Input } from "@wb/components/ui/input";
-import { fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
+import { controlClass, fieldHintClass, fieldLabelClass, LabelledField } from "@wb/components/ui/labelled-field";
 import { NativeSelect, nativeSelectOptions } from "@wb/components/ui/native-select";
 import { Segmented, Toggles } from "@wb/components/ui/toggle-group";
 import { TimeZoneSelect } from "@wb/features/schedules/components/time-zone-select";
 import { cronOf, type Repeat, repeating, type TimingChoice, whatTimingLacks } from "@wb/features/schedules/timing-choice";
 import { capitalised, fmtDayAndTime, WEEKDAYS } from "@wb/lib/format";
 import { inOrdinal, timingInWords } from "@wb/lib/schedule-words";
-
-/** A control that is easy to touch on a phone, where text that is smaller than this makes the page zoom in. */
-export const controlClass = "h-9 text-base sm:h-8 md:text-sm";
 
 const REPEATS: ReadonlyArray<{ readonly value: Repeat; readonly label: string }> = [
   { value: "hourly", label: "Hourly" },

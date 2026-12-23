@@ -4,8 +4,8 @@ import { Button } from "@wb/components/ui/button";
 import { Icon, type IconData } from "@wb/lib/icon";
 import { MoreHorizontalIcon } from "@wb/lib/icons";
 
-export interface MenuAction {
-  readonly value: string;
+export interface MenuAction<Value extends string = string> {
+  readonly value: Value;
   readonly label: string;
   readonly icon: IconData;
   /** It takes something away: it stands apart from the rest, in red. */
@@ -14,17 +14,17 @@ export interface MenuAction {
 }
 
 /** What can be done with one thing in a list, behind three dots. `label` says with what, for a screen reader. */
-export const ActionsMenu = <Msg>(
+export const ActionsMenu = <Msg, Value extends string>(
   h: Html.H<Msg>,
   opts: {
     /** Of its button: a dialog that one of the actions opens gives the focus back to it. */
     readonly id: string;
     readonly label: string;
     readonly open: boolean;
-    readonly actions: ReadonlyArray<MenuAction>;
+    readonly actions: ReadonlyArray<MenuAction<Value>>;
     readonly onOpen: Msg;
     readonly onClose: Msg;
-    readonly onPick: (event: { readonly value: string }) => Msg;
+    readonly onPick: (value: Value) => Msg;
   },
 ) =>
   MenuPrimitive(h, {
@@ -33,7 +33,10 @@ export const ActionsMenu = <Msg>(
     onEmit: {
       RequestedOpen: () => opts.onOpen,
       RequestedClose: () => opts.onClose,
-      Picked: opts.onPick,
+      Picked: ({ value }) => {
+        const picked = opts.actions.find((action) => action.value === value);
+        return picked && opts.onPick(picked.value);
+      },
       Highlighted: () => undefined,
       RequestedQuery: () => undefined,
       Settled: () => undefined,
