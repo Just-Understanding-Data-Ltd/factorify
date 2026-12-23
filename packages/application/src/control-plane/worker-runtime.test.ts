@@ -6,6 +6,7 @@ import {
   isRetryableStatus,
   leaseRenewalAbort,
   nextRenewDelayMs,
+  paidCallRefusal,
   pendingOperatorTurn,
   runFolderPath,
   shutdownBudget,
@@ -147,6 +148,20 @@ describe("cancellation requested on renewal", () => {
       errorSignature: "cancel_requested",
       errorMessage: "Attempt stopped: the run's cancellation was requested",
     });
+  });
+});
+
+describe("paidCallRefusal", () => {
+  const limits = { perRunMaxMillicents: 100, allowedBilledProviders: ["fal"], runSpentMillicents: 100 };
+
+  it("names the limit in the signature, and refuses nothing without limits", () => {
+    expect(paidCallRefusal(limits, { providerId: "fal", estimatedMillicents: 1 })).toEqual({
+      errorSignature: "spend_refused:per-run",
+      errorMessage: "Run AI spend cap exceeded (101 > 100 millicents)",
+    });
+    expect(paidCallRefusal(limits, { providerId: "other", estimatedMillicents: 1 })?.errorSignature).toBe("spend_refused:provider-blocked");
+    expect(paidCallRefusal(limits, { providerId: "other", estimatedMillicents: 0 })).toBeUndefined();
+    expect(paidCallRefusal(undefined, { providerId: "other", estimatedMillicents: 1 })).toBeUndefined();
   });
 });
 

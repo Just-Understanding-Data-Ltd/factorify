@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { isSafeRunId } from "@domains/factory-runs";
 import { AGENT_KILL_GRACE_MS } from "@factorify/provider-core";
-import { checkAiSpendPreflight } from "@domains/spend";
+import { checkPaidCall } from "@domains/spend";
 import { Option, Schema } from "effect";
 
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)));
@@ -188,27 +188,8 @@ export const paidCallRefusal = (
   limits: ClaimSpendLimits | undefined,
   call: { readonly providerId: string; readonly estimatedMillicents: number },
 ): { readonly errorSignature: string; readonly errorMessage: string } | undefined => {
-  if (limits === undefined) return undefined;
-  const checked = checkAiSpendPreflight(
-    {
-      enforced: true,
-      perRunMaxMillicents: limits.perRunMaxMillicents,
-      perQueueMaxMillicents: null,
-      dailyUtcMaxMillicents: null,
-      allowedBilledProviders: limits.allowedBilledProviders,
-    },
-    {
-      providerId: call.providerId,
-      costKind: "billed",
-      estimatedMillicents: call.estimatedMillicents,
-      runSpentMillicents: limits.runSpentMillicents,
-      queueSpentMillicents: 0,
-      dailyUtcSpentMillicents: 0,
-    },
-  );
-  return checked.allowed
-    ? undefined
-    : { errorSignature: `${SPEND_REFUSED_PREFIX}${checked.trippedCap}`, errorMessage: checked.reason ?? "Paid call refused by the spend limits" };
+  const refusal = limits && checkPaidCall(limits, call);
+  return refusal && { errorSignature: `${SPEND_REFUSED_PREFIX}${refusal.trippedCap}`, errorMessage: refusal.reason };
 };
 
 /**
