@@ -4,7 +4,7 @@
 
 ## Ways to call it
 
-- **HTTP**: the routes below. An error is `{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | db_error | external_error"}`.
+- **HTTP**: the routes below. An error is `{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | payload_too_large | db_error | external_error"}`.
 - **CLI**: `pnpm factorify cp list` lists every use case, and `pnpm factorify cp <id> --field value --json '{...}'` calls one, such as `cp schedules.get --scheduleId sch_123`.
 - **MCP**: `POST /v1/mcp` has a tool for each use case, such as `schedules_get`, with the same rules as its route.
 
@@ -31,58 +31,19 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 
 ## Routes
 
-### Sessions, Bandits & Admin
-
-| Route | Auth | |
-| --- | --- | --- |
-| `GET /health` | operator | Whether the control plane is up, and how many workers are online |
-| `POST /v1/sessions` | worker | Record a conversation of an agent |
-| `POST /v1/bandits/gepa/trigger` | operator | Ask an agent for better instructions for one of a factory's agents (GEPA) |
-| `GET /v1/bandits/funnel-templates` | operator | List the example funnel templates |
-| `POST /v1/bandits/funnel` | operator | Find where a funnel of your metrics loses most |
-| `POST /v1/bandits/select` | operator | Pick the next arm (Thompson Sampling; each arm keeps at least 10%) |
-| `POST /v1/bandits/decay` | operator | Make old results of the active arms count less (by 0.95 unless told otherwise) |
-| `POST /v1/bandits/{armId}/status` | operator | Make a candidate arm active, or retire an arm |
-| `GET /v1/analytics` | operator | Read the numbers behind the dashboard's charts |
-| `GET /v1/audit` | operator | List the audit log |
-| `POST /v1/admin/backup-db` | operator | Back the database up to R2 and remove expired backups |
-| `GET /v1/openapi.json` | operator | The OpenAPI 3.1 document |
-| `POST /v1/mcp` | operator | The MCP endpoint, with a tool for each use case |
-| `GET /v1/config` | operator | Read the settings, without secrets |
-| `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire |
-| `GET /v1/sessions` | operator | List the agents' conversations |
-| `GET /v1/sessions/{sessionId}` | operator | Read one conversation of an agent |
-| `GET /v1/spend` | operator | Read today's spend (UTC) and the latest entries |
-| `GET /v1/alerts` | operator | List the alerts |
-| `POST /v1/alerts/{alertId}/ack` | operator | Acknowledge an alert |
-| `GET /v1/docs` | operator | This API as a web page, with examples |
-| `GET /v1/docs/worker-api.md` | operator | This page |
-| `GET /v1/bandits/provider-quotas` | operator | Read how much of each provider's quota is left |
-| `POST /v1/bandits/provider-quotas` | operator | Record how much of a provider's quota is left |
-| `POST /v1/bandits/arms` | operator | Create an arm |
-| `GET /v1/factories/{factoryId}/review-settings` | operator | Read how a factory's work is reviewed: one result at a time or two side by side, the tags on offer, and whether films play and the next run comes up by themselves |
-| `PUT /v1/factories/{factoryId}/review-settings` | operator | Change how a factory's work is reviewed |
-| `POST /v1/factories/{factoryId}/review-settings/reset` | operator | Go back to the review settings the factory's vertical gives, or to the defaults when it gives none |
-| `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
-| `POST /v1/service-accounts` | operator | Create a named operator or worker token. The token is in this answer only |
-| `DELETE /v1/service-accounts/{accountId}` | operator | Revoke a service account, so its token stops working at once |
-| `GET /v1/diagnosis` | operator | Say in plain words whether everything is set up: versions, the workbench's page, dead settings, workers, runs nobody can take, queues, alerts and backups. A check with a todo needs doing |
-
 ### Workers
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /v1/workers` | operator | List the workers and their latest load |
-| `POST /v1/workers/register` | worker | Register a worker |
-| `POST /v1/workers/{workerId}/heartbeat` | worker | Say that the worker is alive, and how loaded it is |
-| `POST /v1/workers/{workerId}/renew-lease` | worker | Keep hold of a run that is still at work |
-| `POST /v1/workers/{workerId}/claim` | worker | Take the next run |
-| `POST /v1/workers/{workerId}/complete` | worker | End an attempt at a run: its result, score and cost |
-| `POST /v1/workers/{workerId}/drain` | operator | Take no new runs, and finish those under way |
-| `POST /v1/workers/{workerId}/deregister` | worker | Sign the worker off and give its runs back at once |
-| `PUT /v1/workers/{workerId}/runs/{runId}/files/{name}` | worker | Send a finished file of a run the worker holds |
-| `GET /v1/workers/{workerId}/runs/{runId}/published-file` | worker | Read a published file by the file:// address a step was given |
-| `POST /v1/workers/{workerId}/resume` | operator | Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline |
+| `GET /v1/workers` | operator or worker | List every registered worker with its status, its capacity and the runs it holds |
+| `POST /v1/workers/register` | worker | Register a worker (or refresh its registration) with its host, capabilities and concurrency |
+| `POST /v1/workers/{workerId}/heartbeat` | worker | Record a worker's liveness, in-flight count and free resources |
+| `POST /v1/workers/{workerId}/renew-lease` | worker | Extend a worker's lease on the run it is executing; a stale attempt does not renew |
+| `POST /v1/workers/{workerId}/drain` | operator or worker | Stop a worker taking new runs; it finishes its in-flight work |
+| `POST /v1/workers/{workerId}/resume` | operator or worker | Undo a drain: the worker takes runs again. Answers its status, as one that went away stays offline |
+| `POST /v1/workers/{workerId}/deregister` | worker | Remove a worker after a graceful shutdown, releasing any runs it still held |
+| `POST /v1/workers/{workerId}/claim` | worker | Lease the next runnable job to a worker, within the daily spend cap; the job is null when none is ready |
+| `POST /v1/workers/{workerId}/complete` | worker | Give a claimed run back outside its workflow: the worker stopped the attempt, or could not start it. Reports the failure and any money still owed, and records a span |
 | `POST /v1/workers/{workerId}/open-run` | worker | Read what a worker needs to carry out the typed workflow of a run it claimed: its input, and every entry already finished |
 | `POST /v1/workers/{workerId}/start-step` | worker | Start a step of a typed workflow: do the work, take the outcome it already has, or stop because the run is being cancelled |
 | `POST /v1/workers/{workerId}/finish-step` | worker | Save how a step of a typed workflow ended, with its cost, score and file; a retryable failure is not saved while the run has attempts left |
@@ -90,88 +51,93 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/workers/{workerId}/ask-wait` | worker | Start a review, timer, signal or child run of a typed workflow, or read its answer; asking again changes nothing |
 | `POST /v1/workers/{workerId}/leave-run` | worker | Let go of a run whose workflow waits, needs another worker, or must retry a step |
 | `POST /v1/workers/{workerId}/finish-run` | worker | End a run with what its typed workflow returned, or failed with |
+| `PUT /v1/workers/{workerId}/runs/{runId}/files/{name}` | worker | Send a finished file of a run the worker holds |
+| `GET /v1/workers/{workerId}/runs/{runId}/published-file` | worker | Read a published file by the file:// address a step was given |
 
 ### Queues
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /v1/queues` | operator | List all queues with how much runs now, how much may, and identical failures in a row |
-| `POST /v1/queues/{queueId}/push` | operator | Queue up to 500 runs |
-| `POST /v1/queues/{queueId}/push-csv` | operator | Queue up to 500 runs from CSV |
-| `POST /v1/queues/{queueId}/propose-topics` | operator | Queue the proposed topics that no run has had yet |
-| `POST /v1/queues/{queueId}/pause` | operator | Pause a queue |
-| `POST /v1/queues/{queueId}/resume` | operator | Resume a queue |
-| `POST /v1/queues/{queueId}/drain` | operator | Let a queue's runs finish and start no new ones |
-| `POST /v1/queues` | operator | Create or change a queue, and save it in config.toml |
+| `GET /v1/queues` | operator | List every queue: how many of its runs run now and how many may (limit), whether that limit adapts, its status and spend cap |
+| `POST /v1/queues` | operator | Create a queue, or update one, and write it to config.toml. Omitted fields keep their current values |
+| `POST /v1/queues/{queueId}/push` | operator | Push a batch of up to 500 items onto a queue as new runs of a factory |
+| `POST /v1/queues/{queueId}/push-csv` | operator | Push a CSV of up to 500 rows (one run per data row, titled by its title, topic or name column) onto a queue |
+| `POST /v1/queues/{queueId}/propose-topics` | operator | Queue up to 500 proposed topics as runs, rejecting any already seen for the factory |
+| `POST /v1/queues/{queueId}/pause` | operator | Pause a queue until an operator resumes it |
+| `POST /v1/queues/{queueId}/resume` | operator | Resume a paused or draining queue |
+| `POST /v1/queues/{queueId}/drain` | operator | Mark a queue as draining, so it winds down its work |
 
 ### Runs & DAG
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /v1/runs` | operator | List runs |
-| `GET /v1/runs/{runId}` | operator | Read a run with its files, metrics, conversations, trace and events |
-| `GET /v1/runs/{runId}/spans` | operator | Read a run's trace, also as OTLP JSON |
-| `POST /v1/runs/{runId}/resume` | operator | Resume a run, or send it back to one of its steps |
-| `POST /v1/runs/{runId}/cancel` | operator | Cancel a run, at once or by a durable request its running attempt honours |
-| `POST /v1/runs/{runId}/terminate` | operator | Terminate an open run at once and take it off its worker |
-| `POST /v1/runs/{runId}/enrichments` | worker | Save what was found out about a run's files, such as tags, a transcript or embeddings |
-| `POST /v1/factories/{factoryId}/similarity` | operator | Find past runs like this one, by their embeddings |
-| `POST /v1/runs/{runId}/metrics` | operator | Record a metric of a run |
-| `GET /v1/artifacts/{runId}/{filename}` | operator | Read a run's file, or part of it |
-| `GET /v1/factories` | operator | List the factories |
-| `GET /v1/runs/{runId}/enrichments` | operator | List what was found out about a run's files |
-| `GET /v1/runs/{runId}/metrics` | operator | List a run's metrics |
-| `GET /v1/runs/{runId}/hierarchy` | operator | Read a run with its parents, children, steps and conversations |
-| `POST /v1/runs/{parentRunId}/children` | operator | Start a child run |
-| `GET /v1/runs/{runId}/activities` | operator | List a run's steps and the attempts at each |
-| `POST /v1/runs/{runId}/activities` | worker | Record an attempt at a step |
-| `GET /v1/runs/{runId}/attachments` | operator | List the images and videos attached to a run |
-| `POST /v1/runs/{runId}/attachments` | operator | Attach an image or video to a run, for its agents to see |
-| `GET /v1/runs/{runId}/messages` | operator | List the messages of a run's conversations |
-| `POST /v1/runs/{runId}/messages` | worker | Add a message to a conversation |
-| `GET /v1/runs/{runId}/stream-events` | operator | List what a run's agents did as they worked: thoughts, tool calls and output |
-| `POST /v1/runs/{runId}/stream-events` | worker | Record something an agent did as it works |
-| `POST /v1/runs/{runId}/compact` | operator | Shorten an agent's conversation, and mark where |
-| `GET /v1/runs/{runId}/signals` | operator | List the signals sent to a run |
-| `POST /v1/runs/{runId}/signals` | operator | Send a run a signal |
-| `POST /v1/runs/{runId}/signals/await` | worker | Take a signal, or wait for it |
-| `GET /v1/schedules` | operator | List the schedules |
-| `POST /v1/schedules` | operator | Create a schedule |
-| `PATCH /v1/schedules/{scheduleId}` | operator | Change, pause or resume a schedule |
-| `POST /v1/schedules/{scheduleId}/trigger` | operator | Run a schedule now |
-| `DELETE /v1/schedules/{scheduleId}` | operator | Delete a schedule |
-| `GET /v1/factories/{factoryId}/workflow-view` | operator | Read how a factory's run page is laid out |
-| `PUT /v1/factories/{factoryId}/workflow-view` | operator | Change how a factory's run page is laid out |
-| `POST /v1/factories/{factoryId}/workflow-view/reset` | operator | Lay a factory's run page out as it was at first |
+| `GET /v1/schedules` | operator | List every schedule with its next times, and the cron presets the editor offers |
+| `POST /v1/schedules` | operator | Create a schedule that enqueues runs for a factory on a cron expression |
+| `POST /v1/schedules/{scheduleId}/trigger` | operator | Fire a schedule now, outside its cron times and whatever its overlap policy says |
 | `GET /v1/schedules/{scheduleId}` | operator | Read one schedule |
+| `PATCH /v1/schedules/{scheduleId}` | operator | Change a schedule's cron, timezone, target, payload or status (pause and resume) |
+| `DELETE /v1/schedules/{scheduleId}` | operator | Delete a schedule. Runs it already created are kept |
+| `GET /v1/runs/{runId}` | operator | Read one run with its artifacts, metrics, sessions, spans, recent events, activities and messages |
+| `GET /v1/runs/{runId}/hierarchy` | operator or worker | Read a run's sub-workflow tree, breadcrumb, journal, activities, events, transcript, signals and pending approvals |
 | `GET /v1/runs/{runId}/entries` | operator | List what a run's typed workflow has done and waits for, in the order it started, with the entries it was sent back past |
 | `GET /v1/runs/{runId}/review` | operator | Read everything a person needs to judge a run: its input, files, steps and scores, the review that waits, what was said before, a result to compare it with, and the review page's settings |
 | `GET /v1/runs/{runId}/diagnosis` | operator | Say in plain words why a run is where it is: what it waits for, what keeps it from running or why it failed, and what to do about it |
 | `GET /v1/reviews` | operator | List the runs that wait for a person to decide, the longest first, with their score and the steps each may be sent back to |
+| `POST /v1/runs/{parentRunId}/children` | operator | Spawn a sub-workflow run under a parent run's step |
+| `GET /v1/runs/{runId}/activities` | operator | List a run's activities, optionally for one step, also grouped by step |
+| `POST /v1/runs/{runId}/activities` | worker | Record or update one attempt of an activity a worker ran for a run's step |
+| `GET /v1/runs/{runId}/attachments` | operator | List the images and clips uploaded to a run, with the URL each is served at |
+| `POST /v1/runs/{runId}/resume` | operator | Resume a run from one of its steps (without one it carries on where it failed), or fork its agent session, optionally with a prompt and attachments |
+| `POST /v1/runs/{runId}/cancel` | operator | Cancel a run: at once when no worker holds it, otherwise by a durable request that ends it cancelled when its attempt completes |
+| `POST /v1/runs/{runId}/terminate` | operator | Terminate an open run at once and take it off its worker, whose later completion is refused |
+| `GET /v1/runs/{runId}/messages` | operator | List a run's agent messages; a session includes the turns it was forked from |
+| `POST /v1/runs/{runId}/messages` | worker | Record one agent message in a run's session transcript |
+| `GET /v1/runs/{runId}/stream-events` | operator | List a run's live agent stream items (reasoning, tool calls, deltas), optionally for one session or step |
+| `POST /v1/runs/{runId}/stream-events` | worker | Create or update a live agent stream item, appending a text delta when asked |
+| `POST /v1/runs/{runId}/compact` | operator | Compact a session's context: summarise older turns and keep the recent ones, freeing tokens |
+| `GET /v1/runs/{runId}/signals` | operator | List the workflow signals sent to or awaited by a run, newest first |
+| `POST /v1/runs/{runId}/signals` | operator | Send a named signal to a run, waking a waiting step or buffering it until one awaits |
+| `POST /v1/runs/{runId}/signals/await` | worker | Await a named signal for a run: consume a buffered one now, or register a durable waiter |
+| `GET /v1/factories` | operator | List every factory with the payload fields its runs take, and every rubric |
+| `GET /v1/factories/{factoryId}/workflow-view` | operator | Read the layout of a factory's workflow detail page |
+| `PUT /v1/factories/{factoryId}/workflow-view` | operator | Save the layout of a factory's workflow detail page |
+| `POST /v1/factories/{factoryId}/workflow-view/reset` | operator | Put a factory's workflow detail page back to its default layout |
+| `GET /v1/factories/{factoryId}/review-settings` | operator | Read how a factory's work is reviewed: one result at a time or two side by side, the tags on offer, and whether films play and the next run comes up by themselves |
+| `PUT /v1/factories/{factoryId}/review-settings` | operator | Change how a factory's work is reviewed |
+| `POST /v1/factories/{factoryId}/review-settings/reset` | operator | Go back to the review settings the factory's vertical gives, or to the defaults when it gives none |
+| `GET /v1/runs/{runId}/enrichments` | operator | List the enrichments recorded for a run |
+| `POST /v1/runs/{runId}/enrichments` | worker | Record what an enricher found out about a run, such as tags, a transcript or an embedding |
+| `POST /v1/factories/{factoryId}/similarity` | operator | Find a factory's runs whose enrichment embedding is close to a query vector |
+| `GET /v1/runs` | operator | Page through runs, newest first, filtered by factory, status, bucket, step, parent or text |
+| `GET /v1/runs/{runId}/spans` | operator | List a run's trace spans, also as an OTLP JSON export |
+| `GET /v1/runs/{runId}/metrics` | operator | List the outcome metrics recorded against a run |
+| `POST /v1/runs/{runId}/metrics` | operator | Record an outcome metric (views, conversion) against a run and its arm. The metric `score`, 0 to 100, scores the run itself |
+| `GET /v1/artifacts/{runId}/{filename}` | operator | Read a run's file, or part of it |
+| `POST /v1/runs/{runId}/attachments` | operator | Attach an image or video to a run, for its agents to see |
 
 ### Approvals & Annotations
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /v1/comparisons/{comparisonId}/files/{side}/{n}` | operator | Read a file of one side of a comparison, or part of it |
-| `GET /v1/approvals` | operator | List the reviews that wait for a person |
-| `POST /v1/approvals/{approvalId}/resolve` | operator | Answer a review (409 when it already has an answer) |
 | `GET /v1/annotations` | operator | Page through what people said about runs, newest first, filtered by factory, run, verdict, reviewer, review, tag or text, with how often the judge agrees with them |
 | `POST /v1/annotations` | operator | Say something about a run outside a review: a verdict once it has ended, or a note at any time, with tags and fields of your own |
 | `POST /v1/comparisons` | operator | Put two results of a factory side by side for a person to compare without being told which is which, or find where they are already and wait for an answer |
 | `GET /v1/comparisons/{comparisonId}` | operator | Read two results side by side: their files and what they were asked for, and once somebody has answered also which is which, what each was made with and what was said |
 | `POST /v1/comparisons/{comparisonId}/answer` | operator | Say which of two results is better, a or b, or that they are the same, with a note, tags and fields of your own for each. It is kept with both runs and decides about neither |
 | `GET /v1/comparisons` | operator | Count how often the results of each two arms, and of each two versions of a factory, were preferred over the other's, and how likely chance alone is to give that count |
+| `GET /v1/approvals` | operator | List approval gates waiting for a reviewer |
+| `POST /v1/approvals/{approvalId}/resolve` | operator | Approve, reject or rewind a gated run, auditing the reviewer's decision |
+| `GET /v1/comparisons/{comparisonId}/files/{side}/{n}` | operator | Read a file of one side of a comparison, or part of it |
 
 ### Instrumentation & Events
 
 | Route | Auth | |
 | --- | --- | --- |
-| `GET /v1/events/log` | operator | List the events |
-| `POST /v1/events/ingest` | worker | Record an event |
-| `GET /v1/events/schema` | operator | The JSON Schema of an event |
+| `GET /v1/metrics/runtime` | operator | Read the control plane's own request, event-loop and database metrics |
+| `GET /v1/events/schema` | operator | Return the JSON Schema of the instrumentation event envelope |
+| `GET /v1/events/log` | operator | Page through the instrumentation event log, newest first, filtered by type (several with commas), run, factory or worker |
+| `POST /v1/events/ingest` | operator or worker | Record an instrumentation event from a worker, the CLI or the workbench |
 | `GET /v1/events` | operator | Follow events as they happen (SSE) |
-| `GET /v1/metrics/runtime` | operator | Read the control plane's own latency, errors, memory and database size |
 
 ### Providers
 
@@ -180,7 +146,7 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/workers/credentials/resolve` | worker | Give a worker a provider's decrypted credentials |
 | `POST /v1/workers/oauth/poll` | worker | Hand a worker the sign-in flows waiting for it, the codes operators have submitted, and the enabled providers |
 | `POST /v1/workers/oauth/update` | worker | Record a worker's progress on a sign-in flow and the sign-in state and models it found for each provider |
-| `GET /v1/providers` | operator | List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint |
+| `GET /v1/providers` | operator or worker | List every provider with its sign-in state and its models, each with the settings it takes. Keys appear only as a masked hint |
 | `POST /v1/providers` | operator | Add a custom provider, optionally with an API key stored encrypted |
 | `POST /v1/providers/{providerId}/oauth/start` | operator | Start a sign-in flow for a provider, for a worker to pick up and drive |
 | `GET /v1/providers/{providerId}/oauth/flows/{flowId}` | operator | Read a sign-in flow: its status, sign-in URL and the worker's last message |
@@ -214,3 +180,37 @@ You need this only to write a worker yourself; `createWorker` does it for you.
 | `POST /v1/benchmarks/{suiteId}/promote` | operator | Make an arm of the suite's factory active in the live rotation, after it won a replay |
 | `GET /v1/benchmarks/{suiteId}` | operator | Read a suite with its cases and every replay's comparison matrix |
 | `DELETE /v1/benchmarks/{suiteId}` | operator | Delete a suite with its cases and replays. Answers 404 with ok false when there is no such suite |
+
+### Sessions, Bandits & Admin
+
+| Route | Auth | |
+| --- | --- | --- |
+| `GET /v1/config` | operator | Read the live configuration, without storage paths or other host-only settings, and what in config.toml does nothing |
+| `GET /v1/analytics` | operator | Read the dashboard analytics with a count of every instrumentation event type |
+| `GET /v1/audit` | operator | Page through the audit log, newest first, by keyset cursor |
+| `GET /v1/spend` | operator | Read what was billed today (UTC) and in all, the total of each provider, and the configured spend caps |
+| `GET /v1/alerts` | operator | List the alerts raised by queues, runs and spend caps |
+| `POST /v1/alerts/{alertId}/ack` | operator | Acknowledge an alert so it stops showing as open |
+| `GET /v1/bandits` | operator | List the arms with how well each does, how sure that is, and which to retire, factory by factory |
+| `GET /v1/bandits/funnel-templates` | operator | List the built-in conversion funnel templates |
+| `POST /v1/bandits/funnel` | operator | Attribute a funnel's drop-off to its stages and phrase the bottleneck as GEPA feedback |
+| `POST /v1/bandits/arms` | operator | Create a bandit arm from an operator-typed config, stamped with its role and config hash |
+| `POST /v1/bandits/select` | operator | Select an active arm for a factory, paced by provider quota when pacing is enabled |
+| `POST /v1/bandits/decay` | operator | Decay the evidence of active arms (default factor 0.95), for one factory or all |
+| `POST /v1/bandits/{armId}/status` | operator | Activate, park as candidate, or retire a bandit arm |
+| `POST /v1/bandits/gepa/trigger` | operator | Ask an agent for better instructions for one of a factory's agents, learnt from its runs that went wrong. Answers with the run that proposes them as a candidate arm |
+| `GET /v1/bandits/provider-quotas` | operator | List every provider's remaining quota with its current pacing weight and the pacing config |
+| `POST /v1/bandits/provider-quotas` | operator | Record a provider's remaining quota and return its new pacing weight |
+| `GET /v1/service-accounts` | operator | List the service accounts with their role and when each was last used or revoked; tokens are never shown |
+| `POST /v1/service-accounts` | operator | Create a named operator or worker token. The token is in this answer only |
+| `DELETE /v1/service-accounts/{accountId}` | operator | Revoke a service account, so its token stops working at once |
+| `GET /v1/sessions` | operator | List agent sessions, optionally for one run |
+| `POST /v1/sessions` | worker | Record or update an agent session a worker opened, with the agent's own id for it |
+| `GET /v1/sessions/{sessionId}` | operator | Read an agent session with its thread events |
+| `GET /health` | anyone | Report liveness with the version, whether the workbench is built, online workers, queue count and live event subscribers |
+| `GET /v1/diagnosis` | operator | Say in plain words whether everything is set up: versions, the workbench's page, dead settings, workers, runs nobody can take, queues, alerts and backups. A check with a todo needs doing |
+| `POST /v1/admin/backup-db` | operator | Snapshot the SQLite database now, check its integrity and keep it in R2 or locally |
+| `POST /v1/mcp` | operator | The MCP endpoint, with a tool for each use case |
+| `GET /v1/docs` | operator | This API as a web page, with examples |
+| `GET /v1/docs/worker-api.md` | operator | This page |
+| `GET /v1/openapi.json` | operator | The OpenAPI 3.1 document |

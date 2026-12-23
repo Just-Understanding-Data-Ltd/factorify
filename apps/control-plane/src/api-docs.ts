@@ -2,7 +2,8 @@ import {
   buildInstrumentationJsonSchema,
   INSTRUMENTATION_SCHEMA_VERSION,
 } from "@factorify/application/control-plane";
-import { CONTROL_PLANE_ENDPOINTS, requestSchemas } from "./api-docs-derived";
+import { CONTROL_PLANE_ENDPOINTS } from "./api-docs-derived";
+import type { EndpointSpec } from "./api-docs-transport";
 
 export { CONTROL_PLANE_ENDPOINTS };
 
@@ -13,66 +14,66 @@ const extractPathParams = (pathTemplate: string): ReadonlyArray<object> =>
       : [{ name: m[1], in: "path", required: true, schema: { type: "string" } }],
   );
 
+/** What an endpoint asks for in the Authorization header. An empty entry means it also answers without one. */
+const security = ({ auth, alsoFor }: EndpointSpec) => {
+  if (auth === "worker-bearer") return { security: [{ workerBearer: [] }] };
+  if (auth === "signed-webhook" || alsoFor === "anyone") return {};
+  return { security: [{ operatorBearer: [] }, { operatorBasic: [] }, ...(alsoFor === "workers" ? [{ workerBearer: [] }] : []), {}] };
+};
+
+const responses = (endpoint: EndpointSpec): Record<string, object> => {
+  const others: Readonly<Record<string, string>> = {
+    400: "The request is not valid",
+    404: "There is no such record",
+    ...("security" in security(endpoint) ? { 401: "No token, or one that may not call this" } : {}),
+    ...endpoint.otherStatuses,
+  };
+  return {
+    [String(endpoint.successStatus ?? 200)]: { description: "Success" },
+    ...Object.fromEntries(Object.entries(others).map(([status, description]) => [status, { description }])),
+  };
+};
+
 export const buildOpenApiSpec = () => {
-  const schemas = requestSchemas();
-
+  const schemas: Record<string, object> = {};
   const paths: Record<string, Record<string, object>> = {};
-  for (const ep of CONTROL_PLANE_ENDPOINTS) {
-    const methodKey = ep.method.toLowerCase();
-    const pathParams = extractPathParams(ep.path);
-    const queryParams = (ep.queryParams ?? []).map((q) => ({
-      name: q.name,
-      in: "query",
-      required: false,
-      description: q.description,
-      schema: { type: "string" },
-    }));
-    const allParams = [...pathParams, ...queryParams];
-    const okCode = String(ep.successStatus ?? 200);
-    const responses: Record<string, object> = {
-      [okCode]: { description: "Success" },
-      "400": { description: "Validation failed (ControlPlaneError bad_request)" },
-      "404": { description: "Resource not found" },
-      ...(ep.auth === "worker-bearer" ? { "401": { description: "Missing or invalid worker Bearer token" } } : {}),
-      ...ep.extraStatuses,
-    };
-
-    const requestBody = ep.requestSchemaName
-      ? {
-          required: ep.requestBodyRequired ?? true,
-          content: {
-            [ep.requestContentType ?? "application/json"]: {
-              schema: { $ref: `#/components/schemas/${ep.requestSchemaName}` },
-            },
-          },
-        }
-      : ep.requestContentType
-        ? {
-            required: ep.requestBodyRequired ?? true,
-            content: {
-              [ep.requestContentType]: {
-                schema: { type: "string" },
+  for (const endpoint of CONTROL_PLANE_ENDPOINTS) {
+    const { method, path, tag, summary, description, queryParams = [], requestBody } = endpoint;
+    if (requestBody?.schemaName !== undefined) schemas[requestBody.schemaName] = requestBody.schema;
+    const parameters = [
+      ...extractPathParams(path),
+      ...queryParams.map((query) => ({
+        name: query.name,
+        in: "query",
+        required: query.required ?? false,
+        description: query.description,
+        schema: { type: "string" },
+      })),
+    ];
+    paths[path] = {
+      ...paths[path],
+      [method.toLowerCase()]: {
+        tags: [tag],
+        summary,
+        description,
+        ...security(endpoint),
+        ...(parameters.length > 0 ? { parameters } : {}),
+        ...(requestBody === undefined
+          ? {}
+          : {
+              requestBody: {
+                required: requestBody.required,
+                content: Object.fromEntries(
+                  requestBody.contentTypes.map((type) => [
+                    type,
+                    { schema: requestBody.schemaName === undefined ? requestBody.schema : { $ref: `#/components/schemas/${requestBody.schemaName}` } },
+                  ]),
+                ),
               },
-            },
-          }
-        : undefined;
-
-    const op: Record<string, object | string | ReadonlyArray<object>> = {
-      tags: [ep.tag],
-      summary: ep.summary,
-      description: ep.description,
-      ...(ep.auth === "worker-bearer"
-        ? { security: [{ workerBearer: [] }] }
-        : ep.auth === "tailscale-operator"
-          ? { security: [{ operatorBearer: [] }, { operatorBasic: [] }, {}] }
-          : {}),
-      ...(allParams.length > 0 ? { parameters: allParams } : {}),
-      ...(requestBody ? { requestBody } : {}),
-      responses,
+            }),
+        responses: responses(endpoint),
+      },
     };
-    const existing = paths[ep.path] ?? {};
-    existing[methodKey] = op;
-    paths[ep.path] = existing;
   }
 
   return {
@@ -119,11 +120,14 @@ export const renderInstrumentationMarkdown = (): string => {
   ].join("\n");
 };
 
-const AUTH_LABELS: Readonly<Record<(typeof CONTROL_PLANE_ENDPOINTS)[number]["auth"], string>> = {
+const AUTH_LABELS: Readonly<Record<EndpointSpec["auth"], string>> = {
   "worker-bearer": "worker",
   "tailscale-operator": "operator",
   "signed-webhook": "signature",
 };
+
+const authLabel = ({ auth, alsoFor }: EndpointSpec): string =>
+  alsoFor === "anyone" ? "anyone" : `${AUTH_LABELS[auth]}${alsoFor === "workers" ? " or worker" : ""}`;
 
 const WORKER_API_INTRO = `# Control plane API
 
@@ -131,7 +135,7 @@ const WORKER_API_INTRO = `# Control plane API
 
 ## Ways to call it
 
-- **HTTP**: the routes below. An error is \`{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | db_error | external_error"}\`.
+- **HTTP**: the routes below. An error is \`{"error": "...", "code": "bad_request | unauthorized | not_found | conflict | payload_too_large | db_error | external_error"}\`.
 - **CLI**: \`pnpm factorify cp list\` lists every use case, and \`pnpm factorify cp <id> --field value --json '{...}'\` calls one, such as \`cp schedules.get --scheduleId sch_123\`.
 - **MCP**: \`POST /v1/mcp\` has a tool for each use case, such as \`schedules_get\`, with the same rules as its route.
 
@@ -170,7 +174,7 @@ export const renderWorkerApiMarkdown = (): string => {
       "| Route | Auth | |",
       "| --- | --- | --- |",
       ...CONTROL_PLANE_ENDPOINTS.filter((endpoint) => endpoint.tag === tag).map(
-        ({ method, path, auth, summary }) => `| \`${method} ${path}\` | ${AUTH_LABELS[auth]} | ${cell(summary.replace(/\.$/, ""))} |`,
+        (endpoint) => `| \`${endpoint.method} ${endpoint.path}\` | ${authLabel(endpoint)} | ${cell(endpoint.summary.replace(/\.$/, ""))} |`,
       ),
       "",
     ].join("\n"),
@@ -187,11 +191,8 @@ const escHtml = (s: string): string =>
     .replace(/'/g, "&#39;");
 
 export const renderInteractiveDocsHtml = (): string => {
-  const spec = buildOpenApiSpec();
   const cards = CONTROL_PLANE_ENDPOINTS.map((ep) => {
-    const schemaJson = ep.requestSchemaName
-      ? JSON.stringify(spec.components.schemas[ep.requestSchemaName] ?? {}, null, 2)
-      : null;
+    const { schemaName, schema } = ep.requestBody ?? {};
     const badgeColor =
       ep.method === "GET"
         ? "color:#34d399;border-color:#065f46"
@@ -203,12 +204,12 @@ export const renderInteractiveDocsHtml = (): string => {
         <span class="method" style="${badgeColor}">${ep.method}</span>
         <code class="path">${escHtml(ep.path)}</code>
         <span class="tag">${escHtml(ep.tag)}</span>
-        <span class="auth">${escHtml(ep.auth)}</span>
+        <span class="auth">${escHtml(authLabel(ep))}</span>
       </div>
       <h3>${escHtml(ep.summary)}</h3>
       <p>${escHtml(ep.description)}</p>
       <div class="code-wrap"><button type="button" class="copy-curl" data-copy-curl="1">Copy</button><pre class="code">${escHtml(ep.curlExample)}</pre></div>
-      ${schemaJson ? `<details><summary>Request Schema: ${escHtml(ep.requestSchemaName ?? "")}</summary><pre class="code">${escHtml(schemaJson)}</pre></details>` : ""}
+      ${schemaName ? `<details><summary>Request Schema: ${escHtml(schemaName)}</summary><pre class="code">${escHtml(JSON.stringify(schema, null, 2))}</pre></details>` : ""}
       <div class="resp">Response (${ep.successStatus ?? 200})${ep.responseExample ? `: <code>${escHtml(ep.responseExample)}</code>` : ""}</div>
     </section>`;
   }).join("\n");
@@ -269,7 +270,7 @@ export const renderInteractiveDocsHtml = (): string => {
     <div class="top">
       <div>
         <h2 style="margin:0;font-size:20px">Worker &amp; Control Plane API</h2>
-        <div style="color:#71717a;font-size:12px">Single source of truth: packages/application/src/control-plane/schemas.ts &amp; instrumentation.ts (${CONTROL_PLANE_ENDPOINTS.length} endpoints)</div>
+        <div style="color:#71717a;font-size:12px">Single source of truth: packages/application/src/control-plane/catalog (${CONTROL_PLANE_ENDPOINTS.length} endpoints)</div>
       </div>
       <a class="btn" href="/v1/openapi.json">Download openapi.json</a>
     </div>

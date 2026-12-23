@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { controlPlaneCatalog } from "@factorify/application/control-plane/catalog";
 import { CONTROL_PLANE_ENDPOINTS, buildOpenApiSpec, renderInstrumentationMarkdown, renderWorkerApiMarkdown } from "./api-docs";
+import { RESPONSE_EXAMPLES } from "./api-docs-responses";
 
 describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () => {
   const repoRoot = resolve(import.meta.dirname, "../../..");
@@ -53,10 +54,28 @@ describe("Control Plane, Worker API & Instrumentation Docs Auto-Sync Guard", () 
     const refs = [...JSON.stringify(spec).matchAll(/"\$ref":"#\/components\/schemas\/([^"]+)"/g)].map((m) => m[1]);
     expect(refs.length).toBeGreaterThan(30);
     expect(refs.filter((name) => name === undefined || !(name in spec.components.schemas))).toEqual([]);
-    for (const required of ["signalName", "workerId", "attempt"]) {
-      expect(spec.components.schemas["AwaitWorkflowSignalInput"]).toHaveProperty("required", expect.arrayContaining([required]));
+    expect(spec.components.schemas["WorkersCompleteInput"]).toHaveProperty("required", expect.arrayContaining(["runId", "attempt", "stageId"]));
+    expect(spec.components.schemas["WorkersCompleteInput"]).not.toHaveProperty("properties.workerId");
+  });
+
+  it("documents each operation as its contract has it: who may call it, and what each query field does", () => {
+    const endpoint = (route: string) => CONTROL_PLANE_ENDPOINTS.find(({ method, path }) => `${method} ${path}` === route);
+    for (const { id, http, auth, alsoFor } of controlPlaneCatalog) {
+      expect(endpoint(`${http.method} ${http.path.replaceAll(/:([A-Za-z]+)/g, "{$1}")}`), id).toMatchObject({ auth, ...(alsoFor && { alsoFor }) });
     }
-    expect(spec.components.schemas["AwaitWorkflowSignalInput"]).not.toHaveProperty("properties.runId");
+    const undescribed = CONTROL_PLANE_ENDPOINTS.flatMap(({ path, queryParams = [] }) =>
+      queryParams.filter(({ description }) => description === "").map(({ name }) => `${path} ${name}`),
+    );
+    expect(undescribed).toEqual([]);
+    expect(endpoint("POST /v1/queues/{queueId}/push-csv")).toMatchObject({
+      requestBody: { contentTypes: ["text/csv"] },
+      queryParams: [{ name: "factoryId" }, { name: "armId" }],
+    });
+  });
+
+  it("gives a response example only for operations there are", () => {
+    const ids = new Set(controlPlaneCatalog.map(({ id }) => id));
+    expect(Object.keys(RESPONSE_EXAMPLES).filter((id) => !ids.has(id))).toEqual([]);
   });
 
   // The browser bundle cannot import the domain, so its copy of the list is compared here.
