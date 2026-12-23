@@ -5596,8 +5596,7 @@
             "enum": [
               "compact",
               "timeline",
-              "history",
-              "dag"
+              "history"
             ]
           },
           "visibleTabs": {
@@ -5607,8 +5606,7 @@
               "enum": [
                 "compact",
                 "timeline",
-                "history",
-                "dag"
+                "history"
               ]
             }
           },
@@ -5791,6 +5789,12 @@
         "properties": {
           "run": {
             "$ref": "#/components/schemas/RunWithPassMark"
+          },
+          "factoryName": {
+            "type": "string"
+          },
+          "armSlug": {
+            "type": "string"
           },
           "breadcrumb": {
             "type": "array",
@@ -8373,6 +8377,7 @@
         "type": "object",
         "properties": {
           "defaultTab": {
+            "description": "dag, the graph's tab in an older version, is read as compact.",
             "type": "string",
             "enum": [
               "compact",
@@ -8390,7 +8395,8 @@
                 "timeline",
                 "history",
                 "dag"
-              ]
+              ],
+              "description": "dag, the graph's tab in an older version, is read as compact."
             }
           },
           "sections": {
@@ -9356,6 +9362,54 @@
                 },
                 "child_count": {
                   "type": "number"
+                },
+                "started_at": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "When a worker first took the run up. Null when none has, or once its history was cleaned up."
+                },
+                "worked_ms": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "How long workers have had it, in the attempts that are over. Its waits are left out."
+                },
+                "working_since": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Since when a worker has it now. Null when none has."
+                },
+                "step_count": {
+                  "type": "number",
+                  "description": "How many steps, waits and reviews it has begun, less those that were taken back."
+                },
+                "usual_step_count": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "How many the last run of its factory took that passed. Null when nobody knows."
                 }
               },
               "required": [
@@ -9397,6 +9451,13 @@
           },
           "totalCount": {
             "type": "number"
+          },
+          "statusCounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "How many runs of each status the other filters find, whichever status was asked for."
           },
           "hasMore": {
             "type": "boolean"
@@ -18980,6 +19041,15 @@
             "name": "runId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "required": false,
+            "description": "The review to read, by the name of its entry, also when it no longer waits. By default the one that has waited longest.",
             "schema": {
               "type": "string"
             }
