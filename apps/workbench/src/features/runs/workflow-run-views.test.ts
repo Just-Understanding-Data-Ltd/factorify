@@ -8,8 +8,7 @@ import { WorkbenchApiError } from "../../lib/errors";
 import { navigatePush, WorkbenchRoute } from "../../lib/routes";
 import type { WorkflowHierarchyData } from "../../lib/types";
 import { anyAnswer, button } from "../../testing";
-import { article, entry, frozenRun, olderRunData, paused, runRow, waitingRun, workflowRunData } from "../../testing/fixtures";
-import { AddRunToBenchmarkCommand } from "../benchmarks/queries";
+import { article, entry, olderRunData, paused, runRow, waitingRun, workflowRunData } from "../../testing/fixtures";
 import { ResumeRunCommand, SaveWorkflowViewCommand, SendWorkflowSignalCommand } from "./queries";
 import { WorkflowDetailPage } from "./workflow-detail-page";
 
@@ -151,26 +150,26 @@ describe("a run's page", () => {
     const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
     HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
       .loaded("hierarchy", waitingRun)
-      .click(button("Benchmark"))
-      .keepPending(AddRunToBenchmarkCommand)
+      .click(button("Customize workflow detail view")).click(button("Save View"))
+      .keepPending(SaveWorkflowViewCommand)
       .type(prompt, "Shorter")
       .click(button("Resume"))
       .keepPending(ResumeRunCommand)
-      .fail(AddRunToBenchmarkCommand, new WorkbenchApiError({ status: 500, message: "No such suite", path: "/" }))
+      .fail(SaveWorkflowViewCommand, new WorkbenchApiError({ status: 500, message: "No room left", path: "/" }))
       .expect(button("Sending...")).toBeDisabled();
   });
 
   // Every action that went well once cleared what was typed for the agent.
   it("keeps what is typed for the agent until the turn is sent, whatever else ends", () => {
     const prompt = HtmlLocator.placeholder("Write to the agent, or drop images and videos here...");
-    const added = 'Added run to "Golden" benchmark suite';
+    const saved = "Saved workflow detail view layout";
     const sent = "Sent to the agent. The run carries on from there.";
     HtmlScene.start(WorkflowDetailPage, { runId: "run_1", session: "s1", stage: "draft-1" })
       .loaded("hierarchy", waitingRun)
       .type(prompt, "Shorter")
-      .click(button("Benchmark"))
-      .resolve(AddRunToBenchmarkCommand, frozenRun)
-      .sent(ToastProvider, toast.success({ id: `wf-${added}`, title: added }))
+      .click(button("Customize workflow detail view")).click(button("Save View"))
+      .resolve(SaveWorkflowViewCommand, { ok: true, factoryId: "factory", config: waitingRun.workflowViewConfig })
+      .sent(ToastProvider, toast.success({ id: `wf-${saved}`, title: saved }))
       .expect(prompt).toHaveValue("Shorter")
       .click(button("Resume"))
       // Without a protocol, because nobody picked one: the thread goes on with its own.

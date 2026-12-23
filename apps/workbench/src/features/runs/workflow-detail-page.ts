@@ -45,7 +45,6 @@ import type { WorkflowHierarchyData } from "@wb/lib/types";
 import { turnProtocolField } from "@wb/features/runs/agent-turn";
 import { buildCompactGroups, entryTimelineItems } from "@wb/features/runs/workflow-history";
 import { toggled } from "@wb/lib/utils";
-import { AddRunToBenchmarkCommand } from "@wb/features/benchmarks/queries";
 import { SubmitReviewCommand } from "@wb/features/review/queries";
 import {
   ResetWorkflowViewCommand,
@@ -111,8 +110,6 @@ const afterAction = (model: typeof DetailModel.Type, action: DetailAction, error
       return { signalModal: { ...model.signalModal, sending: false, error, ...(error ? {} : { note: "" }) } };
     case "view":
       return { customizeView: { ...model.customizeView, saving: false, ...(error ? {} : { open: false }) } };
-    case "benchmark":
-      return {};
   }
 };
 
@@ -338,14 +335,6 @@ export const WorkflowDetailPage = Html.component({
           SaveWorkflowViewCommand.make(config).pipe(ends("view", "Saved workflow detail view layout")),
         );
       },
-      AddToBenchmark: () =>
-        $.run(
-          AddRunToBenchmarkCommand.make({ suiteId: "auto", runId: $.props.runId }).pipe(
-            answeredBy(failed("benchmark"))(({ createdNew, suite }) =>
-              DetailMsg.ActionSucceeded({ action: "benchmark", message: `${createdNew ? "Added run to" : "Already frozen in"} "${suite.name}" benchmark suite` }),
-            ),
-          ),
-        ),
       ResetCustomizeView: () => {
         if (!hierarchy) return $;
         const factoryId = hierarchy.run.factory_id;
@@ -418,7 +407,6 @@ export const WorkflowDetailPage = Html.component({
             onOpenAgentDrawer: (stageId, sessionId) => DetailMsg.OpenAgentDrawer({ stageId, sessionId }),
             onOpenSignalModal: DetailMsg.OpenSignalModal(),
             onOpenCustomizeView: DetailMsg.OpenCustomizeView(),
-            onAddToBenchmark: DetailMsg.AddToBenchmark(),
             viewConfig: viewCfg,
           }),
 

@@ -32,7 +32,6 @@ export const WorkflowSummaryHeader = <Msg>(
     readonly onOpenAgentDrawer: (stageId: string, sessionId: string | null) => Msg;
     readonly onOpenSignalModal: Msg;
     readonly onOpenCustomizeView: Msg;
-    readonly onAddToBenchmark?: Msg;
     readonly viewConfig: WorkflowDetailViewConfig;
   },
 ) => {
@@ -53,7 +52,6 @@ export const WorkflowSummaryHeader = <Msg>(
       h.div.class(`text-xs font-mono truncate mt-0.5 ${accentClass}`).children(value),
     );
 
-  const { onAddToBenchmark } = opts;
   return h.header.class("border-b border-border/60 pb-3 space-y-2.5").children(
     h.div.class("flex flex-wrap items-center justify-between gap-2").children(
       h.div.class("flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground min-w-0").children(
@@ -106,11 +104,6 @@ export const WorkflowSummaryHeader = <Msg>(
           ? Button(h, { variant: "outline", size: "xs" })
               .on("click", () => opts.onOpenReview)
               .children(Icon(h, BadgeCheckIcon, { class: "size-3.5" }), "Review")
-          : null,
-        onAddToBenchmark
-          ? Button(h, { variant: "outline", size: "xs" })
-              .on("click", () => onAddToBenchmark)
-              .children("Benchmark")
           : null,
         Button(h, { variant: "ghost", size: "icon-xs" })
           .attr("title", "Customize workflow detail view")

@@ -5,7 +5,7 @@ import { CustomizeViewModalStateSchema } from "@wb/features/runs/components/cust
 import { SignalModalStateSchema } from "@wb/features/runs/components/send-signal-modal";
 
 /** What was under way when an action ends, so that it ends nothing else. */
-const DetailAction = Schema.Literals(["rewind", "send", "signal", "view", "benchmark"]);
+const DetailAction = Schema.Literals(["rewind", "send", "signal", "view"]);
 export type DetailAction = typeof DetailAction.Type;
 
 /** Everything that can happen on a run's page. */
@@ -56,7 +56,6 @@ export const DetailMsg = UiSchema.TaggedEnum({
   CustomizeViewChanged: { state: CustomizeViewModalStateSchema },
   SaveCustomizeView: {},
   ResetCustomizeView: {},
-  AddToBenchmark: {},
   DrawerTurnSent: { sessionId: Schema.NullOr(Schema.String), message: Schema.String },
   ActionSucceeded: { action: DetailAction, message: Schema.String },
   ActionFailed: { action: DetailAction, message: Schema.String },
