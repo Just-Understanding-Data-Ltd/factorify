@@ -17,6 +17,7 @@ import { makeSpendLedger } from "./spend-ledger";
 import { makeStepHost } from "./step-host";
 import { askAgent as askAgentOf } from "./step-work";
 import { type FakeAnswer, fakeControlPlanes, fakeProgram } from "./test-support";
+import { node } from "./testing";
 
 const { boot, tempDir } = testServers();
 const fake = fakeControlPlanes();
@@ -88,8 +89,6 @@ const claimed = async (options: { readonly arm?: OpenRun["arm"]; readonly artifa
   };
   return { srv, base, dir, runId, client, ledger, abort, host, queues, clock, step, costs, sessions, thread: () => readJson(fetch(`${base}/v1/runs/${runId}/hierarchy`), Hierarchy) };
 };
-
-const node = (body: string) => [process.execPath, "-e", `const fs=require("node:fs");${body}`] as const;
 
 /** A `claude` that takes a while, then answers with the question it was given, in a conversation of its own. */
 const fakeClaude = (script = `printf '{"type":"result","session_id":"native-%s","result":"Answer to: %s"}\\n' "$$" "$q"`, models?: Parameters<typeof putClaude>[2]): string => {

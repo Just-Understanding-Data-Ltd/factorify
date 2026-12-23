@@ -5,6 +5,9 @@ import { Effect, Fiber } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { quickCommand, runProcess } from "./process";
 
+// The real grace is five seconds, which one of these tests waits for in full.
+vi.mock("./stop", async (original) => ({ ...(await original<typeof import("./stop")>()), AGENT_KILL_GRACE_MS: 1_500 }));
+
 const folder = () => {
   const dir = mkdtempSync(join(tmpdir(), "factorify-process-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
