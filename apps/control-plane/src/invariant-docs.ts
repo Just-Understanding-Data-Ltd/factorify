@@ -8,7 +8,7 @@ const Invariant = Schema.Struct({
   rule: Schema.String,
   enforcement: Schema.String,
   subsystem: Schema.String,
-  test_ref: Schema.optionalKey(Schema.String),
+  test_ref: Schema.String,
 });
 
 const decodeDesign = Schema.decodeUnknownSync(
@@ -56,7 +56,7 @@ const renderDesign = (design: Design) =>
     "## Invariants",
     table(
       ["ID", "Rule", "Enforcement", "Reference"],
-      design.invariants.map(({ id, rule, subsystem, enforcement, test_ref = "-" }) => [id, `${rule} (${subsystem})`, enforcement, test_ref]),
+      design.invariants.map(({ id, rule, subsystem, enforcement, test_ref }) => [id, `${rule} (${subsystem})`, enforcement, test_ref]),
     ),
     "## Failure Modes",
     table(["ID", "Description", "Mitigation"], design.failure_modes.map((mode) => ["-", mode, "-"])),

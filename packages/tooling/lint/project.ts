@@ -130,7 +130,7 @@ export const checkInvariants = (designs: ReadonlyArray<SourceFile>, code: Readon
   return [
     ...rules.flatMap(({ path, id, test }, index) => [
       ...(rules.findIndex((other) => other.id === id) < index ? [`${path}: ${id} is there twice`] : []),
-      ...(test !== undefined && !named.get(test)?.has(id) ? [`${path}: ${id} names ${test}, which has no "// @spec ${id}"`] : []),
+      ...(test === undefined ? [`${path}: ${id} names no test. Add its test_ref`] : named.get(test)?.has(id) ? [] : [`${path}: ${id} names ${test}, which has no "// @spec ${id}"`]),
     ]),
     ...[...named].flatMap(([path, specs]) => [...specs].filter((id) => !ids.has(id)).map((id) => `${path}: there is no rule ${id} in docs/tx/design`)),
   ];
