@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, max, ne } from "drizzle-orm";
 import { type Effect, Option, Schema } from "effect";
-import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, newHexId } from "@factorify/runtime";
+import { attempt, type ControlPlaneError, type ControlPlaneSqlite, decodeJson, newHexId, refuse } from "@factorify/runtime";
 import { listRunAttachmentArtifacts, type RunArtifact } from "./run-artifacts";
 import { NEW_RUN_STAGE, countChildRuns, descendantRuns, runBreadcrumb, runStatus } from "./control-plane-runs";
 import { ATTEMPT_ACTIVITY_KIND } from "./run-attempts";
@@ -101,10 +101,11 @@ export interface SpawnedChildRun {
   readonly status: string;
 }
 
-export type ChildRunSpawnResult =
-  /** `created` is false when the spawn repeated an earlier one and returned its child. */
-  | { readonly ok: true; readonly created: boolean; readonly child: SpawnedChildRun }
-  | { readonly ok: false; readonly code: "not_found" | "bad_request" | "conflict"; readonly message: string };
+interface ChildRunSpawned {
+  /** False when the spawn repeated an earlier one and returned its child. */
+  readonly created: boolean;
+  readonly child: SpawnedChildRun;
+}
 
 /** A payload's JSON object (or array); anything else is an empty object. */
 const payloadOf = (payloadJson: string): Schema.Json =>
@@ -126,7 +127,7 @@ export const spawnChildRun = (
   db: ControlPlaneSqlite,
   spawn: ChildRunSpawn,
   context: ChildRunSpawnContext,
-): ChildRunSpawnResult => {
+): ChildRunSpawned | ControlPlaneError => {
   const parent = db
     .select({
       id: factoryRuns.id,
@@ -140,11 +141,10 @@ export const spawnChildRun = (
     .from(factoryRuns)
     .where(eq(factoryRuns.id, spawn.parentRunId))
     .get();
-  if (!parent) return { ok: false, code: "not_found", message: `Parent run "${spawn.parentRunId}" not found` };
+  if (!parent) return refuse("not_found", `Parent run "${spawn.parentRunId}" not found`);
   const depth = parent.depth + 1;
   const rootRunId = parent.root_run_id ?? parent.id;
-  const child = (created: boolean, childRunId: string, activityId: string, status: string): ChildRunSpawnResult => ({
-    ok: true,
+  const child = (created: boolean, childRunId: string, activityId: string, status: string): ChildRunSpawned => ({
     created,
     child: { childRunId, parentRunId: parent.id, parentStageId: spawn.parentStageId, rootRunId, depth, activityId, status },
   });
@@ -173,31 +173,23 @@ export const spawnChildRun = (
     .get();
   if (existing) return child(false, existing.id, existing.activity_id, existing.status);
   if (spawn.runId !== undefined && runStatus(db, spawn.runId) !== null) {
-    return { ok: false, code: "conflict", message: `Run "${spawn.runId}" already exists with another parent or input` };
+    return refuse("conflict", `Run "${spawn.runId}" already exists with another parent or input`);
   }
   const twin = spawn.runId === undefined ? undefined : findTwin(db, spawn.runId);
-  if (spawn.runId !== undefined && twin !== undefined) return { ok: false, code: "conflict", message: twinRefusal(spawn.runId, twin) };
+  if (spawn.runId !== undefined && twin !== undefined) return refuse("conflict", twinRefusal(spawn.runId, twin));
   if (isTerminalRunStatus(parent.status)) {
-    return { ok: false, code: "conflict", message: `Parent run "${parent.id}" is ${parent.status}: it can spawn no children` };
+    return refuse("conflict", `Parent run "${parent.id}" is ${parent.status}: it can spawn no children`);
   }
 
   // Nothing would ever carry the child out, and its parent would wait for good.
   const refusal = factoryRefusal(db, spawn.factoryId);
-  if (refusal !== undefined) return { ok: false, code: "bad_request", message: refusal };
+  if (refusal !== undefined) return refuse("bad_request", refusal);
   if (depth > MAX_WORKFLOW_DEPTH) {
-    return {
-      ok: false,
-      code: "bad_request",
-      message: `Sub-workflow depth ${depth} exceeds maximum allowed depth (${MAX_WORKFLOW_DEPTH})`,
-    };
+    return refuse("bad_request", `Sub-workflow depth ${depth} exceeds maximum allowed depth (${MAX_WORKFLOW_DEPTH})`);
   }
   const children = countChildRuns(db, parent.id);
   if (children >= context.maxChildrenPerRun) {
-    return {
-      ok: false,
-      code: "bad_request",
-      message: `Run "${parent.id}" already has ${children} child runs, the maximum of ${context.maxChildrenPerRun}`,
-    };
+    return refuse("bad_request", `Run "${parent.id}" already has ${children} child runs, the maximum of ${context.maxChildrenPerRun}`);
   }
   const queueId = spawn.queueId ?? parent.queue_id;
   // A child of another factory does not inherit the parent's arm: arms belong to one factory.

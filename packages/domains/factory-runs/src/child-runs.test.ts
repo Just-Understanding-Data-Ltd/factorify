@@ -2,9 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { ControlPlaneError } from "@factorify/runtime";
 import { endedAttempts, openAttempt } from "./run-attempts";
 import { requestRunCancel, terminateRun } from "./run-cancellation";
-import { makeRunHierarchy, spawnChildRun, type ChildRunSpawn, type ChildRunSpawnResult } from "./run-hierarchy";
+import { makeRunHierarchy, spawnChildRun, type ChildRunSpawn } from "./run-hierarchy";
 import { MAX_WORKFLOW_DEPTH } from "./run-scope";
 import { transitionRun, type RunTransitionResult } from "./run-state-machine";
 import { OPEN_RUN_STATUSES, TERMINAL_RUN_STATUSES, type ParentClosePolicy } from "./run-status";
@@ -53,7 +54,7 @@ const spawn = (
   input: ChildRunSpawn,
   maxChildrenPerRun = 100,
   defaultParentClosePolicy: ParentClosePolicy = "request_cancel",
-): ChildRunSpawnResult =>
+) =>
   spawnChildRun(db, input, {
     maxChildrenPerRun,
     defaultParentClosePolicy,
@@ -61,10 +62,10 @@ const spawn = (
     ensureQueue: () => undefined,
   });
 
-const refusal = (result: ChildRunSpawnResult) => (result.ok ? "spawned" : result.code);
+const refusal = (result: ReturnType<typeof spawn>) => (result instanceof ControlPlaneError ? result.code : "spawned");
 
-const childOf = (result: ChildRunSpawnResult) => {
-  if (!result.ok) throw new Error(`expected a child, got ${result.code}: ${result.message}`);
+const childOf = (result: ReturnType<typeof spawn>) => {
+  if (result instanceof ControlPlaneError) throw result;
   return result.child;
 };
 
@@ -90,9 +91,7 @@ describe("child spawn bounds", () => {
     spawn(db, spawnOf({ title: "Two" }), 2);
     const before = counts(raw);
 
-    const third = spawn(db, spawnOf({ title: "Three" }), 2);
-    expect(refusal(third)).toBe("bad_request");
-    expect(third.ok ? "" : third.message).toContain("2");
+    expect(spawn(db, spawnOf({ title: "Three" }), 2)).toMatchObject({ code: "bad_request", message: 'Run "run_p" already has 2 child runs, the maximum of 2' });
     expect(counts(raw)).toEqual(before);
   });
 });
@@ -140,7 +139,7 @@ describe("idempotent child spawn", () => {
     const after = counts(raw);
 
     for (let i = 0; i < 3; i += 1) {
-      expect(spawn(db, spawnOf({ runId: "run_child" }))).toEqual({ ok: true, created: false, child: first });
+      expect(spawn(db, spawnOf({ runId: "run_child" }))).toEqual({ created: false, child: first });
     }
     expect(counts(raw)).toEqual(after);
   });
@@ -154,8 +153,8 @@ describe("idempotent child spawn", () => {
     const before = counts(raw);
     for (const status of TERMINAL_RUN_STATUSES) {
       putIn(raw, "run_p", status);
-      expect(spawn(db, spawnOf({ runId: "run_child" })), status).toEqual({ ok: true, created: false, child: named });
-      expect(spawn(db, spawnOf({ title: "Unnamed" })), status).toEqual({ ok: true, created: false, child: unnamed });
+      expect(spawn(db, spawnOf({ runId: "run_child" })), status).toEqual({ created: false, child: named });
+      expect(spawn(db, spawnOf({ title: "Unnamed" })), status).toEqual({ created: false, child: unnamed });
       expect(refusal(spawn(db, spawnOf({ runId: "run_other" }))), status).toBe("conflict");
     }
     expect(counts(raw)).toEqual(before);

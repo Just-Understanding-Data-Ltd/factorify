@@ -11,7 +11,6 @@ export interface SqliteDb {
   readonly raw: DatabaseSync;
   /** The same connection through Drizzle, for domain services that own control-plane tables. */
   readonly orm: NodeSQLiteDatabase;
-  readonly withImmediateTx: <A>(body: () => A) => Effect.Effect<A, ControlPlaneError>;
   readonly vacuumBackup: (
     destPath: string,
   ) => Effect.Effect<{ readonly destPath: string; readonly integrityOk: boolean }, ControlPlaneError>;
@@ -51,18 +50,6 @@ export const openSqliteDb = (dbPath: string): Effect.Effect<SqliteDb, ControlPla
       path: dbPath,
       raw,
       orm: drizzle({ client: raw }),
-      withImmediateTx: (body) =>
-        attempt("tx", () => {
-          raw.exec("BEGIN IMMEDIATE");
-          try {
-            const result = body();
-            raw.exec("COMMIT");
-            return result;
-          } finally {
-            // SQLite ends the transaction itself after some failures, such as a full disk.
-            if (raw.isTransaction) raw.exec("ROLLBACK");
-          }
-        }),
       vacuumBackup: (destPath) =>
         attempt("vacuumBackup", () => {
           mkdirSync(dirname(destPath), { recursive: true });

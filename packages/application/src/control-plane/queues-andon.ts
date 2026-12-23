@@ -292,10 +292,9 @@ export const makeQueueAndonService = (deps: QueueAndonDeps) => {
           return yield* refuse("bad_request", "payloadJson must be JSON that can be read");
         }
         const at = new Date().toISOString();
-        const { created, child } = yield* inTransaction(deps.db.orm, (tx) => {
-          const spawned = spawnChildRun(tx, { ...input, parentRunId, at }, childSpawnContext(tx, config().runs, at));
-          return spawned.ok ? spawned : refuse(spawned.code, spawned.message);
-        });
+        const { created, child } = yield* inTransaction(deps.db.orm, (tx) =>
+          spawnChildRun(tx, { ...input, parentRunId, at }, childSpawnContext(tx, config().runs, at)),
+        );
 
         // A repeated spawn created nothing, so there is nothing to announce.
         if (created) yield* announceChildSpawn(deps, child, input.factoryId);

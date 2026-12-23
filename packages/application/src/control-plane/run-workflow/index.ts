@@ -96,7 +96,7 @@ import { runSpendLimit } from "../claim-rules";
 import { announceChildSpawn, childSpawnContext } from "../child-spawn";
 import type { SqliteDb } from "../db/sqlite";
 import type { Instrumentation } from "../instrumentation";
-import { newHexId, utcDayStart } from "@factorify/runtime";
+import { inTransaction, newHexId, utcDayStart } from "@factorify/runtime";
 import type { QueueAndonService } from "../queues-andon";
 import { ControlPlaneError, type WorkerCompleteInput } from "../schemas";
 import { adaptQueueLimit } from "../queue-limit";
@@ -137,10 +137,7 @@ interface RunWorkflowDeps {
 export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
   const { orm } = deps.db;
 
-  /**
-   * Run `body` in one transaction for the worker that holds the run's lease. `body` returns a refusal
-   * instead of failing with it, so what it wrote before refusing is kept.
-   */
+  /** Run `body` in one transaction for the worker that holds the run's lease. */
   const leased = <A>(
     workerId: string,
     { runId, attempt }: OpenRunInput,
@@ -148,19 +145,17 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
     /** What still has to be recorded when the lease has moved on. */
     onLost?: (run: LeasedRun, at: string) => void,
   ): Effect.Effect<A, ControlPlaneError> =>
-    deps.db
-      .withImmediateTx(() => {
-        const at = new Date().toISOString();
-        const found = findWorkflowRun(orm, runId);
-        if (!found) return refuse("not_found", `Run "${runId}" not found`);
-        const workflow = pinnedWorkflow(found.manifest_json);
-        if (!workflow) return refuse("bad_request", `Run "${runId}" does not carry out a workflow`);
-        const run = { ...found, runId, attempt, workflow };
-        if (holdsRunLease(orm, { runId, workerId, attempt, at })) return body(run, at);
-        onLost?.(run, at);
-        return refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${runId}"`);
-      })
-      .pipe(Effect.flatMap((result) => (result instanceof ControlPlaneError ? Effect.fail(result) : Effect.succeed(result))));
+    inTransaction(orm, () => {
+      const at = new Date().toISOString();
+      const found = findWorkflowRun(orm, runId);
+      if (!found) return refuse("not_found", `Run "${runId}" not found`);
+      const workflow = pinnedWorkflow(found.manifest_json);
+      if (!workflow) return refuse("bad_request", `Run "${runId}" does not carry out a workflow`);
+      const run = { ...found, runId, attempt, workflow };
+      if (holdsRunLease(orm, { runId, workerId, attempt, at })) return body(run, at);
+      onLost?.(run, at);
+      return refuse("conflict", `Worker "${workerId}" does not hold an active lease on run "${runId}"`);
+    });
 
   const open = (workerId: string, input: OpenRunInput): Effect.Effect<OpenRun, ControlPlaneError> =>
     leased(workerId, input, (run): OpenRun => {
@@ -439,12 +434,12 @@ export const makeRunWorkflow = (deps: RunWorkflowDeps) => {
           },
           childSpawnContext(orm, deps.getConfig().runs, at),
         );
-        if (spawned.ok) {
-          startEntry(orm, { ...entry, childRunId });
-          return { child: spawned.child };
+        if (spawned instanceof ControlPlaneError) {
+          finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature: "child_refused", message: spawned.message } }, at });
+          return {};
         }
-        finishEntry(orm, startEntry(orm, entry), { outcome: { ok: false, error: { signature: "child_refused", message: spawned.message } }, at });
-        return {};
+        startEntry(orm, { ...entry, childRunId });
+        return { child: spawned.child };
       }
     }
   };
