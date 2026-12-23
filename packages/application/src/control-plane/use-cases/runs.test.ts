@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "@domains/factory-runs";
+import { approvalGates } from "@domains/factory-runs/schema";
+import { createApprovalGatesFactory } from "@domains/factory-runs/testing";
 import { failureOf, run, tempDir } from "@factorify/testing/testing";
 import { decodeUseCaseInput } from "../use-case";
 import { listRunMessages, listRunStreamItems, recordRunMessage, recordRunStreamItem } from "./run-transcripts";
@@ -45,9 +47,14 @@ describe("run use cases", () => {
       }),
     );
     expect(child.depth).toBe(1);
+    for (const run_id of ["run_root", "run_child"]) {
+      db.orm.insert(approvalGates).values(createApprovalGatesFactory({ id: `gate_of_${run_id}`, run_id, status: "pending" })).run();
+    }
 
     const hierarchy = await run(getRunHierarchy.run(deps, { runId: "run_root", eventLimit: 500 }));
     expect(hierarchy.childrenTree.map((node) => node.id)).toEqual(["run_child"]);
+    // The child's own review is on the child's page.
+    expect(hierarchy.pendingApprovals.map(({ id }) => id)).toEqual(["gate_of_run_root"]);
     // Spawning the child recorded a child_workflow activity on the same stage.
     expect(hierarchy.activitiesByStage["generate"]?.map((a) => a.activity_kind)).toEqual(["child_workflow"]);
 
@@ -94,8 +101,8 @@ describe("run use cases", () => {
     );
     expect(sent.matchedWaiter).toBe(false);
     expect(sent.signal.status).toBe("delivered");
-    const audit = await run(deps.enterpriseRepo.listAuditKeyset({}));
-    expect(audit.items.map((entry) => entry.action)).toContain("workflow.signal.sent");
+    const audit = await run(deps.auditLog.page({ limit: 10 }));
+    expect(audit.map((entry) => entry.action)).toContain("workflow.signal.sent");
     db.raw.close();
   });
 

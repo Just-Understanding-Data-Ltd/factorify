@@ -15,7 +15,7 @@ const actorOf = (actor: string | undefined): string => actor?.trim() || "operato
 
 export const cancelRun = useCase({
   ...contract.cancelRun,
-  deps: ["db", "enterpriseRepo", "instrumentation"],
+  deps: ["db", "auditLog", "instrumentation"],
   run: (deps, { runId, actor, reason }) =>
     Effect.gen(function* () {
       const by = actorOf(actor);
@@ -23,7 +23,7 @@ export const cancelRun = useCase({
       for (const event of out.events) deps.instrumentation.announce(event);
       const duplicate = out.status === "cancel_requested" && out.duplicate;
       if (!duplicate) {
-        yield* deps.enterpriseRepo.recordAudit({
+        yield* deps.auditLog.record({
           actor: by,
           action: out.status === "cancelled" ? "run.cancelled" : "run.cancel_requested",
           resourceType: "run",
@@ -37,13 +37,13 @@ export const cancelRun = useCase({
 
 export const terminateRun = useCase({
   ...contract.terminateRun,
-  deps: ["db", "enterpriseRepo", "instrumentation"],
+  deps: ["db", "auditLog", "instrumentation"],
   run: (deps, { runId, actor, reason }) =>
     Effect.gen(function* () {
       const by = actorOf(actor);
       const out = yield* terminateDomainRun(deps.db.orm, { runId, actor: by, reason, at: now() });
       for (const event of out.events) deps.instrumentation.announce(event);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: by,
         action: "run.terminated",
         resourceType: "run",

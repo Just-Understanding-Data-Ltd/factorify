@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { findRunSession, openRunSession } from "@domains/agents";
 import { signWebhookPayload } from "@domains/factories";
 import { finishEntry, startEntry } from "@domains/factory-runs";
 import { WorkflowRefSchema } from "@factorify/sdk/protocol";
@@ -138,6 +139,28 @@ describe("resume from a step", () => {
     );
     expect(refused).toBe("bad_request");
     expect(snapshot(db)).toEqual(before);
+    db.raw.close();
+  });
+
+  it("starts a forked session with the provider of the session before it, when the request names none or an empty one", async () => {
+    const { db, deps } = await setup();
+    journal(db, "run_a", ["draft"]);
+    setRun(db, "run_a", "failed", "draft");
+    openRunSession(db.orm, {
+      sessionId: "ses_1",
+      runId: "run_a",
+      stageId: "draft",
+      protocol: "codex-app-server",
+      providerId: "codex",
+      nativeSessionId: "",
+      parentSessionId: null,
+      forkedFromTurn: null,
+      at: AT,
+    });
+    const forked = await Effect.runPromise(
+      resumeRun.run(deps, { runId: "run_a", fromStage: "draft", mode: "fork", prompt: "again", note: "", providerId: "", sessionId: "ses_1" }),
+    );
+    expect(findRunSession(db.orm, "run_a", forked.sessionId ?? "")).toMatchObject({ provider_id: "codex", parent_session_id: "ses_1" });
     db.raw.close();
   });
 

@@ -13,9 +13,6 @@ export interface IntakeQueue {
   /** The table's default when absent. */
   readonly maxConcurrency?: number;
   readonly updatedAt: string;
-  /** Not read, only accepted from callers that still name them: `cwnd` starts at 1 and `ssthresh` at the maximum. */
-  readonly cwnd?: 1;
-  readonly ssthresh?: number;
 }
 
 /**

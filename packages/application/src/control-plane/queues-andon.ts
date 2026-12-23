@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { closeWaitingMessages } from "@domains/agents";
 import { makeAlerts } from "@domains/audit";
 import { resolveRunArm } from "@domains/bandit-arms";
-import { defaultFactorifyConfig, type FactorifyConfig } from "@factorify/config";
+import type { FactorifyConfig } from "@factorify/config";
 import { hashRunConfig } from "@domains/factories";
 import {
   attemptsUsed,
@@ -117,12 +117,12 @@ interface QueueAndonDeps {
   readonly instrumentation: Instrumentation;
   readonly bus: EventBus;
   readonly notifier: AlertNotifier;
-  /** The live config.toml; the built-in defaults when absent (tests). */
-  readonly getConfig?: () => FactorifyConfig;
+  /** The live config.toml. */
+  readonly getConfig: () => FactorifyConfig;
 }
 
 export const makeQueueAndonService = (deps: QueueAndonDeps) => {
-  const config = () => (deps.getConfig ?? (() => defaultFactorifyConfig))();
+  const config = deps.getConfig;
   const alertLog = makeAlerts(deps.db.orm);
 
   return {

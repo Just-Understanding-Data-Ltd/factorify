@@ -11,13 +11,13 @@ export const listApprovals = useCase({
 
 export const resolveApproval = useCase({
   ...contract.resolveApproval,
-  deps: ["workflow", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["workflow", "auditLog", "instrumentation", "bus"],
   run: (deps, { approvalId, ...input }) =>
     Effect.gen(function* () {
       const { events, ...out } = yield* deps.workflow.resolveApprovalGate(approvalId, input);
       // The decision's run transition committed with it; announce it to live subscribers.
       for (const event of events) deps.instrumentation.announce(event);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: input.reviewer,
         action: "approval.resolved",
         resourceType: "approval",

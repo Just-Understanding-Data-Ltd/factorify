@@ -47,8 +47,8 @@ export const CLOSING_EVENTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   timed_out: ["run_timed_out"],
 } satisfies Readonly<Record<TerminalRunStatus, ReadonlyArray<string>>>;
 
-export const RUN_PRIORITIES = ["high", "normal", "low"] as const;
-export type RunPriority = (typeof RUN_PRIORITIES)[number];
+export const RunPrioritySchema = Schema.Literals(["high", "normal", "low"]);
+export type RunPriority = typeof RunPrioritySchema.Type;
 
 /**
  * What a child run does when its parent reaches a terminal status (INV-DUR-026): `terminate` ends

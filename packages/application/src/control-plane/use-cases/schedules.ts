@@ -23,11 +23,11 @@ export const listSchedules = useCase({
 
 export const createSchedule = useCase({
   ...contract.createSchedule,
-  deps: ["schedules", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, input) =>
     Effect.gen(function* () {
       const schedule = yield* deps.schedules.createSchedule(input).pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "schedule.created",
         resourceType: "schedule",
@@ -57,13 +57,13 @@ export const createSchedule = useCase({
 
 export const triggerSchedule = useCase({
   ...contract.triggerSchedule,
-  deps: ["schedules", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, { scheduleId }) =>
     Effect.gen(function* () {
       const { events, ...result } = yield* deps.schedules.triggerScheduleNow(scheduleId).pipe(Effect.mapError(fromDomainError));
       // Committed with the firing; a manual trigger bypasses the overlap policy, so this is empty today.
       for (const event of events) deps.instrumentation.announce(event);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "schedule.triggered",
         resourceType: "schedule",
@@ -102,11 +102,11 @@ export const getSchedule = useCase({
 
 export const updateSchedule = useCase({
   ...contract.updateSchedule,
-  deps: ["schedules", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, { scheduleId, ...changes }) =>
     Effect.gen(function* () {
       const schedule = yield* deps.schedules.updateSchedule(scheduleId, changes).pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "schedule.updated",
         resourceType: "schedule",
@@ -126,12 +126,12 @@ export const updateSchedule = useCase({
 
 export const deleteSchedule = useCase({
   ...contract.deleteSchedule,
-  deps: ["schedules", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["schedules", "auditLog", "instrumentation", "bus"],
   run: (deps, { scheduleId }) =>
     Effect.gen(function* () {
       const deleted = yield* deps.schedules.deleteSchedule(scheduleId).pipe(Effect.mapError(fromDomainError));
       if (!deleted) return yield* notFound(scheduleId);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "schedule.deleted",
         resourceType: "schedule",

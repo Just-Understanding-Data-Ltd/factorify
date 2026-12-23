@@ -63,3 +63,18 @@ it("keeps this machine's own settings out of the answer, and says when the file 
   expect(deps.configStore.isOutdated()).toBe(true);
   close();
 });
+
+// Settings that are read only at the start would otherwise differ from those that are read at each use.
+it("changes only the queue's own block, not the settings edited in the file since the start", async () => {
+  const { path, deps, messages, close } = await open("[spend]", "enforced = false");
+  writeFileSync(path, "[spend]\nenforced = true\n");
+  await run(createQueue.run(deps, { id: "gpu", kind: "resource", maxConcurrency: 2 }));
+
+  expect(deps.configStore.getConfig()).toMatchObject({ spend: { enforced: false }, queues: [{ id: "default" }, { id: "gpu", maxConcurrency: 2 }] });
+  expect(await messages()).toEqual([]);
+  expect(deps.configStore.isOutdated()).toBe(true);
+  const written = readFileSync(path, "utf8");
+  expect(written).toContain("enforced = true");
+  expect(written).toContain('id = "gpu"');
+  close();
+});

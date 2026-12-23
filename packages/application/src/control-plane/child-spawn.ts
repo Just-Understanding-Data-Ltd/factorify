@@ -13,7 +13,7 @@ export const childSpawnContext = (orm: SqliteDb["orm"], runs: FactorifyConfig["r
   maxChildrenPerRun: runs.maxChildrenPerRun,
   defaultParentClosePolicy: runs.parentClosePolicy,
   resolveArm: (factoryId, armRef) => resolveRunArm(orm, factoryId, armRef),
-  ensureQueue: (queueId) => ensureIntakeQueue(orm, { id: queueId, maxConcurrency: 3, cwnd: 1, ssthresh: 3, updatedAt: at }),
+  ensureQueue: (queueId) => ensureIntakeQueue(orm, { id: queueId, updatedAt: at }),
 });
 
 export const announceChildSpawn = (

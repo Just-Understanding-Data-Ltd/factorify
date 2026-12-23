@@ -29,7 +29,7 @@ export const getComparison = useCase({
 
 export const answerComparison = useCase({
   ...contract.answerComparison,
-  deps: ["runComparisons", "reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["runComparisons", "reviewSettings", "auditLog", "instrumentation", "bus"],
   run: (deps, { comparisonId, ...answer }) =>
     Effect.gen(function* () {
       const said = yield* deps.runComparisons.answer({ id: comparisonId, ...answer });

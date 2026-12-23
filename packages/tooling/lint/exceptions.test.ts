@@ -39,7 +39,7 @@ const stillNeeded = (rule: string): ReadonlySet<string> => {
 // Each list may only shrink. These numbers and pinned.ts go down with it, never up.
 it("allows no more exceptions than were reviewed", () => {
   expect([...EXCEPTIONS]).toEqual([
-    ["factorify/no-raw-sql", 7],
+    ["factorify/no-raw-sql", 4],
     ["factorify/no-overloads", 2],
     ["factorify/no-type-predicate", 2],
   ]);

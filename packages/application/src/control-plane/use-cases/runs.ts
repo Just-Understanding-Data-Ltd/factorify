@@ -105,7 +105,7 @@ export const getRunHierarchy = useCase({
       const signals = yield* deps.workflow.listSignalsForRun(runId);
       const workflowViewConfig = yield* deps.workflowViews.get(run.factory_id).pipe(Effect.mapError(fromDomainError));
       const attachments = yield* deps.runHierarchy.listAttachments(runId).pipe(Effect.mapError(fromDomainError));
-      const pending = yield* deps.workflow.listPendingApprovals();
+      const pendingApprovals = yield* deps.workflow.listPendingApprovals(runId);
       return {
         run,
         breadcrumb,
@@ -121,7 +121,7 @@ export const getRunHierarchy = useCase({
         signals,
         workflowViewConfig,
         attachments,
-        pendingApprovals: pending.filter((approval) => approval.run_id === runId),
+        pendingApprovals,
       };
     }),
 });
@@ -232,26 +232,14 @@ export const uploadRunAttachment = (
 
 export const resumeRun = useCase({
   ...contract.resumeRun,
-  deps: ["workflow", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["workflow", "auditLog", "instrumentation", "bus"],
   run: (deps, { runId, ...body }) =>
     Effect.gen(function* () {
       const invalidateDownstream = body.invalidateDownstream ?? true;
-      const { resetEvents, ...out } = yield* deps.workflow.resumeRunFromStage({
-        runId,
-        ...(body.fromStage === undefined ? {} : { fromStage: body.fromStage }),
-        invalidateDownstream,
-        ...(body.note ? { note: body.note } : {}),
-        ...(body.mode ? { mode: body.mode } : {}),
-        ...(body.prompt ? { prompt: body.prompt } : {}),
-        ...(body.attachmentIds ? { attachmentIds: body.attachmentIds } : {}),
-        ...(body.sessionId ? { sessionId: body.sessionId } : {}),
-        ...(body.forkFromTurn !== undefined ? { forkFromTurn: body.forkFromTurn } : {}),
-        ...(body.protocol ? { protocol: body.protocol } : {}),
-        ...(body.providerId ? { providerId: body.providerId } : {}),
-      });
+      const { resetEvents, ...out } = yield* deps.workflow.resumeRunFromStage({ runId, ...body, invalidateDownstream });
       // The reset's run_reset event, and any child run it cancelled, committed with it; announce them to live subscribers.
       for (const event of resetEvents) deps.instrumentation.announce(event);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: out.mode === "fork" ? "run.session_forked_and_resumed" : "run.resumed",
         resourceType: "run",

@@ -16,21 +16,12 @@ export const listRunSignals = useCase({
 
 export const sendRunSignal = useCase({
   ...contract.sendRunSignal,
-  deps: ["execRepo", "workflow", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["execRepo", "workflow", "auditLog", "instrumentation", "bus"],
   precondition: runMustExist,
   run: (deps, { runId, ...input }) =>
     Effect.gen(function* () {
       const run = yield* requireRun(deps.execRepo, runId);
-      const { events, ...out } = yield* deps.workflow.sendSignal({
-        runId,
-        signalName: input.signalName,
-        ...(input.payloadJson !== undefined ? { payloadJson: input.payloadJson } : {}),
-        ...(input.sender !== undefined ? { sender: input.sender } : {}),
-        ...(input.note !== undefined ? { note: input.note } : {}),
-        ...(input.stageId !== undefined ? { stageId: input.stageId } : {}),
-        ...(input.wakeRun !== undefined ? { wakeRun: input.wakeRun } : {}),
-        ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
-      });
+      const { events, ...out } = yield* deps.workflow.sendSignal({ runId, ...input });
       if (out.duplicate) return { ok: true as const, ...out };
       // A decision or wake the signal caused committed with it; announce it to live subscribers.
       for (const event of events) deps.instrumentation.announce(event);
@@ -41,7 +32,7 @@ export const sendRunSignal = useCase({
         resolvedApprovalId: out.resolvedApprovalId,
         nextRunStatus: out.nextRunStatus,
       };
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: out.signal.sender,
         action: "workflow.signal.sent",
         resourceType: "run",

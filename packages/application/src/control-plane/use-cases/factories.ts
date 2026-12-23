@@ -4,7 +4,7 @@
  */
 import { Effect } from "effect";
 import { inferPayloadFields } from "@domains/factories";
-import { optimizerPlugin } from "@factorify/optimizer";
+import { optimizerPlugin, PROPOSAL_FACTORY_ID } from "@factorify/optimizer";
 import { declaredAgents } from "../arm-agents";
 import type { ReviewSettings } from "@factorify/sdk/protocol";
 import { type ControlPlaneDeps, fromDomainError, useCase } from "../use-case";
@@ -12,18 +12,18 @@ import * as contract from "../catalog/factories";
 
 export const listFactories = useCase({
   ...contract.listFactories,
-  deps: ["telRepo"],
+  deps: ["factoryDefinitions", "arms", "rubrics"],
   run: (deps) =>
     Effect.gen(function* () {
-      const factories = yield* deps.telRepo.listFactories();
-      const arms = yield* deps.telRepo.listBanditArms();
+      const factories = yield* deps.factoryDefinitions.list(PROPOSAL_FACTORY_ID);
+      const arms = yield* deps.arms.list();
       return {
-        factories: factories.map(({ agents_json, ...factory }) => ({
+        factories: factories.map(({ agents_json, payload_schema_json: _unread, ...factory }) => ({
           ...factory,
           agents: declaredAgents(agents_json),
           payloadFields: inferPayloadFields(arms.filter((arm) => arm.factory_id === factory.id).map((arm) => arm.config_json)),
         })),
-        rubrics: (yield* deps.telRepo.listRubrics()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
+        rubrics: (yield* deps.rubrics.list()).filter(({ id }) => !optimizerPlugin.rubrics.some((rubric) => rubric.id === id)),
       };
     }),
 });
@@ -40,13 +40,13 @@ export const getWorkflowView = useCase({
 
 export const saveWorkflowView = useCase({
   ...contract.saveWorkflowView,
-  deps: ["workflowViews", "enterpriseRepo"],
+  deps: ["workflowViews", "auditLog"],
   run: (deps, config) =>
     Effect.gen(function* () {
       const { factoryId } = config;
       yield* deps.workflowViews.save(factoryId, config).pipe(Effect.mapError(fromDomainError));
       const saved = yield* deps.workflowViews.get(factoryId).pipe(Effect.mapError(fromDomainError));
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "workflow_view.updated",
         resourceType: "factory",
@@ -59,12 +59,13 @@ export const saveWorkflowView = useCase({
 
 export const resetWorkflowView = useCase({
   ...contract.resetWorkflowView,
-  deps: ["workflowViews"],
+  deps: ["workflowViews", "auditLog"],
   run: (deps, { factoryId }) =>
-    deps.workflowViews.reset(factoryId).pipe(
-      Effect.mapError(fromDomainError),
-      Effect.map((config) => ({ ok: true as const, factoryId, config })),
-    ),
+    Effect.gen(function* () {
+      const config = yield* deps.workflowViews.reset(factoryId).pipe(Effect.mapError(fromDomainError));
+      yield* deps.auditLog.record({ actor: "operator", action: "workflow_view.reset", resourceType: "factory", resourceId: factoryId });
+      return { ok: true as const, factoryId, config };
+    }),
 });
 
 export const getReviewSettings = useCase({
@@ -76,21 +77,21 @@ export const getReviewSettings = useCase({
 
 /** Every change of the settings is audited and announced, whether they were edited or put back. */
 const reviewSettingsChanged = (
-  deps: Pick<ControlPlaneDeps, "enterpriseRepo" | "instrumentation" | "bus">,
+  deps: Pick<ControlPlaneDeps, "auditLog" | "instrumentation" | "bus">,
   change: "updated" | "reset",
   factoryId: string,
   { mode, quickTags, autoPlay, autoAdvance }: ReviewSettings,
 ) =>
   Effect.gen(function* () {
     const detail = { change, mode, quickTags: quickTags.join(", "), autoPlay, autoAdvance };
-    yield* deps.enterpriseRepo.recordAudit({ actor: "operator", action: `review-settings.${change}`, resourceType: "factory", resourceId: factoryId, detail });
+    yield* deps.auditLog.record({ actor: "operator", action: `review-settings.${change}`, resourceType: "factory", resourceId: factoryId, detail });
     yield* deps.instrumentation.emit({ eventType: "review_settings_updated", actor: "operator", factoryId, payload: detail });
     deps.bus.emit(`review-settings.${change}`, { factoryId });
   });
 
 export const saveReviewSettings = useCase({
   ...contract.saveReviewSettings,
-  deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["reviewSettings", "auditLog", "instrumentation", "bus"],
   run: (deps, { factoryId, ...settings }) =>
     Effect.gen(function* () {
       yield* deps.reviewSettings.save(factoryId, settings);
@@ -101,7 +102,7 @@ export const saveReviewSettings = useCase({
 
 export const resetReviewSettings = useCase({
   ...contract.resetReviewSettings,
-  deps: ["reviewSettings", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["reviewSettings", "auditLog", "instrumentation", "bus"],
   run: (deps, { factoryId }) =>
     Effect.gen(function* () {
       const settings = yield* deps.reviewSettings.reset(factoryId);

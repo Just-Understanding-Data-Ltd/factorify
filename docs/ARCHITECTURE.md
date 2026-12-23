@@ -45,6 +45,27 @@ verticals/<name>          Your own factories, git-ignored apart from the example
 
 A use case is a contract (its name, input, output, who may call it, whether it changes, removes or spends anything, its HTTP route and what a caller has to know) and a function. The contracts are the *catalog*, which is safe to load in a browser. From it come the HTTP routes, the MCP tools, `factorify cp <name>`, the typed client the workbench and CLI use, and the [API reference](WORKER-API.md). Adding an operation means adding one use case, and nothing about it is written anywhere else but an example answer in `apps/control-plane/src/api-docs-responses.ts`.
 
+Most use cases call one or two domains and are written in one place, in `use-cases/`. What several of them share, or what one transaction does to several domains, is in a module beside that folder, in `packages/application/src/control-plane`:
+
+| Module | Does |
+| --- | --- |
+| `catalog/` | The contracts, and what is made from them |
+| `deps.ts` | Builds every service over one database |
+| `queues-andon.ts`, `propose-topics.ts`, `child-spawn.ts` | Queueing runs, and ending an attempt |
+| `db/execution-repo.ts`, `claim-rules.ts`, `queue-limit.ts` | Giving runs to workers |
+| `run-workflow/` | What a worker reports about a run that it holds |
+| `workflow-engine.ts` | Signals and reviews, and sending a run back to a step |
+| `plugins.ts`, `plugin-files.ts`, `arm-agents.ts` | Loading verticals, and checking what they declare |
+| `gepa.ts` | Proposals for better instructions |
+| `diagnosis/` | Why a run or the whole system does not go on |
+| `maintenance.ts`, `local-files.ts`, `backup.ts` | What the control plane does by itself |
+| `artifacts.ts`, `run-files.ts` | Files of runs |
+| `config-store.ts`, `configured-queues.ts` | The settings file |
+| `instrumentation.ts`, `adapters.ts` | Recording events, telling open pages about them, and sending alerts by e-mail |
+| `import/` | Taking in another control plane |
+| `worker.ts`, `worker-runtime.ts` | All that the worker may use of this layer |
+| `db/` | Opening the database, its migrations, the cursors of its pages, and the cipher of saved keys |
+
 A use case names the services it needs with `Pick<ControlPlaneDeps, ...>`, so a test calls its `run` with real services on an in-memory database and no server.
 
 ## Agent providers
@@ -76,7 +97,9 @@ A turn is checked against its own model before its prompt is sent, and a setting
 
 SQLite through `drizzle-orm/node-sqlite`, in WAL mode, written by the control plane alone, each commit through to the disk. Each table is declared once, in its owner's `schema.ts`, and `packages/application/src/control-plane/db/schema.ts` gathers them. `migrations.ts` creates and upgrades the live tables; `drizzle-parity.test.ts` holds the two equal. Raise its `SCHEMA_VERSION` with every migration: an older version then refuses to open the database, so [going back after an update](#going-back-after-an-update) needs the copy from before it.
 
-A few older modules still use hand-written SQL. They are listed in `.oxlintrc.json`, and that list may only shrink. The tables they own (`factory_runs`, `queues`, `factories`, `rubrics`, `annotations`, `bandit_arms`, `spend_entries`, `audit_log`) get a Drizzle definition when they move.
+Only the domains hold queries. One that reads a table of another domain imports its definition from `/schema`, or writes the statement as Drizzle's `sql` text where the two would then depend on each other. Outside the domains `factorify/no-raw-sql` allows SQL in the files that `.oxlintrc.json` lists, and that list may only shrink: `migrations.ts`, `sqlite.ts`, which opens the database, runs transactions and copies it for a backup, and the last statements of `execution-repo.ts` and `queues-andon.ts`, which are to move.
+
+A function that has to be part of a larger change takes the caller's handle and opens no transaction: SQLite allows one at a time. The application layer opens it, with `withImmediateTx`.
 
 ## Workflows
 

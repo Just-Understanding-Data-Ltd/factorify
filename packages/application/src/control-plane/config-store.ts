@@ -19,7 +19,8 @@ export interface ConfigStore {
   readonly getReading: () => ReadConfig;
   /** Whether config.toml has changed since it was read: what it says now counts after a restart. */
   readonly isOutdated: () => boolean;
-  readonly syncQueueToToml: (queue: FactorifyQueueConfig) => Effect.Effect<FactorifyConfig, ControlPlaneError>;
+  /** Write this queue's block to config.toml. Other edits made to the file since the start still wait for a restart. */
+  readonly syncQueueToToml: (queue: FactorifyQueueConfig) => Effect.Effect<void, ControlPlaneError>;
 }
 
 export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore, ControlPlaneError> =>
@@ -44,11 +45,10 @@ export const createConfigStore = (configPath: string): Effect.Effect<ConfigStore
           Effect.try({
             try: () => {
               const latestToml = existsSync(configPath) ? readFileSync(configPath, "utf8") : currentToml;
-              const updated = upsertQueueInConfigToml(latestToml, queue);
-              writeFileSync(configPath, updated.toml, { encoding: "utf8", mode: 0o600 });
+              writeFileSync(configPath, upsertQueueInConfigToml(latestToml, queue).toml, { encoding: "utf8", mode: 0o600 });
+              const updated = upsertQueueInConfigToml(currentToml, queue);
               currentToml = updated.toml;
               reading = updated;
-              return updated.config;
             },
             catch: (err) =>
               new ControlPlaneError({

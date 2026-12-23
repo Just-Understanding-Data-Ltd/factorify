@@ -22,33 +22,13 @@ import { ensureIntakeQueue } from "@domains/queues";
 import { ControlPlaneError, type ControlPlaneSqlite, decodeJson, newId, parseJsonObject, sqliteAttempt } from "@factorify/runtime";
 import { computeDueSlots, computeNextFireIso, computeUpcomingFireIsos, parseCronExpression } from "./schedule";
 import { workflowSchedules } from "./schema";
+import type { CreateScheduleInput, UpdateScheduleInput } from "./trigger-inputs";
 
 export type WorkflowSchedule = typeof workflowSchedules.$inferSelect;
-type SchedulePriority = WorkflowSchedule["priority"];
 
 export interface WorkflowScheduleView extends WorkflowSchedule {
   readonly upcomingRuns: ReadonlyArray<string>;
 }
-
-export interface CreateScheduleInput {
-  readonly id?: string | undefined;
-  readonly name: string;
-  readonly factoryId: string;
-  readonly queueId?: string | undefined;
-  readonly armId?: string | undefined;
-  readonly cronExpr: string;
-  readonly timezone?: string | undefined;
-  readonly status?: WorkflowSchedule["status"] | undefined;
-  readonly overlapPolicy?: WorkflowSchedule["overlap_policy"] | undefined;
-  readonly batchSize?: number | undefined;
-  readonly priority?: SchedulePriority | undefined;
-  readonly payloadJson?: string | undefined;
-}
-
-/** Any field of a schedule but its id; an absent or undefined field keeps its current value. */
-export type UpdateScheduleInput = {
-  readonly [K in Exclude<keyof CreateScheduleInput, "id">]?: CreateScheduleInput[K] | undefined;
-};
 
 export interface ScheduleTriggerOutcome {
   readonly scheduleId: string;

@@ -1,8 +1,7 @@
 /**
  * The records of GEPA proposals: which runs propose something for which factory, what became of them, and
  * the candidate arm made from an accepted answer. A proposal is a run of the proposal factory whose payload
- * names its target. Every function joins the caller's transaction. Neither factory_runs nor bandit_arms has a
- * Drizzle definition yet, so these are parameterised Drizzle `sql`, and rows are decoded with a schema.
+ * names its target. Every function joins the caller's transaction.
  */
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";

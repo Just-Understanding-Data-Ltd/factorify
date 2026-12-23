@@ -1,7 +1,6 @@
 /**
  * What a proposal learns from: the finished runs of one arm, read from the runs, their journals and what
- * people said about them. The control-plane tables read here have no Drizzle definition yet, so rows come
- * through parameterised Drizzle `sql` and are decoded with a schema.
+ * people said about them.
  */
 import { sql } from "drizzle-orm";
 import { Option, Schema } from "effect";

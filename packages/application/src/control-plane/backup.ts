@@ -3,8 +3,8 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
+import type { AuditLog } from "@domains/audit";
 import { deleteR2Object, listR2Objects, putR2File, type R2S3Config, selectExpiredSqliteBackups, sha256OfFile } from "@domains/factory-runs";
-import type { EnterpriseRepo } from "./db/enterprise-repo";
 import type { Instrumentation } from "./instrumentation";
 import type { SqliteDb } from "./db/sqlite";
 import { ControlPlaneError } from "./schemas";
@@ -45,7 +45,7 @@ export const makeBackupRunner = (deps: {
   readonly r2Config?: R2S3Config;
   /** Where snapshots are kept when R2 is not configured; without either, backup fails. */
   readonly localBackupsDir?: string;
-  readonly enterpriseRepo: EnterpriseRepo;
+  readonly auditLog: AuditLog;
   readonly instrumentation: Instrumentation;
 }): BackupRunner => {
   let inFlight = false;
@@ -111,7 +111,7 @@ export const makeBackupRunner = (deps: {
             if (deleted) prunedCount += 1;
           }
         }
-        yield* deps.enterpriseRepo.recordAudit({
+        yield* deps.auditLog.record({
           actor,
           action: "backup.completed",
           resourceType: "backup",

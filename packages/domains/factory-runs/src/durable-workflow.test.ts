@@ -147,6 +147,18 @@ describe("durable workflow approval gates", () => {
     expect(await run(workflow.listPendingApprovals())).toHaveLength(1);
   });
 
+  it("lists the gates of one run when it is named, and of every run when not", async () => {
+    const { raw, db } = openDb();
+    const workflow = makeDurableWorkflow(db);
+    const gates = ["r1", "r2"].map((id) => {
+      seedRun(raw, { id });
+      return holdAtReview(db, { runId: id, gateId: "final" });
+    });
+    const waiting = async (runId?: string) => (await run(workflow.listPendingApprovals(runId))).map((gate) => gate.id);
+    expect(await waiting("r2")).toEqual([gates[1]]);
+    expect(new Set(await waiting())).toEqual(new Set(gates));
+  });
+
   it("resolves the gate a plain human_approval signal answers, scoring the AI against the rubric's pass mark", async () => {
     const { raw, db } = openDb();
     const workflow = makeDurableWorkflow(db);

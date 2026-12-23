@@ -1,11 +1,9 @@
-import { PARENT_CLOSE_POLICIES, RUN_PRIORITIES } from "@domains/factory-runs/api";
+import { PARENT_CLOSE_POLICIES, RunPrioritySchema } from "@domains/factory-runs/api";
 import { AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL } from "@factorify/provider-registry/catalog";
 import { Schema } from "effect";
 
 /** The protocols of the built-in providers. "acp" is still taken from callers older than agy-stream-json, and stored as that. */
 export const AgentProtocolSchema = Schema.Literals([...AGENT_PROTOCOLS, LEGACY_ANTIGRAVITY_PROTOCOL]);
-
-export const RunPrioritySchema = Schema.Literals(RUN_PRIORITIES);
 
 /**
  * Opt-in execution timeout in seconds, as Temporal's WorkflowExecutionTimeout: the run ends
@@ -128,35 +126,6 @@ export const SendWorkflowSignalInputSchema = Schema.Struct({
   wakeRun: Schema.optional(Schema.Boolean),
   /** The client's id for this send: retrying with the same id returns the first signal and writes nothing. */
   requestId: Schema.optional(Schema.String),
-});
-
-/** What a schedule may leave out, whether it is created or changed. */
-const ScheduleOptions = {
-  timezone: Schema.optional(Schema.String),
-  status: Schema.optional(Schema.Literals(["active", "paused"])),
-  overlapPolicy: Schema.optional(Schema.Literals(["skip", "allow", "buffer_one", "cancel_other"])),
-  batchSize: Schema.optional(Schema.Number),
-  priority: Schema.optional(RunPrioritySchema),
-  payloadJson: Schema.optional(Schema.String),
-};
-
-export const ScheduleCreateInputSchema = Schema.Struct({
-  id: Schema.optional(Schema.String),
-  name: Schema.String,
-  factoryId: Schema.String,
-  queueId: Schema.optional(Schema.String),
-  armId: Schema.optional(Schema.String),
-  cronExpr: Schema.String,
-  ...ScheduleOptions,
-});
-
-export const ScheduleUpdateInputSchema = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  factoryId: Schema.optional(Schema.String),
-  queueId: Schema.optional(Schema.String),
-  armId: Schema.optional(Schema.String),
-  cronExpr: Schema.optional(Schema.String),
-  ...ScheduleOptions,
 });
 
 export const BanditArmCreateInputSchema = Schema.Struct({

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { type WebhookDeliveryStatus, WebhookFilterRuleSchema, WebhookPayloadMapEntrySchema } from "@domains/factories/api";
+import { WebhookCreateInputSchema, type WebhookDeliveryStatus, WebhookUpdateInputSchema } from "@domains/factories/api";
 import { contract, DELETE, SPENDS, WRITE, WRITE_IDEMPOTENT } from "./contract";
 
 const TriggerIdInput = Schema.Struct({ triggerId: Schema.String });
@@ -27,17 +27,7 @@ export const createWebhook = contract({
   summary: "Create a signed webhook trigger for a factory. Its signing secret is returned this once.",
   auth: "tailscale-operator",
   http: { method: "POST", path: "/v1/webhooks", successStatus: 201 },
-  input: Schema.Struct({
-    name: Schema.String,
-    factoryId: Schema.String,
-    queueId: Schema.optionalKey(Schema.String),
-    armId: Schema.optionalKey(Schema.String),
-    signingSecret: Schema.optionalKey(Schema.String),
-    signatureHeader: Schema.optionalKey(Schema.String),
-    idempotencyHeader: Schema.optionalKey(Schema.String),
-    filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
-    payloadMap: Schema.optionalKey(Schema.Array(WebhookPayloadMapEntrySchema)),
-  }),
+  input: WebhookCreateInputSchema,
   effects: WRITE,
 });
 
@@ -84,14 +74,7 @@ export const updateWebhook = contract({
   summary: "Rename a trigger, pause or resume it, or change its queue, arm or filters.",
   auth: "tailscale-operator",
   http: { method: "PUT", path: "/v1/webhooks/:triggerId" },
-  input: Schema.Struct({
-    ...TriggerIdInput.fields,
-    name: Schema.optionalKey(Schema.String),
-    enabled: Schema.optionalKey(Schema.Boolean),
-    queueId: Schema.optionalKey(Schema.String),
-    armId: Schema.optionalKey(Schema.String),
-    filterRules: Schema.optionalKey(Schema.Array(WebhookFilterRuleSchema)),
-  }),
+  input: Schema.Struct({ ...TriggerIdInput.fields, ...WebhookUpdateInputSchema.fields }),
   effects: WRITE_IDEMPOTENT,
 });
 

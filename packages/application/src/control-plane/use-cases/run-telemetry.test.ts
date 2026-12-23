@@ -80,7 +80,7 @@ describe("run telemetry use cases", () => {
     const listed = async (bucket: string) => (await run(listRuns.run(deps, { bucket, rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 50 }))).runs.map(({ id }) => id);
     expect((await listed("human-approval")).sort()).toEqual(["half-waiting", "waiting-human-review"]);
     expect(await listed("unjudged")).toEqual(["passed"]);
-    expect((await run(deps.enterpriseRepo.getDashboardAnalytics())).bucketCounts).toMatchObject({ "human-approval": 2, unjudged: 1 });
+    expect((await run(deps.runList.analytics())).bucketCounts).toMatchObject({ "human-approval": 2, unjudged: 1 });
     db.raw.close();
   });
 
@@ -93,7 +93,45 @@ describe("run telemetry use cases", () => {
     );
     expect(page.runs.map((r) => r.status).sort()).toEqual(["cancelled", "failed", "paused", "rejected", "terminated", "timed_out"]);
     // The count beside the bucket comes from the same definition as its list.
-    expect((await run(deps.enterpriseRepo.getDashboardAnalytics())).bucketCounts).toMatchObject({ paused: 6, "in-flight": 1, passed: 1 });
+    expect((await run(deps.runList.analytics())).bucketCounts).toMatchObject({ paused: 6, "in-flight": 1, passed: 1 });
+    db.raw.close();
+  });
+
+  it("pages through the runs of a search, which finds its text as it stands, and counts those of every page", async () => {
+    const { db, deps, runId } = await setup();
+    for (const id of ["100%_a", "100%_b", "100%_c", "100xxa", "back\\slash"]) addRun(db, runId, id, "passed");
+    const search = (text: string, cursor?: string) =>
+      run(listRuns.run(deps, { search: text, cursor, rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 2 }));
+    const first = await search("0%_");
+    const second = await search("0%_", first.nextCursor ?? "");
+    expect([first, second].map(({ runs, hasMore, totalCount }) => [runs.map(({ id }) => id), hasMore, totalCount])).toEqual([
+      [["100%_c", "100%_b"], true, 3],
+      [["100%_a"], false, 3],
+    ]);
+    expect((await search("\\")).runs.map(({ id }) => id)).toEqual(["back\\slash"]);
+    db.raw.close();
+  });
+
+  it("lists the runs whose reviewer and judge disagree by the pass mark of their factory's rubric", async () => {
+    const { db, deps, runId } = await setup();
+    db.raw.exec(`INSERT INTO rubrics (id, name, version, pass_threshold, criteria_json, updated_at) VALUES ('rb', 'R', '1', 72, '[]', 'now')`);
+    for (const [id, verdict, score] of [["low-pass", "bad", 72], ["agreed", "good", 72], ["high-fail", "good", 71]] as const) {
+      addRun(db, runId, id, "passed");
+      db.raw.prepare(`UPDATE factory_runs SET human_verdict = ?, rubric_score = ? WHERE id = ?`).run(verdict, score, id);
+    }
+    const { runs } = await run(listRuns.run(deps, { rootsOnly: false, unannotatedOnly: false, onlyDisagreements: true, limit: 50 }));
+    expect(runs.map(({ id }) => id)).toEqual(["low-pass", "high-fail"]);
+    db.raw.close();
+  });
+
+  it("refuses a bucket that it does not know before a cursor that it cannot read", async () => {
+    const { db, deps } = await setup();
+    const refused = (bucket: string) => failureOf(listRuns.run(deps, { bucket, cursor: "?", rootsOnly: false, unannotatedOnly: false, onlyDisagreements: false, limit: 5 }));
+    expect(await refused("bad")).toMatchObject({
+      code: "bad_request",
+      message: 'Unknown queue bucket "bad" (allowed: all, human-approval, unjudged, in-flight, queued, paused, passed)',
+    });
+    expect(await refused("passed")).toMatchObject({ code: "bad_request", message: "Invalid keyset cursor on /v1/runs" });
     db.raw.close();
   });
 

@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { makeAuditLog } from "@domains/audit";
 import { makeWebhookTriggers, signWebhookPayload } from "@domains/factories";
 import { addFactories } from "../run-workflow/testing";
-import { makeEnterpriseRepo } from "../db/enterprise-repo";
 import { createSecretsCipher } from "../db/secrets-crypto";
 import { failureCode, openUseCaseTestDb } from "./testing";
 import {
@@ -20,7 +20,7 @@ const setup = async () => {
   const cipher = await Effect.runPromise(createSecretsCipher(":memory:"));
   const deps = {
     webhooks: makeWebhookTriggers(testDb.db.orm, cipher),
-    enterpriseRepo: makeEnterpriseRepo(testDb.db),
+    auditLog: makeAuditLog(testDb.db.orm),
     bus: testDb.bus,
   };
   const { trigger, signingSecretOnce } = await Effect.runPromise(
@@ -115,8 +115,9 @@ describe("webhook use cases", () => {
     db.raw.close();
   });
 
-  it("answers not_found once a trigger is deleted", async () => {
+  it("records every change of a trigger, naming the fields and never their values, and answers not_found once it is deleted", async () => {
     const { db, deps, trigger } = await setup();
+    await Effect.runPromise(updateWebhook.run(deps, { triggerId: trigger.id, name: "Renamed", enabled: false }));
     expect(await Effect.runPromise(deleteWebhook.run(deps, { triggerId: trigger.id }))).toEqual({ ok: true });
     expect(await Effect.runPromise(failureCode(deleteWebhook.run(deps, { triggerId: trigger.id })))).toBe("not_found");
     expect(
@@ -125,6 +126,12 @@ describe("webhook use cases", () => {
     expect(await Effect.runPromise(failureCode(testWebhook.run(deps, { triggerId: trigger.id, rawBody: "" })))).toBe(
       "not_found",
     );
+    const entries = db.raw.prepare("SELECT action, resource_type, detail_json FROM audit_log WHERE resource_id = ? ORDER BY rowid").all(trigger.id);
+    expect(entries.map((entry) => Object.values(entry))).toEqual([
+      ["webhook.created", "webhook", '{"name":"CMS hook","factoryId":"hook-fac"}'],
+      ["webhook.updated", "webhook", '{"changed":"name, enabled"}'],
+      ["webhook.deleted", "webhook", "{}"],
+    ]);
     db.raw.close();
   });
 });

@@ -1,6 +1,5 @@
 import { Schema } from "effect";
-import { ScheduleCreateInputSchema } from "../schemas";
-import { ScheduleUpdateInputSchema } from "../schemas-execution";
+import { ScheduleCreateInputSchema, ScheduleUpdateInputSchema } from "@domains/factories/api";
 import { contract, DELETE, SPENDS } from "./contract";
 
 const ScheduleIdInput = Schema.Struct({ scheduleId: Schema.String });

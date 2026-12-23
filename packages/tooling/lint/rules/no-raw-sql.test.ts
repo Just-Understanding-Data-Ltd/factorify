@@ -9,7 +9,7 @@ const root = process.cwd();
 const app = resolve(root, "packages/application/src/control-plane/use-cases/runs.ts");
 const route = resolve(root, "apps/control-plane/src/routes-runs.ts");
 const domain = resolve(root, "packages/domains/queues/src/service.ts");
-const legacyFile = "packages/application/src/control-plane/db/execution-repo.ts";
+const legacyFile = "packages/application/src/control-plane/db/sqlite.ts";
 
 new RuleTester({ cwd: root }).run("no-raw-sql", rule, {
   valid: [

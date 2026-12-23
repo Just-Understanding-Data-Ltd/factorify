@@ -4,6 +4,7 @@
  */
 import { Effect } from "effect";
 import { configWarnings } from "../configured-queues";
+import { keysetPage, readKeysetCursor } from "../db/keyset";
 import { ControlPlaneError } from "../schemas";
 import { fromDomainError, useCase } from "../use-case";
 import * as contract from "../catalog/studio";
@@ -28,10 +29,10 @@ export const getRuntimeMetrics = useCase({
 
 export const getAnalytics = useCase({
   ...contract.getAnalytics,
-  deps: ["enterpriseRepo", "instrumentation", "workerRegistry"],
+  deps: ["runList", "instrumentation", "workerRegistry"],
   run: (deps) =>
     Effect.gen(function* () {
-      const analytics = yield* deps.enterpriseRepo.getDashboardAnalytics();
+      const analytics = yield* deps.runList.analytics();
       const workerHistory = yield* deps.workerRegistry.heartbeatHistory().pipe(Effect.mapError(fromDomainError));
       const eventCounts = yield* deps.instrumentation.countsByType();
       return { ...analytics, workerHistory, eventCounts };
@@ -40,17 +41,19 @@ export const getAnalytics = useCase({
 
 export const listAudit = useCase({
   ...contract.listAudit,
-  deps: ["enterpriseRepo"],
-  run: (deps, { cursor, limit }) => deps.enterpriseRepo.listAuditKeyset({ ...(cursor ? { cursor } : {}), limit }),
+  deps: ["auditLog"],
+  run: (deps, { cursor, ...input }) =>
+    Effect.gen(function* () {
+      const limit = Math.min(200, input.limit);
+      const after = yield* readKeysetCursor(cursor, "Invalid keyset cursor on /v1/audit");
+      return keysetPage(yield* deps.auditLog.page({ after, limit }), limit);
+    }),
 });
 
 export const getSpend = useCase({
   ...contract.getSpend,
-  deps: ["telRepo", "configStore"],
-  run: (deps) =>
-    deps.telRepo
-      .getSpendSummary()
-      .pipe(Effect.map((summary) => ({ summary, caps: deps.configStore.getConfig().spend }))),
+  deps: ["spendLedger", "configStore"],
+  run: (deps) => deps.spendLedger.summary(new Date()).pipe(Effect.map((summary) => ({ summary, caps: deps.configStore.getConfig().spend }))),
 });
 
 export const listAlerts = useCase({

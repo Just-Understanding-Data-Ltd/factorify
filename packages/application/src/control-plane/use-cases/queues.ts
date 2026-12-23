@@ -3,6 +3,7 @@
  * proposals) and pausing, resuming or draining them. Every change is audited and announced.
  */
 import { Effect } from "effect";
+import { proposeUniqueTopics } from "../propose-topics";
 import { queueRules } from "../queue-limit";
 import { parseCsvToItems } from "../queues-andon";
 import { ControlPlaneError } from "../schemas";
@@ -19,7 +20,7 @@ export const listQueues = useCase({
 
 export const createQueue = useCase({
   ...contract.createQueue,
-  deps: ["execRepo", "configStore", "enterpriseRepo", "instrumentation", "bus"],
+  deps: ["execRepo", "configStore", "auditLog", "instrumentation", "bus"],
   run: (deps, body) =>
     Effect.gen(function* () {
       const queueId = body.id.trim();
@@ -43,7 +44,7 @@ export const createQueue = useCase({
       const { kind, maxConcurrency, spendCapMillicents } = config;
       const queue = yield* deps.execRepo.createOrUpdateQueue(config);
       yield* deps.configStore.syncQueueToToml(config);
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "queue.created",
         resourceType: "queue",
@@ -83,10 +84,10 @@ export const pushCsvToQueue = useCase({
 
 export const proposeTopics = useCase({
   ...contract.proposeTopics,
-  deps: ["enterpriseRepo", "instrumentation", "bus"],
+  deps: ["db", "auditLog", "instrumentation", "bus"],
   run: (deps, { queueId, ...body }) =>
     Effect.gen(function* () {
-      const out = yield* deps.enterpriseRepo.proposeUniqueTopics(queueId, body);
+      const out = yield* proposeUniqueTopics(deps.db, queueId, body);
       for (const accepted of out.accepted) {
         yield* deps.instrumentation.emit({
           eventType: "run_created",
@@ -97,7 +98,7 @@ export const proposeTopics = useCase({
           payload: { title: accepted.title, topicHash: accepted.topicHash, via: "propose-topics" },
         });
       }
-      yield* deps.enterpriseRepo.recordAudit({
+      yield* deps.auditLog.record({
         actor: "operator",
         action: "topics.proposed",
         resourceType: "queue",
@@ -105,7 +106,7 @@ export const proposeTopics = useCase({
         detail: { accepted: out.accepted.length, rejected: out.rejected.length },
       });
       deps.bus.emit("queue.pushed", { queueId, count: out.accepted.length });
-      return { ok: true as const, ...out };
+      return { ok: true as const, queueId, ...out };
     }),
 });
 
@@ -116,7 +117,7 @@ const QUEUE_TRANSITIONS = {
 } as const;
 
 const setQueueStatus = (
-  deps: Pick<ControlPlaneDeps, "execRepo" | "enterpriseRepo" | "instrumentation" | "bus">,
+  deps: Pick<ControlPlaneDeps, "execRepo" | "auditLog" | "instrumentation" | "bus">,
   queueId: string,
   action: keyof typeof QUEUE_TRANSITIONS,
 ) =>
@@ -126,7 +127,7 @@ const setQueueStatus = (
     if (updated.changes === 0) {
       return yield* new ControlPlaneError({ code: "not_found", message: `Queue "${queueId}" not found` });
     }
-    yield* deps.enterpriseRepo.recordAudit({
+    yield* deps.auditLog.record({
       actor: "operator",
       action: `queue.${action}`,
       resourceType: "queue",
@@ -138,7 +139,7 @@ const setQueueStatus = (
     return { ok: true as const, queueId, status };
   });
 
-const queueStatusDeps = ["execRepo", "enterpriseRepo", "instrumentation", "bus"] as const;
+const queueStatusDeps = ["execRepo", "auditLog", "instrumentation", "bus"] as const;
 
 export const pauseQueue = useCase({
   ...contract.pauseQueue,
