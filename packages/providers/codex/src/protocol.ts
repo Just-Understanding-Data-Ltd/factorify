@@ -4,7 +4,7 @@
  * cannot do without must be there: an odd or a new field never fails one.
  */
 import { lenient } from "@factorify/provider-core";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import type { ServerNotification } from "./generated/ServerNotification";
 import type { GetAccountRateLimitsResponse } from "./generated/v2/GetAccountRateLimitsResponse";
 import type { McpToolCallError } from "./generated/v2/McpToolCallError";
@@ -81,7 +81,13 @@ export const decodeRateLimits = Schema.decodeUnknownOption(
 const TurnErrorRead = reading<TurnError>()({ message: text, additionalDetails: orNull(Schema.String), codexErrorInfo: orNull(Schema.Json) });
 export type TurnErrorRead = typeof TurnErrorRead.Type;
 
-const TokenCounts = reading<TokenUsageBreakdown>()({ inputTokens: Schema.Number, cachedInputTokens: Schema.Number, outputTokens: Schema.Number });
+const TokenCounts = reading<TokenUsageBreakdown>()({
+  inputTokens: Schema.Number,
+  cachedInputTokens: Schema.Number,
+  /** Missing from an older Codex. */
+  cacheWriteInputTokens: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  outputTokens: Schema.Number,
+});
 export type TokenCounts = typeof TokenCounts.Type;
 
 type ItemOf<Type extends ThreadItem["type"]> = Extract<ThreadItem, { readonly type: Type }>;
@@ -121,7 +127,7 @@ const Notice = Schema.Union([
   notice("item/reasoning/summaryTextDelta", reading<ParamsOf<"item/reasoning/summaryTextDelta">>()(Delta)),
   notice("item/started", reading<ParamsOf<"item/started">>()(OfItem)),
   notice("item/completed", reading<ParamsOf<"item/completed">>()(OfItem)),
-  notice("thread/tokenUsage/updated", reading<ParamsOf<"thread/tokenUsage/updated">>()({ ...OfTurn, tokenUsage: reading<ThreadTokenUsage>()({ total: TokenCounts }) })),
+  notice("thread/tokenUsage/updated", reading<ParamsOf<"thread/tokenUsage/updated">>()({ ...OfTurn, tokenUsage: reading<ThreadTokenUsage>()({ total: TokenCounts, last: TokenCounts }) })),
   notice("error", reading<ParamsOf<"error">>()({ ...OfTurn, error: TurnErrorRead })),
   notice(
     "turn/completed",

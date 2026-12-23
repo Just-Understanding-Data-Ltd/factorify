@@ -307,7 +307,7 @@ invariants:
     subsystem: spend
     test_ref: packages/worker/src/step-host.test.ts
   - id: INV-DUR-071
-    rule: "The system shall keep what each answer of an agent used (its provider and model, how it was paid for, its price by the provider's own word, its tokens of each kind and its duration), and each program that was to buy something and did not say what it paid. It shall keep this whoever pays, however the step ended and however late it is told, once for each attempt and step, for good. None of it is money: no cost of a run or an arm and no cap shall count it. Where no price was named, the record shall say so, and not that it was nothing."
+    rule: "The system shall keep what each answer of an agent used (its provider and model, how it was paid for, its price by the provider's own word, its tokens of each kind and its duration), and each program that was to buy something and did not say what it paid. It shall keep this whoever pays, however the step ended and however late it is told, once for each attempt and step, for good. None of it is money: no cost of a run or an arm and no cap shall count it. Where no price was named, the record shall say so, and not that it was nothing. An answer that carries a conversation on shall be said to have used its own tokens, and none of those before it."
     enforcement: integration_test
     subsystem: spend
     test_ref: packages/application/src/workflows/run-workflow/step-usage.test.ts

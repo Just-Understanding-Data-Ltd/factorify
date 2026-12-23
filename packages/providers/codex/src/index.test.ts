@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANSWER, describeProvider, failureOf, GIVEN_TOOL, limitsOf, type RequestChanges, tryTurn, turnRequest } from "@factorify/provider-testing";
+import type { LineEvents } from "@factorify/provider-core";
 import { Effect, Fiber, Result, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { CodexErrorInfo } from "./generated/v2/CodexErrorInfo";
 import { modelSettings } from "./home";
+import { makeTurnReader } from "./events";
 import { codexProvider } from "./index";
-import type { CodexPlan } from "./fake-app-server/plan";
-import { ANSWERING, calling, codexStandIn, command, completed, errorOf, limitsAnswer, message, resultOf, started, tokens, usedOf } from "./testing";
+import { type CodexPlan, USED_BEFORE } from "./fake-app-server/plan";
+import { ANSWERING, calling, codexStandIn, command, completed, errorOf, limitsAnswer, message, resultOf, started, tokens, tokensSoFar, usedOf } from "./testing";
 
 describeProvider(codexProvider, codexStandIn(), (id, value) => `"${id === "reasoning_effort" ? "effort" : "serviceTier"}":"${String(value)}"`);
 
@@ -325,6 +327,32 @@ describe("Codex's output", { timeout: 30_000 }, () => {
     expect(await usage(tokens(100, 90, 5), tokens(40, 0, 1), tokens(60, 10, 3))).toMatchObject({ usedTokens: 100 + 5 + 20 + 2, cachedTokens: 100 });
     expect(await usage()).toBeUndefined();
   });
+
+  // @spec INV-DUR-071
+  it("tells each kind of token apart, and none that the conversation had used before, whether or not Codex says how many", async () => {
+    const first = [400, 200, 20, 50] as const;
+    const facts = async (conversation: { readonly nativeSessionId: string; readonly fork?: boolean } | undefined, last: typeof first | readonly [0, 0, 0]) => {
+      const before = conversation ? USED_BEFORE : 0;
+      const notices = [completed(message(ANSWER)), tokensSoFar([before + 400, 200, 20, 50], last), tokensSoFar([before + 1000, 600, 50, 100], [600, 400, 30, 50])];
+      const { tokens: kinds, usage } = Result.getOrThrow(await (await attempt({ notices }, { conversation })).run());
+      return { kinds, usage };
+    };
+    const own = { kinds: { input: 300, cacheRead: 600, cacheWrite: 100, output: 50 }, usage: { usedTokens: 1050, cachedTokens: 600 } };
+    expect(await facts(undefined, first)).toMatchObject(own);
+    // The last answer says nothing here, as when the conversation was compacted first.
+    expect(await facts({ nativeSessionId: "th_1" }, [0, 0, 0])).toMatchObject(own);
+    expect(await facts({ nativeSessionId: "th_1", fork: true }, first)).toMatchObject(own);
+  });
+
+  // @spec INV-DUR-071
+  it("tells what was used before the turn is over, also when an older Codex does not say what its cache was given", () => {
+    const told: Array<LineEvents["tokens"]> = [];
+    const reader = makeTurnReader("turn_a", { onOutput: ({ tokens: kinds }) => void told.push(kinds), onEnd: () => undefined });
+    reader.begin("th_1", "turn_1");
+    const total = { totalTokens: 12, inputTokens: 10, cachedInputTokens: 4, outputTokens: 2 };
+    reader.receive("thread/tokenUsage/updated", { threadId: "th_1", turnId: "turn_1", tokenUsage: { total, last: total, modelContextWindow: null } });
+    expect(told).toEqual([{ input: 6, cacheRead: 4, cacheWrite: 0, output: 2 }]);
+  });
 });
 
 describe("a turn of Codex that fails", { timeout: 30_000 }, () => {
@@ -357,13 +385,13 @@ describe("a turn of Codex that fails", { timeout: 30_000 }, () => {
     ]);
   });
 
-  it("keeps its conversation and what was said, and shows its error once", async () => {
+  it("keeps its conversation, what was said and what it used, and shows its error once", async () => {
     const error = errorOf("The stream broke", null, "after 5 tries");
     const trial = await attempt({
-      notices: [completed(message("Half an answer")), { method: "error", params: { error, willRetry: false } }],
+      notices: [completed(message("Half an answer")), tokens(10, 4, 2), { method: "error", params: { error, willRetry: false } }],
       ends: { status: "failed", error },
     });
-    expect(failureOf(await trial.run())).toMatchObject({ message: "The stream broke (after 5 tries)", said: "Half an answer", nativeSessionId: "conv-new" });
+    expect(failureOf(await trial.run())).toMatchObject({ message: "The stream broke (after 5 tries)", said: "Half an answer", nativeSessionId: "conv-new", tokens: { input: 6, cacheRead: 4, cacheWrite: 0, output: 2 } });
     expect(trial.outputs.flatMap(({ events }) => events).filter(({ status }) => status === "failed")).toHaveLength(1);
   });
 

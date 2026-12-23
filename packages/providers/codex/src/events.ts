@@ -6,6 +6,7 @@ import {
   messageEvent,
   reasonOf,
   thoughtEvent,
+  type TokensByKind,
   toldText,
   type TurnFailure,
   turnFailure,
@@ -81,6 +82,16 @@ export interface TurnEnd {
   readonly error: TurnErrorRead | undefined;
 }
 
+const countEach = (of: (name: keyof TokenCounts) => number): TokenCounts => ({
+  inputTokens: of("inputTokens"),
+  cachedInputTokens: of("cachedInputTokens"),
+  cacheWriteInputTokens: of("cacheWriteInputTokens"),
+  outputTokens: of("outputTokens"),
+});
+/** Codex counts what its cache gave and was given among the input tokens. */
+const kindsOf = ({ inputTokens, cachedInputTokens: cacheRead, cacheWriteInputTokens: cacheWrite, outputTokens: output }: TokenCounts): TokensByKind =>
+  ({ input: Math.max(0, inputTokens - cacheRead - cacheWrite), cacheRead, cacheWrite, output });
+
 /**
  * Reads the notices of one turn. Those that arrive before `begin` says which turn it is are kept until
  * then, and those of any other turn or conversation are left out: an opened one tells of its past.
@@ -94,8 +105,9 @@ export const makeTurnReader = (
   const early: Array<Notice> = [];
   let errors = 0;
   let lastError = "";
-  let counted: TokenCounts = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
-  let used = counted;
+  /** What the conversation had come to when it was last counted. */
+  let counted: TokenCounts | undefined;
+  let used = countEach(() => 0);
 
   const fail = (error: TurnErrorRead) => {
     const message = textOf(error);
@@ -106,18 +118,26 @@ export const makeTurnReader = (
     onOutput(failureLine(turnId, errors, message));
   };
 
-  /** The counts are of the conversation, and start over when it is compacted. */
-  const count = (total: TokenCounts) => {
-    const added = (name: keyof TokenCounts) => used[name] + Math.max(0, total[name] - counted[name]);
-    used = { inputTokens: added("inputTokens"), cachedInputTokens: added("cachedInputTokens"), outputTokens: added("outputTokens") };
+  /**
+   * The counts are of the whole conversation, and start over when it is compacted. What it had used before this turn is
+   * what Codex told of the turn before, or else all but the first answer.
+   */
+  const count = ({ total, last }: { readonly total: TokenCounts; readonly last: TokenCounts }) => {
+    const before = counted ?? countEach((name) => total[name] - last[name]);
+    used = countEach((name) => used[name] + Math.max(0, total[name] - before[name]));
     counted = total;
+    onOutput({ events: [], tokens: kindsOf(used) });
   };
 
   const read = (told: Notice) => {
     if (turn === undefined) return void early.push(told);
     const { method, params } = told;
     const about = method === "turn/completed" ? params.turn.id : params.turnId;
-    if (params.threadId !== turn.threadId || about !== turn.codexTurnId) return;
+    if (params.threadId !== turn.threadId) return;
+    if (about !== turn.codexTurnId) {
+      if (method === "thread/tokenUsage/updated") counted ??= params.tokenUsage.total;
+      return;
+    }
     if (method === "item/agentMessage/delta") {
       onOutput({ assistantDelta: params.delta, events: [messageEvent(turnId, params.delta, { append: true, itemId: itemId(params.itemId) })] });
     } else if (method === "item/reasoning/summaryTextDelta") {
@@ -125,12 +145,11 @@ export const makeTurnReader = (
     } else if (method === "item/started" || method === "item/completed") {
       const output = readItem(params.item, itemId, turnId, method === "item/completed" ? "completed" : "inProgress");
       if (output) onOutput(output);
-    } else if (method === "thread/tokenUsage/updated") count(params.tokenUsage.total);
+    } else if (method === "thread/tokenUsage/updated") count(params.tokenUsage);
     else if (method === "error") fail(params.error);
     else {
       const { status = "", error } = params.turn;
       if (error) fail(error);
-      // Codex's cached tokens are among its input tokens.
       onOutput({ events: usageEvents(turnId, { usedTokens: used.inputTokens + used.outputTokens, cachedTokens: used.cachedInputTokens }) });
       onEnd({ status, error: error ?? undefined });
     }

@@ -5,6 +5,7 @@ import type { GetAccountRateLimitsResponse } from "./generated/v2/GetAccountRate
 import type { Model } from "./generated/v2/Model";
 import type { RateLimitSnapshot } from "./generated/v2/RateLimitSnapshot";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
+import type { TokenUsageBreakdown } from "./generated/v2/TokenUsageBreakdown";
 import type { TurnError } from "./generated/v2/TurnError";
 import type { CodexPlan } from "./fake-app-server/plan";
 
@@ -95,10 +96,13 @@ export const command = (exitCode: number | null, aggregatedOutput: string | null
   exitCode,
   durationMs: null,
 });
-export const tokens = (inputTokens: number, cachedInputTokens: number, outputTokens: number): CodexPlan["notices"][number] => {
-  const total = { totalTokens: inputTokens + outputTokens, inputTokens, cachedInputTokens, cacheWriteInputTokens: 0, outputTokens, reasoningOutputTokens: 0 };
-  return { method: "thread/tokenUsage/updated", params: { tokenUsage: { total, last: total, modelContextWindow: 258_400 } } };
-};
+type Counts = readonly [input: number, cached: number, output: number, written?: number];
+const countsOf = ([inputTokens, cachedInputTokens, outputTokens, cacheWriteInputTokens = 0]: Counts): TokenUsageBreakdown =>
+  ({ totalTokens: inputTokens + outputTokens, inputTokens, cachedInputTokens, cacheWriteInputTokens, outputTokens, reasoningOutputTokens: 0 });
+/** What a conversation has come to by now, of which the last answer of its model used `last`. */
+export const tokensSoFar = (total: Counts, last: Counts): CodexPlan["notices"][number] =>
+  ({ method: "thread/tokenUsage/updated", params: { tokenUsage: { total: countsOf(total), last: countsOf(last), modelContextWindow: 258_400 } } });
+export const tokens = (...total: Counts) => tokensSoFar(total, total);
 export const completed = (item: ThreadItem): CodexPlan["notices"][number] => ({ method: "item/completed", params: { item, completedAtMs: 2 } });
 export const started = (item: ThreadItem): CodexPlan["notices"][number] => ({ method: "item/started", params: { item, startedAtMs: 1 } });
 

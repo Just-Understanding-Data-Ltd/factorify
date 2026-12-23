@@ -7,6 +7,9 @@ import type { SandboxPolicy } from "../generated/v2/SandboxPolicy.ts";
 import type { TurnError } from "../generated/v2/TurnError.ts";
 import type { TurnStatus } from "../generated/v2/TurnStatus.ts";
 
+/** The tokens that went into a conversation before it is opened again. Whatever Codex counts afterwards has them in it. */
+export const USED_BEFORE = 9_000_000;
+
 /** A notice about the turn; the fake adds which turn that is. */
 type AboutTurn<N extends ServerNotification = ServerNotification> = N extends ServerNotification
   ? { readonly method: N["method"]; readonly params: Omit<N["params"], "threadId" | "turnId"> }
